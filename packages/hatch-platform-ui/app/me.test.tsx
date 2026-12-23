@@ -181,7 +181,9 @@ function instance(settings: Partial<Instance> = {}) {
       case 'ListApps':
         return { resources: state.apps };
       case 'GetApp': {
-        const app = state.apps.find((entry) => entry.id === body.id);
+        const app =
+          state.apps.find((entry) => entry.id === body.id) ??
+          state.apps.find((entry) => entry.slug === body.id);
         if (state.appFails)
           return { status: 503, body: { code: 'unavailable' } };
         return app
@@ -878,6 +880,23 @@ test('follows what the user changed on a page: the language, the theme', async (
   expect(posts(app, 'theme.changed')).toHaveLength(1);
 });
 
+test('shows the theme a page changed, though a read was still out', async () => {
+  const { network, state } = instance({ themeDelay: 3_000 });
+  const app = await openMe({
+    ...ANDROID,
+    network,
+    host: pagesHost(),
+    clock: {},
+  });
+  await app.press('text:Account settings');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  state.theme = 'night-garden';
+  state.themeDelay = 0;
+  await app.press('label:Back');
+  await app.clock?.runFor(3_000);
+  await app.waitFor('text:Night garden');
+});
+
 test('knows the Apps as a page left them: one renamed opens, one deleted goes', async () => {
   const { network, state } = instance();
   // No poll reads the list first: the clock stands still.
@@ -909,6 +928,45 @@ test('knows the Apps as a page left them: one renamed opens, one deleted goes', 
   // An App the instance does not have still says so.
   await link('/app/no-such-app');
   await app.waitFor('text:/not found|no longer/i');
+});
+
+test('reads an App a link named by its slug again after a page renamed it', async () => {
+  const { network, state } = instance();
+  const app = await openMe({
+    ...ANDROID,
+    network,
+    host: pagesHost({}, ['links']),
+  });
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/garden-desk/manage',
+  });
+  await app.press('text:Manage on the web');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  state.apps = state.apps.map((one) =>
+    one.id === 'a1' ? { ...one, slug: 'garden-beds' } : one,
+  );
+  await app.press('label:Back');
+  await app.waitFor('text:garden-beds · a1');
+});
+
+test('reads an App again after its page, though a refresh was still out', async () => {
+  const { network, state } = instance();
+  const app = await openMe({
+    ...ANDROID,
+    network,
+    host: pagesHost({}, ['links']),
+  });
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/garden-desk/manage',
+  });
+  await app.waitFor('text:garden-desk · a1');
+  state.appDelay = 3_000;
+  await app.press('label:Refresh');
+  state.appDelay = 0;
+  await app.press('text:Manage on the web');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.press('label:Back');
+  await app.waitUntil(() => rpcs(app, 'GetApp').length === 3);
 });
 
 test("manages an App inside the app, back on the App's details after", async () => {

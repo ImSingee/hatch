@@ -196,10 +196,10 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         if response.isForMainFrame, !running, let http = response.response as? HTTPURLResponse,
             http.statusCode >= 400
         {
-            // Only once signed in is it the page's own answer.
+            // Only once signed in is it the page's own answer; an App without its page is still there.
             failStart(
                 policy.signedIn ? "The instance answered \(http.statusCode)." : "The view could not sign in.",
-                code: policy.signedIn && http.statusCode == 404
+                code: policy.signedIn && policy.scope == .pages && http.statusCode == 404
                     ? AppOpenFailure.notFound : AppOpenFailure.packageUnavailable
             )
             return decisionHandler(.cancel)
@@ -273,14 +273,14 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private func offerBrowser() {
         guard let address = webView.url.flatMap({ policy.externalUrl($0.absoluteString) }), let url = URL(string: address)
         else { return }
-        show("Downloads do not work here. Open this page in the browser?", confirm: true, accept: "Open in Browser") {
+        show(HostText.downloadQuestion.text(), confirm: true, accept: .openInBrowser) {
             [openOutside] ok, _ in
             if ok { openOutside(url) }
         }
     }
 
     private func show(
-        _ message: String, field: String?? = nil, confirm: Bool, accept: String = "OK",
+        _ message: String, field: String?? = nil, confirm: Bool, accept: HostText = .ok,
         done: @escaping (_ ok: Bool, _ text: String?) -> Void
     ) {
         guard !stopped, dialog == nil, isOnScreen,
@@ -297,8 +297,8 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             self?.dialog = nil
             done(ok, alert?.textFields?.first?.text)
         }
-        if confirm { alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in finish(false) }) }
-        alert.addAction(UIAlertAction(title: accept, style: .default) { _ in finish(true) })
+        if confirm { alert.addAction(UIAlertAction(title: HostText.cancel.text(), style: .cancel) { _ in finish(false) }) }
+        alert.addAction(UIAlertAction(title: accept.text(), style: .default) { _ in finish(true) })
         dialog = (alert, { finish(false) })
         top.present(alert, animated: true)
         Task { [weak self, weak alert] in

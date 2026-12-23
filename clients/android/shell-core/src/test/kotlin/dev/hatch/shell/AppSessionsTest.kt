@@ -303,6 +303,18 @@ class AppSessionsTest {
         assertEquals(false, runner.visibility.last())
     }
 
+    /** Going back to an App inside the UI tells the host nothing. */
+    @Test
+    fun aPageEndsNotTheAppTheUserCameFrom() = runTest {
+        val sessions = sessions(limit = 2)
+        val seen = id(sessions.open(AppOpenRequest("a1")))!!
+        val other = id(sessions.open(AppOpenRequest("a2")))!!
+        launcher.runners[0].isOnScreen = true
+        val page = id(sessions.openPage("/settings"))!!
+        assertEquals(listOf(other to "evicted"), closed)
+        assertEquals(setOf(seen, page), sessions.sessionIds)
+    }
+
     /** The system's picker is an app of its own: the page that waits for its files is not left in the background. */
     @Test
     fun aPageWhosePickerIsOpenCountsAsShown() = runTest {

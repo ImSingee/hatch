@@ -45,6 +45,7 @@ import {
 } from '@hatch/ui';
 import type { JSX } from 'nsh';
 import { LANGUAGES } from '../core/account';
+import { oneAtATime } from '../core/promises';
 import type {
   AccountUser,
   Language,
@@ -106,6 +107,8 @@ type ThemeStore = {
   saving: () => boolean;
   /** Reads the theme, unless a read is under way. */
   read: () => void;
+  /** Reads it once more after a read under way: it may have changed since. */
+  readAgain: () => void;
   /** Saves a change and has the host draw it; throws when the instance
    * refused it. */
   save: (change: { theme: string } | { accent: string }) => Promise<void>;
@@ -119,29 +122,32 @@ function createThemeStore(ctx: Ctx): ThemeStore {
   const saving = signal(false);
   let saves = 0;
   let reading = false;
+  const load = oneAtATime(() => {
+    reading = true;
+    const since = saves;
+    failed.set(null);
+    return ctx.instance
+      .themeSettings(controller.signal)
+      .then(
+        (settings) => {
+          if (since === saves) value.set(settings);
+        },
+        (error) => {
+          if (since === saves && !isCancelled(error)) failed.set(error);
+        },
+      )
+      .finally(() => {
+        reading = false;
+      });
+  });
   return {
     value,
     failed,
     saving,
     read() {
-      if (reading) return;
-      reading = true;
-      const since = saves;
-      failed.set(null);
-      ctx.instance
-        .themeSettings(controller.signal)
-        .then(
-          (settings) => {
-            if (since === saves) value.set(settings);
-          },
-          (error) => {
-            if (since === saves && !isCancelled(error)) failed.set(error);
-          },
-        )
-        .finally(() => {
-          reading = false;
-        });
+      if (!reading) void load();
     },
+    readAgain: () => void load(),
     async save(change) {
       if (untracked(saving)) return;
       saving.set(true);
@@ -219,22 +225,35 @@ function Overview(props: {
       if (!isCancelled(error)) failed?.(error);
     });
 
-  const readMode = () => {
+  // Each read one at a time, so the later answer is the one that stays.
+  const readAccount = oneAtATime(() =>
+    settle(instance.account(controller.signal), account.set),
+  );
+  const readAvatar = oneAtATime(() =>
+    settle(instance.userAvatar(ctx.user.id, controller.signal), avatar.set),
+  );
+  /** Counts the user's own picks: a read is older than any since it began. */
+  const modePicks = signal(0);
+  const readMode = oneAtATime(() => {
+    const before = untracked(modePicks);
     modeFailed.set(null);
-    void settle(instance.messageMode(controller.signal), mode.set, (error) =>
-      modeFailed.set(error),
+    return settle(
+      instance.messageMode(controller.signal),
+      (next) => {
+        if (untracked(modePicks) === before) mode.set(next);
+      },
+      (error) => {
+        if (untracked(modePicks) === before) modeFailed.set(error);
+      },
     );
-  };
+  });
   const readTheme = () => props.theme.read();
   /** What Settings on the web changes too. */
   const readAll = () => {
-    void settle(instance.account(controller.signal), account.set);
-    void settle(
-      instance.userAvatar(ctx.user.id, controller.signal),
-      avatar.set,
-    );
-    readMode();
-    readTheme();
+    void readAccount();
+    void readAvatar();
+    void readMode();
+    props.theme.readAgain();
   };
   readAll();
   cleanup(ctx.onPageLeft(readAll));
@@ -270,7 +289,9 @@ function Overview(props: {
     }
     saving.set(true);
     try {
-      mode.set(await instance.setMessageMode(next, controller.signal));
+      const saved = await instance.setMessageMode(next, controller.signal);
+      modePicks.set(modePicks() + 1);
+      mode.set(saved);
       picking.set(null);
     } catch (error) {
       if (!isCancelled(error))
@@ -460,7 +481,7 @@ function Overview(props: {
               <RetryNote
                 title={t('me.messageModeReadFailed')}
                 description={errorText(error())}
-                onRetry={readMode}
+                onRetry={() => void readMode()}
               />
             )}
           </If>

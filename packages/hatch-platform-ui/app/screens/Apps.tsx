@@ -488,9 +488,11 @@ function AppList(props: {
     handled = wanted.at;
     if (untracked(() => openWanted(wanted))) return;
     // Deployed or renamed since the list was read: once more, unless
-    // something else is asked for meanwhile.
+    // something else is asked for or picked meanwhile.
+    const before = untracked(selected);
     void refresh().then(() => {
       if (gone || untracked(props.request)?.at !== wanted.at) return;
+      if (untracked(selected) !== before) return;
       if (openWanted(wanted)) return;
       Toast.error(
         t('apps.openFailedTitle', { name: wanted.slug }),

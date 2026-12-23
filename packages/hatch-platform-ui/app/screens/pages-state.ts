@@ -87,8 +87,8 @@ export function createPages(host: HostApi, instance: Instance) {
       if ('error' in answer) {
         // This device cannot show it: the browser can.
         if (answer.error.code === 'unsupported_runtime') {
-          page.set(null);
           await host.openUrl(instance.origin + next);
+          if (at === attempt) page.set(null);
           return;
         }
         page.set({ kind: 'failed', code: answer.error.code });
@@ -160,8 +160,10 @@ export function createPages(host: HostApi, instance: Instance) {
 
     /** Opens the page in the browser instead. */
     async inBrowser(): Promise<void> {
+      const at = attempt;
       await host.openUrl(instance.origin + path);
-      page.set(null);
+      // Opened again meanwhile: that page stays.
+      if (at === attempt) page.set(null);
     },
 
     /** The user leaves the page, or something else takes the screen. */

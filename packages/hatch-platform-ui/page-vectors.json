@@ -1,5 +1,5 @@
 {
-  "description": "What each address of an instance is to a page of it shown inside the app (docs/platform-ui-host.md, \"Pages of the instance\"): `addresses` as the view meets them, `paths` as `apps.open` names the first one. The platform UI (app/core/pages.ts) and every native host read the same vectors.",
+  "description": "What each address of an instance is to a page of it shown inside the app (docs/platform-ui-host.md, \"Pages of the instance\"): `addresses` as the view meets them, `paths` as `apps.open` names the first one, `frames` what a frame of a page asks for (`app`: an App's own document, never shown there). The platform UI (app/core/pages.ts) and every native host read the same vectors; the frames are the hosts' alone.",
   "origin": "https://hatch.example",
   "addresses": [
     {
@@ -703,6 +703,88 @@
     {
       "path": "/app/notes%2Fmanage",
       "opens": false
+    }
+  ],
+  "frames": [
+    {
+      "address": "https://hatch.example/app/notes/embed/",
+      "app": true
+    },
+    {
+      "address": "https://hatch.example/app/notes/embed/index.html",
+      "app": true
+    },
+    {
+      "address": "https://hatch.example/APP/notes/%45mbed/x",
+      "app": true
+    },
+    {
+      "address": "https://hatch.example/app/notes/embed/%252e%252e%252f%252e%252e%252fsettings",
+      "app": true
+    },
+    {
+      "address": "https://hatch.example/app/notes/%45mbed/..%2f..%2fsettings",
+      "app": true
+    },
+    {
+      "address": "https://hatch.example/app%2Fnotes%2Fembed%2Fx",
+      "app": true
+    },
+    {
+      "address": "https://hatch.example/api/app/a1/app/",
+      "app": true
+    },
+    {
+      "address": "https://hatch.example/api/app/a1/app/index.html",
+      "app": true
+    },
+    {
+      "address": "https://hatch.example/api/app/a1/app/assets/main.js",
+      "app": true
+    },
+    {
+      "address": "https://hatch.example/api/app/a1/%61pp/x",
+      "app": true
+    },
+    {
+      "address": "https://hatch.example/api/app/a1/icon/../app/index.html",
+      "app": true
+    },
+    {
+      "address": "https://hatch.example/api/app/a1/app/..%2f..%2f..%2f..%2fsettings",
+      "app": true
+    },
+    {
+      "address": "https://hatch.example/api%2Fapp%2Fa1%2Fapp%2Fx",
+      "app": true
+    },
+    {
+      "address": "https://hatch.example/settings",
+      "app": false
+    },
+    {
+      "address": "https://hatch.example/app/notes/manage",
+      "app": false
+    },
+    {
+      "address": "https://hatch.example/api/images/a%2Fb.png",
+      "app": false
+    },
+    {
+      "address": "https://hatch.example/api/app/a1/icon?v=k&size=64",
+      "app": false
+    },
+    {
+      "address": "https://hatch.example/api/app/a1/rpc",
+      "app": false
+    },
+    {
+      "address": "https://hatch.example/api/app/a1/download?mode=source",
+      "app": false
+    },
+    {
+      "address": "https://hatch.example/api/apps/a1/x/app",
+      "app": false
     }
   ]
 }

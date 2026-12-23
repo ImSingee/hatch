@@ -54,6 +54,12 @@ class PlatformEngineHostTest {
             languages.add(language)
         }
 
+        val dark = mutableListOf<Boolean>()
+
+        override fun themeRead(isDark: Boolean) {
+            dark.add(isDark)
+        }
+
         override var push: PushProvider? = null
 
         val appsSignedOut = mutableListOf<String>()
@@ -535,11 +541,12 @@ class PlatformEngineHostTest {
         val first = engine.obj(HostCall.ThemeGet)
         assertEquals(true, first["ok"])
         assertEquals("#111111", first["theme"].obj()["cssVars"].obj()["light"].obj()["primary"])
-        instance.theme = json(200, mapOf("appearance" to "light", "key" to "k2", "theme" to PlayedInstance.theme("#222222")))
+        instance.theme = json(200, mapOf("appearance" to "dark", "key" to "k2", "theme" to PlayedInstance.theme("#222222")))
         engine.answer(HostCall.ThemeChanged, null)
         val second = engine.obj(HostCall.ThemeGet)
         assertEquals("#222222", second["theme"].obj()["cssVars"].obj()["light"].obj()["primary"])
         assertEquals(listOf("hatch.theme", "hatch.theme"), events.names())
+        assertEquals(listOf(false, true), services.dark)
         // Two reads under way, answered in order: the newer one's theme stays.
         instance.theme = json(200, mapOf("theme" to PlayedInstance.theme("#333333")))
         engine.answer(HostCall.ThemeChanged, null)

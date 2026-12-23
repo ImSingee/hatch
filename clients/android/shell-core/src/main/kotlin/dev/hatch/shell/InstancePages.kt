@@ -98,16 +98,18 @@ object InstancePages {
     }
 
     /**
-     * Whether [value] is what an App's web player loads
-     * (`/app/<slug>/embed/…`). A frame of a page never shows it: the page's
+     * Whether [value] is an App's own document: what its web player loads
+     * (`/app/<slug>/embed/…`) or a file of its web build
+     * (`/api/app/<id>/app/…`). A frame of a page never shows it: the page's
      * view holds the user's session on the platform. An address that hides
      * its path is one when it reads so at any depth of its escapes.
      */
     fun isAppContent(value: String, origin: String): Boolean {
         var path = Address.of(value, origin)?.path ?: return false
         repeat(5) {
-            val segments = segments(path)
-            if (segments.size >= 3 && segments[0].lowercase() == "app" && segments[2].lowercase() == "embed") return true
+            val words = segments(path).take(4).map { it.lowercase() }
+            if (words.size >= 3 && words[0] == "app" && words[2] == "embed") return true
+            if (words.size == 4 && words[0] == "api" && words[1] == "app" && words[3] == "app") return true
             val decoded = WebSurface.decodeOnce(path)
             if (decoded == path) return false
             path = decoded

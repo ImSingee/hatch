@@ -9,6 +9,7 @@
 import { signal, untracked } from 'nsh';
 import type { Language } from '../core/account';
 import { isCancelled } from '../core/errors';
+import { oneAtATime } from '../core/promises';
 import type { Ctx } from './ctx';
 
 export type LanguageState = {
@@ -55,7 +56,9 @@ export function createLanguage(
   return {
     language,
     failed,
-    async load() {
+    // One at a time: a page may change it while the first read is out, and
+    // the later read's answer is the one that stays.
+    load: oneAtATime(async () => {
       const before = shown;
       failed.set(null);
       try {
@@ -69,7 +72,7 @@ export function createLanguage(
           if (shown === 0) tell(null);
         }
       }
-    },
+    }),
     async set(next) {
       if (untracked(language) === next) return;
       const saved = await ctx.instance.setLanguage(next, controller.signal);

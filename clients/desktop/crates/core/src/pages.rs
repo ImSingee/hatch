@@ -207,7 +207,8 @@ mod tests {
         let origin = vectors["origin"].as_str().unwrap();
         let addresses = cases(&vectors, "addresses");
         let paths = cases(&vectors, "paths");
-        assert!(addresses.len() > 100 && paths.len() > 40);
+        let frames = cases(&vectors, "frames");
+        assert!(addresses.len() > 100 && paths.len() > 40 && frames.len() > 10);
         for case in addresses {
             let address = case["address"].as_str().unwrap();
             let expected = match case["place"].as_str().unwrap() {
@@ -225,7 +226,7 @@ mod tests {
             let path = case["path"].as_str().unwrap();
             assert_eq!(opens(path, origin), case["opens"], "{path:?}");
         }
-        for case in cases(&vectors, "frames") {
+        for case in frames {
             let address = case["address"].as_str().unwrap();
             assert_eq!(is_app_content(address, origin), case["app"], "{address}");
         }

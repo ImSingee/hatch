@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notices_title">开源许可声明</string>
+    <string name="could_not_start">Hatch 无法启动，请重新安装。</string>
+    <string name="could_not_open_title">无法打开 %1$s</string>
+    <string name="widget_data_left">无法删除另一账户的网页小组件留在此设备上的数据。</string>
+    <string name="could_not_open_message">%1$s\n\n你仍处于登录状态。请选择该实例重试，或更新 App。</string>
+    <string name="open_on_title">在 %1$s 上打开？</string>
+    <string name="open_on_link">此链接属于你已登录的另一个实例。</string>
+    <string name="open_on_push">此通知来自你已登录的另一个实例。</string>
+    <string name="open_on_confirm">打开</string>
+    <string name="ok">确定</string>
+    <string name="cancel">取消</string>
+    <string name="download_question">此处无法下载文件。要在浏览器中打开此页面吗？</string>
+    <string name="open_in_browser">在浏览器中打开</string>
+    <string name="not_signed_in_title">未登录 %1$s</string>
+    <string name="not_signed_in_message">请先在 Hatch 中登录该实例，再重新打开链接。</string>
+</resources>

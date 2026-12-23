@@ -26,6 +26,9 @@ interface ShellServices {
     /** The user's language as the instance stores it, null to follow the device. */
     fun languageChanged(language: String?)
 
+    /** The running engine's theme was read: whether it is a dark one. */
+    fun themeRead(isDark: Boolean)
+
     /**
      * The App sessions of [origin] ended and its account signs out: what its
      * Apps saved on this device is moved aside, before the session is
@@ -327,9 +330,10 @@ class PlatformEngineHost(
                 }
                 if (!running || read < themeKept) return@launch
                 themeKept = read
-                theme = fetched
-                events.send(HostEvent.Theme.wire, mapOf("theme" to fetched))
-                apps?.setTheme(fetched)
+                theme = fetched.nsh
+                events.send(HostEvent.Theme.wire, mapOf("theme" to fetched.nsh))
+                apps?.setTheme(fetched.nsh)
+                services.themeRead(fetched.isDark)
             }
     }
 

@@ -404,8 +404,8 @@ final class PushController: NSObject, UNUserNotificationCenterDelegate {
         guard status != 200 else { return }
         Self.log.notice("an answer from a notification was refused: \(status, privacy: .public)")
         let content = UNMutableNotificationContent()
-        content.title = status == 409 ? "Answer not needed" : "Answer not sent"
-        content.body = String((message ?? "Open the notification to answer it.").prefix(300))
+        content.title = (status == 409 ? HostText.answerNotNeeded : .answerNotSent).text()
+        content.body = String((message ?? HostText.answerInApp.text()).prefix(300))
         content.threadIdentifier = thread
         content.userInfo = ["body": ["hatchNotificationId": notificationId, "hatchOrigin": reply.origin]]
         try? await UNUserNotificationCenter.current().add(

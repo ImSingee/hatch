@@ -90,15 +90,17 @@ public enum InstancePages {
         }
     }
 
-    /// Whether `value` is what an App's web player loads
-    /// (`/app/<slug>/embed/…`). A frame of a page never shows it: the
+    /// Whether `value` is an App's own document: what its web player loads
+    /// (`/app/<slug>/embed/…`) or a file of its web build
+    /// (`/api/app/<id>/app/…`). A frame of a page never shows it: the
     /// page's view holds the user's session on the platform. An address that
     /// hides its path is one when it reads so at any depth of its escapes.
     public static func isAppContent(_ value: String, origin: String) -> Bool {
         guard var path = Address(value, origin: origin)?.path else { return false }
         for _ in 0..<5 {
-            let segments = segments(path)
-            if segments.count >= 3, segments[0].lowercased() == "app", segments[2].lowercased() == "embed" { return true }
+            let words = segments(path).prefix(4).map { $0.lowercased() }
+            if words.count >= 3, words[0] == "app", words[2] == "embed" { return true }
+            if words.count == 4, words[0] == "api", words[1] == "app", words[3] == "app" { return true }
             let decoded = WebSurface.decodeOnce(path)
             if decoded == path { return false }
             path = decoded
