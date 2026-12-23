@@ -58,6 +58,9 @@ objc2-user-notifications = { version = "0.3", default-features = false, features
 nsh-platform-windows = "=0.10.1"
 # The release NSH uses, with the Win32 parts the host calls itself.
 windows = { version = "0.62", features = [
+  "Data_Xml_Dom",
+  "Foundation_Collections",
+  "UI_Notifications",
   "Wdk_System_SystemServices",
   "Win32_Foundation",
   "Win32_Graphics_Direct2D_Common",
@@ -78,10 +81,13 @@ windows = { version = "0.62", features = [
   "Win32_UI_HiDpi",
   "Win32_UI_Input_KeyboardAndMouse",
   "Win32_UI_Input_Pointer",
+  "Win32_UI_Notifications",
   "Win32_UI_Shell",
   "Win32_UI_WindowsAndMessaging",
 ] }
+windows-core = "0.62"
 windows-registry = "0.101"
+sha2 = "0.11"
 # The web Apps' views, at the release NSH's own web view uses.
 webview2-com = "0.39"
 

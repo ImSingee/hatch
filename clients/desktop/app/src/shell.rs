@@ -74,6 +74,22 @@ impl DesktopShell {
         self.paths.root()
     }
 
+    /// The id and the name the system's notifications are sent under; a
+    /// smoke run sends none.
+    #[cfg(windows)]
+    pub fn notifies_as(&self) -> Option<(String, String)> {
+        self.smoke.is_none().then(|| self.paths.app_id())
+    }
+
+    /// Whether the program alone, without `HATCH_DESKTOP_PROFILE`, starts
+    /// this copy.
+    #[cfg(windows)]
+    pub fn starts_by_itself(&self) -> bool {
+        let id = crate::platform::bundle_id();
+        let development = crate::platform::development_run();
+        self.paths.is_default_of(id.as_deref(), development)
+    }
+
     /// Where WebView2 keeps its own files.
     #[cfg(windows)]
     pub fn web_data(&self) -> std::path::PathBuf {

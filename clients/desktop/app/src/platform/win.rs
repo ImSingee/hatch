@@ -3,7 +3,7 @@
 //! app is activated. Work for the UI thread is queued and the window is
 //! posted a message to run it.
 
-use super::{win_apps, win_links, win_menu};
+use super::{win_apps, win_links, win_menu, win_notices};
 use crate::builtin;
 use crate::shell::DesktopHost;
 use hatch_desktop_core::chunks;
@@ -30,19 +30,22 @@ use windows::Win32::Security::Credentials::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Ole::OleInitialize;
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
+use windows::Win32::UI::Controls::{
+    TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TDF_ALLOW_DIALOG_CANCELLATION,
+    TDF_POSITION_RELATIVE_TO_WINDOW, TDF_SIZE_TO_CONTENT, TaskDialogIndirect,
+};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    GetClientRect, GetMessageW, IDC_ARROW, IDOK, LoadCursorW, MB_DEFBUTTON2, MB_ICONERROR,
-    MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_OKCANCEL, MINMAXINFO, MSG, MessageBoxW,
-    MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW, SIZE_MINIMIZED, SW_SHOW,
-    SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, WINDOW_EX_STYLE,
-    WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COMMAND, WM_COPYDATA, WM_DESTROY,
-    WM_DPICHANGED, WM_GETMINMAXINFO, WM_INITMENU, WM_MOVE, WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND,
-    WNDCLASSEXW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
+    GetClientRect, GetMessageW, IDC_ARROW, IDCANCEL, IDOK, LoadCursorW, MB_ICONERROR, MB_OK,
+    MINMAXINFO, MSG, MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage, RegisterClassExW,
+    SIZE_MINIMIZED, SW_SHOW, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
+    ShowWindow, WINDOW_EX_STYLE, WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COMMAND,
+    WM_COPYDATA, WM_DESTROY, WM_DPICHANGED, WM_GETMINMAXINFO, WM_INITMENU, WM_MOVE, WM_SETFOCUS,
+    WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
@@ -94,24 +97,6 @@ pub(super) fn main_hwnd() -> Option<HWND> {
         raw => Some(HWND(raw as *mut c_void)),
     }
 }
-
-/// Downloads are not saved on Windows yet.
-pub fn downloads_folder() -> Option<PathBuf> {
-    None
-}
-
-pub fn mark_download(_file: &std::path::Path) {}
-
-pub fn downloaded(_file: &std::path::Path) {}
-
-/// The instance's notifications do not show on Windows yet.
-pub fn notifications() -> bool {
-    false
-}
-
-pub fn notify(_notice: hatch_desktop_core::notices::Notice) {}
-
-pub fn withdraw(_which: hatch_desktop_core::notices::Withdraw) {}
 
 /// The window the queue wakes.
 #[cfg(test)]
@@ -210,30 +195,6 @@ fn engine_hwnd() -> Option<HWND> {
     with_window(|shown| shown.engine.as_ref().map(|e| e.hwnd())).flatten()
 }
 
-/// Windows apps have no bundle id: the profile comes from the variable.
-pub fn bundle_id() -> Option<String> {
-    None
-}
-
-/// `None`: the app has no installed layout on Windows yet, and an update
-/// replaces the whole directory of the executable.
-pub fn installation() -> Option<hatch_desktop_core::updates::App> {
-    None
-}
-
-/// Only an update restarts the app.
-pub fn start_again(_executable: &std::path::Path) -> std::io::Result<()> {
-    Err(std::io::ErrorKind::Unsupported.into())
-}
-
-/// A debug build (`cargo run`). Windows has no app bundle to tell a
-/// development copy by, and the released app is a release build; a release
-/// build run from the repository needs `HATCH_DESKTOP_PROFILE` to keep off
-/// the released data.
-pub fn development_run() -> bool {
-    cfg!(debug_assertions)
-}
-
 pub fn quit(code: u8) {
     EXIT_CODE.store(code, Ordering::SeqCst);
     on_main(Box::new(|| {
@@ -262,27 +223,58 @@ fn alert(text: &str) {
     }
 }
 
-/// A message box on the window; its buttons are the system's own, whatever
-/// the question names them.
+/// A dialog on the window.
 pub fn ask(question: Question, answer: Agreed) {
     on_main(Box::new(move || {
-        let style = match question.accept {
-            // Return presses the default button.
-            Some(_) if question.sudden => MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2,
-            Some(_) => MB_OKCANCEL | MB_ICONQUESTION,
-            None => MB_OK | MB_ICONINFORMATION,
-        };
-        // SAFETY: a modal message box with strings that live through it.
-        let chosen = unsafe {
-            MessageBoxW(
-                main_hwnd(),
-                &HSTRING::from(question.message),
-                &HSTRING::from(question.title),
-                style,
-            )
-        };
-        answer(chosen == IDOK);
+        let agreed = shown(&question).unwrap_or_else(|error| {
+            log::error!("hatch: a dialog did not show: {error}");
+            false
+        });
+        answer(agreed);
     }));
+}
+
+/// Shows `question` until it is answered; whether the user agreed.
+fn shown(question: &Question) -> windows::core::Result<bool> {
+    let (title, message) = (
+        HSTRING::from(&question.title),
+        HSTRING::from(&question.message),
+    );
+    let name = |text: &Option<String>, other: &str| HSTRING::from(text.as_deref().unwrap_or(other));
+    let (accept, decline) = (
+        name(&question.accept, "OK"),
+        name(&question.decline, "Cancel"),
+    );
+    let mut buttons = vec![TASKDIALOG_BUTTON {
+        nButtonID: IDOK.0,
+        pszButtonText: PCWSTR(accept.as_ptr()),
+    }];
+    if question.accept.is_some() {
+        buttons.push(TASKDIALOG_BUTTON {
+            nButtonID: IDCANCEL.0,
+            pszButtonText: PCWSTR(decline.as_ptr()),
+        });
+    }
+    let config = TASKDIALOGCONFIG {
+        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
+        hwndParent: main_hwnd().unwrap_or_default(),
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION
+            | TDF_POSITION_RELATIVE_TO_WINDOW
+            | TDF_SIZE_TO_CONTENT,
+        pszWindowTitle: w!("Hatch"),
+        pszMainInstruction: PCWSTR(title.as_ptr()),
+        pszContent: PCWSTR(message.as_ptr()),
+        cButtons: buttons.len() as u32,
+        pButtons: buttons.as_ptr(),
+        // Return, which presses it, may be meant for what a sudden dialog
+        // covers.
+        nDefaultButton: if question.sudden { IDCANCEL.0 } else { IDOK.0 },
+        ..Default::default()
+    };
+    let mut chosen = 0;
+    // SAFETY: a modal dialog of strings and buttons that live through it.
+    unsafe { TaskDialogIndirect(&config, Some(&mut chosen), None, None)? };
+    Ok(chosen == IDOK.0)
 }
 
 /// The Credential Manager: a token in generic credentials named
@@ -608,6 +600,7 @@ fn run_window(host: Arc<DesktopHost>) -> ExitCode {
             log::warn!("hatch: OLE: {error}");
         }
     }
+    win_notices::listen(host.clone());
     let hwnd = match make_window() {
         Ok(hwnd) => hwnd,
         Err(error) => {
@@ -621,11 +614,15 @@ fn run_window(host: Arc<DesktopHost>) -> ExitCode {
         engine: None,
     }));
     MAIN.store(hwnd.0 as isize, Ordering::SeqCst);
-    let (does, takes) = (host.clone(), host.clone());
+    let (does, takes, update, updates) = (host.clone(), host.clone(), host.clone(), host.clone());
     win_menu::serve(
         hwnd,
-        move |command| does.menu(command),
-        move || takes.takes_menu(),
+        win_menu::Serves {
+            does: Box::new(move |command| does.menu(command)),
+            takes: Box::new(move || takes.takes_menu()),
+            update: Box::new(move || update.update_item()),
+            updates: Box::new(move || updates.update_pressed()),
+        },
     );
     let opener = host.clone();
     win_links::serve(

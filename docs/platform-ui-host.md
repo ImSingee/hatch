@@ -14,9 +14,8 @@ The desktop host for macOS and Windows is `clients/desktop` (Rust, NSH
 session check, `url.open`, `theme.changed`, `language.changed` and
 `instances.choose`, answers `@hatch/ui`'s own `hatch.theme.get` and
 `hatch.nav.*` on every engine (as iOS does), and runs the instance's
-package, Apps (1.1), the Desk's widgets (1.2), `links` (1.6) and, on macOS so
-far, `downloads` (1.8). The rest of 1.1 to 1.8 comes in later changes, and it
-lists what it serves in `hello`'s capabilities.
+package, Apps (1.1), the Desk's widgets (1.2), `links` (1.6) and
+`downloads` (1.8). It lists what it serves in `hello`'s capabilities.
 
 This document is the contract for anyone writing a host. The types and
 validators are in `app/host/contract.ts`; keep the two in step.
@@ -799,14 +798,14 @@ because a browser still held them, goes at a later launch), and loads its page
 with `platform=windows`. An address that does not load is asked of no one, and
 the page or the frame stays as it is. WebView2 shows what an address answers
 before the host can look at it, so one of the instance that may be a file
-(`/api/app/`) does not load either. A form sent with
+(`/api/app/`) is asked for as a file and never shows. A form sent with
 GET counts as a followed link, and so does any address a frame that already
 shows something goes to within seconds of a click. An address for another app
 opens only when an app registered its scheme for links and it is none of the
 system's own (`shell:`, `search-ms:`, every `ms-` one and those Chromium
 refuses): Windows would start programs with the rest. A page may ask the user
-to read the clipboard; its other permission requests are denied. Its downloads
-are not saved yet. Its `alert`, `confirm` and `prompt` are dialogs on the window
+to read the clipboard; its other permission requests are denied, but it may save
+several files. Its `alert`, `confirm` and `prompt` are dialogs on the window
 under the same rules as macOS's sheets, but for one: the window does not close
 while a dialog shows, so a page that asks without end keeps Hatch open until
 the user ends it in the Task Manager. WebView2 opens its own panel for
@@ -1019,7 +1018,7 @@ it.
 
 #### Notifications on the desktop
 
-The desktop host on macOS shows the notifications of the instance its
+The desktop host shows the notifications of the instance its
 signed-in engine runs in the system's own, while the app runs, its window
 open or closed. It asks nothing of the UI and lists no `push`: no device is
 registered with the instance, so routes do not apply, and it shows what
@@ -1057,8 +1056,10 @@ user opened (1.6, `/notifications/log/<id>`), switching to its instance
 without asking. With `autoOpenUrl` it opens the notification's link: a page
 the UI has a screen for in the app, any other `http`, `https`, `mailto` or
 `tel` address through the system. A link of another scheme opens the
-notification instead, and one that names another instance asks first. Windows
-shows none yet.
+notification instead, and one that names another instance asks first.
+
+Windows asks no permission: the settings turn the app's toasts off. Its toasts
+stay in the notification center after the app quit, and pressing one starts it.
 
 #### Links: `hatch.host.link.open` (1.6)
 
@@ -2409,8 +2410,8 @@ Not in this slice:
   and downloads (1.8), the Android host (`clients/android`) all but those
   and push (1.3) so far, and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
-  widgets and links, and downloads and notifications on macOS (the Expo and
-  Tauri apps will not host the platform UI);
+  widgets, links, downloads and notifications (the Expo and Tauri apps
+  will not host the platform UI);
 - in the iOS and Android hosts, a native App's host calls under way
   finish after its session closes, and a running native App whose
   release key is revoked keeps running until it closes (the next open

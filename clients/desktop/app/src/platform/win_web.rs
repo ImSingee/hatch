@@ -7,12 +7,13 @@
 //! WebView2 has no window of ours to give it the mouse, so the engine's
 //! window passes that on. The keyboard is its own once it has the focus.
 
-use super::win_apps::{Slot, ended, leave_app, open_link, origin, parked};
+use super::win_apps::{Slot, ended, host, leave_app, open_link, origin, parked};
 use super::win_dialog::{self, Dialog};
+use super::win_downloads;
 use hatch_desktop_core::apps::OpenFailure;
 use hatch_desktop_core::apps::sessions::{Ended, Started, WebStart};
 use hatch_desktop_core::apps::web::{
-    Decision, Loaded, NavigationType, Question, WebSurface, dialog_text,
+    Decision, Loaded, NavigationType, Question, WebSurface, dialog_text, is_attachment,
 };
 use nsh_platform_windows::{ComponentContext, FocusDirection, Placement};
 use std::cell::{Cell, RefCell};
@@ -81,7 +82,7 @@ fn document(url: &str) -> &str {
 }
 
 /// A string a WebView2 call fills in, freed here.
-fn text(get: impl FnOnce(*mut PWSTR) -> WinResult<()>) -> WinResult<String> {
+pub(super) fn text(get: impl FnOnce(*mut PWSTR) -> WinResult<()>) -> WinResult<String> {
     let mut out = PWSTR::null();
     get(&raw mut out)?;
     Ok(take_pwstr(out))
@@ -164,6 +165,104 @@ fn environment_made(made: WinResult<ICoreWebView2Environment>) {
     }
 }
 
+/// The browser process of `environment` is gone, as each of its views says:
+/// the next web App starts another.
+fn browser_stopped(environment: &ICoreWebView2Environment) {
+    let runs = BROWSER
+        .with_borrow(|browser| matches!(browser, Browser::Runs(running) if running == environment));
+    if runs {
+        BROWSER.take();
+        win_downloads::browser_stopped();
+    }
+}
+
+/// Whether WebView2 shows what has the MIME type `kind` in the page, not as
+/// a file: Chromium's lists (`blink/common/mime_util/mime_util.cc` and
+/// `media/base/mime_util_internal.cc`). One that only some of its builds
+/// show counts as a file, which is saved.
+fn shows(kind: &str) -> bool {
+    let kind = kind.split(';').next().unwrap_or_default().trim();
+    let kind = kind.to_ascii_lowercase();
+    match kind.split_once('/') {
+        Some(("image", sub)) => matches!(
+            sub,
+            "jpeg"
+                | "pjpeg"
+                | "jpg"
+                | "webp"
+                | "png"
+                | "apng"
+                | "gif"
+                | "bmp"
+                | "vnd.microsoft.icon"
+                | "x-icon"
+                | "x-xbitmap"
+                | "x-png"
+                | "avif"
+                | "svg+xml"
+        ),
+        Some(("audio", sub)) => matches!(
+            sub,
+            "wav"
+                | "x-wav"
+                | "webm"
+                | "ogg"
+                | "flac"
+                | "mpeg"
+                | "mp3"
+                | "x-mp3"
+                | "mp4"
+                | "aac"
+                | "x-m4a"
+        ),
+        Some(("video", sub)) => matches!(sub, "webm" | "mp4" | "x-m4v" | "3gpp"),
+        // Every other text is shown.
+        Some(("text", sub)) => !matches!(
+            sub,
+            "calendar"
+                | "x-calendar"
+                | "x-vcalendar"
+                | "vcalendar"
+                | "vcard"
+                | "x-vcard"
+                | "directory"
+                | "ldif"
+                | "qif"
+                | "x-qif"
+                | "x-csv"
+                | "x-vcf"
+                | "rtf"
+                | "comma-separated-values"
+                | "csv"
+                | "tab-separated-values"
+                | "tsv"
+                | "ofx"
+                | "vnd.sun.j2me.app-descriptor"
+                | "x-ms-iqy"
+                | "x-ms-odc"
+                | "x-ms-rqy"
+                | "x-ms-contact"
+        ),
+        Some(("application", sub)) => {
+            matches!(
+                sub,
+                "json"
+                    | "pdf"
+                    | "ogg"
+                    | "xml"
+                    | "atom+xml"
+                    | "rss+xml"
+                    | "xhtml+xml"
+                    | "ecmascript"
+                    | "javascript"
+                    | "x-ecmascript"
+                    | "x-javascript"
+            ) || sub.ends_with("+json")
+        }
+        _ => false,
+    }
+}
+
 // ---- a session's view ----
 
 struct View {
@@ -171,6 +270,10 @@ struct View {
     composition: ICoreWebView2CompositionController,
     controller: ICoreWebView2Controller,
     web: ICoreWebView2,
+    /// The downloads its pages began that still run: they need the view.
+    saves: Cell<usize>,
+    /// The session ended: the view goes with its last download.
+    closing: Cell<bool>,
 }
 
 pub struct WebApp {
@@ -188,6 +291,11 @@ pub struct WebApp {
     /// The sign-in's address and form.
     sign_in: (String, String),
     started: RefCell<Option<Started>>,
+    /// WebView2's own folder.
+    folder: RefCell<PathBuf>,
+    /// The addresses asked for as files, each until its answer comes: one
+    /// may be asked for twice.
+    asked: RefCell<Vec<String>>,
     /// `None` until WebView2 made it, and once the session stopped.
     view: RefCell<Option<Rc<View>>>,
     stopped: Cell<bool>,
@@ -220,6 +328,8 @@ impl WebApp {
             page: start.page,
             sign_in: (start.handoff.consume_url.clone(), start.handoff.body()),
             started: RefCell::new(Some(started)),
+            folder: RefCell::default(),
+            asked: RefCell::default(),
             view: RefCell::new(None),
             stopped: Cell::new(false),
             engine: Cell::new(None),
@@ -236,6 +346,7 @@ impl WebApp {
     /// Makes the view and signs it in; `started` hears when the App's page
     /// showed or failed.
     pub fn open(self: &Rc<Self>, folder: &Path) {
+        self.folder.replace(folder.to_owned());
         let this = self.clone();
         environment(
             folder,
@@ -295,12 +406,14 @@ impl WebApp {
             composition,
             controller,
             web,
+            saves: Cell::new(0),
+            closing: Cell::new(false),
         });
         if self.stopped.get() {
             view.close();
             return Ok(());
         }
-        view.configure()?;
+        view.configure(&self.folder.borrow())?;
         self.listen(&view)?;
         self.view.replace(Some(view.clone()));
         if let Some(engine) = self.engine.get() {
@@ -683,33 +796,64 @@ impl WebApp {
                 }
             }
         });
-        let dialog = hear!(ScriptDialogOpeningEventHandler, |this, web, args| {
-            if let (Some(web), Some(args)) = (web, args) {
-                this.asks_dialog(&web, args)?;
+        let me = self.me.clone();
+        let dialog = ScriptDialogOpeningEventHandler::create(Box::new(move |web, args| {
+            let (Some(web), Some(args)) = (web, args) else {
+                return Ok(());
+            };
+            match me.upgrade().filter(|app| !app.stopped.get()) {
+                Some(app) => app.asks_dialog(&web, args),
+                // The page may go; anything else it asks is dismissed.
+                // SAFETY: WebView2 calls on the event's live arguments.
+                None => unsafe {
+                    let mut kind = COREWEBVIEW2_SCRIPT_DIALOG_KIND::default();
+                    args.Kind(&mut kind)?;
+                    match kind {
+                        COREWEBVIEW2_SCRIPT_DIALOG_KIND_BEFOREUNLOAD => args.Accept(),
+                        _ => Ok(()),
+                    }
+                },
             }
-        });
+        }));
         let permission = hear!(PermissionRequestedEventHandler, |_t, _s, args| {
             if let Some(args) = args {
                 let mut kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
                 // SAFETY: WebView2 calls on the event's live arguments.
                 unsafe {
                     args.PermissionKind(&mut kind)?;
-                    // Reading the clipboard is asked of the user, by
-                    // WebView2 itself. The app offers Apps nothing else.
-                    if kind != COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ {
-                        args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
+                    match kind {
+                        // Asked of the user, by WebView2 itself.
+                        COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ => {}
+                        // The host decides on each download.
+                        COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS => {
+                            args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
+                        }
+                        // The app offers Apps nothing else.
+                        _ => args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?,
                     }
                 }
             }
         });
-        let failed = hear!(ProcessFailedEventHandler, |this, _s, args| {
-            if let Some(args) = args {
-                let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
-                // SAFETY: a WebView2 call on the event's live arguments.
-                unsafe { args.ProcessFailedKind(&mut kind)? };
-                this.process_failed(kind);
+        let (me, environment) = (self.me.clone(), view.environment.clone());
+        let failed = ProcessFailedEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            // SAFETY: a WebView2 call on the event's live arguments.
+            unsafe { args.ProcessFailedKind(&mut kind)? };
+            let browser = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
+            // Also from the view of an App that closed, which waits for its
+            // download.
+            if browser {
+                browser_stopped(&environment);
             }
-        });
+            // The other processes come back by themselves.
+            if (browser || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)
+                && let Some(this) = me.upgrade().filter(|this| !this.stopped.get())
+            {
+                this.crashed();
+            }
+            Ok(())
+        }));
         let external = hear!(LaunchingExternalUriSchemeEventHandler, |_t, _s, args| {
             // What may leave the app does as its navigation is decided.
             if let Some(args) = args {
@@ -717,16 +861,24 @@ impl WebApp {
                 unsafe { args.SetCancel(true)? };
             }
         });
-        let download = hear!(DownloadStartingEventHandler, |_t, _s, args| {
-            if let Some(args) = args {
-                log::info!("hatch: a web App's download is not saved on Windows yet");
-                // SAFETY: WebView2 calls on the event's live arguments.
-                unsafe {
+        let me = self.me.clone();
+        let download = DownloadStartingEventHandler::create(Box::new(move |_, args| {
+            let Some(args) = args else { return Ok(()) };
+            let app = me.upgrade().filter(|app| !app.stopped.get());
+            let saved = match app {
+                Some(app) => app.saves(&args),
+                None => Ok(false),
+            };
+            // SAFETY: WebView2 calls on the event's live arguments.
+            unsafe {
+                // WebView2 shows nothing of its own.
+                args.SetHandled(true)?;
+                if !matches!(saved, Ok(true)) {
                     args.SetCancel(true)?;
-                    args.SetHandled(true)?;
                 }
             }
-        });
+            saved.map(drop)
+        }));
         let cursor = hear!(CursorChangedEventHandler, |this, sender, _args| {
             if let Some(sender) = sender {
                 let mut cursor = HCURSOR::default();
@@ -881,15 +1033,25 @@ impl WebApp {
             let decision = surface.decide_load(&url, top, kind);
             // An address of the instance that may be a file: WebView2 shows
             // what it answers before anyone can look at it, and the App's
-            // page gives way to nothing else.
+            // page gives way to nothing else. So it is asked for as a file.
             let stays = top
                 && decision == Decision::Load
                 && surface.answer(&url, true, 200, false, true) == Loaded::Drop;
             (
-                if stays { Decision::Block } else { decision },
+                if stays { Decision::Download } else { decision },
                 surface.ready,
             )
         };
+        if decision == Decision::Download {
+            // SAFETY: WebView2 calls on the event's live arguments, with a
+            // string that lives through them. What a form sends is not in
+            // them, so its address is not asked again without it.
+            let sends =
+                flag(|out| unsafe { args.RequestHeaders()?.Contains(w!("Content-Type"), out) });
+            if !sends {
+                self.ask_for_file(url.clone());
+            }
+        }
         if self.act(decision) {
             // One refused earlier may never have been asked for.
             self.refused
@@ -932,6 +1094,80 @@ impl WebApp {
                 environment.CreateWebResourceResponse(None, 204, w!("No Content"), w!(""))?;
             args.SetResponse(&nothing)
         }
+    }
+
+    /// Has the page fetch `url` as a file: its answer comes to
+    /// [`Self::saves`] and the page stays.
+    fn ask_for_file(&self, url: String) {
+        let Some(view) = self.view() else { return };
+        let address = serde_json::to_string(&url).expect("a string");
+        let script = format!(
+            "(()=>{{const a=document.createElement('a');a.href={address};a.download='';a.click()}})()"
+        );
+        self.asked.borrow_mut().push(url);
+        // SAFETY: a WebView2 call on the live view, with a string that lives
+        // through it.
+        if let Err(error) = unsafe { view.web.ExecuteScript(&HSTRING::from(script), None) } {
+            log::warn!("hatch: a file was not asked for: {error}");
+        }
+    }
+
+    /// A download begins; whether the host saves it.
+    fn saves(&self, args: &ICoreWebView2DownloadStartingEventArgs) -> WinResult<bool> {
+        // SAFETY: WebView2 calls on the event's live arguments.
+        let (url, header, kind, why) = unsafe {
+            let operation = args.DownloadOperation()?;
+            let mut why = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
+            operation.InterruptReason(&mut why)?;
+            (
+                text(|out| operation.Uri(out))?,
+                text(|out| operation.ContentDisposition(out))?,
+                text(|out| operation.MimeType(out))?,
+                why,
+            )
+        };
+        let (asked, again) = {
+            let mut asked = self.asked.borrow_mut();
+            let same = |asked: &String| document(asked) == document(&url);
+            let at = asked.iter().position(same);
+            let one = at.map(|at| asked.swap_remove(at)).is_some();
+            (one, asked.iter().any(same))
+        };
+        // WebView2 tells no status, only why it does not save the answer: the
+        // user hears that. It has one reason for a 404 and for a 204, which
+        // would need no word.
+        let refused = why != COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE;
+        let decision = {
+            let surface = self.surface.borrow();
+            // A page, not a file: it would have taken the App's place.
+            let saves = || {
+                let status = if refused { 404 } else { 200 };
+                let (attachment, shows) = (is_attachment(&header), shows(&kind));
+                surface.answer(&url, true, status, attachment, shows) == Loaded::Save
+            };
+            // Of two loads at once the first is never asked for, and what
+            // [`Self::requests`] has for it goes to one of the files.
+            if asked && (!saves() || refused && again) {
+                Decision::Block
+            } else {
+                surface.decide_download(&url)
+            }
+        };
+        if decision != Decision::Download {
+            self.act(decision);
+            return Ok(false);
+        }
+        let (Some(host), Some(view)) = (host(), self.view()) else {
+            return Ok(false);
+        };
+        let origin = self.surface.borrow().origin.clone();
+        view.saves.set(view.saves.get() + 1);
+        let holds = view.clone();
+        let saved = win_downloads::take(&host, &origin, args, Box::new(move || holds.saved()));
+        if matches!(saved, Ok(false)) {
+            view.saves.set(view.saves.get() - 1);
+        }
+        saved
     }
 
     /// A load of the page ended.
@@ -1029,16 +1265,8 @@ impl WebApp {
         true
     }
 
-    fn process_failed(&self, kind: COREWEBVIEW2_PROCESS_FAILED_KIND) {
-        let browser = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
-        if browser {
-            // The next web App starts another.
-            BROWSER.take();
-        }
-        // The other processes come back by themselves.
-        if (browser || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED)
-            && !self.failed("the page crashed as it loaded")
-        {
+    fn crashed(&self) {
+        if !self.failed("the page crashed as it loaded") {
             ended(&self.session, Ended::Crashed);
         }
     }
@@ -1127,13 +1355,19 @@ impl WebApp {
 
 impl View {
     /// Nothing of a browser around the page.
-    fn configure(&self) -> WinResult<()> {
+    fn configure(&self, folder: &Path) -> WinResult<()> {
         // SAFETY: WebView2 calls on the live view.
         unsafe {
             self.controller.SetIsVisible(false)?;
             self.controller
                 .cast::<ICoreWebView2Controller3>()?
                 .SetShouldDetectMonitorScaleChanges(false)?;
+            // Nothing is saved there: it names a download, and only where a
+            // file of the name is does WebView2 number it.
+            self.web
+                .cast::<ICoreWebView2_13>()?
+                .Profile()?
+                .SetDefaultDownloadFolderPath(&HSTRING::from(folder.join("downloads").as_path()))?;
             let settings = self.web.Settings()?;
             settings.SetAreDefaultScriptDialogsEnabled(false)?;
             settings.SetAreDevToolsEnabled(false)?;
@@ -1181,8 +1415,29 @@ impl View {
         }
     }
 
-    /// Ends the view, and deletes what its profile left on disk.
+    /// The session ended. What its page downloads goes on without the page.
     fn close(&self) {
+        if self.saves.get() == 0 {
+            return self.shut();
+        }
+        self.closing.set(true);
+        // SAFETY: WebView2 calls on the live view.
+        unsafe {
+            let _ = self.controller.SetIsVisible(false);
+            let _ = self.web.Navigate(w!("about:blank"));
+        }
+    }
+
+    /// One of its downloads ended.
+    fn saved(&self) {
+        self.saves.set(self.saves.get() - 1);
+        if self.closing.get() && self.saves.get() == 0 {
+            self.shut();
+        }
+    }
+
+    /// Ends the view, and deletes what its profile left on disk.
+    fn shut(&self) {
         // SAFETY: WebView2 calls on the live view, not used afterwards.
         unsafe {
             let deleted = self
