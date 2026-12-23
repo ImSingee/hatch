@@ -46,6 +46,7 @@ import {
   canSend,
   compositionGate,
   compositionHoldsSend,
+  editAfterComposition,
   sendAfterComposition,
 } from './rules';
 import type { Attachment } from './rules';
@@ -212,11 +213,16 @@ function hasElements(element: JSX.Element): boolean {
     : element !== undefined && element !== null && typeof element !== 'boolean';
 }
 
+/** Runs `run` after `ms` milliseconds; returns what cancels it. */
+function after(ms: number, run: () => void): () => void {
+  const timer = setTimeout(run, ms);
+  return () => clearTimeout(timer);
+}
+
 /** The composer's input, once it is made: what the send button blurs and
  * focuses while it ends a composition. */
 function inputHandle() {
   let input: InputRef | undefined;
-  let committed: (() => void) | null = null;
   return {
     bind(ref: InputRef) {
       input = ref;
@@ -227,17 +233,9 @@ function inputHandle() {
     focus() {
       input?.focus();
     },
-    /** Ends the composition, whose letters stay in the text, then does
-     * `next`. */
-    commit(next: () => void) {
-      committed = next;
+    /** Ends the composition: what it composed stays in the text. */
+    commit() {
       input?.commitComposition();
-    },
-    /** The composition ended, by `commit` or otherwise. */
-    compositionEnded() {
-      const next = committed;
-      committed = null;
-      next?.();
     },
     /** Puts `text` in place of `start` to `end`, as the user's own edit. */
     replace(start: number, end: number, text: string) {
@@ -432,11 +430,15 @@ export function Composer(props: ComposerProps): JSX.Element {
   const gate = compositionGate();
   const composing = signal(false);
   const mention = mentionState(props, text.get, composing);
+  const handle = inputHandle();
+  const afterCommit = editAfterComposition({ commit: handle.commit, after });
+  cleanup(() => afterCommit.cancel());
   const field = {
     get: text.get,
     set(next: string) {
       batch(() => {
         mention.changed(untracked(text.get), next);
+        afterCommit.changed();
         text.set(next);
       });
     },
@@ -495,7 +497,6 @@ export function Composer(props: ComposerProps): JSX.Element {
     }
   };
 
-  const handle = inputHandle();
   const afterComposition = sendAfterComposition({
     blur: handle.blur,
     focus: handle.focus,
@@ -503,10 +504,7 @@ export function Composer(props: ComposerProps): JSX.Element {
       if (untracked(ready)) deliver();
     },
     keyboardShown: () => untracked(keyboardFrame).height > 0,
-    after: (ms, run) => {
-      const timer = setTimeout(run, ms);
-      return () => clearTimeout(timer);
-    },
+    after,
     // A browser's tap ends after the press: see `sendAfterComposition`.
     refocus: !webRuntime,
   });
@@ -527,7 +525,7 @@ export function Composer(props: ComposerProps): JSX.Element {
     gate.update(now);
     composing.set(now);
     if (now) return;
-    handle.compositionEnded();
+    afterCommit.ended();
     afterComposition.compositionEnded();
   };
 
@@ -541,7 +539,7 @@ export function Composer(props: ComposerProps): JSX.Element {
     handle.focus();
     // Letters being composed are part of what the mention replaces: they
     // reach the text first.
-    if (untracked(composing)) handle.commit(() => put(option));
+    if (untracked(composing)) afterCommit.start(() => put(option));
     else put(option);
   };
 

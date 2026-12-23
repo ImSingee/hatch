@@ -182,6 +182,63 @@ export function sendAfterComposition(io: CommitIo) {
   };
 }
 
+/** How long an edit waits for the text of a composition it ended, in
+ * milliseconds, once the composition is over. */
+export const COMMITTED_TEXT_MS = 100;
+
+/**
+ * An edit of the text made while an input method composes: it ends the
+ * composition and runs once the composed letters are in the text. The hosts
+ * differ in when that is: macOS reports the composition's end and then the
+ * text, others the text first, and Android's text has the letters all along
+ * and reports nothing new, so the wait has an end.
+ */
+export function editAfterComposition(io: {
+  /** Ends the composition, keeping what it composed. */
+  commit: () => void;
+  /** Runs `run` after `ms` milliseconds; returns what cancels it. */
+  after: (ms: number, run: () => void) => () => void;
+}) {
+  let edit: (() => void) | null = null;
+  let changed = false;
+  let ended = false;
+  let cancel: (() => void) | null = null;
+  // Never from within the input's own report: the edit changes the input.
+  const run = (ms: number) => {
+    cancel?.();
+    cancel = io.after(ms, () => {
+      cancel = null;
+      const next = edit;
+      edit = null;
+      next?.();
+    });
+  };
+  return {
+    start(next: () => void) {
+      edit = next;
+      changed = false;
+      ended = false;
+      io.commit();
+    },
+    /** The text changed. */
+    changed() {
+      changed = true;
+      if (edit && ended) run(0);
+    },
+    /** The composition ended. */
+    ended() {
+      ended = true;
+      if (edit) run(changed ? 0 : COMMITTED_TEXT_MS);
+    },
+    /** The composer goes away: an edit still waiting never happens. */
+    cancel() {
+      cancel?.();
+      cancel = null;
+      edit = null;
+    },
+  };
+}
+
 /**
  * Follows an input's composition, to tell a Return that sends from one
  * that only picks a candidate. Desktops report the composition's end and
