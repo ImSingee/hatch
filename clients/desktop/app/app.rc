@@ -1,0 +1,27 @@
+// The program's icon, and what Windows says of it (its Properties, the Task
+// Manager). app/build.rs gives the version.
+1 ICON "icons/Hatch.ico"
+
+1 VERSIONINFO
+FILEVERSION VERSION_NUMBERS
+PRODUCTVERSION VERSION_NUMBERS
+FILEOS 0x40004
+FILETYPE 0x1
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "Hatch"
+      VALUE "FileVersion", VERSION_TEXT
+      VALUE "InternalName", "hatch-desktop"
+      VALUE "OriginalFilename", "hatch-desktop.exe"
+      VALUE "ProductName", "Hatch"
+      VALUE "ProductVersion", VERSION_TEXT
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 0x4B0
+  END
+END

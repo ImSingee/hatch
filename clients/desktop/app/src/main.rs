@@ -199,7 +199,10 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         .build()
         .map_err(|e| format!("the I/O runtime did not start: {e}"))?;
     // The credential store is asked once the window shows (`Host::launch`).
-    let store = InstanceStore::open(Some(paths.instances_file()), credentials);
+    let mut store = InstanceStore::open(Some(paths.instances_file()), credentials);
+    if let Some(settings) = paths.tauri_settings_file() {
+        store.adopt(&settings);
+    }
     // Only a list read whole names all the storage in use: one that could
     // not be read leaves every instance's storage as it is.
     if store.whole() {

@@ -20,6 +20,9 @@ pub const PROFILE_ID: &str = "app.hatch.desktop.next";
 #[derive(Debug, Clone)]
 pub struct Paths {
     root: PathBuf,
+    /// Where the Tauri app of the same id kept its settings, if the system
+    /// says: the app starts without.
+    before: Option<PathBuf>,
     profile: Option<String>,
 }
 
@@ -89,14 +92,19 @@ impl Paths {
                 "HATCH_DESKTOP_PROFILE {name:?} is not 1 to 32 of a-z, 0-9 and -"
             ));
         }
-        let root = data_home()?.join(id(profile.as_deref()));
-        Ok(Self { root, profile })
+        let id = id(profile.as_deref());
+        Ok(Self {
+            root: data_home()?.join(&id),
+            before: settings_home().map(|home| home.join(&id)),
+            profile,
+        })
     }
 
     /// Everything under `root`, for a run that keeps nothing (smoke) and
     /// for tests.
     pub fn at(root: PathBuf) -> Self {
         Self {
+            before: Some(root.clone()),
             root,
             profile: None,
         }
@@ -114,6 +122,12 @@ impl Paths {
             None => "Hatch".into(),
         };
         (id(self.profile.as_deref()), name)
+    }
+
+    /// Whether this is the released app's own copy.
+    #[cfg(windows)]
+    pub fn is_released(&self) -> bool {
+        self.profile.is_none()
     }
 
     /// Whether an app with `bundle_id` runs this copy when no variable names
@@ -154,6 +168,18 @@ impl Paths {
     /// The instance list (no secrets).
     pub fn instances_file(&self) -> PathBuf {
         self.root.join("instances.json")
+    }
+
+    /// The Tauri app's settings, which name the instance it showed. Only
+    /// ever read ([`hatch_desktop_core::store::InstanceStore::adopt`]).
+    pub fn tauri_settings_file(&self) -> Option<PathBuf> {
+        Some(self.before.as_ref()?.join("settings.json"))
+    }
+
+    /// Where the window was; macOS keeps that itself.
+    #[cfg(windows)]
+    pub fn window_file(&self) -> PathBuf {
+        self.root.join("window.json")
     }
 
     /// The platform UI's storage for an engine: one directory per saved
@@ -267,6 +293,18 @@ fn data_home() -> Result<PathBuf, String> {
     std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .ok_or_else(|| "LOCALAPPDATA is not set".to_owned())
+}
+
+/// The Tauri app's settings are beside its data on macOS, and in the
+/// roaming directory on Windows.
+#[cfg(not(windows))]
+fn settings_home() -> Option<PathBuf> {
+    data_home().ok()
+}
+
+#[cfg(windows)]
+fn settings_home() -> Option<PathBuf> {
+    std::env::var_os("APPDATA").map(PathBuf::from)
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]

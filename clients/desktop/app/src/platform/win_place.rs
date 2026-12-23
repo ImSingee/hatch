@@ -1,0 +1,231 @@
+//! Where the window was when it last closed, and whether it was maximized.
+//! macOS keeps the frame itself.
+
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowPlacement, SW_SHOWMAXIMIZED, SW_SHOWMINIMIZED, SW_SHOWNORMAL, SetWindowPlacement,
+    WINDOWPLACEMENT, WPF_RESTORETOMAXIMIZED,
+};
+
+/// In the system's own units: what one call gives, the other takes.
+#[derive(Serialize, Deserialize)]
+struct Place {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+    maximized: bool,
+}
+
+fn placement() -> WINDOWPLACEMENT {
+    WINDOWPLACEMENT {
+        length: size_of::<WINDOWPLACEMENT>() as u32,
+        ..Default::default()
+    }
+}
+
+/// Writes to `file` where `window` is.
+pub(super) fn keep(window: HWND, file: &Path) {
+    let mut now = placement();
+    // SAFETY: a structure of the size it names, for our own window.
+    if let Err(error) = unsafe { GetWindowPlacement(window, &mut now) } {
+        log::warn!("hatch: the window's place is not known: {error}");
+        return;
+    }
+    let RECT {
+        left,
+        top,
+        right,
+        bottom,
+    } = now.rcNormalPosition;
+    // In the taskbar, it comes back as it was before.
+    let maximized = now.showCmd == SW_SHOWMAXIMIZED.0 as u32
+        || now.showCmd == SW_SHOWMINIMIZED.0 as u32 && now.flags.contains(WPF_RESTORETOMAXIMIZED);
+    let place = Place {
+        left,
+        top,
+        right,
+        bottom,
+        maximized,
+    };
+    let text = serde_json::to_vec(&place).expect("numbers");
+    if let Err(error) = std::fs::write(file, text) {
+        log::warn!("hatch: the window's place was not kept: {error}");
+    }
+}
+
+/// `place`, or the corner of the nearest display when the middle of its title
+/// bar is on none (a display that is gone): the system moves only a window no
+/// display shows any of, and one without its title bar cannot be moved.
+fn in_reach(place: RECT) -> RECT {
+    let middle = RECT {
+        top: place.top + 12,
+        bottom: place.top + 13,
+        ..place
+    };
+    let mut display = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    // SAFETY: queries with rectangles that live through them, and a structure
+    // of the size it names.
+    let known = unsafe {
+        MonitorFromRect(&middle, MONITOR_DEFAULTTONULL).is_invalid()
+            && GetMonitorInfoW(
+                MonitorFromRect(&place, MONITOR_DEFAULTTONEAREST),
+                &mut display,
+            )
+            .as_bool()
+    };
+    if !known {
+        return place;
+    }
+    let RECT { left, top, .. } = display.rcMonitor;
+    RECT {
+        left,
+        top,
+        right: left + place.right - place.left,
+        bottom: top + place.bottom - place.top,
+    }
+}
+
+/// Shows `window` where `file` says; `false` when it says nothing.
+pub(super) fn show(window: HWND, file: &Path) -> bool {
+    let Some(place) = std::fs::read(file)
+        .ok()
+        .and_then(|text| serde_json::from_slice::<Place>(&text).ok())
+        .filter(|place| place.left < place.right && place.top < place.bottom)
+    else {
+        return false;
+    };
+    let mut then = placement();
+    then.rcNormalPosition = in_reach(RECT {
+        left: place.left,
+        top: place.top,
+        right: place.right,
+        bottom: place.bottom,
+    });
+    then.showCmd = if place.maximized {
+        SW_SHOWMAXIMIZED.0 as u32
+    } else {
+        SW_SHOWNORMAL.0 as u32
+    };
+    // Twice: on a display of another scale the first is followed by a resize
+    // for that scale (`WM_DPICHANGED`), and the size kept already is of it.
+    // SAFETY: a structure of the size it names, for our own window.
+    (0..2).all(|_| unsafe { SetWindowPlacement(window, &then) }.is_ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::platform::win_bench::{on_ui, pump};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CW_USEDEFAULT, CreateWindowExW, DestroyWindow, GetWindowRect, IsZoomed, SW_MINIMIZE,
+        SWP_NOZORDER, SetWindowPos, ShowWindow, WS_OVERLAPPEDWINDOW,
+    };
+    use windows::core::w;
+
+    /// A plain window with a frame.
+    fn window() -> HWND {
+        let (class, any) = (w!("STATIC"), CW_USEDEFAULT);
+        // SAFETY: a window of this thread, of a class the system has.
+        unsafe {
+            CreateWindowExW(
+                Default::default(),
+                class,
+                None,
+                WS_OVERLAPPEDWINDOW,
+                any,
+                any,
+                any,
+                any,
+                None,
+                None,
+                None,
+                None,
+            )
+        }
+        .unwrap()
+    }
+
+    #[test]
+    fn the_window_opens_where_it_was() {
+        on_ui(|| {
+            let dir = tempfile::tempdir().unwrap();
+            let file = dir.path().join("window.json");
+            // SAFETY: plain calls on windows of this thread, here and below.
+            let rect = |window: HWND| unsafe {
+                let mut r = RECT::default();
+                GetWindowRect(window, &mut r).unwrap();
+                (r.left, r.top, r.right, r.bottom)
+            };
+            let zoomed = |window: HWND| unsafe { IsZoomed(window) }.as_bool();
+            let close = |window: HWND| unsafe { DestroyWindow(window) }.unwrap();
+            let first = window();
+            assert!(!show(first, &file), "nothing kept yet");
+            std::fs::write(&file, "{").unwrap();
+            assert!(!show(first, &file), "nothing to read");
+            unsafe { SetWindowPos(first, None, 40, 30, 790, 580, SWP_NOZORDER) }.unwrap();
+            let there = rect(first);
+            keep(first, &file);
+            close(first);
+
+            let second = window();
+            assert_ne!(rect(second), there);
+            assert!(show(second, &file));
+            pump(50);
+            assert_eq!((rect(second), zoomed(second)), (there, false));
+
+            // Maximized, then closed from the taskbar.
+            unsafe {
+                let _ = ShowWindow(second, SW_SHOWMAXIMIZED);
+                let _ = ShowWindow(second, SW_MINIMIZE);
+            }
+            keep(second, &file);
+            close(second);
+            let third = window();
+            assert!(show(third, &file));
+            pump(50);
+            assert!(zoomed(third));
+            unsafe {
+                let _ = ShowWindow(third, SW_SHOWNORMAL);
+            }
+            pump(50);
+            assert_eq!(rect(third), there);
+            close(third);
+
+            // Partly and wholly on a display that is gone.
+            for (left, top) in [(100, -400), (90_000, -90_000)] {
+                let place = Place {
+                    left,
+                    top,
+                    right: left + 600,
+                    bottom: top + 500,
+                    maximized: false,
+                };
+                std::fs::write(&file, serde_json::to_vec(&place).unwrap()).unwrap();
+                let fourth = window();
+                assert!(show(fourth, &file));
+                pump(50);
+                let (x, y, right, bottom) = rect(fourth);
+                let on = RECT {
+                    left: x,
+                    top: y,
+                    right,
+                    bottom: y + 20,
+                };
+                // SAFETY: a plain query.
+                let display = unsafe { MonitorFromRect(&on, MONITOR_DEFAULTTONULL) };
+                assert!(!display.is_invalid() && y >= 0, "{left},{top}: {x},{y}");
+                assert_eq!((right - x, bottom - y), (600, 500));
+                close(fourth);
+            }
+        });
+    }
+}
