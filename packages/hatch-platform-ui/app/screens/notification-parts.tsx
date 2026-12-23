@@ -4,7 +4,7 @@
  * title and text otherwise), its answer, and the words for its states, in
  * the user's language.
  */
-import { locale, untracked } from 'nsh';
+import { View, locale, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import { Button, Card, Each, Heading, Row, Stack, Text, memo } from '@hatch/ui';
@@ -34,14 +34,16 @@ export function RetryNote(props: {
   return (
     <Card padding="sm">
       <Row gap="sm" justify="between" wrap>
-        <Stack gap="none">
+        {/* The words take what the button leaves and wrap; too narrow for
+            them, the button goes under. */}
+        <View class="min-w-48 flex-1">
           <Text size="sm" weight="strong">
             {props.title}
           </Text>
           <Text size="sm" tone="muted">
             {props.description}
           </Text>
-        </Stack>
+        </View>
         <Button size="sm" label={t('app.retry')} onPress={props.onRetry} />
       </Row>
     </Card>

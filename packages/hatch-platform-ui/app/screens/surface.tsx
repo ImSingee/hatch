@@ -1,5 +1,6 @@
 /** A running App session in a view of the UI's own (`apps.attach`). */
 import { cleanup, untracked } from 'nsh';
+import { holdsHostedView } from '@hatch/ui/surfaces';
 import type { HostApps } from '../host/api';
 import { attacher } from './apps-state';
 import { randomId } from './context';
@@ -22,6 +23,7 @@ export function AttachedSurface(props: {
     props.onFailed,
   );
   cleanup(() => once.stop());
+  holdsHostedView();
   const { Surface } = props;
   return <Surface viewId={viewId} onLayout={once.onLayout} />;
 }
