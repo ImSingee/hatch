@@ -95,9 +95,23 @@ cd "$ios"
 configuration="${HATCH_IOS_CONFIGURATION:-Debug}"
 action=build
 [ "${1:-}" = test ] && action=test
-# The tests read the app's own types, in Release too.
-xcodebuild "$action" -project Hatch.xcodeproj -scheme Hatch -configuration "$configuration" -destination "$destination" \
-  -derivedDataPath "$ios/build/DerivedData" ARCHS=arm64 CODE_SIGN_IDENTITY=- \
-  $([ "$action" = test ] && echo ENABLE_TESTABILITY=YES) -quiet
-[ "$action" = test ] && exit 0
+set -- -project Hatch.xcodeproj -scheme Hatch -configuration "$configuration" -destination "$destination" \
+  -derivedDataPath "$ios/build/DerivedData" ARCHS=arm64 CODE_SIGN_IDENTITY=- -quiet
+if [ "$action" = test ]; then
+  # The tests read the app's own types, in Release too. A failure collects no
+  # diagnostics of the Simulator: that takes up to ten minutes, and nothing
+  # reads them.
+  results="$ios/build/TestResults.xcresult"
+  rm -rf "$results"
+  status=0
+  xcodebuild test "$@" ENABLE_TESTABILITY=YES -resultBundlePath "$results" \
+    -collect-test-diagnostics never || status=$?
+  # What failed and why, which -quiet does not say. Its own trouble must not
+  # hide the tests' exit code.
+  if [ "$status" -ne 0 ] && [ -d "$results" ]; then
+    node "$ios/scripts/test-failures.mjs" "$results" >&2 || true
+  fi
+  exit "$status"
+fi
+xcodebuild build "$@"
 echo "Built $ios/build/DerivedData/Build/Products/$configuration-iphonesimulator/Hatch.app"
