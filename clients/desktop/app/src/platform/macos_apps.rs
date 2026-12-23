@@ -1354,6 +1354,18 @@ mod tests {
         assert_eq!(opened.last().map(String::as_str), Some("started"));
         assert!(opened.contains(&at("/settings")), "{opened:?}");
 
+        let leaves_from = |page: &str, leave: &str| {
+            run_script(web, leave);
+            let told = settle(|told| told.iter().any(|one| one.starts_with("hatch:")));
+            let left: Vec<_> = told.iter().filter(|one| !one.starts_with("at ")).collect();
+            assert_eq!(left, ["hatch:app/notes"], "{leave}: {told:?}");
+            // SAFETY: WKWebView's documented URL.
+            let url = absolute(unsafe { msg_send![&**web, URL] });
+            assert_eq!(url, format!("{origin}{page}"), "{leave}");
+        };
+        // The page the view opened with has none before it to go back to.
+        leaves_from("/settings", "location.href = '/hop'");
+
         // A load to another page, and the page's own routing.
         run_script(web, "location.href = '/executions'");
         assert_eq!(settle(|told| !told.is_empty()), [at("/executions")]);
@@ -1365,13 +1377,7 @@ mod tests {
             "document.querySelector('a').click()",
             "location.href = '/app/notes'",
         ] {
-            run_script(web, leave);
-            let told = settle(|told| told.iter().any(|one| one.starts_with("hatch:")));
-            let left: Vec<_> = told.iter().filter(|one| !one.starts_with("at ")).collect();
-            assert_eq!(left, ["hatch:app/notes"], "{leave}: {told:?}");
-            // SAFETY: WKWebView's documented URL.
-            let url = absolute(unsafe { msg_send![&**web, URL] });
-            assert_eq!(url, format!("{origin}/settings/users"), "{leave}");
+            leaves_from("/settings/users", leave);
         }
         shown.stop();
     }
