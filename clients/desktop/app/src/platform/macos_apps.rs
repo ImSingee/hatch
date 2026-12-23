@@ -1324,7 +1324,6 @@ mod tests {
     /// redirect's target before it asks whether to go: only the decision
     /// answers for those. An App's screen opens once, and the page behind
     /// it stays where it was.
-    ///
     fn a_page_leaves_for_a_screen(mtm: MainThreadMarker) {
         let origin = instance();
         let shown = web(
