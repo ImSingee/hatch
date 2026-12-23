@@ -1,0 +1,155 @@
+import HatchShellCore
+import Network
+import WebKit
+import XCTest
+
+@testable import Hatch
+
+/// The view of a web App or of an instance page, in the real web view
+/// against an instance on loopback: what the UI is told when its first page
+/// does not come, and where an App the page goes to opens.
+@MainActor
+final class WebAppRunnerTests: XCTestCase {
+    private static let page = "/api/app/a1/web/"
+
+    /// Only a page of the instance can be one it does not have; an App
+    /// without its page is still there.
+    func testAMissingPageIsNotAMissingApp() async throws {
+        let app = try await code(opening: Self.page, scope: { .app(target: $0) }, status: 404)
+        XCTAssertEqual(app, AppOpenFailure.packageUnavailable)
+        let gone = try await code(opening: "/settings/gone", scope: { _ in .pages }, status: 404)
+        XCTAssertEqual(gone, AppOpenFailure.notFound)
+        let down = try await code(opening: "/settings", scope: { _ in .pages }, status: 503)
+        XCTAssertEqual(down, AppOpenFailure.packageUnavailable)
+    }
+
+    /// The web's router changes the address without a load, as Open App on an
+    /// App's Manage page does.
+    func testAnAppThePagesRouterGoesToOpensAsALink() async throws {
+        let path = "/app/notes/manage"
+        let script = "<script>setTimeout(() => history.pushState(null, '', '/app/notes'), 500)</script>"
+        let instance = try await LoopbackInstance(answering: path, with: 200, body: "<p>Manage\(script)")
+        defer { instance.close() }
+        var links: [String] = []
+        let runner = try runner(on: instance, opening: path, scope: .pages) { links.append($0.absoluteString) }
+        defer { runner.stop() }
+        try await runner.start()
+        let web = try XCTUnwrap(runner.view as? WKWebView)
+        for _ in 0..<50 where links.isEmpty || web.url?.path != path {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertEqual(links, ["hatch:app/notes"])
+        XCTAssertEqual(web.url?.path, path)
+    }
+
+    /// The code the open fails with when the instance answers `path` with
+    /// `status`, once the view is signed in.
+    private func code(
+        opening path: String, scope: (String) -> WebSurface.Scope, status: Int
+    ) async throws -> String? {
+        let instance = try await LoopbackInstance(answering: path, with: status, body: "<p>\(status)")
+        defer { instance.close() }
+        let runner = try runner(on: instance, opening: path, scope: scope(path))
+        defer { runner.stop() }
+        do {
+            try await runner.start()
+            return nil
+        } catch let failure as AppOpenFailure {
+            XCTAssertTrue(instance.asked.contains(path), "\(instance.asked)")
+            return failure.code
+        }
+    }
+
+    /// A view for the page at `path`, in the app's window.
+    private func runner(
+        on instance: LoopbackInstance, opening path: String, scope: WebSurface.Scope,
+        openLink: @escaping (URL) -> Void = { _ in }
+    ) throws -> WebAppRunner {
+        let origin = instance.origin
+        let handoff = try XCTUnwrap(
+            WebHandoff(
+                origin: origin, url: origin + WebHandoff.consumePath, ticket: String(repeating: "a", count: 43),
+                expiresAt: ISO8601DateFormatter().string(from: Date().addingTimeInterval(60)),
+                completionUrl: origin + WebHandoff.completionPath))
+        let runner = WebAppRunner(
+            origin: origin, handoff: handoff, scope: scope, page: origin + path, end: { _ in },
+            openOutside: { _ in }, openLink: openLink)
+        let window = try XCTUnwrap(
+            UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first)
+        runner.view.frame = window.bounds
+        window.addSubview(runner.view)
+        return runner
+    }
+}
+
+/// An instance on loopback that takes the sign-in and has one more page.
+private final class LoopbackInstance: @unchecked Sendable {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "loopback-instance")
+    private let page: (path: String, status: Int, body: String)
+    private var paths: [String] = []
+
+    var origin: String { "http://127.0.0.1:\(listener.port!.rawValue)" }
+    /// The paths it was asked for.
+    var asked: [String] { queue.sync { paths } }
+
+    init(answering path: String, with status: Int, body: String) async throws {
+        page = (path, status, body)
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { [weak self] in self?.serve($0) }
+        try await withCheckedThrowingContinuation { (ready: CheckedContinuation<Void, Error>) in
+            listener.stateUpdateHandler = { [listener] state in
+                switch state {
+                case .ready: ready.resume()
+                case .failed(let error): ready.resume(throwing: error)
+                default: return
+                }
+                listener.stateUpdateHandler = nil
+            }
+            listener.start(queue: queue)
+        }
+    }
+
+    func close() { listener.cancel() }
+
+    private func serve(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        read(connection, Data())
+    }
+
+    /// Answers once the whole request is in: its head, and the body of the
+    /// sign-in's POST.
+    private func read(_ connection: NWConnection, _ before: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, ended, error in
+            guard let self, let data, error == nil else { return connection.cancel() }
+            let request = before + data
+            guard let head = request.range(of: Data("\r\n\r\n".utf8)) else {
+                return ended ? connection.cancel() : self.read(connection, request)
+            }
+            let lines = String(decoding: request[..<head.lowerBound], as: UTF8.self).components(separatedBy: "\r\n")
+            let length = lines.first { $0.lowercased().hasPrefix("content-length:") }
+                .flatMap { Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) } ?? 0
+            if request.count - request.distance(from: request.startIndex, to: head.upperBound) < length, !ended {
+                return self.read(connection, request)
+            }
+            let path = lines[0].split(separator: " ").dropFirst().first.map(String.init) ?? ""
+            self.paths.append(path)
+            connection.send(
+                content: Data(self.answer(path).utf8), completion: .contentProcessed { _ in connection.cancel() })
+        }
+    }
+
+    private func answer(_ path: String) -> String {
+        let (status, location, body): (Int, String, String) =
+            switch path {
+            case WebHandoff.consumePath: (303, "Location: \(WebHandoff.completionPath)\r\n", "")
+            case WebHandoff.completionPath: (200, "", "<p>Signed in")
+            case page.path: (page.status, "", page.body)
+            default: (404, "", "")
+            }
+        return "HTTP/1.1 \(status) X\r\nContent-Type: text/html\r\n\(location)Content-Length: \(body.utf8.count)\r\n"
+            + "Connection: close\r\n\r\n\(body)"
+    }
+}

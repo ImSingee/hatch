@@ -53,15 +53,14 @@ function AppLayout() {
           sidebar marks them and quits them, and it runs `native` Apps in
           native views of its own. */}
       <AppSessionsProvider limit={WEB_RUNNING_APP_LIMIT} besideEnabled>
+        {/* A page shows pins too: an App's Manage page. */}
+        <LivePins />
         {PAGE_HOST ? (
           <PageShell>
             <Outlet />
           </PageShell>
         ) : (
-          <>
-            <LivePins />
-            <AppLayoutShell />
-          </>
+          <AppLayoutShell />
         )}
       </AppSessionsProvider>
     </PlatformEventsProvider>

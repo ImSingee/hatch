@@ -16,6 +16,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.view.WindowCompat
 
 /**
  * The app's one screen: the engine the shell runs, edge to edge (the
@@ -125,6 +126,18 @@ class ShellActivity : ComponentActivity() {
     /** Shows the engine's view under anything else on the screen. */
     fun show(view: View) {
         root.addView(view, 0, FrameLayout.LayoutParams(MATCH, MATCH))
+    }
+
+    /**
+     * The system's bars lie on the platform UI's background, under an App
+     * or a page too: what they draw goes by the theme, not by the device's
+     * appearance. Light until an engine read a dark theme.
+     */
+    fun setDark(isDark: Boolean) {
+        WindowCompat.getInsetsController(window, root).apply {
+            isAppearanceLightStatusBars = !isDark
+            isAppearanceLightNavigationBars = !isDark
+        }
     }
 
     fun showFailure(message: String?) {

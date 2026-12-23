@@ -27,7 +27,7 @@ final class NoticesController: UIViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = "Open Source Notices"
+        title = HostText.noticesTitle.text()
         view.backgroundColor = .systemBackground
         navigationItem.rightBarButtonItem = UIBarButtonItem(
             systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.dismiss(animated: true) })

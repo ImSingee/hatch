@@ -19,6 +19,8 @@ public protocol ShellServices: AnyObject {
     func showLicenses() -> Bool
     /// The user's language as the instance stores it, nil to follow the device.
     func languageChanged(_ language: String?)
+    /// The running engine's theme was read: whether it is a dark one.
+    func themeRead(isDark: Bool)
     /// The account signed out of `origin` and its App sessions ended: what
     /// its Apps saved on this device goes.
     func appsSignedOut(_ origin: String)
@@ -304,9 +306,10 @@ public final class PlatformEngineHost {
             }
             guard let self, self.running, read > self.themeKept else { return }
             self.themeKept = read
-            self.theme = fetched
-            self.events?.send(HostContract.Event.theme.rawValue, ["theme": fetched])
-            self.apps?.setTheme(fetched)
+            self.theme = fetched.nsh
+            self.events?.send(HostContract.Event.theme.rawValue, ["theme": fetched.nsh])
+            self.apps?.setTheme(fetched.nsh)
+            self.services?.themeRead(isDark: fetched.isDark)
         }
     }
 

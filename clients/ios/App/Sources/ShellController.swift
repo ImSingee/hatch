@@ -259,7 +259,13 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         }
     }
 
-    override var preferredStatusBarStyle: UIStatusBarStyle { NshAppView.preferredStatusBarStyle }
+    /// The status bar lies on the platform UI's background, under an App or
+    /// a page too: its text goes by the theme, not by the device's
+    /// appearance. Light until an engine read a dark theme.
+    private var isDark = false {
+        didSet { if isDark != oldValue { setNeedsStatusBarAppearanceUpdate() } }
+    }
+    override var preferredStatusBarStyle: UIStatusBarStyle { isDark ? .lightContent : .darkContent }
     override var prefersStatusBarHidden: Bool { NshAppView.prefersStatusBarHidden }
 
     // MARK: - Engines
@@ -285,6 +291,9 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         schedule = nil
         engine?.stop()
         engine = nil
+        // The next engine shows neither until it read them.
+        isDark = false
+        HostText.language = nil
         foldReports.engineStopped()
         announcements?.engineStopped()
     }
@@ -343,7 +352,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
                 start(.picker)
                 return couldNotOpen(origin, because: error)
             }
-            failure.text = "Hatch could not start. Reinstall the app."
+            failure.text = HostText.couldNotStart.text()
             failure.isHidden = false
         }
         if case .signedIn(let origin) = role { watch(origin, role: role, engine: next) }
@@ -449,19 +458,17 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         case .switchTo(let origin, let confirm):
             guard confirm else { return switchTo(origin, with: open) }
             let alert = UIAlertController(
-                title: "Open on \(Self.name(origin))?",
-                message: open.isPush
-                    ? "This notification is from another instance you're signed in to."
-                    : "This link is for another instance you're signed in to.", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "Cancel", style: .cancel))
+                title: HostText.openOnTitle.text(Self.name(origin)),
+                message: (open.isPush ? HostText.openOnPush : .openOnLink).text(), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: HostText.cancel.text(), style: .cancel))
             alert.addAction(
-                UIAlertAction(title: "Open", style: .default) { [weak self] _ in self?.switchTo(origin, with: open) })
+                UIAlertAction(title: HostText.open.text(), style: .default) { [weak self] _ in self?.switchTo(origin, with: open) })
             present(alert)
         case .unavailable(let origin):
             let alert = UIAlertController(
-                title: "Not signed in to \(Self.name(origin))",
-                message: "Sign in to that instance in Hatch, then open the link again.", preferredStyle: .alert)
-            alert.addAction(UIAlertAction(title: "OK", style: .default))
+                title: HostText.notSignedInTitle.text(Self.name(origin)),
+                message: HostText.notSignedInMessage.text(), preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: HostText.ok.text(), style: .default))
             present(alert)
         }
     }
@@ -661,12 +668,10 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     /// Tells the user, over the picker, why the instance did not open.
     private func couldNotOpen(_ origin: String, because error: Error) {
         // The instance as the picker and the sign-out name it: host and port.
-        let name = origin.components(separatedBy: "://").last ?? origin
         let alert = UIAlertController(
-            title: "Couldn't open \(name)",
-            message: "\(error.localizedDescription)\n\nYou are still signed in. Choose it to try again, or update the app.",
-            preferredStyle: .alert)
-        alert.addAction(UIAlertAction(title: "OK", style: .default))
+            title: HostText.couldNotOpenTitle.text(Self.name(origin)),
+            message: HostText.couldNotOpenMessage.text(error.localizedDescription), preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: HostText.ok.text(), style: .default))
         // After the picker's own start, on a later turn.
         DispatchQueue.main.async { [weak self] in self?.topmost.present(alert, animated: true) }
     }
@@ -709,7 +714,11 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     }
 
     func languageChanged(_ language: String?) {
-        // The host has no screens of its own to translate yet.
+        HostText.language = language
+    }
+
+    func themeRead(isDark: Bool) {
+        self.isDark = isDark
     }
 
     private var topmost: UIViewController {

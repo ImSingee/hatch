@@ -189,8 +189,15 @@ class InstanceClient(private val http: Http) {
             .getOrNull()
     }
 
-    /** The user's theme as NSH draws it: the `theme` of the instance's `/api/theme/native`, read with the token. */
-    suspend fun theme(origin: String, token: String): Map<String, Any?>? {
+    /**
+     * The user's theme on an instance: as NSH draws it ([nsh], its
+     * `cssVars`), and whether its background is dark ([isDark]): what the
+     * system draws over the app, its bars, is light then.
+     */
+    class Theme(val nsh: Map<String, Any?>, val isDark: Boolean)
+
+    /** The user's theme, the instance's `/api/theme/native` read with the token; null without a usable answer. */
+    suspend fun theme(origin: String, token: String): Theme? {
         val response =
             send(
                 HttpRequest(
@@ -204,10 +211,11 @@ class InstanceClient(private val http: Http) {
             )
                 ?: return null
         if (response.status !in 200..299) return null
-        val theme = obj(response)?.get("theme") as? Map<*, *> ?: return null
+        val answer = obj(response) ?: return null
+        val theme = answer["theme"] as? Map<*, *> ?: return null
         if ((theme["cssVars"] as? Map<*, *>)?.get("light") !is Map<*, *>) return null
         @Suppress("UNCHECKED_CAST")
-        return theme as Map<String, Any?>
+        return Theme(theme as Map<String, Any?>, isDark = answer["appearance"] == "dark")
     }
 
     /** Revokes a session on the instance; whether the instance took it (a 401: it was gone already). */

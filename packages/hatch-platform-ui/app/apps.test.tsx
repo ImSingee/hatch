@@ -526,6 +526,32 @@ test('opens no App a link asked for once a newer link shows the list', async () 
   await app.waitUntil(() => calls(app, 'apps.open').length === 2);
 });
 
+test('leaves the App the user picked while a link looks for one that is new', async () => {
+  let listed: readonly unknown[] = [APPS[0]];
+  let listDelay = 0;
+  const app = await openApps({
+    network: network(
+      undefined,
+      () => listed,
+      () => listDelay,
+    ),
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'links'], {
+      'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': null,
+    }),
+  });
+  listed = APPS;
+  listDelay = 2_000;
+  await app.host.send('hatch.host.link.open', { path: '/app/harvest-log' });
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Harvest log');
+  await app.wait(500);
+  expect(calls(app, 'apps.open').map((call) => call.data)).toMatchObject([
+    { appId: 'a1' },
+  ]);
+});
+
 /** A fold across a display `width` points wide at `x` (1.7). */
 function fold(
   x: number,

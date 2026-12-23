@@ -44,6 +44,7 @@ targets:
     sources:
       - App/Sources
       - App/Assets.xcassets
+      - App/Localization
       # The built-in platform UI (bytecode, its grant) and the notices,
       # written by scripts/build.sh.
       - path: build/PlatformUI

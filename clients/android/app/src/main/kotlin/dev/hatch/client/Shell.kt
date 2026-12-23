@@ -285,19 +285,19 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 val name = InstanceOrigin.displayName(plan.origin)
                 alert { screen ->
                     AlertDialog.Builder(screen)
-                        .setTitle(screen.getString(R.string.open_on_title, name))
-                        .setMessage(screen.getString(if (open is HostOpen.Push) R.string.open_on_push else R.string.open_on_link))
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .setPositiveButton(R.string.open_on_confirm) { _, _ -> switchTo(plan.origin, open) }
+                        .setTitle(HostText.get(screen, R.string.open_on_title, name))
+                        .setMessage(HostText.get(screen, if (open is HostOpen.Push) R.string.open_on_push else R.string.open_on_link))
+                        .setNegativeButton(HostText.get(screen, R.string.cancel), null)
+                        .setPositiveButton(HostText.get(screen, R.string.open_on_confirm)) { _, _ -> switchTo(plan.origin, open) }
                 }
             }
             is OpenPlan.Unavailable -> {
                 val name = InstanceOrigin.displayName(plan.origin)
                 alert { screen ->
                     AlertDialog.Builder(screen)
-                        .setTitle(screen.getString(R.string.not_signed_in_title, name))
-                        .setMessage(R.string.not_signed_in_message)
-                        .setPositiveButton(android.R.string.ok, null)
+                        .setTitle(HostText.get(screen, R.string.not_signed_in_title, name))
+                        .setMessage(HostText.get(screen, R.string.not_signed_in_message))
+                        .setPositiveButton(HostText.get(screen, R.string.ok), null)
                 }
             }
         }
@@ -393,7 +393,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 if (start != starts || this@Shell.screen !== screen) return@launch
                 instances.couldNotStart(role.origin)
                 start(Role.Picker)
-                if (user != null) couldNotOpen(role.origin, IOException(screen.getString(R.string.widget_data_left)))
+                if (user != null) couldNotOpen(role.origin, IOException(HostText.get(screen, R.string.widget_data_left)))
                 return@launch
             }
             if (start != starts || this@Shell.screen !== screen) return@launch
@@ -413,6 +413,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         schedule = null
         engine?.stop(keepSignIn)
         engine = null
+        // The next engine shows neither until it read them.
+        screen?.setDark(false)
+        HostText.language = null
     }
 
     private fun run(role: Role, screen: ShellActivity, choice: PlatformUiChoice) {
@@ -437,7 +440,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 start(Role.Picker)
                 return couldNotOpen(role.origin, error)
             }
-            screen.showFailure(screen.getString(R.string.could_not_start))
+            screen.showFailure(HostText.get(screen, R.string.could_not_start))
             return
         }
         if (role is Role.SignedIn) watch(role, next)
@@ -590,7 +593,11 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     }
 
     override fun languageChanged(language: String?) {
-        // The host has no screens of its own to translate yet.
+        HostText.language = language
+    }
+
+    override fun themeRead(isDark: Boolean) {
+        screen?.setDark(isDark)
     }
 
     override suspend fun appsSignedOut(origin: String) {
@@ -619,9 +626,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         // After the picker's own start, on a later turn.
         alert { screen ->
             AlertDialog.Builder(screen)
-                .setTitle(screen.getString(R.string.could_not_open_title, name))
-                .setMessage(screen.getString(R.string.could_not_open_message, error.message ?: error.toString()))
-                .setPositiveButton(android.R.string.ok, null)
+                .setTitle(HostText.get(screen, R.string.could_not_open_title, name))
+                .setMessage(HostText.get(screen, R.string.could_not_open_message, error.message ?: error.toString()))
+                .setPositiveButton(HostText.get(screen, R.string.ok), null)
         }
     }
 
