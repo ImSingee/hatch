@@ -633,6 +633,7 @@ fn a_download_ends_with_the_browser_after_its_app_closed() {
         let host = host_in(folder.path(), &instance.origin, &io);
         take_host(Arc::downgrade(&host));
         let (app, _) = open(instance.start(""));
+        let told = answers_dialogs();
         let view = app.view().unwrap();
         script(&app, "location.href='/api/app/plants/endless';0");
         until("the download begins", || view.saves.get() == 1);
@@ -650,6 +651,7 @@ fn a_download_ends_with_the_browser_after_its_app_closed() {
             let _ = CloseHandle(browser);
         }
         until("the download ends", || view.saves.get() == 0);
+        until("the user is told", || told.load(Ordering::SeqCst) == 1);
         let (_app, outcome) = open(instance.start(""));
         assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
     });
