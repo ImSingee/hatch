@@ -35,11 +35,23 @@ final class WebAppRunnerTests: XCTestCase {
         defer { runner.stop() }
         try await runner.start()
         let web = try XCTUnwrap(runner.view as? WKWebView)
-        for _ in 0..<50 where links.isEmpty || web.url?.path != path {
-            try await Task.sleep(nanoseconds: 100_000_000)
-        }
+        try await waitUntil { !links.isEmpty && web.url?.path == path }
         XCTAssertEqual(links, ["hatch:app/notes"])
         XCTAssertEqual(web.url?.path, path)
+    }
+
+    /// A page that does not come in time ends the open.
+    func testAnOpenEndsAtItsLimit() async throws {
+        let instance = try await LoopbackInstance(answering: Self.page, with: 200, body: "<p>Late")
+        defer { instance.close() }
+        let runner = try runner(on: instance, opening: Self.page, scope: .app(target: Self.page), startLimit: 0)
+        defer { runner.stop() }
+        do {
+            try await runner.start()
+            XCTFail("The page came before the limit.")
+        } catch let failure as AppOpenFailure {
+            XCTAssertEqual(failure, AppOpenFailure(AppOpenFailure.packageUnavailable, "The App's page did not load in time."))
+        }
     }
 
     /// The code the open fails with when the instance answers `path` with
@@ -60,10 +72,11 @@ final class WebAppRunnerTests: XCTestCase {
         }
     }
 
-    /// A view for the page at `path`, in the app's window.
+    /// A view for the page at `path`, in the app's window. The app's own limit
+    /// is too short for CI's Simulator.
     private func runner(
         on instance: LoopbackInstance, opening path: String, scope: WebSurface.Scope,
-        openLink: @escaping (URL) -> Void = { _ in }
+        startLimit: TimeInterval = patience, openLink: @escaping (URL) -> Void = { _ in }
     ) throws -> WebAppRunner {
         let origin = instance.origin
         let handoff = try XCTUnwrap(
@@ -73,7 +86,7 @@ final class WebAppRunnerTests: XCTestCase {
                 completionUrl: origin + WebHandoff.completionPath))
         let runner = WebAppRunner(
             origin: origin, handoff: handoff, scope: scope, page: origin + path, end: { _ in },
-            openOutside: { _ in }, openLink: openLink)
+            openOutside: { _ in }, openLink: openLink, startLimit: startLimit)
         let window = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first)
         runner.view.frame = window.bounds

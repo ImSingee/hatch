@@ -46,7 +46,7 @@ final class RuntimePartsTests: XCTestCase {
             UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first)
         runner.view.frame = window.bounds
         window.addSubview(runner.view)
-        await fulfillment(of: [ran], timeout: 30)
+        await fulfillment(of: [ran], timeout: patience)
         XCTAssertNil(failure)
     }
 

@@ -38,15 +38,14 @@ final class EarlyPagesTests: XCTestCase {
         XCTAssertEqual(back, Self.below)
     }
 
-    /// What the stacks show, once it is `expected`, or after five seconds.
+    /// What the stacks show, once it is `expected`, or when the wait ends.
     private static func states(
         in app: UIView, until expected: [String], or stop: () -> Bool
     ) async throws -> [String] {
         var states: [String] = []
-        for _ in 0..<50 {
+        try await waitUntil {
             states = navigations(in: app).map(state)
-            if states == expected || stop() { break }
-            try await Task.sleep(nanoseconds: 100_000_000)
+            return states == expected || stop()
         }
         return states
     }

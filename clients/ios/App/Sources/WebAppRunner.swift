@@ -13,7 +13,7 @@ import WebKit
 final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDelegate {
     nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "apps")
     /// How long signing in and loading the App's page may take.
-    static let startLimit: TimeInterval = 60
+    nonisolated static let startLimit: TimeInterval = 60
     /// How often a waiting dialog checks that its App is still in the UI,
     /// which says nothing when a link or the user's instance takes it away.
     private static let dialogCheck: UInt64 = 500_000_000
@@ -23,6 +23,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private var policy: WebSurface
     private let handoff: WebHandoff
     private let page: String
+    private let startLimit: TimeInterval
     private let end: (String) -> Void
     private let openOutside: (URL) -> Void
     private let openLink: (URL) -> Void
@@ -36,7 +37,8 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
 
     init(
         origin: String, handoff: WebHandoff, scope: WebSurface.Scope, page: String, end: @escaping (String) -> Void,
-        openOutside: @escaping (URL) -> Void, openLink: @escaping (URL) -> Void
+        openOutside: @escaping (URL) -> Void, openLink: @escaping (URL) -> Void,
+        startLimit: TimeInterval = WebAppRunner.startLimit
     ) {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
@@ -50,6 +52,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         policy = WebSurface(origin: origin, scope: scope, ticket: handoff.ticket, completionUrl: handoff.completionUrl)
         self.handoff = handoff
         self.page = page
+        self.startLimit = startLimit
         self.end = end
         self.openOutside = openOutside
         self.openLink = openLink
@@ -75,8 +78,8 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 started = continuation
                 webView.load(request)
-                Task { [weak self] in
-                    try? await Task.sleep(nanoseconds: UInt64(Self.startLimit * 1_000_000_000))
+                Task { [weak self, startLimit] in
+                    try? await Task.sleep(nanoseconds: UInt64(startLimit * 1_000_000_000))
                     self?.failStart("The App's page did not load in time.")
                 }
             }
