@@ -181,6 +181,11 @@ class PlatformEngineHost(
             // The flat envelope every App host call answers with (`docs/app-native-runtime.md`).
             HostCall.NavOpen -> mapOf("ok" to false, "code" to "unimplemented", "message" to "The platform UI opens Apps itself.")
             HostCall.AppsOpen -> {
+                if (input["surface"] == "page") {
+                    val path = (input["path"] as? String)?.takeIf { path -> origin?.let { InstancePages.opens(path, it) } == true }
+                        ?: return AppSessions.answer(AppOpenFailure(AppOpenFailure.NOT_FOUND, "No page of the instance shows here."))
+                    return apps?.openPage(path) ?: AppSessions.answer(AppOpenFailure.signedOut("No page shows here."))
+                }
                 // A request it cannot read names no App it can find, which the contract answers with `not_found`.
                 val request =
                     AppOpenRequest.read(input)
@@ -376,6 +381,7 @@ class PlatformEngineHost(
                 Capability.InstancesChoose,
                 Capability.Links,
                 Capability.Window,
+                Capability.Pages,
             )
 
         /** The optional capabilities, with `push` when a provider is plugged in and `announcements` when the build has a central server. */

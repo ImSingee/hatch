@@ -169,7 +169,7 @@ export function Notifications(props: {
             link.route ? `#${link.route}` : ''
           }`
         : link.url;
-    ctx.host
+    ctx
       .openUrl(url)
       .catch((error) =>
         Toast.error(t('notifications.linkFailed'), errorText(error)),

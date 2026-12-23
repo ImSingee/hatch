@@ -47,7 +47,7 @@ public final class PlatformEngineHost {
     /// `announcements` only in one with a central server.
     public static let implemented: Set<HostContract.Capability> = [
         .urlOpen, .appsOpen, .appsAttach, .appsClose, .widgets, .push, .sessionSignOut, .theme, .language, .licenses,
-        .instances, .instancesChoose, .links, .window,
+        .instances, .instancesChoose, .links, .window, .pages,
     ]
 
     /// Calls this host does not serve yet: no engine gets them, whatever
@@ -190,6 +190,14 @@ public final class PlatformEngineHost {
             // (`docs/app-native-runtime.md`).
             return ["ok": false, "code": "unimplemented", "message": "The platform UI opens Apps itself."]
                 as [String: Any]
+        case .appsOpen where input["surface"] as? String == "page":
+            guard let origin, let path = input["path"] as? String, InstancePages.opens(path, origin: origin) else {
+                return AppSessions.answer(AppOpenFailure(AppOpenFailure.notFound, "No page of the instance shows here."))
+            }
+            guard let apps else {
+                return AppSessions.answer(AppOpenFailure.signedOut("No page shows here."))
+            }
+            return await apps.openPage(path)
         case .appsOpen:
             // An open the host cannot read names no App it has: answered
             // as one, as the UI handles every open's answer.

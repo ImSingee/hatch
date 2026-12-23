@@ -192,6 +192,14 @@ interface AppSessionRunner {
     /** Shown in a surface that is in a window, and not hidden, now. */
     val isOnScreen: Boolean
 
+    /**
+     * Its page waits for the files of the system's picker, an app of its own
+     * that sends this one to the background: the session counts as shown
+     * until the user is done there.
+     */
+    val isPicking: Boolean
+        get() = false
+
     /** A widget session's card spans other units now (`hatch.widget.units`). */
     fun widgetUnits(units: WidgetUnits) {}
 
@@ -229,6 +237,9 @@ class AppSessionEvents(
 interface AppSessionLauncher {
     /** Starts [request]'s App (or one of its widgets) and answers once it runs, or throws [AppOpenFailure]. */
     suspend fun launch(request: AppOpenRequest, events: AppSessionEvents): AppSessionRunner
+
+    /** Shows the instance's page at [path] ([InstancePages]), signed in as the user, or throws [AppOpenFailure]. */
+    suspend fun launchPage(path: String, events: AppSessionEvents): AppSessionRunner
 }
 
 /** A `HatchAppSurface` the platform UI rendered, by its `viewId`. */
@@ -337,7 +348,7 @@ class AppSessions(
                         .async {
                             starting += id
                             try {
-                                start(request, id, key)
+                                start(id, key, request.route, request.widget != null) { launcher.launch(request, it) }
                             } finally {
                                 // Once it runs (counted as a session) or failed, in one turn.
                                 starting -= id
@@ -346,7 +357,26 @@ class AppSessions(
                         }
                         .also { opening[key] = it }
                 }
-        return try {
+        return answered(key, started)
+    }
+
+    /**
+     * `apps.open` for a page of the instance (1.10): a session of its own
+     * each time, so a page never shows another's address. It counts as an App
+     * does; the App the user came from was on screen last, so it is the last
+     * one a page ends.
+     */
+    suspend fun openPage(path: String): Map<String, Any?> {
+        if (stopped) return answer(AppOpenFailure.signedOut("Signed out."))
+        val id = UUID.randomUUID().toString().lowercase()
+        val key = "page\n$id"
+        val started = scope.async { start(id, key, route = "", widget = false) { launcher.launchPage(path, it) } }
+        opening[key] = started
+        return answered(key, started)
+    }
+
+    private suspend fun answered(key: String, started: Deferred<Map<String, Any?>>): Map<String, Any?> =
+        try {
             started.await()
         } catch (cancelled: CancellationException) {
             // The caller itself given up goes on as given up; a start
@@ -356,9 +386,14 @@ class AppSessions(
         } finally {
             if (opening[key] === started) opening.remove(key)
         }
-    }
 
-    private suspend fun start(request: AppOpenRequest, id: String, key: String): Map<String, Any?> {
+    private suspend fun start(
+        id: String,
+        key: String,
+        route: String,
+        widget: Boolean,
+        launch: suspend (AppSessionEvents) -> AppSessionRunner,
+    ): Map<String, Any?> {
         // A runner may end before its start returns (its page crashed as it
         // loaded): it never becomes a session, as if it had not started.
         var endedEarly = false
@@ -372,7 +407,7 @@ class AppSessions(
             )
         val runner =
             try {
-                launcher.launch(request, events)
+                launch(events)
             } catch (failure: AppOpenFailure) {
                 return if (stopped) answer(AppOpenFailure.signedOut("Signed out.")) else answer(failure)
             } catch (cancelled: CancellationException) {
@@ -390,11 +425,10 @@ class AppSessions(
             runner.stop()
             return answer(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The App ended while it opened."))
         }
-        val widget = request.widget != null
         sessions[id] = Session(id, key, runner, widget)
         byKey[key] = id
         if (!widget) {
-            for (victim in ledger.start(key, request.route, now())) {
+            for (victim in ledger.start(key, route, now())) {
                 byKey[victim]?.let { end(it, Reason.EVICTED) }
             }
         }
@@ -564,7 +598,7 @@ class AppSessions(
         val at = now()
         if (returning) endOverdue(at)
         if (stopped) return
-        val shown = if (appActive) sessions.values.filter { it.runner.isOnScreen }.map { it.id }.toSet() else emptySet()
+        val shown = sessions.values.filter { if (appActive) it.runner.isOnScreen else it.runner.isPicking }.map { it.id }.toSet()
         for (session in sessions.values) {
             if ((session.id in shown) != (session.id in visible)) session.runner.visibilityChanged(session.id in shown)
         }

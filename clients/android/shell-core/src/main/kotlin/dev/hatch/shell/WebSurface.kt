@@ -40,20 +40,34 @@ class WebHandoff private constructor(val consumeUrl: String, val completionUrl: 
 }
 
 /**
- * What a web App's view does with a navigation: a port of the Mobile app's
- * rules (`mobile/src/core/surface-navigation.ts`), as the iOS client has
- * them (`clients/ios/HatchShellCore`, `WebSurface`). A `hatch:` link the
- * page follows opens in the app, never through the system and back; the
- * instance's pages outside the App stay put. Addresses are read by hand, as the instance resolves them,
- * and anything unreadable is refused.
+ * What the view of a web App, or of a page of the instance, does with a
+ * navigation, as the iOS client has it (`clients/ios/HatchShellCore`,
+ * `WebSurface`). For an App: a port of the Mobile app's rules
+ * (`mobile/src/core/surface-navigation.ts`), which keep it on its own page.
+ * For a page: it may move between the instance's pages ([InstancePages]),
+ * and what the platform UI has a screen for opens there. A `hatch:` link
+ * either follows opens in the app, never through the system and back.
+ * Addresses are read by hand, as the instance resolves them, and anything
+ * unreadable is refused.
  */
 class WebSurface(
     val origin: String,
-    /** The path the view shows; a trailing slash covers everything below. */
-    val target: String,
+    val scope: Scope,
     val ticket: String,
     val completionUrl: String,
 ) {
+    constructor(origin: String, target: String, ticket: String, completionUrl: String) :
+        this(origin, Scope.App(target), ticket, completionUrl)
+
+    /** What the view is for. */
+    sealed class Scope {
+        /** A web App: the path it shows; a trailing slash covers everything below. */
+        data class App(val target: String) : Scope()
+
+        /** The instance's own pages. */
+        data object Pages : Scope()
+    }
+
     sealed class Decision {
         data object Load : Decision()
 
@@ -67,6 +81,9 @@ class WebSurface(
 
         /** A `hatch:` link to a page the platform UI shows, which the app opens itself. */
         data class Link(val url: String) : Decision()
+
+        /** A file the user asked a page for, which the view does not save. */
+        data object Download : Decision()
     }
 
     enum class NavigationType {
@@ -81,10 +98,10 @@ class WebSurface(
     /** The exact completion page loaded: the session cookie is stored. Read off the main thread too. */
     @Volatile var signedIn = false
 
-    /** The App's page finished loading. */
+    /** The view's page finished loading. */
     @Volatile var ready = false
 
-    /** The App's page is in the view, loaded or still loading. Read off the main thread too. */
+    /** The view's page is in the view, loaded or still loading. Read off the main thread too. */
     @Volatile var shown = false
         private set
 
@@ -97,7 +114,8 @@ class WebSurface(
         if (value == "about:srcdoc") return if (!isTopFrame) Decision.Load else Decision.Block
         val own = ownPath(value)
         if (!isTopFrame) {
-            if (own != null) return Decision.Load
+            // The view of a page holds the user's session: no App runs in it.
+            if (own != null) return if (runsApp(value)) Decision.Block else Decision.Load
             // A link followed inside an embedded frame leaves the app; frames that load on their own stay blocked.
             return if (type == NavigationType.Click) leave(value) else Decision.Block
         }
@@ -107,17 +125,35 @@ class WebSurface(
         // Followed links leave the view. Script navigation counts only once
         // the page is showing, so a page cannot send the person away while it loads.
         val followed = type == NavigationType.Click || (type == NavigationType.Other && ready)
-        if (own != null) {
-            if (inTarget(own)) return Decision.Load
-            if (own == "/login") return Decision.Expired
-            return Decision.Block
+        return when (val decision = decide(value)) {
+            Decision.Load, Decision.Block, Decision.Expired -> decision
+            is Decision.External, is Decision.Link, Decision.Download -> if (followed) decision else Decision.Block
         }
-        return if (followed) leave(value) else Decision.Block
+    }
+
+    /** Whether [value] would run an App in a frame of a page's view. */
+    fun runsApp(value: String): Boolean = scope == Scope.Pages && InstancePages.isAppContent(value, origin)
+
+    /** Where an address in the view's own window leads, once signed in. */
+    private fun decide(value: String): Decision {
+        if (scope is Scope.App) {
+            val own = ownPath(value) ?: return leave(value)
+            if (inTarget(own)) return Decision.Load
+            return if (own == "/login") Decision.Expired else Decision.Block
+        }
+        return when (val place = InstancePages.place(value, origin)) {
+            InstancePages.Place.Page -> Decision.Load
+            is InstancePages.Place.Screen -> Decision.Link(place.link)
+            InstancePages.Place.SignIn -> Decision.Expired
+            InstancePages.Place.Download -> Decision.Download
+            InstancePages.Place.Refused -> Decision.Block
+            InstancePages.Place.Elsewhere -> leave(value)
+        }
     }
 
     /** The view shows the document of [value] now (its load committed). */
     fun committed(value: String) {
-        if (signedIn && ownPath(value)?.let(::inTarget) == true) shown = true
+        if (signedIn && isOwnPage(value)) shown = true
     }
 
     /**
@@ -131,22 +167,40 @@ class WebSurface(
     fun refusalEndsOpen(decision: Decision, isTopFrame: Boolean, isRedirect: Boolean): Boolean =
         decision == Decision.Block && isTopFrame && !ready && (isRedirect || !shown)
 
-    /** A new window (`target="_blank"`, `window.open` on a tap) always opens outside the app, even the App's own pages. */
-    fun decideNewWindow(value: String): Decision = leave(value)
+    /**
+     * A new window (`target="_blank"`, `window.open` on a tap): an App's
+     * always opens outside the app, even its own pages. The view of the
+     * instance's pages has no other window, and the system browser no
+     * session: another page takes the place of this one ([Decision.Load]).
+     */
+    fun decideNewWindow(value: String): Decision =
+        when {
+            scope is Scope.App -> leave(value)
+            signedIn -> decide(value)
+            else -> Decision.Block
+        }
 
     /**
      * The view landed on [value] without a load request (the page's own
-     * routing): whether it is still the App's page, and the sign-in page when
+     * routing): whether it is still one of the view's pages, a `hatch:` link
+     * when the platform UI has the screen for it, and the sign-in page when
      * its session ended.
      */
     fun decideLanded(value: String): Decision {
         if (!signedIn || value == completionUrl) return Decision.Load
-        val own = ownPath(value) ?: return Decision.Load
-        if (inTarget(own)) return Decision.Load
-        return if (own == "/login") Decision.Expired else Decision.Block
+        if (ownPath(value) == null) return Decision.Load
+        val decision = decide(value)
+        return if (decision == Decision.Download) Decision.Block else decision
     }
 
-    fun inTarget(path: String): Boolean = path == target || (target.endsWith("/") && path.startsWith(target))
+    /** Whether [value] is a page the view is for: the App's, or one of the instance's. */
+    fun isOwnPage(value: String): Boolean =
+        if (scope is Scope.App) ownPath(value)?.let(::inTarget) == true else InstancePages.place(value, origin) == InstancePages.Place.Page
+
+    private fun inTarget(path: String): Boolean {
+        val target = (scope as? Scope.App)?.target ?: return false
+        return path == target || (target.endsWith("/") && path.startsWith(target))
+    }
 
     /**
      * The path of [value] when it is on this instance and carries no
@@ -205,7 +259,7 @@ class WebSurface(
 
     private class Parsed(val origin: String?, val path: String, val credentials: Boolean)
 
-    private class Authority(val hostAndPort: String, val credentials: Boolean)
+    internal class Authority(val hostAndPort: String, val credentials: Boolean)
 
     companion object {
         private const val HANDOFF_PREFIX = "/api/auth/handoffs/"
@@ -243,7 +297,7 @@ class WebSurface(
         }
 
         /** `host[:port]` of a web address as written, and whether it names a user. */
-        private fun authority(value: String): Authority? {
+        internal fun authority(value: String): Authority? {
             val start = value.indexOf("://")
             if (start < 0) return null
             val rest = value.substring(start + 3)
@@ -259,7 +313,7 @@ class WebSurface(
         }
 
         /** The path of a web address as written: after its authority, before its query or fragment. */
-        private fun rawPath(value: String): String {
+        internal fun rawPath(value: String): String {
             val start = value.indexOf("://")
             if (start < 0) return ""
             val rest = value.substring(start + 3)
@@ -311,7 +365,7 @@ class WebSurface(
             return if (hasAsciiEscape(text)) null else text
         }
 
-        private fun decodeOnce(text: String): String {
+        internal fun decodeOnce(text: String): String {
             val out = StringBuilder()
             var index = 0
             while (index < text.length) {

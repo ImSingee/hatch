@@ -18,7 +18,7 @@ const HANDOFF_PREFIX = '/api/auth/handoffs/';
 
 /** `value` with ASCII percent escapes decoded, up to four times; `null`
  * when escapes remain, as an address that hides its path. */
-function decodeAscii(value: string): string | null {
+export function decodeAscii(value: string): string | null {
   let text = value;
   for (let depth = 0; depth < 4; depth++) {
     const decoded = text.replace(/%([0-7][0-9a-f])/gi, (_escape, hex: string) =>
@@ -176,8 +176,8 @@ export type LinkTarget =
   | { kind: 'url'; url: string };
 
 // What the App and resource screens accept, as the Mobile app reads links.
-const SLUG = /^[A-Za-z0-9_-]{1,191}$/;
-const ID = /^[A-Za-z0-9_-]{1,256}$/;
+export const SLUG = /^[A-Za-z0-9_-]{1,191}$/;
+export const ID = /^[A-Za-z0-9_-]{1,256}$/;
 
 /**
  * The page `path` names on `origin`, by the `hatch:` link grammar the Web

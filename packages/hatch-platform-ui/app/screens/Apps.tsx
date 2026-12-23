@@ -458,32 +458,42 @@ function AppList(props: {
 
   // Once the list is read, an App another screen asked for opens here.
   let handled = 0;
+  let gone = false;
+  cleanup(() => {
+    gone = true;
+  });
+  const openWanted = (wanted: AppTarget): boolean => {
+    const app = targetApp([...untracked(apps), ...untracked(departed)], wanted);
+    if (!app) return false;
+    // A search that leaves it out would hide it.
+    query.set('');
+    selected.set(app.id);
+    // One that runs in a window of its own comes to the front, as Show
+    // again brings it; one that runs here is shown. Either stays where
+    // it is: the contract has no call to move a session to a route.
+    const now = sessionOf(untracked(sessions), app.id);
+    if (
+      now?.kind === 'running' &&
+      (now.presentation === 'external' || !state.hostApps?.attach)
+    )
+      actions.showAgain(app);
+    else state.open(app, wanted.route);
+    return true;
+  };
   effect(() => {
     const wanted = props.request();
     if (!wanted || wanted.at === handled || loading()) return;
     handled = wanted.at;
-    untracked(() => {
-      const app = targetApp([...apps(), ...departed()], wanted);
-      if (!app) {
-        Toast.error(
-          t('apps.openFailedTitle', { name: wanted.slug }),
-          t('apps.error.notFound'),
-        );
-        return;
-      }
-      // A search that leaves it out would hide it.
-      query.set('');
-      selected.set(app.id);
-      // One that runs in a window of its own comes to the front, as Show
-      // again brings it; one that runs here is shown. Either stays where
-      // it is: the contract has no call to move a session to a route.
-      const now = sessionOf(untracked(sessions), app.id);
-      if (
-        now?.kind === 'running' &&
-        (now.presentation === 'external' || !state.hostApps?.attach)
-      )
-        actions.showAgain(app);
-      else state.open(app, wanted.route);
+    if (untracked(() => openWanted(wanted))) return;
+    // Deployed or renamed since the list was read: once more, unless
+    // something else is asked for meanwhile.
+    void refresh().then(() => {
+      if (gone || untracked(props.request)?.at !== wanted.at) return;
+      if (openWanted(wanted)) return;
+      Toast.error(
+        t('apps.openFailedTitle', { name: wanted.slug }),
+        t('apps.error.notFound'),
+      );
     });
   });
 

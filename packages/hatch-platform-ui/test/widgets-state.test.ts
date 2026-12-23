@@ -109,6 +109,7 @@ function widgetHost() {
         })
       );
     },
+    openPage: null,
     attach: async () => true,
     close(sessionId) {
       closes.push(sessionId);

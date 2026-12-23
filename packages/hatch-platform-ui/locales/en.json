@@ -630,5 +630,19 @@
     "choose": "Choose an instance",
     "chooseFailed": "Could not show your instances",
     "signedOutDescription": "Choose an instance to sign in to."
+  },
+  "webPage": {
+    "title": "Page on the web",
+    "opening": "Opening the page",
+    "openAgain": "Open again",
+    "closedTitle": "This page was closed",
+    "crashedTitle": "This page stopped unexpectedly",
+    "evictedTitle": "This page was closed to make room for an App",
+    "failedTitle": "Could not open the page",
+    "notFound": "There is no such page, or the app does not show it.",
+    "unavailable": "The instance did not answer. Check the connection and try again.",
+    "browserFailed": "Could not open the browser",
+    "signedOutTitle": "You were signed out",
+    "signedOutDescription": "Your session ended, for example because the password was changed. Sign in again."
   }
 }

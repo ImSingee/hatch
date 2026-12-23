@@ -10,7 +10,7 @@ import { useState } from 'react';
 import { expect, test } from 'vitest';
 import { render } from 'vitest-browser-react';
 import { WindowFrameProvider, type WindowFrame } from './desk-context';
-import { DeskWindow } from './window';
+import { DeskWindow, type WindowTarget } from './window';
 
 async function renderPage(component: () => React.ReactNode) {
   const rootRoute = createRootRoute();
@@ -30,7 +30,7 @@ async function renderPage(component: () => React.ReactNode) {
   );
 }
 
-async function renderWindow(frame?: WindowFrame) {
+async function renderWindow(frame?: WindowFrame, closeTo?: WindowTarget) {
   const rootRoute = createRootRoute();
   const page = createRoute({
     getParentRoute: () => rootRoute,
@@ -39,6 +39,7 @@ async function renderWindow(frame?: WindowFrame) {
       const window = (
         <DeskWindow
           title="Settings"
+          closeTo={closeTo}
           toolbar={<button type="button">Save</button>}
         >
           Body
@@ -63,7 +64,7 @@ async function renderWindow(frame?: WindowFrame) {
   await expect
     .element(screen.getByRole('heading', { name: 'Settings' }))
     .toBeVisible();
-  return screen;
+  return Object.assign(screen, { router });
 }
 
 test('a window on the desk keeps its own close, with minimise shown but disabled', async () => {
@@ -96,6 +97,25 @@ test('a window in a native host leaves its frame to the host', async () => {
   await expect
     .element(screen.getByRole('button', { name: 'Save' }))
     .toBeEnabled();
+});
+
+test('inside a Hatch client a window leads back to pages that show there only', async () => {
+  // The Desk is the client's own screen: its back button leads there.
+  const settings = await renderWindow('page');
+  expect(settings.container.querySelector('header a')).toBeNull();
+  expect(settings.container.querySelectorAll('header button')).toHaveLength(1);
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  await new Promise((done) => setTimeout(done, 50));
+  expect(settings.router.state.location.pathname).toBe('/settings');
+  await settings.unmount();
+
+  const tasks = await renderWindow('page', {
+    link: { to: '/app/notes/manage' } as never,
+    label: 'Notes',
+  });
+  await expect
+    .element(tasks.getByRole('link', { name: 'Back to Notes' }))
+    .toBeVisible();
 });
 
 test('the open window names the browser tab, and its page name overrides and follows the window title', async () => {

@@ -62,6 +62,7 @@ object HostContract {
             Capability.CameraCapture,
             Capability.Links,
             Capability.Downloads,
+            Capability.Pages,
         )
 }
 
@@ -96,6 +97,8 @@ enum class Capability(val wire: String) {
     Downloads("downloads"),
     /** 1.9: the host sends `hatch.host.announcements.changed` with the central server's announcements. */
     Announcements("announcements"),
+    /** 1.10: `apps.open` takes a page of the instance ([InstancePages]). */
+    Pages("pages"),
 }
 
 /**

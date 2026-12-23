@@ -47,6 +47,9 @@ final class HostContractTests: XCTestCase {
         // A link opens a page of an instance: only a signed-in engine gets it.
         XCTAssertFalse(picker.contains("links"))
         XCTAssertTrue(signedIn.contains("links"))
+        // A page opens signed in: the picker has no session.
+        XCTAssertFalse(picker.contains("pages"))
+        XCTAssertTrue(signedIn.contains("pages"))
         for call in HostContract.Call.allCases where call.pickerOnly {
             XCTAssertTrue(HostContract.allows(call, role: .picker, implemented: all), call.rawValue)
             XCTAssertFalse(

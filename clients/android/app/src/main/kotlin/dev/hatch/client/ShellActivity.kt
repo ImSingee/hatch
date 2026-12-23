@@ -1,8 +1,10 @@
 package dev.hatch.client
 
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
+import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -30,6 +32,43 @@ class ShellActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             shell.localNetworkAnswered(granted)
         }
+
+    /** Who waits for the files of the system's picker. */
+    private var picking: ((List<Uri>?) -> Unit)? = null
+    private val picker =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val answer = picking ?: return@registerForActivityResult
+            picking = null
+            answer(result.data?.takeIf { result.resultCode == RESULT_OK }?.let(::pickedFiles))
+        }
+
+    /**
+     * Shows the system's picker for [intent] and answers the files the user
+     * picked, null for none. False, with no answer, when one shows already or
+     * the device has none.
+     */
+    fun pickFiles(intent: Intent, answer: (List<Uri>?) -> Unit): Boolean {
+        if (picking != null) return false
+        picking = answer
+        return try {
+            picker.launch(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            picking = null
+            false
+        }
+    }
+
+    /**
+     * The picked files, as another app serves them: an address into this
+     * app's own files, which a picker could name too, is none the user
+     * picked.
+     */
+    private fun pickedFiles(data: Intent): List<Uri>? {
+        val clip = data.clipData
+        val files = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } else listOfNotNull(data.data)
+        return files.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }.ifEmpty { null }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge(

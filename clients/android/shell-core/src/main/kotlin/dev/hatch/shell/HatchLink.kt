@@ -230,7 +230,7 @@ object HatchLinks {
      * (`decodeURIComponent`); null when an escape is malformed or the bytes
      * are not UTF-8.
      */
-    private fun percentDecoded(value: String): String? {
+    internal fun percentDecoded(value: String): String? {
         if ('%' !in value) return value
         val out = StringBuilder()
         val bytes = ByteArrayOutputStream()

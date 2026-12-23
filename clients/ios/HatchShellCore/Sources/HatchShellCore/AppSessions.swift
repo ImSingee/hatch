@@ -231,6 +231,9 @@ public protocol AppSessionLauncher: AnyObject {
     /// Starts `request`'s App (or one of its widgets) and answers once it
     /// runs, or throws `AppOpenFailure`.
     func launch(_ request: AppOpenRequest, events: AppSessionEvents) async throws -> AppSessionRunner
+    /// Shows the instance's page at `path` (`InstancePages`), signed in as
+    /// the user, or throws `AppOpenFailure`.
+    func launchPage(_ path: String, events: AppSessionEvents) async throws -> AppSessionRunner
 }
 
 /// A `HatchAppSurface` the platform UI rendered, by its `viewId`.
@@ -352,7 +355,9 @@ public final class AppSessions {
         let started = Task {
             // Once it runs (counted as a session) or failed, in one turn.
             defer { if request.widget != nil { openingWidgets -= 1 } }
-            return await start(request, id: id, key: key)
+            return await start(id: id, key: key, route: request.route, widget: request.widget != nil) { events in
+                try await launcher.launch(request, events: events)
+            }
         }
         opening[key] = started
         let answer = await started.value
@@ -360,8 +365,28 @@ public final class AppSessions {
         return answer
     }
 
-    private func start(_ request: AppOpenRequest, id: String, key: String) async -> [String: Any] {
-        let widget = request.widget != nil
+    /// `apps.open` for a page of the instance (1.10): a session of its own
+    /// each time, so a page never shows another's address. It counts as an
+    /// App does; the App the user came from was on screen last, so it is
+    /// the last one a page ends.
+    public func openPage(_ path: String) async -> [String: Any] {
+        guard !stopped else { return Self.answer(AppOpenFailure.signedOut("Signed out.")) }
+        let id = UUID().uuidString.lowercased()
+        let key = "page\n\(id)"
+        let started = Task {
+            await start(id: id, key: key, route: "", widget: false) { events in
+                try await launcher.launchPage(path, events: events)
+            }
+        }
+        opening[key] = started
+        defer { opening[key] = nil }
+        return await started.value
+    }
+
+    private func start(
+        id: String, key: String, route: String, widget: Bool,
+        launch: (AppSessionEvents) async throws -> AppSessionRunner
+    ) async -> [String: Any] {
         let runner: AppSessionRunner
         let events = AppSessionEvents(
             end: { [weak self] reason in self?.ended(id, reason: reason) },
@@ -376,7 +401,7 @@ public final class AppSessions {
             endedWhileStarting[id] = nil
         }
         do {
-            runner = try await launcher.launch(request, events: events)
+            runner = try await launch(events)
         } catch let failure as AppOpenFailure where !stopped {
             return Self.answer(failure)
         } catch {
@@ -399,7 +424,7 @@ public final class AppSessions {
         sessions[id] = Session(id: id, key: key, runner: runner, widget: widget)
         byKey[key] = id
         if !widget {
-            for victim in ledger.start(key, route: request.route, now: now()) {
+            for victim in ledger.start(key, route: route, now: now()) {
                 if let victimId = byKey[victim] { end(victimId, reason: Reason.evicted) }
             }
         }

@@ -39,6 +39,8 @@ class AppSurfaceTest {
             val launcher =
                 object : AppSessionLauncher {
                     override suspend fun launch(request: AppOpenRequest, events: AppSessionEvents): AppSessionRunner = error("not used")
+
+                    override suspend fun launchPage(path: String, events: AppSessionEvents): AppSessionRunner = error("not used")
                 }
             val surface = AppSurfaceComponent(context, AppSessions(launcher, 3, scope, { _, _ -> }, { _, _ -> }, now = { 0L }))
             val group = surface.view() as ViewGroup

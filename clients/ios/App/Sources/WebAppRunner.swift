@@ -4,9 +4,10 @@ import OSLog
 import UIKit
 import WebKit
 
-/// A web App session: one web view of its own, signed in with a handoff of
-/// its own (`AuthService.CreateHandoff`) and kept on the App's page
-/// (`WebSurface`). Its cookies live in a store no other view shares and
+/// A web App's session, or that of a page of the instance (1.10): one web
+/// view of its own, signed in with a handoff of its own
+/// (`AuthService.CreateHandoff`) and kept on the App's page, or on the
+/// instance's pages (`WebSurface`). Its cookies live in a store no other view shares and
 /// nothing keeps, so the browser session ends with the view.
 @MainActor
 final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDelegate {
@@ -34,15 +35,19 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private var dialog: (alert: UIAlertController, cancel: () -> Void)?
 
     init(
-        origin: String, handoff: WebHandoff, target: String, page: String, end: @escaping (String) -> Void,
+        origin: String, handoff: WebHandoff, scope: WebSurface.Scope, page: String, end: @escaping (String) -> Void,
         openOutside: @escaping (URL) -> Void, openLink: @escaping (URL) -> Void
     ) {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.allowsInlineMediaPlayback = true
+        if scope == .pages {
+            // WebKit's own name for the app, which this property replaces.
+            configuration.applicationNameForUserAgent = "Mobile/15E148 \(InstancePages.userAgentToken)"
+        }
         webView = WKWebView(frame: .zero, configuration: configuration)
-        policy = WebSurface(origin: origin, target: target, ticket: handoff.ticket, completionUrl: handoff.completionUrl)
+        policy = WebSurface(origin: origin, scope: scope, ticket: handoff.ticket, completionUrl: handoff.completionUrl)
         self.handoff = handoff
         self.page = page
         self.end = end
@@ -80,11 +85,11 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         }
     }
 
-    private func failStart(_ message: String) {
+    private func failStart(_ message: String, code: String = AppOpenFailure.packageUnavailable) {
         guard let started else { return }
         self.started = nil
         Self.log.notice("web App did not open: \(message, privacy: .public)")
-        started.resume(throwing: AppOpenFailure(AppOpenFailure.packageUnavailable, message))
+        started.resume(throwing: AppOpenFailure(code, message))
     }
 
     /// The rules refused a load the App's page could not come without.
@@ -141,6 +146,9 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         case .link(let text):
             if let url = URL(string: text) { openLink(url) }
             return false
+        case .download:
+            offerBrowser()
+            return false
         }
     }
 
@@ -150,6 +158,10 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     ) {
         // A new window goes to `createWebViewWith`, which decides it.
         guard !stopped, let frame = action.targetFrame else { return decisionHandler(stopped ? .cancel : .allow) }
+        if action.shouldPerformDownload, policy.scope == .pages, policy.signedIn {
+            offerBrowser()
+            return decisionHandler(.cancel)
+        }
         let url = action.request.url?.absoluteString ?? ""
         let type: WebSurface.NavigationType =
             switch action.navigationType {
@@ -171,7 +183,9 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
         for action: WKNavigationAction, windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        if !stopped, let url = action.request.url?.absoluteString { _ = follow(policy.decideNewWindow(url)) }
+        if !stopped, let url = action.request.url?.absoluteString, follow(policy.decideNewWindow(url)) {
+            webView.load(action.request)
+        }
         return nil
     }
 
@@ -182,7 +196,17 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         if response.isForMainFrame, !running, let http = response.response as? HTTPURLResponse,
             http.statusCode >= 400
         {
-            failStart(policy.signedIn ? "The instance answered \(http.statusCode)." : "The view could not sign in.")
+            // Only once signed in is it the page's own answer.
+            failStart(
+                policy.signedIn ? "The instance answered \(http.statusCode)." : "The view could not sign in.",
+                code: policy.signedIn && http.statusCode == 404
+                    ? AppOpenFailure.notFound : AppOpenFailure.packageUnavailable
+            )
+            return decisionHandler(.cancel)
+        }
+        // A file the view does not show: there is nowhere to save it.
+        if response.isForMainFrame, running, policy.scope == .pages, !response.canShowMIMEType {
+            offerBrowser()
             return decisionHandler(.cancel)
         }
         decisionHandler(.allow)
@@ -203,7 +227,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             webView.evaluateJavaScript("location.replace(\(target)[0]); true;")
             return
         }
-        if let path = policy.ownPath(url), policy.inTarget(path) {
+        if policy.isOwnPage(url) {
             policy.ready = true
             finishStart()
         }
@@ -238,7 +262,28 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         _ message: String, frame: WKFrameInfo, field: String?? = nil, confirm: Bool,
         done: @escaping (_ ok: Bool, _ text: String?) -> Void
     ) {
-        guard !stopped, dialog == nil, isOnScreen, frame.isMainFrame, policy.ownPath(frame.request.url?.absoluteString ?? "") != nil,
+        guard frame.isMainFrame, policy.ownPath(frame.request.url?.absoluteString ?? "") != nil else {
+            return done(false, nil)
+        }
+        show(message, field: field, confirm: confirm, done: done)
+    }
+
+    /// The view saves no file: the page as it is can open in the browser,
+    /// where the user signs in and downloads it.
+    private func offerBrowser() {
+        guard let address = webView.url.flatMap({ policy.externalUrl($0.absoluteString) }), let url = URL(string: address)
+        else { return }
+        show("Downloads do not work here. Open this page in the browser?", confirm: true, accept: "Open in Browser") {
+            [openOutside] ok, _ in
+            if ok { openOutside(url) }
+        }
+    }
+
+    private func show(
+        _ message: String, field: String?? = nil, confirm: Bool, accept: String = "OK",
+        done: @escaping (_ ok: Bool, _ text: String?) -> Void
+    ) {
+        guard !stopped, dialog == nil, isOnScreen,
             var top = webView.window?.rootViewController
         else { return done(false, nil) }
         while let presented = top.presentedViewController { top = presented }
@@ -253,7 +298,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             done(ok, alert?.textFields?.first?.text)
         }
         if confirm { alert.addAction(UIAlertAction(title: "Cancel", style: .cancel) { _ in finish(false) }) }
-        alert.addAction(UIAlertAction(title: "OK", style: .default) { _ in finish(true) })
+        alert.addAction(UIAlertAction(title: accept, style: .default) { _ in finish(true) })
         dialog = (alert, { finish(false) })
         top.present(alert, animated: true)
         Task { [weak self, weak alert] in
@@ -295,26 +340,47 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         }
     }
 
+    /// A page's script gets no camera or microphone of its own, as on
+    /// Android: only the system's picker takes a photo, when the user asks.
+    func webView(
+        _ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+        initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+        decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void
+    ) {
+        decisionHandler(.deny)
+    }
+
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         // The page is blank for good: opening the App again signs in afresh.
         ended(AppSessions.Reason.crashed)
     }
 
     /// The page's own routing changes the address without a load request:
-    /// it stays on the App's page, and the sign-in page means its session
-    /// ended.
+    /// it stays on the view's pages, one the platform UI has a screen for
+    /// opens there, and the sign-in page means the session ended.
     private func landed(_ url: String) {
         guard !stopped, policy.signedIn else { return }
         switch policy.decideLanded(url) {
-        case .load, .external, .link: break
+        case .load, .external, .download: break
         case .expired: ended(AppSessions.Reason.closed)
-        case .block:
-            if webView.canGoBack {
-                webView.goBack()
-            } else {
-                let target = String(data: try! JSONSerialization.data(withJSONObject: [page]), encoding: .utf8)!
-                webView.evaluateJavaScript("location.replace(\(target)[0]); true;")
-            }
+        case .link(let text):
+            if let link = URL(string: text) { openLink(link) }
+            leave()
+        case .block: leave()
+        }
+    }
+
+    /// Leaves a page the view may not show: back to the one before it. An
+    /// App's page loads again when there is none; a page of the instance
+    /// would only lead on again, so its session ends.
+    private func leave() {
+        if webView.canGoBack {
+            webView.goBack()
+        } else if policy.scope == .pages {
+            ended(AppSessions.Reason.closed)
+        } else {
+            let target = String(data: try! JSONSerialization.data(withJSONObject: [page]), encoding: .utf8)!
+            webView.evaluateJavaScript("location.replace(\(target)[0]); true;")
         }
     }
 }

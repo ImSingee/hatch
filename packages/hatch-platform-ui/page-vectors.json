@@ -1,0 +1,708 @@
+{
+  "description": "What each address of an instance is to a page of it shown inside the app (docs/platform-ui-host.md, \"Pages of the instance\"): `addresses` as the view meets them, `paths` as `apps.open` names the first one. The platform UI (app/core/pages.ts) and every native host read the same vectors.",
+  "origin": "https://hatch.example",
+  "addresses": [
+    {
+      "address": "https://hatch.example/settings",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/settings/",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/settings/account",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/Settings/Account",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/settings?tab=x#keys",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/executions",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/404",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/not-a-page",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/app/notes/manage",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/app/notes/manage/",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/APP/notes/MANAGE#api",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/app/notes/tasks",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/app/notes/tasks/sync",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/app/notes/tasks/runs/r1",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/app/notes/tasks/runs?task=sync",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/app/notes/embed/../manage",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/%73ettings",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example//settings",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/app//notes//manage",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/agent?appId=a1",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/agent?prompt=Water%20the%20beds",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example/agent/?appId=a1&x=1",
+      "place": "page"
+    },
+    {
+      "address": "HTTPS://HATCH.example:443/settings",
+      "place": "page"
+    },
+    {
+      "address": "https://hatch.example",
+      "place": "screen",
+      "link": "hatch:dashboard"
+    },
+    {
+      "address": "https://hatch.example/",
+      "place": "screen",
+      "link": "hatch:dashboard"
+    },
+    {
+      "address": "https://hatch.example/settings/..",
+      "place": "screen",
+      "link": "hatch:dashboard"
+    },
+    {
+      "address": "https://hatch.example/dashboard",
+      "place": "screen",
+      "link": "hatch:dashboard"
+    },
+    {
+      "address": "https://hatch.example/dashboards",
+      "place": "screen",
+      "link": "hatch:dashboard"
+    },
+    {
+      "address": "https://hatch.example/Dashboard/d_1",
+      "place": "screen",
+      "link": "hatch:dashboard/d_1"
+    },
+    {
+      "address": "https://hatch.example/apps",
+      "place": "screen",
+      "link": "hatch:apps"
+    },
+    {
+      "address": "https://hatch.example/APPS/",
+      "place": "screen",
+      "link": "hatch:apps"
+    },
+    {
+      "address": "https://hatch.example/app",
+      "place": "screen",
+      "link": "hatch:apps"
+    },
+    {
+      "address": "https://hatch.example/app/notes",
+      "place": "screen",
+      "link": "hatch:app/notes"
+    },
+    {
+      "address": "https://hatch.example/app/Notes/",
+      "place": "screen",
+      "link": "hatch:app/Notes"
+    },
+    {
+      "address": "https://hatch.example/app/notes#/orders/7",
+      "place": "screen",
+      "link": "hatch:app/notes#/orders/7"
+    },
+    {
+      "address": "https://hatch.example/app/notes?x=1#%2Fa%20b",
+      "place": "screen",
+      "link": "hatch:app/notes#%2Fa%20b"
+    },
+    {
+      "address": "https://hatch.example/app/notes/embed",
+      "place": "screen",
+      "link": "hatch:app/notes"
+    },
+    {
+      "address": "https://hatch.example/app/notes/EMBED/?platform=ios#/a",
+      "place": "screen",
+      "link": "hatch:app/notes#/a"
+    },
+    {
+      "address": "https://hatch.example/app%2Fnotes",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/app\\notes",
+      "place": "screen",
+      "link": "hatch:app/notes"
+    },
+    {
+      "address": "https://hatch.example/settings/%2e%2e/app/notes",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/settings/..%2fapp%2fnotes",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/settings/%252e%252e/app/notes",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example//app/notes",
+      "place": "screen",
+      "link": "hatch:app/notes"
+    },
+    {
+      "address": "https://hatch.example/agent",
+      "place": "screen",
+      "link": "hatch:agent"
+    },
+    {
+      "address": "https://hatch.example/agent?x=1",
+      "place": "screen",
+      "link": "hatch:agent"
+    },
+    {
+      "address": "https://hatch.example/agent/c1",
+      "place": "screen",
+      "link": "hatch:agent/c1"
+    },
+    {
+      "address": "https://hatch.example/agent/c1?appId=a1",
+      "place": "screen",
+      "link": "hatch:agent/c1"
+    },
+    {
+      "address": "https://hatch.example/notifications",
+      "place": "screen",
+      "link": "hatch:notifications"
+    },
+    {
+      "address": "https://hatch.example/notifications/log",
+      "place": "screen",
+      "link": "hatch:notifications"
+    },
+    {
+      "address": "https://hatch.example/notifications/Log/n1",
+      "place": "screen",
+      "link": "hatch:notifications/log/n1"
+    },
+    {
+      "address": "https://hatch.example/login",
+      "place": "signIn"
+    },
+    {
+      "address": "https://hatch.example/login/",
+      "place": "signIn"
+    },
+    {
+      "address": "https://hatch.example/Login?redirect=%2Fsettings",
+      "place": "signIn"
+    },
+    {
+      "address": "https://hatch.example/%6cogin",
+      "place": "signIn"
+    },
+    {
+      "address": "https://hatch.example/settings/../login",
+      "place": "signIn"
+    },
+    {
+      "address": "https://hatch.example/api/app/a1/download?mode=source",
+      "place": "download"
+    },
+    {
+      "address": "https://hatch.example/API/app/a1/Download",
+      "place": "download"
+    },
+    {
+      "address": "https://hatch.example/api/agent/attachments/f1",
+      "place": "download"
+    },
+    {
+      "address": "https://hatch.example/api",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/api/",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/api/rpc/x",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/API/rpc",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/%61pi/rpc",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/settings/../api/rpc",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/settings/..%2fapi",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/settings/%2e%2e%2fapi",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example\\api\\rpc",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example//api/rpc",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/api/auth/handoffs/consume",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/api/auth/handoffs/complete",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/api/auth/sign-out",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/api/app/a1/icon",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/api/app/a1/hook/x",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/api/app/a1/download/../hook",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/cli",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/cli/authorize?user_code=ABCD",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/CLI/authorize",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/login/x",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/.well-known/webauthn",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/%2ewell-known/webauthn",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/_serverFn/x",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/mobile",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/mobile/dashboard/d1",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/Mobile/widget/d1/p1",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/app/notes/embed/index.html",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/app/notes/embed/manage",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/app/notes/data",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/app/notes/managed",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/app/notes%2Fembed%2Fx",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/app/a.b/manage",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/app/a%20b",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/app/n%C3%B6tes/manage",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/dashboard/d1/x",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/dashboard/a.b",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/agent/c1/x",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/agent/a.b",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/notifications/x",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/notifications/log/n1/x",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/settings/%2525252561pi",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/%25252525252fapi",
+      "place": "refused"
+    },
+    {
+      "address": "https://user@hatch.example/settings",
+      "place": "elsewhere"
+    },
+    {
+      "address": "https://user:pass@hatch.example/settings",
+      "place": "elsewhere"
+    },
+    {
+      "address": "http://hatch.example/settings",
+      "place": "elsewhere"
+    },
+    {
+      "address": "https://hatch.example:8443/settings",
+      "place": "elsewhere"
+    },
+    {
+      "address": "https://hatch.example.evil.example/settings",
+      "place": "elsewhere"
+    },
+    {
+      "address": "https://hatch.example@evil.example/settings",
+      "place": "elsewhere"
+    },
+    {
+      "address": "https://evil.example/settings",
+      "place": "elsewhere"
+    },
+    {
+      "address": "https://evil.example/app/notes",
+      "place": "elsewhere"
+    },
+    {
+      "address": "javascript:alert(1)",
+      "place": "elsewhere"
+    },
+    {
+      "address": "mailto:avery@example.test",
+      "place": "elsewhere"
+    },
+    {
+      "address": "hatch:settings",
+      "place": "elsewhere"
+    },
+    {
+      "address": "https://hatch.example/app/notes/embed/%252e%252e%252f%252e%252e%252f%252e%252e%252fsettings%252fx%2f..%2findex.html",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/api/app/a1/hook/..%2f..%2f..%2f..%2fsettings",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/api/app/a1/app/..%2f..%2f..%2f..%2fsettings",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/app/notes/embed/..%5c..%5cmanage",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/settings/%2e",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/settings/.%2E/users",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/settings%5Cusers",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/settings/100%25",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/%2573ettings",
+      "place": "refused"
+    },
+    {
+      "address": "https://hatch.example/app/notes%2Fmanage",
+      "place": "refused"
+    }
+  ],
+  "paths": [
+    {
+      "path": "/settings",
+      "opens": true
+    },
+    {
+      "path": "/settings/account?x=1#y",
+      "opens": true
+    },
+    {
+      "path": "/app/notes/manage",
+      "opens": true
+    },
+    {
+      "path": "/app/notes/tasks",
+      "opens": true
+    },
+    {
+      "path": "/agent?appId=a1",
+      "opens": true
+    },
+    {
+      "path": "/Settings",
+      "opens": true
+    },
+    {
+      "path": "",
+      "opens": false
+    },
+    {
+      "path": "settings",
+      "opens": false
+    },
+    {
+      "path": "//settings",
+      "opens": false
+    },
+    {
+      "path": "//evil.example/settings",
+      "opens": false
+    },
+    {
+      "path": "/\\evil.example",
+      "opens": false
+    },
+    {
+      "path": "\\settings",
+      "opens": false
+    },
+    {
+      "path": "/settings\\x",
+      "opens": false
+    },
+    {
+      "path": "https://hatch.example/settings",
+      "opens": false
+    },
+    {
+      "path": "hatch:settings",
+      "opens": false
+    },
+    {
+      "path": "@evil.example/settings",
+      "opens": false
+    },
+    {
+      "path": ":8443/settings",
+      "opens": false
+    },
+    {
+      "path": ".evil.example/settings",
+      "opens": false
+    },
+    {
+      "path": "/",
+      "opens": false
+    },
+    {
+      "path": "/app/notes",
+      "opens": false
+    },
+    {
+      "path": "/app/notes/embed/",
+      "opens": false
+    },
+    {
+      "path": "/apps",
+      "opens": false
+    },
+    {
+      "path": "/agent/c1",
+      "opens": false
+    },
+    {
+      "path": "/login",
+      "opens": false
+    },
+    {
+      "path": "/api/rpc",
+      "opens": false
+    },
+    {
+      "path": "/api/app/a1/download",
+      "opens": false
+    },
+    {
+      "path": "/cli/authorize",
+      "opens": false
+    },
+    {
+      "path": "/settings/../api/rpc",
+      "opens": false
+    },
+    {
+      "path": "/settings/..%2f..%2fapi",
+      "opens": false
+    },
+    {
+      "path": "/%61pi",
+      "opens": false
+    },
+    {
+      "path": "/API",
+      "opens": false
+    },
+    {
+      "path": "/mobile/dashboard/d1",
+      "opens": false
+    },
+    {
+      "path": "/.well-known/webauthn",
+      "opens": false
+    },
+    {
+      "path": "/settings x",
+      "opens": false
+    },
+    {
+      "path": "/settings\n",
+      "opens": false
+    },
+    {
+      "path": "/settings\t",
+      "opens": false
+    },
+    {
+      "path": "/settings?xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "opens": false
+    },
+    {
+      "path": "/app/notes/embed/%252e%252e%252f%252e%252e%252f%252e%252e%252fsettings%252fx%2f..%2findex.html",
+      "opens": false
+    },
+    {
+      "path": "/api/app/a1/hook/..%2f..%2f..%2f..%2fsettings",
+      "opens": false
+    },
+    {
+      "path": "/api/app/a1/app/..%2f..%2f..%2f..%2fsettings",
+      "opens": false
+    },
+    {
+      "path": "/app/notes/embed/..%5c..%5cmanage",
+      "opens": false
+    },
+    {
+      "path": "/settings/%2e",
+      "opens": false
+    },
+    {
+      "path": "/settings/.%2E/users",
+      "opens": false
+    },
+    {
+      "path": "/settings%5Cusers",
+      "opens": false
+    },
+    {
+      "path": "/settings/100%25",
+      "opens": false
+    },
+    {
+      "path": "/%2573ettings",
+      "opens": false
+    },
+    {
+      "path": "/app/notes%2Fmanage",
+      "opens": false
+    }
+  ]
+}

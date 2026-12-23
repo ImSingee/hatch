@@ -1,0 +1,168 @@
+import Foundation
+
+/// The instance's own web pages that show inside the app (contract 1.10,
+/// `docs/platform-ui-host.md`, "Pages of the instance"): what an address is
+/// to such a page. The platform UI decides the same way
+/// (`packages/hatch-platform-ui/app/core/pages.ts`), and
+/// `packages/hatch-platform-ui/page-vectors.json` holds the cases both must
+/// agree on.
+public enum InstancePages {
+    /// Added to the user agent of a page's view, and of no App's: the web
+    /// draws the page alone, without the Desk around it. It says how to
+    /// draw, never who asks.
+    public static let userAgentToken = "HatchPage/1"
+    /// The longest path `apps.open` takes for a page.
+    public static let maxPathLength = 4096
+
+    public enum Place: Equatable, Sendable {
+        /// A page only the web has: it shows inside the app.
+        case page
+        /// The platform UI has a screen for it, which this `hatch:` link
+        /// opens. An App never runs in a page's view.
+        case screen(String)
+        /// The sign-in page: the page's browser session ended.
+        case signIn
+        /// A file the instance answers.
+        case download
+        /// An endpoint, a page of another client, or an address that hides
+        /// where it leads.
+        case refused
+        /// Not on this instance.
+        case elsewhere
+    }
+
+    /// Whether `apps.open` may name `path` as a page's first address.
+    public static func opens(_ path: String, origin: String) -> Bool {
+        path.utf16.count <= maxPathLength && path.hasPrefix("/") && !path.hasPrefix("//")
+            && !path.unicodeScalars.contains {
+                $0 == "\\" || $0 == "\u{feff}" || $0.properties.isWhitespace
+                    || $0.properties.generalCategory == .control
+            }
+            && place(origin + path, origin: origin) == .page
+    }
+
+    /// What `value` is to a page of the instance at `origin`.
+    public static func place(_ value: String, origin: String) -> Place {
+        guard let address = Address(value, origin: origin) else { return .elsewhere }
+        guard let segments = address.segments else { return .refused }
+        // The routes match the fixed words in any case.
+        func word(_ index: Int) -> String { index < segments.count ? segments[index].lowercased() : "" }
+        let count = segments.count
+        guard count > 0 else { return .screen("hatch:dashboard") }
+        let first = word(0)
+        if first.hasPrefix(".") || first.hasPrefix("_") { return .refused }
+        switch first {
+        case "api":
+            let file = (word(1) == "app" && word(3) == "download") || (word(1) == "agent" && word(2) == "attachments")
+            return count == 4 && file ? .download : .refused
+        case "cli", "mobile":
+            return .refused
+        case "login":
+            return count == 1 ? .signIn : .refused
+        case "dashboard", "dashboards":
+            if count == 1 { return .screen("hatch:dashboard") }
+            guard first == "dashboard", count == 2, isName(segments[1], 256) else { return .refused }
+            return .screen("hatch:dashboard/\(segments[1])")
+        case "apps":
+            return count == 1 ? .screen("hatch:apps") : .refused
+        case "app":
+            if count == 1 { return .screen("hatch:apps") }
+            guard isName(segments[1], 191) else { return .refused }
+            if count == 2 || (count == 3 && word(2) == "embed") {
+                return .screen("hatch:app/\(segments[1])" + (address.fragment.isEmpty ? "" : "#\(address.fragment)"))
+            }
+            return word(2) == "manage" || word(2) == "tasks" ? .page : .refused
+        case "agent":
+            // A new chat with words or an App in it: only the web's page
+            // takes them from its address.
+            if count == 1 {
+                return address.queryNames.contains("prompt") || address.queryNames.contains("appId")
+                    ? .page : .screen("hatch:agent")
+            }
+            guard count == 2, isName(segments[1], 256) else { return .refused }
+            return .screen("hatch:agent/\(segments[1])")
+        case "notifications":
+            if count == 1 || (count == 2 && word(1) == "log") { return .screen("hatch:notifications") }
+            guard count == 3, word(1) == "log", isName(segments[2], 256) else { return .refused }
+            return .screen("hatch:notifications/log/\(segments[2])")
+        default:
+            return .page
+        }
+    }
+
+    /// Whether `value` is what an App's web player loads
+    /// (`/app/<slug>/embed/…`). A frame of a page never shows it: the
+    /// page's view holds the user's session on the platform. An address that
+    /// hides its path is one when it reads so at any depth of its escapes.
+    public static func isAppContent(_ value: String, origin: String) -> Bool {
+        guard var path = Address(value, origin: origin)?.path else { return false }
+        for _ in 0..<5 {
+            let segments = segments(path)
+            if segments.count >= 3, segments[0].lowercased() == "app", segments[2].lowercased() == "embed" { return true }
+            let decoded = WebSurface.decodeOnce(path)
+            if decoded == path { return false }
+            path = decoded
+        }
+        return true
+    }
+
+    /// What decoding would change the structure of a path by: an escaped
+    /// slash, backslash or percent sign, or a `.` or `..` written with an
+    /// escape. The browser and the instance's routes read such a path each
+    /// in their own way, and none of the pages has one.
+    private static let hidden = #"(?i)%(?:2f|5c|25)|(?:^|[/\\])(?=[^/\\]*%)(?:\.|%2e){1,2}(?=[/\\]|$)"#
+
+    /// The segments of `path` as the instance's routes match them:
+    /// backslashes as slashes, dot segments resolved, empty ones dropped,
+    /// then each decoded once.
+    private static func segments(_ path: String) -> [String] {
+        WebSurface.normalizePath(path).split(separator: "/").map { WebSurface.decodeOnce(String($0)) }
+    }
+
+    private static func isName(_ value: String, _ longest: Int) -> Bool {
+        (1...longest).contains(value.utf8.count)
+            && value.utf8.allSatisfy {
+                (0x30...0x39).contains($0) || (0x41...0x5a).contains($0) || (0x61...0x7a).contains($0) || $0 == 0x5f
+                    || $0 == 0x2d
+            }
+    }
+
+    /// An address on the instance, as written: Foundation's parser refuses
+    /// or rewrites some that a web view reads.
+    private struct Address {
+        let path: String
+        /// The path's segments; nil when it hides its structure.
+        let segments: [String]?
+        let queryNames: Set<String>
+        let fragment: String
+
+        init?(_ value: String, origin: String) {
+            guard let schemeEnd = value.range(of: "://"),
+                case let scheme = value[..<schemeEnd.lowerBound].lowercased(), scheme == "https" || scheme == "http",
+                let authority = WebSurface.authority(value), !authority.credentials,
+                InstanceOrigin.normalize("\(scheme)://\(authority.hostAndPort)") == origin
+            else { return nil }
+            var rest = value[schemeEnd.upperBound...]
+            rest = rest[(rest.firstIndex { "/?#\\".contains($0) } ?? rest.endIndex)...]
+            var fragment = ""
+            if let hash = rest.firstIndex(of: "#") {
+                fragment = String(rest[rest.index(after: hash)...])
+                rest = rest[..<hash]
+            }
+            var query: Substring = ""
+            if let mark = rest.firstIndex(of: "?") {
+                query = rest[rest.index(after: mark)...]
+                rest = rest[..<mark]
+            }
+            self.fragment = fragment
+            queryNames = Set(
+                query.split(separator: "&").map { pair in
+                    let name = String(pair.prefix { $0 != "=" })
+                    return name.removingPercentEncoding ?? name
+                })
+            path = String(rest)
+            let hides = path.range(of: InstancePages.hidden, options: .regularExpression) != nil
+            segments = hides ? nil : InstancePages.segments(path)
+        }
+    }
+}

@@ -21,6 +21,7 @@ import {
   IconHistory,
   IconPlayerPlay,
   IconRefresh,
+  IconSettings,
   If,
   List,
   ListItem,
@@ -129,6 +130,8 @@ export function AppDetails(props: {
     );
   };
   read();
+  // Managed on the web: its name, icon and deployment may have changed.
+  cleanup(ctx.onPageLeft(read));
 
   const when = (iso: string) =>
     iso
@@ -139,7 +142,7 @@ export function AppDetails(props: {
       : '';
 
   const manage = (current: AppSummary) =>
-    void ctx.host
+    void ctx
       .openUrl(
         `${ctx.instance.origin}/app/${encodeURIComponent(current.slug)}/manage`,
       )
@@ -244,7 +247,9 @@ export function AppDetails(props: {
             <Section title={t('appDetails.manage')}>
               <List>
                 <ListItem
-                  icon={IconExternalLink}
+                  icon={
+                    ctx.host.apps?.openPage ? IconSettings : IconExternalLink
+                  }
                   title={t('appDetails.manageOnWeb')}
                   description={t('appDetails.manageDescription')}
                   onPress={() => manage(current())}
