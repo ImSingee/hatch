@@ -16,8 +16,9 @@ export const HostedViewContext = context<(() => () => void) | null>(null);
  * sight itself, as it does with the whole screen. With room left as well,
  * an App's floating tab bar would rise over that field.
  *
- * Android keeps the room: an App's bar is below its page there, never over
- * it, and a WebView before version 139 leaves a field under the keyboard.
+ * Android keeps the room: `AppShell`'s bar is below the page there, never
+ * over it, and a WebView before version 139 leaves a field under the
+ * keyboard.
  */
 export function holdsHostedView(): void {
   const hold = HostedViewContext();
