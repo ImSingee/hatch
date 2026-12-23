@@ -38,7 +38,10 @@ vi.mock('nsh', () => ({
     ) {}
     getContext() {
       return {
-        drawImage: (_: string, ...at: number[]) => native.drawn.push(at),
+        // As NSH's canvas, which draws nothing for a `blob:` URL.
+        drawImage: (url: string, ...at: number[]) => {
+          if (url.startsWith('data:image/')) native.drawn.push(at);
+        },
       };
     }
     convertToBlob = async () => new Blob(['small'], { type: 'image/png' });

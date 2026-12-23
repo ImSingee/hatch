@@ -4,6 +4,7 @@
  * a page), files of a file manager as `file:` URLs, which NSH lets the app
  * read once its handler got them.
  */
+import { Buffer } from 'buffer';
 import { readFile, stat } from 'fs/promises';
 import { Image, OffscreenCanvas } from 'nsh';
 import { fileURLToPath } from 'url';
@@ -51,8 +52,11 @@ function typeOf(name: string): string {
 /** The photo as the picker gives one: no longer than 1280 pixels a side.
  * One the platform cannot scale stays as it is. */
 async function scaled(photo: Blob): Promise<Blob> {
-  const url = URL.createObjectURL(photo);
   try {
+    // A canvas loads no `blob:` URL, and leaves an image it cannot load
+    // blank without an error: the size is asked of the URL it draws.
+    const bytes = Buffer.from(await photo.arrayBuffer()).toString('base64');
+    const url = `data:${photo.type};base64,${bytes}`;
     const { width, height } = await Image.getSize(url);
     const scale = PHOTO_MAX_DIMENSION / Math.max(width, height);
     if (!(scale < 1)) return photo;
@@ -64,8 +68,6 @@ async function scaled(photo: Blob): Promise<Blob> {
     return await canvas.convertToBlob({ type: 'image/png', scale: 1 });
   } catch {
     return photo;
-  } finally {
-    URL.revokeObjectURL(url);
   }
 }
 
