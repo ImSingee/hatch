@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Makes a release of the macOS app and what the installed ones need to update
-# to it: the archive, the signed manifest and, with --previous, a patch. With
+# to it: the archives, the signed manifest and, with --previous, patches. With
 # --with, the manifest names the Windows app of the same version too.
 #
 #   HATCH_CENTRAL_SERVER_URL=<origin> HATCH_UPDATE_PUBLIC_KEY=<key> \
 #     clients/desktop/scripts/package-update-macos.sh --key <file.secret> \
-#     [--profile <name>] [--with <archive>] [--previous <archive>]...
+#     [--profile <name>] [--arch <arch>]... [--with <archive>] [--previous <archive>]...
 #     [--notes <file>] [--out <dir>] [--rotate]
 #
 # The key pair is `nsh keygen`'s, made once: the public one goes in the app,
@@ -19,7 +19,9 @@
 # HATCH_RELEASE_CHANNEL (README.md, "Announcements") go in the app as well.
 # --with is the archive scripts/bundle-windows.ps1 made with the same
 # variables; --previous an archive of the release before, one for each
-# system. --profile is for acceptance, as in bundle-macos.sh.
+# system and architecture. --profile and --arch are for acceptance, as in
+# package-macos.sh: a Mac whose architecture the manifest lacks is offered
+# nothing.
 # Output: clients/desktop/target/update.
 set -euo pipefail
 
@@ -28,7 +30,7 @@ key=
 out="$here/target/update"
 rotate=false
 windows=
-bundle_args=()
+package_args=()
 manifest_args=()
 while [ $# -gt 0 ]; do
   if [ "$1" = --rotate ]; then
@@ -38,7 +40,7 @@ while [ $# -gt 0 ]; do
   fi
   case "$1" in
     --key) key="${2-}" ;;
-    --profile) bundle_args+=(--profile "${2-}") ;;
+    --profile | --arch) package_args+=("$1" "${2-}") ;;
     --with)
       windows="${2-}"
       [ -f "$windows" ] || { echo "--with names no archive" >&2; exit 2; }
@@ -85,22 +87,16 @@ fi
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-app="$("$here/scripts/bundle-macos.sh" --release --out "$work" ${bundle_args[@]+"${bundle_args[@]}"} | tail -n 1)"
-# The address and the key as the app itself reads them. This opens no window.
-HATCH_DESKTOP_CHECK_UPDATES=1 "$app/Contents/MacOS/hatch-desktop"
-info="$app/Contents/Info.plist"
+mkdir -p "$out"
+built="$("$here/scripts/package-macos.sh" --out "$out" ${package_args[@]+"${package_args[@]}"})"
+archives=()
+while IFS= read -r archive; do archives+=("$archive"); done <<< "$built"
+info="$work/Info.plist"
+tar -xzOf "${archives[0]}" \
+  "$(tar -tzf "${archives[0]}" | grep -E '^[^/]+/Contents/Info\.plist$')" > "$info"
 id="$(plutil -extract CFBundleIdentifier raw "$info")"
 version="$(plutil -extract CFBundleShortVersionString raw "$info")"
-# The executable's own, which CARGO_BUILD_TARGET may choose.
-arch="$(lipo -archs "$app/Contents/MacOS/hatch-desktop")"
-case "$arch" in
-  arm64) arch=aarch64 ;;
-  x86_64) ;;
-  *) echo "one architecture per archive, not: $arch" >&2; exit 1 ;;
-esac
 
-mkdir -p "$out"
-archives=()
 if [ -n "$windows" ]; then
   # An archive of another version or copy would never be offered, or would
   # take this one's place.
@@ -118,8 +114,6 @@ PY
   [ "$windows" -ef "$target" ] || cp "$windows" "$target"
   archives+=("$target")
 fi
-archive="$out/Hatch-$version-macos-$arch.tar.gz"
-COPYFILE_DISABLE=1 tar -czf "$archive" -C "$work" "$(basename "$app")"
 
 # What update-manifest reads of an NSH app, which this one is not: its
 # nsh.json, beside an entry module it only looks for.
@@ -139,5 +133,5 @@ print(json.dumps({
 }))
 PY
 "$nsh" update-manifest --entry "$work/entry" --key "$key" -o "$out" \
-  ${manifest_args[@]+"${manifest_args[@]}"} "$archive" ${archives[@]+"${archives[@]}"}
+  ${manifest_args[@]+"${manifest_args[@]}"} "${archives[@]}"
 echo "$out"

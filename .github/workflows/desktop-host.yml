@@ -3,12 +3,21 @@ name: Desktop Host
 # Builds and tests the NSH desktop host (clients/desktop) on macOS and
 # Windows: formatting, clippy, the crates' tests, and a smoke run in which
 # the built-in platform UI starts and the host answers its first calls, then
-# a release build (laid out as an app on macOS). The host embeds the
-# platform UI, so a change to it runs this too. Nothing is uploaded yet.
+# a release build laid out as an app. The host embeds the platform UI, so a
+# change to it runs this too. A push to master and a release (release.yml, on
+# its tag) upload the app people install as workflow artifacts: one archive
+# for each macOS architecture and one for Windows. The builds are signed ad
+# hoc or not at all.
+#
+# The uploaded app is told of the central server by four repository
+# variables, HATCH_CENTRAL_SERVER_URL, HATCH_UPDATE_PUBLIC_KEY,
+# HATCH_CENTRAL_SERVER_KEYS and HATCH_RELEASE_CHANNEL
+# (clients/desktop/README.md). Without them it asks no server.
 
 on:
   push:
     branches: [master]
+  workflow_dispatch:
   pull_request:
     paths:
       - 'clients/desktop/**'
@@ -39,7 +48,8 @@ jobs:
   host:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # Packaging builds the app once more for x86_64 Macs.
+    timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || 90 }}
     strategy:
       fail-fast: false
       matrix:
@@ -133,6 +143,62 @@ jobs:
           HATCH_DESKTOP_LOG: info
         run: ./target/debug/hatch-desktop
 
+      # The x86_64 app starts here too, under Rosetta: nothing else runs it.
+      - name: Package the app (macOS)
+        if: github.event_name != 'pull_request' && runner.os == 'macOS'
+        env:
+          HATCH_CENTRAL_SERVER_URL: ${{ vars.HATCH_CENTRAL_SERVER_URL }}
+          HATCH_UPDATE_PUBLIC_KEY: ${{ vars.HATCH_UPDATE_PUBLIC_KEY }}
+          HATCH_CENTRAL_SERVER_KEYS: ${{ vars.HATCH_CENTRAL_SERVER_KEYS }}
+          HATCH_RELEASE_CHANNEL: ${{ vars.HATCH_RELEASE_CHANNEL }}
+        run: |
+          rustup target add x86_64-apple-darwin
+          clients/desktop/scripts/package-macos.sh --out "$RUNNER_TEMP/package"
+          mkdir "$RUNNER_TEMP/x86_64"
+          tar -xzf "$RUNNER_TEMP"/package/Hatch-*-macos-x86_64.tar.gz -C "$RUNNER_TEMP/x86_64"
+          app="$RUNNER_TEMP/x86_64/Hatch.app"
+          codesign --verify --strict "$app"
+          test "$(lipo -archs "$app/Contents/MacOS/hatch-desktop")" = x86_64
+          HATCH_DESKTOP_SMOKE=1 "$app/Contents/MacOS/hatch-desktop"
+
+      - name: Package the app (Windows)
+        if: github.event_name != 'pull_request' && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          HATCH_CENTRAL_SERVER_URL: ${{ vars.HATCH_CENTRAL_SERVER_URL }}
+          HATCH_UPDATE_PUBLIC_KEY: ${{ vars.HATCH_UPDATE_PUBLIC_KEY }}
+          HATCH_CENTRAL_SERVER_KEYS: ${{ vars.HATCH_CENTRAL_SERVER_KEYS }}
+          HATCH_RELEASE_CHANNEL: ${{ vars.HATCH_RELEASE_CHANNEL }}
+        run: clients\desktop\scripts\bundle-windows.ps1 -Release -Out (Join-Path $env:RUNNER_TEMP 'package')
+
+      # Each archive as it is, named by its file.
+      - name: Upload the app (macOS, Apple silicon)
+        if: github.event_name != 'pull_request' && runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/package/Hatch-*-macos-aarch64.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the app (macOS, Intel)
+        if: github.event_name != 'pull_request' && runner.os == 'macOS'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/package/Hatch-*-macos-x86_64.tar.gz
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the app (Windows)
+        if: github.event_name != 'pull_request' && runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/package/Hatch-*-windows-x86_64.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Release build (Windows)
         if: runner.os == 'Windows'
         working-directory: clients/desktop
@@ -166,7 +232,7 @@ jobs:
           HATCH_CENTRAL_SERVER_URL=https://updates.example.com \
           HATCH_UPDATE_PUBLIC_KEY="$(cat "$RUNNER_TEMP/update.pub")" \
             clients/desktop/scripts/package-update-macos.sh \
-            --key "$RUNNER_TEMP/update.secret" --profile ci --out "$RUNNER_TEMP/release"
+            --key "$RUNNER_TEMP/update.secret" --profile ci --arch aarch64 --out "$RUNNER_TEMP/release"
           test -f "$RUNNER_TEMP/release/latest.json"
           test -f "$RUNNER_TEMP/release/latest.json.sig"
           mkdir "$RUNNER_TEMP/unpacked"
