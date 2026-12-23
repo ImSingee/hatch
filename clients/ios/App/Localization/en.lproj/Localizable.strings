@@ -1,0 +1,17 @@
+"ok" = "OK";
+"cancel" = "Cancel";
+"open" = "Open";
+"openOnTitle" = "Open on %@?";
+"openOnLink" = "This link is for another instance you're signed in to.";
+"openOnPush" = "This notification is from another instance you're signed in to.";
+"notSignedInTitle" = "Not signed in to %@";
+"notSignedInMessage" = "Sign in to that instance in Hatch, then open the link again.";
+"couldNotStart" = "Hatch could not start. Reinstall the app.";
+"couldNotOpenTitle" = "Couldn't open %@";
+"couldNotOpenMessage" = "%@\n\nYou are still signed in. Choose it to try again, or update the app.";
+"downloadQuestion" = "Downloads do not work here. Open this page in the browser?";
+"openInBrowser" = "Open in Browser";
+"answerNotNeeded" = "Answer not needed";
+"answerNotSent" = "Answer not sent";
+"answerInApp" = "Open the notification to answer it.";
+"noticesTitle" = "Open Source Notices";

@@ -7,7 +7,7 @@
  * works for an App with nothing deployed too: Apps then says why it does
  * not run.
  */
-import { cleanup, locale } from 'nsh';
+import { cleanup, locale, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Avatar,
@@ -35,6 +35,7 @@ import {
   signal,
 } from '@hatch/ui';
 import type { AppSummary } from '../core/apps';
+import { oneAtATime } from '../core/promises';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import { RetryNote } from './notification-parts';
@@ -77,43 +78,40 @@ export function AppDetails(props: {
   const refreshing = signal(false);
   /** The icon shown, so a refresh reads it again only when it changed
    * (or when it could not be read). */
-  let iconPath: string | null = null;
-  /** The icon being read, so a refresh does not read it twice. */
-  let iconReading: string | null = null;
-  /** Counts icon reads: only the latest one's answer shows. */
-  let iconReads = 0;
+  const iconPath = signal<string | null>(null);
+  /** The icon being read, so a refresh does not read it twice and only the
+   * latest one's answer shows. */
+  const iconReading = signal<string | null>(null);
 
   /** Reads the App and the pins; a failed read keeps what showed, with a
    * note to try again. */
-  const read = () => {
-    if (refreshing()) return;
+  const readAll = () => {
     refreshing.set(true);
     failed.set(null);
-    ctx.instance
-      .app(props.appId, controller.signal)
+    const reading = ctx.instance
+      // By its id once known: a slug may be renamed on the web.
+      .app(untracked(app)?.id ?? props.appId, controller.signal)
       .then(
         (found) => {
           app.set(found);
           const path = found.iconPath;
           if (!path) {
-            iconReads++;
-            iconPath = null;
-            iconReading = null;
+            iconPath.set(null);
+            iconReading.set(null);
             icon.set(null);
-          } else if (path !== iconPath && path !== iconReading) {
-            const read = ++iconReads;
-            iconReading = path;
+          } else if (path !== iconPath() && path !== iconReading()) {
+            iconReading.set(path);
             ctx.instance.appIcon(path, 128, controller.signal).then(
               (image) => {
                 // An older icon answers after a newer one was asked for.
-                if (read !== iconReads) return;
-                iconPath = path;
-                iconReading = null;
+                if (iconReading() !== path) return;
+                iconPath.set(path);
+                iconReading.set(null);
                 icon.set(image);
               },
               // The next refresh tries again.
               () => {
-                if (read === iconReads) iconReading = null;
+                if (iconReading() === path) iconReading.set(null);
               },
             );
           }
@@ -128,10 +126,16 @@ export function AppDetails(props: {
       (pins) => pinnedIds.set(pins.map((pin) => pin.appId)),
       () => undefined,
     );
+    return reading;
+  };
+  /** One at a time: what changed while a read was out shows with the next. */
+  const load = oneAtATime(readAll);
+  const read = () => {
+    if (!refreshing()) void load();
   };
   read();
   // Managed on the web: its name, icon and deployment may have changed.
-  cleanup(ctx.onPageLeft(read));
+  cleanup(ctx.onPageLeft(() => void load()));
 
   const when = (iso: string) =>
     iso

@@ -387,6 +387,9 @@ public final class AppSessions {
         id: String, key: String, route: String, widget: Bool,
         launch: (AppSessionEvents) async throws -> AppSessionRunner
     ) async -> [String: Any] {
+        // What the user sees as they ask, which the UI may have changed
+        // without a word: it is the last this session may end.
+        refreshVisibility()
         let runner: AppSessionRunner
         let events = AppSessionEvents(
             end: { [weak self] reason in self?.ended(id, reason: reason) },

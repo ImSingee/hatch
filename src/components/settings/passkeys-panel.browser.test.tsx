@@ -2,6 +2,7 @@ import { MantineProvider } from '@mantine/core';
 import type { Passkey } from '@better-auth/passkey';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-react';
 import { PasskeysPanel } from './passkeys-panel';
 
@@ -162,4 +163,21 @@ test('explains browser support while keeping existing passkeys manageable', asyn
   await expect
     .element(screen.getByRole('button', { name: 'Delete 1Password' }))
     .toBeEnabled();
+});
+
+test('keeps the button close to its description on a phone', async () => {
+  const previous = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(390, 844);
+  try {
+    const screen = await renderPanel();
+    const text = screen.getByText(/^Sign in with your device/).element();
+    const button = screen
+      .getByRole('button', { name: 'Add passkey' })
+      .element();
+    expect(
+      button.getBoundingClientRect().top - text.getBoundingClientRect().bottom,
+    ).toBeCloseTo(16, 0);
+  } finally {
+    await page.viewport(previous.width, previous.height);
+  }
 });

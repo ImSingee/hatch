@@ -26,6 +26,8 @@ final class PlatformEngineHostTests: XCTestCase {
         }
         func showLicenses() -> Bool { true }
         func languageChanged(_ language: String?) { languages.append(language) }
+        var dark: [Bool] = []
+        func themeRead(isDark: Bool) { dark.append(isDark) }
         var signedOut: [String] = []
         func appsSignedOut(_ origin: String) { signedOut.append(origin) }
         var pushCalls: [String] = []
@@ -380,17 +382,19 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual(first["ok"] as? Bool, true)
         let vars = ((first["theme"] as? [String: Any])?["cssVars"] as? [String: Any])?["light"] as? [String: String]
         XCTAssertEqual(vars?["primary"], "#111111")
-        themeAnswer = json(200, ["appearance": "light", "key": "k2", "theme": Self.theme("#222222")])
+        themeAnswer = json(200, ["appearance": "dark", "key": "k2", "theme": Self.theme("#222222")])
         _ = try await engine.answer(.themeChanged, nil)
         let second = try await object(engine, .themeGet, nil)
         let next = ((second["theme"] as? [String: Any])?["cssVars"] as? [String: Any])?["light"] as? [String: String]
         XCTAssertEqual(next?["primary"], "#222222")
         XCTAssertEqual(events.names(), ["hatch.theme", "hatch.theme"])
+        XCTAssertEqual(services.dark, [false, true])
         // An answer that is no theme keeps the one shown.
         themeAnswer = json(200, ["theme": "dark"])
         _ = try await engine.answer(.themeChanged, nil)
         _ = try await engine.answer(.themeGet, nil)
         XCTAssertEqual(events.sent.count, 2)
+        XCTAssertEqual(services.dark, [false, true])
         // The picker has no instance to read a theme from.
         let picker = self.engine(.picker)
         picker.start()
