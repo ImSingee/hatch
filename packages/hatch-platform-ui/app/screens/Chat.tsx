@@ -5,7 +5,7 @@
  * mentions of Apps, the model and how long it thinks. It fills its pane (`ListDetailPage`'s
  * `detailScroll={false}`).
  */
-import { View, computed } from 'nsh';
+import { View, computed, platform } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AskCard,
@@ -32,7 +32,10 @@ import type { Attachment, MentionOption } from '@hatch/ui';
 import { MAX_MENTIONS } from '../core/mentions';
 import type { ChatItem, NoticeKind, Step } from '../core/transcript';
 import type { PickSource } from '../host/api';
+import { handedFiles } from '../host/handed';
+import type { Handed } from '../host/handed';
 import { ready } from './chat-state';
+import { FileDropArea } from './chat-files';
 import type { ChatState, Upload } from './chat-state';
 import type { Ctx } from './context';
 import { errorText } from './context';
@@ -145,6 +148,9 @@ const UPLOAD_FAILURE: Record<NonNullable<Upload['failed']>, () => string> = {
   too_large: () => t('chat.tooLarge'),
   limit: () => t('chat.attachLimit'),
   photo: () => t('chat.photoUnusable'),
+  folder: () => t('chat.folder'),
+  remote: () => t('chat.remote'),
+  unreadable: () => t('chat.unreadable'),
   upload: () => t('chat.uploadFailed'),
 };
 
@@ -153,7 +159,8 @@ function attachmentOf(upload: Upload): Attachment {
     id: upload.id,
     name: upload.name,
     kind: upload.image ? 'image' : 'file',
-    detail: megabytes(upload.size),
+    // The size of a folder, or of a file that cannot be read, is unknown.
+    ...(upload.size > 0 ? { detail: megabytes(upload.size) } : {}),
     ...(upload.failed
       ? { error: UPLOAD_FAILURE[upload.failed]() }
       : ready(upload)
@@ -196,6 +203,13 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
   };
   const pick = (source: PickSource) => {
     props.ctx.host.pick(source).then(
+      (files) => chat.attach(files),
+      (error) => chat.report(null, error),
+    );
+  };
+  /** Files pasted into the field or dropped on the chat. */
+  const take = (handed: Handed) => {
+    handedFiles(handed).then(
       (files) => chat.attach(files),
       (error) => chat.report(null, error),
     );
@@ -324,18 +338,8 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
     );
   };
 
-  return (
-    <If
-      when={chat.detail() !== null || chat.loadError() === null}
-      else={
-        <EmptyState
-          icon={IconAlertTriangle}
-          title={t('chat.loadFailed')}
-          description={errorText(chat.loadError())}
-          action={{ label: t('app.retry'), onPress: () => void chat.reload() }}
-        />
-      }
-    >
+  const conversation = () => (
+    <>
       <ChatThread
         label={t('chat.label')}
         items={chat.items()}
@@ -390,6 +394,8 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
         }}
         attachments={chat.uploads().map(attachmentOf)}
         onRemoveAttachment={chat.removeUpload}
+        // Phones attach from their pickers.
+        onPasteFiles={platform.desktop ? take : undefined}
         disabled={chat.detail() === null}
         tools={
           <>
@@ -418,6 +424,36 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
           remove: (name) => t('chat.remove', { name }),
         }}
       />
+    </>
+  );
+
+  return (
+    <If
+      when={chat.detail() !== null || chat.loadError() === null}
+      else={
+        <EmptyState
+          icon={IconAlertTriangle}
+          title={t('chat.loadFailed')}
+          description={errorText(chat.loadError())}
+          action={{ label: t('app.retry'), onPress: () => void chat.reload() }}
+        />
+      }
+    >
+      {platform.desktop ? (
+        <FileDropArea
+          enabled={chat.detail() !== null}
+          onFiles={take}
+          onLinks={(links) =>
+            chat.text.set(
+              [chat.text().trimEnd(), ...links].filter(Boolean).join(' '),
+            )
+          }
+        >
+          {conversation()}
+        </FileDropArea>
+      ) : (
+        conversation()
+      )}
     </If>
   );
 }

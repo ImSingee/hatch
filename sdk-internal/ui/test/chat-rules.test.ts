@@ -17,6 +17,7 @@ import {
   compositionGate,
   compositionHoldsSend,
   pickOption,
+  pastedFiles,
   pickOther,
   editAfterComposition,
   sendAfterComposition,
@@ -374,5 +375,35 @@ describe('ask answers', () => {
     expect(askAnswers(draft, [single])).toEqual([
       { questionId: 'start', selectedOptionIds: ['april'] },
     ]);
+  });
+});
+
+describe('pastedFiles', () => {
+  const picture = new File(['pixels'], 'image.png', { type: 'image/png' });
+
+  it('attaches files, and leaves what is text to the field', () => {
+    const none = { text: '', files: [], uris: [], tooLarge: [] };
+    const large = { name: 'image.tiff', type: 'image/tiff', size: 9e9 };
+    const cases = [
+      [{ ...none, text: 'Plan the beds' }, false],
+      [none, false],
+      // A screenshot.
+      [{ ...none, files: [picture] }, true],
+      [{ ...none, tooLarge: [large] }, true],
+      // An image copied in a browser, with its address.
+      [{ ...none, text: 'https://a.example/b.png', files: [picture] }, true],
+      // Cells of a sheet, with a picture of them.
+      [{ ...none, text: 'Bed\tSeeds', files: [picture] }, false],
+      // Files copied in a file manager, with their names.
+      [{ ...none, text: 'my plan.pdf', uris: ['file:///my%20plan.pdf'] }, true],
+    ] as const;
+    for (const [{ text, ...rest }, attaches] of cases) {
+      const files = {
+        files: [...rest.files],
+        uris: [...rest.uris],
+        tooLarge: [...rest.tooLarge],
+      };
+      expect(pastedFiles({ text, ...files })).toEqual(attaches ? files : null);
+    }
   });
 });

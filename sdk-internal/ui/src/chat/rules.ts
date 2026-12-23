@@ -27,6 +27,40 @@ export type Attachment = {
   error?: string;
 };
 
+/** Files pasted into a composer's field. */
+export type PastedFiles = {
+  /** Those that came with their bytes: a screenshot, an image copied from a
+   * page or an app. */
+  files: File[];
+  /** `file:` URLs of those copied in a file manager, folders among them;
+   * their bytes are read only where the host lets the App read files. */
+  uris: string[];
+  /** Those too large to read: name them to the user. */
+  tooLarge: { name: string; type: string; size: number }[];
+};
+
+/**
+ * What a paste attaches, or `null` when it is text. A file manager's text is
+ * the files' names, and a browser's that of an image its address. Text with a
+ * picture of it, as an office suite copies cells, stays text.
+ */
+export function pastedFiles(paste: {
+  text: string;
+  files: File[];
+  uris: string[];
+  tooLarge: { name: string; type: string; size: number }[];
+}): PastedFiles | null {
+  const { files, uris, tooLarge } = paste;
+  if (uris.length > 0) return { files, uris, tooLarge };
+  const text = paste.text.trim();
+  if (
+    files.length + tooLarge.length === 0 ||
+    (text !== '' && !/^[a-z]+:\S+$/i.test(text))
+  )
+    return null;
+  return { files, uris, tooLarge };
+}
+
 /** The attachment is still uploading. */
 export function attachmentUploading(attachment: Attachment): boolean {
   return (

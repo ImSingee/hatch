@@ -4,20 +4,17 @@
  * (`camera.capture`).
  */
 import { Picker } from 'nsh';
+import {
+  MAX_ATTACHMENT_BYTES,
+  PHOTO_MAX_DIMENSION,
+  PICK_LIMIT,
+} from '../core/attachment-limits';
 import type { LocalFile } from './api';
-
-/** The largest file the instance takes (`PUT .../attachments/:id`). */
-export const MAX_ATTACHMENT_BYTES = 25 * 1024 * 1024;
-/** At most this many files per pick. */
-const LIMIT = 10;
-/** A photo's longer side, as the Web UI scales it: small enough to send
- * inline as an image the model sees. */
-const PHOTO_MAX_DIMENSION = 1280;
 
 export async function pickPhotos(): Promise<LocalFile[]> {
   const images = await Picker.pickImages({
     multiple: true,
-    limit: LIMIT,
+    limit: PICK_LIMIT,
     maxDimension: PHOTO_MAX_DIMENSION,
   });
   return images.map(({ file }) => ({
@@ -33,7 +30,7 @@ export async function pickPhotos(): Promise<LocalFile[]> {
 export async function pickFiles(): Promise<LocalFile[]> {
   const files = await Picker.pickFiles({
     multiple: true,
-    limit: LIMIT,
+    limit: PICK_LIMIT,
     maxSize: MAX_ATTACHMENT_BYTES,
   });
   return files.map((picked) => {

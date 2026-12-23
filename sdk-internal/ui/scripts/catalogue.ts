@@ -628,6 +628,7 @@ const SHARED_TYPES = [
   'ComposerMentions',
   'MentionOption',
   'ComposerMention',
+  'PastedFiles',
   'DataTableColumn',
   'ToastOptions',
   'IconTileIcon',

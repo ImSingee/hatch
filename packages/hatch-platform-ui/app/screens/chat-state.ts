@@ -35,6 +35,7 @@ import {
 import type { ChatItem } from '../core/transcript';
 import { withoutRefusedLevel } from '../core/types';
 import type { AskAnswer, SessionDetail } from '../core/types';
+import { PHOTO_TYPES } from '../core/attachment-limits';
 import type { LocalFile } from '../host/api';
 import { base64Of } from '../core/bytes';
 import type { Ctx } from './context';
@@ -67,10 +68,19 @@ export type Upload = {
   /**
    * `too_large`: over the 25 MB a file may have; `limit`: past the six
    * photos or six files of a message; `photo`: a photo the model cannot
-   * take (its type, or past the photos' size budget); `upload`: the
-   * upload or the read failed.
+   * take (its type, or past the photos' size budget); `folder`,
+   * `remote` and `unreadable`: pasted or dropped, and a folder, on a
+   * network share, or not to be read; `upload`: the upload or the read failed.
    */
-  failed: 'too_large' | 'limit' | 'photo' | 'upload' | null;
+  failed:
+    | 'too_large'
+    | 'limit'
+    | 'photo'
+    | 'folder'
+    | 'remote'
+    | 'unreadable'
+    | 'upload'
+    | null;
 };
 
 /** What a message carries, as the instance's run API limits it: six
@@ -79,12 +89,6 @@ const MAX_ATTACHMENTS = 6;
 const MAX_PHOTO_CHARS = 8_000_000;
 /** The photos of one message together, inside the 25 MB request. */
 const MAX_PHOTOS_CHARS = 24_000_000;
-const PHOTO_TYPES = new Set([
-  'image/png',
-  'image/jpeg',
-  'image/webp',
-  'image/gif',
-]);
 
 /** Whether an upload goes with the next message. */
 export function ready(upload: Upload): boolean {
@@ -869,18 +873,20 @@ export function createChat(
     }
   }
 
-  /** Adds picked files: photos are read into the message, files uploaded. */
+  /** Adds picked, pasted or dropped files: photos are read into the message, files uploaded. */
   function attach(files: LocalFile[]) {
     for (const file of files) {
       const id = randomId();
       const kept = untracked(uploads).filter((upload) => !upload.failed).length;
-      const failed: Upload['failed'] = !file.stream
-        ? 'too_large'
-        : kept >= MAX_ATTACHMENTS
-          ? 'limit'
-          : file.photo && !PHOTO_TYPES.has(file.type)
-            ? 'photo'
-            : null;
+      const failed: Upload['failed'] =
+        file.problem ??
+        (!file.stream
+          ? 'too_large'
+          : kept >= MAX_ATTACHMENTS
+            ? 'limit'
+            : file.photo && !PHOTO_TYPES.has(file.type)
+              ? 'photo'
+              : null);
       sources.set(id, file);
       uploads.set([
         ...untracked(uploads),

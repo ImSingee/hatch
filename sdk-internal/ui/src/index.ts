@@ -129,6 +129,7 @@ export type {
   ComposerMentions,
   ComposerProps,
   MentionOption,
+  PastedFiles,
 } from './chat/Composer';
 export { AskCard } from './chat/AskCard';
 export type {
