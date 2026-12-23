@@ -16,6 +16,8 @@ import type { DockOpenItem } from '~components/desk/dock-item';
 import { LivePins } from '~components/desk/use-live-pins';
 import { DesktopShell } from '~components/desktop-host/desktop-shell';
 import { isDesktopHost } from '~components/desktop-host/host';
+import { isPageHost } from '~components/page-host/host';
+import { PageShell } from '~components/page-host/page-shell';
 import { PlatformEventsProvider } from '~components/system/platform-events';
 import { hasActiveSession } from '~server/auth';
 
@@ -38,6 +40,9 @@ export const Route = createFileRoute('/_app')({
 /** Inside the macOS app the sidebar layout replaces the desk's bars. */
 const DESKTOP_HOST = isDesktopHost();
 
+/** Inside a Hatch client's page view only the page itself is drawn. */
+const PAGE_HOST = isPageHost();
+
 /** Windows that keep the tab bar below 560 wide: the tab destinations. */
 const TAB_DESTINATIONS = ['/apps', '/settings'];
 
@@ -48,8 +53,16 @@ function AppLayout() {
           sidebar marks them and quits them, and it runs `native` Apps in
           native views of its own. */}
       <AppSessionsProvider limit={WEB_RUNNING_APP_LIMIT} besideEnabled>
-        <LivePins />
-        <AppLayoutShell />
+        {PAGE_HOST ? (
+          <PageShell>
+            <Outlet />
+          </PageShell>
+        ) : (
+          <>
+            <LivePins />
+            <AppLayoutShell />
+          </>
+        )}
       </AppSessionsProvider>
     </PlatformEventsProvider>
   );

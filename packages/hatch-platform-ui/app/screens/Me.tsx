@@ -234,7 +234,7 @@ function Overview(props: {
   const origin = instance.origin;
   const address = origin.replace(/^https?:\/\//, '');
   const openWeb = (path: string) =>
-    void host.openUrl(`${origin}${path}`).catch((error) => {
+    void ctx.openUrl(`${origin}${path}`).catch((error) => {
       if (!isCancelled(error))
         Toast.error(t('me.webNotOpened'), errorText(error));
     });

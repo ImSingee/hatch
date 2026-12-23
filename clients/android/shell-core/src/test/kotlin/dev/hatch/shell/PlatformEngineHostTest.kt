@@ -275,7 +275,7 @@ class PlatformEngineHostTest {
         assertFailsWith<PlatformEngineHost.Refusal> { signedIn.answer(HostCall.InstancesList, null) }
         assertEquals(listOf("url.open", "language", "licenses", "instances", "window"), picker.obj(HostCall.Hello)["capabilities"])
         assertEquals(
-            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "language", "licenses", "instances.choose", "links", "window"),
+            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "language", "licenses", "instances.choose", "links", "window", "pages"),
             signedIn.obj(HostCall.Hello)["capabilities"],
         )
         assertEquals("android", picker.obj(HostCall.Hello)["host"].obj()["platform"])

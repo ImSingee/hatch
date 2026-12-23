@@ -160,9 +160,15 @@ export function Page(props: PageProps): JSX.Element {
           role="group"
           accessibilityLabel={props.title}
         >
-          {/* With its title hidden, the bar shows only for the sidebar's
-              button; else there is no bar. */}
-          <If when={!props.hideTitle || sidebarToggle?.available() === true}>
+          {/* With its title hidden, the bar shows only for its buttons, back
+              and the sidebar's; else there is no bar. */}
+          <If
+            when={
+              !props.hideTitle ||
+              sidebarToggle?.available() === true ||
+              nav?.canGoBack() === true
+            }
+          >
             <View class="self-stretch border-b border-hairline">
               <View
                 class={`${(DESK_PAGE as DeskPage).frame} ${WIDTH[props.width ?? 'default']}`}
@@ -202,6 +208,24 @@ export function Page(props: PageProps): JSX.Element {
 
 type DeskPage = NonNullable<typeof DESK_PAGE>;
 
+/** Back in the title row on the web and the desktops, on a pushed page. */
+function DeskBack(props: { nav: PageNav | null }): JSX.Element {
+  const style = DESK_PAGE as DeskPage;
+  return (
+    <>
+      {props.nav?.canGoBack() ? (
+        <View class={style.backInset}>
+          <IconButton
+            icon={style.back}
+            label={label('back')}
+            onPress={props.nav.back}
+          />
+        </View>
+      ) : null}
+    </>
+  );
+}
+
 /** The title row on the web and the desktops: the sidebar toggle, back,
  * the title and its description, and the actions. */
 function DeskTitleRow(props: PageProps & { nav: PageNav | null }): JSX.Element {
@@ -210,23 +234,16 @@ function DeskTitleRow(props: PageProps & { nav: PageNav | null }): JSX.Element {
   return (
     <>
       {props.hideTitle ? (
-        sidebar?.available() ? (
-          <View class="flex-row">
+        sidebar?.available() || props.nav?.canGoBack() ? (
+          <View class="flex-row items-center gap-3">
             <SidebarToggleButton />
+            <DeskBack nav={props.nav} />
           </View>
         ) : null
       ) : (
         <View class="flex-row flex-wrap items-start gap-3">
           <SidebarToggleButton />
-          {props.nav?.canGoBack() ? (
-            <View class={style.backInset}>
-              <IconButton
-                icon={style.back}
-                label={label('back')}
-                onPress={props.nav.back}
-              />
-            </View>
-          ) : null}
+          <DeskBack nav={props.nav} />
           <View class="min-w-48 flex-1 gap-1">
             <HeadingText level={1} class={style.title}>
               {props.title}

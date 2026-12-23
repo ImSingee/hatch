@@ -4,8 +4,9 @@
  * the user's language (which the whole UI and the host follow), how
  * messages reach a working Agent, the theme (picked only where the host
  * draws it), the host's licenses, and signing out through the host. Also
- * an App's details, from a Desk pin and from the Apps list, and giving up
- * on an App that is still opening.
+ * an App's details, from a Desk pin and from the Apps list, giving up
+ * on an App that is still opening, and the web's pages that show inside the
+ * app where the host shows pages (1.10).
  */
 import { expect, open, test } from 'nsh/test';
 import type { App, OpenOptions, StubRequest, StubResponse } from 'nsh/test';
@@ -69,6 +70,8 @@ type Instance = {
   messageMode: 'steer' | 'queue';
   theme: string;
   accent: string;
+  /** The session ended: the instance refuses its token. */
+  signedOut: boolean;
   /** Reading an App (`GetApp`) takes this long, in milliseconds. */
   appDelay: number;
   /** Reading the theme (`GetTheme`) takes this long, in milliseconds. */
@@ -93,6 +96,7 @@ function instance(settings: Partial<Instance> = {}) {
     messageMode: 'steer',
     theme: 'paper',
     accent: '',
+    signedOut: false,
     appDelay: 0,
     themeDelay: 0,
     themeFails: false,
@@ -204,6 +208,8 @@ function instance(settings: Partial<Instance> = {}) {
         request.url,
       )?.[1];
       if (!method) return { status: 404, body: { code: 'not_found' } };
+      if (state.signedOut)
+        return { status: 401, body: { code: 'unauthenticated' } };
       const answer = rpc(method, JSON.parse(request.body ?? '{}'));
       const delay =
         method === 'GetApp'
@@ -813,4 +819,179 @@ test("shows the library's own words, such as a sheet's Cancel, in the user's lan
   expect(app.shows('text:Cancel')).toBe(false);
   await app.press('text:取消');
   await app.waitUntil(() => !app.shows('text:取消'));
+});
+
+/** A host that shows the instance's pages (1.10), each in a session `s1`,
+ * `s2` and on. */
+function pagesHost(
+  handlers: Record<string, unknown> = {},
+  capabilities: string[] = [],
+): OpenOptions['host'] {
+  let sessions = 0;
+  return host([...ALL, 'apps.attach', 'pages', ...capabilities], {
+    'hatch.host.apps.open': () => ({
+      sessionId: `s${++sessions}`,
+      presentation: 'embedded',
+    }),
+    'hatch.host.apps.attach': { attached: true },
+    ...handlers,
+  });
+}
+
+const ANDROID: OpenOptions = { platform: 'android', width: 412, height: 892 };
+
+test('shows account settings inside the app, and Back leaves them', async () => {
+  const { network } = instance();
+  const app = await openMe({ ...ANDROID, network, host: pagesHost() });
+  await app.press('text:Account settings');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  expect(calls(app, 'apps.open').map((call) => call.data)).toEqual([
+    { surface: 'page', path: '/settings' },
+  ]);
+  expect(calls(app, 'apps.attach')[0].data).toMatchObject({ sessionId: 's1' });
+  // The page alone: the sections and their tab bar are out of the way.
+  expect(app.shows('text:Avery Example')).toBe(false);
+  expect(app.shows('label:Desk')).toBe(false);
+  await app.press('label:Back');
+  await app.waitFor('text:Avery Example');
+  await app.waitUntil(() => calls(app, 'apps.close').length === 1);
+  expect(calls(app, 'apps.close')[0].data).toEqual({ sessionId: 's1' });
+  expect(calls(app, 'url.open')).toEqual([]);
+});
+
+test("manages an App inside the app, back on the App's details after", async () => {
+  const { network } = instance();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: pagesHost(),
+  });
+  await app.waitFor('label:Garden beds');
+  await app.rightClick('label:Garden beds');
+  await app.press('label:App details');
+  await app.press('text:Manage on the web');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  expect(calls(app, 'apps.open')[0].data).toEqual({
+    surface: 'page',
+    path: '/app/garden-desk/manage',
+  });
+  await app.press('label:Back');
+  await app.waitFor('text:garden-desk · a1');
+});
+
+test('says why a page did not open, tries again, and offers the browser', async () => {
+  const { network } = instance();
+  const answers = ['package_unavailable', 'package_unavailable', null];
+  const app = await openMe({
+    ...ANDROID,
+    network,
+    host: pagesHost({
+      'hatch.host.apps.open': () => {
+        const code = answers.shift();
+        return code
+          ? { error: { code, message: 'No answer.' } }
+          : { sessionId: 's1', presentation: 'embedded' };
+      },
+    }),
+  });
+  await app.press('text:Account settings');
+  await app.waitFor('text:Could not open the page');
+  await app.press('label:Open again');
+  await app.waitUntil(() => calls(app, 'apps.open').length === 2);
+  await app.waitFor('text:Could not open the page');
+  await app.press('label:Open in browser');
+  await app.waitFor('text:Avery Example');
+  expect(calls(app, 'url.open')[0].data).toEqual({
+    url: `${ORIGIN}/settings`,
+    mode: 'browser',
+  });
+  await app.press('text:Account settings');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+});
+
+test('opens the browser where this device cannot show pages', async () => {
+  const { network } = instance();
+  const app = await openMe({
+    ...ANDROID,
+    network,
+    host: pagesHost({
+      'hatch.host.apps.open': {
+        error: { code: 'unsupported_runtime', message: 'Too old.' },
+      },
+    }),
+  });
+  await app.press('text:Account settings');
+  await app.waitUntil(() => calls(app, 'url.open').length === 1);
+  await app.waitFor('text:Avery Example');
+  expect(app.shows('text:Could not open the page')).toBe(false);
+});
+
+test('opens a page the host closed again', async () => {
+  const { network } = instance();
+  const app = await openMe({ ...ANDROID, network, host: pagesHost() });
+  await app.press('text:Account settings');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.host.send('hatch.host.apps.closed', {
+    sessionId: 's1',
+    reason: 'closed',
+  });
+  await app.waitFor('text:This page was closed');
+  expect(posts(app, 'session.expired')).toEqual([]);
+  await app.press('label:Open again');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  expect(calls(app, 'apps.attach')[1].data).toMatchObject({ sessionId: 's2' });
+});
+
+// Changing the password on the page signs this app out as well: the way to
+// the sign-in starts as the page closes or is left, without "closed".
+for (const how of ['closes', 'is left'])
+  test(`leads to the sign-in when the session ended and the page ${how}`, async () => {
+    const { network, state } = instance();
+    // No poll finds it first: the clock stands still.
+    const app = await openMe({
+      ...ANDROID,
+      network,
+      host: pagesHost(),
+      clock: {},
+    });
+    await app.press('text:Account settings');
+    await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+    state.signedOut = true;
+    if (how === 'closes')
+      await app.host.send('hatch.host.apps.closed', {
+        sessionId: 's1',
+        reason: 'closed',
+      });
+    else await app.press('label:Back');
+    await app.waitUntil(() => posts(app, 'session.expired').length === 1);
+    expect(app.shows('text:This page was closed')).toBe(false);
+  });
+
+test('a link to a screen takes the place of the page, and one to a page shows it', async () => {
+  const { network } = instance();
+  const app = await openMe({
+    ...ANDROID,
+    network,
+    host: pagesHost({}, ['links']),
+  });
+  await app.press('text:Account settings');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.host.send('hatch.host.link.open', { path: '/apps' });
+  await app.waitFor('text:Seed swap');
+  await app.waitUntil(() => calls(app, 'apps.close').length === 1);
+  await app.host.send('hatch.host.link.open', { path: '/settings/users' });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  expect(calls(app, 'apps.open')[1].data).toEqual({
+    surface: 'page',
+    path: '/settings/users',
+  });
+  // Another page replaces it: one session at a time.
+  await app.host.send('hatch.host.link.open', { path: '/executions' });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 3);
+  expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
+    { sessionId: 's1' },
+    { sessionId: 's2' },
+  ]);
 });

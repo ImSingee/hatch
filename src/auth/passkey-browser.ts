@@ -1,3 +1,4 @@
+import { isPageHost } from '~components/page-host/host';
 import { getPasskeyOriginError } from './passkey-origin';
 
 export type PasskeyClientError = {
@@ -18,6 +19,9 @@ export function browserSupportsPasskeys(appOrigin: string): boolean {
   return (
     typeof window !== 'undefined' &&
     window.isSecureContext &&
+    // The view inside a Hatch client cannot run the ceremony, whatever its
+    // engine says.
+    !isPageHost() &&
     !getPasskeyOriginError(appOrigin, window.location.origin) &&
     typeof window.PublicKeyCredential !== 'undefined'
   );

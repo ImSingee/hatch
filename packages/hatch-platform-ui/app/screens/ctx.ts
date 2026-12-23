@@ -10,6 +10,10 @@ export type Ctx = {
   host: HostApi;
   instance: Instance;
   user: HostUser;
+  /** Opens a web address: a page of the instance the UI has no screen for
+   * inside the app, where the host shows pages (1.10), and anything else
+   * outside. Rejects when nothing opened. */
+  openUrl: (url: string) => Promise<void>;
   /** The token requests carry now: the host may replace it (a read
    * follows it). */
   token: () => string;

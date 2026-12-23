@@ -140,7 +140,10 @@ and its open item on either side, and opens an App beside the sections at
 the fold. A UI from before contract 1.7 gets no fold.
 
 The web view keeps a web App on its own pages: other pages of the instance
-are blocked and other sites open in the browser. A web App cannot choose or
+are blocked and other sites open in the browser. (A page of the instance,
+which the platform UI opens in a view of the same kind, may move between the
+instance's pages and takes files from the system's picker:
+`docs/platform-ui-host.md`, "Pages of the instance".) A web App cannot choose or
 download files yet.
 
 ## Announcements

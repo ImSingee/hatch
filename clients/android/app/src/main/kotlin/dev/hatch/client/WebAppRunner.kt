@@ -4,17 +4,22 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
+import android.os.Message
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.KeyEvent
 import android.view.View
 import android.webkit.GeolocationPermissions
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -22,11 +27,15 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+import androidx.annotation.RequiresApi
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.hatch.shell.AppOpenFailure
 import dev.hatch.shell.AppSessions
+import dev.hatch.shell.InstancePages
 import dev.hatch.shell.WebHandoff
 import dev.hatch.shell.WebProfileDirectories
 import dev.hatch.shell.WebSurface
@@ -134,9 +143,10 @@ object WebProfiles {
 }
 
 /**
- * A web App session: one WebView of its own, signed in with a handoff of
- * its own (`AuthService.CreateHandoff`) and kept on the App's page
- * (`WebSurface`). Its cookies and storage live in a WebView profile no
+ * A web App's session, or that of a page of the instance (1.10): one WebView
+ * of its own, signed in with a handoff of its own
+ * (`AuthService.CreateHandoff`) and kept on the App's page, or on the
+ * instance's pages (`WebSurface`). Its cookies and storage live in a WebView profile no
  * other view shares and go when the session ends, so the browser session
  * ends with it. Runs on the main thread.
  */
@@ -145,19 +155,24 @@ class WebAppRunner(
     private val activity: Activity,
     origin: String,
     private val handoff: WebHandoff,
-    target: String,
+    scope: WebSurface.Scope,
     private val page: String,
     private val end: (String) -> Unit,
     private val openOutside: (String) -> Unit,
     /** Opens a `hatch:` link in the app. */
     private val openLink: (String) -> Unit,
+    /** Asks the user for files with the system's picker; the answer comes once, null for none. False when no picker opened. */
+    private val pickFiles: (Intent, (List<Uri>?) -> Unit) -> Boolean,
 ) : ShownRunner {
+    /** It shows the instance's own pages, not an App's. */
+    private val pages = scope == WebSurface.Scope.Pages
+
     private val profile = WebProfiles.create()
     private val webView = WebView(activity)
     override val view: View
         get() = webView
 
-    private val policy = WebSurface(origin, target, handoff.ticket, handoff.completionUrl)
+    private val policy = WebSurface(origin, scope, handoff.ticket, handoff.completionUrl)
     private val main = Handler(Looper.getMainLooper())
     private var started: CancellableContinuation<Unit>? = null
     private var running = false
@@ -165,6 +180,9 @@ class WebAppRunner(
 
     /** The page's `alert`, `confirm` or `prompt` on show, and how it ends unanswered. */
     private var dialog: Pair<AlertDialog, () -> Unit>? = null
+
+    /** The system's back inside a page, where the window asks for it (Android 13 and later); held while it can go back. */
+    private var back: PageBack? = null
 
     init {
         // Before anything else touches the view: its cookies and storage are the profile's.
@@ -180,6 +198,22 @@ class WebAppRunner(
         }
         webView.webViewClient = Client()
         webView.webChromeClient = Chrome()
+        if (pages) {
+            webView.settings.userAgentString += " ${InstancePages.USER_AGENT_TOKEN}"
+            // Without windows `window.open` answers the page's own, which its
+            // script would then write over; with them it is refused below.
+            webView.settings.setSupportMultipleWindows(true)
+            webView.setDownloadListener { _, _, _, _, _ -> offerBrowser() }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                back = PageBack(webView)
+            } else {
+                webView.setOnKeyListener { _, key, event ->
+                    val goes = key == KeyEvent.KEYCODE_BACK && webView.canGoBack()
+                    if (goes && event.action == KeyEvent.ACTION_UP) webView.goBack()
+                    goes
+                }
+            }
+        }
     }
 
     /** Signs the view in and loads the App's page; throws [AppOpenFailure] when it does not get there in time. */
@@ -242,6 +276,7 @@ class WebAppRunner(
         stopped = true
         failStart("Stopped.")
         cancelDialog()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) back?.end()
         webView.stopLoading()
         webView.webViewClient = WebViewClient()
         webView.webChromeClient = null
@@ -286,6 +321,10 @@ class WebAppRunner(
                 openLink(decision.url)
                 false
             }
+            Decision.Download -> {
+                offerBrowser()
+                false
+            }
         }
 
     /**
@@ -312,13 +351,16 @@ class WebAppRunner(
          * not report) leaves the page where it is unless the rules load it.
          */
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            if (!request.isForMainFrame) return null
+            if (!request.isForMainFrame) return if (policy.runsApp(request.url.toString())) nothing() else null
             val decision = policy.decideLoad(request.url.toString(), true, NavigationType.Other)
             if (!stopped && decision == Decision.Load) return null
-            main.post { judgeStart(decision, redirected = false) }
-            // A navigation with no content leaves the page as it was.
-            return WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+            main.post { if (decision == Decision.Download) offerBrowser() else judgeStart(decision, redirected = false) }
+            return nothing()
         }
+
+        /** A navigation with no content leaves the page as it was. */
+        private fun nothing() =
+            WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
 
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             policy.committed(url)
@@ -336,17 +378,18 @@ class WebAppRunner(
                 loadPage()
                 return
             }
-            val path = policy.ownPath(url) ?: return
-            if (policy.inTarget(path) && !policy.ready) {
+            if (policy.isOwnPage(url) && !policy.ready) {
                 policy.ready = true
                 // The sign-in pages never stay in the history.
                 webView.clearHistory()
+                backChanged()
                 finishStart()
             }
         }
 
         override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
             landed(url)
+            backChanged()
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -367,18 +410,57 @@ class WebAppRunner(
 
     /**
      * The view is on [url] (a load began, or the page's own routing moved
-     * it): it stays on the App's page, and the sign-in page means its
-     * session ended.
+     * it): it stays on the view's pages, one the platform UI has a screen
+     * for opens there, and the sign-in page means the session ended.
      */
     private fun landed(url: String) {
         if (stopped || !policy.signedIn) return
-        when (policy.decideLanded(url)) {
-            Decision.Load, is Decision.External, is Decision.Link -> Unit
+        when (val decision = policy.decideLanded(url)) {
+            Decision.Load, is Decision.External, Decision.Download -> Unit
             Decision.Expired -> ended(AppSessions.Reason.CLOSED)
-            Decision.Block -> {
-                webView.stopLoading()
-                if (webView.canGoBack()) webView.goBack() else loadPage()
+            is Decision.Link -> {
+                openLink(decision.url)
+                leave()
             }
+            Decision.Block -> leave()
+        }
+    }
+
+    /**
+     * Leaves a page the view may not show: back to the one before it. An
+     * App's page loads again when there is none; a page of the instance would
+     * only lead on again, so its session ends.
+     */
+    private fun leave() {
+        webView.stopLoading()
+        when {
+            // Before the page is ready the history still holds the sign-in pages.
+            webView.canGoBack() && (!pages || policy.ready) -> webView.goBack()
+            pages -> ended(AppSessions.Reason.CLOSED)
+            else -> loadPage()
+        }
+    }
+
+    private fun followInNewWindow(url: String) {
+        when (val decision = policy.decideNewWindow(url)) {
+            Decision.Load -> webView.loadUrl(url)
+            is Decision.External -> openOutside(decision.url)
+            is Decision.Link -> openLink(decision.url)
+            Decision.Download -> offerBrowser()
+            Decision.Expired -> ended(AppSessions.Reason.CLOSED)
+            Decision.Block -> Unit
+        }
+    }
+
+    private fun backChanged() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) back?.refresh()
+    }
+
+    /** The view saves no file: the page as it is can open in the browser, where the user signs in and downloads it. */
+    private fun offerBrowser() {
+        val address = webView.url?.let(policy::externalUrl) ?: return
+        show("Downloads do not work here. Open this page in the browser?", field = null, confirm = true, accept = "Open in browser") { ok, _ ->
+            if (ok) openOutside(address)
         }
     }
 
@@ -408,6 +490,30 @@ class WebAppRunner(
             return true
         }
 
+        /**
+         * A page of the instance has one window: the link the user followed
+         * to a new one goes by the rules in place, and a script's window
+         * (a sign-in's popup) does not open.
+         */
+        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            if (!pages || !isUserGesture) return false
+            view.requestFocusNodeHref(
+                Handler(Looper.getMainLooper()) { link ->
+                    link.data.getString("url")?.takeIf { it.isNotEmpty() && !stopped }?.let(::followInNewWindow)
+                    true
+                }.obtainMessage(),
+            )
+            return false
+        }
+
+        /** A page of the instance takes the files the user picks, and only those; an App's view opens no picker. */
+        override fun onShowFileChooser(view: WebView, picked: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+            if (!pages || stopped || !isOnScreen) return false
+            val intent = params.createIntent()
+            if (params.mode == FileChooserParams.MODE_OPEN_MULTIPLE) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            return pickFiles(intent) { files -> if (!stopped) picked.onReceiveValue(files?.toTypedArray()) }
+        }
+
         override fun onPermissionRequest(request: PermissionRequest) {
             request.deny()
         }
@@ -424,8 +530,12 @@ class WebAppRunner(
      * platform UI) gets the answer of one dismissed.
      */
     private fun present(message: String, url: String, field: String?, confirm: Boolean, done: (Boolean, String?) -> Unit) {
-        val own = policy.ownPath(url)?.let(policy::inTarget) == true
-        if (stopped || dialog != null || !isOnScreen || !own || activity.isFinishing || activity.isDestroyed) {
+        if (!policy.isOwnPage(url)) return done(false, null)
+        show(message, field, confirm, done = done)
+    }
+
+    private fun show(message: String, field: String?, confirm: Boolean, accept: String? = null, done: (Boolean, String?) -> Unit) {
+        if (stopped || dialog != null || !isOnScreen || activity.isFinishing || activity.isDestroyed) {
             return done(false, null)
         }
         val input = field?.let { EditText(activity).apply { setText(it) } }
@@ -440,7 +550,7 @@ class WebAppRunner(
         val builder =
             AlertDialog.Builder(activity)
                 .setMessage(message.take(2000))
-                .setPositiveButton(android.R.string.ok) { _, _ -> finish(true) }
+                .setPositiveButton(accept ?: activity.getString(android.R.string.ok)) { _, _ -> finish(true) }
                 .setOnCancelListener { finish(false) }
         if (confirm) builder.setNegativeButton(android.R.string.cancel) { _, _ -> finish(false) }
         if (input != null) builder.setView(input)
@@ -480,10 +590,33 @@ class WebAppRunner(
         fun openOutside(activity: Activity, url: String) {
             try {
                 activity.startActivity(
-                    android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(url))
-                        .addCategory(android.content.Intent.CATEGORY_BROWSABLE)
+                    Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
                 )
             } catch (_: android.content.ActivityNotFoundException) {}
         }
+    }
+}
+
+/**
+ * The system's back in a page of the instance: the page before it in its
+ * own history, before the platform UI's back leaves the page. It asks the
+ * window only while there is one, and [ShellRoot] only while the page is on
+ * screen.
+ */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class PageBack(private val webView: WebView) {
+    private val callback = OnBackInvokedCallback { if (webView.canGoBack()) webView.goBack() }
+    private var asked: OnBackInvokedDispatcher? = null
+
+    /** The page's history changed. */
+    fun refresh() {
+        if (!webView.canGoBack()) return end()
+        if (asked != null) return
+        asked = webView.findOnBackInvokedDispatcher()?.also { it.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback) }
+    }
+
+    fun end() {
+        asked?.unregisterOnBackInvokedCallback(callback)
+        asked = null
     }
 }

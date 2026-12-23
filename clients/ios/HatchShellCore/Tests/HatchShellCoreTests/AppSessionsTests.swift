@@ -34,6 +34,7 @@ final class AppSessionsTests: XCTestCase {
 
     final class Launcher: AppSessionLauncher {
         var launched: [AppOpenRequest] = []
+        var pages: [String] = []
         var runners: [Runner] = []
         var events: [AppSessionEvents] = []
         var ends: [(String) -> Void] { events.map(\.end) }
@@ -46,9 +47,18 @@ final class AppSessionsTests: XCTestCase {
 
         func launch(_ request: AppOpenRequest, events: AppSessionEvents) async throws -> AppSessionRunner {
             launched.append(request)
+            return try await run(request.appId, events)
+        }
+
+        func launchPage(_ path: String, events: AppSessionEvents) async throws -> AppSessionRunner {
+            pages.append(path)
+            return try await run(path, events)
+        }
+
+        private func run(_ name: String, _ events: AppSessionEvents) async throws -> AppSessionRunner {
             try await gate?.wait()
             if let failure { throw failure }
-            let runner = Runner(appId: request.appId)
+            let runner = Runner(appId: name)
             runners.append(runner)
             self.events.append(events)
             if let reason = endsAsItStarts { events.end(reason) }

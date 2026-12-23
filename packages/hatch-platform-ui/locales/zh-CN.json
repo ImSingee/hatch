@@ -630,5 +630,19 @@
     "choose": "选择实例",
     "chooseFailed": "无法显示实例列表",
     "signedOutDescription": "选择一个实例来登录。"
+  },
+  "webPage": {
+    "title": "网页",
+    "opening": "正在打开网页",
+    "openAgain": "重新打开",
+    "closedTitle": "网页已关闭",
+    "crashedTitle": "网页意外停止了",
+    "evictedTitle": "为了打开 App，网页已被关闭",
+    "failedTitle": "无法打开网页",
+    "notFound": "这个页面不能在 App 内显示。",
+    "unavailable": "实例没有回应。请检查网络后重试。",
+    "browserFailed": "无法打开浏览器",
+    "signedOutTitle": "你已退出登录",
+    "signedOutDescription": "登录已失效，例如密码刚改过。请重新登录。"
   }
 }

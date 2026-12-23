@@ -36,8 +36,9 @@
   box-shadow: none;
 }
 
-/* Inside a native window (see `WindowFrame`): the page is the window. */
-.window[data-frame='host'] {
+/* Inside a native window or a Hatch client (see `WindowFrame`): the page is
+   the window. */
+.window[data-frame] {
   width: 100%;
   height: 100%;
   max-height: none;
@@ -46,9 +47,12 @@
   animation: none;
 }
 
+.window[data-frame] .titleBar {
+  background: var(--surface-raised);
+}
+
 .window[data-frame='host'] .titleBar {
   min-height: 52px;
-  background: var(--surface-raised);
 }
 
 /* Focus lands here when a window opens; the frame is not a control. */
@@ -140,6 +144,12 @@
 /* The narrow layout swaps minimise and close for one back button. */
 .back {
   display: none;
+}
+
+/* A client's page view has no other way back to the page above. */
+.window[data-frame='page'] .back {
+  display: grid;
+  background: transparent;
 }
 
 .body {

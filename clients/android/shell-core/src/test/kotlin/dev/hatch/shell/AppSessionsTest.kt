@@ -60,6 +60,7 @@ class AppSessionsTest {
 
     class Launcher : AppSessionLauncher {
         val launched = mutableListOf<AppOpenRequest>()
+        val pages = mutableListOf<String>()
         val runners = mutableListOf<Runner>()
         val events = mutableListOf<AppSessionEvents>()
         val ends: List<(String) -> Unit>
@@ -74,9 +75,18 @@ class AppSessionsTest {
 
         override suspend fun launch(request: AppOpenRequest, events: AppSessionEvents): AppSessionRunner {
             launched += request
+            return run(request.appId, events)
+        }
+
+        override suspend fun launchPage(path: String, events: AppSessionEvents): AppSessionRunner {
+            pages += path
+            return run(path, events)
+        }
+
+        private suspend fun run(name: String, events: AppSessionEvents): AppSessionRunner {
             gate?.await()
             failure?.let { throw it }
-            return Runner(request.appId).also {
+            return Runner(name).also {
                 runners += it
                 this.events += events
                 endWhileStarting?.let(events.end)
@@ -209,6 +219,8 @@ class AppSessionsTest {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { gate.await() }
                     return runner
                 }
+
+                override suspend fun launchPage(path: String, events: AppSessionEvents): AppSessionRunner = runner
             }
         val sessions = AppSessions(stubborn, 3, backgroundScope, { id, reason -> closed += id to reason }, { _, _ -> }, now = { clock })
         val opened = backgroundScope.async { sessions.open(AppOpenRequest("a1")) }

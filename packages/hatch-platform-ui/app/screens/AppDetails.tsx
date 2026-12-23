@@ -139,7 +139,7 @@ export function AppDetails(props: {
       : '';
 
   const manage = (current: AppSummary) =>
-    void ctx.host
+    void ctx
       .openUrl(
         `${ctx.instance.origin}/app/${encodeURIComponent(current.slug)}/manage`,
       )

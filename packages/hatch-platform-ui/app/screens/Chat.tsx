@@ -185,7 +185,7 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
       chat.report(null, () => t('error.linkBlocked'));
       return;
     }
-    props.ctx.host.openUrl(url).catch((error) => chat.report(null, error));
+    props.ctx.openUrl(url).catch((error) => chat.report(null, error));
   };
   const { download } = props.ctx.host;
   const save = (id: string) => {

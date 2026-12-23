@@ -163,6 +163,7 @@ final class PlatformEngineHostTests: XCTestCase {
             [
                 "url.open", "apps.open", "apps.attach", "apps.close", "widgets", "push", "session.signOut", "theme",
                 "language", "licenses", "instances.choose", "links", "window",
+                "pages",
             ])
         // Push is the signed-in instance's, and the switch a boolean.
         _ = try await signedIn.answer(.pushGet, nil)
@@ -298,6 +299,25 @@ final class PlatformEngineHostTests: XCTestCase {
             XCTAssertEqual((answer["error"] as? [String: Any])?["code"] as? String, "not_found", "\(input)")
         }
         XCTAssertTrue(launcher.launched.isEmpty)
+    }
+
+    /// 1.10: a page of the instance opens by its path, checked again here;
+    /// each open is a session of its own.
+    func testOpensOnlyThePagesTheAppShows() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        let launcher = AppSessionsTests.Launcher()
+        let apps = AppSessions(launcher: launcher, limit: 3) { _, _ in }
+        engine.apps = apps
+        for path in ["/api/rpc", "/app/notes", "//evil.example", "/login", "settings", 7, NSNull()] as [Any] {
+            let answer = try await object(engine, .appsOpen, ["surface": "page", "path": path])
+            XCTAssertEqual((answer["error"] as? [String: Any])?["code"] as? String, "not_found", "\(path)")
+        }
+        let first = try await object(engine, .appsOpen, ["surface": "page", "path": "/settings"])
+        let second = try await object(engine, .appsOpen, ["surface": "page", "path": "/settings"])
+        XCTAssertNotNil(first["sessionId"])
+        XCTAssertNotEqual(first["sessionId"] as? String, second["sessionId"] as? String)
+        XCTAssertEqual(launcher.pages, ["/settings", "/settings"])
+        XCTAssertEqual(apps.sessionIds.count, 2)
     }
 
     func testAnEngineHasItsAnswerBeforeItIsReplaced() async throws {
