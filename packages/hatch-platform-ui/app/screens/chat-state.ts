@@ -172,6 +172,8 @@ export function createChat(
   /** The Apps `text` mentions, as the composer keeps them. */
   const mentions = signal<ComposerMention[]>([]);
   const askDrafts = signal<Record<string, AskDraft>>({});
+  /** The steps the user opened, by key. */
+  const openSteps = signal<ReadonlySet<string>>(new Set());
   /** The model the user picked for this chat's next messages; `null`
    * replies with the chat's own (`detail`), else the instance's default. */
   const picked = signal<ModelSelection | null>(null);
@@ -1256,6 +1258,12 @@ export function createChat(
     text,
     mentions,
     askDrafts,
+    openSteps,
+    toggleStep: (key: string) => {
+      const next = new Set(untracked(openSteps));
+      if (!next.delete(key)) next.add(key);
+      openSteps.set(next);
+    },
     reload: open,
     answer,
     stop,

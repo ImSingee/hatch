@@ -77,12 +77,15 @@ fi
 [ "${1:-}" = prepare ] && exit 0
 
 # Any Simulator, or the one HATCH_IOS_SIMULATOR names (by name or UDID); a
-# test needs one to run on: the first available iPhone by default.
+# test needs one to run on: by default an iPhone with the newest iOS the
+# selected Xcode can use.
 simulator="${HATCH_IOS_SIMULATOR:-}"
 if [ "${1:-}" = test ] && [ -z "$simulator" ]; then
-  simulator="$(xcrun simctl list devices available |
-    sed -n 's/^ *iPhone.*(\([0-9A-F-]\{36\}\)).*/\1/p' | head -n 1)"
-  [ -n "$simulator" ] || { echo "No iPhone Simulator to test on; name one in HATCH_IOS_SIMULATOR." >&2; exit 1; }
+  picked="$(xcrun simctl list -j |
+    node "$ios/scripts/simulator.mjs" "$(xcrun --sdk iphonesimulator --show-sdk-version)")"
+  [ -n "$picked" ] || { echo "No iPhone Simulator to test on; name one in HATCH_IOS_SIMULATOR." >&2; exit 1; }
+  echo "Testing on ${picked#* } (${picked%% *})"
+  simulator="${picked%% *}"
 fi
 case "$simulator" in
   "") destination="generic/platform=iOS Simulator" ;;
@@ -93,11 +96,29 @@ cd "$ios"
 # The NSH SDK has an arm64 Simulator slice only. Signed to run locally:
 # without a signature the app has no Keychain.
 configuration="${HATCH_IOS_CONFIGURATION:-Debug}"
-action=build
-[ "${1:-}" = test ] && action=test
-# The tests read the app's own types, in Release too.
-xcodebuild "$action" -project Hatch.xcodeproj -scheme Hatch -configuration "$configuration" -destination "$destination" \
-  -derivedDataPath "$ios/build/DerivedData" ARCHS=arm64 CODE_SIGN_IDENTITY=- \
-  $([ "$action" = test ] && echo ENABLE_TESTABILITY=YES) -quiet
-[ "$action" = test ] && exit 0
-echo "Built $ios/build/DerivedData/Build/Products/$configuration-iphonesimulator/Hatch.app"
+action="${1:-build}"
+set -- -project Hatch.xcodeproj -scheme Hatch -configuration "$configuration" -destination "$destination" \
+  -derivedDataPath "$ios/build/DerivedData" ARCHS=arm64 CODE_SIGN_IDENTITY=-
+if [ "$action" != test ]; then
+  xcodebuild build "$@" -quiet
+  echo "Built $ios/build/DerivedData/Build/Products/$configuration-iphonesimulator/Hatch.app"
+  exit
+fi
+
+# Built first, and the Simulator not started before xcodebuild does: on CI's
+# image one that runs slows every build down, and xcodebuild may not find it
+# (https://github.com/actions/runner-images/issues/15553). The tests read the
+# app's own types, in Release too.
+xcodebuild build-for-testing "$@" ENABLE_TESTABILITY=YES -quiet
+# Each test as it starts and ends, how long it ran and what failed where, at
+# once: a run that is cut off has said how far it came. The rest, the app's
+# own log too, goes to a file. A test ends after ten minutes, while the app
+# runs at all. A failure collects no diagnostics of the Simulator: that takes
+# up to ten minutes, and nothing reads them.
+log="$ios/build/test.log"
+echo "Testing; the whole output is in $log"
+set -o pipefail
+NSUnbufferedIO=YES xcodebuild test-without-building "$@" -collect-test-diagnostics never -test-timeouts-enabled YES \
+  -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 2>&1 |
+  tee "$log" |
+  awk '/^Test Case |: error: |^\*\* |^Testing failed|^Restarting / { print; fflush() }'
