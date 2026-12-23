@@ -412,6 +412,23 @@ class PlatformEngineHostTest {
     }
 
     @Test
+    fun opensOnlyThePagesTheAppShows() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        val launcher = AppSessionsTest.Launcher()
+        engine.apps = AppSessions(launcher, 3, backgroundScope, { _, _ -> }, { _, _ -> }, now = { 0L })
+        for (path in listOf("/api/rpc", "/app/notes", "//evil.example", "/login", "settings", 7, null)) {
+            val answer = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to path))
+            assertEquals("not_found", answer["error"].obj()["code"], "$path")
+        }
+        val first = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to "/settings"))
+        val second = engine.obj(HostCall.AppsOpen, mapOf("surface" to "page", "path" to "/settings"))
+        assertNotNull(first["sessionId"])
+        assertNotEquals(first["sessionId"], second["sessionId"])
+        assertEquals(listOf("/settings", "/settings"), launcher.pages)
+    }
+
+    @Test
     fun anEngineHasItsAnswerBeforeItIsReplaced() = runTest {
         setUp()
         val engine = engine(Role.SignedIn(origin))
