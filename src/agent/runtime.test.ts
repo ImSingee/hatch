@@ -833,7 +833,7 @@ describe('runAgentTurn terminal outcomes', () => {
     for (const update of updates) expect(update.length).toBeLessThan(4_100);
     // While it still ran, not as it ended.
     const at = (type: AgentStreamEvent['type']) =>
-      arrived[events.findLastIndex((event) => event.type === type)]!;
+      arrived[events.map((event) => event.type).lastIndexOf(type)]!;
     expect(at('tool_end') - at('tool_update')).toBeGreaterThan(200);
     // The end of a finished command stays in view too, with its exit code.
     const end = events.find((event) => event.type === 'tool_end');
