@@ -1,8 +1,17 @@
-import { Scroll, Text, View, effect, keyboardFrame, signal } from 'nsh';
+import {
+  Scroll,
+  Text,
+  View,
+  effect,
+  keyboardFrame,
+  signal,
+  untracked,
+} from 'nsh';
 import type { JSX } from 'nsh';
 import { Button as BaseButton } from 'nsh/base';
 import { If } from '../core/control';
 import { byLook, currentPane, look, mobileLook, pageInsets } from '../core/env';
+import { HostedViewContext } from '../core/hosted-view';
 import { BarActionsContext } from '../core/overlay';
 import { SurfaceContext } from '../core/surface';
 import { ShellScopeContext, claimTitle } from '../core/shell';
@@ -268,7 +277,8 @@ function DeskTitleRow(props: PageProps & { nav: PageNav | null }): JSX.Element {
  * takes the rest of the pane, then the room the bottom of the screen
  * needs. While the software keyboard is up that is the keyboard's height,
  * else the shell's bottom bar (iOS's floating tab bar) and the home
- * indicator.
+ * indicator. A host's view in it may see to the keyboard itself
+ * (`holdsHostedView`).
  */
 function FillBody(props: {
   page: PageProps;
@@ -280,16 +290,24 @@ function FillBody(props: {
   // first: the page keeps only the part of the keyboard above the bar.
   const below = BarBelowContext();
   const insets = pageInsets(currentPane());
+  const hosted = signal(0);
+  const hold = () => {
+    hosted.set(untracked(hosted) + 1);
+    return () => hosted.set(untracked(hosted) - 1);
+  };
+  const keyboard = () => (hosted() > 0 ? 0 : keyboardFrame().height);
   return (
     <View
       class={`w-full flex-1 self-center ${WIDTH[props.page.width ?? 'default']}`}
     >
-      {props.children}
+      <HostedViewContext.Provider value={hold}>
+        {props.children}
+      </HostedViewContext.Provider>
       <If
         when={below() > 0}
         else={
           <If
-            when={keyboardFrame().height > 0}
+            when={keyboard() > 0}
             else={
               <View class={insets.bottomClass()} style={insets.bottomStyle()}>
                 <View class={bottom()} />
@@ -300,9 +318,7 @@ function FillBody(props: {
           </If>
         }
       >
-        <View
-          style={{ height: Math.max(0, keyboardFrame().height - below()) }}
-        />
+        <View style={{ height: Math.max(0, keyboard() - below()) }} />
       </If>
     </View>
   );

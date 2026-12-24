@@ -161,6 +161,12 @@ describe.skipIf(!nsh)('with NSH', () => {
     );
   }, 240_000);
 
+  it("leaves the keyboard room in a page that fills, on iOS not under a host's view", () => {
+    expect(run(['test', 'app/keyboard.test.tsx'], fixture('insets'))).toMatch(
+      /^ok\n[\s\S]*2 passed/,
+    );
+  }, 240_000);
+
   it('runs toast actions, never disabled ones', () => {
     expect(run(['test', 'app/toast.test.tsx'], fixture('toast'))).toMatch(
       /^ok\n[\s\S]*2 passed/,

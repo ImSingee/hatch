@@ -436,6 +436,11 @@ test('keeps the overview offering to read the theme again after Appearance read 
   const { network, state } = instance({ themeFails: true });
   const app = await openMe({ network, host: host(), clock: {} });
   await app.waitFor('text:Could not load your theme');
+  // On a phone the note's words wrap beside its button.
+  await app.setViewport(390, 844);
+  const words = app.layout('text:Could not load your theme')!;
+  expect(words.x + words.width).toBeLessThan(390);
+  await app.setViewport(1200, 900);
   state.themeDelay = 2_000;
   await app.press('text:Appearance');
   await app.waitFor('text:Night garden');

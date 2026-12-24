@@ -5,7 +5,8 @@
  * harness) applies the theme a shell would send (`applyHostTheme`), and how
  * a shell UI that splits its surface gives each part its pane
  * (`PaneLayout`, `currentPane`), puts something above a list page's list
- * (`ListTopContext`), shows the language its user picked
+ * (`ListTopContext`), says that a page holds a view of the host's
+ * (`holdsHostedView`), shows the language its user picked
  * (`showLanguage`), draws Markdown outside a card (`MarkdownDocument`),
  * shows a page in place of all its sections (`OverPage`), answers a desktop
  * menu (`goBack`, `toggleSidebar`), keeps a text's mentions while another
@@ -20,6 +21,7 @@ export { windowSides } from './core/corner';
 export { currentPane } from './core/env';
 export { showLanguage } from './core/language';
 export { WrapLabelsContext } from './core/overlay';
+export { holdsHostedView } from './core/hosted-view';
 export { ListTopContext } from './core/list-top';
 export type { ListTop } from './core/list-top';
 export { PaneLayout } from './core/pane';
