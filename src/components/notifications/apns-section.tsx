@@ -186,23 +186,20 @@ function KeyModal({
   );
 }
 
-function Environments({
-  production,
-  sandbox,
-}: {
-  production: boolean;
-  sandbox: boolean;
-}) {
+type ServedEnvironments = { production: boolean; sandbox: boolean };
+
+function environmentsKey({ production, sandbox }: ServedEnvironments) {
+  if (production && sandbox) return 'notifications.apns.environment.both';
+  if (production) return 'notifications.apns.environment.production';
+  return sandbox ? 'notifications.apns.environment.sandbox' : null;
+}
+
+function Environments(served: ServedEnvironments) {
   const { t } = useI18n();
+  const key = environmentsKey(served);
   return (
-    <Text size="sm" c={production || sandbox ? undefined : 'red.8'}>
-      {production && sandbox
-        ? t('notifications.apns.environment.both')
-        : production
-          ? t('notifications.apns.environment.production')
-          : sandbox
-            ? t('notifications.apns.environment.sandbox')
-            : t('notifications.apns.noEnvironment')}
+    <Text size="sm" c={key ? undefined : 'red.8'}>
+      {t(key ?? 'notifications.apns.noEnvironment')}
     </Text>
   );
 }
@@ -220,6 +217,15 @@ export function ApnsSection() {
   );
   const number = new Intl.NumberFormat(locale);
   const fallback = data.defaultCredential;
+  const overridden = environmentsKey({
+    production: fallback.overriddenProduction,
+    sandbox: fallback.overriddenSandbox,
+  });
+  /** Whether the default key serves the same app wherever this one does. */
+  const defaultCovers = (credential: ApnsCredentialView) =>
+    credential.topic === fallback.topic &&
+    (fallback.production || !credential.production) &&
+    (fallback.sandbox || !credential.sandbox);
 
   const confirmDelete = (credential: ApnsCredentialView) =>
     modals.openConfirmModal({
@@ -229,9 +235,13 @@ export function ApnsSection() {
         <Text size="sm">
           {credential.deviceCount === 0
             ? t('notifications.apns.deleteUnusedBody')
-            : t('notifications.apns.deleteBody', {
-                count: credential.deviceCount,
-              })}
+            : defaultCovers(credential)
+              ? t('notifications.apns.deleteDefaultBody', {
+                  count: credential.deviceCount,
+                })
+              : t('notifications.apns.deleteBody', {
+                  count: credential.deviceCount,
+                })}
         </Text>
       ),
       labels: { confirm: t('common.delete'), cancel: t('common.cancel') },
@@ -306,6 +316,13 @@ export function ApnsSection() {
                             team: fallback.teamId ?? '',
                           })}
                     </Text>
+                    {overridden ? (
+                      <Text size="xs" c="dimmed">
+                        {t('notifications.apns.overridden', {
+                          environments: t(overridden),
+                        })}
+                      </Text>
+                    ) : null}
                   </Table.Td>
                   <Table.Td>
                     <Environments {...fallback} />

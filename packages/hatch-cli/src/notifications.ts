@@ -520,6 +520,17 @@ function apnsCredentialCells(row: Row): string[] {
 
 const apnsCredentialLine = (row: Row) => table([apnsCredentialCells(row)]);
 
+/** A stored key for the default's own app comes first. */
+function apnsOverrideCells(fallback: Row): string[] {
+  const production = fallback.overriddenProduction === true;
+  const sandbox = fallback.overriddenSandbox === true;
+  return production || sandbox
+    ? [
+        `not used for ${apnsEnvironmentText({ production, sandbox })}: the stored key comes first`,
+      ]
+    : [];
+}
+
 function apnsCredentialsText(response: Record<string, unknown>): string {
   const fallback = (response.defaultCredential ?? {}) as Row;
   const source =
@@ -537,6 +548,7 @@ function apnsCredentialsText(response: Record<string, unknown>): string {
           source,
           apnsEnvironmentText(fallback),
           deviceCountText(fallback),
+          ...apnsOverrideCells(fallback),
         ],
     ...rows(response.credentials).map(apnsCredentialCells),
   ]);
@@ -1321,7 +1333,7 @@ const specs: Record<string, Spec> = {
     build: ([credentialId], values) => {
       if (values.yes !== true)
         invalid(
-          "Deleting an APNs key cannot be undone, and its app's devices stop receiving pushes. Repeat with --yes.",
+          "Deleting an APNs key cannot be undone, and its app's devices stop receiving pushes unless the default key serves them. Repeat with --yes.",
         );
       return {
         method: 'deleteApnsCredential',

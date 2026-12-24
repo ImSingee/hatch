@@ -777,6 +777,9 @@ message ApnsDefaultCredential {
   optional string error = 6;
   // Registered devices whose pushes it signs.
   int32 device_count = 7;
+  // A stored key for the same topic is used instead in this environment.
+  bool overridden_production = 8;
+  bool overridden_sandbox = 9;
 }
 message ApnsCredential {
   string id = 1;

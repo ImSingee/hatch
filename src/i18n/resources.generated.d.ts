@@ -1357,6 +1357,9 @@ export type TranslationResource = {
   'notifications.apns.deleteUnusedBody': 'No device uses this key. This cannot be undone.';
   'notifications.apns.deleteBody_one': '{{count}} device uses this key. It stays registered, but receives no pushes until its app has a key again. This cannot be undone.';
   'notifications.apns.deleteBody_other': '{{count}} devices use this key. They stay registered, but receive no pushes until their app has a key again. This cannot be undone.';
+  'notifications.apns.deleteDefaultBody_one': '{{count}} device uses this key and goes back to the default key. This cannot be undone.';
+  'notifications.apns.deleteDefaultBody_other': '{{count}} devices use this key and go back to the default key. This cannot be undone.';
+  'notifications.apns.overridden': 'Not used for {{environments}}: the key added for this app comes first.';
   'notifications.apns.column.app': 'App';
   'notifications.apns.column.environments': 'Environments';
   'notifications.apns.column.devices': 'Devices';

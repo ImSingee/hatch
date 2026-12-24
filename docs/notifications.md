@@ -636,7 +636,11 @@ for each.
 app that sends none (every one up to 0.1.7) is taken for the default
 credential's app, whichever that is now, so the column stays null. For the
 device's topic and APNs environment, delivery takes the stored key, else the
-default credential when it is for that topic. Notifications go to the topic
+default credential when it is for that topic. A stored key for the default's
+own app therefore comes first, in its environments only; the list marks the
+default as not used there, and deleting the stored key brings it back. Sending
+the default's topic and sending none mean the same app, also when a device
+changes from one to the other. Notifications go to the topic
 itself, Live Activities to `<topic>.push-type.liveactivity`, signed with the
 same key.
 

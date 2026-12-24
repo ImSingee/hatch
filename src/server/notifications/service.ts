@@ -34,6 +34,7 @@ import { AppError } from '~server/errors';
 import { publishPlatformEvent } from '~server/platform-events';
 import { describeApnsCredentials } from './apns/credentials';
 import {
+  apnsAppTopic,
   isBundleId,
   loadApnsCredentials,
   type ApnsCredentialState,
@@ -1143,6 +1144,7 @@ export async function registerDevice(
   }
   const name = cleanName(input.name, 'Device name');
   const apnsToken = input.apnsToken.toLowerCase();
+  const apnsTopic = input.apnsTopic ?? null;
 
   const id = await db.transaction(async (tx) => {
     const existing = await tx.query.notificationDestinations.findFirst({
@@ -1152,6 +1154,7 @@ export async function registerDevice(
         enabled: true,
         disabledReason: true,
         apnsToken: true,
+        apnsTopic: true,
       },
     });
     // A new device joins auto-add groups. Lock them before the delete below
@@ -1171,14 +1174,16 @@ export async function registerDevice(
     const destinationId = existing?.id ?? newNotificationId();
     // The app re-registers on every launch and token change, and when push
     // is turned back on there. Registration revives a device the phone itself
-    // turned off, or one APNs disabled once it presents a different token; a
-    // device disabled in settings stays disabled until settings enable it.
+    // turned off, or one APNs disabled once it presents a different token or
+    // names another app (APNs refuses a token under the wrong topic); a device
+    // disabled in settings stays disabled until settings enable it.
     const revive =
       !existing ||
       existing.enabled ||
       existing.disabledReason === 'device' ||
       (existing.disabledReason === 'unregistered' &&
-        existing.apnsToken !== apnsToken);
+        (existing.apnsToken !== apnsToken ||
+          apnsAppTopic(existing.apnsTopic) !== apnsAppTopic(apnsTopic)));
     // The phone's name only seeds a new device: a name chosen later on the
     // phone or the web must survive the re-registration on every launch.
     const values = {
@@ -1191,7 +1196,7 @@ export async function registerDevice(
       platform: input.platform,
       apnsToken,
       apnsEnvironment: input.apnsEnvironment,
-      apnsTopic: input.apnsTopic ?? null,
+      apnsTopic,
       e2eKeyId: input.e2eKeyId,
       e2eKeyCiphertext: encryptDeviceKey(destinationId, input.e2eKey),
     };

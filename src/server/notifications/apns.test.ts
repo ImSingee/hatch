@@ -563,13 +563,14 @@ describe('APNs priority', () => {
 });
 
 describe('device refresh', () => {
-  const refresh = (apnsToken: string) =>
+  const refresh = (apnsToken: string, apnsTopic?: string) =>
     service.registerDevice({
       sessionId: 'session-1',
       userId: 'user-1',
       name: 'iPhone',
       platform: 'ios',
       apnsToken,
+      apnsTopic,
       apnsEnvironment: 'sandbox',
       e2eKeyId: KEY_ID,
       e2eKey: DEVICE_KEY.toString('base64url'),
@@ -658,6 +659,43 @@ describe('device refresh', () => {
     await deliver('Hello', null);
     expect(await refresh(TOKEN)).toMatchObject({ enabled: false });
     expect(await refresh('ab'.repeat(32))).toMatchObject({
+      enabled: true,
+      lastError: null,
+    });
+  });
+
+  it('is the same device whether or not it names the default app', async () => {
+    const device = await registerDevice();
+    const group = await service.createGroup({
+      name: 'Phones',
+      destinationIds: [device.id],
+    });
+    for (const topic of ['app.hatch.mobile', undefined, 'app.hatch.mobile']) {
+      expect(await refresh(TOKEN, topic)).toMatchObject({
+        id: device.id,
+        enabled: true,
+        groupIds: [group.id],
+        device: { topic: 'app.hatch.mobile', pushCredential: 'ready' },
+      });
+      seen.length = 0;
+      await deliver('Hello', null);
+      expect(seen.map((request) => request.headers['apns-topic'])).toEqual([
+        'app.hatch.mobile',
+      ]);
+    }
+    expect(await service.listDestinations()).toHaveLength(1);
+    expect(await service.listRoutes()).toHaveLength(1);
+  });
+
+  it('revives a refused token once the device names another app', async () => {
+    await registerDevice();
+    reply = { status: 400, reason: 'DeviceTokenNotForTopic' };
+    await deliver('Hello', null);
+    // The default app by name is what it was refused for.
+    expect(await refresh(TOKEN, 'app.hatch.mobile')).toMatchObject({
+      enabled: false,
+    });
+    expect(await refresh(TOKEN, 'com.example.todo')).toMatchObject({
       enabled: true,
       lastError: null,
     });
@@ -895,6 +933,42 @@ describe('apps with their own APNs key', () => {
     await addTodoKey();
     await deliver('Again', null);
     expect((await deliveriesOf()).get(phone)?.status).toBe('succeeded');
+  });
+
+  it('puts a stored key for the default app before the default, where it serves', async () => {
+    const unnamed = await registerDevice();
+    const named = await registerApp(2, 'app.hatch.mobile');
+    const { id } = await addTodoKey({
+      topic: 'app.hatch.mobile',
+      teamId: 'TEAM123456',
+    });
+    expect(await credentials.listApnsCredentials()).toMatchObject({
+      defaultCredential: {
+        deviceCount: 0,
+        overriddenProduction: false,
+        overriddenSandbox: true,
+      },
+      credentials: [{ id, deviceCount: 2 }],
+    });
+    await deliver('Stored', null);
+    expect(seen.map((request) => signer(request).keyId)).toEqual([
+      'TODOKEY001',
+      'TODOKEY001',
+    ]);
+
+    // Without it, both devices are back on the default key.
+    expect(await credentials.deleteApnsCredential(id)).toEqual({
+      devicesWithoutKey: 0,
+    });
+    seen.length = 0;
+    await deliver('Default', null);
+    expect(seen.map((request) => signer(request).keyId)).toEqual([
+      'KEY1234567',
+      'KEY1234567',
+    ]);
+    const deliveries = await deliveriesOf();
+    for (const device of [unnamed.id, named])
+      expect(deliveries.get(device)?.status).toBe('succeeded');
   });
 
   it('stores the private key encrypted and never shows it', async () => {

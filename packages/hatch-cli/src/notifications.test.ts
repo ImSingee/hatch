@@ -577,6 +577,23 @@ describe('notification APNs credential commands', () => {
     expect(request.sandbox).toBeUndefined();
   });
 
+  it('says where a stored key comes before the default', () => {
+    const { text } = parse('apns-credential', 'list');
+    const defaultCredential = {
+      source: 'builtin',
+      topic: 'app.hatch.mobile',
+      teamId: 'TEAMHATCH1',
+      production: true,
+      sandbox: true,
+    };
+    expect(text({ defaultCredential })).not.toContain('not used');
+    expect(
+      text({
+        defaultCredential: { ...defaultCredential, overriddenSandbox: true },
+      }),
+    ).toContain('not used for sandbox: the stored key comes first');
+  });
+
   it('pages the list', () => {
     expect(
       parse('apns-credential', 'list', '--limit', '1', '--cursor', '1').request,

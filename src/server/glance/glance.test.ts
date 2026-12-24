@@ -981,6 +981,22 @@ describe('Live Activities', () => {
     expect(updateTokens.map((row) => row.token)).toEqual([TOKEN.a]);
   });
 
+  it('forget a dead token when its device starts to name the default app meanwhile', async () => {
+    await seed(['live-activity'], ['live-activity']);
+    await glance.registerGlanceTokens('s1', { pushToStartToken: TOKEN.start1 });
+    await glance.startLiveActivity(APP, startInput(), {
+      send: async () => {
+        await db
+          .update(schema.notificationDestinations)
+          .set({ apnsTopic: 'app.hatch.mobile' })
+          .where(eq(schema.notificationDestinations.id, 'd1'));
+        return { status: 410, reason: 'Unregistered' };
+      },
+    });
+    const [row] = await db.query.notificationGlanceTokens.findMany();
+    expect(row.pushToStartToken).toBeNull();
+  });
+
   it('report the delivery when forgetting a dead token fails', async () => {
     await seed(['live-activity'], ['live-activity']);
     const { activity } = await glance.startLiveActivity(

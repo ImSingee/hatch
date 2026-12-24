@@ -862,7 +862,7 @@ const definitions: readonly CliCommandDefinition[] = [
     usage:
       'notification apns-credential list [--limit <n>] [--cursor <cursor>]',
     description:
-      "List the APNs keys this instance signs iOS pushes with: the default first (built in, or set with HATCH_APNS_*; not changed here), then the stored ones by bundle id, each with its app's bundle id (topic), Apple team, key id, APNs environments and how many registered devices use it. Private keys are never printed. Without --limit it prints every stored key; with it, the next cursor when more remain. notification destination list says which devices have no key.",
+      "List the APNs keys this instance signs iOS pushes with: the default first (built in, or set with HATCH_APNS_*; not changed here), then the stored ones by bundle id. A stored key for the default's own app comes before the default in its environments, and the list says so. Each has its app's bundle id (topic), Apple team, key id, APNs environments and how many registered devices use it. Private keys are never printed. Without --limit it prints every stored key; with it, the next cursor when more remain. notification destination list says which devices have no key.",
   },
   {
     path: ['notification', 'apns-credential', 'add'],
@@ -882,7 +882,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['notification', 'apns-credential', 'delete'],
     usage: 'notification apns-credential delete <id> --yes',
     description:
-      "Delete a stored APNs key; it cannot be undone. The app's devices stay registered with their routes and groups, but their pushes fail until the app has a key again. Prints how many devices that is.",
+      "Delete a stored APNs key; it cannot be undone. The app's devices stay registered with their routes and groups, but their pushes fail until the app has a key again, unless the default key serves the app. Prints how many devices are left without a key.",
   },
   {
     path: ['notification', 'destination', 'list'],

@@ -46,6 +46,15 @@ export type ApnsCredentialState =
 
 export type ApnsSender = { teamId: string; topic: string; key: ApnsKey };
 
+/**
+ * The bundle id a registered topic stands for: a device that sent none runs
+ * the default credential's app, just like one that names that app. Null when
+ * the default is misconfigured.
+ */
+export function apnsAppTopic(topic: string | null): string | null {
+  return topic ?? describeApnsCredentials().topic;
+}
+
 type Selection = { topic: string | null } & (
   | { state: 'ready'; stored: StoredCredential }
   | { state: 'ready'; stored: null; sender: ApnsSender }
@@ -157,7 +166,12 @@ export type ApnsCredentialView = {
 
 export type ApnsDefaultCredentialView = ReturnType<
   typeof describeApnsCredentials
-> & { deviceCount: number };
+> & {
+  deviceCount: number;
+  /** A stored key for the same app is used instead in this environment. */
+  overriddenProduction: boolean;
+  overriddenSandbox: boolean;
+};
 
 export type ApnsCredentialsView = {
   /** Built in, or set with `HATCH_APNS_*`; not changed here. */
@@ -197,10 +211,16 @@ export async function listApnsCredentials(): Promise<ApnsCredentialsView> {
     }),
     devicesByCredential(db),
   ]);
+  const fallback = describeApnsCredentials();
+  const overridden = (environment: NotificationApnsEnvironment) =>
+    fallback[environment] &&
+    rows.some((row) => row.topic === fallback.topic && row[environment]);
   return {
     defaultCredential: {
-      ...describeApnsCredentials(),
+      ...fallback,
       deviceCount: devices.byDefault.length,
+      overriddenProduction: overridden('production'),
+      overriddenSandbox: overridden('sandbox'),
     },
     credentials: rows.map((row) => ({
       id: row.id,
