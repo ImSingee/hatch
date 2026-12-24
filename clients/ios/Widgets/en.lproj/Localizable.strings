@@ -4,6 +4,7 @@
 "chooseTitle" = "Choose an App Widget";
 "chooseDescription" = "Picks the App and the widget to show.";
 "noteChoose" = "Touch and hold to choose an App widget.";
+"noteNoneOffered" = "None of your Apps offers a widget yet.";
 "noteSignedOut" = "Open Hatch and sign in to show this widget.";
 "noteGone" = "This widget is no longer available.";
 "noteUnavailable" = "Couldn't load this widget yet.";

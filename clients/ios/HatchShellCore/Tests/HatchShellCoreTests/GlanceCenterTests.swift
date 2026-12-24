@@ -61,6 +61,29 @@ final class GlanceCenterTests: XCTestCase {
         XCTAssertFalse(instance.calls.contains { $0.hasPrefix("activities app2") || $0.hasPrefix("activities app3") })
     }
 
+    /// What an App's description fails with when `answer` comes.
+    private func refusal(_ answer: HTTPResponse) async -> Error? {
+        let account = PlatformGlanceAccount(
+            origin: URL(string: one)!, token: "t", transport: FakeTransport { _ in answer })
+        do { _ = try await account.describe("app1") } catch { return error }
+        return nil
+    }
+
+    /// While an instance restarts, the proxy before it answers 404 too.
+    func testAProxysNotFoundRemovesNothing() async {
+        let instance = signIn(one, ["app1": both])
+        await center.launch()
+        instance.describeFailure = await refusal(HTTPResponse(status: 404, body: Data("404 page not found".utf8)))
+        await center.sync(one)
+        await center.syncApp(one, "app1")
+        XCTAssertEqual(store.widgetIDs(), [id(one)])
+        XCTAssertEqual(device.shown.count, 1)
+        instance.describeFailure = await refusal(json(404, ["code": "not_found", "message": "No App."]))
+        await center.syncApp(one, "app1")
+        XCTAssertEqual(store.widgetIDs(), [])
+        XCTAssertEqual(device.shown.count, 0)
+    }
+
     func testARevokedGrantTakesOnlyItsOwn() async {
         let instance = signIn(one, ["app1": both])
         await center.pushToStartChanged("aa")
@@ -141,9 +164,9 @@ final class GlanceCenterTests: XCTestCase {
         } catch {}
     }
 
-    /// The platform keeps every ended activity, newest first: one that just
-    /// ended is near the start of a list that may be very long.
-    func testAnEndedActivityIsFoundInALongList() async throws {
+    /// The platform keeps every ended activity, the last started first: one
+    /// that ran for hours is behind all that started after it.
+    func testAnEndedActivityIsFoundFarDownTheList() async throws {
         let transport = FakeTransport { request in
             let page = Int(body(request)["cursor"] as? String ?? "0")! + 1
             let entry: [String: Any] = [
@@ -152,8 +175,9 @@ final class GlanceCenterTests: XCTestCase {
             return json(200, ["activities": [entry], "nextCursor": "\(page)"])
         }
         let account = PlatformGlanceAccount(origin: URL(string: one)!, token: "t", transport: transport)
-        let ended = try await account.activities("app1", active: false)
-        XCTAssertEqual(ended.first?.activityId, "act1")
+        let ended = try await account.endedActivities("app1", ["act1", "act3"])
+        XCTAssertEqual(ended.map(\.activityId), ["act1", "act3"])
+        XCTAssertEqual(transport.requests.count, 3, "no further than the last one asked for")
     }
 
     func testARefusedSessionIsReported() async {
@@ -237,6 +261,21 @@ final class GlanceCenterTests: XCTestCase {
         gate.open()
         _ = await read.value
         XCTAssertEqual(store.widget(id(one)), newer)
+    }
+
+    /// The instance said it ended, but not how: it stays until it does.
+    func testAnActivityWaitsForItsLastState() async {
+        let instance = signIn(one, ["app1": both])
+        await center.launch()
+        instance.apps["app1"]!.ended = [activity("a1", "app1", "Delivered")]
+        instance.apps["app1"]!.activities = []
+        instance.endedFails = true
+        await center.sync(one)
+        XCTAssertEqual(device.shown.map(\.activityId), ["a1"])
+        instance.endedFails = false
+        await center.sync(one)
+        XCTAssertTrue(device.shown.isEmpty)
+        XCTAssertEqual(device.ended.last?.last?.document, glanceDocument("Delivered"))
     }
 
     func testASignOutWhileAnActivityUpdatesStartsNoOther() async {
@@ -402,15 +441,36 @@ final class GlanceCenterTests: XCTestCase {
 
     /// A late push-to-start shows a second one of what the app had started:
     /// the platform keeps one token for both, that of the one that stays.
-    func testADuplicatesTokenGivesWayToThatOfTheOneThatStays() async {
+    /// A start push may come long after the app started the activity itself.
+    func testACopyAPushStartsLateEndsAtOnce() async {
         let instance = signIn(one, ["app1": both])
         await center.launch()
         await center.activityToken("local-1", "a1", appId: "app1", "kept")
+        let calls = instance.calls.count
         device.show(activity("a1", "app1"), systemId: "pushed")
-        await center.activityToken("pushed", "a1", appId: "app1", "late")
-        await center.syncAll()
+        await center.activityAppeared("a1", appId: "app1")
+        XCTAssertEqual(device.shown.map(\.systemId), ["local-1"])
+
+        device.show(activity("a1", "app1"), systemId: "pushed-2")
+        await center.activityToken("pushed-2", "a1", appId: "app1", "late")
         XCTAssertEqual(device.shown.map(\.systemId), ["local-1"])
         XCTAssertEqual(instance.tokens.last, "token a1 kept")
+        XCTAssertEqual(instance.calls.count, calls, "no read of the instance is needed")
+    }
+
+    /// iOS may say nothing of the tokens it has since an earlier launch.
+    func testTokensIOSTellsNobodyOfAreAskedFor() async {
+        let instance = signIn(one, ["app1": .init(grants: ["widget"])])
+        device.pushToStartToken = "aa"
+        await center.launch()
+        XCTAssertEqual(instance.tokens, [])
+        instance.apps["app1"] = both
+        device.updateTokens["local-1"] = "bb"
+        await center.sync(one)
+        XCTAssertEqual(instance.tokens, ["token start aa", "token a1 bb"])
+        // One iOS did tell of is newer.
+        await center.pushToStartChanged("cc")
+        XCTAssertEqual(instance.tokens.last, "token start cc")
     }
 
     // MARK: - Taps

@@ -11,7 +11,7 @@ import UIKit
 ///
 /// ```swift
 /// let dispatcher = GlanceActionDispatcher(launcher: GlanceHeadlessLauncher(manager: .shared))
-/// GlanceActionCenter.handler = { appId, actionId, source in
+/// GlanceActionCenter.handler = { appId, actionId, source, instance in
 ///     _ = await dispatcher.run(GlanceActionRequest(appId: appId, actionId: actionId, source: ...))
 /// }
 /// ```

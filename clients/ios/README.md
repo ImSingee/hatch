@@ -142,13 +142,12 @@ the background minutes off screen, on sign-out and when the engine stops.
 - **Desk widgets.** Each `native` widget the Desk shows runs in an NSH
   engine of its own, up to 12 at once, apart from the App sessions and
   never ended by the background minutes. Each placement keeps its own
-  storage (`Instances/<key>/accounts/<account>/widget-storage/<app>/<placement>`):
-  NSH writes a storage directory back whole, so two engines must not
-  share one. The host is not told when a placement or its App goes, so
-  that storage stays, as an App's own does, until the instance is
-  removed. A widget engine's JS heap is 32 MB, a third of an App's. The
-  platform UI shows a `web` App's widgets itself; the host refuses only
-  an `apps.open` for a `web` App's widget surface
+  storage (`Instances/<key>/accounts/<account>/widget-storage/<app>/<placement>`),
+  as the host contract says. The host is not told when a placement or
+  its App goes, so that storage stays, as an App's own does, until the
+  instance is removed. A widget engine's JS heap is 32 MB, a third of an
+  App's. The platform UI shows a `web` App's widgets itself; the host
+  refuses only an `apps.open` for a `web` App's widget surface
   (`unsupported_runtime`).
 - **App widgets and Live Activities.** A `native` App that holds `widget` or
   `live-activity` shows them outside the app (`docs/glance.md`, "The iOS
@@ -193,14 +192,16 @@ after `scripts/build.sh prepare`: one test checks the narrowed grants
 against the built-in UI's grant, which `prepare` builds.
 
 ```bash
-clients/ios/scripts/build.sh test
+HATCH_IOS_SIMULATOR=<name or UDID> clients/ios/scripts/build.sh test
 ```
 
 runs the tests that need the app itself (`AppTests`), inside it, on a
-Simulator (`HATCH_IOS_SIMULATOR` names one, else an iPhone with the newest
-iOS the selected Xcode can use): an App package that needs every optional runtime part NSH
-records (`plot`, `editor`, …) runs. An engine built without one would
-refuse every App that uses it.
+Simulator. They install the app on it, over what is there, so
+`HATCH_IOS_SIMULATOR` has to name one; only CI picks an iPhone with the newest
+iOS the selected Xcode can use. One checks that an App package that
+needs every optional runtime part NSH records (`plot`, `editor`, …) runs: an
+engine built without one would refuse every App that uses it. Another checks
+that two engines on one storage directory lose none of each other's entries.
 
 The script prints each test as it starts and ends, with how long it ran and
 each failed assertion's file and line; `build/test.log` keeps the whole output.

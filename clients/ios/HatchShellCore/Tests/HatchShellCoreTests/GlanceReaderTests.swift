@@ -183,15 +183,20 @@ final class GlanceReaderTests: XCTestCase {
         let transport = FakeTransport { request in
             switch request.url.lastPathComponent {
             case "ListApps":
-                func app(_ id: String, _ status: String, _ has: [String]) -> [String: Any] {
-                    ["id": id, "view": ["status": status, "capabilities": has]]
+                func app(_ id: String, _ status: String, _ has: [String], _ grants: [String]? = nil) -> [String: Any] {
+                    var view: [String: Any] = ["status": status, "capabilities": has]
+                    // An older instance does not say.
+                    view["nativeCapabilities"] = grants
+                    return ["id": id, "view": view]
                 }
                 return json(
                     200,
                     [
                         "resources": [
                             app("a", "ready", ["frontend", "backend"]), app("b", "archived", ["frontend", "backend"]),
-                            app("c", "ready", ["backend"]),
+                            app("c", "ready", ["backend"]), app("d", "ready", ["frontend", "backend"], []),
+                            app("e", "ready", ["frontend", "backend"], ["health", "widget"]),
+                            app("f", "ready", ["frontend", "backend"], ["live-activity"]),
                         ]
                     ])
             case "ListAppLiveActivities":
@@ -211,8 +216,8 @@ final class GlanceReaderTests: XCTestCase {
         }
         let account = PlatformGlanceAccount(origin: URL(string: origin)!, token: "t", transport: transport)
         let candidates = try await account.candidates()
-        XCTAssertEqual(candidates, ["a"])
-        let activity = try await account.activities("a", active: true).first
+        XCTAssertEqual(candidates, ["a", "e", "f"])
+        let activity = try await account.activities("a").first
         XCTAssertEqual(activity?.activityId, "x")
         XCTAssertEqual(activity?.relevance, 0.5)
         XCTAssertEqual(activity?.staleAt, Date(timeIntervalSince1970: 1_798_164_000))
@@ -236,7 +241,7 @@ final class GlanceReaderTests: XCTestCase {
             let answer = json(200, ["activities": [entry]])
             let account = PlatformGlanceAccount(
                 origin: URL(string: origin)!, token: "t", transport: FakeTransport { _ in answer })
-            let activity = try await account.activities("a", active: true).first
+            let activity = try await account.activities("a").first
             XCTAssertEqual(activity?.orderedAt, Date(timeIntervalSince1970: expected))
         }
     }

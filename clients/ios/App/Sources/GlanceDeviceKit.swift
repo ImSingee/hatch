@@ -76,15 +76,25 @@ final class GlanceDeviceKit: GlanceDevice {
         }
     }
 
+    var pushToStartToken: String? {
+        guard #available(iOS 17.2, *) else { return nil }
+        return Shown.pushToStartToken.map(Self.hex)
+    }
+
+    func updateToken(_ systemId: String) -> String? {
+        onScreen.first { $0.id == systemId }?.pushToken.map(Self.hex)
+    }
+
     func reloadWidgets() {
         WidgetCenter.shared.reloadAllTimelines()
     }
 
-    /// Hears the device's push-to-start token and each activity's update
-    /// token (its own id, its platform id, its App, the token), now and when
-    /// iOS changes one.
+    /// Hears the device's push-to-start token, each activity on screen (its
+    /// platform id, its App) and its update token (its own id, its platform
+    /// id, its App, the token), now and when iOS changes one.
     func watch(
         pushToStart: @escaping @MainActor (String) async -> Void,
+        appeared: @escaping @MainActor (String, String) async -> Void,
         activity: @escaping @MainActor (String, String, String, String) async -> Void
     ) {
         guard #available(iOS 17.0, *) else { return }
@@ -95,7 +105,10 @@ final class GlanceDeviceKit: GlanceDevice {
         }
         for shown in onScreen { follow(shown, activity) }
         Task { [weak self] in
-            for await shown in Shown.activityUpdates { self?.follow(shown, activity) }
+            for await shown in Shown.activityUpdates {
+                self?.follow(shown, activity)
+                await appeared(shown.attributes.activityId, shown.attributes.appId)
+            }
         }
     }
 

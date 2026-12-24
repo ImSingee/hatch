@@ -254,8 +254,13 @@ widget's tap came from, where `source` is
 - After the App answers, the iOS engine runs on for 0.25 s before it stops,
   so work the App started but did not await can finish; that is no promise,
   and Apps await their writes before they answer.
-- Signing out of the instance, or switching instances, ends the taps whose
-  engines are running or loading at once, on both platforms.
+- In the iOS client a tap's engine has the App's own `Storage`, also while
+  the App is open: NSH gives the engines of one process that name the same
+  directory one set of entries, so neither loses what the other saves.
+- Signing out of an instance ends the taps on it whose engines are running
+  or loading, at once, on both platforms. A shell that is signed in to one
+  instance at a time (the Expo app) ends them on a switch too; the iOS
+  client stays signed in to all of its instances, so a switch ends none.
 
 On iOS the tap is a `LiveActivityIntent` (`GlanceActionIntent`), compiled
 into the app and its widget extension, so iOS runs it in the app process,
@@ -371,8 +376,10 @@ user to sign in.
 ### Widgets
 
 - The user adds the "App Widget" widget and picks one App's widget in its
-  settings, from every granted App of every signed-in instance. Home Screen
-  sizes are small, medium and large.
+  settings, from every granted App of every signed-in instance. The picker
+  adds the slug of Apps that share a name. With no App widget to choose, the
+  placement says that an App has to offer one first. Home Screen sizes are
+  small, medium and large.
 - The extension reads the document itself (`ListAppGlanceWidgets`, with the
   instance's session) when iOS reloads the timeline, and asks to be reloaded
   after 15 minutes; iOS decides when. While the app runs, it also has the
@@ -406,26 +413,37 @@ its glance colors as `glanceThemeColors` does (`GlanceUserTheme`, checked
 against `mobile/native/fixtures/glance-themes/resolved-themes.json`). Widgets and the
 Lock Screen use them on the theme's own background, whatever the system's
 appearance is. The Dynamic Island is always black, so it uses the built-in
-dark colors.
+dark colors. So do widgets where iOS takes their background away: in StandBy,
+CarPlay and on the iPad's Lock Screen.
+
+### Which Apps are read
+
+`ListApps` names each App's native capabilities in effect
+(`nativeCapabilities` in its `view`), so the app asks only the Apps that hold
+`widget` or `live-activity` for more. An instance older than the field does
+not say: there every App with a page and a backend is asked for its grants.
 
 ### Live Activities
 
 Pushes start, update and end them, and the app reconciles with
-`ListAppLiveActivities` whenever it reads an App: it starts a listed activity
-that is not on screen (iOS allows that only in the foreground or while a tap
-runs; a refused start is repeated as soon as the app is in front), updates
-one whose state differs, ends one the instance has ended or no longer lists,
-and ends a duplicate. An activity the user dismissed is not started again;
-nor is one iOS ended because the app was updated, which looks the same. So
-an instance without APNs credentials still has Live Activities that follow
-the App while the app is open.
+`ListAppLiveActivities` whenever it reads an App: it starts a listed
+activity that is not on screen (iOS allows that only in the foreground or
+while a tap runs; a refused start is repeated as soon as the app is in
+front), updates one whose state differs, ends one the instance has ended or
+no longer lists, and ends a duplicate as soon as iOS reports it (a start
+push can arrive long after the app started the activity itself). An activity
+the user dismissed is not started again; nor is one iOS ended because the
+app was updated, which looks the same. So an instance without APNs
+credentials still has Live Activities that follow the App while the app is
+open.
 
 The push-to-start token goes to an instance while one of its Apps holds
 `live-activity`, each activity's update token to the instance that lists it.
-Both are sent again when iOS changes them, and after every `RegisterDevice`,
-since the platform keeps them under the notification destination: a device
-with Hatch notifications off gets no Live Activity pushes. An empty token
-takes one back.
+The app also asks iOS for the ones it holds, since iOS may not report one it
+has since an earlier launch. Both are sent again when iOS changes them, and
+after every `RegisterDevice`, since the platform keeps them under the
+notification destination: a device with Hatch notifications off gets no Live
+Activity pushes. An empty token takes one back.
 
 ### Taps in the client
 
@@ -445,11 +463,11 @@ instances can be read, which is after the first unlock.
 | The app starts with data of an instance it is not signed in to | That data.                                                                                                                              |
 
 Only an explicit answer or event clears: an instance that does not answer
-changes nothing. Revoking a grant or archiving an App sends nothing to
-devices, so they learn of it at the next read (the app comes to the
-foreground, a widget reloads, or a tap). Until then the last document can
-stay on screen, but a button runs nothing: the shell asks the instance
-again before it starts the App.
+changes nothing, and neither does a proxy's own 404 while it restarts.
+Revoking a grant or archiving an App sends nothing to devices, so they learn
+of it at the next read (the app comes to the foreground, a widget reloads,
+or a tap). Until then the last document can stay on screen, but a button
+runs nothing: the shell asks the instance again before it starts the App.
 
 ## Android
 

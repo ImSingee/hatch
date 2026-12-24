@@ -28,8 +28,8 @@ struct AppWidgetQuery: EntityQuery {
         let instances = Glances.store.instances()
         return identifiers.compactMap { id in
             guard let widget = GlanceWidgetID(string: id) else { return nil }
-            let app = instances.first { $0.origin == widget.origin }?.apps.first { $0.id == widget.appId }
-            return Self.entity(widget, app: app?.name ?? widget.widgetId, several: instances.count > 1)
+            let instance = instances.first { $0.origin == widget.origin }
+            return Self.entity(widget, of: instance, several: instances.count > 1)
         }
     }
 
@@ -47,17 +47,21 @@ struct AppWidgetQuery: EntityQuery {
             instance.apps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.flatMap { app in
                 app.widgets.map {
                     entity(
-                        GlanceWidgetID(origin: instance.origin, appId: app.id, widgetId: $0), app: app.name,
+                        GlanceWidgetID(origin: instance.origin, appId: app.id, widgetId: $0), of: instance,
                         several: instances.count > 1)
                 }
             }
         }
     }
 
-    private static func entity(_ id: GlanceWidgetID, app: String, several: Bool) -> AppWidgetEntity {
+    private static func entity(_ id: GlanceWidgetID, of instance: GlanceInstance?, several: Bool) -> AppWidgetEntity {
+        let app = instance?.apps.first { $0.id == id.appId }
+        var detail = [id.widgetId]
+        // Two Apps may have one name; their slugs differ.
+        if let app, let instance, instance.apps.filter({ $0.name == app.name }).count > 1 { detail.append(app.slug) }
         // The instance as the app names it: host and port.
-        let host = id.origin.components(separatedBy: "://").last ?? id.origin
-        return AppWidgetEntity(id: id.string, app: app, detail: several ? "\(id.widgetId) · \(host)" : id.widgetId)
+        if several { detail.append(id.origin.components(separatedBy: "://").last ?? id.origin) }
+        return AppWidgetEntity(id: id.string, app: app?.name ?? id.widgetId, detail: detail.joined(separator: " · "))
     }
 }
 
@@ -73,6 +77,8 @@ struct AppWidgetEntry: TimelineEntry {
     enum Content {
         case state(GlanceWidgetID, GlanceWidgetState)
         case notChosen
+        /// No App here has a widget to choose.
+        case noneOffered
         case signedOut
         case placeholder
     }
@@ -88,9 +94,12 @@ struct AppWidgetProvider: AppIntentTimelineProvider {
 
     func placeholder(in context: Context) -> AppWidgetEntry { AppWidgetEntry(date: .now, content: .placeholder) }
 
-    /// With no instance signed in there is nothing to choose from.
+    /// With no instance signed in, or no App that has a widget, there is
+    /// nothing to choose from.
     private static var unchosen: AppWidgetEntry.Content {
-        Glances.store.instances().isEmpty ? .signedOut : .notChosen
+        let instances = Glances.store.instances()
+        if instances.isEmpty { return .signedOut }
+        return instances.contains { $0.apps.contains { !$0.widgets.isEmpty } } ? .notChosen : .noneOffered
     }
 
     func snapshot(for configuration: ChooseAppWidget, in context: Context) async -> AppWidgetEntry {
@@ -130,9 +139,19 @@ struct AppGlanceWidget: Widget {
 struct AppWidgetView: View {
     let entry: AppWidgetEntry
     @Environment(\.widgetFamily) private var widgetFamily
+    /// False where iOS takes the background away and draws on black or the
+    /// wallpaper: StandBy, CarPlay, the iPad's Lock Screen.
+    @Environment(\.showsWidgetContainerBackground) private var showsBackground
 
     var body: some View {
         content.containerBackground(for: .widget) { GlanceSurface(theme: theme) }
+    }
+
+    /// The user's theme on its own surface; without that, the built-in dark
+    /// colors, as in the Dynamic Island.
+    private func themes(_ instance: GlanceInstance) -> GlanceThemes {
+        guard showsBackground else { return GlanceThemes(light: .builtIn(dark: true), dark: .builtIn(dark: true)) }
+        return instance.theme?.themes ?? .builtIn
     }
 
     private var theme: GlanceUserTheme? {
@@ -162,6 +181,7 @@ struct AppWidgetView: View {
         switch entry.content {
         case .placeholder: WidgetNote(note: nil, accessory: accessory)
         case .notChosen: WidgetNote(note: "noteChoose", accessory: accessory)
+        case .noneOffered: WidgetNote(note: "noteNoneOffered", accessory: accessory)
         case .signedOut, .state(_, .signedOut): WidgetNote(note: "noteSignedOut", accessory: accessory)
         case .state(_, .gone): WidgetNote(note: "noteGone", accessory: accessory)
         case .state(_, .unavailable): WidgetNote(note: "noteUnavailable", accessory: accessory)
@@ -178,7 +198,9 @@ struct AppWidgetView: View {
             } else {
                 GlanceView(
                     document: widget.document, family: family, appId: id.appId, source: .widget(id: id.widgetId),
-                    instance: id.origin, themes: instance.theme?.themes ?? .builtIn, routeURL: open)
+                    instance: id.origin, themes: themes(instance), routeURL: open
+                )
+                .privacySensitive()
             }
         }
     }

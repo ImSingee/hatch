@@ -45,6 +45,10 @@ public protocol GlanceDevice: AnyObject {
     /// Ends it with its last state and leaves it until its dismissal date,
     /// or without one (nil) takes it off the screen at once.
     func end(_ systemId: String, with activity: GlanceActivity?) async
+    /// The device's push-to-start token, if iOS has one now.
+    var pushToStartToken: String? { get }
+    /// The token an activity's pushes go to, if iOS has one now.
+    func updateToken(_ systemId: String) -> String?
     /// Has iOS draw the widgets again.
     func reloadWidgets()
 }
@@ -329,11 +333,14 @@ public final class GlanceCenter {
             }
             if holds(Self.liveActivity) {
                 reading.app.liveActivities = true
-                reading.activities = try await session.account.activities(appId, active: true)
+                reading.activities = try await session.account.activities(appId)
             }
             return .holds(reading)
         } catch {
-            return (error as? PlatformError)?.code == "not_found" ? .none : .noAnswer(error)
+            // A proxy's 404 while the instance restarts says nothing.
+            guard let refusal = error as? PlatformError, refusal.code == "not_found", refusal.fromPlatform
+            else { return .noAnswer(error) }
+            return .none
         }
     }
 
@@ -445,16 +452,24 @@ public final class GlanceCenter {
                 }
             }
         }
+        var waiting: Set<String> = []
         if !missing.isEmpty {
-            // It ended: with its last state and dismissal date if the
-            // instance still says them.
-            let ended = (try? await session.account.activities(appId, active: false)) ?? []
-            for shown in missing {
-                activityTokens[shown.systemId] = nil
-                await device.end(shown.systemId, with: ended.first { $0.activityId == shown.activityId })
+            // They ended: with the last state and dismissal date the
+            // instance has. No answer leaves them for the next read.
+            let ids = Set(missing.map(\.activityId))
+            if let ended = try? await session.account.endedActivities(appId, ids) {
+                guard current(session) else { return }
+                for shown in missing {
+                    activityTokens[shown.systemId] = nil
+                    await device.end(shown.systemId, with: ended.first { $0.activityId == shown.activityId })
+                }
+            } else {
+                waiting = ids
             }
         }
-        instance.activities = instance.activities.filter { $0.value != appId || listed[$0.key] != nil }
+        instance.activities = instance.activities.filter {
+            $0.value != appId || listed[$0.key] != nil || waiting.contains($0.key)
+        }
         // The record may have changed, or gone, while this waited.
         guard current(session), var now = store.instance(origin) else { return }
         now.activities = now.activities.filter { $0.value != appId }.merging(
@@ -472,10 +487,22 @@ public final class GlanceCenter {
         }
     }
 
+    /// iOS shows an activity it did not before, one a push started too. A
+    /// start push may come up to an hour after the app started the activity
+    /// itself: of two that show the same one, the first stays.
+    public func activityAppeared(_ activityId: String, appId: String) async {
+        let same = device.activities().filter { $0.activityId == activityId && $0.appId == appId }
+        for copy in same.dropFirst() {
+            activityTokens[copy.systemId] = nil
+            await device.end(copy.systemId, with: nil)
+        }
+    }
+
     /// An activity got its update token, or a new one. One started by a push
     /// is not known yet: the instances are read for whose it is.
     public func activityToken(_ systemId: String, _ activityId: String, appId: String, _ token: String) async {
         activityTokens[systemId] = token
+        await activityAppeared(activityId, appId: appId)
         if !claimed(activityId, appId) { await syncAll() }
         for origin in sessions?.glanceOrigins ?? [] where store.instance(origin)?.activities[activityId] == appId {
             if let session = session(origin) { await sendTokens(session) }
@@ -501,14 +528,20 @@ public final class GlanceCenter {
         guard current(session), let instance = store.instance(session.origin) else { return }
         let wanted = instance.apps.contains { $0.liveActivities } && offered.contains(Self.liveActivity)
         if wanted {
-            if let pushToStart, await send("", pushToStart, session) { remember(true, session) }
+            // iOS may tell nothing of a token it has since before the app
+            // was launched, so it is asked too.
+            if let token = pushToStart ?? device.pushToStartToken, await send("", token, session) {
+                remember(true, session)
+            }
         } else if instance.holdsPushToStart {
             if await send("", "", session) { remember(false, session) }
         }
         // Of two that show the same one, the first stays (`show`).
         var seen: Set<String> = []
         for shown in device.activities() where instance.activities[shown.activityId] != nil {
-            guard let token = activityTokens[shown.systemId], seen.insert(shown.activityId).inserted else { continue }
+            guard seen.insert(shown.activityId).inserted,
+                let token = activityTokens[shown.systemId] ?? device.updateToken(shown.systemId)
+            else { continue }
             await send(shown.activityId, token, session)
         }
     }

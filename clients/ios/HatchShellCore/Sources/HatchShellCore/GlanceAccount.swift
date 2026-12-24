@@ -36,8 +36,10 @@ public protocol GlanceAccount: Sendable {
     func describe(_ appId: String) async throws -> AppDescription
     /// The App's widgets by id.
     func widgets(_ appId: String) async throws -> [String: GlanceStoredWidget]
-    /// All active ones, or the newest of the ended.
-    func activities(_ appId: String, active: Bool) async throws -> [GlanceActivity]
+    /// The active ones.
+    func activities(_ appId: String) async throws -> [GlanceActivity]
+    /// Those of `ids` that ended, as they ended.
+    func endedActivities(_ appId: String, _ ids: Set<String>) async throws -> [GlanceActivity]
     func theme() async throws -> GlanceUserTheme?
     /// An empty token forgets the one kept.
     func registerPushToStart(_ token: String) async throws
@@ -48,8 +50,8 @@ public protocol GlanceAccount: Sendable {
 public struct PlatformGlanceAccount: GlanceAccount {
     private static let apps = "hatch.platform.v1.AppService"
     private static let notifications = "hatch.platform.v1.NotificationService"
-    /// Pages asked for at most: a list that goes on is no answer, since what
-    /// it left out would be taken for removed.
+    /// Pages asked for at most. A list of what there is that goes on is no
+    /// answer, since what it left out would be taken for removed.
     private static let maxPages = 50
 
     let client: PlatformClient
@@ -58,15 +60,18 @@ public struct PlatformGlanceAccount: GlanceAccount {
         client = PlatformClient(origin: origin, credential: { token }, transport: transport)
     }
 
-    /// `ListApps` names no native grant: an App that has a page and a
-    /// backend (which writes glances) is asked for its own.
+    /// An App with a page and a backend (which writes glances) that has a
+    /// glance capability. An instance older than `nativeCapabilities` does
+    /// not say: such an App is asked for its grants.
     public func candidates() async throws -> [String] {
         let resources = try await client.unary(Self.apps, "ListApps")["resources"] as? [[String: Any]] ?? []
         return resources.compactMap { resource in
             let view = resource["view"] as? [String: Any]
             let has = Set(view?["capabilities"] as? [String] ?? [])
             guard let id = resource["id"] as? String, AppScope.isAppId(id), view?["status"] as? String != "archived",
-                has.isSuperset(of: ["frontend", "backend"])
+                has.isSuperset(of: ["frontend", "backend"]),
+                (view?["nativeCapabilities"] as? [String])?
+                    .contains(where: [GlanceCenter.widget, GlanceCenter.liveActivity].contains) ?? true
             else { return nil }
             return id
         }
@@ -76,48 +81,69 @@ public struct PlatformGlanceAccount: GlanceAccount {
 
     public func widgets(_ appId: String) async throws -> [String: GlanceStoredWidget] {
         var out: [String: GlanceStoredWidget] = [:]
-        try await pages("ListAppGlanceWidgets", ["id": appId]) { answer in
+        let whole = try await pages("ListAppGlanceWidgets", ["id": appId]) { answer in
             let page = try JSONDecoder().decode(
                 GlanceWidgetPage.self, from: JSONSerialization.data(withJSONObject: answer))
             for widget in page.widgets { out[widget.widgetId] = widget.stored }
         }
+        guard whole else { throw Self.endless }
         return out
     }
 
-    public func activities(_ appId: String, active: Bool) async throws -> [GlanceActivity] {
+    public func activities(_ appId: String) async throws -> [GlanceActivity] {
         var out: [GlanceActivity] = []
-        // The instance keeps every ended one, newest first; one still on screen
-        // started hours ago at most, so the first page has it.
-        let body = ["id": appId, "state": active ? "active" : "ended"]
-        try await pages("ListAppLiveActivities", body, all: active) { answer in
-            for entry in answer["activities"] as? [[String: Any]] ?? [] {
-                guard let id = entry["id"] as? String, let document = entry["document"] as? [String: Any] else { continue }
-                func date(_ key: String) -> Date? { (entry[key] as? String).flatMap(Self.date) }
-                out.append(
-                    GlanceActivity(
-                        activityId: id, appId: appId,
-                        document: try JSONDecoder().decode(
-                            GlanceDocument.self, from: JSONSerialization.data(withJSONObject: document)),
-                        staleAt: date("staleAt"), relevance: (entry["relevance"] as? NSNumber)?.doubleValue,
-                        dismissAt: date("dismissAt"), orderedAt: date("pushAt") ?? date("updatedAt")))
-            }
+        let whole = try await pages("ListAppLiveActivities", ["id": appId, "state": "active"]) { answer in
+            out += try Self.activities(answer, appId)
+        }
+        guard whole else { throw Self.endless }
+        return out
+    }
+
+    /// The instance keeps every ended one, the last started first, so one
+    /// that ran for long may be far down: read until all are found.
+    public func endedActivities(_ appId: String, _ ids: Set<String>) async throws -> [GlanceActivity] {
+        var out: [GlanceActivity] = []
+        let body: [String: Any] = ["id": appId, "state": "ended", "limit": 100]
+        try await pages("ListAppLiveActivities", body, until: { out.count == ids.count }) { answer in
+            out += try Self.activities(answer, appId).filter { ids.contains($0.activityId) }
         }
         return out
     }
 
+    private static func activities(_ answer: [String: Any], _ appId: String) throws -> [GlanceActivity] {
+        try (answer["activities"] as? [[String: Any]] ?? []).compactMap { entry in
+            guard let id = entry["id"] as? String, let document = entry["document"] as? [String: Any] else { return nil }
+            func date(_ key: String) -> Date? { (entry[key] as? String).flatMap(Self.date) }
+            return GlanceActivity(
+                activityId: id, appId: appId,
+                document: try JSONDecoder().decode(
+                    GlanceDocument.self, from: JSONSerialization.data(withJSONObject: document)),
+                staleAt: date("staleAt"), relevance: (entry["relevance"] as? NSNumber)?.doubleValue,
+                dismissAt: date("dismissAt"), orderedAt: date("pushAt") ?? date("updatedAt"))
+        }
+    }
+
+    private static var endless: PlatformError {
+        PlatformError(code: "internal", message: "The instance's list does not end.")
+    }
+
+    /// Reads page after page until `done`, the list's end or `maxPages`;
+    /// false for a list that goes on after that.
+    @discardableResult
     private func pages(
-        _ method: String, _ body: [String: Any], all: Bool = true, _ read: ([String: Any]) throws -> Void
-    ) async throws {
-        var body = body
-        body["limit"] = all ? 50 : 100
+        _ method: String, _ body: [String: Any], until done: () -> Bool = { false },
+        _ read: ([String: Any]) throws -> Void
+    ) async throws -> Bool {
+        var body = ["limit": 50].merging(body) { $1 }
         for _ in 0..<Self.maxPages {
             let answer = try await client.unary(Self.apps, method, body)
             try read(answer)
-            guard all, let next = answer["nextCursor"] as? String, !next.isEmpty, next != body["cursor"] as? String
-            else { return }
+            guard !done(), let next = answer["nextCursor"] as? String, !next.isEmpty,
+                next != body["cursor"] as? String
+            else { return true }
             body["cursor"] = next
         }
-        throw PlatformError(code: "internal", message: "The instance's list does not end.")
+        return false
     }
 
     public func theme() async throws -> GlanceUserTheme? {

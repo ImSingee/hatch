@@ -4,6 +4,7 @@
 "chooseTitle" = "选择 App 小组件";
 "chooseDescription" = "选择要显示的 App 和小组件。";
 "noteChoose" = "长按以选择 App 小组件。";
+"noteNoneOffered" = "你的 App 都还没有提供小组件。";
 "noteSignedOut" = "打开 Hatch 并登录后即可显示此小组件。";
 "noteGone" = "此小组件已不可用。";
 "noteUnavailable" = "暂时无法加载此小组件。";

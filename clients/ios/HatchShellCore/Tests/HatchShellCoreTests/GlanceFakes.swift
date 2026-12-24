@@ -82,6 +82,10 @@ final class FakeGlanceDevice: GlanceDevice {
         shown.removeAll { $0.systemId == systemId }
     }
     func reloadWidgets() { reloads += 1 }
+    /// Tokens iOS holds and told nobody of.
+    var pushToStartToken: String?
+    var updateTokens: [String: String] = [:]
+    func updateToken(_ systemId: String) -> String? { updateTokens[systemId] }
 }
 
 /// One instance's Apps, with what a test changes on it.
@@ -99,6 +103,8 @@ final class FakeGlanceInstance: GlanceAccount, @unchecked Sendable {
     private var _calls: [String] = []
     /// Refuses every call with this Connect code.
     var refusal: String?
+    /// What answers every describe in the instance's place.
+    var describeFailure: Error?
     /// Refuses to describe these Apps: no answer for them.
     var silent: Set<String> = []
     /// `RegisterDevice` was not called yet.
@@ -107,6 +113,8 @@ final class FakeGlanceInstance: GlanceAccount, @unchecked Sendable {
     /// opens it.
     var gate: Gate?
     var describing: Gate?
+    /// The ended activities do not come.
+    var endedFails = false
     /// Holds the answer of `widgets`.
     var listing: Gate?
 
@@ -131,6 +139,7 @@ final class FakeGlanceInstance: GlanceAccount, @unchecked Sendable {
         try called("describe \(appId)")
         let app = apps[appId]
         try await describing?.wait()
+        if let describeFailure { throw describeFailure }
         if silent.contains(appId) { throw URLError(.timedOut) }
         guard let app else { throw PlatformError(code: "not_found", message: "") }
         return AppDescription(
@@ -144,9 +153,14 @@ final class FakeGlanceInstance: GlanceAccount, @unchecked Sendable {
         try await listing?.wait()
         return widgets
     }
-    func activities(_ appId: String, active: Bool) async throws -> [GlanceActivity] {
-        try called("activities \(appId) \(active)")
-        return (active ? apps[appId]?.activities : apps[appId]?.ended) ?? []
+    func activities(_ appId: String) async throws -> [GlanceActivity] {
+        try called("activities \(appId)")
+        return apps[appId]?.activities ?? []
+    }
+    func endedActivities(_ appId: String, _ ids: Set<String>) async throws -> [GlanceActivity] {
+        try called("ended \(appId)")
+        if endedFails { throw URLError(.timedOut) }
+        return apps[appId]?.ended.filter { ids.contains($0.activityId) } ?? []
     }
     func theme() async throws -> GlanceUserTheme? { nil }
     func registerPushToStart(_ token: String) async throws {
