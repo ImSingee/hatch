@@ -245,6 +245,7 @@ jobs:
           $program = (Get-Item (Join-Path $out 'Hatch Next (ci)\hatch-desktop.exe')).VersionInfo
           $version = [regex]::Match((Get-Content clients\desktop\Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value
           if ($program.ProductName -ne 'Hatch' -or $program.FileVersion -ne $version) { throw "the program says $program" }
+          clients\desktop\scripts\installer-windows.ps1 -App (Join-Path $out 'Hatch Next (ci)')
 
       # A release build laid out as an app and signed ad hoc, packed as an
       # update with a key made for this run.

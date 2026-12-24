@@ -2,7 +2,7 @@
 #
 #   clients\desktop\scripts\installer-windows.ps1 [-App <directory>] [-Out <dir>]
 #
-# Without -App it is target\bundle\Hatch. Needs Inno Setup 6.7 or newer
+# Without -App it is target\bundle\Hatch. Needs Inno Setup 6.7
 # (`winget install JRSoftware.InnoSetup`). Output, beside the app:
 # Hatch-<version>-windows-x86_64-setup.exe, not signed.
 param(

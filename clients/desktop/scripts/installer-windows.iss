@@ -1,5 +1,5 @@
 ; The installer of an app scripts/bundle-windows.ps1 laid out, for Inno Setup
-; 6.7 or newer; scripts/installer-windows.ps1 gives it what it installs. For
+; 6.7; scripts/installer-windows.ps1 gives it what it installs. For
 ; the user alone, without an administrator, in a directory of its own:
 ; updates replace everything in there but the uninstaller's files
 ; (`holds_only_the_app`, app/src/platform/win_install.rs).

@@ -98,7 +98,7 @@ installs the first one that has them by hand.
 ### The Windows installer
 
 `installer-windows.ps1` makes it with [Inno Setup](https://jrsoftware.org) 6.7
-or newer from the directory `bundle-windows.ps1` laid out
+from the directory `bundle-windows.ps1` laid out
 (`-App "…\Hatch Next (dev)"` for a profile's, which installs beside the others):
 
 ```powershell
