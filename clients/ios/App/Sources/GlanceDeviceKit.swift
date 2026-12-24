@@ -1,0 +1,103 @@
+import ActivityKit
+import Foundation
+import HatchGlance
+import HatchShellCore
+import WidgetKit
+
+/// Widgets and Live Activities as iOS has them. Both need iOS 17, whose
+/// widget extension runs taps in this app (`LiveActivityIntent`).
+@MainActor
+final class GlanceDeviceKit: GlanceDevice {
+    private typealias Shown = Activity<HatchGlanceAttributes>
+
+    /// The activities whose tokens are read already.
+    private var watched: Set<String> = []
+
+    var available: Set<String> {
+        guard #available(iOS 17.0, *) else { return [] }
+        return ActivityAuthorizationInfo().areActivitiesEnabled
+            ? [GlanceCenter.widget, GlanceCenter.liveActivity] : [GlanceCenter.widget]
+    }
+
+    private var onScreen: [Shown] {
+        Shown.activities.filter { $0.activityState != .ended && $0.activityState != .dismissed }
+    }
+
+    func activities() -> [GlanceShownActivity] {
+        onScreen.map {
+            GlanceShownActivity(
+                systemId: $0.id, appId: $0.attributes.appId, activityId: $0.attributes.activityId,
+                document: $0.content.state, staleAt: $0.content.staleDate, relevance: $0.content.relevanceScore)
+        }
+    }
+
+    private static func content(_ activity: GlanceActivity) -> ActivityContent<GlanceDocument> {
+        ActivityContent(
+            state: activity.document, staleDate: activity.staleAt, relevanceScore: activity.relevance ?? 0)
+    }
+
+    func start(_ activity: GlanceActivity) throws {
+        let attributes = HatchGlanceAttributes(appId: activity.appId, activityId: activity.activityId)
+        let content = Self.content(activity)
+        do {
+            _ = try Shown.request(attributes: attributes, content: content, pushType: .token)
+        } catch ActivityAuthorizationError.missingProcessIdentifier, ActivityAuthorizationError.unentitled {
+            // A build signed without push still shows it, and updates it
+            // while it runs.
+            _ = try Shown.request(attributes: attributes, content: content)
+        }
+    }
+
+    func update(_ systemId: String, to activity: GlanceActivity) async {
+        guard let shown = onScreen.first(where: { $0.id == systemId }) else { return }
+        // Dated with the platform's change, so iOS keeps a push that came
+        // meanwhile with a newer one.
+        if #available(iOS 17.2, *), let updatedAt = activity.updatedAt {
+            await shown.update(Self.content(activity), timestamp: updatedAt)
+        } else {
+            await shown.update(Self.content(activity))
+        }
+    }
+
+    func end(_ systemId: String, with activity: GlanceActivity?) async {
+        guard let shown = onScreen.first(where: { $0.id == systemId }) else { return }
+        guard let activity else { return await shown.end(nil, dismissalPolicy: .immediate) }
+        await shown.end(
+            Self.content(activity), dismissalPolicy: activity.dismissAt.map { .after($0) } ?? .default)
+    }
+
+    func reloadWidgets() {
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    /// Hears the device's push-to-start token and each activity's update
+    /// token (its platform id, its App, the token), now and when iOS changes
+    /// one.
+    func watch(
+        pushToStart: @escaping @MainActor (String) async -> Void,
+        activity: @escaping @MainActor (String, String, String) async -> Void
+    ) {
+        guard #available(iOS 17.0, *) else { return }
+        if #available(iOS 17.2, *) {
+            Task {
+                for await token in Shown.pushToStartTokenUpdates { await pushToStart(Self.hex(token)) }
+            }
+        }
+        for shown in onScreen { follow(shown, activity) }
+        Task { [weak self] in
+            for await shown in Shown.activityUpdates { self?.follow(shown, activity) }
+        }
+    }
+
+    private func follow(_ shown: Shown, _ token: @escaping @MainActor (String, String, String) async -> Void) {
+        guard watched.insert(shown.id).inserted else { return }
+        Task { [weak self] in
+            for await data in shown.pushTokenUpdates {
+                await token(shown.attributes.activityId, shown.attributes.appId, Self.hex(data))
+            }
+            self?.watched.remove(shown.id)
+        }
+    }
+
+    private static func hex(_ data: Data) -> String { data.map { String(format: "%02x", $0) }.joined() }
+}

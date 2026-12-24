@@ -1,0 +1,199 @@
+import AppIntents
+import HatchGlance
+import HatchGlanceStore
+import HatchGlanceUI
+import SwiftUI
+import WidgetKit
+
+/// A widget of one App on one instance, as the user picks it. Its id is
+/// `GlanceWidgetID.string`, which iOS keeps with each placement.
+struct AppWidgetEntity: AppEntity {
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: LocalizedStringResource("widgetType"))
+    static let defaultQuery = AppWidgetQuery()
+
+    let id: String
+    let app: String
+    let detail: String
+
+    var displayRepresentation: DisplayRepresentation {
+        DisplayRepresentation(title: "\(app)", subtitle: "\(detail)")
+    }
+}
+
+struct AppWidgetQuery: EntityQuery {
+    /// One entity per id, also for a widget that is gone or whose instance
+    /// is signed out: the placement keeps what the user chose, and draws it
+    /// again when it is back.
+    func entities(for identifiers: [String]) async throws -> [AppWidgetEntity] {
+        let instances = Glances.store.instances()
+        return identifiers.compactMap { id in
+            guard let widget = GlanceWidgetID(string: id) else { return nil }
+            let app = instances.first { $0.origin == widget.origin }?.apps.first { $0.id == widget.appId }
+            return Self.entity(widget, app: app?.name ?? widget.widgetId, several: instances.count > 1)
+        }
+    }
+
+    func suggestedEntities() async throws -> [AppWidgetEntity] { Self.all() }
+
+    /// The only widget there is needs no choice.
+    func defaultResult() async -> AppWidgetEntity? {
+        let all = Self.all()
+        return all.count == 1 ? all[0] : nil
+    }
+
+    private static func all() -> [AppWidgetEntity] {
+        let instances = Glances.store.instances()
+        return instances.flatMap { instance in
+            instance.apps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.flatMap { app in
+                app.widgets.map {
+                    entity(
+                        GlanceWidgetID(origin: instance.origin, appId: app.id, widgetId: $0), app: app.name,
+                        several: instances.count > 1)
+                }
+            }
+        }
+    }
+
+    private static func entity(_ id: GlanceWidgetID, app: String, several: Bool) -> AppWidgetEntity {
+        // The instance as the app names it: host and port.
+        let host = id.origin.components(separatedBy: "://").last ?? id.origin
+        return AppWidgetEntity(id: id.string, app: app, detail: several ? "\(id.widgetId) · \(host)" : id.widgetId)
+    }
+}
+
+struct ChooseAppWidget: WidgetConfigurationIntent {
+    static let title = LocalizedStringResource("chooseTitle")
+    static let description = IntentDescription(LocalizedStringResource("chooseDescription"))
+
+    @Parameter(title: LocalizedStringResource("widgetType"))
+    var widget: AppWidgetEntity?
+}
+
+struct AppWidgetEntry: TimelineEntry {
+    enum Content {
+        case state(GlanceWidgetID, GlanceWidgetState)
+        case notChosen
+        case placeholder
+    }
+
+    let date: Date
+    let content: Content
+}
+
+struct AppWidgetProvider: AppIntentTimelineProvider {
+    /// When iOS is asked to read a widget again. The app also reloads them
+    /// when it sees a change, and iOS spreads reloads as it likes.
+    static let interval: TimeInterval = 15 * 60
+
+    func placeholder(in context: Context) -> AppWidgetEntry { AppWidgetEntry(date: .now, content: .placeholder) }
+
+    func snapshot(for configuration: ChooseAppWidget, in context: Context) async -> AppWidgetEntry {
+        guard let id = configuration.widget.flatMap({ GlanceWidgetID(string: $0.id) }) else {
+            return AppWidgetEntry(date: .now, content: context.isPreview ? .placeholder : .notChosen)
+        }
+        return AppWidgetEntry(date: .now, content: .state(id, Glances.reader.stored(id)))
+    }
+
+    func timeline(for configuration: ChooseAppWidget, in context: Context) async -> Timeline<AppWidgetEntry> {
+        guard let id = configuration.widget.flatMap({ GlanceWidgetID(string: $0.id) }) else {
+            return Timeline(entries: [AppWidgetEntry(date: .now, content: .notChosen)], policy: .never)
+        }
+        let state = await Glances.reader.read(id)
+        return Timeline(
+            entries: [AppWidgetEntry(date: .now, content: .state(id, state))],
+            policy: .after(.now.addingTimeInterval(Self.interval)))
+    }
+}
+
+struct AppGlanceWidget: Widget {
+    /// The app reloads this kind (`GlanceDeviceKit`).
+    static let kind = "app.hatch.glance"
+
+    var body: some WidgetConfiguration {
+        AppIntentConfiguration(kind: Self.kind, intent: ChooseAppWidget.self, provider: AppWidgetProvider()) {
+            AppWidgetView(entry: $0)
+        }
+        .configurationDisplayName(LocalizedStringResource("widgetName"))
+        .description(LocalizedStringResource("widgetDescription"))
+        .supportedFamilies([
+            .systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular, .accessoryInline,
+        ])
+    }
+}
+
+struct AppWidgetView: View {
+    let entry: AppWidgetEntry
+    @Environment(\.widgetFamily) private var widgetFamily
+
+    var body: some View {
+        content.containerBackground(for: .widget) { GlanceSurface(theme: theme) }
+    }
+
+    private var theme: GlanceUserTheme? {
+        guard case .state(_, .document(_, let instance)) = entry.content else { return nil }
+        return instance.theme
+    }
+
+    private var accessory: GlanceAccessoryShape? {
+        switch widgetFamily {
+        case .accessoryRectangular: return .rectangular
+        case .accessoryCircular: return .circular
+        case .accessoryInline: return .inline
+        default: return nil
+        }
+    }
+
+    private var family: GlanceFamily {
+        switch widgetFamily {
+        case .systemMedium: return .medium
+        case .systemLarge, .systemExtraLarge: return .large
+        default: return .small
+        }
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch entry.content {
+        case .placeholder: WidgetNote(note: nil, accessory: accessory)
+        case .notChosen: WidgetNote(note: "noteChoose", accessory: accessory)
+        case .state(_, .signedOut): WidgetNote(note: "noteSignedOut", accessory: accessory)
+        case .state(_, .gone): WidgetNote(note: "noteGone", accessory: accessory)
+        case .state(_, .unavailable): WidgetNote(note: "noteUnavailable", accessory: accessory)
+        case .state(let id, .document(let widget, let instance)):
+            let open = Glances.route(instance, id.appId)
+            if let accessory {
+                if let summary = GlanceSummary(widget.document) {
+                    GlanceAccessoryView(summary: summary, shape: accessory)
+                        .privacySensitive()
+                        .widgetURL(open(widget.document.route ?? ""))
+                } else {
+                    WidgetNote(note: "noteNothing", accessory: accessory)
+                }
+            } else {
+                GlanceView(
+                    document: widget.document, family: family, appId: id.appId, source: .widget(id: id.widgetId),
+                    instance: id.origin, themes: instance.theme?.themes ?? .builtIn, routeURL: open)
+            }
+        }
+    }
+}
+
+/// What a widget says when it has no document to draw; a tap opens Hatch.
+struct WidgetNote: View {
+    let note: LocalizedStringKey?
+    let accessory: GlanceAccessoryShape?
+
+    var body: some View {
+        switch accessory {
+        case .circular: Image(systemName: "square.dashed").accessibilityLabel(Text(verbatim: "Hatch"))
+        case .inline: Text(verbatim: "Hatch")
+        case .rectangular: text.font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+        case nil:
+            text.font(.footnote).foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private var text: Text { note.map { Text($0) } ?? Text(verbatim: "Hatch") }
+}

@@ -1,0 +1,349 @@
+import Foundation
+import HatchAppCore
+import HatchGlance
+import XCTest
+
+@testable import HatchGlanceStore
+@testable import HatchShellCore
+
+/// What this device keeps and shows for Apps with `widget` and
+/// `live-activity`, and when it goes (`docs/glance.md`, "The iOS client").
+@MainActor
+final class GlanceCenterTests: XCTestCase {
+    private let one = "https://one.example"
+    private let two = "https://two.example"
+    private let store = MemoryGlanceStore()
+    private let device = FakeGlanceDevice()
+    private let sessions = FakeGlanceSessions()
+    private lazy var center = GlanceCenter(store: store, device: device, sessions: sessions, settle: 0)
+
+    private func activity(_ id: String, _ app: String, _ text: String = "On the way") -> GlanceActivity {
+        GlanceActivity(activityId: id, appId: app, document: glanceDocument(text))
+    }
+
+    private func stored(_ text: String) -> GlanceStoredWidget {
+        GlanceStoredWidget(document: glanceDocument(text), updatedAt: "2026-12-25T00:00:00Z")
+    }
+
+    @discardableResult
+    private func signIn(_ origin: String, _ apps: [String: FakeGlanceInstance.App]) -> FakeGlanceInstance {
+        let instance = FakeGlanceInstance()
+        instance.apps = apps
+        sessions.instances[origin] = instance
+        sessions.signedIn[origin] = "token-\(origin)"
+        return instance
+    }
+
+    private var both: FakeGlanceInstance.App {
+        FakeGlanceInstance.App(
+            grants: ["widget", "live-activity"], widgets: ["today": stored("5 of 8")], activities: [activity("a1", "app1")])
+    }
+
+    private func id(_ origin: String, _ app: String = "app1", _ widget: String = "today") -> GlanceWidgetID {
+        GlanceWidgetID(origin: origin, appId: app, widgetId: widget)
+    }
+
+    // MARK: - Grants
+
+    func testOnlyWhatAGrantCoversIsReadAndShown() async {
+        let instance = signIn(
+            one,
+            [
+                "app1": both,
+                "app2": .init(grants: ["widget"], widgets: ["w": stored("w")], activities: [activity("a2", "app2")]),
+                "app3": .init(grants: [], widgets: ["w": stored("w")], activities: [activity("a3", "app3")]),
+            ])
+        await center.launch()
+        XCTAssertEqual(Set(store.widgetIDs()), [id(one), id(one, "app2", "w")])
+        XCTAssertEqual(device.shown.map(\.activityId), ["a1"])
+        XCTAssertEqual(store.instance(one)?.apps.map(\.id), ["app1", "app2"])
+        XCTAssertFalse(instance.calls.contains("widgets app3"))
+        XCTAssertFalse(instance.calls.contains { $0.hasPrefix("activities app2") || $0.hasPrefix("activities app3") })
+    }
+
+    func testARevokedGrantTakesOnlyItsOwn() async {
+        let instance = signIn(one, ["app1": both])
+        await center.pushToStartChanged("aa")
+        await center.launch()
+        await center.activityToken("a1", appId: "app1", "bb")
+        XCTAssertEqual(instance.tokens, ["token start aa", "token a1 bb"])
+
+        instance.apps["app1"]?.grants = ["widget"]
+        await center.sync(one)
+        XCTAssertEqual(store.widgetIDs(), [id(one)])
+        XCTAssertTrue(device.shown.isEmpty)
+        XCTAssertNil(device.ended.last?.last, "it leaves the screen at once")
+        XCTAssertEqual(instance.tokens.suffix(2), ["token a1 ", "token start "])
+        XCTAssertEqual(store.instance(one)?.activities, [:])
+
+        instance.apps["app1"]?.grants = ["live-activity"]
+        await center.sync(one)
+        XCTAssertEqual(store.widgetIDs(), [])
+        XCTAssertEqual(device.shown.map(\.activityId), ["a1"], "granted again, it is new again")
+    }
+
+    func testAnAppRevokedWhileTheAppWasNotRunningGivesItsTokenBack() async {
+        let instance = signIn(one, ["app1": both])
+        await center.pushToStartChanged("aa")
+        await center.launch()
+        instance.apps["app1"]?.grants = []
+        let next = GlanceCenter(store: store, device: device, sessions: sessions, settle: 0)
+        await next.launch()
+        XCTAssertEqual(instance.tokens.last, "token start ")
+        XCTAssertEqual(store.instance(one)?.apps, [])
+        XCTAssertTrue(device.shown.isEmpty)
+    }
+
+    func testAnArchivedOrDeletedAppIsCleared() async {
+        let instance = signIn(one, ["app1": both, "app2": .init(grants: ["widget"], widgets: ["w": stored("w")])])
+        await center.launch()
+        instance.apps["app1"]?.archived = true
+        await center.syncApp(one, "app1")
+        XCTAssertEqual(store.widgetIDs(), [id(one, "app2", "w")])
+        XCTAssertTrue(device.shown.isEmpty)
+        // Deleted: the App's own read answers `not_found`.
+        instance.apps["app2"] = nil
+        await center.syncApp(one, "app2")
+        XCTAssertEqual(store.widgetIDs(), [])
+        XCTAssertEqual(store.instance(one)?.apps, [])
+    }
+
+    func testAnAnswerThatDidNotComeClearsNothing() async {
+        let instance = signIn(one, ["app1": both, "app2": .init(grants: ["widget"], widgets: ["w": stored("w")])])
+        await center.launch()
+        instance.silent = ["app1"]
+        await center.syncAll()
+        XCTAssertEqual(store.widgetIDs().count, 2)
+        instance.refusal = "unavailable"
+        await center.syncAll()
+        await center.syncApp(one, "app1")
+        XCTAssertEqual(store.widgetIDs().count, 2)
+        XCTAssertEqual(device.shown.count, 1)
+        // A session that cannot be read now (before the first unlock).
+        instance.refusal = nil
+        sessions.signedIn[one] = ""
+        await center.launch()
+        XCTAssertEqual(store.widgetIDs().count, 2)
+        XCTAssertEqual(device.shown.count, 1)
+        XCTAssertEqual(sessions.refused, [])
+    }
+
+    func testARefusedSessionIsReported() async {
+        signIn(one, ["app1": both]).refusal = "unauthenticated"
+        await center.launch()
+        XCTAssertEqual(sessions.refused, [one])
+    }
+
+    // MARK: - Sessions
+
+    func testASessionThatEndsTakesItsInstancesOnly() async {
+        signIn(one, ["app1": both])
+        signIn(two, ["app9": .init(grants: ["widget", "live-activity"], widgets: ["w": stored("w")], activities: [activity("b1", "app9")])])
+        await center.launch()
+        XCTAssertEqual(device.shown.count, 2)
+        sessions.signedIn[one] = nil
+        let reloads = device.reloads
+        await center.clear(one)
+        XCTAssertNil(store.instance(one))
+        XCTAssertEqual(store.widgetIDs(), [id(two, "app9", "w")])
+        XCTAssertEqual(device.shown.map(\.activityId), ["b1"])
+        XCTAssertGreaterThan(device.reloads, reloads)
+    }
+
+    func testAReadUnderWayWritesNothingAfterTheSessionEnded() async throws {
+        for held in [\FakeGlanceInstance.gate, \.describing] {
+            let instance = signIn(one, ["app1": both])
+            let gate = Gate()
+            instance[keyPath: held] = gate
+            let read = Task { await center.sync(one) }
+            await gate.waiting()
+            sessions.signedIn[one] = nil
+            await center.clear(one)
+            // Signed in again, with another session, before the answer.
+            sessions.signedIn[one] = "another"
+            gate.open()
+            let answered = await read.value
+            XCTAssertFalse(answered)
+            XCTAssertNil(store.instance(one))
+            XCTAssertEqual(store.widgetIDs(), [])
+            XCTAssertTrue(device.shown.isEmpty)
+        }
+    }
+
+    func testALaunchRemovesWhatAnInstanceNoLongerSignedInLeft() async throws {
+        // An uninstall keeps Keychain items, documents without a record too.
+        try store.setInstance(GlanceInstance(origin: two, token: "old", apps: [GlanceApp(id: "x", slug: "x", name: "x", liveActivities: true)]))
+        try store.setWidget(stored("old"), for: id("https://three.example"))
+        device.show(activity("old", "x"), systemId: "s")
+        signIn(one, ["app1": both])
+        await center.launch()
+        XCTAssertEqual(store.instanceOrigins(), [one])
+        XCTAssertEqual(store.widgetIDs(), [id(one)])
+        XCTAssertEqual(device.shown.map(\.activityId), ["a1"])
+    }
+
+    // MARK: - Live Activities
+
+    func testActivitiesFollowTheInstance() async {
+        let instance = signIn(one, ["app1": both])
+        await center.launch()
+        instance.apps["app1"]?.activities = [activity("a1", "app1", "At the door")]
+        await center.sync(one)
+        XCTAssertEqual(device.shown.first?.document, glanceDocument("At the door"))
+        XCTAssertEqual(device.updated.count, 1)
+        await center.sync(one)
+        XCTAssertEqual(device.updated.count, 1, "nothing changed")
+        // Ended: with its last state, as the instance has it.
+        instance.apps["app1"]?.activities = []
+        instance.apps["app1"]?.ended = [activity("a1", "app1", "Delivered")]
+        await center.sync(one)
+        XCTAssertTrue(device.shown.isEmpty)
+        XCTAssertEqual(device.ended.last?.last?.document, glanceDocument("Delivered"))
+    }
+
+    func testOneTheUserDismissedIsNotStartedAgain() async {
+        signIn(one, ["app1": both])
+        await center.launch()
+        device.shown = []
+        await center.syncAll()
+        XCTAssertTrue(device.shown.isEmpty)
+    }
+
+    func testOneRefusedByTheSystemIsStartedLater() async {
+        signIn(one, ["app1": both])
+        device.refusesStarts = true
+        await center.launch()
+        device.refusesStarts = false
+        await center.syncAll()
+        XCTAssertEqual(device.shown.count, 1)
+    }
+
+    func testTheSameActivityStartedTwiceIsShownOnce() async {
+        signIn(one, ["app1": both])
+        await center.launch()
+        device.show(activity("a1", "app1"), systemId: "pushed")
+        await center.sync(one)
+        XCTAssertEqual(device.shown.map(\.systemId), ["local-1"])
+    }
+
+    func testOneNoInstanceClaimsEndsOnlyWhenAllAnswered() async {
+        signIn(one, ["app1": both])
+        let other = signIn(two, [:])
+        device.show(activity("stray", "gone"), systemId: "s")
+        other.refusal = "unavailable"
+        await center.syncAll()
+        XCTAssertEqual(Set(device.shown.map(\.activityId)), ["stray", "a1"])
+        other.refusal = nil
+        await center.syncAll()
+        XCTAssertEqual(device.shown.map(\.activityId), ["a1"])
+    }
+
+    // MARK: - Tokens
+
+    func testTokensGoOnlyWhereTheyAreNeededAndOnce() async {
+        let instance = signIn(one, ["app1": both])
+        let other = signIn(two, ["app2": .init(grants: ["widget"])])
+        await center.launch()
+        await center.pushToStartChanged("aa")
+        await center.pushToStartChanged("aa")
+        await center.activityToken("a1", appId: "app1", "bb")
+        await center.activityToken("a1", appId: "app1", "cc")
+        await center.syncAll()
+        XCTAssertEqual(instance.tokens, ["token start aa", "token a1 bb", "token a1 cc"])
+        XCTAssertEqual(other.tokens, [])
+    }
+
+    func testARegisteredDeviceGetsItsTokensSentAgain() async {
+        let instance = signIn(one, ["app1": both])
+        instance.unknownDevice = true
+        await center.launch()
+        await center.pushToStartChanged("aa")
+        instance.unknownDevice = false
+        await center.deviceRegistered(one)
+        XCTAssertEqual(instance.tokens, ["token start aa", "token start aa"])
+        await center.syncAll()
+        XCTAssertEqual(instance.tokens.count, 2)
+        // Turned off and on again: a new registration, without its tokens.
+        await center.deviceRegistered(one)
+        XCTAssertEqual(instance.tokens.count, 3)
+    }
+
+    func testAnActivityAPushStartedIsClaimedAndItsTokenSent() async {
+        let instance = signIn(one, ["app1": .init(grants: ["live-activity"])])
+        await center.launch()
+        instance.apps["app1"]?.activities = [activity("a7", "app1")]
+        device.show(activity("a7", "app1"), systemId: "pushed")
+        await center.activityToken("a7", appId: "app1", "dd")
+        XCTAssertEqual(store.instance(one)?.activities, ["a7": "app1"])
+        XCTAssertEqual(device.shown.map(\.systemId), ["pushed"])
+        XCTAssertEqual(instance.tokens, ["token a7 dd"])
+    }
+
+    // MARK: - Taps
+
+    func testATapRunsOnlyOnTheInstanceItIsFor() async {
+        signIn(one, ["app1": both])
+        signIn(two, ["app1": .init(grants: ["widget", "live-activity"], widgets: ["today": stored("copy")])])
+        await center.launch()
+        func tap(_ source: GlanceActionSource, _ instance: String? = nil) async -> String? {
+            await center.instance(
+                for: GlanceActionRequest(appId: "app1", actionId: "add", source: source, instance: instance))
+        }
+        // A copy of an instance has its App ids: the widget says which.
+        var found = await tap(.widget("today"), two)
+        XCTAssertEqual(found, two)
+        found = await tap(.widget("today"))
+        XCTAssertNil(found)
+        found = await tap(.activity("a1"))
+        XCTAssertEqual(found, one)
+        found = await tap(.activity("unknown"))
+        XCTAssertNil(found)
+        sessions.instances[two]?.apps["app1"]?.activities = [activity("a1", "app1")]
+        await center.sync(two)
+        found = await tap(.activity("a1"))
+        XCTAssertNil(found, "two instances list it: neither is guessed")
+        sessions.signedIn[two] = nil
+        found = await tap(.widget("today"), two)
+        XCTAssertNil(found, "signed out")
+    }
+
+    func testAnAppsCallReadsItAgainOnceItSettled() async throws {
+        let instance = signIn(one, ["app1": both, "app2": .init(grants: ["widget"])])
+        await center.launch()
+        instance.apps["app1"]?.widgets["today"] = stored("6 of 8")
+        center.appActed(one, "app1")
+        center.appActed(one, "app1")
+        let deadline = Date().addingTimeInterval(5)
+        while store.widget(id(one)) != stored("6 of 8"), Date() < deadline { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertEqual(store.widget(id(one)), stored("6 of 8"))
+        XCTAssertEqual(instance.calls.filter { $0 == "describe app1" }.count, 2)
+        XCTAssertEqual(instance.calls.filter { $0 == "describe app2" }.count, 1)
+    }
+
+    // MARK: - A build or device without it
+
+    func testABuildThatSharesNothingOffersAndDoesNothing() async {
+        let instance = signIn(one, ["app1": both])
+        store.usable = false
+        await center.launch()
+        await center.pushToStartChanged("aa")
+        await center.deviceRegistered(one)
+        XCTAssertEqual(center.offered, [])
+        XCTAssertEqual(instance.calls, [])
+        XCTAssertTrue(device.shown.isEmpty)
+        let found = await center.instance(
+            for: GlanceActionRequest(appId: "app1", actionId: "add", source: .widget("today"), instance: one))
+        XCTAssertNil(found)
+    }
+
+    func testTheOfferFollowsTheDevice() async {
+        let instance = signIn(one, ["app1": both])
+        device.available = ["widget"]
+        XCTAssertEqual(center.offered, ["widget"])
+        await center.launch()
+        await center.pushToStartChanged("aa")
+        XCTAssertTrue(device.shown.isEmpty)
+        XCTAssertEqual(instance.tokens, [])
+        XCTAssertEqual(store.widgetIDs(), [id(one)])
+    }
+}

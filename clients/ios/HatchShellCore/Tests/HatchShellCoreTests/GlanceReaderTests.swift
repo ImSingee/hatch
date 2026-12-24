@@ -1,0 +1,156 @@
+import Foundation
+import HatchAppCore
+import HatchGlance
+import XCTest
+
+@testable import HatchGlanceStore
+@testable import HatchShellCore
+
+/// How the widget extension reads a widget, and what it shares with the app.
+final class GlanceReaderTests: XCTestCase {
+    private let origin = "https://one.example"
+    private let store = MemoryGlanceStore()
+    private var id: GlanceWidgetID { GlanceWidgetID(origin: origin, appId: "app1", widgetId: "today") }
+    private var old: GlanceStoredWidget { GlanceStoredWidget(document: glanceDocument("old"), updatedAt: "1") }
+
+    override func setUpWithError() throws {
+        try store.setInstance(GlanceInstance(origin: origin, token: "t1"))
+        try store.setWidget(old, for: id)
+    }
+
+    private func widget(_ name: String) -> [String: Any] {
+        ["widgetId": name, "updatedAt": "2", "document": ["v": 1, "layouts": ["small": ["type": "text", "text": name]]]]
+    }
+
+    private func reader(_ answer: @escaping @Sendable (URLRequest) throws -> (Int, Any)) -> GlanceReader {
+        GlanceReader(store: store) { request in
+            let (status, object) = try answer(request)
+            return (status, try JSONSerialization.data(withJSONObject: object))
+        }
+    }
+
+    func testAWidgetIsReadWithTheSharedSessionAndKept() async throws {
+        let pages: [[String: Any]] = [
+            ["widgets": [widget("other")], "nextCursor": "c"], ["widgets": [widget("today")]],
+        ]
+        let requests = Requests()
+        let state = await reader { request in (200, pages[requests.add(request) - 1]) }.read(id)
+        guard case .document(let read, let instance) = state else { return XCTFail("\(state)") }
+        XCTAssertEqual(read.document, glanceDocument("today"))
+        XCTAssertEqual(instance.token, "t1")
+        XCTAssertEqual(store.widget(id), read)
+        let sent = requests.all
+        XCTAssertEqual(sent.count, 2)
+        XCTAssertEqual(sent[0].url?.absoluteString, "\(origin)/api/rpc/hatch.platform.v1.AppService/ListAppGlanceWidgets")
+        XCTAssertEqual(sent[0].value(forHTTPHeaderField: "authorization"), "Bearer t1")
+        XCTAssertTrue(String(decoding: sent[1].httpBody ?? Data(), as: UTF8.self).contains("\"cursor\":\"c\""))
+    }
+
+    func testARevokedGrantAnArchivedAppAndADeletedOneAreGone() async throws {
+        // The platform lists nothing for the first two.
+        var state = await reader { _ in (200, [String: Any]()) }.read(id)
+        XCTAssertEqual(state, .gone)
+        XCTAssertNil(store.widget(id))
+        try store.setWidget(old, for: id)
+        state = await reader { _ in (404, ["code": "not_found"]) }.read(id)
+        XCTAssertEqual(state, .gone)
+        XCTAssertNil(store.widget(id))
+    }
+
+    func testAnInstanceThatDoesNotAnswerKeepsTheLastCopy() async {
+        let instance = store.instance(origin)!
+        let answers: [(Int, [String: Any])] = [
+            (500, ["code": "internal"]), (404, ["error": "a proxy"]), (200, ["widgets": "no"]),
+        ]
+        for answer in answers {
+            let state = await reader { _ in answer }.read(id)
+            XCTAssertEqual(state, .document(old, instance), "\(answer)")
+        }
+        let state = await reader { _ in throw URLError(.notConnectedToInternet) }.read(id)
+        XCTAssertEqual(state, .document(old, instance))
+    }
+
+    func testAnEndedSessionShowsNothing() async throws {
+        var state = await reader { _ in (401, ["code": "unauthenticated"]) }.read(id)
+        XCTAssertEqual(state, .signedOut)
+        XCTAssertNil(store.widget(id))
+        // Signed out while the instance answered: a late answer is dropped.
+        let today = widget("today")
+        state = await reader { [store, origin] _ in
+            store.removeInstance(origin)
+            return (200, ["widgets": [today]] as [String: Any])
+        }.read(id)
+        XCTAssertEqual(state, .signedOut)
+        XCTAssertNil(store.widget(id))
+    }
+
+    func testAPlacementsIdAndItsLinkNameTheInstance() throws {
+        let local = GlanceWidgetID(origin: "http://127.0.0.1:3000", appId: "a_1", widgetId: "to-day")
+        XCTAssertEqual(GlanceWidgetID(string: local.string), local)
+        XCTAssertNil(GlanceWidgetID(string: "a|b"))
+        XCTAssertNil(GlanceWidgetID(string: "a||c"))
+        let url = try XCTUnwrap(
+            GlanceLink.url(scheme: "hatch", origin: origin, slug: "water", route: "/today?day=2 5&x=%2F"))
+        XCTAssertEqual(
+            HatchLinks.parse(url.absoluteString),
+            HatchLink(instance: origin, path: "/app/water#/today?day=2%205&x=%2F"))
+        let home = try XCTUnwrap(GlanceLink.url(scheme: "hatch", origin: origin, slug: "water", route: ""))
+        XCTAssertEqual(HatchLinks.parse(home.absoluteString), HatchLink(instance: origin, path: "/app/water"))
+    }
+
+    func testTheInstancesAnswersAreReadAsThePlatformWritesThem() async throws {
+        let transport = FakeTransport { request in
+            switch request.url.lastPathComponent {
+            case "ListApps":
+                func app(_ id: String, _ status: String, _ has: [String]) -> [String: Any] {
+                    ["id": id, "view": ["status": status, "capabilities": has]]
+                }
+                return json(
+                    200,
+                    [
+                        "resources": [
+                            app("a", "ready", ["frontend", "backend"]), app("b", "archived", ["frontend", "backend"]),
+                            app("c", "ready", ["backend"]),
+                        ]
+                    ])
+            case "ListAppLiveActivities":
+                return json(
+                    200,
+                    [
+                        "activities": [
+                            [
+                                "id": "x", "document": ["v": 1, "layouts": ["lockScreen": ["type": "text", "text": "hi"]]],
+                                "relevance": 0.5, "updatedAt": "2026-12-25T01:02:03.500Z", "staleAt": "2026-12-25T02:00:00Z",
+                            ]
+                        ]
+                    ])
+            case "GetTheme": return json(200, [String: Any]())
+            default: return json(200, [String: Any]())
+            }
+        }
+        let account = PlatformGlanceAccount(origin: URL(string: origin)!, token: "t", transport: transport)
+        let candidates = try await account.candidates()
+        XCTAssertEqual(candidates, ["a"])
+        let activity = try await account.activities("a", active: true).first
+        XCTAssertEqual(activity?.activityId, "x")
+        XCTAssertEqual(activity?.relevance, 0.5)
+        XCTAssertEqual(activity?.updatedAt, Date(timeIntervalSince1970: 1_798_160_523.5))
+        XCTAssertEqual(activity?.staleAt, Date(timeIntervalSince1970: 1_798_164_000))
+        let widgets = try await account.widgets("a")
+        XCTAssertTrue(widgets.isEmpty)
+        let theme = try await account.theme()
+        XCTAssertNil(theme)
+    }
+
+    private final class Requests: @unchecked Sendable {
+        private let lock = NSLock()
+        private var sent: [URLRequest] = []
+        var all: [URLRequest] { lock.withLock { sent } }
+        func add(_ request: URLRequest) -> Int {
+            lock.withLock {
+                sent.append(request)
+                return sent.count
+            }
+        }
+    }
+}

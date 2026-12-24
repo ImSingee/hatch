@@ -140,6 +140,10 @@ public final class PushRegistrar {
     /// launch's own refresh waited for it) is not sent again.
     private var sent: [String: String] = [:]
 
+    /// The instance registered this device: what it keeps under the
+    /// registration (the glance tokens) may be new to it.
+    public var registered: ((_ origin: String) -> Void)?
+
     public init(platform: PushPlatform) {
         self.platform = platform
     }
@@ -317,6 +321,7 @@ public final class PushRegistrar {
             throw PushFailure(code: "registration_failed", message: String(describing: error))
         }
         sent[origin] = "\(record.kid) \(hex)"
+        registered?(origin)
     }
 
     /// RFC 4648 base64url without padding.

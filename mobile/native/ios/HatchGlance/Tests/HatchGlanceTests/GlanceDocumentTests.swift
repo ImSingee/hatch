@@ -37,7 +37,7 @@ final class GlanceDocumentTests: XCTestCase {
         ]
         XCTAssertEqual(
             Set(Fixtures.names),
-            Set(documents + ["activity-push-start", "activity-push-update", "activity-push-end"]),
+            Set(documents + ["activity-push-start", "activity-push-update", "activity-push-end", "resolved-themes"]),
             "a new fixture needs a test here")
         for name in documents {
             let document = try Fixtures.document(name)

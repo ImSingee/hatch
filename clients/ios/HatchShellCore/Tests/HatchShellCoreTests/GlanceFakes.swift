@@ -1,0 +1,157 @@
+import Foundation
+@testable import HatchAppCore
+import HatchGlance
+
+@testable import HatchGlanceStore
+@testable import HatchShellCore
+
+func glanceDocument(_ text: String, route: String? = nil) -> GlanceDocument {
+    var object: [String: Any] = ["v": 1, "layouts": ["small": ["type": "text", "text": text] as [String: Any]]]
+    object["route"] = route
+    return try! JSONDecoder().decode(GlanceDocument.self, from: JSONSerialization.data(withJSONObject: object))
+}
+
+/// The shared Keychain group, in memory.
+final class MemoryGlanceStore: GlanceStore, @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: [String: GlanceInstance] = [:]
+    private var documents: [GlanceWidgetID: GlanceStoredWidget] = [:]
+    /// Plays a build signed without the group.
+    var usable = true
+
+    func isUsable() -> Bool { usable }
+    func instances() -> [GlanceInstance] { lock.withLock { kept.values.sorted { $0.origin < $1.origin } } }
+    func instanceOrigins() -> [String] { lock.withLock { kept.keys.sorted() } }
+    func instance(_ origin: String) -> GlanceInstance? { lock.withLock { kept[origin] } }
+    func setInstance(_ instance: GlanceInstance) throws { lock.withLock { kept[instance.origin] = instance } }
+    func removeInstance(_ origin: String) {
+        lock.withLock {
+            kept[origin] = nil
+            documents = documents.filter { $0.key.origin != origin }
+        }
+    }
+    func widget(_ id: GlanceWidgetID) -> GlanceStoredWidget? { lock.withLock { documents[id] } }
+    func setWidget(_ widget: GlanceStoredWidget, for id: GlanceWidgetID) throws { lock.withLock { documents[id] = widget } }
+    func removeWidget(_ id: GlanceWidgetID) { lock.withLock { documents[id] = nil } }
+    func widgetIDs() -> [GlanceWidgetID] { lock.withLock { Array(documents.keys) } }
+}
+
+/// WidgetKit and ActivityKit, as far as the center sees them.
+@MainActor
+final class FakeGlanceDevice: GlanceDevice {
+    var available: Set<String> = ["widget", "live-activity"]
+    var shown: [GlanceShownActivity] = []
+    var refusesStarts = false
+    var reloads = 0
+    private(set) var ended: [(systemId: String, last: GlanceActivity?)] = []
+    private(set) var updated: [String] = []
+    private var made = 0
+
+    func activities() -> [GlanceShownActivity] { shown }
+    func start(_ activity: GlanceActivity) throws {
+        if refusesStarts { throw URLError(.cancelled) }
+        made += 1
+        show(activity, systemId: "local-\(made)")
+    }
+    /// As a push starts one: the app did not ask for it.
+    func show(_ activity: GlanceActivity, systemId: String) {
+        shown.append(
+            GlanceShownActivity(
+                systemId: systemId, appId: activity.appId, activityId: activity.activityId,
+                document: activity.document, staleAt: activity.staleAt, relevance: activity.relevance ?? 0))
+    }
+    func update(_ systemId: String, to activity: GlanceActivity) async {
+        updated.append(systemId)
+        guard let at = shown.firstIndex(where: { $0.systemId == systemId }) else { return }
+        shown[at].document = activity.document
+    }
+    func end(_ systemId: String, with activity: GlanceActivity?) async {
+        ended.append((systemId, activity))
+        shown.removeAll { $0.systemId == systemId }
+    }
+    func reloadWidgets() { reloads += 1 }
+}
+
+/// One instance's Apps, with what a test changes on it.
+final class FakeGlanceInstance: GlanceAccount, @unchecked Sendable {
+    struct App {
+        var grants: Set<String>
+        var archived = false
+        var widgets: [String: GlanceStoredWidget] = [:]
+        var activities: [GlanceActivity] = []
+        var ended: [GlanceActivity] = []
+    }
+
+    private let lock = NSLock()
+    private var _apps: [String: App] = [:]
+    private var _calls: [String] = []
+    /// Refuses every call with this Connect code.
+    var refusal: String?
+    /// Refuses to describe these Apps: no answer for them.
+    var silent: Set<String> = []
+    /// `RegisterDevice` was not called yet.
+    var unknownDevice = false
+    /// Holds the answer of `candidates`, or of `describe`, until the test
+    /// opens it.
+    var gate: Gate?
+    var describing: Gate?
+
+    var apps: [String: App] {
+        get { lock.withLock { _apps } }
+        set { lock.withLock { _apps = newValue } }
+    }
+    var calls: [String] { lock.withLock { _calls } }
+    var tokens: [String] { calls.filter { $0.hasPrefix("token") } }
+
+    private func called(_ call: String) throws {
+        lock.withLock { _calls.append(call) }
+        if let refusal { throw PlatformError(code: refusal, message: "") }
+    }
+    func candidates() async throws -> [String] {
+        try called("list")
+        let listed = apps.filter { !$0.value.archived }.map(\.key).sorted()
+        try await gate?.wait()
+        return listed
+    }
+    func describe(_ appId: String) async throws -> AppDescription {
+        try called("describe \(appId)")
+        let app = apps[appId]
+        try await describing?.wait()
+        if silent.contains(appId) { throw URLError(.timedOut) }
+        guard let app else { throw PlatformError(code: "not_found", message: "") }
+        return AppDescription(
+            appId: appId, slug: "slug-\(appId)", name: "Name \(appId)", runtime: "native", packageBuild: 1,
+            deploymentId: "d1", rpcMethods: [:], hasData: false, archived: app.archived,
+            nativeGrants: NativeGrants(grants: app.grants.sorted().map { NativeGrant(capability: $0) }))
+    }
+    func widgets(_ appId: String) async throws -> [String: GlanceStoredWidget] {
+        try called("widgets \(appId)")
+        return apps[appId]?.widgets ?? [:]
+    }
+    func activities(_ appId: String, active: Bool) async throws -> [GlanceActivity] {
+        try called("activities \(appId) \(active)")
+        return (active ? apps[appId]?.activities : apps[appId]?.ended) ?? []
+    }
+    func theme() async throws -> GlanceUserTheme? { nil }
+    func registerPushToStart(_ token: String) async throws {
+        try called("token start \(token)")
+        if unknownDevice { throw PlatformError(code: "failed_precondition", message: "") }
+    }
+    func registerActivity(_ activityId: String, token: String) async throws {
+        try called("token \(activityId) \(token)")
+        if unknownDevice { throw PlatformError(code: "failed_precondition", message: "") }
+    }
+}
+
+@MainActor
+final class FakeGlanceSessions: GlanceSessions {
+    /// Origin to token; an empty token plays one that cannot be read now.
+    var signedIn: [String: String] = [:]
+    var instances: [String: FakeGlanceInstance] = [:]
+    var refused: [String] = []
+
+    var glanceOrigins: [String] { signedIn.keys.sorted() }
+    func glanceToken(_ origin: String) -> String? { signedIn[origin].flatMap { $0.isEmpty ? nil : $0 } }
+    func glanceAccount(_ origin: String, token: String) -> GlanceAccount? { instances[origin] }
+    func glanceUnauthorized(_ origin: String, token: String) { refused.append(origin) }
+}
