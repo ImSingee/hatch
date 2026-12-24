@@ -3624,6 +3624,51 @@ mod standalone {
         assert!(store.signed_out_storages().is_empty());
         assert_eq!(end(&mut store), Ok(()));
     }
+
+    /// Its list goes with it, the only place that names a token a sign-in
+    /// left behind when it was cut off.
+    #[test]
+    fn an_application_that_ends_leaves_no_token_behind() {
+        struct Keeps(MemoryCredentials, AtomicBool);
+        impl Credentials for Keeps {
+            fn get(&self, name: &str) -> Result<Option<String>, String> {
+                self.0.get(name)
+            }
+            fn set(&self, name: &str, token: &str) -> Result<(), String> {
+                self.0.set(name, token)
+            }
+            fn delete(&self, name: &str) -> Result<(), String> {
+                if self.1.load(Ordering::SeqCst) {
+                    return Err("locked".into());
+                }
+                self.0.delete(name)
+            }
+        }
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let list = dir.path().join("instances.json");
+        let left = json!({ "version": 1, "instances": [], "unused": [ORIGIN] });
+        std::fs::write(&list, left.to_string()).unwrap();
+        let credentials = Arc::new(Keeps(MemoryCredentials::default(), AtomicBool::new(true)));
+        credentials.set(ORIGIN, "t1").unwrap();
+        let end = || {
+            let mut store = InstanceStore::open(Some(list.clone()), credentials.clone());
+            let instances = Instances::new("test");
+            runtime.block_on(end_session(
+                &mut store,
+                &instances,
+                ORIGIN,
+                Duration::from_secs(5),
+            ))
+        };
+        assert!(end().is_err());
+        credentials.1.store(false, Ordering::SeqCst);
+        assert_eq!(end(), Ok(()));
+        assert_eq!(credentials.get(ORIGIN), Ok(None));
+        // One that cannot be read may name others.
+        std::fs::write(&list, "{").unwrap();
+        assert!(end().is_err());
+    }
 }
 
 mod notifications {

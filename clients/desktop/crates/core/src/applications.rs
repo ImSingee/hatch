@@ -70,25 +70,28 @@ pub trait Applications: Send + Sync + 'static {
 /// Ends the session an application has with `origin`, in that application's
 /// own process: nobody else reads its Keychain items, or deletes them. As
 /// when the instance ended it, what the App saved stays for the next sign-in
-/// of the same user. An error, and nothing changed, where the session is
-/// there and could not be read.
+/// of the same user. An error where a token may be left in the credential
+/// store; nothing changed when that is the session, which could not be read.
 pub async fn end_session(
     store: &mut InstanceStore,
     instances: &Instances,
     origin: &str,
     deadline: Duration,
 ) -> Result<(), String> {
-    let Some(token) = store.any_token(origin) else {
-        return match store.session_read(origin) {
-            None => Ok(()),
-            Some(_) => Err("the credential store did not give the session".into()),
-        };
-    };
-    if !instances.revoke(origin, &token, deadline).await {
-        log::warn!("hatch: {origin} did not revoke the session");
+    if let Some(token) = store.any_token(origin) {
+        if !instances.revoke(origin, &token, deadline).await {
+            log::warn!("hatch: {origin} did not revoke the session");
+        }
+        store.expire(origin, &token);
+    } else if store.session_read(origin).is_some() {
+        return Err("the credential store did not give the session".into());
     }
-    store.expire(origin, &token);
-    Ok(())
+    // Also what an earlier sign-in or its end left there.
+    if store.delete_all_unused() {
+        Ok(())
+    } else {
+        Err("the credential store may still have a token".into())
+    }
 }
 
 /// The name of `app`'s application, as a file (without `.app`) and to the
