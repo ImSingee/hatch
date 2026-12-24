@@ -3259,6 +3259,256 @@ for (const [when, own] of [
     expect('thinkingLevel' in runStarts(app)[0]).toBe(false);
   });
 
+for (const platform of ['macos', 'windows', 'web', 'ios', 'android'] as const) {
+  test(`${platform}: opens a step to its inputs, its output and the change it made`, async () => {
+    const call = (id: string, name: string, args: unknown) => ({
+      type: 'toolCall',
+      id,
+      name,
+      arguments: args,
+    });
+    const result = (toolCallId: string, text: string, more = {}) => ({
+      role: 'toolResult',
+      toolCallId,
+      isError: false,
+      content: [{ type: 'text', text }],
+      ...more,
+    });
+    const printed = Array.from({ length: 4000 }, (_, i) => `bed ${i}`);
+    const chat: Chat = {
+      id: 'c1',
+      title: 'Watering plan',
+      updatedAt: at(5),
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'Fix the plan.' }] },
+        {
+          role: 'assistant',
+          content: [
+            { type: 'thinking', thinking: 'The north bed dries first.' },
+            call('t1', 'edit_file', { path: 'plan.ts', edits: [] }),
+            call('t2', 'run_command', {
+              purpose: 'Water every bed',
+              command: 'water --all',
+            }),
+            call('t3', 'query_app_kv', {
+              action: 'set',
+              key: 'tap',
+              value: 'hush',
+            }),
+          ],
+        },
+        result('t1', 'Edited plan.ts.', {
+          details: {
+            path: 'plan.ts',
+            relativePath: 'app/plan.ts',
+            absolutePath: '/work/app/plan.ts',
+            replacements: 1,
+            diff: ' 1 beds\n-2 daily\n+2 weekly',
+            patchOmitted: true,
+          },
+        }),
+        result('t2', printed.join('\n')),
+        result('t3', '', { isError: true }),
+      ],
+    };
+    const app = await open('./main.tsx', {
+      platform,
+      network: instance([chat]).network,
+      host: host(),
+    });
+    await app.waitFor('text:Watering plan');
+    await app.press('text:Watering plan');
+    await app.waitFor('label:Edit file, app/plan.ts');
+    const holds = (part: string) =>
+      app.texts().some((text) => text.includes(part));
+    // Closed, a step is one line: nothing of it is laid out.
+    expect(app.shows('text:Changes')).toBe(false);
+
+    await app.press('label:Edit file, app/plan.ts');
+    await app.waitFor('text:Changes');
+    expect(holds('/work/app/plan.ts')).toBe(true);
+    expect(app.shows('text:-2 daily')).toBe(true);
+    expect(app.shows('text:+2 weekly')).toBe(true);
+    await app.press('label:Edit file, app/plan.ts');
+    await app.waitUntil(() => !app.shows('text:Changes'));
+
+    // A long output keeps its start and end, in a box that scrolls.
+    await app.press('label:Water every bed, water --all');
+    await app.waitFor('text:Output');
+    expect(app.shows('text:water --all')).toBe(true);
+    expect(holds('characters not shown')).toBe(true);
+    expect(holds('bed 0\n')).toBe(true);
+    expect(holds('bed 3999')).toBe(true);
+    expect(holds('bed 2000')).toBe(false);
+    await app.press('label:Water every bed, water --all');
+
+    await app.press('label:Query app KV, failed');
+    await app.waitFor('text:(no error details)');
+    expect(holds('[REDACTED]')).toBe(true);
+    expect(holds('hush')).toBe(false);
+  });
+}
+
+test('a call opened while it runs stays open in the saved reply', async () => {
+  const user = {
+    role: 'user',
+    content: [{ type: 'text', text: 'Water the beds.' }],
+  };
+  const args = { purpose: 'Water the beds', command: 'water' };
+  const chat: Chat = {
+    id: 'c1',
+    title: 'Beds',
+    updatedAt: at(5),
+    activity: 'working',
+    messages: [user],
+    activeRun: { id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 },
+    runs: [{ id: 'r1', status: 'running', startedAt: at(5), userTurn: 0 }],
+  };
+  let finish: () => void = () => undefined;
+  const finished = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const server = instance([chat], {
+    r1: (after) =>
+      after < 3
+        ? sse([
+            { seq: 1, event: { type: 'assistant_start' } },
+            {
+              seq: 2,
+              event: {
+                type: 'tool_start',
+                id: 't1',
+                name: 'run_command',
+                args,
+              },
+            },
+            {
+              seq: 3,
+              event: {
+                type: 'tool_update',
+                id: 't1',
+                name: 'run_command',
+                output: 'north bed',
+              },
+            },
+          ])
+        : finished.then(() => {
+            chat.messages = [
+              user,
+              {
+                role: 'assistant',
+                content: [
+                  {
+                    type: 'toolCall',
+                    id: 't1',
+                    name: 'run_command',
+                    arguments: args,
+                  },
+                ],
+              },
+              {
+                role: 'toolResult',
+                toolCallId: 't1',
+                isError: false,
+                content: [{ type: 'text', text: 'every bed' }],
+              },
+            ];
+            chat.activeRun = undefined;
+            chat.activity = 'idle';
+            return sse([{ seq: 4, event: { type: 'done' } }]);
+          }),
+  });
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    network: server.network,
+    host: host(),
+  });
+  await app.waitFor('text:Beds');
+  await app.press('text:Beds');
+  await app.waitFor('label:Water the beds, water, running');
+  await app.press('label:Water the beds, water, running');
+  await app.waitFor('text:north bed');
+  finish();
+  await app.waitFor('text:every bed');
+  expect(app.shows('label:Water the beds, water')).toBe(true);
+});
+
+/** A chat of some notes, and a reply whose one step prints a lot. */
+const watered = (notes: number): Chat => ({
+  id: 'c1',
+  title: 'Beds',
+  updatedAt: at(5),
+  messages: [
+    ...Array.from({ length: notes }, (_, index) => ({
+      role: 'user',
+      content: [{ type: 'text', text: `Note ${index}` }],
+    })),
+    {
+      role: 'assistant',
+      content: [
+        {
+          type: 'toolCall',
+          id: 't1',
+          name: 'run_command',
+          arguments: { purpose: 'Water the beds', command: 'water' },
+        },
+      ],
+    },
+    {
+      role: 'toolResult',
+      toolCallId: 't1',
+      isError: false,
+      content: [{ type: 'text', text: 'bed\n'.repeat(200) }],
+    },
+  ],
+});
+
+for (const platform of ['ios', 'macos'] as const)
+  for (const notes of [1, 30])
+    test(`${platform}: a step opened under ${notes} notes opens downward`, async () => {
+      const app = await open('./main.tsx', {
+        platform,
+        ...(platform === 'macos' ? { width: 1100, height: 760 } : {}),
+        network: instance([watered(notes)]).network,
+        host: host(),
+      });
+      await app.waitFor('text:Beds');
+      await app.press('text:Beds');
+      const step = 'label:Water the beds, water';
+      await app.waitFor(step);
+      const before = app.layout(step)!.y;
+      // Again, for what the first time leaves behind.
+      for (let round = 0; round < 2; round += 1) {
+        await app.press(step);
+        await app.waitFor('text:Output');
+        expect(app.layout(step)!.y).toBe(before);
+        await app.press(step);
+        await app.waitUntil(() => !app.shows('text:Output'));
+        expect(app.layout(step)!.y).toBe(before);
+      }
+    });
+
+test('a short thread lets go of the blank space scrolled out of view', async () => {
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    network: instance([watered(1)]).network,
+    host: host(),
+  });
+  await app.waitFor('text:Beds');
+  await app.press('text:Beds');
+  const step = 'label:Water the beds, water';
+  await app.waitFor(step);
+  await app.press(step);
+  await app.waitFor('text:Output');
+  const top = app.layout('label:Conversation')!.y;
+  expect(app.layout('text:Note 0')!.y).toBeGreaterThan(top + 200);
+  await app.scroll('label:Conversation', 2000);
+  await app.wait(300);
+  // What is left fits, and starts at the top.
+  expect(app.shows('text:Request')).toBe(true);
+  expect(app.layout('text:Note 0')!.y).toBeLessThan(top + 60);
+});
+
 test('a message that only mentions an App is not sent, nor saved in the tray', async () => {
   const chat = {
     ...quietChat(),

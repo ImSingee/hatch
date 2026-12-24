@@ -120,6 +120,9 @@ class WebAppRunnerTest {
     /** The links the last view opened led to. */
     private val links = CopyOnWriteArrayList<String>()
 
+    /** Why the last view's session ended. */
+    private val ends = CopyOnWriteArrayList<String>()
+
     private fun tap(view: View) {
         val at = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
@@ -138,6 +141,7 @@ class WebAppRunnerTest {
         val ended = CompletableDeferred<String>()
         code = null
         links.clear()
+        ends.clear()
         withContext(Dispatchers.Main) {
             val handoff =
                 WebHandoff.of(
@@ -154,7 +158,10 @@ class WebAppRunnerTest {
                     handoff,
                     if (path == PAGE) WebSurface.Scope.App(PAGE) else WebSurface.Scope.Pages,
                     instance.origin + path,
-                    { ended.complete(it) },
+                    {
+                        ends += it
+                        ended.complete(it)
+                    },
                     { ended.complete("left to $it") },
                     {
                         links += it
@@ -299,6 +306,32 @@ class WebAppRunnerTest {
         assertNull(failure)
         assertEquals(listOf("hatch:app/notes"), links.toList())
         assertEquals(instance.origin + "/app/notes/manage", address)
+    }
+
+    /** A page sent on to an App's screen opens it once and stays, the first one too. */
+    @Test
+    fun aPageSentToAnAppOpensItOnceAndStays() {
+        val first = "/settings"
+        instance.answers[first] = Instance.Answer(200, body = "<a href=/hop>Open</a>")
+        instance.answers["/hop"] = Instance.Answer(303, "/app/notes")
+        val failure =
+            open(first) { surface ->
+                val web = (surface as ViewGroup).getChildAt(0) as WebView
+                for (page in listOf(first, "/settings/users")) {
+                    if (page != first) web.evaluateJavascript("history.pushState(null, '', '$page')", null)
+                    for (leave in listOf("location.href = '/hop'", "document.querySelector('a').click()", "location.href = '/app/notes'")) {
+                        links.clear()
+                        web.evaluateJavascript(leave, null)
+                        withTimeoutOrNull(5_000) { while (links.isEmpty()) delay(50) }
+                        // As long again as a second report would take.
+                        delay(500)
+                        assertEquals(listOf("hatch:app/notes"), links.toList(), "$leave from $page")
+                        assertEquals(instance.origin + page, web.url, leave)
+                    }
+                }
+                assertEquals(emptyList(), ends.toList())
+            }
+        assertNull(failure)
     }
 
     @Test

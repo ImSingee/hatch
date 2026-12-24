@@ -104,11 +104,14 @@ jobs:
         working-directory: mobile/native/ios/HatchAppCore
         run: swift test
 
-      # Builds the app in Debug and runs its own tests inside it.
-      - name: Test the app in the Simulator (Debug)
-        run: clients/ios/scripts/build.sh test
-
+      # Before the tests: a Simulator that runs slows every build down.
       - name: Build for the Simulator (Release)
         run: clients/ios/scripts/build.sh build
         env:
           HATCH_IOS_CONFIGURATION: Release
+
+      # Builds the app in Debug and runs its own tests inside it. It ends
+      # before the job does, which would keep no log of it.
+      - name: Test the app in the Simulator (Debug)
+        timeout-minutes: 30
+        run: clients/ios/scripts/build.sh test

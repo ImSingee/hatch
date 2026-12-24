@@ -7,7 +7,9 @@
  */
 import { readParts } from './mentions';
 import type { AppMention, MessageText } from './mentions';
-import type { StreamState } from './stream';
+import { providerSearches } from './steps';
+import type { ToolResult } from './steps';
+import type { StreamState, ToolState } from './stream';
 import type {
   AskQuestion,
   JsonValue,
@@ -18,17 +20,22 @@ import type {
 import { record } from './types';
 
 export type StepState = 'running' | 'done' | 'failed';
-/** A step: thinking, or a tool call. `purpose` is what the call says it is
- * for (`run_command`); `label` is the name the instance gave the tool while
- * it ran (live only). */
+/** A step: thinking, or a tool call. `key` names it in its chat, a call the
+ * same way live and stored; `purpose` is what the call says it is for
+ * (`run_command`); `label` is the name the instance gave the tool while it
+ * ran (live only). `args` and `result` are as they came: `steps.ts` reads
+ * them when the step shows them. */
 export type Step =
-  | { kind: 'thinking'; state: StepState }
+  | { kind: 'thinking'; key: string; text: string; state: StepState }
   | {
       kind: 'tool';
+      key: string;
       name: string;
       purpose: string | null;
       label: string | null;
       state: StepState;
+      args: JsonValue | undefined;
+      result: ToolResult | null;
     };
 
 /** What a call says it is for, from its arguments. */
@@ -177,17 +184,39 @@ function sentFiles(value: JsonValue | undefined): SentFile[] {
     : [];
 }
 
-/** Tool results by the call they answer. */
-function resultsByCall(messages: JsonValue[]): Map<string, boolean> {
-  const results = new Map<string, boolean>();
+/** Tool results by the call they answer; the newest one counts. */
+function resultsByCall(messages: JsonValue[]): Map<string, ToolResult> {
+  const results = new Map<string, ToolResult>();
   for (const message of messages)
     if (
       record(message) &&
       message.role === 'toolResult' &&
       typeof message.toolCallId === 'string'
     )
-      results.set(message.toolCallId, message.isError === true);
+      results.set(message.toolCallId, {
+        isError: message.isError === true,
+        text: parts(message)
+          .map((part) =>
+            record(part) &&
+            part.type === 'text' &&
+            typeof part.text === 'string'
+              ? part.text
+              : '',
+          )
+          .join(''),
+        details: message.details,
+      });
   return results;
+}
+
+/** What a live call has given back so far. A command that ended without a
+ * word printed nothing, which is worth saying. A running call may have only
+ * its details, which name the file it works on. */
+function liveResult(tool: ToolState): ToolResult | null {
+  const text =
+    tool.output ?? (tool.done && tool.name === 'run_command' ? '' : null);
+  if (text === null && !tool.done && tool.details === undefined) return null;
+  return { isError: tool.isError === true, text, details: tool.details };
 }
 
 /**
@@ -232,6 +261,12 @@ class Rows {
 
 function rowKey(prefix: string, kind: ChatItem['kind'], id: string): string {
   return `${prefix}${kind}/${id}`;
+}
+
+/** The key of a call's step: the call's own id, so an opened step stays open
+ * when the saved reply takes the live one's place. */
+function callKey(id: string): string {
+  return `call/${id}`;
 }
 
 /** The key of a run's open question, from its stream or, before the stream
@@ -296,26 +331,52 @@ export function storedItems(
           detail: ended.error,
         });
     } else if (message.role === 'assistant') {
+      const searches = providerSearches(message.nativeWebSearches);
+      const showSearches = (before: number) => {
+        while (searches.length && searches[0].at <= before) {
+          const { id, name, args, result } = searches.shift()!;
+          rows.step(`${index}.${id}`, {
+            kind: 'tool',
+            key: callKey(id),
+            name,
+            purpose: null,
+            label: null,
+            state: result.isError ? 'failed' : 'done',
+            args,
+            result,
+          });
+        }
+      };
       parts(message).forEach((part, at) => {
+        showSearches(at);
         const id = `${index}.${at}`;
         if (!record(part)) return;
         if (part.type === 'text' && typeof part.text === 'string') {
           if (part.text.trim())
             rows.push(id, { kind: 'agent', text: part.text, streaming: false });
         } else if (part.type === 'thinking') {
-          rows.step(id, { kind: 'thinking', state: 'done' });
+          rows.step(id, {
+            kind: 'thinking',
+            key: `m:${id}`,
+            text: typeof part.thinking === 'string' ? part.thinking : '',
+            state: 'done',
+          });
         } else if (part.type === 'toolCall' && typeof part.name === 'string') {
-          const failed =
-            typeof part.id === 'string' ? results.get(part.id) : undefined;
+          const call = typeof part.id === 'string' ? part.id : null;
+          const result = (call !== null && results.get(call)) || null;
           rows.step(id, {
             kind: 'tool',
+            key: call === null ? `m:${id}` : callKey(call),
             name: part.name,
             purpose: purposeOf(part.arguments),
             label: null,
-            state: failed === undefined ? 'done' : failed ? 'failed' : 'done',
+            state: result?.isError ? 'failed' : 'done',
+            args: part.arguments,
+            result,
           });
         }
       });
+      showSearches(Infinity);
       const end = `${index}.end`;
       if (message.stopReason === 'length')
         rows.push(end, { kind: 'notice', notice: 'cut_short', detail: null });
@@ -365,6 +426,8 @@ export function liveItems(
       case 'thinking':
         rows.step(id, {
           kind: 'thinking',
+          key: `${runId}:${id}`,
+          text: block.text,
           state: !state.terminal && index === last ? 'running' : 'done',
         });
         break;
@@ -373,6 +436,7 @@ export function liveItems(
         if (tool)
           rows.step(id, {
             kind: 'tool',
+            key: callKey(tool.id),
             name: tool.name,
             purpose: purposeOf(tool.args),
             label: tool.label || null,
@@ -383,6 +447,8 @@ export function liveItems(
               : tool.isError
                 ? 'failed'
                 : 'done',
+            args: tool.args,
+            result: liveResult(tool),
           });
         break;
       }

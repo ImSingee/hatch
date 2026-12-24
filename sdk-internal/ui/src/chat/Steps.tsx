@@ -1,0 +1,281 @@
+import { Scroll, Text, View } from 'nsh';
+import type { JSX, ScrollRef } from 'nsh';
+import { Button as BaseButton } from 'nsh/base';
+import { Each, If } from '../core/control';
+import { byLook } from '../core/env';
+import { FOCUS_RING_INSET } from '../core/styles';
+import { Spinner } from '../display/Spinner';
+import {
+  IconAlertTriangle,
+  IconCheck,
+  IconChevronDown,
+  IconChevronRight,
+  IconMinus,
+  IconSparkles,
+} from '../icons/icons.gen';
+import { Icon } from '../icons/Icon';
+import { KeepPlaceContext } from './Thread';
+
+/** How a step went, or that it is the Agent thinking. */
+export type StepMark = 'running' | 'done' | 'failed' | 'canceled' | 'thinking';
+
+const MARK = {
+  // Shown as a `Spinner`.
+  running: IconMinus,
+  done: IconCheck,
+  failed: IconAlertTriangle,
+  canceled: IconMinus,
+  thinking: IconSparkles,
+};
+
+/** The steps of a reply sit close, quieter than the text around them. */
+const STEP = byLook({
+  web: {
+    row: 'min-h-8 gap-2 rounded-(--radius-sm) px-2 pointer-coarse:min-h-11',
+    press: 'hover:bg-surface-hover active:bg-surface-pressed',
+    text: 'text-caption',
+    label: 'font-strong',
+    code: 'text-caption',
+  },
+  ios: {
+    row: 'min-h-11 gap-2 rounded-(--radius-md) px-2',
+    press: 'active:bg-surface-pressed',
+    text: 'text-ios-footnote',
+    label: 'font-semibold',
+    code: 'text-ios-footnote',
+  },
+  android: {
+    row: 'min-h-12 gap-3 rounded-(--radius-md) px-2',
+    press: 'active:bg-surface-pressed',
+    text: 'text-m3-body-md',
+    label: 'font-medium',
+    code: 'text-m3-body-sm',
+  },
+  macos: {
+    row: 'min-h-7 gap-1.5 rounded-(--radius-xs) px-1.5',
+    press: 'hover:bg-surface-hover active:bg-surface-pressed',
+    text: 'text-mac-callout',
+    label: 'font-semibold',
+    code: 'text-mac-callout',
+  },
+  windows: {
+    row: 'min-h-8 gap-2 rounded-(--radius-xs) px-2',
+    press: 'hover:bg-surface-hover active:bg-surface-pressed',
+    text: 'text-win-caption',
+    label: 'font-semibold',
+    code: 'text-win-caption',
+  },
+});
+
+export type StepRowProps = {
+  /** What the step does: "Water the beds one by one". */
+  label: string;
+  /** What it works on, such as a path or a command, cut to one line. */
+  detail?: string;
+  /** The end of `detail` that gives way: a path keeps its file name. */
+  detailCut?: 'start' | 'end';
+  mark: StepMark;
+  /** How it went, in words, for screen readers: "Running". */
+  state?: string;
+  open: boolean;
+  /** Opens and closes the step; one without it has nothing to show. */
+  onToggle?: () => void;
+  /** What the open step shows: `StepText`, `StepDiff`. Made when it opens. */
+  children?: JSX.Element;
+};
+
+/** One step of the Agent's work: a line that opens in place. */
+export function StepRow(props: StepRowProps): JSX.Element {
+  const keepPlace = KeepPlaceContext();
+  const line = () => (
+    <>
+      <View class="size-4 items-center justify-center">
+        <If
+          when={props.mark === 'running'}
+          else={
+            <Icon
+              icon={MARK[props.mark]}
+              size="sm"
+              tone={props.mark === 'failed' ? 'danger' : 'muted'}
+            />
+          }
+        >
+          <Spinner size="sm" color="muted-foreground" />
+        </If>
+      </View>
+      <Text
+        class={`max-w-[75%] shrink truncate ${STEP.text} ${STEP.label} text-foreground`}
+      >
+        {props.label}
+      </Text>
+      <Text
+        class={`min-w-0 flex-1 truncate font-mono ${STEP.code} text-muted-foreground`}
+        style={{
+          textOverflow:
+            props.detailCut === 'start' ? 'ellipsis-start' : 'ellipsis',
+        }}
+      >
+        {props.detail ?? ''}
+      </Text>
+    </>
+  );
+  return (
+    <View class="self-stretch">
+      <If
+        when={props.onToggle}
+        else={<View class={`flex-row items-center ${STEP.row}`}>{line()}</View>}
+      >
+        <BaseButton
+          onPress={() => keepPlace(() => props.onToggle?.())}
+          expanded={props.open}
+          accessibilityLabel={[props.label, props.detail, props.state]
+            .filter(Boolean)
+            .join(', ')}
+          class={`flex-row items-center ${STEP.row} ${STEP.press} ${FOCUS_RING_INSET}`}
+        >
+          {line()}
+          <Icon
+            icon={props.open ? IconChevronDown : IconChevronRight}
+            size="sm"
+            tone="muted"
+          />
+        </BaseButton>
+      </If>
+      <If when={props.open && props.onToggle !== undefined}>
+        <View class="mb-2 ml-4 gap-3 self-stretch border-l border-hairline py-1 pl-3">
+          {props.children}
+        </View>
+      </If>
+    </View>
+  );
+}
+
+/** The end of a scroll view, once it is mounted. */
+function endHandle() {
+  let view: ScrollRef | null = null;
+  return {
+    bind(ref: ScrollRef) {
+      view = ref;
+    },
+    show(height: number) {
+      view?.scrollTo({ y: height, animated: false });
+    },
+  };
+}
+
+/** A box no taller than a part of a phone's screen, whose content scrolls
+ * in it. */
+function StepBox(props: {
+  label: string;
+  follow?: boolean;
+  children?: JSX.Element;
+}): JSX.Element {
+  const end = endHandle();
+  return (
+    <View class="gap-1 self-stretch">
+      <Text class={`${STEP.text} ${STEP.label} text-muted-foreground`}>
+        {props.label}
+      </Text>
+      <Scroll
+        ref={(node) => end.bind(node)}
+        class="max-h-64 grow-0 self-stretch rounded-(--radius-sm) border border-hairline bg-card"
+        keyboardShouldPersistTaps="handled"
+      >
+        <View
+          selectable
+          class="self-stretch py-2"
+          onLayout={({ bounds }) => {
+            if (props.follow) end.show(bounds.size.height);
+          }}
+        >
+          {props.children}
+        </View>
+      </Scroll>
+    </View>
+  );
+}
+
+export type StepTextProps = {
+  /** What the text is: "Command", "Output". */
+  label: string;
+  text: string;
+  /** `prose` for words (thinking), `code` (default) for anything else. */
+  kind?: 'code' | 'prose';
+  /** A text that stands for something else, such as "(no output)". */
+  muted?: boolean;
+  /** For a long text shown in part: how much is left out between `text`
+   * and `end`. */
+  gap?: string;
+  end?: string;
+  /** The text is still growing: its end stays in view. */
+  follow?: boolean;
+};
+
+/** A labelled text of an open step. */
+export function StepText(props: StepTextProps): JSX.Element {
+  const style = () =>
+    `px-3 ${props.kind === 'prose' ? STEP.text : `font-mono ${STEP.code}`} ${
+      props.muted ? 'text-muted-foreground' : 'text-foreground'
+    }`;
+  return (
+    <StepBox label={props.label} follow={props.follow}>
+      <Text class={style()}>{props.text}</Text>
+      <If when={props.gap}>
+        {(gap) => (
+          <>
+            <Text class={`px-3 py-2 ${STEP.text} text-muted-foreground`}>
+              {gap()}
+            </Text>
+            <Text class={style()}>{props.end ?? ''}</Text>
+          </>
+        )}
+      </If>
+    </StepBox>
+  );
+}
+
+type DiffPart = { kind: 'added' | 'removed' | 'same'; text: string };
+
+/** Lines of one kind that follow each other are one text: a long diff
+ * makes few views. */
+function diffParts(diff: string): DiffPart[] {
+  const parts: { kind: DiffPart['kind']; lines: string[] }[] = [];
+  for (const line of diff.split('\n')) {
+    const kind = line.startsWith('+')
+      ? 'added'
+      : line.startsWith('-')
+        ? 'removed'
+        : 'same';
+    const shown = line.replaceAll('\t', '   ');
+    const last = parts.at(-1);
+    if (last?.kind === kind) last.lines.push(shown);
+    else parts.push({ kind, lines: [shown] });
+  }
+  return parts.map(({ kind, lines }) => ({ kind, text: lines.join('\n') }));
+}
+
+const DIFF_PART: Record<DiffPart['kind'], { box: string; text: string }> = {
+  added: { box: 'bg-success-tint', text: 'text-success-tint-foreground' },
+  removed: { box: 'bg-danger-tint', text: 'text-danger-tint-foreground' },
+  same: { box: '', text: 'text-muted-foreground' },
+};
+
+/** What an edit changed: lines that begin with `+` or `-` stand out, each
+ * with its sign, so colour is not all that tells them apart. */
+export function StepDiff(props: { label: string; diff: string }): JSX.Element {
+  return (
+    <StepBox label={props.label}>
+      <Each of={diffParts(props.diff)} key="index">
+        {(part) => (
+          <View class={`self-stretch px-3 ${DIFF_PART[part().kind].box}`}>
+            <Text
+              class={`font-mono ${STEP.code} ${DIFF_PART[part().kind].text}`}
+            >
+              {part().text}
+            </Text>
+          </View>
+        )}
+      </Each>
+    </StepBox>
+  );
+}

@@ -1747,6 +1747,17 @@ known only at run time; the host may narrow it to the signed-in origin.
   Web's composer writes it, and a sent message marks it. The instance
   refuses a message of mentions alone, so Send, and Save for a waiting
   message, stay off until there is another word or a file.
+- A step of a reply (a tool call, or thinking) is a line that opens in
+  place to the call's inputs, its output or, for an edited file, the lines
+  that changed, and its whole request. `app/core/steps.ts` reads them from
+  the stored messages or the event stream by the Web's rules, and hides
+  what the Web hides (the value `query_app_kv` sets, unless the call says it
+  is no secret); `test/steps.test.ts` keeps the two equal. An open step
+  lays out at most 16,000 characters of a text, its start and its end with
+  a line that counts the rest, in a box that scrolls. Which steps are open
+  is kept with the chat, by the call's id, so a call opened while it runs
+  stays open in the saved reply. Thinking has no id that the stream and the
+  saved reply share, so an open thinking step closes when that arrives.
 
 Unread state is per device. The UI stores in NSH storage when each chat
 was last opened on this device, keyed by origin and user. A chat is unread

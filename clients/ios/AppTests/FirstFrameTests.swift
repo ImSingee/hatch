@@ -43,9 +43,7 @@ final class FirstFrameTests: XCTestCase {
         defer { app.removeFromSuperview() }
         app.run(package)
 
-        for _ in 0..<150 where top == nil && failure == nil {
-            try await Task.sleep(nanoseconds: 100_000_000)
-        }
+        try await waitUntil { top != nil || failure != nil }
         XCTAssertNil(failure)
         // Without a status bar there is nothing to be under.
         XCTAssertGreaterThan(try XCTUnwrap(top), 0)
