@@ -2304,9 +2304,11 @@ files, check 5 refuses a package that declares any, and the host also
 clears `fs` in a served package's declaration before it starts it. So the
 engine reads what the user handed it and no other file, not those beside it
 or in a dropped folder, and writes none. The picker is granted no files.
-From NSH 0.11.0 on, what the user chooses in `FileDialog.openFiles` and
-`openFolder` is handed over the same way, a folder with everything below
-it; the grant then covers that as well.
+What the user chooses in NSH's open dialogs (`FileDialog.openFile`,
+`openFolder` and their plural forms) is handed over the same way, a folder
+with everything below it, and this grant covers that as well; the UI uses
+none of them. A destination chosen in `FileDialog.saveFile` cannot be
+written, because the grant names no `fs.write`.
 
 Check 5 compares the package's declaration with this built-in grant,
 before any narrowing, and refuses a package that declares more, so a host
