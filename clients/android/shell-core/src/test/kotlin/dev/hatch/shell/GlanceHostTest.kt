@@ -396,6 +396,20 @@ class GlanceHostTest {
     }
 
     @Test
+    fun `a choice read for one account is not placed for another`() = runTest {
+        widgetApp()
+        val host = host()
+        val choice = host.choices(listOf(ORIGIN)).single().choices.first()
+        // While the chooser was open.
+        session = "token-2" to HostUser("u2", "Blake", null)
+        assertFalse(host.place(7, choice))
+        assertEquals(emptyMap<Int, GlanceWidgetView>(), host.views.value)
+        // The same account signed in again may still place it.
+        session = "token-3" to HostUser("u1", "Avery", null)
+        assertTrue(host.place(7, choice))
+    }
+
+    @Test
     fun `Apps of one name are told apart by their address when choosing`() = runTest {
         for (id in listOf("water", "water-2", "tea")) {
             instance.app(id, "widget")

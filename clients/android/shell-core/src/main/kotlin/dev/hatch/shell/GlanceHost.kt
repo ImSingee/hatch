@@ -42,8 +42,8 @@ sealed class GlanceWidgetView {
     ) : GlanceWidgetView()
 }
 
-/** A widget the user can place: an App's, on an instance signed in to. */
-data class GlanceChoice(val origin: String, val app: GlanceApp, val widget: GlanceWidget)
+/** A widget the user can place: an App's, on an instance [account] is signed in to. */
+data class GlanceChoice(val origin: String, val account: String, val app: GlanceApp, val widget: GlanceWidget)
 
 /** One instance's choices; [failed] when it did not answer. */
 data class GlanceChoices(val origin: String, val choices: List<GlanceChoice>, val failed: Boolean) {
@@ -164,13 +164,13 @@ class GlanceHost(
     suspend fun choices(origins: List<String>): List<GlanceChoices> {
         loaded()
         return coroutineScope {
-            origins.mapNotNull { origin -> session(origin)?.let { origin to it.first } }
-                .map { (origin, token) -> async { choices(origin, token) } }
+            origins.mapNotNull { origin -> session(origin)?.let { origin to it } }
+                .map { (origin, session) -> async { choices(origin, session.first, session.second.id) } }
                 .awaitAll()
         }
     }
 
-    private suspend fun choices(origin: String, token: String): GlanceChoices {
+    private suspend fun choices(origin: String, token: String, account: String): GlanceChoices {
         val source = source(origin, token)
         return try {
             val apps = source.apps().filter { !it.archived && it.version != null }
@@ -178,7 +178,7 @@ class GlanceHost(
                 each(apps) { app ->
                     if (GlanceCapability.WIDGET !in declaredOr(origin, app) { source.grants(app.id).declared }) emptyList()
                     // Empty for an App without the grant.
-                    else source.widgets(app.id).map { GlanceChoice(origin, app, it) }
+                    else source.widgets(app.id).map { GlanceChoice(origin, account, app, it) }
                 }
             GlanceChoices(origin, found.flatten().sortedWith(compareBy({ it.app.name.lowercase() }, { it.app.slug })), failed = false)
         } catch (cancelled: CancellationException) {
@@ -193,10 +193,10 @@ class GlanceHost(
     private suspend fun declaredOr(origin: String, app: GlanceApp, read: suspend () -> Set<String>): Set<String> =
         line(origin).state?.declared?.get(app.id)?.takeIf { it.version == app.version }?.capabilities ?: read()
 
-    /** The user chose [choice] for the placed widget [id]. False when its instance's session ended meanwhile. */
+    /** The user chose [choice] for the placed widget [id]. False when the account it was read for is not signed in any more. */
     suspend fun place(id: Int, choice: GlanceChoice): Boolean {
         loaded()
-        val user = session(choice.origin)?.second?.id ?: return false
+        val user = session(choice.origin)?.second?.id?.takeIf { it == choice.account } ?: return false
         val before = lines.filterValues { it.state?.placements?.containsKey(id) == true }.keys
         for (origin in before - choice.origin) change(origin) { it.without(setOf(id)) }
         change(choice.origin) { kept ->
