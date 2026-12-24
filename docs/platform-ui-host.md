@@ -2506,7 +2506,8 @@ Not in this slice:
 - the whole contract in every host: the dev harness's mock host plays
   it but pages and commands, the iOS host (`clients/ios`) serves it all but camera capture
   and downloads, the Android host (`clients/android`) all but those
-  and push so far (neither has a menu for `commands`), and the desktop host (`clients/desktop`) the
+  and push so far (neither has a menu for `commands`, nor makes
+  applications of one App, `standalone`), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance and
   the menu (the Expo app will not
