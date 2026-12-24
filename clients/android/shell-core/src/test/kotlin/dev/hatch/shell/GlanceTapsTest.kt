@@ -67,6 +67,14 @@ class GlanceTapsTest {
     }
 
     @Test
+    fun `a tap the lock screen asked to unlock for waits until the device is unlocked`() = runTest {
+        val unlocksAt = currentTime + 100
+        assertEquals(false, GlanceTaps.unlocked(asked = false) { currentTime < unlocksAt })
+        assertEquals(true, GlanceTaps.unlocked(asked = true) { currentTime < unlocksAt })
+        assertEquals(false, GlanceTaps.unlocked(asked = true) { true })
+    }
+
+    @Test
     fun `an App runs for a tap only while it holds the capability`() {
         val spec = HeadlessEngineSpec("a", emptyMap(), "widget", emptyMap())
         fun app(vararg grants: String, archived: Boolean = false, runtime: String? = "native", id: String = "a") =

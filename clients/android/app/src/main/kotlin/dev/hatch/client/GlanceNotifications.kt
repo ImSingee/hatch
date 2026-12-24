@@ -18,6 +18,7 @@ import dev.hatch.shell.GlanceHost
 import dev.hatch.shell.GlanceNotice
 import dev.hatch.shell.GlanceNotification
 import dev.hatch.shell.GlanceSurface
+import dev.hatch.shell.GlanceTaps
 import dev.hatch.shell.InstanceKeys
 import java.io.IOException
 import kotlin.math.roundToInt
@@ -139,21 +140,30 @@ class GlanceNotificationReceiver : BroadcastReceiver() {
                         GlanceActionSource.KIND_ACTIVITY,
                         activity,
                     ) ?: return
-                // Before Android 12 the lock screen does not ask to unlock.
-                if (!Glances.locked(context)) GlanceTapWorker.enqueue(context, origin, request)
+                // From Android 12 on the lock screen asked to unlock before it sent the tap; earlier ones do not ask.
+                val asked = Build.VERSION.SDK_INT >= 31
+                during(context) { if (GlanceTaps.unlocked(asked) { Glances.locked(context) }) GlanceTapWorker.enqueue(context, origin, request) }
             }
-            DISMISSED -> {
-                val shell = (context.applicationContext as HatchApplication).shell
-                val pending = goAsync()
-                shell.scope.launch {
+            DISMISSED ->
+                during(context) {
                     try {
-                        shell.glances.host.dismissed(origin, activity)
+                        it.glances.host.dismissed(origin, activity)
                     } catch (_: IOException) {
                         // Kept for as long as the process runs.
-                    } finally {
-                        pending.finish()
                     }
                 }
+        }
+    }
+
+    /** Keeps the broadcast, and with it the process, going until [work] is done. */
+    private fun during(context: Context, work: suspend (Shell) -> Unit) {
+        val shell = (context.applicationContext as HatchApplication).shell
+        val pending = goAsync()
+        shell.scope.launch {
+            try {
+                work(shell)
+            } finally {
+                pending.finish()
             }
         }
     }

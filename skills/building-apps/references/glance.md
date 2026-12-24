@@ -137,8 +137,8 @@ A tap has 25 s; a repeated tap of the same App waits for the one before it
 within that time.
 
 A tap on a locked device runs nothing until the user unlocks it (iOS, and
-Android for a Live Activity, ask to unlock; Android drops a widget's tap), so a button never acts for whoever holds
-a locked phone.
+Android for a Live Activity, ask to unlock; Android drops a widget's tap), so a
+button never acts for whoever holds a locked phone.
 
 Inspect what an App stored with `hatch app glance widgets <app>` and
 `hatch app glance activities <app>`; end an activity with

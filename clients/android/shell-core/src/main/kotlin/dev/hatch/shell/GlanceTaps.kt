@@ -6,6 +6,7 @@ import dev.hatch.app.core.GlanceActionRequest
 import dev.hatch.app.core.GlanceActionResult
 import dev.hatch.app.core.HeadlessEngineSpec
 import dev.hatch.app.core.PlatformException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -38,6 +39,22 @@ class GlanceTaps(
 
     companion object {
         const val ENGINES = 2
+
+        private const val UNLOCKING_MILLIS = 3_000L
+
+        /**
+         * Whether a tap may run, on a device that says with [locked] whether
+         * it is locked. When the system [asked] to unlock for this tap, it
+         * sends the tap as the user confirms, moments before the device
+         * counts as unlocked: that is waited for.
+         */
+        suspend fun unlocked(asked: Boolean, locked: () -> Boolean): Boolean {
+            if (!asked) return !locked()
+            return withTimeoutOrNull(UNLOCKING_MILLIS) {
+                while (locked()) delay(50)
+                true
+            } ?: false
+        }
 
         /**
          * Throws unless the App, as the instance describes it now, may run
