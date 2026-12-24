@@ -794,6 +794,9 @@ message ApnsCredential {
   int32 device_count = 7;
   string created_at = 8;
   string updated_at = 9;
+  // How many of those devices have no key once this one is deleted; the
+  // default key takes over the others.
+  int32 devices_without_key = 10;
 }
 message ListApnsCredentialsRequest {
   // The next_cursor of the previous page.

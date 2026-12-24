@@ -1357,6 +1357,8 @@ export type TranslationResource = {
   'notifications.apns.deleteUnusedBody': 'No device uses this key. This cannot be undone.';
   'notifications.apns.deleteBody_one': '{{count}} device uses this key. It stays registered, but receives no pushes until its app has a key again. This cannot be undone.';
   'notifications.apns.deleteBody_other': '{{count}} devices use this key. They stay registered, but receive no pushes until their app has a key again. This cannot be undone.';
+  'notifications.apns.deleteMixedBody_one': '{{count}} of the {{total}} devices using this key stays registered, but receives no pushes until its app has a key again. The default key takes over the rest. This cannot be undone.';
+  'notifications.apns.deleteMixedBody_other': '{{count}} of the {{total}} devices using this key stay registered, but receive no pushes until their app has a key again. The default key takes over the rest. This cannot be undone.';
   'notifications.apns.deleteDefaultBody_one': '{{count}} device uses this key and goes back to the default key. This cannot be undone.';
   'notifications.apns.deleteDefaultBody_other': '{{count}} devices use this key and go back to the default key. This cannot be undone.';
   'notifications.apns.overridden': 'Not used for {{environments}}: the key added for this app comes first.';
@@ -1376,7 +1378,7 @@ export type TranslationResource = {
   'notifications.apns.keyId': 'Key ID';
   'notifications.apns.teamId': 'Team ID';
   'notifications.apns.environments': 'Environments';
-  'notifications.apns.environmentsDescription': 'What the key was made for at Apple.';
+  'notifications.apns.environmentsDescription': 'A key may serve one or both. Tick what Apple shows for it.';
   'notifications.apns.productionOption': 'Production: TestFlight, ad hoc and App Store builds';
   'notifications.apns.sandboxOption': 'Sandbox: development builds run from Xcode';
   'notifications.destinations.noApnsKey': 'No push key for {{topic}}. Add one under iOS push keys.';

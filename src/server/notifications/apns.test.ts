@@ -990,6 +990,85 @@ describe('apps with their own APNs key', () => {
       expect(deliveries.get(device)?.status).toBe('succeeded');
   });
 
+  it('counts the devices only a stored key serves', async () => {
+    // The default key has no production environment here.
+    await registerDevice();
+    await registerApp(2, 'app.hatch.mobile', 'production');
+    await registerApp(3, 'app.hatch.mobile', 'production');
+    const { id } = await addTodoKey({
+      topic: 'app.hatch.mobile',
+      teamId: 'TEAM123456',
+      production: true,
+    });
+    expect((await credentials.listApnsCredentials()).credentials).toMatchObject(
+      [{ id, deviceCount: 3, devicesWithoutKey: 2 }],
+    );
+    expect(await credentials.deleteApnsCredential(id)).toEqual({
+      devicesWithoutKey: 2,
+    });
+  });
+
+  it('changes the team and environments of a replaced key', async () => {
+    await registerDevice();
+    await registerApp(2, TODO);
+    const sandbox = await addTodoKey();
+    const production = await addTodoKey({ production: true, sandbox: false });
+    const replace = (id: string, extra: object) =>
+      credentials.replaceApnsCredential({
+        id,
+        keyId: 'TODOKEY002',
+        privateKey: todoKey.p8,
+        ...extra,
+      });
+    const rejected = (code: string) => ({ code: `notifications.${code}` });
+
+    await expect(
+      replace(sandbox.id, { production: false, sandbox: false }),
+    ).rejects.toMatchObject(rejected('apnsEnvironmentRequired'));
+    // Leaving one out keeps it, so this asks for none as well.
+    await expect(replace(sandbox.id, { sandbox: false })).rejects.toMatchObject(
+      rejected('apnsEnvironmentRequired'),
+    );
+    await expect(
+      replace(sandbox.id, { production: true, sandbox: true }),
+    ).rejects.toMatchObject(rejected('apnsCredentialExists'));
+    const { credentials: kept } = await credentials.listApnsCredentials();
+    expect(kept.find((entry) => entry.id === sandbox.id)).toEqual(sandbox);
+
+    // An app moves to another team one key at a time.
+    for (const { id } of [sandbox, production])
+      expect(await replace(id, { teamId: 'TEAMMOVED1' })).toMatchObject({
+        teamId: 'TEAMMOVED1',
+        keyId: 'TODOKEY002',
+      });
+    await deliver('Moved', null);
+    expect(signer(byTopic(TODO)).teamId).toBe('TEAMMOVED1');
+
+    // Once the other key is gone, this one can take over its environment.
+    await credentials.deleteApnsCredential(production.id);
+    expect(
+      await replace(sandbox.id, { production: true, sandbox: true }),
+    ).toMatchObject({ production: true, sandbox: true });
+  });
+
+  it('keeps a replaced key of the default app in the default team', async () => {
+    const { id } = await addTodoKey({
+      topic: 'app.hatch.mobile',
+      teamId: 'TEAM123456',
+    });
+    await expect(
+      credentials.replaceApnsCredential({
+        id,
+        keyId: 'TODOKEY002',
+        privateKey: todoKey.p8,
+        teamId: 'TEAMMOVED1',
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      code: 'notifications.apnsTeamMismatch',
+    });
+  });
+
   it('stores the private key encrypted and never shows it', async () => {
     const created = await addTodoKey();
     const [row] = await db.query.apnsCredentials.findMany();
@@ -1048,18 +1127,43 @@ describe('apps with their own APNs key', () => {
 });
 
 describe('APNs client', () => {
-  it('reports Apple rejection reasons', async () => {
-    reply = { status: 400, reason: 'BadDeviceToken' };
-    const result = await sendApnsRequest({
+  const push = (keyId: string) =>
+    sendApnsRequest({
       origin,
       teamId: 'TEAM123456',
-      key: parseApnsKey('KEY1234567', pem)!,
+      key: parseApnsKey(keyId, pem)!,
       topic: 'app.hatch.mobile',
       deviceToken: TOKEN,
       payload: '{}',
       collapseId: 'n1',
       expiresAt: new Date(Date.now() + 60_000),
     });
-    expect(result).toEqual({ status: 400, reason: 'BadDeviceToken' });
+
+  it('reports Apple rejection reasons', async () => {
+    reply = { status: 400, reason: 'BadDeviceToken' };
+    expect(await push('KEY1234567')).toEqual({
+      status: 400,
+      reason: 'BadDeviceToken',
+    });
+  });
+
+  it('finishes the pushes of a connection it closes, also one still opening', async () => {
+    const closed: (number | undefined)[] = [];
+    const watch = (session: http2.ServerHttp2Session) => {
+      const port = session.socket.remotePort;
+      session.on('close', () => closed.push(port));
+    };
+    apns.on('session', watch);
+    // Nothing is connected yet when the keys change.
+    const waiting = [push('CLOSEKEY01'), push('CLOSEKEY01')];
+    closeApnsSessions();
+    const later = push('CLOSEKEY01');
+    expect(await Promise.all([...waiting, later])).toEqual(
+      Array(3).fill({ status: 200, reason: null }),
+    );
+    const old = seen[0].connection;
+    expect(new Set(seen.map((request) => request.connection)).size).toBe(2);
+    await vi.waitFor(() => expect(closed).toEqual([old]));
+    apns.off('session', watch);
   });
 });

@@ -862,14 +862,14 @@ const definitions: readonly CliCommandDefinition[] = [
     usage:
       'notification apns-credential list [--limit <n>] [--cursor <cursor>]',
     description:
-      "List the APNs keys this instance signs iOS pushes with: the default first (built in, or set with HATCH_APNS_*; not changed here), then the stored ones by bundle id. A stored key for the default's own app comes before the default in its environments, and the list says so. Each has its app's bundle id (topic), Apple team, key id, APNs environments and how many registered devices use it. Private keys are never printed. Without --limit it prints every stored key; with it, the next cursor when more remain. notification destination list says which devices have no key.",
+      "List the APNs keys this instance signs iOS pushes with: the default first (built in, or set with HATCH_APNS_*; not changed here), then the stored ones by bundle id. A stored key for the default's own app comes before the default in its environments, and the list says so. Each has its app's bundle id (topic), Apple team, key id, APNs environments and how many registered devices use it; a stored key also says how many of them have no key once it is deleted (the default key takes over the others). Private keys are never printed. Without --limit it prints every stored key; with it, the next cursor when more remain. notification destination list says which devices have no key.",
   },
   {
     path: ['notification', 'apns-credential', 'add'],
     usage:
       'notification apns-credential add --topic <bundle-id> --team <team-id> --key-id <key-id> --key-file <path|-> --environment production|sandbox|both',
     description:
-      'Store an APNs key for an iOS app with another bundle id, such as a standalone build of one App. --key-file is the .p8 file from the Apple developer account (- reads stdin); it is stored encrypted and never printed. --environment is what the key was made for: TestFlight, ad hoc and App Store builds use production, builds run from Xcode use sandbox. An app has at most one key for each environment. Devices of the app that registered before can receive pushes right away; deliveries that already failed are not sent again.',
+      'Store an APNs key for an iOS app with another bundle id, such as a standalone build of one App. --key-file is the .p8 file from the Apple developer account (- reads stdin); it is stored encrypted and never printed. --environment is what Apple shows for the key, which may serve one environment or both: TestFlight, ad hoc and App Store builds use production, builds run from Xcode use sandbox. An app has at most one key for each environment. Devices of the app that registered before can receive pushes right away; deliveries that already failed are not sent again.',
   },
   {
     path: ['notification', 'apns-credential', 'replace'],

@@ -625,9 +625,9 @@ Members manage them in Settings → Notifications → iOS push keys or with
 
 **What the deployer needs.** In the Apple developer account: an App ID for the
 bundle id with Push Notifications on, and an APNs key (`.p8`; Apple offers the
-download once) that is team-wide or limited to that bundle id. Apple makes new
-keys for one environment, Sandbox or Production; older team-wide ones serve
-both. TestFlight, ad hoc and App Store builds use production, builds run from
+download once) that is team-wide or limited to that bundle id. A key may
+serve one environment, Sandbox or Production, or both; tick what Apple shows
+for it. TestFlight, ad hoc and App Store builds use production, builds run from
 Xcode use sandbox. A team-wide key can be added for several bundle ids, once
 for each.
 
@@ -671,8 +671,9 @@ default credential is not copied into the table: it stays in the code or the
 environment, and is listed read-only.
 
 APNs ties a connection to the team and key of its first push, so the client
-keeps one connection for each key, and closes them all after any change of
-keys.
+keeps one connection for each key. After any change of keys it takes them all
+out of use and closes each once the pushes on it have finished, also those
+still waiting for it to open.
 
 ### Priority on the phone
 

@@ -39,6 +39,9 @@ function keyIdOf(file: File): string | null {
   return /^AuthKey_([A-Z0-9]{10})\b/.exec(file.name)?.[1] ?? null;
 }
 
+/** Apple's file is under 300 bytes; anything this large is another file. */
+const MAX_KEY_FILE_BYTES = 4096;
+
 function KeyModal({
   replacing,
   onClose,
@@ -81,9 +84,10 @@ function KeyModal({
     const named = next && keyIdOf(next);
     if (named) setKeyId(named);
   };
+  const wrongFile = file !== null && file.size > MAX_KEY_FILE_BYTES;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (file) save.mutate(file);
+    if (file && !wrongFile) save.mutate(file);
   };
 
   return (
@@ -120,6 +124,11 @@ function KeyModal({
             accept=".p8"
             value={file}
             onChange={chooseFile}
+            error={
+              wrongFile
+                ? t('error.notifications.apnsPrivateKeyInvalid')
+                : undefined
+            }
             leftSection={<IconKey size={16} stroke={1.6} />}
             required
           />
@@ -173,7 +182,7 @@ function KeyModal({
             <Button
               type="submit"
               loading={save.isPending}
-              disabled={!file || (!production && !sandbox)}
+              disabled={!file || wrongFile || (!production && !sandbox)}
             >
               {replacing
                 ? t('notifications.apns.replace')
@@ -221,29 +230,27 @@ export function ApnsSection() {
     production: fallback.overriddenProduction,
     sandbox: fallback.overriddenSandbox,
   });
-  /** Whether the default key serves the same app wherever this one does. */
-  const defaultCovers = (credential: ApnsCredentialView) =>
-    credential.topic === fallback.topic &&
-    (fallback.production || !credential.production) &&
-    (fallback.sandbox || !credential.sandbox);
+  /** The default key may take over some of the devices, or all of them. */
+  const deleteBody = ({
+    deviceCount,
+    devicesWithoutKey,
+  }: ApnsCredentialView) => {
+    if (deviceCount === 0) return t('notifications.apns.deleteUnusedBody');
+    if (devicesWithoutKey === 0)
+      return t('notifications.apns.deleteDefaultBody', { count: deviceCount });
+    if (devicesWithoutKey === deviceCount)
+      return t('notifications.apns.deleteBody', { count: deviceCount });
+    return t('notifications.apns.deleteMixedBody', {
+      count: devicesWithoutKey,
+      total: deviceCount,
+    });
+  };
 
   const confirmDelete = (credential: ApnsCredentialView) =>
     modals.openConfirmModal({
       title: t('notifications.apns.deleteTitle', { topic: credential.topic }),
       centered: true,
-      children: (
-        <Text size="sm">
-          {credential.deviceCount === 0
-            ? t('notifications.apns.deleteUnusedBody')
-            : defaultCovers(credential)
-              ? t('notifications.apns.deleteDefaultBody', {
-                  count: credential.deviceCount,
-                })
-              : t('notifications.apns.deleteBody', {
-                  count: credential.deviceCount,
-                })}
-        </Text>
-      ),
+      children: <Text size="sm">{deleteBody(credential)}</Text>,
       labels: { confirm: t('common.delete'), cancel: t('common.cancel') },
       confirmProps: { color: 'red' },
       onConfirm: () => remove.mutate(credential.id),

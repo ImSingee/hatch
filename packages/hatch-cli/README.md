@@ -1508,14 +1508,17 @@ hatch notification apns-credential delete <id> --yes
 ```
 
 `list` prints `{defaultCredential, credentials}`; the default key (built in, or
-set with `HATCH_APNS_*`) is read-only here. `--environment` says what the key
-was made for: `production` (TestFlight, ad hoc and App Store builds), `sandbox`
-(builds run from Xcode) or `both`. The key is read only from `--key-file` (a
-path, or `-` for stdin, at most 4096 bytes) and never printed. A file that is
-not a `.p8` key exits 2 (`invalid_input`, or `BAD_REQUEST` when the platform
-refuses the key). A second key for the same app and environment, or one of
-another team, is a conflict (exit 6): use `replace`, which keeps the team and
-environments unless `--team` or `--environment` changes them. `delete` needs
-`--yes`, cannot be undone and prints `{devicesWithoutKey}`: those devices stay
-registered but receive no pushes until their app has a key again.
+set with `HATCH_APNS_*`) is read-only here. `deviceCount` is how many
+registered devices a key signs for, and `devicesWithoutKey` how many of them
+have no key once a stored one is deleted; the default key takes over the
+others. A key may serve one environment or both, so `--environment` is what
+Apple shows for it: `production` (TestFlight, ad hoc and App Store builds),
+`sandbox` (builds run from Xcode) or `both`. The key is read only from
+`--key-file` (a path, or `-` for stdin, at most 4096 bytes) and never printed.
+A file that is not a `.p8` key exits 2 (`invalid_input`, or `BAD_REQUEST` when
+the platform refuses the key). A second key for the same app and environment,
+or one of another team, is a conflict (exit 6): use `replace`, which keeps the
+team and environments unless `--team` or `--environment` changes them. `delete`
+needs `--yes`, cannot be undone and prints `{devicesWithoutKey}`: those devices
+stay registered but receive no pushes until their app has a key again.
 `destination list` names each device's app and says when it has no key.

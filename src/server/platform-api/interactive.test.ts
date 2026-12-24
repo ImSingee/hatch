@@ -2551,6 +2551,7 @@ describe('notification center authority', () => {
       keyId: 'TODOKEY001',
       sandbox: true,
       deviceCount: 1,
+      devicesWithoutKey: 1,
       createdAt: expect.any(String),
       updatedAt: expect.any(String),
     });

@@ -520,7 +520,7 @@ describe('notification update and recall', () => {
 describe('notification APNs credential commands', () => {
   const KEY =
     '-----BEGIN PRIVATE KEY-----\nc2VjcmV0\n-----END PRIVATE KEY-----\n';
-  const file = async (contents: string) => {
+  const file = async (contents: string | Uint8Array) => {
     const directory = await mkdtemp(join(tmpdir(), 'hatch-apns-'));
     const path = join(directory, 'AuthKey_TODOKEY001.p8');
     await writeFile(path, contents);
@@ -622,6 +622,22 @@ describe('notification APNs credential commands', () => {
         parse(...add(await file('secret text'), '--environment', 'both')),
       ),
     ).rejects.toThrow(/^--key-file is not a \.p8 key file/);
+    // A file that cannot be used is blamed on the flag that names it.
+    for (const [bad, code] of [
+      [join(tmpdir(), 'hatch-apns-missing.p8'), 'input_unreadable'],
+      [await file(KEY.repeat(100)), 'input_too_large'],
+      [await file(new Uint8Array([0xff, 0xfe])), 'invalid_input'],
+    ] as const) {
+      await expect(
+        executeNotificationCall(
+          transport,
+          parse(...add(bad, '--environment', 'both')),
+        ),
+      ).rejects.toMatchObject({
+        code,
+        message: expect.stringContaining('--key-file'),
+      });
+    }
     expect(received.createApnsCredential).toBeUndefined();
   });
 

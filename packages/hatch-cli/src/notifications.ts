@@ -482,7 +482,27 @@ function apnsEnvironments(values: Values) {
 
 /** Read the .p8 file; its content never reaches a message. */
 async function readApnsKey(path: string, signal: AbortSignal) {
-  const privateKey = await readTextInput(path, signal, APNS_KEY_MAX_BYTES);
+  if (path === '-' && process.stdin.isTTY)
+    throw new CliError(
+      'stdin_required',
+      'Pipe the .p8 key file for --key-file -.',
+    );
+  let privateKey: string;
+  try {
+    privateKey = await readTextInput(path, signal, APNS_KEY_MAX_BYTES);
+  } catch (error) {
+    if (!(error instanceof CliError)) throw error;
+    const reasons: Record<string, string> = {
+      input_unreadable: 'Cannot read --key-file.',
+      input_too_large: `--key-file is not a .p8 key file (more than ${APNS_KEY_MAX_BYTES} bytes).`,
+      invalid_input: '--key-file is not a .p8 key file (not UTF-8 text).',
+    };
+    throw new CliError(
+      error.code,
+      reasons[error.code] ?? error.message,
+      error.exitCode,
+    );
+  }
   if (!/^\s*-----BEGIN PRIVATE KEY-----/.test(privateKey))
     throw new CliError(
       'invalid_input',
@@ -508,6 +528,7 @@ function deviceCountText(row: Row): string {
 }
 
 function apnsCredentialCells(row: Row): string[] {
+  const lost = Number(row.devicesWithoutKey ?? 0);
   return [
     field(row, 'id'),
     field(row, 'topic'),
@@ -515,6 +536,9 @@ function apnsCredentialCells(row: Row): string[] {
     `key ${field(row, 'keyId')}`,
     apnsEnvironmentText(row),
     deviceCountText(row),
+    ...(Number(row.deviceCount ?? 0) > 0
+      ? [`${lost} without a key if deleted`]
+      : []),
   ];
 }
 
@@ -1295,7 +1319,7 @@ const specs: Record<string, Spec> = {
       const environments = apnsEnvironments(values);
       if (!environments)
         invalid(
-          'Supply --environment production, sandbox or both: what the key was made for in the Apple developer account.',
+          'Supply --environment production, sandbox or both: what the Apple developer account shows for the key.',
         );
       return {
         method: 'createApnsCredential',
@@ -1333,7 +1357,7 @@ const specs: Record<string, Spec> = {
     build: ([credentialId], values) => {
       if (values.yes !== true)
         invalid(
-          "Deleting an APNs key cannot be undone, and its app's devices stop receiving pushes unless the default key serves them. Repeat with --yes.",
+          'Deleting an APNs key cannot be undone, and devices the default key does not serve stop receiving pushes; apns-credential list says how many. Repeat with --yes.',
         );
       return {
         method: 'deleteApnsCredential',

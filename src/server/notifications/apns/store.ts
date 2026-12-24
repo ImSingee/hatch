@@ -165,6 +165,8 @@ export type ApnsCredentialView = {
   sandbox: boolean;
   /** Registered devices whose pushes this key signs. */
   deviceCount: number;
+  /** How many of them have no key once this one is deleted. */
+  devicesWithoutKey: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -184,20 +186,27 @@ export type ApnsCredentialsView = {
   credentials: ApnsCredentialView[];
 };
 
-/** Registered devices by the credential that signs their pushes. */
+/**
+ * Registered devices by the credential that signs their pushes. A topic has
+ * one stored key per environment, so without it only the default can take
+ * over: `onlyStored` are the devices it does not serve.
+ */
 async function devicesByCredential(executor: typeof db | TX) {
   const credentials = await loadApnsCredentials(executor);
   const devices = await executor.query.notificationDestinations.findMany({
     where: { type: 'device' },
     columns: { id: true, apnsTopic: true, apnsEnvironment: true },
   });
+  const withoutStored = credentialSet([]);
   const stored = new Map<string, string[]>();
+  const onlyStored = new Set<string>();
   const byDefault: string[] = [];
   for (const device of devices) {
-    const selection = credentials.select({
+    const target: ApnsDevice = {
       topic: device.apnsTopic,
       environment: device.apnsEnvironment ?? 'production',
-    });
+    };
+    const selection = credentials.select(target);
     if (selection.state !== 'ready') continue;
     if (!selection.stored) {
       byDefault.push(device.id);
@@ -205,8 +214,10 @@ async function devicesByCredential(executor: typeof db | TX) {
     }
     const { id } = selection.stored;
     stored.set(id, [...(stored.get(id) ?? []), device.id]);
+    if (withoutStored.select(target).state !== 'ready')
+      onlyStored.add(device.id);
   }
-  return { stored, byDefault };
+  return { stored, byDefault, onlyStored };
 }
 
 export async function listApnsCredentials(): Promise<ApnsCredentialsView> {
@@ -227,17 +238,23 @@ export async function listApnsCredentials(): Promise<ApnsCredentialsView> {
       overriddenProduction: overridden('production'),
       overriddenSandbox: overridden('sandbox'),
     },
-    credentials: rows.map((row) => ({
-      id: row.id,
-      topic: row.topic,
-      teamId: row.teamId,
-      keyId: row.keyId,
-      production: row.production,
-      sandbox: row.sandbox,
-      deviceCount: devices.stored.get(row.id)?.length ?? 0,
-      createdAt: row.createdAt.toISOString(),
-      updatedAt: row.updatedAt.toISOString(),
-    })),
+    credentials: rows.map((row) => {
+      const signs = devices.stored.get(row.id) ?? [];
+      return {
+        id: row.id,
+        topic: row.topic,
+        teamId: row.teamId,
+        keyId: row.keyId,
+        production: row.production,
+        sandbox: row.sandbox,
+        deviceCount: signs.length,
+        devicesWithoutKey: signs.filter((device) =>
+          devices.onlyStored.has(device),
+        ).length,
+        createdAt: row.createdAt.toISOString(),
+        updatedAt: row.updatedAt.toISOString(),
+      };
+    }),
   };
 }
 
@@ -481,7 +498,7 @@ export async function deleteApnsCredential(
   id: string,
 ): Promise<{ devicesWithoutKey: number }> {
   const devicesWithoutKey = await db.transaction(async (tx) => {
-    const { stored } = await devicesByCredential(tx);
+    const { stored, onlyStored } = await devicesByCredential(tx);
     const devices = stored.get(id) ?? [];
     const deleted = await tx
       .delete(schema.apnsCredentials)
@@ -489,9 +506,7 @@ export async function deleteApnsCredential(
       .returning({ id: schema.apnsCredentials.id });
     if (deleted.length === 0) notFound();
     await clearErrors(tx, devices);
-    const { byDefault } = await devicesByCredential(tx);
-    const covered = new Set(byDefault);
-    return devices.filter((device) => !covered.has(device)).length;
+    return devices.filter((device) => onlyStored.has(device)).length;
   });
   closeApnsSessions();
   return { devicesWithoutKey };

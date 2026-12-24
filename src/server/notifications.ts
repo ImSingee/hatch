@@ -227,7 +227,8 @@ export const listApnsCredentialsFn = createServerFn({ method: 'GET' })
 const apnsKeySchema = z.object({
   teamId: z.string().max(100),
   keyId: z.string().max(100),
-  privateKey: z.string().max(4096),
+  // Anything but a .p8 key is refused with its own error code.
+  privateKey: z.string(),
   production: z.boolean(),
   sandbox: z.boolean(),
 });
