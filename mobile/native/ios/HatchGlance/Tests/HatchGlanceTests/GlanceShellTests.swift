@@ -15,7 +15,7 @@ final class GlanceShellTests: XCTestCase {
     }
 
     func testTheUsersColorsAreThePlatformsOwn() throws {
-        let themes = try JSONDecoder().decode([Resolved].self, from: Fixtures.data("resolved-themes"))
+        let themes = try JSONDecoder().decode([Resolved].self, from: Fixtures.data("../glance-themes/resolved-themes"))
         XCTAssertEqual(themes.count, 3)
         for resolved in themes {
             let ramps = resolved.ramps.mapValues(\.shades)

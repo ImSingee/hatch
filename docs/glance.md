@@ -373,8 +373,8 @@ user to sign in.
   instance's session) when iOS reloads the timeline, and asks to be reloaded
   after 15 minutes; iOS decides when. While the app runs, it also has the
   widgets redrawn after a read that changed one: when it comes to the
-  foreground (at most every 30 seconds), and a second after an App that
-  holds a capability last called its backend.
+  foreground (at most every 30 seconds), a second after an App that holds a
+  capability last called its backend, and after a tap.
 - Without an answer the last document stays. When the instance says that
   the App or the widget is gone, or refuses the session, the widget says so
   and drops the document.
@@ -395,7 +395,7 @@ line. They have no buttons: a tap opens the App.
 
 The app reads the user's theme with the instance's (`GetTheme`) and computes
 its glance colors as `glanceThemeColors` does (`GlanceUserTheme`, checked
-against `mobile/native/fixtures/glance/resolved-themes.json`). Widgets and the
+against `mobile/native/fixtures/glance-themes/resolved-themes.json`). Widgets and the
 Lock Screen use them on the theme's own background, whatever the system's
 appearance is. The Dynamic Island is always black, so it uses the built-in
 dark colors.
@@ -429,7 +429,7 @@ instances can be read, which is after the first unlock.
 
 | Event                                                          | What goes                                                                                                   |
 | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Sign-out, a session the instance refused, instance removed     | The instance's shared data, its activities, its running taps. The tokens end with the device registration.  |
+| Sign-out, a session the instance refused, instance removed     | The instance's shared data, its activities, its running taps. Its tokens go with the sign-in session.       |
 | Grant revoked, App archived or deleted                         | That App's documents and activities, its activities' tokens, and the push-to-start token with the last App. |
 | A tap refused because the App lost its grant or was archived   | The same, at once.                                                                                          |
 | The app starts with data of an instance it is not signed in to | That data.                                                                                                  |

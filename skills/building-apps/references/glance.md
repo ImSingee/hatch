@@ -85,9 +85,10 @@ await glance.liveActivities.end({ key: 'order-1042' });
 
 - `route` is the App route a tap outside a button opens; without it the App
   opens at its home.
-- A widget's document is stored; an iPhone draws the new one within a second
-  or two while Hatch is open, and otherwise when iOS reloads the widget
-  (asked for every 15 minutes, granted when iOS likes). For something the
+- A widget's document is stored; an iPhone draws the new one about a second
+  after this App, open on it, called its backend, when the user brings Hatch
+  to the front, after a tap on one of its buttons, and otherwise when iOS
+  reloads the widget (asked for every 15 minutes, granted when iOS likes). For something the
   user must see at once, use a Live Activity or a notification.
 - A Live Activity starts on every signed-in iPhone whose notifications are
   on and that has given a push-to-start token. `update` and `end` replace

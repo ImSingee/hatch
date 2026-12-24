@@ -6,7 +6,7 @@
  *
  * - `mobile/native/ios/HatchGlance/Sources/HatchGlance/GlanceIcons.swift`
  * - `mobile/native/android/core/src/main/kotlin/dev/hatch/app/core/glance/GlanceIcons.kt`
- * - `mobile/native/fixtures/glance/resolved-themes.json`: resolved themes with
+ * - `mobile/native/fixtures/glance-themes/resolved-themes.json`: resolved themes with
  *   the colors `glanceThemeColors` takes from them, for the shells that do it
  *
  * `--check` fails when a written file differs instead of writing it.
@@ -130,7 +130,7 @@ export function glanceIconFiles(): Record<string, string> {
       swift,
     'mobile/native/android/core/src/main/kotlin/dev/hatch/app/core/glance/GlanceIcons.kt':
       kotlin,
-    'mobile/native/fixtures/glance/resolved-themes.json': `${JSON.stringify(resolved, null, 2)}\n`,
+    'mobile/native/fixtures/glance-themes/resolved-themes.json': `${JSON.stringify(resolved, null, 2)}\n`,
   };
 }
 
