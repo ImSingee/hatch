@@ -46,18 +46,27 @@ profile for each bundle ID and the App Store Connect API key that submits.
 Certificate and profiles expire on October 17, 2027. The build uses them as
 stored and changes nothing at Apple. So the user acts when:
 
-- **A target with a bundle ID of its own is added.** Each needs an App Store
-  profile on EAS. Stored are `app.hatch.mobile` and
-  `app.hatch.mobile.NotificationService`.
-- **An entitlement is added.** The bundle ID needs the capability in the Apple
-  Developer account, and its profile has to be made again. The app uses push
-  notifications, time-sensitive notifications and the Keychain group
-  `app.hatch.mobile.shared`; the extension that group and push notifications.
+- **A target with a bundle ID of its own is added.** It needs an App ID and an
+  App Store profile. Stored are those of `app.hatch.mobile` and
+  `app.hatch.mobile.NotificationService`. On a Mac, on a checkout that has the
+  target, before the next release:
 
-Both are done in the bundle ID's page of the Apple Developer account and on
-the Credentials page of the EAS project (upload the profile made for the
-existing distribution certificate). Do not revoke credentials that work. A
-local `.p8`, `.p12` or `credentials.json` never enters Git or the upload.
+  ```sh
+  clients/ios/scripts/eas-credentials.sh
+  ```
+
+  Sign in to Expo and to the Apple account when it asks, and let it reuse the
+  distribution certificate. It creates what the new target lacks and keeps
+  what works. The shared Keychain group needs no capability on the App ID.
+
+- **An entitlement that needs a capability is added.** Switch the capability on
+  for the bundle ID in the Apple Developer account first. That ends its
+  profile, and the script above makes a new one. The app uses push
+  notifications and time-sensitive notifications; its notification extension,
+  push notifications.
+
+Do not revoke credentials that work. A local `.p8`, `.p12` or
+`credentials.json` never enters Git or the upload.
 
 The shared APNs keys the instances use are separate from all this: see
 `docs/notifications.md`.
