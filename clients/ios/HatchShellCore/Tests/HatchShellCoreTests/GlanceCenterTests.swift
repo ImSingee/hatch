@@ -69,6 +69,19 @@ final class GlanceCenterTests: XCTestCase {
         return nil
     }
 
+    /// A proxy that asks for its own sign-in ends no session.
+    func testAProxysUnauthorizedSignsNobodyOut() async {
+        let instance = signIn(one, ["app1": both])
+        await center.launch()
+        instance.describeFailure = await refusal(HTTPResponse(status: 401, body: Data("Unauthorized".utf8)))
+        await center.sync(one)
+        XCTAssertEqual(sessions.refused, [])
+        XCTAssertEqual(store.widgetIDs(), [id(one)])
+        instance.describeFailure = await refusal(json(401, ["code": "unauthenticated", "message": "Sign in."]))
+        await center.sync(one)
+        XCTAssertEqual(sessions.refused, [one])
+    }
+
     /// While an instance restarts, the proxy before it answers 404 too.
     func testAProxysNotFoundRemovesNothing() async {
         let instance = signIn(one, ["app1": both])
@@ -456,6 +469,15 @@ final class GlanceCenterTests: XCTestCase {
         XCTAssertEqual(device.shown.map(\.systemId), ["local-1"])
         XCTAssertEqual(instance.tokens.last, "token a1 kept")
         XCTAssertEqual(instance.calls.count, calls, "no read of the instance is needed")
+
+        // iOS says nothing of the order it lists them in.
+        device.show(activity("a1", "app1"), systemId: "pushed-3", listedFirst: true)
+        await center.activityToken("pushed-3", "a1", appId: "app1", "late")
+        XCTAssertEqual(device.shown.map(\.systemId), ["local-1"])
+        device.show(activity("a1", "app1"), systemId: "pushed-4", listedFirst: true)
+        await center.sync(one)
+        XCTAssertEqual(device.shown.map(\.systemId), ["local-1"])
+        XCTAssertEqual(instance.tokens.last, "token a1 kept")
     }
 
     /// iOS may say nothing of the tokens it has since an earlier launch.

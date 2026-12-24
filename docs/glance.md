@@ -465,7 +465,7 @@ instances can be read, which is after the first unlock.
 | The app starts with data of an instance it is not signed in to | That data.                                                                                                                              |
 
 Only an explicit answer or event clears: an instance that does not answer
-changes nothing, and neither does a proxy's own 404 while it restarts.
+changes nothing, and neither does a proxy's own 401 or 404 while it restarts.
 Revoking a grant or archiving an App sends nothing to devices, so they learn
 of it at the next read (the app comes to the foreground, a widget reloads,
 or a tap). Until then the last document can stay on screen, but a button

@@ -63,11 +63,12 @@ final class FakeGlanceDevice: GlanceDevice {
         show(activity, systemId: "local-\(made)")
     }
     /// As a push starts one: the app did not ask for it.
-    func show(_ activity: GlanceActivity, systemId: String) {
-        shown.append(
+    func show(_ activity: GlanceActivity, systemId: String, listedFirst: Bool = false) {
+        shown.insert(
             GlanceShownActivity(
                 systemId: systemId, appId: activity.appId, activityId: activity.activityId,
-                document: activity.document, staleAt: activity.staleAt, relevance: activity.relevance ?? 0))
+                document: activity.document, staleAt: activity.staleAt, relevance: activity.relevance ?? 0),
+            at: listedFirst ? 0 : shown.count)
     }
     func update(_ systemId: String, to activity: GlanceActivity) async {
         updated.append(systemId)
@@ -131,7 +132,10 @@ final class FakeGlanceInstance: GlanceAccount, @unchecked Sendable {
     }
     func candidates() async throws -> [String] {
         try called("list")
-        let listed = apps.filter { !$0.value.archived }.map(\.key).sorted()
+        // As the instance lists them: only Apps that hold a glance capability.
+        let listed = apps.filter {
+            !$0.value.archived && !$0.value.grants.isDisjoint(with: ["widget", "live-activity"])
+        }.map(\.key).sorted()
         try await gate?.wait()
         return listed
     }

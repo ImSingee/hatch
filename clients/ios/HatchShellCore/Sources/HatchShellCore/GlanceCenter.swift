@@ -208,7 +208,10 @@ public final class GlanceCenter {
     }
 
     private func refused(_ error: Error, _ session: Session) {
-        guard (error as? PlatformError)?.code == "unauthenticated", current(session) else { return }
+        // A proxy that wants its own sign-in says nothing of the session.
+        guard let refusal = error as? PlatformError, refusal.code == "unauthenticated", refusal.fromPlatform,
+            current(session)
+        else { return }
         sessions?.glanceUnauthorized(session.origin, token: session.token)
     }
 
@@ -421,13 +424,14 @@ public final class GlanceCenter {
                 if instance.activities[shown.activityId] == appId { missing.append(shown) }
                 continue
             }
-            guard seen.insert(shown.activityId).inserted else {
+            guard stays(shown) else {
                 // A push started what the app had started too, or the reverse.
                 activityTokens[shown.systemId] = nil
                 await device.end(shown.systemId, with: nil)
                 guard current(session) else { return }
                 continue
             }
+            seen.insert(shown.activityId)
             instance.activities[shown.activityId] = appId
             let unchanged = reading.before.first { $0.systemId == shown.systemId } == shown
             if unchanged,
@@ -487,12 +491,19 @@ public final class GlanceCenter {
         }
     }
 
+    /// Whether this is the one that stays of those on screen for the same
+    /// activity: the one whose token the instance has, else the first.
+    private func stays(_ shown: GlanceShownActivity) -> Bool {
+        let same = device.activities().filter { $0.activityId == shown.activityId && $0.appId == shown.appId }
+        return (same.first { activityTokens[$0.systemId] != nil } ?? same.first)?.systemId == shown.systemId
+    }
+
     /// iOS shows an activity it did not before, one a push started too. A
     /// start push may come up to an hour after the app started the activity
-    /// itself: of two that show the same one, the first stays.
+    /// itself: one of two that show the same ends.
     public func activityAppeared(_ activityId: String, appId: String) async {
         let same = device.activities().filter { $0.activityId == activityId && $0.appId == appId }
-        for copy in same.dropFirst() {
+        for copy in same.filter({ !stays($0) }) {
             activityTokens[copy.systemId] = nil
             await device.end(copy.systemId, with: nil)
         }
@@ -501,8 +512,9 @@ public final class GlanceCenter {
     /// An activity got its update token, or a new one. One started by a push
     /// is not known yet: the instances are read for whose it is.
     public func activityToken(_ systemId: String, _ activityId: String, appId: String, _ token: String) async {
-        activityTokens[systemId] = token
         await activityAppeared(activityId, appId: appId)
+        // Not of the copy that just ended.
+        if device.activities().contains(where: { $0.systemId == systemId }) { activityTokens[systemId] = token }
         if !claimed(activityId, appId) { await syncAll() }
         for origin in sessions?.glanceOrigins ?? [] where store.instance(origin)?.activities[activityId] == appId {
             if let session = session(origin) { await sendTokens(session) }
@@ -536,10 +548,8 @@ public final class GlanceCenter {
         } else if instance.holdsPushToStart {
             if await send("", "", session) { remember(false, session) }
         }
-        // Of two that show the same one, the first stays (`show`).
-        var seen: Set<String> = []
         for shown in device.activities() where instance.activities[shown.activityId] != nil {
-            guard seen.insert(shown.activityId).inserted,
+            guard stays(shown),
                 let token = activityTokens[shown.systemId] ?? device.updateToken(shown.systemId)
             else { continue }
             await send(shown.activityId, token, session)
