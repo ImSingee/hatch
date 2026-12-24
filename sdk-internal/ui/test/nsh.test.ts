@@ -131,6 +131,12 @@ describe.skipIf(!nsh)('with NSH', () => {
     ).toMatch(/^ok\n[\s\S]*1 passed/);
   }, 240_000);
 
+  it("gives a menu's sheet the window's sides, and its popup none", () => {
+    expect(run(['test', 'app/menu.test.tsx'], fixture('menu'))).toMatch(
+      /^ok\n[\s\S]*4 passed/,
+    );
+  }, 240_000);
+
   it("shows an App in the language of the device's tag, whatever script it names", () => {
     expect(run(['test', 'app/language.test.tsx'], fixture('language'))).toMatch(
       /^ok\n[\s\S]*6 passed/,

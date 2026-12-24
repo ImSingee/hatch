@@ -78,7 +78,6 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         super.init(nibName: nil, bundle: nil)
         instances.delegate = self
         announcements = makeAnnouncements(support)
-        // Before anything opens an instance's files.
         // What a sign-out moved aside and did not delete (the app stopped
         // first, or the deletion failed): only those, so it runs beside the
         // first screen.

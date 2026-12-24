@@ -477,6 +477,7 @@ final class AppSessionsTests: XCTestCase {
             "package `dev.hatch.app.x` build 2 is older than build 3", "needs NSH 0.12.0 or newer; the host runs 0.11.0",
             "bytecode version 9, which this runtime does not support (a newer runtime does)",
             "not a valid nsh package: format 3, this runtime reads 1 and 2",
+            "not a valid nsh package: flags 0x2, this runtime knows 0x1",
         ] {
             XCTAssertEqual(AppOpenFailure.refused(message).code, "incompatible_package", message)
         }

@@ -123,7 +123,7 @@ the platform and their apps separately, so an upgrade goes in two steps:
    format is unchanged (`hatch-nshpkg version` prints it). An App whose own
    code (`app/custom/`) uses an NSH API the new release removed stops loading
    on the new apps (it still runs on the web); its source must change first
-   (`skills/app-compatibility`). A package keeps its imports of NSH modules
+   (`skills/building-apps/references/frontend-native.md`). A package keeps its imports of NSH modules
    as written, so searching every deployment's package input finds these
    Apps before the apps are released. For an export `Name` of `nsh`:
 
@@ -266,8 +266,7 @@ trust, so it publishes their runtime files (the runtime module, the engine
 SHA-256 over every file name and its bytes, write-once
 (`publishRuntimeSet`). No package can replace or add a file another App's
 player loads. Deployments share a set only when every runtime file name and
-its bytes match, as with the same NSH release and the same side modules. Deployments
-built before sets keep their flat `<version>/` files.
+its bytes match, as with the same NSH release and the same side modules.
 
 ## Signed packages
 

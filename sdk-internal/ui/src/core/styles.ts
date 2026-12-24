@@ -3,6 +3,7 @@
  * and every size a step of the Tailwind scale or a token, so the host's
  * theme restyles them while the App runs.
  */
+import { horizontalSizeClass, platform, verticalSizeClass } from 'nsh';
 import { windowSides } from './corner';
 import { byLook, mobileLook } from './env';
 import type { Align, Justify, Space, Tone } from './types';
@@ -88,12 +89,6 @@ export const TONE_TEXT: Record<Tone, string> = {
   info: 'text-info-strong',
 };
 
-/** DESIGN.md "Menu, popover": the one treatment of every anchored popup.
- * On phones the same classes style the sheet NSH shows instead. iOS: a
- * rounded menu without an edge; Android: Material's menu, 4-point steps of
- * the radius scale, rows 48 points. macOS: a compact menu of translucent
- * material over the content (vibrancy), 24-point rows; Windows: Fluent's
- * flyout, 32-point rows. */
 /** The inline style of an overlay drawn across a phone (a menu's or a
  * dialog's bottom sheet): its content keeps clear of the camera and the
  * rounded corners when the phone is held sideways. From the surface's safe
@@ -110,6 +105,25 @@ export function sheetSides(
   return { paddingLeft: left + padding, paddingRight: right + padding };
 }
 
+/** `sheetSides` for a menu. NSH shows a menu as a popup at its trigger,
+ * which is clear of the sides already, on a tablet in a regular width and on
+ * a foldable iPhone's inner display (regular in both classes); there it gets
+ * no sides. The same rule as NSH's own (`menu.rs`, `as_sheet`). The lists of
+ * `Select` and the calendar of `DatePicker` stay sheets on those. */
+export function menuSides(): ReturnType<typeof sheetSides> {
+  const popup =
+    horizontalSizeClass() === 'regular' &&
+    (platform.idiom === 'pad' ||
+      (platform.os === 'ios' && verticalSizeClass() === 'regular'));
+  return popup ? undefined : sheetSides();
+}
+
+/** DESIGN.md "Menu, popover": the one treatment of every anchored popup.
+ * On phones the same classes style the sheet NSH shows instead. iOS: a
+ * rounded menu without an edge; Android: Material's menu, 4-point steps of
+ * the radius scale, rows 48 points. macOS: a compact menu of translucent
+ * material over the content (vibrancy), 24-point rows; Windows: Fluent's
+ * flyout, 32-point rows. */
 export const POPUP = byLook({
   web: 'rounded-(--radius-lg) border border-hairline bg-popover p-1.5 shadow-dock transition-all duration-150 ease-out',
   ios: 'rounded-(--radius-md) bg-popover py-1 shadow-window transition-all duration-150 ease-out',

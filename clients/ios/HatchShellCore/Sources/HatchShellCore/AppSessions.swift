@@ -164,7 +164,8 @@ public struct AppOpenFailure: Error, Equatable, CustomStringConvertible {
     /// verification.
     public static func refused(_ message: String) -> AppOpenFailure {
         let incompatible = [
-            "or newer; the host runs", "or newer; this runtime is", "a newer runtime does", "this runtime reads",
+            "or newer; the host runs", "or newer; this runtime is", "a newer runtime does",
+            "this runtime reads", "this runtime knows",
             "which the host does not link", "is older than build", "is not newer than the installed build",
         ]
         let code = incompatible.contains { message.contains($0) } ? incompatiblePackage : untrustedPackage

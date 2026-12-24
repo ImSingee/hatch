@@ -639,6 +639,38 @@ fn a_store_that_cannot_be_read_checks_nothing() {
     assert!(packages.choose(KEY).is_none());
 }
 
+/// NSH names a package's assets by its identity, which a compressed file's
+/// SHA-256 is not: a start keeps the cached package's assets as they are,
+/// and removes those of the package it replaced.
+#[test]
+fn a_start_keeps_the_assets_of_a_compressed_package() {
+    let root = tempfile::tempdir().unwrap();
+    let (packages, source, replaced) = staged_and_running(root.path());
+    let bytes = source.keys.package(NSH_APP_ID, &version(2), 2, json!({}));
+    let bytes = nsh_package::compress(&bytes).unwrap();
+    let info = info_of(&bytes, 2);
+    assert_ne!(nsh_package::identity(&bytes).unwrap(), info.sha256);
+    *source.served.lock().unwrap() = Ok((info.clone(), bytes));
+    assert_eq!(
+        block_on(packages.refresh(KEY, &source, Some(&replaced.info))),
+        Ok(Refreshed::Staged)
+    );
+
+    let assets = packages.choose(KEY).unwrap().loaded.assets.clone();
+    assert!(assets.join("icons/leaf.txt").is_file());
+    assert!(!replaced.loaded.assets.exists());
+    // Written again, the directory would not have it.
+    let kept = assets.join("kept");
+    std::fs::write(&kept, b"").unwrap();
+    assert_eq!(packages.choose(KEY).map(|c| c.info.clone()), Some(info));
+    assert!(kept.exists());
+
+    // With no cached package, no assets stay.
+    packages.drop_cached(KEY);
+    assert!(packages.choose(KEY).is_none());
+    assert!(!assets.exists());
+}
+
 /// A start prunes what a crash left of a download, and never the files of
 /// a download being checked.
 #[test]

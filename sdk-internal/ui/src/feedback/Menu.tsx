@@ -12,7 +12,7 @@ import {
   POPUP_ITEM,
   POPUP_ITEM_TEXT,
   POPUP_STARTING,
-  sheetSides,
+  menuSides,
 } from '../core/styles';
 import type { GlyphColor } from '../icons/Icon';
 import type { IconData } from '../core/types';
@@ -106,8 +106,9 @@ const TRIGGER = byLook({
 });
 
 /**
- * Actions behind a button: a popup on desktops, a sheet on phones. Use it
- * for secondary actions; keep the main action of a view on a visible button.
+ * Actions behind a button: a popup on desktops and wide touch screens (a
+ * tablet, an unfolded phone), a sheet on phones. Use it for secondary
+ * actions; keep the main action of a view on a visible button.
  */
 export function Menu(props: MenuProps): JSX.Element {
   const asButton = () => props.trigger === 'button';
@@ -117,7 +118,7 @@ export function Menu(props: MenuProps): JSX.Element {
       class={asButton() ? 'min-w-0 shrink' : undefined}
       offset={4}
       popupClass={`${POPUP} min-w-48`}
-      popupStyle={sheetSides()}
+      popupStyle={menuSides()}
       popupStartingClass={POPUP_STARTING}
       popupEndingClass={POPUP_ENDING}
       backdropClass={BACKDROP}

@@ -25,7 +25,7 @@ import {
   POPUP,
   POPUP_ENDING,
   POPUP_STARTING,
-  sheetSides,
+  menuSides,
 } from '../core/styles';
 import type { Action } from '../core/types';
 import { MenuEntries } from '../feedback/Menu';
@@ -63,7 +63,7 @@ export function RowMenu(props: {
         offset={2}
         class="self-stretch"
         popupClass={`${POPUP} min-w-48`}
-        popupStyle={sheetSides()}
+        popupStyle={menuSides()}
         popupStartingClass={POPUP_STARTING}
         popupEndingClass={POPUP_ENDING}
         backdropClass={BACKDROP}

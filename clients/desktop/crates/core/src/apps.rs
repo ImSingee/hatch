@@ -96,8 +96,7 @@ pub struct WidgetOpen {
     pub units: WidgetUnits,
 }
 
-/// What the platform UI asks `apps.open` for. A 1.0 request names only
-/// `appId` and `route`: an `app` surface of an App the host looks up.
+/// What the platform UI asks `apps.open` for: a surface of one App.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenRequest {
     pub app_id: String,
@@ -215,11 +214,12 @@ impl OpenFailure {
     /// accepted, is incompatible; any other refusal (its signature, a
     /// revoked or unknown key, a damaged file) failed verification.
     pub fn refused(message: &str) -> Self {
-        const INCOMPATIBLE: [&str; 7] = [
+        const INCOMPATIBLE: [&str; 8] = [
             "or newer; the host runs",
             "or newer; this runtime is",
             "a newer runtime does",
             "this runtime reads",
+            "this runtime knows",
             "which the host does not link",
             "is older than build",
             "is not newer than the installed build",
@@ -464,11 +464,16 @@ mod tests {
             OpenFailure::refused("build 2 is older than build 99, which was accepted before").code,
             OpenFailure::INCOMPATIBLE_PACKAGE
         );
-        assert_eq!(
-            OpenFailure::refused("not a valid nsh package: format 3, this runtime reads 1 and 2")
-                .code,
-            OpenFailure::INCOMPATIBLE_PACKAGE
-        );
+        for newer in [
+            "not a valid nsh package: format 3, this runtime reads 1 and 2",
+            "not a valid nsh package: flags 0x2, this runtime knows 0x1",
+        ] {
+            assert_eq!(
+                OpenFailure::refused(newer).code,
+                OpenFailure::INCOMPATIBLE_PACKAGE,
+                "{newer}"
+            );
+        }
         assert_eq!(
             OpenFailure::refused("the signature does not verify").code,
             OpenFailure::UNTRUSTED_PACKAGE

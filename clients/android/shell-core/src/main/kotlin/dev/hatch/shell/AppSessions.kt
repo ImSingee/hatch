@@ -162,6 +162,7 @@ class AppOpenFailure(val code: String, message: String) : Exception(message) {
                 "or newer; this runtime is",
                 "a newer runtime does",
                 "this runtime reads",
+                "this runtime knows",
                 "which the host does not link",
                 "is older than build",
                 "is not newer than the installed build",
