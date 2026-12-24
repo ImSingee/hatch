@@ -45,12 +45,12 @@ impl StandaloneApp {
         format!("{owner}{INFIX}{}", &digits[..DIGITS])
     }
 
-    /// Whether `link` opens in this application: this App, here under the
-    /// slug it has `now`.
+    /// Whether `link` opens in this application: this App, under the slug it
+    /// has `now`. Until that is known, under the one it had when the
+    /// application was made, which may be another App's since.
     pub(crate) fn opens(&self, link: &Link, now: Option<&str>) -> bool {
         link.instance.as_ref().is_none_or(|on| *on == self.origin)
-            && links::app_slug(&link.path)
-                .is_some_and(|slug| slug == self.slug || Some(slug) == now)
+            && links::app_slug(&link.path).is_some_and(|slug| slug == now.unwrap_or(&self.slug))
     }
 }
 

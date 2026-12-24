@@ -68,7 +68,10 @@ pub fn main() -> ExitCode {
         Ok(code) => code,
         Err(error) => {
             log::error!("hatch: {error}");
-            platform::fatal(&error);
+            // Nobody answers a dialog there.
+            if !smoke {
+                platform::fatal(&error);
+            }
             ExitCode::FAILURE
         }
     }

@@ -70,7 +70,6 @@ impl DesktopShell {
     }
 
     /// What this copy's data is in: no other process uses it.
-    #[cfg(windows)]
     pub fn data(&self) -> &std::path::Path {
         self.paths.root()
     }

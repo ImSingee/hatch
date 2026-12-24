@@ -15,7 +15,7 @@
 //!   in the Hatch it belongs to; whether there is one.
 //! - `come_forward()`: on the UI thread, brings the window to the front.
 //! - `launch_link()`: the `hatch:` link the system started this process with
-//!   as its argument. macOS hands every link to the running app instead.
+//!   as its argument. macOS hands an app its links once it launched.
 //! - `hand_over(data, link)`: has the copy that runs with `data` show its
 //!   window and open `link`; `HAND_OVER` is how long a start tries.
 //! - `on_main(f)`: runs `f` on the UI thread, from any thread.
@@ -59,6 +59,8 @@ mod macos_apps;
 #[cfg(target_os = "macos")]
 mod macos_downloads;
 #[cfg(target_os = "macos")]
+mod macos_links;
+#[cfg(target_os = "macos")]
 mod macos_notices;
 #[cfg(target_os = "macos")]
 mod macos_standalone;
@@ -66,6 +68,8 @@ mod macos_standalone;
 pub use macos_apps::apps_runner;
 #[cfg(target_os = "macos")]
 pub use macos_downloads::{downloaded, downloads_folder, mark_download};
+#[cfg(target_os = "macos")]
+pub use macos_links::{HAND_OVER, hand_over};
 #[cfg(target_os = "macos")]
 pub use macos_notices::{notifications, notify, withdraw};
 #[cfg(target_os = "macos")]

@@ -3,7 +3,6 @@
 //! the session check on activation.
 
 use crate::builtin;
-use crate::paths::Paths;
 use crate::shell::DesktopHost;
 use block2::RcBlock;
 use hatch_desktop_core::ground::Ground;
@@ -20,11 +19,11 @@ use nsh_platform_macos::objc2::{
 };
 use nsh_platform_macos::objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAppearance, NSAppearanceCustomization,
-    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationActivationOptions,
-    NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationDidBecomeActiveNotification,
+    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationActivationPolicy,
+    NSApplicationDelegate, NSApplicationDidBecomeActiveNotification,
     NSApplicationWillTerminateNotification, NSBackingStoreType, NSColor, NSEvent,
-    NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem, NSModalResponse, NSRunningApplication,
-    NSWindow, NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
+    NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem, NSModalResponse, NSWindow,
+    NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint,
@@ -134,28 +133,6 @@ pub fn begin() {}
 /// A link that launches the app comes to its delegate, as every other.
 pub fn launch_link() -> Option<String> {
     None
-}
-
-/// The system starts no second copy of an app by itself. One started anyway
-/// (`open -n`, or a copy of the bundle) brings the first forward; a binary
-/// started beside one says that it runs.
-pub const HAND_OVER: std::time::Duration = std::time::Duration::ZERO;
-
-pub(super) fn process_of(app: &NSRunningApplication) -> i32 {
-    // SAFETY: a `pid_t`, which is an `int`.
-    unsafe { msg_send![app, processIdentifier] }
-}
-
-/// Only the process that holds `data`: another of the same bundle may run
-/// with another profile (`HATCH_DESKTOP_PROFILE`).
-pub fn hand_over(data: &std::path::Path, _link: Option<&str>) -> bool {
-    let (Some(id), Some(holder)) = (bundle_id(), Paths::holder(data)) else {
-        return false;
-    };
-    NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(&id))
-        .iter()
-        .filter(|app| process_of(app) == holder)
-        .any(|app| app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows))
 }
 
 /// A binary outside an app bundle (`cargo run`): the released app is
@@ -416,25 +393,28 @@ impl AppDelegate {
 
 pub fn quit(code: u8) {
     EXIT_CODE.store(code, Ordering::SeqCst);
-    on_main(Box::new(|| {
-        let mtm = MainThreadMarker::new().expect("on the main thread");
-        let app = NSApplication::sharedApplication(mtm);
-        app.stop(None);
-        // `stop` takes effect after the next event: post one.
-        if let Some(event) = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
-            NSEventType::ApplicationDefined,
-            NSPoint::new(0.0, 0.0),
-            NSEventModifierFlags::empty(),
-            0.0,
-            0,
-            None,
-            0,
-            0,
-            0,
-        ) {
-            app.postEvent_atStart(&event, true);
-        }
-    }));
+    on_main(Box::new(stop));
+}
+
+/// Ends the run loop, on its thread.
+pub(super) fn stop() {
+    let mtm = MainThreadMarker::new().expect("on the main thread");
+    let app = NSApplication::sharedApplication(mtm);
+    app.stop(None);
+    // It takes effect after the next event: post one.
+    if let Some(event) = NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+        NSEventType::ApplicationDefined,
+        NSPoint::new(0.0, 0.0),
+        NSEventModifierFlags::empty(),
+        0.0,
+        0,
+        None,
+        0,
+        0,
+        0,
+    ) {
+        app.postEvent_atStart(&event, true);
+    }
 }
 
 /// An app's own dialog: nobody sees what a bundled app prints.
@@ -750,6 +730,7 @@ pub fn host_profile() -> nsh_package::HostProfile {
 /// UI's engine, then what the app itself keeps (`ended`).
 fn end(ended: &RefCell<Option<Box<dyn FnOnce()>>>) {
     let Some(ended) = ended.take() else { return };
+    super::macos_links::leave();
     super::macos_apps::stop_all();
     let engine = WINDOW.with_borrow_mut(|shown| shown.as_mut().and_then(|s| s.engine.take()));
     if let Some(engine) = engine {
@@ -783,6 +764,11 @@ pub fn run(
     window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
     watch_network(host.clone());
+    {
+        let host = host.clone();
+        let data = host.shell().data().to_owned();
+        super::macos_links::serve(&data, move |link| host.open_link(link));
+    }
     // Before the app finishes launching: a press may be what started it.
     super::macos_notices::listen(host.clone());
 
