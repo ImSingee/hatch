@@ -230,7 +230,9 @@ receives `(appId, actionId, source)`, where `source` is
   on a locked device: iOS asks to unlock first (the intent's
   `authenticationPolicy` is `.requiresAuthentication`), and so does Android
   12 and later for an activity's notification; Android drops any other tap
-  while the device is locked.
+  while the device is locked. Android sends the tap it asked to unlock for
+  moments before the device counts as unlocked, so the client waits up to
+  3 seconds for that.
 - Android checks the lock again just before the App starts, because a tap
   that began on an unlocked device can wait for its package while the
   device locks. A tap whose App would start on a locked device fails as
