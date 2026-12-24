@@ -46,7 +46,12 @@ sealed class GlanceWidgetView {
 data class GlanceChoice(val origin: String, val app: GlanceApp, val widget: GlanceWidget)
 
 /** One instance's choices; [failed] when it did not answer. */
-data class GlanceChoices(val origin: String, val choices: List<GlanceChoice>, val failed: Boolean)
+data class GlanceChoices(val origin: String, val choices: List<GlanceChoice>, val failed: Boolean) {
+    /** What [choice] says under its App's name: the widget, and the App's slug where another App here has that name. */
+    fun detail(choice: GlanceChoice): String =
+        if (choices.none { it.app.id != choice.app.id && it.app.name.trim() == choice.app.name.trim() }) choice.widget.id
+        else "${choice.widget.id} · ${choice.app.slug}"
+}
 
 /** What the system shows for [GlanceHost]. */
 interface GlanceSystem {
@@ -81,7 +86,8 @@ enum class GlanceSync {
  * What may be shown is decided here, from what the instance says about each
  * App: only an App that holds the capability's grant, is not archived and
  * whose session and account are still the ones it was read with. An instance
- * that does not answer changes nothing.
+ * that does not answer changes nothing, nor does a proxy that answers for it
+ * ([PlatformException.guessed]).
  *
  * Not thread-safe: everything runs on [scope]'s single thread (the main
  * thread in the app), but for [views], which any thread reads.
@@ -157,7 +163,7 @@ class GlanceHost(
                     // Empty for an App without the grant.
                     else source.widgets(app.id).map { GlanceChoice(origin, app, it) }
                 }
-            GlanceChoices(origin, found.flatten().sortedBy { it.app.name.lowercase() }, failed = false)
+            GlanceChoices(origin, found.flatten().sortedWith(compareBy({ it.app.name.lowercase() }, { it.app.slug })), failed = false)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -284,8 +290,8 @@ class GlanceHost(
                         )
                 } catch (error: PlatformException) {
                     // Deleted since it was listed.
-                    if (error.code == "not_found") return@each
-                    if (error.code == "unauthenticated") throw error
+                    if (error.says("not_found")) return@each
+                    if (error.says("unauthenticated")) throw error
                     known?.let { declared[app.id] = it }
                     found[app.id] = Found.Unknown
                     complete = false
@@ -298,7 +304,7 @@ class GlanceHost(
                     surface = source.theme()
                     themeRead = true
                 } catch (error: PlatformException) {
-                    if (error.code == "unauthenticated") throw error
+                    if (error.says("unauthenticated")) throw error
                     complete = false
                     failed(origin, error)
                 }
@@ -485,7 +491,7 @@ class GlanceHost(
         get() = lines.values.any { line -> line.state?.let { it.needsRefresh && session(it.origin) != null } == true }
 
     private fun refusedBy(origin: String, token: String, error: Exception) {
-        if ((error as? PlatformException)?.code == "unauthenticated") refused(origin, token)
+        if ((error as? PlatformException)?.says("unauthenticated") == true) refused(origin, token)
     }
 
     /** [work] for each of [items], a few at a time; the first failure ends it. */

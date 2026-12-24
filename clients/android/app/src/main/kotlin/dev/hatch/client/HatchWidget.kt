@@ -279,12 +279,12 @@ class GlanceConfigActivity : ComponentActivity() {
                 instance.failed -> note(getString(R.string.widget_config_failed))
                 instance.choices.isEmpty() -> note(getString(R.string.widget_config_none))
             }
-            instance.choices.forEach(::row)
+            for (choice in instance.choices) row(choice, instance.detail(choice))
         }
         if (instances.any { it.failed }) button(R.string.retry, ::load)
     }
 
-    private fun row(choice: GlanceChoice) {
+    private fun row(choice: GlanceChoice, detail: String) {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             minimumHeight = dp(64)
@@ -292,7 +292,7 @@ class GlanceConfigActivity : ComponentActivity() {
             isFocusable = true
             setBackgroundResource(resolve(android.R.attr.selectableItemBackground).resourceId)
             addView(text(choice.app.name, 17f, android.R.attr.textColorPrimary, 4))
-            addView(text(choice.widget.id, 14f, android.R.attr.textColorSecondary, 4))
+            addView(text(detail, 14f, android.R.attr.textColorSecondary, 4))
             setOnClickListener { choose(choice) }
         }
         list.addView(row, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, WRAP))

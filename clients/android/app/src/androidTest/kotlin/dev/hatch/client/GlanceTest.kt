@@ -90,10 +90,10 @@ class GlanceTest {
             ),
         )
 
-    /** The one notification up, once the system has it. */
+    /** The test's one notification, once the system has it; a signed-in app may have others up. */
     private fun shown(until: (Notification) -> Boolean): Notification {
         repeat(50) {
-            system.activeNotifications.singleOrNull()?.notification?.takeIf(until)?.let { return it }
+            system.activeNotifications.singleOrNull { it.tag?.endsWith(ACTIVITY) == true }?.notification?.takeIf(until)?.let { return it }
             Thread.sleep(100)
         }
         throw AssertionError("not shown: ${system.activeNotifications.toList()}")
@@ -119,7 +119,7 @@ class GlanceTest {
         notifications.show(ORIGIN, notification(1.0, active = false), null, alert = false)
         shown { it.flags and Notification.FLAG_ONGOING_EVENT == 0 }
         notifications.cancel(ORIGIN, ACTIVITY)
-        repeat(50) { if (system.activeNotifications.isNotEmpty()) Thread.sleep(100) }
+        repeat(50) { if (notifications.shown(ORIGIN).isNotEmpty()) Thread.sleep(100) }
         assertEquals(emptySet(), notifications.shown(ORIGIN))
     }
 

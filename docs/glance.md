@@ -368,14 +368,17 @@ activity's own end (8 hours, or its `dismissAt`) needs no read: the system
 takes the notification down on time.
 
 **Widgets.** The launcher offers one "App widget". Placing it opens a screen
-that lists the widgets of the user's Apps by App and widget id, and its
-settings change the choice. A widget appears there once its App has sent
-it. It draws the layout for its size with Jetpack Glance in the app process
-from the copy on the device, so drawing asks nobody. Resizing it picks
-another family: narrower than 250 dp is `small`, wider is `medium`, and
-`large` from 250 dp of height. On API 26-30 Glance cannot round a view's
-corners or tint a progress bar, so a button is a filled rectangle there and a
-progress bar has the system's colors; API 31 and later draw both as on iOS.
+that lists the widgets of the user's Apps by App and widget id (and by the
+App's slug where two Apps share a name), and its settings change the choice.
+A widget appears there once its App has sent it. It draws the layout for its
+size with Jetpack Glance in the app process from the copy on the device, so
+drawing asks nobody. Its card and its texts are both in the user's Hatch
+theme: the device's dark mode and Material You colors change neither, so it
+stays readable. Resizing it picks another family: narrower than 250 dp is
+`small`, wider is `medium`, and `large` from 250 dp of height. On API 26-30
+Glance cannot round a view's corners or tint a progress bar, so a button is a
+filled rectangle there and a progress bar has the system's colors; API 31 and
+later draw both as on iOS.
 
 **Live Activities.** An activity is an ongoing notification. Android 16 and
 later may promote it (the chip in the status bar, the top of the lock
@@ -401,11 +404,12 @@ it:
 | The session ends (expired, or revoked on the instance)  | say to sign in again; come back for the same account     | gone          | which App and widget was chosen |
 | The user signs out, or removes the instance             | ask to choose a widget                                   | gone          | nothing                         |
 
-Signing out and removing an instance clear at once. A grant revoked or an
-App archived elsewhere clears at the next read, like any other change; the
+Signing out and removing an instance clear at once. A grant revoked or an App
+archived elsewhere clears at the next read, like any other change; the
 platform refuses its taps from the moment it happened. An instance that does
-not answer changes nothing. Android lets no app take its widgets off the home
-screen, so the cleared ones stay there, with the text above.
+not answer changes nothing, and neither does a proxy in front of it: only the
+instance's own error code in the answer's body counts, not a bare HTTP 404 or 401. Android lets no app take its widgets off the home screen, so the cleared
+ones stay there, with the text above.
 
 The runtime of the Expo app has a headless launcher of its own
 (`AppEngineManager`), which nothing uses.

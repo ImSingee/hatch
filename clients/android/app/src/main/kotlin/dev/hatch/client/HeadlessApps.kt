@@ -175,7 +175,7 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
                     throw cancelled
                 } catch (error: Exception) {
                     unclaimed?.close()
-                    if ((error as? PlatformException)?.code == "unauthenticated") shell.sessionRefused(origin, token)
+                    if ((error as? PlatformException)?.says("unauthenticated") == true) shell.sessionRefused(origin, token)
                     val code =
                         when (error) {
                             is PlatformException -> error.publicCode ?: error.code

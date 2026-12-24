@@ -321,6 +321,20 @@ class GlanceHostTest {
     }
 
     @Test
+    fun `Apps of one name are told apart by their address when choosing`() = runTest {
+        for (id in listOf("water", "water-2", "tea")) {
+            instance.app(id, "widget")
+            instance.widgets[id] = listOf(GlanceWidget("today", document(id)))
+        }
+        for (id in listOf("water", "water-2")) instance.apps[id] = instance.apps.getValue(id).copy(name = "Water")
+        val listed = host().choices(listOf(ORIGIN)).single()
+        assertEquals(
+            listOf("App tea" to "today", "Water" to "today · water-2-slug", "Water" to "today · water-slug"),
+            listed.choices.map { it.app.name to listed.detail(it) },
+        )
+    }
+
+    @Test
     fun `an App that declares no glance is asked about once per deployment`() = runTest {
         instance.app("plain")
         val host = host()
