@@ -14,6 +14,7 @@ mod downloads;
 mod links;
 mod menu;
 mod notifications;
+mod standalone;
 mod updates;
 pub use downloads::{Download, Stop};
 pub use links::{Agreed, Question};
@@ -32,6 +33,7 @@ use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusErr
 use crate::notices::{Followed, Notice, Withdraw};
 use crate::origin::instance_origin;
 use crate::pages;
+use crate::standalone::StandaloneApp;
 use crate::store::{InstanceStore, Session};
 use crate::ui_package::PackageInfo;
 use crate::ui_packages::{ChosenPackage, InstanceSource, PlatformUiPackages, Refreshed};
@@ -142,6 +144,12 @@ pub trait Shell: Send + Sync + 'static {
     /// Takes away the notices `which` names, those of earlier runs and
     /// those that still wait for the permission included.
     fn withdraw(&self, which: Withdraw);
+    /// Hands a `hatch:` link to the Hatch this application of one App
+    /// belongs to, starting it if it does not run; whether it was told.
+    fn open_in_hatch(&self, link: &str) -> bool;
+    /// Brings the app's window to the front, from behind the browser the
+    /// user signed in with.
+    fn come_forward(&self);
     /// Quits the app, as the user would from its menu. It must not wait for
     /// that.
     fn quit(&self);
@@ -179,6 +187,9 @@ pub struct HostInfo {
     /// Whether [`Shell::notify`] shows anything: the host then follows the
     /// signed-in instance's notifications.
     pub notifications: bool,
+    /// The one App this process is the application of
+    /// (`host/standalone.rs`); `None` for Hatch itself.
+    pub app: Option<StandaloneApp>,
 }
 
 /// A cancellation a sleeping task wakes up for.
@@ -260,6 +271,8 @@ struct State {
     /// The contract minor that UI said in `hello`.
     ui_minor: Option<u64>,
     opens: links::Opens,
+    /// In an application of one App: the slug the UI last opened it under.
+    app_slug: Option<String>,
     files: downloads::Running,
     update: updates::Update,
     announced: announcements::Announced,
@@ -374,6 +387,7 @@ impl<S: Shell> Host<S> {
                 listening: None,
                 ui_minor: None,
                 opens: links::Opens::default(),
+                app_slug: None,
                 files: downloads::Running::default(),
                 update: updates::Update::default(),
                 announced: announcements::Announced::default(),
@@ -520,7 +534,11 @@ impl<S: Shell> Host<S> {
             // The instance's package if one on this device passes every
             // check, else the built-in copy: the network is not waited for.
             let package = match (&storage, &self.packages) {
-                (Some(storage), Some(packages)) => packages.cache.choose(storage),
+                // An instance's copy may be one that shows the Desk
+                // whatever the host says.
+                (Some(storage), Some(packages)) if self.info.app.is_none() => {
+                    packages.cache.choose(storage)
+                }
                 _ => None,
             };
             for checks in [state.checks.take(), state.follower.take()]
@@ -560,8 +578,10 @@ impl<S: Shell> Host<S> {
             if let Role::SignedIn { origin } = &role {
                 self.follow_notifications(state, id, origin);
             }
-            if let (Role::SignedIn { origin }, Some(storage), Some(packages)) =
-                (role, storage, &self.packages)
+            // Each open of an App brings the trust it is checked with.
+            if self.info.app.is_none()
+                && let (Role::SignedIn { origin }, Some(storage), Some(packages)) =
+                    (role, storage, &self.packages)
             {
                 let checks = Arc::new(Checks::default());
                 state.checks = Some(checks.clone());
@@ -769,7 +789,7 @@ impl<S: Shell> Host<S> {
             Role::Picker => &PICKER_HANDLED,
             Role::SignedIn { .. } => &SIGNED_IN_HANDLED,
         };
-        if !handled.contains(&name) {
+        if !handled.contains(&name) || (self.info.app.is_some() && NOT_STANDALONE.contains(&name)) {
             reply(Err(format!("{name} is not handled here")));
             return;
         }
@@ -867,16 +887,19 @@ impl<S: Shell> Host<S> {
             Role::Picker => PICKER_CAPABILITIES.to_vec(),
             Role::SignedIn { .. } => SIGNED_IN_CAPABILITIES.to_vec(),
         };
+        if self.info.app.is_some() {
+            capabilities.retain(|capability| *capability != "instances.choose");
+        }
         if matches!(role, Role::SignedIn { .. })
             && let Some(apps) = self.apps.get()
         {
             capabilities.extend(APPS_CAPABILITIES);
             let runtimes = apps.runner.runtimes();
             // A page needs a web view, as a web App does.
-            if runtimes.contains(&Runtime::Web) {
+            if runtimes.contains(&Runtime::Web) && self.info.app.is_none() {
                 capabilities.push(PAGES_CAPABILITY);
             }
-            if runtimes.contains(&Runtime::Native) {
+            if runtimes.contains(&Runtime::Native) && self.info.app.is_none() {
                 capabilities.push(WIDGETS_CAPABILITY);
             }
         }
@@ -892,7 +915,7 @@ impl<S: Shell> Host<S> {
         if self.announcements.get().is_some() {
             capabilities.push(ANNOUNCEMENTS_CAPABILITY);
         }
-        json!({
+        let mut hello = json!({
             "contract": { "min": CONTRACT_MIN, "max": CONTRACT_MAX },
             "host": {
                 "name": self.info.name,
@@ -900,7 +923,11 @@ impl<S: Shell> Host<S> {
                 "platform": self.info.platform,
             },
             "capabilities": capabilities,
-        })
+        });
+        if let Some(app) = &self.info.app {
+            hello["app"] = json!(app);
+        }
+        hello
     }
 
     /// A signed-in engine's session: its own instance's, never another's.
@@ -1191,6 +1218,21 @@ impl<S: Shell> Host<S> {
             )
             .answer()));
             return;
+        };
+        let request = match (&self.info.app, request) {
+            (None, request) => request,
+            (Some(own), Asked::App(request)) if own.id == request.app_id => {
+                self.state().app_slug = request.slug.clone();
+                Asked::App(request)
+            }
+            (Some(_), _) => {
+                reply(Ok(OpenFailure::new(
+                    OpenFailure::NOT_FOUND,
+                    "This application runs one App.",
+                )
+                .answer()));
+                return;
+            }
         };
         let sessions = {
             let mut state = self.state();
@@ -1859,6 +1901,11 @@ impl<S: Shell> Host<S> {
                         origin: origin.to_owned(),
                     },
                 );
+                // The browser's page opens Hatch itself, not one of its
+                // applications.
+                if self.info.app.is_some() {
+                    self.shell.come_forward();
+                }
             }
             Err(None) => self.revoke_later(origin, token),
             Err(Some(Late)) => {
@@ -1948,7 +1995,9 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
     }
 
     fn navigate(&self, session: &str, slug: &str, route: &str) {
-        if let Some(host) = self.host.upgrade() {
+        if let Some(host) = self.host.upgrade()
+            && !host.leaves_for(&self.origin, slug, route)
+        {
             host.shell.send(
                 self.engine,
                 APPS_NAVIGATE,

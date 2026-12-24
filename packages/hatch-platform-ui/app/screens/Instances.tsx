@@ -459,10 +459,12 @@ function AddInstance(props: {
   );
 }
 
-function SignIn(props: {
+export function SignIn(props: {
   host: HostApi;
   instances: HostInstances;
   origin: string;
+  /** The page's title; "Sign in" without one. */
+  title?: string;
   saved: () => SavedInstance | null;
   onGone: () => void;
 }) {
@@ -498,7 +500,7 @@ function SignIn(props: {
   };
 
   return (
-    <Page title={t('instances.signInTitle')} width="narrow">
+    <Page title={props.title ?? t('instances.signInTitle')} width="narrow">
       <Stack gap="lg" align="stretch">
         <Stack gap="xs">
           <Text size="lg" weight="strong">

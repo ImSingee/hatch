@@ -43,7 +43,7 @@ const REFRESH_MS = 30_000;
 
 export type AppsState = ReturnType<typeof createApps>;
 
-export function createApps(ctx: Ctx) {
+export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
   const hostApps = ctx.host.apps;
   const apps = signal<AppSummary[]>([]);
   /** Apps that left the list (archived or deleted elsewhere) while their

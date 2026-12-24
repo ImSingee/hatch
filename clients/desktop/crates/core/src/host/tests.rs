@@ -3,6 +3,7 @@
 //! revoked sessions, and the switches between engines.
 
 use super::*;
+use crate::standalone::StandaloneApp;
 use crate::store::tests::ListLock;
 use crate::store::{Credentials, MemoryCredentials};
 use crate::test_server::{Gate, Reply as Answer, StubInstance};
@@ -26,6 +27,9 @@ struct Recorded {
     notices: Vec<Notice>,
     withdrawn: Vec<Withdraw>,
     quit: bool,
+    /// The links an application of one App gave to Hatch.
+    handed: Vec<String>,
+    came_forward: bool,
     /// Dialogs the host asked for, with the answers they wait for.
     asked: Vec<(Question, Option<Agreed>)>,
 }
@@ -75,6 +79,14 @@ impl Shell for FakeShell {
     }
     fn withdraw(&self, which: Withdraw) {
         self.0.lock().unwrap().withdrawn.push(which);
+    }
+
+    fn open_in_hatch(&self, link: &str) -> bool {
+        self.0.lock().unwrap().handed.push(link.to_owned());
+        true
+    }
+    fn come_forward(&self) {
+        self.0.lock().unwrap().came_forward = true;
     }
 
     fn quit(&self) {
@@ -139,6 +151,15 @@ fn unlaunched_with(
     credentials: Arc<MemoryCredentials>,
     notifications: bool,
 ) -> Fixture {
+    unlaunched_of(None, saved, credentials, notifications)
+}
+
+fn unlaunched_of(
+    app: Option<StandaloneApp>,
+    saved: InstanceStore,
+    credentials: Arc<MemoryCredentials>,
+    notifications: bool,
+) -> Fixture {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -156,6 +177,7 @@ fn unlaunched_with(
             platform: "test".into(),
             links: true,
             notifications,
+            app,
         },
         None,
     );
@@ -745,6 +767,7 @@ fn selecting_asks_the_credential_store_without_the_lock() {
             platform: "test".into(),
             links: true,
             notifications: false,
+            app: None,
         },
         None,
     );
@@ -822,6 +845,7 @@ fn a_selection_that_outlasts_its_picker_saves_nothing() {
             platform: "test".into(),
             links: true,
             notifications: false,
+            app: None,
         },
         None,
     );
@@ -884,6 +908,7 @@ fn launching_asks_the_credential_store_without_the_lock() {
             platform: "test".into(),
             links: true,
             notifications: false,
+            app: None,
         },
         None,
     );
@@ -961,6 +986,7 @@ fn launching_asks_the_credential_store_once() {
             platform: "test".into(),
             links: true,
             notifications: false,
+            app: None,
         },
         None,
     );
@@ -1704,6 +1730,7 @@ mod packages {
                 platform: "test".into(),
                 links: true,
                 notifications: false,
+                app: None,
             },
             Some(UiPackages {
                 cache,
@@ -2006,6 +2033,7 @@ mod apps {
                 platform: "macos".into(),
                 links: false,
                 notifications: false,
+                app: None,
             },
             Some(UiPackages {
                 cache: Arc::new(packages(root)),
@@ -3249,6 +3277,120 @@ fn signing_out_stops_the_downloads() {
     );
 }
 
+mod standalone {
+    //! The application of one App.
+
+    use super::*;
+
+    const ORIGIN: &str = "https://a.example.com";
+
+    pub(super) fn todo(origin: &str) -> StandaloneApp {
+        StandaloneApp {
+            origin: origin.into(),
+            id: "app1".into(),
+            slug: "todo".into(),
+            name: "Todo".into(),
+        }
+    }
+
+    fn launched(app: StandaloneApp, prepare: impl FnOnce(&mut InstanceStore)) -> Fixture {
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut saved = InstanceStore::load(None, credentials.clone());
+        prepare(&mut saved);
+        let fixture = unlaunched_of(Some(app), saved, credentials, false);
+        fixture.host.keep_to_the_app();
+        fixture.host.launch();
+        fixture
+    }
+
+    fn handed(f: &Fixture) -> Vec<String> {
+        std::mem::take(&mut f.shell.0.lock().unwrap().handed)
+    }
+
+    fn opened(f: &Fixture) -> Vec<Value> {
+        let sent = f.shell.sent(LINK_OPEN);
+        sent.into_iter()
+            .map(|(_, data)| data["path"].clone())
+            .collect()
+    }
+
+    #[test]
+    fn it_has_the_apps_instance_and_no_other() {
+        let f = launched(todo(ORIGIN), |_| {});
+        assert_eq!(f.shell.last_start().role, Role::Picker);
+        let engine = f.engine();
+        let hello = f.call(engine, HELLO, json!({})).unwrap();
+        assert_eq!(
+            hello["app"],
+            json!({ "origin": ORIGIN, "id": "app1", "slug": "todo", "name": "Todo" })
+        );
+        let list = f.call(engine, INSTANCES_LIST, Value::Null).unwrap();
+        assert_eq!(list["instances"].as_array().unwrap().len(), 1);
+        assert_eq!(list["instances"][0]["origin"], ORIGIN);
+        for name in [INSTANCES_ADD, INSTANCES_REMOVE, INSTANCES_SELECT] {
+            assert!(f.call(engine, name, json!({ "origin": ORIGIN })).is_err());
+        }
+
+        let f = launched(todo(ORIGIN), signed_in(ORIGIN, "t1"));
+        let hello = f.call(f.engine(), HELLO, json!({})).unwrap();
+        assert_eq!(hello["app"]["id"], "app1");
+        let capabilities = hello["capabilities"].as_array().unwrap();
+        assert!(!capabilities.contains(&json!("instances.choose")));
+        assert!(f.call(f.engine(), INSTANCES_CHOOSE, Value::Null).is_err());
+    }
+
+    #[test]
+    fn it_signs_in_and_comes_back_from_the_browser() {
+        let stub = StubInstance::start();
+        sign_in_routes(&stub, 1);
+        let f = launched(todo(&stub.origin()), |_| {});
+        let begun = json!({ "origin": stub.origin() });
+        f.call(f.engine(), SIGN_IN_BEGIN, begun).unwrap();
+        f.wait_until("the App's engine", |f| {
+            matches!(f.shell.last_start().role, Role::SignedIn { .. })
+        });
+        f.wait_until("its window", |f| f.shell.0.lock().unwrap().came_forward);
+    }
+
+    #[test]
+    fn links_to_anything_else_open_in_hatch() {
+        let f = launched(todo(ORIGIN), signed_in(ORIGIN, "t1"));
+        f.hello();
+        f.host.open_link("hatch://app/todo#/bed/2");
+        assert_eq!(opened(&f), ["/app/todo#/bed/2"]);
+        assert_eq!(handed(&f), [""; 0]);
+
+        for (link, expected) in [
+            (
+                "hatch://notifications/log/n1",
+                "hatch://notifications/log/n1?instance=https%3A%2F%2Fa.example.com",
+            ),
+            (
+                "hatch://app/other?instance=a.example.com#/x",
+                "hatch://app/other?instance=https%3A%2F%2Fa.example.com#/x",
+            ),
+            // An App of that slug on another instance.
+            (
+                "hatch://app/todo?instance=b.example.com",
+                "hatch://app/todo?instance=https%3A%2F%2Fb.example.com",
+            ),
+        ] {
+            f.host.open_link(link);
+            assert_eq!(handed(&f), [expected]);
+        }
+        // What brings an app to the front opens nothing.
+        f.host.open_link("hatch://");
+        assert_eq!(handed(&f), [""; 0]);
+        assert_eq!(opened(&f).len(), 1);
+
+        f.host.menu(MenuCommand::ShowInHatch);
+        assert_eq!(
+            handed(&f),
+            ["hatch://app/todo/manage?instance=https%3A%2F%2Fa.example.com"]
+        );
+    }
+}
+
 mod notifications {
     //! The instance's notifications as the system's.
 
@@ -3295,6 +3437,15 @@ mod notifications {
 
         fn saved(
             items: &[Value],
+            saved: InstanceStore,
+            credentials: Arc<MemoryCredentials>,
+        ) -> Self {
+            Self::of(|_| None, items, saved, credentials)
+        }
+
+        fn of(
+            app: impl FnOnce(&str) -> Option<StandaloneApp>,
+            items: &[Value],
             mut saved: InstanceStore,
             credentials: Arc<MemoryCredentials>,
         ) -> Self {
@@ -3310,7 +3461,8 @@ mod notifications {
                 .fed(&feed),
             );
             signed_in(&stub.origin(), "t1")(&mut saved);
-            let fixture = unlaunched_with(saved, credentials, true);
+            let app = app(&stub.origin());
+            let fixture = unlaunched_of(app, saved, credentials, true);
             fixture.host.state().settle = Duration::from_millis(50);
             let timeline = Self {
                 stub,
@@ -3417,6 +3569,28 @@ mod notifications {
             timeline.stub.header_of(EVENTS, "authorization").as_deref(),
             Some("Bearer t1")
         );
+    }
+
+    #[test]
+    fn the_application_of_an_app_shows_that_apps_alone() {
+        let credentials = Arc::new(MemoryCredentials::default());
+        let saved = InstanceStore::load(None, credentials.clone());
+        let app = |origin: &str| Some(super::standalone::todo(origin));
+        let timeline = Timeline::of(app, &[], saved, credentials);
+        let from = |id: &str, minute: u32, kind: &str, source: &str| {
+            let mut item = item(id, minute);
+            item["sourceType"] = kind.into();
+            item["sourceId"] = source.into();
+            item
+        };
+        timeline.list(&[
+            from("n1", 1, "app", "app2"),
+            from("n2", 2, "app", "app1"),
+            from("n3", 3, "user", "app1"),
+        ]);
+        timeline.after(|| timeline.event("created", "n3"));
+        let ids: Vec<String> = timeline.shown().into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, ["n2"]);
     }
 
     #[test]

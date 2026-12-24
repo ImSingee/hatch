@@ -24,6 +24,11 @@ pub enum MenuCommand {
     Back,
     /// The page on screen, in the browser.
     OpenInBrowser,
+    /// In the application of one App: closes the App and opens it again, in
+    /// its newest version.
+    Reload,
+    /// In the application of one App: the App's page in Hatch.
+    ShowInHatch,
     /// What the sidebar's own button does (macOS).
     ToggleSidebar,
     /// The instance's own page, in the browser.
@@ -44,6 +49,8 @@ impl MenuCommand {
             Self::Settings => "/more",
             Self::Back
             | Self::OpenInBrowser
+            | Self::Reload
+            | Self::ShowInHatch
             | Self::ToggleSidebar
             | Self::OpenOnWeb
             | Self::ChooseInstance
@@ -56,6 +63,7 @@ impl MenuCommand {
         Some(match self {
             Self::Back => "back",
             Self::OpenInBrowser => "openInBrowser",
+            Self::Reload => "reload",
             Self::ToggleSidebar => "toggleSidebar",
             _ => return None,
         })
@@ -67,11 +75,18 @@ impl<S: Shell> Host<S> {
     /// listens for what is its to do.
     pub fn takes(&self, command: MenuCommand) -> bool {
         let state = self.state();
-        state.shown().is_some() && (command.asked_of_ui().is_none() || state.listening.is_some())
+        // Hatch has it whoever is signed in here.
+        command == MenuCommand::ShowInHatch
+            || state.shown().is_some()
+                && (command.asked_of_ui().is_none() || state.listening.is_some())
     }
 
     /// Does what a menu item asks, on the instance shown. Any thread.
     pub fn menu(self: &Arc<Self>, command: MenuCommand) {
+        if command == MenuCommand::ShowInHatch {
+            self.show_in_hatch();
+            return;
+        }
         if let Some(asked) = command.asked_of_ui() {
             if self.takes(command) {
                 self.ask_ui(command, asked);
@@ -102,9 +117,15 @@ impl<S: Shell> Host<S> {
                 self.start_from(Some(engine), Role::Picker);
             }
             MenuCommand::SignOut => {
+                let message = match &self.info.app {
+                    Some(app) => format!("{} closes. Hatch stays signed in.", app.name),
+                    None => {
+                        "You will be signed out on this device, and every open App closes.".into()
+                    }
+                };
                 let question = Question::confirm(
                     format!("Sign out of {}?", super::links::name(&origin)),
-                    "You will be signed out on this device, and every open App closes.".into(),
+                    message,
                     "Sign Out",
                 );
                 let host = self.clone();

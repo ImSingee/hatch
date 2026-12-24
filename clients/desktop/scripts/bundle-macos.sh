@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Builds hatch-desktop and lays it out as a macOS app, signed ad hoc.
+# Builds hatch-desktop and lays it out as a macOS app, signed ad hoc: its code
+# is a library in Contents/Frameworks (macos/shell), which a small launcher
+# (macos/launcher) loads, as the applications made of one App do.
 #
 #   clients/desktop/scripts/bundle-macos.sh [--release] [--profile <name>] [--out <dir>]
 #
@@ -45,29 +47,36 @@ if [ "$profiled" = true ]; then
   scheme=hatch-next-dev
 fi
 
-cargo_args=(build --locked -p hatch-desktop --bin hatch-desktop --manifest-path "$here/Cargo.toml"
+cargo_args=(build --locked -p hatch-launcher -p hatch-desktop-shell --manifest-path "$here/Cargo.toml"
   --message-format=json-render-diagnostics)
 [ "$build" = release ] && cargo_args+=(--release)
-# The executable Cargo reports, wherever CARGO_TARGET_DIR or
-# CARGO_BUILD_TARGET put it.
-executable="$(cargo "${cargo_args[@]}" | python3 -I -c '
+# The files Cargo reports, wherever CARGO_TARGET_DIR or CARGO_BUILD_TARGET
+# put them.
+built="$(cargo "${cargo_args[@]}" | python3 -I -c '
 import json, sys
+files = {}
 for line in sys.stdin:
     message = json.loads(line)
-    if message.get("reason") == "compiler-artifact" and message.get("executable") \
-            and message["target"]["name"] == "hatch-desktop":
-        print(message["executable"])
+    if message.get("reason") == "compiler-artifact":
+        for name in message["filenames"]:
+            if name.endswith("/hatch-launcher") or name.endswith("/libhatch_desktop_shell.dylib"):
+                files[name.rsplit("/", 1)[1]] = name
+print(files.get("hatch-launcher", ""))
+print(files.get("libhatch_desktop_shell.dylib", ""))
 ')"
-if [ -z "$executable" ] || [ ! -x "$executable" ]; then
-  echo "cargo reported no hatch-desktop executable" >&2
+launcher="$(sed -n 1p <<< "$built")"
+library="$(sed -n 2p <<< "$built")"
+if [ ! -x "$launcher" ] || [ ! -f "$library" ]; then
+  echo "cargo reported no launcher or no library" >&2
   exit 1
 fi
 
 version="$(sed -nE 's/^version = "([^"]+)"$/\1/p' "$here/Cargo.toml" | head -n 1)"
 app="$out/$name.app"
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$executable" "$app/Contents/MacOS/hatch-desktop"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Frameworks" "$app/Contents/Resources"
+cp "$launcher" "$app/Contents/MacOS/hatch-desktop"
+cp "$library" "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"
 cp "$here/app/icons/Hatch.icns" "$app/Contents/Resources/Hatch.icns"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
@@ -100,5 +109,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
 </dict>
 </plist>
 PLIST
+# Inside out: the app's signature seals the library's.
+codesign --force --sign - --timestamp=none "$app/Contents/Frameworks/libhatch_desktop_shell.dylib"
 codesign --force --sign - --timestamp=none "$app"
 echo "$app"

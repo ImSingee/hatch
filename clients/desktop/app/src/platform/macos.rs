@@ -8,6 +8,7 @@ use block2::RcBlock;
 use hatch_desktop_core::ground::Ground;
 use hatch_desktop_core::host::{Agreed, EngineStart, MenuCommand, Question, Role};
 use hatch_desktop_core::links;
+use hatch_desktop_core::standalone::StandaloneApp;
 use hatch_desktop_core::store::Credentials;
 use hatch_desktop_core::updates::App;
 use nsh_engine::HostChannel;
@@ -18,11 +19,11 @@ use nsh_platform_macos::objc2::{
 };
 use nsh_platform_macos::objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAppearance, NSAppearanceCustomization,
-    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationActivationPolicy,
-    NSApplicationDelegate, NSApplicationDidBecomeActiveNotification,
+    NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationActivationOptions,
+    NSApplicationActivationPolicy, NSApplicationDelegate, NSApplicationDidBecomeActiveNotification,
     NSApplicationWillTerminateNotification, NSBackingStoreType, NSColor, NSEvent,
-    NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem, NSModalResponse, NSWindow,
-    NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
+    NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem, NSModalResponse, NSRunningApplication,
+    NSWindow, NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint,
@@ -55,6 +56,8 @@ pub fn os_version() -> String {
 const NOT_FOUND: i32 = -25300;
 
 struct MainWindow {
+    /// The app's name: Hatch's, or that of the App it is the application of.
+    name: String,
     window: Retained<NSWindow>,
     engine: Option<Rc<AppView>>,
 }
@@ -83,7 +86,7 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
             mtm,
             AppOptions {
                 app_id: builtin::APP_ID.into(),
-                title: "Hatch".into(),
+                title: shown.name.clone(),
                 data_dir: Some(storage),
                 host: channel,
                 asset_base: assets.map(nsh_core::image::loader::AssetBase::Directory),
@@ -132,12 +135,23 @@ pub fn launch_link() -> Option<String> {
     None
 }
 
-/// The system starts no second copy of an app; a binary started beside one
-/// says that it runs.
+/// The system starts no second copy of an app by itself. One started anyway
+/// (`open -n`, or a copy of the bundle) brings the first forward; a binary
+/// started beside one says that it runs.
 pub const HAND_OVER: std::time::Duration = std::time::Duration::ZERO;
 
+pub(super) fn process_of(app: &NSRunningApplication) -> i32 {
+    // SAFETY: a `pid_t`, which is an `int`.
+    unsafe { msg_send![app, processIdentifier] }
+}
+
 pub fn hand_over(_data: &std::path::Path, _link: Option<&str>) -> bool {
-    false
+    let Some(id) = bundle_id() else { return false };
+    let own = std::process::id();
+    NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(&id))
+        .iter()
+        .filter(|app| u32::try_from(process_of(app)) != Ok(own))
+        .any(|app| app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows))
 }
 
 /// A binary outside an app bundle (`cargo run`): the released app is
@@ -253,6 +267,13 @@ pub(super) fn show_window() {
         }
         window.makeKeyAndOrderFront(None);
     }
+}
+
+pub fn come_forward() {
+    show_window();
+    let mtm = MainThreadMarker::new().expect("on the main thread");
+    #[allow(deprecated)]
+    NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
 }
 
 fn window() -> Option<Retained<NSWindow>> {
@@ -412,8 +433,20 @@ pub fn quit(code: u8) {
     }));
 }
 
+/// An app's own dialog: nobody sees what a bundled app prints.
 pub fn fatal(message: &str) {
     eprintln!("Hatch cannot start: {message}");
+    let (Some(_), Some(mtm)) = (bundle_id(), MainThreadMarker::new()) else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    let alert = NSAlert::new(mtm);
+    alert.setMessageText(&NSString::from_str("This application can\u{2019}t start"));
+    alert.setInformativeText(&NSString::from_str(message));
+    #[allow(deprecated)]
+    app.activateIgnoringOtherApps(true);
+    alert.runModal();
 }
 
 /// The Keychain: one generic password per credential name
@@ -455,7 +488,7 @@ pub fn credentials(service: &str) -> Arc<dyn Credentials> {
 
 /// What the menu's own items do, by tag, and whether that shows in the
 /// window.
-const COMMANDS: [(MenuCommand, bool); 12] = [
+const COMMANDS: [(MenuCommand, bool); 14] = [
     (MenuCommand::Desk, true),
     (MenuCommand::Agent, true),
     (MenuCommand::NewChat, true),
@@ -468,6 +501,8 @@ const COMMANDS: [(MenuCommand, bool); 12] = [
     (MenuCommand::OpenOnWeb, false),
     (MenuCommand::ChooseInstance, true),
     (MenuCommand::SignOut, true),
+    (MenuCommand::Reload, true),
+    (MenuCommand::ShowInHatch, false),
 ];
 
 /// An item that does `command` on the instance shown.
@@ -520,8 +555,15 @@ fn submenu(
 /// The menu bar: the app, the instance's sections, editing (so text fields
 /// take the standard shortcuts) and the window. The app delegate answers
 /// for the items of its own, at the end of the responder chain. Only an app
-/// with `updates` has an item about them.
-fn menu_bar(mtm: MainThreadMarker, updates: bool) -> (Retained<NSMenu>, Retained<NSMenu>) {
+/// with `updates` has an item about them. The application `of` one App has
+/// its name and none of what leads elsewhere in Hatch.
+fn menu_bar(
+    mtm: MainThreadMarker,
+    of: Option<&StandaloneApp>,
+    updates: bool,
+) -> (Retained<NSMenu>, Retained<NSMenu>) {
+    let name = name(of);
+    let hatch = of.is_none();
     let bar = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
     let hide_others = item(mtm, "Hide Others", Some(sel!(hideOtherApplications:)), "h");
     hide_others
@@ -531,46 +573,53 @@ fn menu_bar(mtm: MainThreadMarker, updates: bool) -> (Retained<NSMenu>, Retained
     services.setSubmenu(Some(&offered));
     NSApplication::sharedApplication(mtm).setServicesMenu(Some(&offered));
     let about = sel!(orderFrontStandardAboutPanel:);
-    let mut app = vec![item(mtm, "About Hatch", Some(about), "")];
+    let mut app = vec![item(mtm, &format!("About {name}"), Some(about), "")];
     if updates {
         let title = "Check for Updates\u{2026}";
         app.push(item(mtm, title, Some(sel!(hatchUpdate:)), ""));
     }
+    app.push(NSMenuItem::separatorItem(mtm));
+    if hatch {
+        app.extend([
+            command(mtm, "Settings\u{2026}", MenuCommand::Settings, ","),
+            NSMenuItem::separatorItem(mtm),
+            command(
+                mtm,
+                "Switch Instance\u{2026}",
+                MenuCommand::ChooseInstance,
+                "",
+            ),
+        ]);
+    }
     app.extend([
-        NSMenuItem::separatorItem(mtm),
-        command(mtm, "Settings\u{2026}", MenuCommand::Settings, ","),
-        NSMenuItem::separatorItem(mtm),
-        command(
-            mtm,
-            "Switch Instance\u{2026}",
-            MenuCommand::ChooseInstance,
-            "",
-        ),
         command(mtm, "Sign Out\u{2026}", MenuCommand::SignOut, ""),
         NSMenuItem::separatorItem(mtm),
         services,
         NSMenuItem::separatorItem(mtm),
-        item(mtm, "Hide Hatch", Some(sel!(hide:)), "h"),
+        item(mtm, &format!("Hide {name}"), Some(sel!(hide:)), "h"),
         hide_others,
         item(mtm, "Show All", Some(sel!(unhideAllApplications:)), ""),
         NSMenuItem::separatorItem(mtm),
-        item(mtm, "Quit Hatch", Some(sel!(terminate:)), "q"),
+        item(mtm, &format!("Quit {name}"), Some(sel!(terminate:)), "q"),
     ]);
-    submenu(mtm, &bar, "Hatch", app);
+    submenu(mtm, &bar, name, app);
     // The capital letter is Shift's.
     let in_browser = command(mtm, "Open in Browser", MenuCommand::OpenInBrowser, "O");
-    submenu(
-        mtm,
-        &bar,
-        "File",
+    let mut file = if hatch {
         vec![
             command(mtm, "New Chat\u{2026}", MenuCommand::NewChat, "n"),
             NSMenuItem::separatorItem(mtm),
             in_browser,
-            NSMenuItem::separatorItem(mtm),
-            item(mtm, "Close Window", Some(sel!(performClose:)), "w"),
-        ],
-    );
+        ]
+    } else {
+        let in_hatch = command(mtm, "Show in Hatch", MenuCommand::ShowInHatch, "");
+        vec![in_browser, in_hatch]
+    };
+    file.extend([
+        NSMenuItem::separatorItem(mtm),
+        item(mtm, "Close Window", Some(sel!(performClose:)), "w"),
+    ]);
+    submenu(mtm, &bar, "File", file);
     let redo = item(mtm, "Redo", Some(sel!(redo:)), "z");
     redo.setKeyEquivalentModifierMask(NSEventModifierFlags::Shift | NSEventModifierFlags::Command);
     submenu(
@@ -591,25 +640,32 @@ fn menu_bar(mtm: MainThreadMarker, updates: bool) -> (Retained<NSMenu>, Retained
     full_screen.setKeyEquivalentModifierMask(
         NSEventModifierFlags::Control | NSEventModifierFlags::Command,
     );
-    let sidebar = command(mtm, "Toggle Sidebar", MenuCommand::ToggleSidebar, "s");
-    sidebar.setKeyEquivalentModifierMask(
-        NSEventModifierFlags::Control | NSEventModifierFlags::Command,
-    );
-    let view = vec![sidebar, NSMenuItem::separatorItem(mtm), full_screen];
+    let first = if hatch {
+        let sidebar = command(mtm, "Toggle Sidebar", MenuCommand::ToggleSidebar, "s");
+        sidebar.setKeyEquivalentModifierMask(
+            NSEventModifierFlags::Control | NSEventModifierFlags::Command,
+        );
+        sidebar
+    } else {
+        command(mtm, "Reload", MenuCommand::Reload, "r")
+    };
+    let view = vec![first, NSMenuItem::separatorItem(mtm), full_screen];
     submenu(mtm, &bar, "View", view);
-    submenu(
-        mtm,
-        &bar,
-        "Go",
-        vec![
-            command(mtm, "Back", MenuCommand::Back, "["),
-            NSMenuItem::separatorItem(mtm),
-            command(mtm, "Desk", MenuCommand::Desk, "1"),
-            command(mtm, "Agent", MenuCommand::Agent, "2"),
-            command(mtm, "All Apps", MenuCommand::Apps, "3"),
-            command(mtm, "Notifications", MenuCommand::Notifications, "4"),
-        ],
-    );
+    if hatch {
+        submenu(
+            mtm,
+            &bar,
+            "Go",
+            vec![
+                command(mtm, "Back", MenuCommand::Back, "["),
+                NSMenuItem::separatorItem(mtm),
+                command(mtm, "Desk", MenuCommand::Desk, "1"),
+                command(mtm, "Agent", MenuCommand::Agent, "2"),
+                command(mtm, "All Apps", MenuCommand::Apps, "3"),
+                command(mtm, "Notifications", MenuCommand::Notifications, "4"),
+            ],
+        );
+    }
     let window = submenu(
         mtm,
         &bar,
@@ -618,9 +674,12 @@ fn menu_bar(mtm: MainThreadMarker, updates: bool) -> (Retained<NSMenu>, Retained
             item(mtm, "Minimize", Some(sel!(performMiniaturize:)), "m"),
             item(mtm, "Zoom", Some(sel!(performZoom:)), ""),
             NSMenuItem::separatorItem(mtm),
-            item(mtm, "Hatch", Some(sel!(hatchWindow:)), "0"),
+            item(mtm, name, Some(sel!(hatchWindow:)), "0"),
         ],
     );
+    if !hatch {
+        return (bar, window);
+    }
     let help = submenu(
         mtm,
         &bar,
@@ -636,7 +695,12 @@ fn menu_bar(mtm: MainThreadMarker, updates: bool) -> (Retained<NSMenu>, Retained
     (bar, window)
 }
 
-fn main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
+/// What the app is called: Hatch, or the App it is the application of.
+fn name(of: Option<&StandaloneApp>) -> &str {
+    of.map_or("Hatch", |app| &app.name)
+}
+
+fn main_window(mtm: MainThreadMarker, of: Option<&StandaloneApp>) -> Retained<NSWindow> {
     let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(1200.0, 800.0));
     // SAFETY: a plain titled window; it is kept (not released on close)
     // because the app holds it until it quits.
@@ -653,14 +717,19 @@ fn main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
         )
     };
     unsafe { window.setReleasedWhenClosed(false) };
-    window.setTitle(&NSString::from_str("Hatch"));
+    window.setTitle(&NSString::from_str(name(of)));
     // The Window menu has an item of its own for it, which also brings it
     // back once closed: AppKit would list the open window a second time.
     window.setExcludedFromWindowsMenu(true);
-    window.setContentMinSize(NSSize::new(720.0, 520.0));
+    // An App alone may be as narrow as on a phone.
+    window.setContentMinSize(match of {
+        None => NSSize::new(720.0, 520.0),
+        Some(_) => NSSize::new(360.0, 400.0),
+    });
     draw_on(&window, Ground::default());
     window.center();
-    // Where the person left it, from the last run.
+    // Where the person left it, from the last run: in the preferences of
+    // this bundle id, so each application has its own.
     window.setFrameAutosaveName(&NSString::from_str("Hatch"));
     window
 }
@@ -685,19 +754,24 @@ fn end(ended: &RefCell<Option<Box<dyn FnOnce()>>>) {
     ended();
 }
 
-pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
+pub fn run(
+    host: Arc<DesktopHost>,
+    of: Option<StandaloneApp>,
+    ended: Box<dyn FnOnce()>,
+) -> ExitCode {
     let mtm = MainThreadMarker::new().expect("the app starts on the main thread");
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
-    let (bar, windows) = menu_bar(mtm, host.update_item().is_some());
+    let (bar, windows) = menu_bar(mtm, of.as_ref(), host.update_item().is_some());
     app.setMainMenu(Some(&bar));
     app.setWindowsMenu(Some(&windows));
     // The app does not keep its delegate: this does, until `run` returns.
     let delegate = AppDelegate::new(mtm, host.clone());
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
-    let window = main_window(mtm);
+    let window = main_window(mtm, of.as_ref());
     WINDOW.set(Some(MainWindow {
+        name: name(of.as_ref()).to_owned(),
         window: window.clone(),
         engine: None,
     }));

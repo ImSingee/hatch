@@ -4,10 +4,16 @@
 //! - `NAME`: the platform `hello` names.
 //! - `begin()`: what a run does before anything else.
 //! - `os_version()`: the system's version, as the central server is told it.
-//! - `run(host, ended)`: makes the window, starts the first engine once it
+//! - `run(host, app, ended)`: makes the window, starts the first engine once it
 //!   shows ([`spawn_launch`]) and runs the UI thread until the app quits.
 //!   Then stops every engine and calls `ended`, once. macOS may end the
-//!   process there, so `run` need not return.
+//!   process there, so `run` need not return. With `app` the window and the
+//!   menu are that App's.
+//! - `own_app()`: the App this process is the application of (an error where
+//!   the platform makes none).
+//! - `open_in_hatch(link)`: from such an application, opens a `hatch:` link
+//!   in the Hatch it belongs to; whether there is one.
+//! - `come_forward()`: on the UI thread, brings the window to the front.
 //! - `launch_link()`: the `hatch:` link the system started this process with
 //!   as its argument. macOS hands every link to the running app instead.
 //! - `hand_over(data, link)`: has the copy that runs with `data` show its
@@ -55,11 +61,15 @@ mod macos_downloads;
 #[cfg(target_os = "macos")]
 mod macos_notices;
 #[cfg(target_os = "macos")]
+mod macos_standalone;
+#[cfg(target_os = "macos")]
 pub use macos_apps::apps_runner;
 #[cfg(target_os = "macos")]
 pub use macos_downloads::{downloaded, downloads_folder, mark_download};
 #[cfg(target_os = "macos")]
 pub use macos_notices::{notifications, notify, withdraw};
+#[cfg(target_os = "macos")]
+pub use macos_standalone::{open_in_hatch, own_app, say_where};
 
 #[cfg(windows)]
 mod win;

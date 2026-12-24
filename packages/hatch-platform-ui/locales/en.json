@@ -711,5 +711,15 @@
     "browserFailed": "Could not open the browser",
     "signedOutTitle": "You were signed out",
     "signedOutDescription": "Your session ended, for example because the password was changed. Sign in again."
+  },
+  "standalone": {
+    "signInTitle": "Sign in to open %{name}",
+    "newVersion": "A new version of %{name} is available",
+    "reload": "Reload",
+    "archivedTitle": "%{name} is archived",
+    "archivedDescription": "Restore it in Hatch to open it here again.",
+    "unreachableTitle": "Could not load %{name}",
+    "goneTitle": "%{name} isn’t on your instance",
+    "goneDescription": "It may have been deleted, or your account cannot open it."
   }
 }

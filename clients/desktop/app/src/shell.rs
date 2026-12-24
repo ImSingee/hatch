@@ -177,6 +177,14 @@ impl Shell for DesktopShell {
         platform::open_url(url)
     }
 
+    fn open_in_hatch(&self, link: &str) -> bool {
+        platform::open_in_hatch(link)
+    }
+
+    fn come_forward(&self) {
+        platform::on_main(Box::new(platform::come_forward));
+    }
+
     fn ask(&self, question: Question, answer: Agreed) {
         platform::ask(question, answer);
     }

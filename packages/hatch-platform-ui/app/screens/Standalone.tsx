@@ -1,0 +1,238 @@
+/**
+ * The application of one App (`hello`'s `app`): the App in the whole
+ * window, with no sections, list or Desk; signed out, the sign-in to its
+ * instance. The host runs only this App here and hands every link to
+ * anything else to Hatch itself.
+ */
+import { View, cleanup, computed, effect, untracked } from 'nsh';
+import { t } from 'nsh/i18n';
+import {
+  Each,
+  EmptyState,
+  IconAlertTriangle,
+  IconApps,
+  IconArchive,
+  Page,
+  Skeleton,
+  Stack,
+  Toast,
+  signal,
+} from '@hatch/ui';
+import { sessionOf } from '../core/app-sessions';
+import type { AppSummary } from '../core/apps';
+import type { Language } from '../core/account';
+import { Instance } from '../core/instance';
+import { linkTarget } from '../core/links';
+import type { HostApi, HostInstances } from '../host/api';
+import type {
+  HostSession,
+  InstancesListResponse,
+  StandaloneApp,
+} from '../host/contract';
+import { Detail, appActions } from './Apps';
+import { createApps } from './apps-state';
+import { errorText } from './context';
+import { SignIn } from './Instances';
+import { createLanguage } from './language-state';
+
+/** The sign-in of an engine without a session: the instance is the App's. */
+export function StandaloneSignIn(props: {
+  host: HostApi;
+  instances: HostInstances;
+  app: StandaloneApp;
+}) {
+  const list = signal<InstancesListResponse | null>(null);
+  // Only for the note that the last session ended.
+  props.instances.list().then(
+    (read) => list.set(read),
+    (error) => console.warn(`platform-ui: no instances: ${String(error)}`),
+  );
+  return (
+    <SignIn
+      host={props.host}
+      instances={props.instances}
+      origin={props.app.origin}
+      title={t('standalone.signInTitle', { name: props.app.name })}
+      saved={() =>
+        list()?.instances.find(
+          (instance) => instance.origin === props.app.origin,
+        ) ?? null
+      }
+      onGone={() => undefined}
+    />
+  );
+}
+
+/** The App's session here: opened by itself, at a link's route, and again
+ * in a newer version when the user asks. */
+function createStandalone(
+  ctx: { host: HostApi; instance: Instance },
+  own: StandaloneApp,
+) {
+  const { host } = ctx;
+  const state = createApps(ctx);
+  cleanup(state.dispose);
+  const actions = appActions(ctx, state);
+  const session = () => sessionOf(state.sessions(), own.id);
+  const running = () => session()?.kind === 'running';
+  const app = computed<AppSummary | null>(
+    () =>
+      [...state.apps(), ...state.departed()].find(
+        (entry) => entry.id === own.id,
+      ) ?? null,
+  );
+
+  /** The route a link asked for before the App could open. */
+  let route = '';
+  /** The App opened, or the user closed what did: from then on it opens
+   * when they ask. */
+  let begun = false;
+  /** The live version it runs, to tell when a newer one is live. */
+  let version: number | null = null;
+  const open = () => {
+    const now = untracked(app);
+    if (!now?.live) return;
+    begun = true;
+    version = now.version;
+    state.open(now, route);
+    route = '';
+  };
+  // At once, and as soon as there is something to open: the instance
+  // answered after all, or the App was deployed.
+  effect(() => {
+    const now = app();
+    if (now?.live && now.status !== 'archived' && !begun) untracked(open);
+  });
+  const reload = async () => {
+    const now = untracked(app);
+    if (!now) return state.refresh();
+    if (!(await actions.close(now))) return;
+    // What is live now, for the next time a newer version is.
+    await state.refresh();
+    open();
+  };
+  effect(() => {
+    const now = app();
+    if (!running() || now?.version == null || version === null) return;
+    if (now.version === version) return;
+    version = now.version;
+    untracked(() =>
+      Toast.show({
+        title: t('standalone.newVersion', { name: now.name }),
+        action: {
+          label: t('standalone.reload'),
+          onPress: () => void reload(),
+        },
+        // Until the user answers: nothing else says it.
+        duration: 86_400,
+      }),
+    );
+  });
+
+  const go = (to: string) => {
+    route = to;
+    if (begun) open();
+  };
+  if (host.apps) cleanup(host.apps.onNavigate((event) => go(event.route)));
+  if (host.links)
+    cleanup(
+      host.links.onOpen((event) => {
+        const target = linkTarget(event.path, ctx.instance.origin);
+        // The host opens the others in Hatch.
+        if (target?.kind === 'app') go(target.route);
+      }),
+    );
+  if (host.commands)
+    cleanup(
+      host.commands.onCommand(({ command }) => {
+        if (command === 'reload') void reload();
+        else if (command === 'openInBrowser')
+          actions.inBrowser(untracked(app) ?? { slug: own.slug });
+      }),
+    );
+
+  return { state, actions: { ...actions, open }, app, running };
+}
+
+/** The App for one user: built again when the host signs in as another. */
+export function Standalone(props: {
+  host: HostApi;
+  session: NonNullable<HostSession>;
+  token: () => string;
+  app: StandaloneApp;
+  /** The host's `session.expired`, once per token. */
+  expired: (token: string) => void;
+  showIn: (language: Language | null) => void;
+}) {
+  const { host, app: own } = props;
+  const instance = new Instance({
+    origin: props.session.origin,
+    token: props.token,
+    onUnauthenticated: props.expired,
+  });
+  cleanup(() => instance.dispose());
+  const ctx = { host, instance };
+  const language = createLanguage(ctx, props.showIn);
+  void language.load();
+  cleanup(language.dispose);
+
+  const { state, actions, app, running } = createStandalone(ctx, own);
+  const view = () => {
+    const now = app();
+    if (now)
+      return now.status === 'archived' && !running() ? 'archived' : 'app';
+    if (state.loading()) return 'loading';
+    return state.loadFailed() ? 'unreachable' : 'gone';
+  };
+  const build = (key: string) => {
+    switch (key) {
+      case 'app':
+        return (
+          <Detail app={() => app() as AppSummary} actions={actions} bare />
+        );
+      case 'loading':
+        return (
+          <Page title={own.name} hideTitle>
+            <Stack gap="md">
+              <Skeleton />
+              <Skeleton />
+              <Skeleton />
+            </Stack>
+          </Page>
+        );
+      case 'archived':
+        return (
+          <EmptyState
+            icon={IconArchive}
+            title={t('standalone.archivedTitle', { name: own.name })}
+            description={t('standalone.archivedDescription')}
+          />
+        );
+      case 'unreachable':
+        return (
+          <EmptyState
+            icon={IconAlertTriangle}
+            title={t('standalone.unreachableTitle', { name: own.name })}
+            description={errorText(state.loadFailed())}
+            action={{
+              label: t('app.retry'),
+              onPress: () => void state.refresh(),
+            }}
+          />
+        );
+      default:
+        return (
+          <EmptyState
+            icon={IconApps}
+            title={t('standalone.goneTitle', { name: own.name })}
+            description={t('standalone.goneDescription')}
+          />
+        );
+    }
+  };
+  return (
+    <View class="flex-1 self-stretch">
+      <Each of={[view()]}>{(key) => untracked(() => build(key()))}</Each>
+    </View>
+  );
+}

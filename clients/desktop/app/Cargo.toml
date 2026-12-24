@@ -8,6 +8,10 @@ publish.workspace = true
 license.workspace = true
 build = "build.rs"
 
+[lib]
+name = "hatch_desktop"
+path = "src/lib.rs"
+
 [[bin]]
 name = "hatch-desktop"
 path = "src/main.rs"
