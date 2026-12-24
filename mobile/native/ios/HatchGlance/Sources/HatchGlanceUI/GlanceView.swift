@@ -358,6 +358,9 @@
     struct GlanceButtonView: View {
         let node: GlanceButton
         let context: GlanceContext
+        #if canImport(WidgetKit)
+            @Environment(\.widgetRenderingMode) private var renderingMode
+        #endif
 
         var body: some View {
             #if canImport(AppIntents)
@@ -372,8 +375,8 @@
                     .buttonBorderShape(.capsule)
                     // The capsule is filled with the color, opaque: its label is
                     // white or black, whichever reads at 4.5:1 or better on it.
-                    .tint(fill.color)
-                    .foregroundStyle(fill.label.color)
+                    .tint(fill.color.opacity(keepsColors ? 1 : 0.25))
+                    .foregroundStyle(keepsColors ? fill.label.color : .white)
                     // Whatever of the label fits, VoiceOver reads all of it.
                     .accessibilityLabel(Text(node.label))
                 } else {
@@ -381,6 +384,17 @@
                 }
             #else
                 label
+            #endif
+        }
+
+        /// False where iOS keeps only the opacity of what is drawn (the
+        /// Tinted and Clear Home Screens): a label on an opaque capsule
+        /// would be one blob with it.
+        private var keepsColors: Bool {
+            #if canImport(WidgetKit)
+                renderingMode == .fullColor
+            #else
+                true
             #endif
         }
 

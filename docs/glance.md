@@ -114,7 +114,9 @@ unknown fields, and use the default for an unknown value.
   `glanceThemeColors` gives for it and draws that theme's surface, so no
   built-in color is drawn on a custom surface. A button is a capsule filled with its
   color (opaque); its label and icon are white or black, whichever reads
-  better on it, which is at least 4.5:1 on any color. Theme colors are
+  better on it, which is at least 4.5:1 on any color. Where iOS keeps only
+  the opacity of what a widget draws (the Tinted and Clear Home Screens), the
+  capsule is see-through, so the label still reads. Theme colors are
   opaque: a user theme color that is not (`#FFFFFF00`, say) is ignored and
   the built-in one is drawn, on both platforms.
 - **Icons** are drawn from their SVG path data on a 24-point grid as a

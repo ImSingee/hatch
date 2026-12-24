@@ -109,6 +109,29 @@
             XCTAssertFalse(pixels(image).contains { !$0.near(Pixel(r: 255, g: 255, b: 255, a: 255)) })
         }
 
+        #if canImport(WidgetKit)
+            /// The Tinted and Clear Home Screens keep only the opacity of what
+            /// a widget draws, and give it one color.
+            func testAButtonsLabelReadsByItsOpacityAlone() throws {
+                let document = try JSONDecoder().decode(
+                    GlanceDocument.self,
+                    from: Data(
+                        #"{"v":1,"layouts":{"small":{"type":"button","label":"WWWWWW","action":"add"}}}"#.utf8))
+                let view = GlanceView(document: document, family: .small, appId: "app1", source: .widget(id: "w"))
+                    .frame(width: 170, height: 170)
+                    .environment(\.widgetRenderingMode, .accented)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                let image = try XCTUnwrap(renderer.cgImage)
+                keep(image, "button-accented")
+                let drawn = pixels(image)
+                let label = drawn.filter { $0.a > 220 }.count
+                let capsule = drawn.filter { (20...110).contains($0.a) }.count
+                XCTAssertGreaterThan(label, 200)
+                XCTAssertGreaterThan(capsule, label, "the capsule is see-through behind the label")
+            }
+        #endif
+
         func testAnIconDrawsItsOutline() throws {
             let view = GlanceIconView(icon: "circle-check", size: 28).foregroundStyle(Color.black)
                 .frame(width: 28, height: 28).background(Color.white)
