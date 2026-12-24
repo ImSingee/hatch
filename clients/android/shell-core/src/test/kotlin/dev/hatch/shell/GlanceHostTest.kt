@@ -1,0 +1,341 @@
+package dev.hatch.shell
+
+import dev.hatch.app.core.PlatformException
+import java.io.File
+import java.io.IOException
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
+
+/** What the host keeps and shows of the Apps' widgets and activities, and when it goes. */
+@OptIn(ExperimentalCoroutinesApi::class)
+class GlanceHostTest {
+    private val directory = kotlin.io.path.createTempDirectory("glances").toFile()
+
+    @AfterTest
+    fun clean() {
+        directory.deleteRecursively()
+    }
+
+    /** An instance with Apps whose grants, widgets and activities a test sets. */
+    private class Instance : GlanceSource {
+        val apps = linkedMapOf<String, GlanceApp>()
+        val grants = mutableMapOf<String, GlanceGrants>()
+        val widgets = mutableMapOf<String, List<GlanceWidget>>()
+        val activities = mutableMapOf<String, List<GlanceActivity>>()
+        val asked = mutableListOf<String>()
+        var failure: Exception? = null
+        val failures = mutableMapOf<String, Exception>()
+        var hold: suspend () -> Unit = {}
+
+        fun app(id: String, vararg held: String, declared: Set<String> = held.toSet()) {
+            apps[id] = GlanceApp(id, "$id-slug", "App $id", 1, archived = false)
+            grants[id] = GlanceGrants(declared, held.toSet())
+        }
+
+        private suspend fun <T> answer(call: String, app: String?, value: () -> T): T {
+            asked += if (app == null) call else "$call $app"
+            yield()
+            hold()
+            failure?.let { throw it }
+            failures[app]?.let { throw it }
+            return value()
+        }
+
+        override suspend fun apps() = answer("apps", null) { apps.values.toList() }
+
+        override suspend fun grants(appId: String) = answer("grants", appId) { grants.getValue(appId) }
+
+        override suspend fun widgets(appId: String) = answer("widgets", appId) { widgets[appId].orEmpty() }
+
+        override suspend fun activities(appId: String) = answer("activities", appId) { activities[appId].orEmpty() }
+
+        override suspend fun theme(): GlanceSurface? = answer("theme", null) { null }
+    }
+
+    private class System : GlanceSystem {
+        val up = mutableMapOf<String, GlanceNotification>()
+        val alerts = mutableListOf<String>()
+        var changed = emptySet<Int>()
+        var needed: Boolean? = null
+
+        override fun widgetsChanged(ids: Set<Int>) {
+            changed = changed + ids
+        }
+
+        override fun show(origin: String, notification: GlanceNotification, surface: GlanceSurface?, alert: Boolean) {
+            up[notification.activity.id] = notification
+            if (alert) alerts += notification.activity.id
+        }
+
+        override fun cancel(origin: String, activityId: String) {
+            up.remove(activityId)
+        }
+
+        override fun shown(origin: String): Set<String> = up.keys.toSet()
+
+        override fun refreshNeeded(needed: Boolean) {
+            this.needed = needed
+        }
+    }
+
+    private val instance = Instance()
+    private val system = System()
+    private var session: Pair<String, HostUser>? = "token-1" to HostUser("u1", "Avery", null)
+    private val refused = mutableListOf<String>()
+    private var time = 1_800_000_000_000L
+
+    private fun TestScope.host() =
+        GlanceHost(
+            GlanceFiles(directory),
+            backgroundScope,
+            { origin -> session.takeIf { origin == ORIGIN } },
+            { _, _ -> instance },
+            system,
+            { _, token -> refused += token },
+            now = { time },
+            io = coroutineContext[ContinuationInterceptor]!!,
+        )
+
+    private fun document(text: String) = mapOf("v" to 1, "layouts" to mapOf("small" to mapOf("type" to "text", "text" to text)))
+
+    private fun activity(id: String, text: String = id, active: Boolean = true, dismissAt: Long? = null) =
+        GlanceActivity(id, document(text), active, startedAt = time, updatedAt = time, staleAt = null, dismissAt = dismissAt)
+
+    private suspend fun GlanceHost.placeFirst(id: Int = 7) {
+        val choice = choices(listOf(ORIGIN)).single().choices.first()
+        assertTrue(place(id, choice))
+        assertEquals(GlanceSync.Done, sync(ORIGIN))
+    }
+
+    private fun GlanceHost.shownText(id: Int = 7) =
+        ((assertIs<GlanceWidgetView.Shown>(views.value[id]).document["layouts"] as Map<*, *>)["small"] as Map<*, *>)["text"]
+
+    private fun widgetApp() {
+        instance.app("water", "widget", "live-activity")
+        instance.widgets["water"] = listOf(GlanceWidget("today", document("5 of 8")))
+        instance.activities["water"] = listOf(activity("01A"))
+    }
+
+    /** Everything the instance's file holds, as text: what an App sent must not be in it once it was cleared. */
+    private fun kept(): String = directory.walk().filter(File::isFile).joinToString("\n") { it.readText() }
+
+    @Test
+    fun `a placed widget and an activity follow the instance`() = runTest {
+        widgetApp()
+        val host = host()
+        host.placeFirst()
+        assertEquals("5 of 8", host.shownText())
+        assertEquals(setOf("01A"), system.up.keys)
+        assertEquals(true, system.needed)
+
+        instance.widgets["water"] = listOf(GlanceWidget("today", document("6 of 8")))
+        instance.activities["water"] = listOf(activity("01A", "later"))
+        system.changed = emptySet()
+        host.sync(ORIGIN)
+        assertEquals("6 of 8", host.shownText())
+        assertEquals(setOf(7), system.changed)
+        assertEquals(document("later"), system.up.getValue("01A").activity.document)
+        // It alerted when it started, not when it changed.
+        assertEquals(listOf("01A"), system.alerts)
+
+        // Ended: gone at once, or at its dismissal time.
+        instance.activities["water"] = listOf(activity("01A", active = false, dismissAt = time + 1000))
+        host.sync(ORIGIN)
+        assertEquals(setOf("01A"), system.up.keys)
+        time += 2000
+        host.sync(ORIGIN)
+        assertEquals(emptySet(), system.up.keys)
+    }
+
+    @Test
+    fun `only an App that holds the grant shows anything`() = runTest {
+        instance.app("water", declared = setOf("widget", "live-activity"))
+        instance.widgets["water"] = listOf(GlanceWidget("today", document("secret")))
+        // The platform lists an App's activities whatever its grant.
+        instance.activities["water"] = listOf(activity("01A", "secret"))
+        val host = host()
+        host.sync(ORIGIN)
+        assertEquals(emptyMap<String, GlanceNotification>(), system.up)
+        assertFalse("activities water" in instance.asked)
+        assertFalse("secret" in kept())
+        // One grant is not the other.
+        instance.grants["water"] = GlanceGrants(setOf("widget", "live-activity"), setOf("widget"))
+        host.placeFirst()
+        assertIs<GlanceWidgetView.Shown>(host.views.value[7])
+        assertEquals(emptyMap<String, GlanceNotification>(), system.up)
+    }
+
+    @Test
+    fun `a revoked grant clears what the App sent, and a new one brings it back`() = runTest {
+        widgetApp()
+        val host = host()
+        host.placeFirst()
+        instance.grants["water"] = GlanceGrants(setOf("widget", "live-activity"), emptySet())
+        host.sync(ORIGIN)
+        assertEquals(GlanceWidgetView.Refused, host.views.value[7])
+        assertEquals(emptySet(), system.up.keys)
+        assertFalse("5 of 8" in kept() || "01A" in kept())
+
+        widgetApp()
+        host.sync(ORIGIN)
+        assertEquals("5 of 8", host.shownText())
+        assertEquals(setOf("01A"), system.up.keys)
+    }
+
+    @Test
+    fun `an archived or deleted App clears what it sent`() = runTest {
+        for (gone in listOf<(GlanceApp) -> Unit>({ instance.apps[it.id] = it.copy(archived = true) }, { instance.apps.remove(it.id) })) {
+            widgetApp()
+            val host = host()
+            host.placeFirst()
+            assertEquals(setOf("01A"), system.up.keys)
+            gone(instance.apps.getValue("water"))
+            host.sync(ORIGIN)
+            assertEquals(GlanceWidgetView.Refused, host.views.value[7])
+            assertEquals(emptySet(), system.up.keys)
+            assertFalse("5 of 8" in kept())
+            host.signedOut(ORIGIN)
+        }
+    }
+
+    @Test
+    fun `signing out leaves nothing, not even which widget was placed`() = runTest {
+        widgetApp()
+        val host = host()
+        host.placeFirst()
+        system.changed = emptySet()
+        session = null
+        host.signedOut(ORIGIN)
+        assertEquals(null, host.views.value[7])
+        assertEquals(setOf(7), system.changed)
+        assertEquals(emptySet(), system.up.keys)
+        assertEquals("", kept())
+        assertEquals(false, system.needed)
+        assertEquals(null, host.placement(7))
+    }
+
+    @Test
+    fun `an answer that comes after a sign-out is not kept`() = runTest {
+        widgetApp()
+        val host = host()
+        host.placeFirst()
+        val gate = CompletableDeferred<Unit>()
+        instance.hold = { gate.await() }
+        val sync = async { host.sync(ORIGIN) }
+        runCurrent()
+        // Signed out and in again as the same user meanwhile.
+        session = null
+        host.signedOut(ORIGIN)
+        session = "token-2" to HostUser("u1", "Avery", null)
+        gate.complete(Unit)
+        sync.await()
+        assertEquals(null, host.views.value[7])
+        assertEquals(emptySet(), system.up.keys)
+        assertEquals("", kept())
+    }
+
+    @Test
+    fun `an ended session keeps only the placement, for the same account`() = runTest {
+        widgetApp()
+        val host = host()
+        host.placeFirst()
+        val signedIn = session
+        session = null
+        host.expired(ORIGIN)
+        runCurrent()
+        assertEquals(GlanceWidgetView.SignedOut(ORIGIN), host.views.value[7])
+        assertEquals(emptySet(), system.up.keys)
+        assertFalse("5 of 8" in kept() || "App water" in kept())
+
+        session = signedIn
+        host.sync(ORIGIN)
+        assertEquals("5 of 8", host.shownText())
+
+        // Another account's session: the placement was not its own.
+        session = null
+        host.expired(ORIGIN)
+        session = "token-3" to HostUser("u2", "Blake", null)
+        host.sync(ORIGIN)
+        assertEquals(null, host.views.value[7])
+    }
+
+    @Test
+    fun `an instance that does not answer changes nothing`() = runTest {
+        widgetApp()
+        instance.app("other", "live-activity")
+        instance.activities["other"] = listOf(activity("01B"))
+        val host = host()
+        host.placeFirst()
+        for (failure in listOf(IOException("offline"), PlatformException("unavailable", message = "restarting"))) {
+            instance.failure = failure
+            assertEquals(GlanceSync.Incomplete, host.sync(ORIGIN))
+            assertEquals("5 of 8", host.shownText())
+            assertEquals(setOf("01A", "01B"), system.up.keys)
+        }
+        assertEquals(emptyList(), refused)
+        // One App's failure leaves the others read.
+        instance.failure = null
+        instance.failures["water"] = PlatformException("internal", message = "broken")
+        instance.activities["other"] = emptyList()
+        assertEquals(GlanceSync.Incomplete, host.sync(ORIGIN))
+        assertEquals("5 of 8", host.shownText())
+        assertEquals(setOf("01A"), system.up.keys)
+
+        instance.failure = PlatformException("unauthenticated", message = "Sign in")
+        host.sync(ORIGIN)
+        assertEquals(listOf("token-1"), refused)
+    }
+
+    @Test
+    fun `an activity swiped away stays away, and one lost to a restart comes back`() = runTest {
+        widgetApp()
+        val host = host()
+        host.sync(ORIGIN)
+        system.up.clear()
+        // The process starts again after the device did.
+        val again = host()
+        again.sync(ORIGIN)
+        assertEquals(setOf("01A"), system.up.keys)
+        assertEquals(listOf("01A"), system.alerts)
+
+        system.up.clear()
+        again.dismissed(ORIGIN, "01A")
+        instance.activities["water"] = listOf(activity("01A", "changed"))
+        again.sync(ORIGIN)
+        assertEquals(emptySet(), system.up.keys)
+        // Kept across a restart too.
+        host().sync(ORIGIN)
+        assertEquals(emptySet(), system.up.keys)
+    }
+
+    @Test
+    fun `an App that declares no glance is asked about once per deployment`() = runTest {
+        instance.app("plain")
+        val host = host()
+        host.sync(ORIGIN)
+        host.sync(ORIGIN)
+        assertEquals(1, instance.asked.count { it == "grants plain" })
+        assertEquals(false, system.needed)
+        instance.app("plain", "live-activity")
+        instance.apps["plain"] = instance.apps.getValue("plain").copy(version = 2)
+        instance.activities["plain"] = listOf(activity("01C"))
+        host.sync(ORIGIN)
+        assertEquals(setOf("01C"), system.up.keys)
+    }
+
+    private companion object {
+        const val ORIGIN = "https://hatch.example.test"
+    }
+}

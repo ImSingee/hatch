@@ -34,6 +34,16 @@ class ShellActivity : ComponentActivity() {
             shell.localNetworkAnswered(granted)
         }
 
+    /** Android 13's notification permission, asked once a Live Activity is there to show (`Glances`). */
+    private val notifications =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) shell.glances.syncSoon()
+        }
+
+    fun requestNotifications() {
+        notifications.launch(Glances.NOTIFICATIONS)
+    }
+
     /** Who waits for the files of the system's picker. */
     private var picking: ((List<Uri>?) -> Unit)? = null
     private val picker =

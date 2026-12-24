@@ -2,7 +2,8 @@
 
 A native App can show a small layout outside its window: a home-screen
 widget (`widget` native capability) and a Live Activity on the iPhone lock
-screen and Dynamic Island (`live-activity`). These are not Desk widgets
+screen and Dynamic Island, or an ongoing notification on Android
+(`live-activity`). These are not Desk widgets
 ([Widgets](frontend-widgets.md)): the App's **backend** sends a layout, the
 platform stores or pushes it, and the phone draws it without running the
 App. Declare the capability in `app.native` and get it granted
@@ -90,7 +91,28 @@ await glance.liveActivities.end({ key: 'order-1042' });
 - **Live Activity content goes to Apple unencrypted.** Never put secrets or
   private details in one; use a widget or a notification for those.
 - Results say where the push went: `delivery.ios` counts devices, sent and
-  failed; Android has no Live Activities (`android: "unsupported"`).
+  failed. Nothing is pushed to Android (`android: "unsupported"`), whose app
+  reads the App's widgets and activities itself.
+
+## On Android
+
+The Android app fetches: at once while it is open, right after the App called
+its backend from that phone or a button was tapped there, and otherwise
+every 15 minutes at best, later while the phone sleeps. Tell the user so
+when the App depends on it, and design for it:
+
+- Do not count on an Android phone showing a change the backend made on its
+  own within minutes. For something urgent, also send a notification.
+- Show times that stay true ("Arrives 18:40"), not ones that age ("12 min").
+- A Live Activity is a notification with fixed parts, so its `lock` layout
+  is read, not drawn: the largest text is the title, the other texts one
+  line, the first `Progress` or `Gauge` the bar, the first icon and up to
+  three buttons. Give `lock` one clear title and short texts, and a
+  `compactTrailing` text for the status bar's chip. `alert` is not shown.
+- Widgets are drawn as laid out. The user adds Hatch's "App widget" to the
+  home screen and picks the App's widget by its id, so give widgets ids that
+  read well (`today`, `next-delivery`), and send each widget once before the
+  user looks for it.
 
 ## Buttons
 
@@ -111,11 +133,11 @@ if (
 
 Await everything the handler does (storage writes included) before it
 returns: the tap ends when it returns, and the engine stops right after.
-A tap has 25 s; on iOS a repeated tap of the same App waits for the one
-before it within that time.
+A tap has 25 s; a repeated tap of the same App waits for the one before it
+within that time.
 
-A tap on a locked device runs nothing until the user unlocks it (iOS asks
-to unlock; Android drops the tap), so a button never acts for whoever holds
+A tap on a locked device runs nothing until the user unlocks it (iOS, and
+Android for a Live Activity, ask to unlock; Android drops a widget's tap), so a button never acts for whoever holds
 a locked phone.
 
 Inspect what an App stored with `hatch app glance widgets <app>` and

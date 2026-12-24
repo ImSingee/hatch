@@ -964,7 +964,8 @@ page: pass `nextCursor` as `--cursor` for the next page of `--limit` entries
 (default 50, at most 100). `app glance end` ends an active activity on every
 signed-in iOS device that holds its update token, and prints `{ activity,
 delivery }` with `delivery.ios` `{ devices, sent, failed }` and
-`delivery.android` `unsupported` (Android has no Live Activity). Ending needs
+`delivery.android` `unsupported` (nothing is pushed to Android; its app
+takes the activity down when it next reads the App's activities). Ending needs
 no grant. Device tokens are never printed.
 
 Errors: a missing App or activity id, a malformed activity id or cursor, an

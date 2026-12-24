@@ -1,6 +1,7 @@
 Protocol Buffers
 https://github.com/protocolbuffers/protobuf
-A copy of its Java library is part of Tink (com.google.crypto.tink:tink-android).
+A copy of its Java library is part of Tink (com.google.crypto.tink:tink-android)
+and of Jetpack Glance (androidx.glance:glance-appwidget-external-protobuf).
 
 Copyright 2008 Google Inc.  All rights reserved.
 

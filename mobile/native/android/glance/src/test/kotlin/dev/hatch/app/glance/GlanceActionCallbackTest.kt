@@ -41,7 +41,10 @@ class GlanceActionCallbackTest {
 
     private fun tap(parameters: ActionParameters): List<GlanceActionRequest> {
         val received = mutableListOf<GlanceActionRequest>()
-        GlanceActionCenter.handler = { _, request -> received.add(request) }
+        GlanceActionCenter.handler = { _, id, request ->
+            assertEquals(glanceId, id)
+            received.add(request)
+        }
         runBlocking { GlanceActionCallback().onAction(context, glanceId, parameters) }
         return received
     }

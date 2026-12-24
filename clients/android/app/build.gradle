@@ -4,6 +4,8 @@
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
+    // Home-screen widgets are Glance composables.
+    id 'org.jetbrains.kotlin.plugin.compose'
 }
 
 def assets = rootProject.file('build/assets')
@@ -98,7 +100,10 @@ android {
         }
     }
 
-    buildFeatures { buildConfig true }
+    buildFeatures {
+        buildConfig true
+        compose true
+    }
 
     sourceSets {
         main.assets.srcDirs += assets
@@ -124,6 +129,8 @@ kotlin {
 
 dependencies {
     implementation project(':shell-core')
+    // The glance interpreter, with Jetpack Glance.
+    implementation project(':hatch-app-glance')
     implementation 'com.longbridge.nsh:nsh:0.11.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
     implementation 'androidx.activity:activity:1.11.0'
@@ -132,6 +139,7 @@ dependencies {
     implementation 'androidx.webkit:webkit:1.14.0'
     implementation 'androidx.window:window:1.5.1'
     implementation 'androidx.lifecycle:lifecycle-process:2.10.0'
+    implementation 'androidx.work:work-runtime:2.10.5'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test:core:1.6.1'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
@@ -157,10 +165,13 @@ tasks.named('preBuild') {
 // without its notice.
 def libraryNotices = layout.buildDirectory.dir('generated/notices')
 def apache = ['The Apache Software License, Version 2.0', 'Apache License, Version 2.0', 'The Apache License, Version 2.0', 'Apache-2.0', 'Apache 2.0', 'Apache License 2.0']
+// Under another license, with a notice of its own in src/main/assets/notices.
+def ownNotice = ['androidx.glance:glance-appwidget-external-protobuf': 'protobuf.txt']
 def noticesTask = tasks.register('libraryNotices') {
     def output = libraryNotices.map { it.file('notices/libraries.txt') }
     def runtime = configurations.named('releaseRuntimeClasspath')
-    inputs.files(runtime)
+    // The bundled libraries only: a project of this build has no single file to take.
+    inputs.files(runtime.map { it.incoming.artifactView { componentFilter { it instanceof ModuleComponentIdentifier } }.files })
     outputs.file(output)
     notCompatibleWithConfigurationCache('resolves POMs')
     doLast {
@@ -179,7 +190,7 @@ def noticesTask = tasks.register('libraryNotices') {
         def modules = runtime.get().incoming.resolutionResult.allComponents
             .collect { it.id }.findAll { it instanceof ModuleComponentIdentifier && it.group != 'com.longbridge.nsh' }
             .sort { "${it.group}:${it.module}" }
-        def lines = modules.collect { id ->
+        def lines = modules.findAll { !ownNotice.containsKey("${it.group}:${it.module}".toString()) }.collect { id ->
             def licenses = licensesOf(id.group, id.module, id.version, 0)
             if (!licenses || !licenses.every { it in apache }) {
                 throw new GradleException("No known license for ${id.displayName}: ${licenses}. Add its notice before shipping it.")

@@ -47,8 +47,10 @@ object GlanceActionKeys {
  */
 object GlanceActionCenter {
     /**
-     * Runs a tap. Glance 1.2.0 calls it in one of two places, and the
-     * handler must work in both:
+     * Runs a tap on the widget placed as `glanceId`, which tells the host
+     * app whose widget it is (an App id alone does not name its instance).
+     * Glance 1.2.0 calls it in one of two places, and the handler must work
+     * in both:
      *
      * - Usually inside its action broadcast receiver, which Glance holds
      *   open (`goAsync`) until the handler returns.
@@ -72,7 +74,7 @@ object GlanceActionCenter {
      * A host app that cannot rely on 25 s fitting uses the hand-off; a
      * worker has minutes.
      */
-    @Volatile var handler: (suspend (context: Context, request: GlanceActionRequest) -> Unit)? = null
+    @Volatile var handler: (suspend (context: Context, glanceId: GlanceId, request: GlanceActionRequest) -> Unit)? = null
 
     /**
      * Whether the device is locked, when a tap reaches the callback. A tap
@@ -99,7 +101,7 @@ class GlanceActionCallback : ActionCallback {
             Log.i("HatchGlance", "Ignored the glance action ${request.actionId} of App ${request.appId}: the device is locked.")
             return
         }
-        GlanceActionCenter.handler?.invoke(context, request)
+        GlanceActionCenter.handler?.invoke(context, glanceId, request)
     }
 }
 

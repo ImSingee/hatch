@@ -1,0 +1,261 @@
+package dev.hatch.client
+
+import android.app.KeyguardManager
+import android.app.NotificationManager
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Log
+import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import dev.hatch.app.core.GlanceActionRequest
+import dev.hatch.app.core.GlanceActionResult
+import dev.hatch.app.glance.GlanceActionCenter
+import dev.hatch.shell.GlanceCapability
+import dev.hatch.shell.GlanceFiles
+import dev.hatch.shell.GlanceHost
+import dev.hatch.shell.GlanceNotification
+import dev.hatch.shell.GlanceSurface
+import dev.hatch.shell.GlanceSync
+import dev.hatch.shell.GlanceSystem
+import dev.hatch.shell.GlanceTaps
+import dev.hatch.shell.InstanceGlanceSource
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * The Apps' home-screen widgets ([HatchWidget]) and Live Activities
+ * ([GlanceNotifications]) on this device: when they are read again
+ * (`docs/glance.md`, "Android"). Android gets no push, so that is while the
+ * app is in front, after an App called its backend, after a tap, and every
+ * 15 minutes at best while the app is closed ([GlanceRefreshWorker]).
+ * On the main thread, but for [appCalled].
+ */
+class Glances(private val app: HatchApplication, private val shell: Shell) : GlanceSystem {
+    private val notifications = GlanceNotifications(app)
+    val headless = HeadlessApps(app, shell)
+    private val taps = GlanceTaps(headless::act)
+
+    val host =
+        GlanceHost(
+            GlanceFiles(BuiltInPlatformUi.glances(app)),
+            shell.scope,
+            shell.instances::session,
+            { origin, token -> InstanceGlanceSource(origin, token, shell.transport, shell.network) },
+            this,
+            shell::sessionRefused,
+            failed = { _, error -> Log.i(TAG, "a glance refresh did not finish: $error") },
+        )
+
+    private var polling: Job? = null
+    private val called = mutableMapOf<String, Job>()
+
+    init {
+        GlanceActionCenter.handler = { context, glanceId, request ->
+            val id = GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
+            withContext(Dispatchers.Main) {
+                host.loaded()
+                // Whose widget it is now: one that shows another App since it was drawn does nothing.
+                host.placement(id)?.takeIf { (_, at) -> at.appId == request.appId && at.widgetId == request.source.id }?.first
+            }?.let { origin -> GlanceTapWorker.enqueue(context, origin, request) }
+        }
+    }
+
+    // When it is read
+
+    /** The app came to the front, or left it. */
+    fun setForeground(active: Boolean) {
+        polling?.cancel()
+        polling =
+            if (!active) null
+            else
+                shell.scope.launch {
+                    while (true) {
+                        syncAll()
+                        // Without a widget or an App with activities, only a new grant or deployment would change anything.
+                        delay(if (host.refreshNeeded) POLL_MILLIS else IDLE_POLL_MILLIS)
+                    }
+                }
+    }
+
+    /** Reads every instance signed in to, now. */
+    suspend fun syncAll(): GlanceSync {
+        host.loaded()
+        return shell.instances.origins.map { sync(it) }.firstOrNull { it == GlanceSync.Incomplete } ?: GlanceSync.Done
+    }
+
+    private suspend fun sync(origin: String): GlanceSync =
+        try {
+            host.sync(origin)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.e(TAG, "a glance refresh failed", error)
+            GlanceSync.Incomplete
+        }
+
+    fun syncSoon() {
+        shell.scope.launch { syncAll() }
+    }
+
+    /** An App on [origin] called its backend, which may have sent a new layout; a burst of calls is read once. */
+    fun appCalled(origin: String) {
+        shell.scope.launch {
+            called.remove(origin)?.cancel()
+            called[origin] =
+                shell.scope.launch {
+                    delay(SETTLE_MILLIS)
+                    called.remove(origin)
+                    sync(origin)
+                }
+        }
+    }
+
+    /** A button of a glance of [origin] was tapped at [tappedAt]: runs its App, then reads what that changed. */
+    suspend fun tapped(origin: String, request: GlanceActionRequest, tappedAt: Long): GlanceActionResult {
+        host.loaded()
+        val result = taps.run(origin, request, tappedAt)
+        sync(origin)
+        return result
+    }
+
+    fun expired(origin: String) {
+        headless.stop(origin)
+        host.expired(origin)
+    }
+
+    // GlanceSystem
+
+    override fun widgetsChanged(ids: Set<Int>) {
+        shell.scope.launch(Dispatchers.Default) {
+            val manager = GlanceAppWidgetManager(app)
+            for (id in ids) {
+                try {
+                    HatchWidget().update(app, manager.getGlanceIdBy(id))
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    // Taken off the home screen meanwhile.
+                    Log.i(TAG, "widget $id was not drawn: $error")
+                }
+            }
+        }
+    }
+
+    override fun show(origin: String, notification: GlanceNotification, surface: GlanceSurface?, alert: Boolean) {
+        if (!notifications.show(origin, notification, surface, alert)) askForNotifications()
+    }
+
+    override fun cancel(origin: String, activityId: String) = notifications.cancel(origin, activityId)
+
+    override fun shown(origin: String): Set<String> = notifications.shown(origin)
+
+    /** What the periodic work was set to last, and what it should be. */
+    private var scheduled: Boolean? = null
+    private var needed = false
+    private val scheduling = Mutex()
+
+    override fun refreshNeeded(needed: Boolean) {
+        this.needed = needed
+        if (scheduled == needed) return
+        shell.scope.launch {
+            scheduling.withLock {
+                val next = this@Glances.needed
+                if (scheduled == next) return@withLock
+                withContext(Dispatchers.Default) { GlanceRefreshWorker.schedule(app, next) }
+                scheduled = next
+            }
+        }
+    }
+
+    // The notification permission
+
+    private var unshown = false
+
+    private fun askForNotifications() {
+        unshown = true
+        val screen = shell.shownScreen ?: return
+        if (Build.VERSION.SDK_INT < 33 || app.checkSelfPermission(NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        // Asked once: the user's answer, or the system settings, decide from then on.
+        val asked = app.getSharedPreferences("glances", Context.MODE_PRIVATE)
+        if (asked.getBoolean(ASKED, false)) return
+        asked.edit().putBoolean(ASKED, true).apply()
+        screen.requestNotifications()
+    }
+
+    /** A screen is there: an activity that could not be shown for want of the permission asks for it now. */
+    fun screenAttached() {
+        if (unshown) shell.scope.launch { askForNotifications() }
+    }
+
+    companion object {
+        const val NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
+        private const val ASKED = "asked-for-notifications"
+        private const val TAG = "HatchGlances"
+        private const val POLL_MILLIS = 30_000L
+        private const val IDLE_POLL_MILLIS = 5 * 60_000L
+
+        /** After a call, for a layout the backend sends just after it answered. */
+        private const val SETTLE_MILLIS = 1_000L
+
+        /** The glance capabilities this device offers Apps: widgets only where a home screen takes them. */
+        fun offered(context: Context): Set<String> =
+            setOfNotNull(
+                GlanceCapability.WIDGET.takeIf { context.packageManager.hasSystemFeature(PackageManager.FEATURE_APP_WIDGETS) },
+                GlanceCapability.LIVE_ACTIVITY.takeIf { context.getSystemService(NotificationManager::class.java) != null },
+            )
+
+        /** Whether a tap must run nothing; a device whose lock cannot be read counts as locked. */
+        fun locked(context: Context): Boolean = context.getSystemService(KeyguardManager::class.java)?.isDeviceLocked ?: true
+    }
+}
+
+/** Reads the widgets and activities again while the app is closed. */
+class GlanceRefreshWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        val glances = (applicationContext as HatchApplication).shell.glances
+        val done = withContext(Dispatchers.Main) { glances.syncAll() }
+        return if (done == GlanceSync.Incomplete && runAttemptCount < RETRIES) Result.retry() else Result.success()
+    }
+
+    companion object {
+        private const val PERIODIC = "glance-refresh"
+        private const val ONCE = "glance-refresh-once"
+
+        /** Then the next period reads it. */
+        private const val RETRIES = 2
+        private val ONLINE = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+
+        /** Every 15 minutes, the shortest period Android gives, and later while the device sleeps; or no more. */
+        fun schedule(context: Context, needed: Boolean) {
+            val work = WorkManager.getInstance(context)
+            if (!needed) {
+                work.cancelUniqueWork(PERIODIC)
+                return
+            }
+            val request = PeriodicWorkRequestBuilder<GlanceRefreshWorker>(15, TimeUnit.MINUTES).setConstraints(ONLINE).build()
+            work.enqueueUniquePeriodicWork(PERIODIC, ExistingPeriodicWorkPolicy.KEEP, request)
+        }
+
+        /** Once, as soon as there is a network. */
+        fun now(context: Context) {
+            val request = OneTimeWorkRequestBuilder<GlanceRefreshWorker>().setConstraints(ONLINE).build()
+            WorkManager.getInstance(context).enqueueUniqueWork(ONCE, ExistingWorkPolicy.KEEP, request)
+        }
+    }
+}

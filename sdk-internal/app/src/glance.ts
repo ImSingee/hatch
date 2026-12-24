@@ -145,7 +145,8 @@ export type GlanceActivity = {
 
 /**
  * Where a push went. iOS: devices addressed, accepted by APNs, refused.
- * Android has no Live Activities, so it is always `unsupported`.
+ * Nothing is pushed to Android, so it is always `unsupported`: the Android app
+ * reads the activities itself.
  */
 export type GlanceDelivery = {
   ios: { devices: number; sent: number; failed: number };

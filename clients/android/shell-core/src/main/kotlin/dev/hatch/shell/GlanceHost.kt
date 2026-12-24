@@ -1,0 +1,517 @@
+package dev.hatch.shell
+
+import dev.hatch.app.core.PlatformException
+import dev.hatch.app.core.glance.GlanceDocument
+import java.io.IOException
+import kotlin.coroutines.CoroutineContext
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/** What a placed home-screen widget draws. */
+sealed class GlanceWidgetView {
+    /** The session of the instance it shows ended: signing in again brings it back. */
+    data class SignedOut(val origin: String) : GlanceWidgetView()
+
+    /** The App may not show widgets: archived, deleted, or without the grant. */
+    data object Refused : GlanceWidgetView()
+
+    /** Nothing to draw yet: not read, or the App has no layout under this id. */
+    data class Empty(val origin: String, val slug: String, val name: String) : GlanceWidgetView()
+
+    data class Shown(
+        val origin: String,
+        val appId: String,
+        val slug: String,
+        val name: String,
+        val widgetId: String,
+        val document: Map<*, *>,
+        /** Null: the built-in theme. */
+        val surface: GlanceSurface?,
+    ) : GlanceWidgetView()
+}
+
+/** A widget the user can place: an App's, on an instance signed in to. */
+data class GlanceChoice(val origin: String, val app: GlanceApp, val widget: GlanceWidget)
+
+/** One instance's choices; [failed] when it did not answer. */
+data class GlanceChoices(val origin: String, val choices: List<GlanceChoice>, val failed: Boolean)
+
+/** What the system shows for [GlanceHost]. */
+interface GlanceSystem {
+    /** Draws these placed widgets again, from [GlanceHost.views]. */
+    fun widgetsChanged(ids: Set<Int>)
+
+    /** Shows [notification] or updates the one of the same activity; [alert]: it just started. */
+    fun show(origin: String, notification: GlanceNotification, surface: GlanceSurface?, alert: Boolean)
+
+    fun cancel(origin: String, activityId: String)
+
+    /** The activities whose notification is up now, out of [origin]'s. */
+    fun shown(origin: String): Set<String>
+
+    /** Whether anything has to be read again while the app is closed. */
+    fun refreshNeeded(needed: Boolean)
+}
+
+/** How a sync ended. */
+enum class GlanceSync {
+    Done,
+
+    /** Some of it could not be read: what the device kept for that stays, to be tried again. */
+    Incomplete,
+}
+
+/**
+ * The home-screen widgets and Live Activity notifications of every instance
+ * signed in to. Android gets no push (`docs/glance.md`, "Android"), so what
+ * they show is read from the instance ([sync]) and kept on the device.
+ *
+ * What may be shown is decided here, from what the instance says about each
+ * App: only an App that holds the capability's grant, is not archived and
+ * whose session and account are still the ones it was read with. An instance
+ * that does not answer changes nothing.
+ *
+ * Not thread-safe: everything runs on [scope]'s single thread (the main
+ * thread in the app), but for [views], which any thread reads.
+ */
+class GlanceHost(
+    private val files: GlanceFiles,
+    private val scope: CoroutineScope,
+    /** An instance's session: its token and user, while it has one. */
+    private val session: (origin: String) -> Pair<String, HostUser>?,
+    private val source: (origin: String, token: String) -> GlanceSource,
+    private val system: GlanceSystem,
+    /** The instance refused the session's token. */
+    private val refused: (origin: String, token: String) -> Unit,
+    private val now: () -> Long = System::currentTimeMillis,
+    private val io: CoroutineContext = Dispatchers.IO,
+    private val failed: (origin: String, error: Exception) -> Unit = { _, _ -> },
+) {
+    /** One instance's glances. */
+    private class Line {
+        var state: GlanceState? = null
+
+        /** Bumped when what is kept is cleared: a sync that began before writes nothing. */
+        var generation = 0
+
+        /** One sync at a time; one asked for meanwhile waits, and those asked for after it share that one. */
+        val turn = Mutex()
+        var waiting: Deferred<GlanceSync>? = null
+
+        /** Writes take turns, and each writes what is kept by then. */
+        val writing = Mutex()
+    }
+
+    private val lines = mutableMapOf<String, Line>()
+    private val mutableViews = MutableStateFlow<Map<Int, GlanceWidgetView>>(emptyMap())
+    private val loading: Deferred<Unit> =
+        scope.async {
+            val kept = withContext(io) { files.readAll() }
+            for (state in kept) line(state.origin).let { if (it.state == null && it.generation == 0) it.state = state }
+            publish()
+        }
+
+    /** What every placed widget draws, by the system's widget id; a widget that is absent has nothing chosen. */
+    val views: StateFlow<Map<Int, GlanceWidgetView>> = mutableViews.asStateFlow()
+
+    /** Returns once what the device kept is read. */
+    suspend fun loaded() = loading.await()
+
+    private fun line(origin: String) = lines.getOrPut(origin) { Line() }
+
+    // Widgets
+
+    /** Which instance and App's widget the placed widget [id] shows. */
+    fun placement(id: Int): Pair<String, GlancePlacement>? =
+        lines.entries.firstNotNullOfOrNull { (origin, line) -> line.state?.placements?.get(id)?.let { origin to it } }
+
+    /** What the user can place, read now from every instance of [origins] with a session. */
+    suspend fun choices(origins: List<String>): List<GlanceChoices> {
+        loaded()
+        return coroutineScope {
+            origins.mapNotNull { origin -> session(origin)?.let { origin to it.first } }
+                .map { (origin, token) -> async { choices(origin, token) } }
+                .awaitAll()
+        }
+    }
+
+    private suspend fun choices(origin: String, token: String): GlanceChoices {
+        val source = source(origin, token)
+        return try {
+            val apps = source.apps().filter { !it.archived && it.version != null }
+            val found =
+                each(apps) { app ->
+                    if (GlanceCapability.WIDGET !in declaredOr(origin, app) { source.grants(app.id).declared }) emptyList()
+                    // Empty for an App without the grant.
+                    else source.widgets(app.id).map { GlanceChoice(origin, app, it) }
+                }
+            GlanceChoices(origin, found.flatten().sortedBy { it.app.name.lowercase() }, failed = false)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            refusedBy(origin, token, error)
+            failed(origin, error)
+            GlanceChoices(origin, emptyList(), failed = true)
+        }
+    }
+
+    private suspend fun declaredOr(origin: String, app: GlanceApp, read: suspend () -> Set<String>): Set<String> =
+        line(origin).state?.declared?.get(app.id)?.takeIf { it.version == app.version }?.capabilities ?: read()
+
+    /** The user chose [choice] for the placed widget [id]. False when its instance's session ended meanwhile. */
+    suspend fun place(id: Int, choice: GlanceChoice): Boolean {
+        loaded()
+        val user = session(choice.origin)?.second?.id ?: return false
+        val before = lines.filterValues { it.state?.placements?.containsKey(id) == true }.keys
+        for (origin in before - choice.origin) change(origin) { it.without(setOf(id)) }
+        change(choice.origin) { kept ->
+            val state = kept.takeIf { it.user == user } ?: GlanceState(choice.origin, user)
+            val content = state.apps[choice.app.id]
+            state.copy(
+                placements = state.placements + (id to GlancePlacement(choice.app.id, choice.widget.id)),
+                apps =
+                    state.apps +
+                        (choice.app.id to
+                            GlanceAppContent(
+                                choice.app.name,
+                                choice.app.slug,
+                                content?.documents.orEmpty() + (choice.widget.id to choice.widget.document),
+                            )),
+                refused = state.refused - choice.app.id,
+            )
+        }
+        save(choice.origin)
+        for (origin in before - choice.origin) save(origin)
+        // The theme, and anything that changed while the user chose.
+        scope.launch { sync(choice.origin) }
+        return true
+    }
+
+    /** The user took these widgets off the home screen. */
+    suspend fun remove(ids: Set<Int>) {
+        loaded()
+        for ((origin, line) in lines.toMap()) {
+            val state = line.state ?: continue
+            if (state.placements.keys.none { it in ids }) continue
+            change(origin) { it.without(ids) }
+            save(origin)
+        }
+    }
+
+    private fun GlanceState.without(ids: Set<Int>): GlanceState {
+        val left = placements - ids
+        val placed = left.values.map { it.appId }.toSet()
+        return copy(placements = left, apps = apps.filterKeys { it in placed }, refused = refused.intersect(placed))
+    }
+
+    // Activities
+
+    /** The user swiped the activity's notification away: it does not come back. */
+    suspend fun dismissed(origin: String, activityId: String) {
+        loaded()
+        if (line(origin).state?.notifications?.containsKey(activityId) != true) return
+        change(origin) { state ->
+            val notification = state.notifications[activityId] ?: return@change state
+            state.copy(notifications = state.notifications + (activityId to notification.copy(dismissed = true)))
+        }
+        save(origin)
+    }
+
+    // Reading
+
+    /** Reads what [origin]'s widgets and activities show now. Without a session it does nothing. */
+    suspend fun sync(origin: String): GlanceSync {
+        val line = line(origin)
+        val waiting =
+            line.waiting
+                ?: scope.async {
+                    line.turn.withLock {
+                        line.waiting = null
+                        read(origin, line)
+                    }
+                }.also { line.waiting = it }
+        return waiting.await()
+    }
+
+    /** What the instance said about one App. */
+    private sealed class Found {
+        /** It did not answer: what is kept stays. */
+        data object Unknown : Found()
+
+        class Known(val held: Set<String>, val widgets: List<GlanceWidget>?, val activities: List<GlanceActivity>?) : Found()
+    }
+
+    private suspend fun read(origin: String, line: Line): GlanceSync {
+        loaded()
+        val (token, user) = session(origin) ?: return GlanceSync.Done
+        // Another account signed in: nothing of the one before is shown or kept.
+        if (line.state?.user.let { it != null && it != user.id }) clear(origin)
+        val generation = line.generation
+        val source = source(origin, token)
+        val declared = mutableMapOf<String, GlanceState.Declared>()
+        val found = mutableMapOf<String, Found>()
+        val apps: Map<String, GlanceApp>
+        var surface: GlanceSurface? = null
+        var themeRead = false
+        var complete = true
+        try {
+            apps = source.apps().associateBy { it.id }
+            val live = apps.values.filter { !it.archived && it.version != null }
+            each(live) { app ->
+                val known = line.state?.declared?.get(app.id)?.takeIf { it.version == app.version }
+                val placed = line.state?.placements?.values?.any { it.appId == app.id } == true
+                try {
+                    val grants =
+                        if (known != null && !wanted(known.capabilities, placed)) GlanceGrants(known.capabilities, emptySet()) else source.grants(app.id)
+                    declared[app.id] = GlanceState.Declared(app.version!!, grants.declared)
+                    found[app.id] =
+                        Found.Known(
+                            grants.held,
+                            if (placed && GlanceCapability.WIDGET in grants.held) source.widgets(app.id) else null,
+                            if (GlanceCapability.LIVE_ACTIVITY in grants.held) source.activities(app.id) else null,
+                        )
+                } catch (error: PlatformException) {
+                    // Deleted since it was listed.
+                    if (error.code == "not_found") return@each
+                    if (error.code == "unauthenticated") throw error
+                    known?.let { declared[app.id] = it }
+                    found[app.id] = Found.Unknown
+                    complete = false
+                    failed(origin, error)
+                }
+            }
+            val drawn = line.state?.placements?.isNotEmpty() == true || found.values.any { (it as? Found.Known)?.activities?.isNotEmpty() == true }
+            if (drawn) {
+                try {
+                    surface = source.theme()
+                    themeRead = true
+                } catch (error: PlatformException) {
+                    if (error.code == "unauthenticated") throw error
+                    complete = false
+                    failed(origin, error)
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // No answer at all, or one that stopped half way: nothing is taken from it.
+            refusedBy(origin, token, error)
+            failed(origin, error)
+            return GlanceSync.Incomplete
+        }
+        // Signed out, expired or signed in to another account since it began.
+        val current = session(origin)
+        if (line.generation != generation || current?.first != token || current.second.id != user.id) return GlanceSync.Done
+        change(origin) { kept -> (kept.takeIf { it.user == user.id } ?: GlanceState(origin, user.id)).with(apps, found, declared, if (themeRead) surface else kept.surface) }
+        try {
+            save(origin)
+        } catch (error: IOException) {
+            // It shows what was read; the next sync keeps it.
+            failed(origin, error)
+            return GlanceSync.Incomplete
+        }
+        return if (complete) GlanceSync.Done else GlanceSync.Incomplete
+    }
+
+    private fun wanted(declared: Set<String>, placed: Boolean) =
+        GlanceCapability.LIVE_ACTIVITY in declared || (placed && GlanceCapability.WIDGET in declared)
+
+    /** What is kept once the instance answered: [found] for each live App, nothing for one that is archived or gone. */
+    private fun GlanceState.with(
+        apps: Map<String, GlanceApp>,
+        found: Map<String, Found>,
+        declared: Map<String, GlanceState.Declared>,
+        surface: GlanceSurface?,
+    ): GlanceState {
+        val contents = mutableMapOf<String, GlanceAppContent>()
+        val refused = mutableSetOf<String>()
+        for (appId in placements.values.map { it.appId }.toSet()) {
+            val known = found[appId]
+            val app = apps[appId]
+            when {
+                known is Found.Known && app != null && GlanceCapability.WIDGET in known.held ->
+                    // Placed since the Apps were asked: what it was placed with, until the next sync.
+                    contents[appId] =
+                        known.widgets?.let { GlanceAppContent(app.name, app.slug, it.associate { widget -> widget.id to widget.document }) }
+                            ?: this.apps[appId]
+                            ?: continue
+                known == Found.Unknown -> {
+                    this.apps[appId]?.let { contents[appId] = it }
+                    if (appId in this.refused) refused += appId
+                }
+                else -> refused += appId
+            }
+        }
+        val shown = mutableMapOf<String, GlanceNotification>()
+        for ((appId, known) in found) {
+            val app = apps[appId] ?: continue
+            when (known) {
+                Found.Unknown -> notifications.values.filter { it.appId == appId }.associateByTo(shown) { it.activity.id }
+                is Found.Known ->
+                    for (activity in known.activities.orEmpty()) {
+                        if (!onScreen(activity)) continue
+                        shown[activity.id] =
+                            GlanceNotification(
+                                appId,
+                                app.name,
+                                app.slug,
+                                activity,
+                                dismissed = notifications[activity.id]?.dismissed == true,
+                                stale = activity.active && activity.staleAt != null && activity.staleAt <= now(),
+                            )
+                    }
+            }
+        }
+        val holders =
+            found.filter { (appId, known) ->
+                if (known is Found.Known) GlanceCapability.LIVE_ACTIVITY in known.held else appId in activityApps
+            }.keys.toSet()
+        return copy(
+            apps = contents,
+            refused = refused,
+            notifications = shown,
+            activityApps = holders,
+            declared = declared,
+            surface = surface,
+        )
+    }
+
+    /** An active activity for 8 hours from its start (iOS's own limit), an ended one until its dismissal time. */
+    private fun onScreen(activity: GlanceActivity): Boolean = endsAt(activity) > now()
+
+    // The session
+
+    /** The account signs out, or the instance is removed: nothing of it stays, its placements included. */
+    suspend fun signedOut(origin: String) {
+        loaded()
+        clear(origin)
+        save(origin)
+    }
+
+    /** The session ended without a sign-out: what the Apps sent goes, and the placements wait for the same account. */
+    fun expired(origin: String) {
+        val line = line(origin)
+        line.generation += 1
+        if (line.state == null) return publish()
+        change(origin) { it.emptied() }
+        scope.launch {
+            try {
+                save(origin)
+            } catch (error: IOException) {
+                failed(origin, error)
+            }
+        }
+    }
+
+    private fun clear(origin: String) {
+        val line = line(origin)
+        line.generation += 1
+        val before = line.state
+        line.state = null
+        // Its notifications, also those of an earlier process this one knows nothing of.
+        for (id in before?.notifications.orEmpty().keys + system.shown(origin)) system.cancel(origin, id)
+        publish()
+    }
+
+    // Keeping and showing
+
+    /** Changes what is kept for [origin] at once, and shows it. */
+    private fun change(origin: String, next: (GlanceState) -> GlanceState) {
+        val line = line(origin)
+        val before = line.state
+        val after = next(before ?: GlanceState(origin, session(origin)?.second?.id ?: return))
+        line.state = after
+        val up = system.shown(origin)
+        for (id in before?.notifications.orEmpty().keys + up) if (id !in after.notifications) system.cancel(origin, id)
+        for ((id, notification) in after.notifications) {
+            if (notification.dismissed) continue
+            val old = before?.notifications?.get(id)
+            // Up again too after a restart of the device, which drops every notification.
+            if (old == notification && before.surface == after.surface && id in up) continue
+            system.show(origin, notification, after.surface, alert = old == null)
+        }
+        publish()
+    }
+
+    private suspend fun save(origin: String) {
+        val line = line(origin)
+        line.writing.withLock {
+            val state = line.state
+            withContext(io) { if (state == null) files.delete(origin) else files.write(state) }
+        }
+    }
+
+    /** Works out what every placed widget shows, and has those that changed drawn again. */
+    private fun publish() {
+        val next = mutableMapOf<Int, GlanceWidgetView>()
+        for (line in lines.values) {
+            val state = line.state ?: continue
+            val user = session(state.origin)?.second?.id
+            // Another account's: read afresh by the sync its sign-in starts.
+            if (user != null && user != state.user) continue
+            for ((id, at) in state.placements) {
+                val app = state.apps[at.appId]
+                val document = app?.documents?.get(at.widgetId)
+                next[id] =
+                    when {
+                        user == null -> GlanceWidgetView.SignedOut(state.origin)
+                        at.appId in state.refused -> GlanceWidgetView.Refused
+                        app == null || document == null -> GlanceWidgetView.Empty(state.origin, app?.slug ?: "", app?.name ?: "")
+                        else -> GlanceWidgetView.Shown(state.origin, at.appId, app.slug, app.name, at.widgetId, document, state.surface)
+                    }
+            }
+        }
+        val before = mutableViews.value
+        mutableViews.value = next
+        val changed = (before.keys + next.keys).filter { before[it] != next[it] }.toSet()
+        if (changed.isNotEmpty()) system.widgetsChanged(changed)
+        system.refreshNeeded(refreshNeeded)
+    }
+
+    /** Whether anything shown, or an App that may start an activity, has to be read again. */
+    val refreshNeeded: Boolean
+        get() = lines.values.any { line -> line.state?.let { it.needsRefresh && session(it.origin) != null } == true }
+
+    private fun refusedBy(origin: String, token: String, error: Exception) {
+        if ((error as? PlatformException)?.code == "unauthenticated") refused(origin, token)
+    }
+
+    /** [work] for each of [items], a few at a time; the first failure ends it. */
+    private suspend fun <T, R> each(items: Collection<T>, work: suspend (T) -> R): List<R> =
+        items.chunked(AT_ONCE).flatMap { chunk -> coroutineScope { chunk.map { async { work(it) } }.awaitAll() } }
+
+    companion object {
+        private const val AT_ONCE = 4
+
+        /** How long iOS shows an activity; the platform ends it then. */
+        const val ACTIVITY_MILLIS = 8 * 60 * 60 * 1000L
+
+        /** When [activity] leaves the screen if nothing changes it. */
+        fun endsAt(activity: GlanceActivity): Long =
+            if (activity.active) activity.startedAt + ACTIVITY_MILLIS else activity.dismissAt ?: 0L
+
+        /** The document of a widget view, null when this app cannot read it. */
+        fun document(value: Map<*, *>): GlanceDocument? = runCatching { GlanceDocument.from(value) }.getOrNull()
+
+        /** The page that opens the App on its instance at the document's [route] (`docs/platform-ui-host.md`, "Links"). */
+        fun appPath(slug: String, route: String?): String? {
+            if (slug.isEmpty()) return null
+            val path = "/app/$slug"
+            // A route a link cannot carry opens the App at its start.
+            val fragment = route?.takeIf { it.length <= HatchLinks.MAX_FRAGMENT && !HatchLinks.hasForbidden(it) }?.trimStart('/')
+            return if (fragment.isNullOrEmpty()) path else "$path#/$fragment"
+        }
+    }
+}
