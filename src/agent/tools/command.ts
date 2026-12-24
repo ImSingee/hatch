@@ -139,6 +139,13 @@ export function createCommandTool(
         let live = '';
         let total = 0;
         let lastEmit = 0;
+        let pending: ReturnType<typeof setTimeout> | undefined;
+        const update = () => {
+          clearTimeout(pending);
+          pending = undefined;
+          lastEmit = Date.now();
+          onUpdate?.(live);
+        };
         const stream = (chunk: string) => {
           total += chunk.length;
           if (total > HARD_OUTPUT_LIMIT) {
@@ -148,11 +155,11 @@ export function createCommandTool(
             );
           }
           live = (live + chunk).slice(-MAX_LIVE_OUTPUT);
-          const now = Date.now();
-          if (now - lastEmit >= COMMAND_UPDATE_INTERVAL_MS) {
-            lastEmit = now;
-            onUpdate?.(live);
-          }
+          // What comes within the interval shows at its end, also when the
+          // command prints nothing more for a while.
+          const wait = lastEmit + COMMAND_UPDATE_INTERVAL_MS - Date.now();
+          if (wait <= 0) update();
+          else pending ??= setTimeout(update, wait);
         };
         // wrapShellCommand adds the macOS seatbelt deny-list (platform env
         // files, host credential dirs); the env allowlist alone doesn't stop a
@@ -160,18 +167,21 @@ export function createCommandTool(
         const stdoutStream = credential?.stream(stream);
         const stderrStream = credential?.stream(stream);
         const redact = credential?.redact ?? ((value: string) => value);
-        const res = await env.exec(
-          wrapShellCommand(params.command, sessionId),
-          {
+        let res: Awaited<ReturnType<ExecutionEnv['exec']>>;
+        try {
+          res = await env.exec(wrapShellCommand(params.command, sessionId), {
             env: { ...selectedEnv, ...credential?.env },
             timeout: timeoutSeconds,
             abortSignal: credential?.signal ?? signal,
             onStdout: stdoutStream?.write ?? stream,
             onStderr: stderrStream?.write ?? stream,
-          },
-        );
-        stdoutStream?.flush();
-        stderrStream?.flush();
+          });
+          stdoutStream?.flush();
+          stderrStream?.flush();
+        } finally {
+          // The result takes over: no update may come after it.
+          clearTimeout(pending);
+        }
         if (!res.ok) throw new Error(redact(res.error.message));
         const { stdout, stderr, exitCode } = res.value;
         const body = [

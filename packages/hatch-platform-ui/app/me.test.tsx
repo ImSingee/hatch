@@ -78,6 +78,8 @@ type Instance = {
   themeDelay: number;
   /** Reading the theme fails. */
   themeFails: boolean;
+  /** Reading the server's version fails. */
+  versionFails: boolean;
   /** Saving the theme (`SetTheme`) takes this long, in milliseconds. */
   saveDelay: number;
   /** Reading an App fails. */
@@ -101,6 +103,7 @@ function instance(settings: Partial<Instance> = {}) {
     signedOut: false,
     appDelay: 0,
     themeDelay: 0,
+    versionFails: false,
     themeFails: false,
     saveDelay: 0,
     appFails: false,
@@ -134,6 +137,8 @@ function instance(settings: Partial<Instance> = {}) {
           },
         };
       case 'GetServerInfo':
+        if (state.versionFails)
+          return { status: 503, body: { code: 'unavailable' } };
         return {
           server: {
             commit: '0123456789abcdef0123456789abcdef01234567',
@@ -324,6 +329,16 @@ test('shows who is signed in, where, and this app', async () => {
   });
   await app.press('text:Open source licenses');
   await app.waitUntil(() => calls(app, 'licenses.show').length === 1);
+});
+
+test("offers to read the server's version again when it could not", async () => {
+  const { network, state } = instance({ versionFails: true });
+  const app = await openMe({ network, host: host() });
+  await app.waitFor('text:Try again');
+  state.versionFails = false;
+  await app.press('text:Server version');
+  await app.waitFor('text:0123456');
+  expect(app.shows('text:Try again')).toBe(false);
 });
 
 test('keeps who is signed in on the screen at the largest text size', async () => {
