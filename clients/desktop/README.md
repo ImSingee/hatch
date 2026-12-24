@@ -131,8 +131,9 @@ What it keeps:
   and none of its files are changed.
 - Where the window was: `window.json` on Windows; macOS keeps it in the app's
   defaults.
-- `host.lock`: one process holds a copy's data at a time, and a second one
-  started on the same data says so and quits.
+- `host.lock`: one process holds a copy's data at a time, and names itself
+  there. A second one started on the same data brings that process forward, or
+  says that it runs, and quits.
 - Session tokens in the Keychain (macOS) or the Credential Manager
   (Windows), under the service `app.hatch.desktop.credentials` (a profile:
   `app.hatch.desktop.next.<profile>.credentials`). An instance origin has

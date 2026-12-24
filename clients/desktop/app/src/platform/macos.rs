@@ -3,6 +3,7 @@
 //! the session check on activation.
 
 use crate::builtin;
+use crate::paths::Paths;
 use crate::shell::DesktopHost;
 use block2::RcBlock;
 use hatch_desktop_core::ground::Ground;
@@ -145,12 +146,15 @@ pub(super) fn process_of(app: &NSRunningApplication) -> i32 {
     unsafe { msg_send![app, processIdentifier] }
 }
 
-pub fn hand_over(_data: &std::path::Path, _link: Option<&str>) -> bool {
-    let Some(id) = bundle_id() else { return false };
-    let own = std::process::id();
+/// Only the process that holds `data`: another of the same bundle may run
+/// with another profile (`HATCH_DESKTOP_PROFILE`).
+pub fn hand_over(data: &std::path::Path, _link: Option<&str>) -> bool {
+    let (Some(id), Some(holder)) = (bundle_id(), Paths::holder(data)) else {
+        return false;
+    };
     NSRunningApplication::runningApplicationsWithBundleIdentifier(&NSString::from_str(&id))
         .iter()
-        .filter(|app| u32::try_from(process_of(app)) != Ok(own))
+        .filter(|app| process_of(app) == holder)
         .any(|app| app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows))
 }
 
