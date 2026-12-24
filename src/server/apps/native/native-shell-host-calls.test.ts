@@ -15,8 +15,7 @@ import { NATIVE_WIDGET_HOST_CALLS } from '../../../app-native-config';
 import { NATIVE_HOST_CALLS } from './nsh-config';
 
 const native = new URL('../../../../mobile/native/', import.meta.url);
-const desktop = new URL('../../../../desktop/src-tauri/src/', import.meta.url);
-const nshDesktop = new URL(
+const desktop = new URL(
   '../../../../clients/desktop/crates/core/src/apps/',
   import.meta.url,
 );
@@ -119,40 +118,21 @@ describe('phone runtime host calls', () => {
   });
 });
 
-describe('NSH desktop host calls', () => {
+describe('desktop host calls', () => {
   const catalog = 'catalog.rs';
 
   it('grants Apps and widget engines exactly the platform lists', () => {
     expect(
-      namesIn(catalog, 'pub const HOST_CALLS: [&str; 9] = [', '];', nshDesktop),
+      namesIn(catalog, 'pub const HOST_CALLS: [&str; 9] = [', '];', desktop),
     ).toEqual([...NATIVE_HOST_CALLS]);
     expect(
       namesIn(
         catalog,
         'pub const WIDGET_HOST_CALLS: [&str; 2] = [',
         '];',
-        nshDesktop,
-      ),
-    ).toEqual([...NATIVE_WIDGET_HOST_CALLS]);
-  });
-
-  it('knows the platform catalog', () => {
-    expect(
-      namesIn(catalog, 'pub const IDS: [&str; 11] = [', '];', nshDesktop),
-    ).toEqual([...NATIVE_CAPABILITY_IDS]);
-  });
-});
-
-describe('macOS host calls', () => {
-  it('macOS grants exactly the platform list', () => {
-    expect(
-      namesIn(
-        'native/grant.rs',
-        'pub const HOST_CALLS: [&str; 9] = [',
-        '];',
         desktop,
       ),
-    ).toEqual([...NATIVE_HOST_CALLS]);
+    ).toEqual([...NATIVE_WIDGET_HOST_CALLS]);
   });
 });
 
@@ -201,8 +181,8 @@ describe('shell native capability catalogs', () => {
     ).toEqual(SENSITIVE_PARAMS);
   });
 
-  it('macOS has the platform catalog', () => {
-    const file = 'native/capabilities.rs';
+  it('the desktop host has the platform catalog', () => {
+    const file = 'catalog.rs';
     expect(
       namesIn(file, 'pub const IDS: [&str; 11] = [', '];', desktop),
     ).toEqual(NATIVE_CAPABILITY_IDS);
@@ -212,7 +192,7 @@ describe('shell native capability catalogs', () => {
     expect(
       namesIn(
         file,
-        `const ALWAYS_SENSITIVE: [&str; ${ALWAYS_SENSITIVE.length}] = [`,
+        `pub const ALWAYS_SENSITIVE: [&str; ${ALWAYS_SENSITIVE.length}] = [`,
         '];',
         desktop,
       ).sort(byText),
@@ -220,7 +200,7 @@ describe('shell native capability catalogs', () => {
     expect(
       pairsIn(
         file,
-        `const SENSITIVE_PARAMS: [(&str, &str); ${SENSITIVE_PARAMS.length}] = [`,
+        `pub const SENSITIVE_PARAMS: [(&str, &str); ${SENSITIVE_PARAMS.length}] = [`,
         '];',
         desktop,
       ).sort(byText),

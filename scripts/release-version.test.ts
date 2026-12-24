@@ -53,8 +53,8 @@ describe('setReleaseVersion', () => {
     expect(result).toEqual({ version: '2.3.4-rc.1', changed: paths });
     expect(changedLines).toEqual(expectedLines);
     // Dependencies that share a version string stay untouched.
-    const lock = await read('desktop/src-tauri/Cargo.lock');
-    expect(lock.match(/version = "2\.3\.4-rc\.1"/g)).toHaveLength(1);
+    const lock = await read('clients/desktop/Cargo.lock');
+    expect(lock.match(/version = "2\.3\.4-rc\.1"/g)).toHaveLength(2);
   });
 
   it('rejects versions that are not semver', async () => {

@@ -197,10 +197,10 @@ screen to lay out:
 
 ## The desktop app's own updates: device-bound exception
 
-The macOS app looks for a newer version of itself on the central server and
-replaces itself after the user agreed (`clients/desktop/README.md`,
-"Updates"). That is an installation on one computer: no instance knows it, so
-there is no RPC and no CLI command.
+The desktop app (macOS and Windows) looks for a newer version of itself on the
+central server and replaces itself after the user agreed
+(`clients/desktop/README.md`, "Updates"). That is an installation on one
+computer: no instance knows it, so there is no RPC and no CLI command.
 
 ## Notification center: CLI only, no Agent Tool
 

@@ -543,19 +543,59 @@ pub(crate) mod tests {
         assert!(!trust.has_roots());
     }
 
+    /// Whatever part changed: what the App runs, what the package says of
+    /// itself (no file's hash covers that) or the signature.
     #[test]
     fn a_package_changed_after_signing_is_refused() {
         let keys = Keys::new();
         let dir = tempfile::tempdir().unwrap();
         let trust = InstanceTrust::new(dir.path().join("trust"));
         trust.apply(&keys.trust(None)).unwrap();
-        let mut package = keys.package(ID, "1", 1, serde_json::json!({}));
-        *package.last_mut().unwrap() ^= 0xff;
+        let signed = keys.package(ID, "1", 1, serde_json::json!({}));
         let assets = dir.path().join("assets");
-        assert!(
-            trust
-                .verify(&package, &assets, &host_profile(), true)
-                .is_err()
-        );
+        let verify = |bytes: &[u8]| trust.verify(bytes, &assets, &host_profile(), true);
+        assert!(verify(&signed).is_ok());
+        let at = |part: &[u8]| signed.windows(part.len()).position(|w| w == part).unwrap();
+        for (part, byte) in [
+            ("source", at(b"globalThis.started")),
+            ("name", at(b"\"Hatch\"") + 1),
+            ("signature", signed.len() - 1),
+        ] {
+            let mut changed = signed.clone();
+            changed[byte] ^= 1;
+            let refused = matches!(verify(&changed), Err(Unverified::Refused(_)));
+            assert!(refused, "a changed {part}");
+        }
+    }
+
+    /// A package NSH 0.7.0 built and signed (`fixtures/README.md`): a
+    /// deployment made before an NSH upgrade needs no new build. Its
+    /// bytecode is for an older engine, so its source runs.
+    #[test]
+    fn a_package_an_earlier_nsh_built_still_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let trust = InstanceTrust::new(dir.path().join("trust"));
+        let root = TrustRoot {
+            key_id: "2996295b6e41bf73".into(),
+            public_key: include_str!("fixtures/nsh-0.7.0-root.pub").trim().into(),
+        };
+        let material = RuntimeTrust {
+            initialized: true,
+            roots: vec![root],
+            revocations: None,
+        };
+        trust.apply(&material).unwrap();
+        let package = include_bytes!("fixtures/nsh-0.7.0.nshpkg");
+        let assets = dir.path().join("assets");
+        let loaded = trust
+            .verify(package, &assets, &host_profile(), true)
+            .unwrap();
+        assert_eq!(loaded.app.id, crate::apps::nsh_app_id("legacy"));
+        assert_eq!(loaded.app.build, 1);
+        assert!(matches!(
+            &loaded.bundle.code,
+            nsh_engine::BundleCode::Source(source) if source.contains("nsh:rt")
+        ));
+        trust.accept(&loaded).unwrap();
     }
 }

@@ -4,8 +4,8 @@ How an App with `app.runtime: 'native'` is built, served and hosted. The
 frontend is NSH TSX ([nsh.dev](https://nsh.dev)) instead of a React page; the
 backend, proto, Data Tables, widgets and the rest of the manifest are the same
 as for a `web` App. This document is the contract for anyone writing a shell
-that runs these Apps (the web player today; the iOS, Android and macOS shells
-later) and for the UI library that Apps import.
+that runs these Apps (the web player and the iOS, Android and desktop shells)
+and for the UI library that Apps import.
 
 ## Manifest
 
@@ -270,12 +270,11 @@ its bytes match, as with the same NSH release and the same side modules.
 
 ## Signed packages
 
-Native shells (iOS, Android, macOS) load an App as a signed `.nshpkg`. The
-signature protects the package in transit and in a shell's cache, lets a
-shell load its bytecode, and keeps a shell from going back to an older
-build. It is not a security boundary: a shell trusts the instance its user
-signed in to, and what an App may do is decided by the capabilities the
-shell grants.
+Native shells (iOS, Android, macOS, Windows) load an App as a signed `.nshpkg`.
+The signature protects the package in transit and in a shell's cache, lets a
+shell load its bytecode, and keeps a shell from going back to an older build.
+It is not a security boundary: a shell trusts the instance its user signed in
+to, and what an App may do is decided by the capabilities the shell grants.
 
 **Keys.** The instance has a root key and a release key the root certifies
 for `dev.hatch.app.*`, for ten years of signing (a package signed in that
@@ -530,10 +529,11 @@ are unchanged:
 A shell that does not host widgets grants neither, and still opens such an
 App: NSH allows only what both the package declares and the shell grants, so
 a declared call the shell does not grant is never an error by itself (the
-desktop crate's `a_greedy_package_gets_only_the_grant`). Only a widget engine
-(`host.params.surface` is `widget:<id>`) posts the reports; on the App's own
-surface `useWidgetRefresh` registers its handler without posting, so a shell
-without widgets never refuses a call from an App session.
+desktop crate's
+`an_app_is_granted_its_bridge_and_the_capabilities_it_holds_only`). Only a
+widget engine (`host.params.surface` is `widget:<id>`) posts the reports; on
+the App's own surface `useWidgetRefresh` registers its handler without posting,
+so a shell without widgets never refuses a call from an App session.
 
 - Every handler answers with an envelope, `{ ok: true, ... }` or
   `{ ok: false, code, message }` with a Connect code name
@@ -570,19 +570,19 @@ without widgets never refuses a call from an App session.
   number. A page deployed before the player passed it has none until the App
   is deployed again: its `player.js` is the one built with it. `platform` is
   `ios` or `android` when the web player runs inside the Mobile app (its
-  WebView opens `/app/<slug>/embed/?platform=<os>`), and `macos` inside the
-  macOS app (the desk's App surfaces add `?platform=macos` when the page
-  runs under its `HatchDesktop` user agent token); `windows` is accepted for
-  a Windows shell. The player passes the value on (any other value is
-  dropped). `@hatch/ui` takes that platform's look from it; NSH's own
-  `platform.os` wins in a native NSH host, and a browser (phones and Macs
-  included) keeps the web look. When the page names no platform, the player
-  sets `deviceOS` to `android` if the browser's user agent says Android
-  (a "desktop site" request does not). It is not a platform: the App keeps
-  the web look, and `@hatch/ui` reads it only for keyboard habits, so the
-  Composer's send button ends a composition there as on Android, where
-  Gboard composes every word. A platform the page names always wins and
-  `deviceOS` is then absent.
+  WebView opens `/app/<slug>/embed/?platform=<os>`), and `macos` or
+  `windows` inside the desktop app, whose web views load the page the same way.
+  (The web Desk's App surfaces still add `?platform=macos` for installed copies
+  of the earlier macOS app, by its `HatchDesktop` user agent token.) The player
+  passes the value on (any other value is dropped). `@hatch/ui` takes that
+  platform's look from it; NSH's own `platform.os` wins in a native NSH host,
+  and a browser (phones and Macs included) keeps the web look. When the page
+  names no platform, the player sets `deviceOS` to `android` if the browser's
+  user agent says Android (a "desktop site" request does not). It is not a
+  platform: the App keeps the web look, and `@hatch/ui` reads it only for
+  keyboard habits, so the Composer's send button ends a composition there as on
+  Android, where Gboard composes every word. A platform the page names always
+  wins and `deviceOS` is then absent.
 
 Apps do not call these names directly. `@hatch/app/native` wraps them:
 `followShellTheme`, `initialRoute`, `setRoute`, `onNavigate`, `setTitle`,
@@ -604,8 +604,9 @@ generic feature; no App ever needs a shell build of its own.
   the ids, their static params, which are sensitive, and the catalog version
   (`NATIVE_CAPABILITY_CATALOG_VERSION`, 1). The shells keep copies of the ids
   and version (`NativeCapabilities` in `HatchAppCore` and the Android core,
-  `native/capabilities.rs` on macOS); `native-shell-host-calls.test.ts`
-  keeps them equal. Ids and values are only ever added, with a new version.
+  `apps/catalog.rs` in the desktop host's core);
+  `native-shell-host-calls.test.ts` keeps them equal. Ids and values are only
+  ever added, with a new version.
 - **Declaring.** `app.native` lists ids, or `{ id, params }`; a deploy
   rejects unknown ids, repeated ids, params outside the catalog and
   `app.native` in a `web` App. The normalized manifest keeps the list as
@@ -641,9 +642,7 @@ generic feature; no App ever needs a shell build of its own.
   not running, a reload, or a start after the shell stopped it), and an App
   already running keeps its grant until then. There is no pushed event. A
   missing or malformed field is no grant; the open fails only when `GetApp`
-  itself fails, as it already did on iOS and Android (the macOS shell now
-  reads `GetApp` too, with a 30-second limit, so a stalled instance fails
-  the open instead of hanging it).
+  itself fails.
 - **Offering.** Each shell has the set of capabilities it implements (none
   yet). `hatch.native.supports` answers `capabilities` (offered and
   granted), `offered`, `granted` and `catalogVersion`; the web player offers
@@ -695,28 +694,26 @@ then use only that port (`sdk-internal/app/src/native-surface.ts`):
 
 The Desk's native widget cards use the same channel
 (`src/components/dashboard/native-widget-frame.ts`): each card's frame loads
-`/app/<slug>/embed/?surface=widget:<id>` (plus `&platform=macos` in the
-macOS app), sends `init` with the card's units and `widget-units` when they
-change, offers a refresh only after `widget-refreshable { supported: true }`
-and shows it running until the matching `widget-refreshed`. A card loads its
-frame only while it is on screen and the page is visible, and unloads it
-1.5 s after it leaves, so only shown widgets run engines; each return
-starts a new frame, as does a new player page (a reload, or the App's
-slug changed), which drops a refresh the old one was running. Renaming a
-slug publishes `dashboards.updated`, so an open desk reads the new address
-before its widgets restart at the old one, which no longer resolves. A
-frame that reports neither `started` nor `failed` within 30 s of loading shows the
-card's error and its Try again; after `failed` a frame stays failed. Units
-that change before the App runs become its launch `units`, and a change
-while it starts is sent once it has; the units go up to the Desk's 12
-columns and 100 rows. The player grants the widget reports only on a
-widget surface, as the shells do. The
-player page of a widget surface is transparent and the widget's root
-draws no background or padding: the card draws them, and the frame keeps
-the page's light color scheme so a dark Desk gives it no opaque backdrop.
-The web
-widget script route, `GET /api/app/<app>/widget/<id>.js`, answers 409 for a
-native widget, which has no script.
+`/app/<slug>/embed/?surface=widget:<id>` (plus `&platform=macos` in
+installed copies of the earlier macOS app), sends `init` with the card's units
+and `widget-units` when they change, offers a refresh only after
+`widget-refreshable { supported: true }` and shows it running until the
+matching `widget-refreshed`. A card loads its frame only while it is on screen
+and the page is visible, and unloads it 1.5 s after it leaves, so only shown
+widgets run engines; each return starts a new frame, as does a new player page
+(a reload, or the App's slug changed), which drops a refresh the old one was
+running. Renaming a slug publishes `dashboards.updated`, so an open desk reads
+the new address before its widgets restart at the old one, which no longer
+resolves. A frame that reports neither `started` nor `failed` within 30 s of
+loading shows the card's error and its Try again; after `failed` a frame stays
+failed. Units that change before the App runs become its launch `units`, and a
+change while it starts is sent once it has; the units go up to the Desk's 12
+columns and 100 rows. The player grants the widget reports only on a widget
+surface, as the shells do. The player page of a widget surface is transparent
+and the widget's root draws no background or padding: the card draws them, and
+the frame keeps the page's light color scheme so a dark Desk gives it no opaque
+backdrop. The web widget script route, `GET /api/app/<app>/widget/<id>.js`,
+answers 409 for a native widget, which has no script.
 
 The player mirrors the route into its own fragment and the title into its
 document, so a reload or another reader still finds them. Opened directly
@@ -725,24 +722,29 @@ accent the browser used. "Update available" is sent when a platform
 `app.deployment.activated` event names another deployment of the App than
 the one in the frame.
 
-## The macOS app
+## The desktop app
 
-The macOS app (`desktop/`) runs a `native` App in an NSH view of its own, not
-in the web player: `AppSurface` keeps the App's place in the page and drives
-the app over its IPC (`src/components/desktop-host/native-apps.ts`,
-`desktop/src-tauri/src/native/`). The app downloads the live package with
-`GetAppPackage` and the trust material with `GetAppRuntimeTrust`, verifies
-the package with `nsh-package` against a trust store it keeps per instance
-(the instance's roots and newest revocation list, the highest build accepted
-per App), checks it is signed for `dev.hatch.app.<id>` of the App the surface
-opened, and runs the verified bundle with a grant of exactly the host calls
-above (NSH gives an App what it declared when the host grants nothing, so the
-grant is always explicit). It answers the host calls itself, with its own
-session, under the same rules as the player, scoped to the App's id and the
+The desktop app for macOS and Windows (`clients/desktop`) shows the platform
+UI of the instance and runs a `native` App in an NSH view of its own, not in
+the web player. The platform UI opens the App (`docs/platform-ui-host.md`,
+"App sessions"); the app downloads the live package with `GetAppPackage` and
+the trust material with `GetAppRuntimeTrust`
+(`clients/desktop/crates/core/src/apps/packages.rs`), verifies the package
+with `nsh-package` against a trust store it keeps per instance (the
+instance's roots and newest revocation list, the highest build accepted per
+App; `crates/core/src/trust.rs`), checks it is signed for
+`dev.hatch.app.<id>` of the App that was opened, and runs the verified bundle
+with a grant of exactly the host calls above plus the prefixes of the native
+capabilities the App holds (`apps/catalog.rs`). NSH gives an App what it
+declared when the host grants nothing, so the grant is always explicit.
+
+It answers the host calls itself (`apps/bridge.rs`), with its own session,
+under the same rules as the player, scoped to the App's id and the
 deployment the package names. It has no list of the App's unary methods:
 `hatch.rpc` checks the names and posts to the App's own RPC path, and the
-backend refuses a method it does not serve. The surface channel's messages
-become IPC commands and the same `hatch.*` events; `platform.os` is `macos`.
+backend refuses a method it does not serve. The Desk's native widgets run the
+same way, each in an engine of its own that may also make the widget reports.
+`platform.os` is `macos` or `windows`.
 
 ## Theme
 

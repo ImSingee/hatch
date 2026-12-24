@@ -71,28 +71,6 @@ function replaceOnce(
 export const VERSION_FILES: VersionFile[] = [
   jsonVersion('packages/hatch-cli/package.json'),
   jsonVersion('packages/hatch-platform-api/package.json'),
-  jsonVersion('desktop/package.json'),
-  jsonVersion('desktop/src-tauri/tauri.conf.json'),
-  {
-    path: 'desktop/src-tauri/Cargo.toml',
-    rewrite: (source, { version }) =>
-      replaceOnce(
-        'desktop/src-tauri/Cargo.toml',
-        source,
-        /(\[package\]\nname = "hatch-desktop"\nversion = ")[^"]*(")/,
-        version,
-      ),
-  },
-  {
-    path: 'desktop/src-tauri/Cargo.lock',
-    rewrite: (source, { version }) =>
-      replaceOnce(
-        'desktop/src-tauri/Cargo.lock',
-        source,
-        /(\[\[package\]\]\nname = "hatch-desktop"\nversion = ")[^"]*(")/,
-        version,
-      ),
-  },
   {
     path: 'clients/desktop/Cargo.toml',
     rewrite: (source, { version }) =>

@@ -327,8 +327,8 @@ define_class!(
     }
 
     unsafe impl NSWindowDelegate for AppDelegate {
-        /// The window closes and the app goes on, as the Tauri app does:
-        /// the Dock and the Window menu show it again.
+        /// The window closes and the app goes on: the Dock and the Window
+        /// menu show it again.
         #[unsafe(method(windowShouldClose:))]
         fn should_close(&self, window: &NSWindow) -> bool {
             if window.styleMask().contains(NSWindowStyleMask::FullScreen) {
@@ -518,10 +518,9 @@ fn submenu(
 }
 
 /// The menu bar: the app, the instance's sections, editing (so text fields
-/// take the standard shortcuts) and the window, with the Tauri app's
-/// shortcuts. The app delegate answers for the items of its own, at the end
-/// of the responder chain. Only an app with `updates` has an item about
-/// them.
+/// take the standard shortcuts) and the window. The app delegate answers
+/// for the items of its own, at the end of the responder chain. Only an app
+/// with `updates` has an item about them.
 fn menu_bar(mtm: MainThreadMarker, updates: bool) -> (Retained<NSMenu>, Retained<NSMenu>) {
     let bar = NSMenu::initWithTitle(NSMenu::alloc(mtm), &NSString::from_str(""));
     let hide_others = item(mtm, "Hide Others", Some(sel!(hideOtherApplications:)), "h");

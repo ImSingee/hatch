@@ -179,7 +179,7 @@ describe('the pinned NSH release', () => {
   // A package needs the runtime that built it or a newer one, and people
   // update the platform and their apps separately: the apps move to a new
   // NSH release before the platform builds packages with it.
-  it('runs on the runtime the Mobile and macOS apps embed', async () => {
+  it('runs on the runtime the Mobile and desktop apps embed', async () => {
     const parts = (version: string) => version.split('.').map(Number);
     const atLeast = (have: string, needs: string) => {
       const [a, b] = [parts(have), parts(needs)];
