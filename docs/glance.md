@@ -437,12 +437,12 @@ instances can be read, which is after the first unlock.
 
 ### What clears it
 
-| Event                                                          | What goes                                                                                                   |
-| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Sign-out, a session the instance refused, instance removed     | The instance's shared data, its activities, its running taps. Its tokens go with the sign-in session.       |
-| Grant revoked, App archived or deleted                         | That App's documents and activities, its activities' tokens, and the push-to-start token with the last App. |
-| A tap refused because the App lost its grant or was archived   | The same, at once.                                                                                          |
-| The app starts with data of an instance it is not signed in to | That data.                                                                                                  |
+| Event                                                          | What goes                                                                                                                               |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Sign-out, a session the instance refused, instance removed     | The instance's shared data, its activities (also ended ones iOS still shows), its running taps. Its tokens go with the sign-in session. |
+| Grant revoked, App archived or deleted                         | That App's documents and activities, its activities' tokens, and the push-to-start token with the last App.                             |
+| A tap refused because the App lost its grant or was archived   | The same, at once.                                                                                                                      |
+| The app starts with data of an instance it is not signed in to | That data.                                                                                                                              |
 
 Only an explicit answer or event clears: an instance that does not answer
 changes nothing. Revoking a grant or archiving an App sends nothing to
