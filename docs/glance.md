@@ -260,7 +260,9 @@ widget's tap came from, where `source` is
   the App is open: NSH gives the engines of one process that name the same
   directory one set of entries, so neither loses what the other saves.
 - Signing out of an instance ends the taps on it whose engines are running
-  or loading, at once, on both platforms. A shell that is signed in to one
+  or loading, at once, on both platforms. In the iOS client it also ends
+  those still waiting for their turn, and so does any other end of the
+  session: a tap never runs with the session that follows. A shell that is signed in to one
   instance at a time (the Expo app) ends them on a switch too; the iOS
   client stays signed in to all of its instances, so a switch ends none.
 

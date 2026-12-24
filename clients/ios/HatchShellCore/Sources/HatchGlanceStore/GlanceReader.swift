@@ -79,6 +79,8 @@ public struct GlanceReader: Sendable {
         case .none:
             // The app read it meanwhile and found it there: this is older.
             guard !now.lists(id) || instance.lists(id) else { return stored(id) }
+            // So it is when a copy was kept meanwhile.
+            if let kept = store.widget(id), kept != before { return stored(id) }
             store.removeWidget(id)
             return .gone
         case .refused:
@@ -108,8 +110,9 @@ public struct GlanceReader: Sendable {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization")
             request.httpBody = try? JSONSerialization.data(withJSONObject: body)
             guard let answer = try? await send(request) else { return .noAnswer }
-            if answer.status == 401 { return .refused }
-            // The App is gone: the instance's own answer, not a proxy's page.
+            // The instance's own answers: a proxy before it gives both too.
+            if answer.status == 401, Self.code(answer.body) == "unauthenticated" { return .refused }
+            // The App is gone.
             if answer.status == 404, Self.code(answer.body) == "not_found" { return .none }
             guard answer.status == 200, let page = try? JSONDecoder().decode(GlanceWidgetPage.self, from: answer.body)
             else { return .noAnswer }

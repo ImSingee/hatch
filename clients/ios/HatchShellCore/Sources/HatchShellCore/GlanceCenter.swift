@@ -611,8 +611,9 @@ public final class GlanceCenter {
 
     /// The instance a tap is for: the one its widget is on, or for a Live
     /// Activity, which does not say, the one instance that lists it. Nil
-    /// when none or more than one does, and for an instance that is signed
-    /// out: the tap then runs nothing.
+    /// when none or more than one does, for an instance that is signed out,
+    /// and when its session is no longer the one the tap was made under: the
+    /// tap then runs nothing.
     public func instance(for request: GlanceActionRequest) async -> String? {
         guard usable, let origins = sessions?.glanceOrigins else { return nil }
         if let named = request.instance { return origins.contains(named) ? named : nil }
@@ -620,8 +621,12 @@ public final class GlanceCenter {
         func listing() -> [String] {
             origins.filter { store.instance($0)?.activities[activityId] == request.appId }
         }
+        let tokens = origins.map { sessions?.glanceToken($0) }
         if listing().isEmpty { await syncAll() }
         let found = listing()
-        return found.count == 1 ? found[0] : nil
+        guard found.count == 1, let at = origins.firstIndex(of: found[0]),
+            tokens[at] == sessions?.glanceToken(found[0])
+        else { return nil }
+        return found[0]
     }
 }

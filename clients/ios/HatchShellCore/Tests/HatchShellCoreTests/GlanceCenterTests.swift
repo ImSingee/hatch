@@ -497,6 +497,24 @@ final class GlanceCenterTests: XCTestCase {
 
     // MARK: - Taps
 
+    /// Finding whose activity was tapped can wait for the instances: a
+    /// session that began meanwhile is not the one the tap was made under.
+    func testATapDoesNotMoveToTheNextSession() async {
+        let instance = signIn(one, ["app1": .init(grants: ["live-activity"], activities: [activity("a1", "app1")])])
+        await center.launch()
+        try? store.setInstance(GlanceInstance(origin: one, token: sessions.signedIn[one]!))
+        let gate = Gate()
+        instance.gate = gate
+        let tap = Task { await center.instance(for: .init(appId: "app1", actionId: "add", source: .activity("a1"))) }
+        await gate.waiting()
+        sessions.signedIn[one] = "next"
+        // As a read under the new session keeps it.
+        try? store.setInstance(GlanceInstance(origin: one, token: "next", activities: ["a1": "app1"]))
+        gate.open()
+        let found = await tap.value
+        XCTAssertNil(found)
+    }
+
     func testATapRunsOnlyOnTheInstanceItIsFor() async {
         signIn(one, ["app1": both])
         signIn(two, ["app1": .init(grants: ["widget", "live-activity"], widgets: ["today": stored("copy")])])

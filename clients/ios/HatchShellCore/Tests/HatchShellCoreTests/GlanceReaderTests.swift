@@ -57,6 +57,27 @@ final class GlanceReaderTests: XCTestCase {
         XCTAssertNil(store.widget(id))
     }
 
+    /// A proxy that wants its own sign-in says nothing of the session.
+    func testAProxysUnauthorizedKeepsTheLastCopy() async {
+        let state = await reader { _ in (401, ["error": "Unauthorized"]) }.read(id)
+        XCTAssertEqual(state, .document(old, store.instance(origin)!))
+        XCTAssertEqual(store.widget(id), old)
+    }
+
+    /// "No such widget" is older than a copy kept while it was on its way.
+    func testAnOlderAnswerRemovesNoNewerCopy() async throws {
+        let app = GlanceApp(id: "app1", slug: "one", name: "One", widgets: ["today"])
+        try store.setInstance(GlanceInstance(origin: origin, token: "t1", apps: [app]))
+        let newer = GlanceStoredWidget(document: glanceDocument("new"), updatedAt: "3")
+        let (store, id) = (store, id)
+        let state = await reader { _ in
+            try store.setWidget(newer, for: id)
+            return (200, [String: Any]())
+        }.read(id)
+        XCTAssertEqual(state, .document(newer, store.instance(origin)!))
+        XCTAssertEqual(store.widget(id), newer)
+    }
+
     func testAnInstanceThatDoesNotAnswerKeepsTheLastCopy() async {
         let instance = store.instance(origin)!
         let answers: [(Int, [String: Any])] = [

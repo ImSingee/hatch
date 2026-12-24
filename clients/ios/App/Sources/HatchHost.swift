@@ -52,7 +52,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
     private(set) lazy var glance = GlanceCenter(
         store: KeychainGlanceStore(group: KeychainGlanceStore.sharedGroup()), device: glanceDevice, sessions: self)
     private lazy var headless = HeadlessApps(host: self)
-    private lazy var taps = GlanceActionDispatcher(launcher: headless)
+    private lazy var taps = GlanceTaps(dispatcher: GlanceActionDispatcher(launcher: headless))
     private var launched = false
     weak var shell: ShellController?
 
@@ -178,8 +178,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
             Self.log.notice("a glance tap names no signed-in instance")
             return
         }
-        let outcome = await taps.run(
-            GlanceActionRequest(appId: tap.appId, actionId: tap.actionId, source: tap.source, instance: origin))
+        let outcome = await taps.run(tap, on: origin)
         if outcome != .ok {
             Self.log.notice("a glance tap ended: \(String(describing: outcome), privacy: .public)")
         }
@@ -260,9 +259,15 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
         }
     }
 
+    /// Those that wait for their turn too, and their engines at once.
+    private func endTaps(_ origin: String) {
+        taps.endAll(origin)
+        headless.endAll(origin)
+    }
+
     /// Ends what runs and shows for the instance's Apps outside the screen.
     private func glanceEnded(_ origin: String) async {
-        headless.endAll(origin)
+        endTaps(origin)
         await glance.clear(origin)
     }
 
@@ -291,7 +296,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
     /// sign-out, so the deletion comes after it (`instanceHost(signedOut:)`).
     func appsSignedOut(_ origin: String) {
         // An App a tap runs would write there again.
-        headless.endAll(origin)
+        endTaps(origin)
         // Each account has its own storage, so another account never finds
         // it even if this fails.
         if !AppStorage.moveAside(directories.instance(origin)) {
