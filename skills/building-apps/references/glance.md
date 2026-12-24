@@ -112,8 +112,8 @@ when the App depends on it, and design for it:
   is read, not drawn: the largest text is the title, the other texts one
   line, the first `Progress` or `Gauge` the bar, the first icon and up to
   three buttons. Give `lock` one clear title and short texts, and a
-  `compactTrailing` text for the status bar's chip. `alert` is not shown. After `end` it shows
-  its last content for 15 minutes, or until `dismissAt`.
+  `compactTrailing` text for the status bar's chip. `alert` is not shown.
+  After `end` it shows its last content for 15 minutes, or until `dismissAt`.
 - Widgets are drawn as laid out. The user adds Hatch's "App widget" to the
   home screen and picks the App's widget by its id, so give widgets ids that
   read well (`today`, `next-delivery`), and send each widget once before the
@@ -141,9 +141,9 @@ returns: the tap ends when it returns, and the engine stops right after.
 A tap has 25 s; a repeated tap of the same App waits for the one before it
 within that time.
 
-A tap on a locked device runs nothing until the user unlocks it (iOS, and
-Android for a Live Activity, ask to unlock; Android drops a widget's tap), so a
-button never acts for whoever holds a locked phone.
+A tap on a locked device runs nothing until the user unlocks it, so a button
+never acts for whoever holds a locked phone. iOS asks to unlock, and so does
+Android 12 and later for a Live Activity; Android drops every other tap.
 
 Inspect what an App stored with `hatch app glance widgets <app>` and
 `hatch app glance activities <app>`; end an activity with

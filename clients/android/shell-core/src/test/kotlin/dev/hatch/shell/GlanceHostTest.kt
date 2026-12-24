@@ -355,14 +355,27 @@ class GlanceHostTest {
         assertEquals("5 of 8", host.shownText())
 
         // Another account's session: the placement was not its own, and a tap on it before the sync is not its tap.
+        assertEquals("u1", assertIs<GlanceWidgetView.Shown>(host.views.value[7]).account)
         assertEquals("u1", host.account(ORIGIN, "01A"))
         session = null
         host.expired(ORIGIN)
         session = "token-3" to HostUser("u2", "Blake", null)
-        assertEquals("u1", host.account(ORIGIN))
         assertEquals(null, host.account(ORIGIN, "01A"))
         host.sync(ORIGIN)
         assertEquals(null, host.views.value[7])
+    }
+
+    @Test
+    fun `a session that ended just before the process did leaves nothing for the next one to show`() = runTest {
+        widgetApp()
+        host().placeFirst()
+        // The session's end was kept, and the process ended before the glances' was.
+        session = null
+        val again = host()
+        runCurrent()
+        assertEquals(GlanceWidgetView.SignedOut(ORIGIN), again.views.value[7])
+        assertEquals(emptySet(), system.up.keys)
+        assertFalse("5 of 8" in kept() || "App water" in kept())
     }
 
     @Test

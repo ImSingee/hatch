@@ -256,8 +256,9 @@ receives `(appId, actionId, source)`, where `source` is
 - After the App answers, the iOS engine runs on for 0.25 s before it stops,
   so work the App started but did not await can finish; that is no promise,
   and Apps await their writes before they answer.
-- Signing out of the instance, or switching instances, ends the taps whose
-  engines are running or loading at once, on both platforms.
+- Signing out of the instance ends the taps whose engines are running or
+  loading at once, on both platforms, and so does switching instances on
+  iOS. On Android a tap runs on for its own instance after a switch.
 - On Android a tap runs only for the account whose glance was tapped: if that
   account's session ended or another account signed in while the tap waited,
   its App does not start.

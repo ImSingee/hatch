@@ -113,7 +113,7 @@ private fun Widget(id: Int, view: GlanceWidgetView?) {
             if (document?.widgetLayout(family) == null || source == null) {
                 Message(context.getString(R.string.widget_empty), view.name, intent)
             } else {
-                Surface(view.surface, intent) { GlanceContent(document, family.family, view.surface.theme(), view.appId, source) }
+                Surface(view.surface, intent) { GlanceContent(document, family.family, view.surface.theme(), view.appId, source, account = view.account) }
             }
         }
     }

@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.os.Build
+import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.longbridge.nsh.NshView
@@ -58,7 +59,7 @@ class GlanceTest {
                 for ((name, handler) in spec.handlers) view.handle(name) { data, reply -> reply.resolve(handler.call(data)) }
                 assertTrue(view.runWindowless(pkg, runApp))
             }
-            HeadlessEngine { instrumentation.targetContext.mainExecutor.execute { engine?.destroy() } }
+            HeadlessEngine { ContextCompat.getMainExecutor(app).execute { engine?.destroy() } }
         }
         val request = GlanceActionRequest(APP, "water.add", GlanceActionSource.Widget("water"))
         assertEquals(GlanceActionResult.Ok, runBlocking { GlanceActionDispatcher(launcher).await(request) })

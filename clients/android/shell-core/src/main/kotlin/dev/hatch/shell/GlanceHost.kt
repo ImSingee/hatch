@@ -32,6 +32,8 @@ sealed class GlanceWidgetView {
 
     data class Shown(
         val origin: String,
+        /** The user it is drawn for: a tap on it runs for that account only. */
+        val account: String,
         val appId: String,
         val slug: String,
         val name: String,
@@ -131,10 +133,14 @@ class GlanceHost(
     private val loading: Deferred<Unit> =
         scope.async {
             val kept = withContext(io) { files.readAll() }
-            // Only [expired] comes before this: the rest waits for it.
-            val (ended, going) = kept.partition { line(it.origin).generation > 0 }
+            // Only [expired] comes before this: the rest waits for it. A session may also have ended with the last
+            // process, before that one cleared what it showed.
+            val (ended, going) = kept.partition { line(it.origin).generation > 0 || session(it.origin) == null }
             for (state in going) line(state.origin).state = state
-            for (state in ended) line(state.origin).state = state.emptied()
+            for (state in ended) {
+                line(state.origin).state = state.emptied()
+                system.shown(state.origin).forEach { system.cancel(state.origin, it) }
+            }
             publish()
             // The last process may have ended before a cleared widget was drawn again.
             (system.widgets() - views.value.keys).takeIf { it.isNotEmpty() }?.let(system::widgetsChanged)
@@ -156,12 +162,11 @@ class GlanceHost(
         lines.entries.firstNotNullOfOrNull { (origin, line) -> line.state?.placements?.get(id)?.let { origin to it } }
 
     /**
-     * Whose widgets of [origin] are placed, or whose activity
-     * [activityId] is shown: a tap on one runs for that account only, also
-     * when another signs in before it does ([GlanceTaps.session]).
+     * Whose activity [activityId] is shown: a tap on it runs for that
+     * account only, also when another signs in before it does
+     * ([GlanceTaps.session]).
      */
-    fun account(origin: String, activityId: String? = null): String? =
-        lines[origin]?.state?.takeIf { activityId == null || activityId in it.notifications }?.user
+    fun account(origin: String, activityId: String): String? = lines[origin]?.state?.takeIf { activityId in it.notifications }?.user
 
     /** What the user can place, read now from every instance of [origins] with a session. */
     suspend fun choices(origins: List<String>): List<GlanceChoices> {
@@ -546,7 +551,7 @@ class GlanceHost(
                         user == null -> GlanceWidgetView.SignedOut(state.origin)
                         at.appId in state.refused -> GlanceWidgetView.Refused
                         app == null || document == null -> GlanceWidgetView.Empty(state.origin, app?.slug ?: "", app?.name ?: "")
-                        else -> GlanceWidgetView.Shown(state.origin, at.appId, app.slug, app.name, at.widgetId, document, state.surface)
+                        else -> GlanceWidgetView.Shown(state.origin, state.user, at.appId, app.slug, app.name, at.widgetId, document, state.surface)
                     }
             }
         }

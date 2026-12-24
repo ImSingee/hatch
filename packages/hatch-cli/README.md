@@ -966,7 +966,8 @@ signed-in iOS device that holds its update token, and prints `{ activity,
 delivery }` with `delivery.ios` `{ devices, sent, failed }` and
 `delivery.android` `unsupported` (nothing is pushed to Android; its app
 shows the end when it next reads the App's activities, and removes the
-notification 15 minutes after it). Ending needs no grant. Device tokens are never printed.
+notification 15 minutes after it). Ending needs no grant. Device tokens are
+never printed.
 
 Errors: a missing App or activity id, a malformed activity id or cursor, an
 unknown `--state`, a `--limit` outside 1-100, `--state` outside `activities`

@@ -31,6 +31,7 @@ import dev.hatch.shell.GlanceSync
 import dev.hatch.shell.GlanceSystem
 import dev.hatch.shell.GlanceTaps
 import dev.hatch.shell.InstanceGlanceSource
+import dev.hatch.shell.LatestSetting
 import dev.hatch.shell.NotificationAsk
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -38,8 +39,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -70,13 +69,14 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
     private val called = mutableMapOf<String, Job>()
 
     init {
-        GlanceActionCenter.handler = { context, glanceId, request ->
+        GlanceActionCenter.handler = { context, glanceId, request, account ->
             val id = GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
             withContext(Dispatchers.Main) {
                 host.loaded()
                 // Whose widget it is now: one that shows another App since it was drawn does nothing.
                 val origin = host.placement(id)?.takeIf { (_, at) -> at.appId == request.appId && at.widgetId == request.source.id }?.first
-                origin?.let { host.account(it) }?.let { account -> GlanceTapWorker.enqueue(context, origin, account, request) }
+                // [account] is the one it was drawn for, which another may have followed since.
+                if (origin != null && account != null) GlanceTapWorker.enqueue(context, origin, account, request)
             }
         }
     }
@@ -177,23 +177,10 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
 
     override fun shown(origin: String): Set<String> = notifications.shown(origin)
 
-    /** What the periodic work was set to last, and what it should be. */
-    private var scheduled: Boolean? = null
-    private var needed = false
-    private val scheduling = Mutex()
+    /** Whether the periodic work is there. */
+    private val scheduled = LatestSetting(shell.scope) { withContext(Dispatchers.Default) { GlanceRefreshWorker.schedule(app, it) } }
 
-    override fun refreshNeeded(needed: Boolean) {
-        this.needed = needed
-        if (scheduled == needed) return
-        shell.scope.launch {
-            scheduling.withLock {
-                val next = this@Glances.needed
-                if (scheduled == next) return@withLock
-                withContext(Dispatchers.Default) { GlanceRefreshWorker.schedule(app, next) }
-                scheduled = next
-            }
-        }
-    }
+    override fun refreshNeeded(needed: Boolean) = scheduled.set(needed)
 
     // The notification permission
 
