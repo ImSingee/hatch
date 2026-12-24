@@ -61,6 +61,9 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     private let opens = PendingOpens()
     /// An alert waiting for this screen to be in a window.
     private var waitingAlert: UIAlertController?
+    private lazy var downloads = Downloads(
+        staging: FileManager.default.temporaryDirectory.appendingPathComponent("Downloads", isDirectory: true),
+        screen: { [unowned self] in topmost })
     #if DEBUG
         private static let loopbackHTTP = true
     #else
@@ -77,6 +80,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             client: client, allowLoopbackHTTP: Self.loopbackHTTP)
         super.init(nibName: nil, bundle: nil)
         instances.delegate = self
+        // What a run that stopped was downloading goes.
+        _ = downloads
         announcements = makeAnnouncements(support)
         // What a sign-out moved aside and did not delete (the app stopped
         // first, or the deletion failed): only those, so it runs beside the
@@ -201,7 +206,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
                 guard let self, self.instances.expire(origin: origin, token: token) else { return }
                 self.instanceHost(start: .picker)
             },
-            openLink: { [weak self] url in self?.openURL(url) ?? false })
+            openLink: { [weak self] url in self?.openURL(url) ?? false }, downloads: downloads)
     }
 
     @available(*, unavailable)
@@ -607,6 +612,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     }
 
     func instanceHost(willSignOut origin: String, token: String?) async {
+        downloads.stopAll(from: origin)
         if let token { closingSessions.insert(token) }
         pushRevisions[origin, default: 0] += 1
         // While the session still works: the instance turns the device off.
@@ -629,6 +635,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     }
 
     func instanceHost(expired origin: String) {
+        downloads.stopAll(from: origin)
         forgetLanguage()
         pushStates[origin] = nil
         opens.drop(for: origin)
@@ -637,6 +644,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     }
 
     func instanceHost(replaced origin: String) {
+        downloads.stopAll(from: origin)
         pushRevisions[origin, default: 0] += 1
         pushStates[origin] = nil
         opens.drop(for: origin)
@@ -671,6 +679,13 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             return true
         }
         return await UIApplication.shared.open(url)
+    }
+
+    func download(_ url: URL, from origin: String, token: String) {
+        downloads.fetch(url, from: origin, token: token) { [weak self] in
+            guard let self, self.instances.expire(origin: origin, token: token) else { return }
+            self.instanceHost(start: .picker)
+        }
     }
 
     /// Tells the user, over the picker, why the instance did not open.

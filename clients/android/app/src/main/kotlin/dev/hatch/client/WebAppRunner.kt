@@ -35,6 +35,8 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.hatch.shell.AppOpenFailure
 import dev.hatch.shell.AppSessions
+import dev.hatch.shell.DownloadFile
+import dev.hatch.shell.FileFetch
 import dev.hatch.shell.InstancePages
 import dev.hatch.shell.WebHandoff
 import dev.hatch.shell.WebProfileDirectories
@@ -153,7 +155,7 @@ object WebProfiles {
 @SuppressLint("SetJavaScriptEnabled")
 class WebAppRunner(
     private val activity: Activity,
-    origin: String,
+    private val origin: String,
     private val handoff: WebHandoff,
     scope: WebSurface.Scope,
     private val page: String,
@@ -163,6 +165,7 @@ class WebAppRunner(
     private val openLink: (String) -> Unit,
     /** Asks the user for files with the system's picker; the answer comes once, null for none. False when no picker opened. */
     private val pickFiles: (Intent, (List<Uri>?) -> Unit) -> Boolean,
+    private val downloads: Downloads,
 ) : ShownRunner {
     /** It shows the instance's own pages, not an App's. */
     private val pages = scope == WebSurface.Scope.Pages
@@ -184,9 +187,28 @@ class WebAppRunner(
     /** The system's back inside a page, where the window asks for it (Android 13 and later); held while it can go back. */
     private var back: PageBack? = null
 
+    private val files: PageFiles
+
+    /**
+     * Whose page asked for each of the instance's own `/api/` addresses last:
+     * the `Referer` the WebView sent, which no page can make up. The WebView
+     * hands requests over off the main thread, and a download without it.
+     */
+    private val askers =
+        object : LinkedHashMap<String, String?>() {
+            override fun removeEldestEntry(eldest: Map.Entry<String, String?>) = size > ASKERS
+        }
+
     init {
         // Before anything else touches the view: its cookies and storage are the profile's.
         WebViewCompat.setProfile(webView, profile)
+        files = PageFiles(webView)
+        webView.setDownloadListener { url, _, _, _, _ ->
+            if (!stopped) {
+                val decision = policy.decideDownload(url)
+                if (decision == Decision.Download) save(url) else follow(decision, url)
+            }
+        }
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -203,7 +225,6 @@ class WebAppRunner(
             // Without windows `window.open` answers the page's own, which its
             // script would then write over; with them it is refused below.
             webView.settings.setSupportMultipleWindows(true)
-            webView.setDownloadListener { _, _, _, _, _ -> offerBrowser() }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 back = PageBack(webView)
             } else {
@@ -308,7 +329,8 @@ class WebAppRunner(
 
     // Navigation
 
-    private fun follow(decision: Decision): Boolean =
+    /** Follows [decision] on [url]: true when the view loads it itself. */
+    private fun follow(decision: Decision, url: String): Boolean =
         when (decision) {
             Decision.Load -> true
             Decision.Block -> false
@@ -325,7 +347,7 @@ class WebAppRunner(
                 false
             }
             Decision.Download -> {
-                offerBrowser()
+                fetch(url) { DownloadFile.isFile(it.disposition, it.type) }
                 false
             }
         }
@@ -345,7 +367,9 @@ class WebAppRunner(
             val type = if (request.hasGesture()) NavigationType.Click else NavigationType.Other
             val decision = policy.decideLoad(request.url.toString(), request.isForMainFrame, type)
             if (request.isForMainFrame) judgeStart(decision, request.isRedirect)
-            return !follow(decision)
+            // The request itself comes next and says whose page asks; not after a redirect.
+            if (decision == Decision.Download && !request.isRedirect) return false
+            return !follow(decision, request.url.toString())
         }
 
         /**
@@ -354,10 +378,21 @@ class WebAppRunner(
          * not report) leaves the page where it is unless the rules load it.
          */
         override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            if (!request.isForMainFrame) return if (policy.runsApp(request.url.toString())) nothing() else null
-            val decision = policy.decideLoad(request.url.toString(), true, NavigationType.Other)
+            val url = request.url.toString()
+            if (policy.ownPath(url)?.startsWith("/api/") == true) {
+                synchronized(askers) { askers[url] = request.requestHeaders["Referer"] }
+            }
+            if (!request.isForMainFrame) return if (policy.runsApp(url)) nothing() else null
+            val decision = policy.decideLoad(url, true, NavigationType.Other)
             if (!stopped && decision == Decision.Load) return null
-            main.post { if (decision == Decision.Download) offerBrowser() else judgeStart(decision, redirected = false) }
+            main.post {
+                // The host has no body to send on: a form that answers a file saves none.
+                if (decision == Decision.Download && request.method == "GET") {
+                    if (!stopped) follow(decision, url)
+                } else {
+                    judgeStart(decision, redirected = false)
+                }
+            }
             return nothing()
         }
 
@@ -452,11 +487,7 @@ class WebAppRunner(
     private fun followInNewWindow(url: String) {
         when (val decision = policy.decideNewWindow(url)) {
             Decision.Load -> webView.loadUrl(url)
-            is Decision.External -> openOutside(decision.url)
-            is Decision.Link -> openLink(decision.url)
-            Decision.Download -> offerBrowser()
-            Decision.Expired -> ended(AppSessions.Reason.CLOSED)
-            Decision.Block -> Unit
+            else -> follow(decision, url)
         }
     }
 
@@ -464,11 +495,64 @@ class WebAppRunner(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) back?.refresh()
     }
 
-    /** The view saves no file: the page as it is can open in the browser, where the user signs in and downloads it. */
-    private fun offerBrowser() {
-        val address = webView.url?.let(policy::externalUrl) ?: return
-        show(HostText.get(activity, R.string.download_question), field = null, confirm = true, accept = R.string.open_in_browser) { ok, _ ->
-            if (ok) openOutside(address)
+    // Downloads
+
+    /** Saves the file at [url], which the page made or the instance serves. */
+    private fun save(url: String) {
+        when {
+            url.startsWith("blob:") ->
+                downloads.start(origin) { directory ->
+                    val file = File(directory, Downloads.PARTIAL)
+                    val type = files.read(url, file)
+                    downloads.finish(file, files.nameOf(url), type)
+                }
+            url.startsWith("data:") ->
+                downloads.start(origin) { directory ->
+                    val file = File(directory, Downloads.PARTIAL)
+                    val type =
+                        withContext(Dispatchers.IO) {
+                            val (type, bytes) = DownloadFile.data(url) ?: throw IOException("Not a file.")
+                            file.writeBytes(bytes)
+                            type
+                        }
+                    downloads.finish(file, files.nameOf(url), type)
+                }
+            else -> fetch(url) { true }
+        }
+    }
+
+    /**
+     * Fetches what the view was to load or download at [url], as the view
+     * would: with its browser session's cookies, each address on the way with
+     * its own. The WebView hands no answer over, so the instance is asked
+     * here. It takes a cookie only from its own pages (`Sec-Fetch-Site`), and
+     * is told so only when one of them asked: a frame of another origin, or
+     * one without an origin, gets what the browser would get for it. Once a
+     * redirect left the instance, nothing says so any more.
+     */
+    private fun fetch(url: String, wanted: (FileFetch.Answer) -> Boolean) {
+        val cookies = ProfileStore.getInstance().getProfile(profile)?.cookieManager ?: return
+        val agent = webView.settings.userAgentString
+        val asker = synchronized(askers) { askers.remove(url) }?.takeIf { policy.ownPath(it) != null }
+        var within = asker != null
+        downloads.start(origin) { directory ->
+            downloads.get(
+                url,
+                directory,
+                headers = { address ->
+                    within = within && policy.ownPath(address) != null
+                    buildMap {
+                        put("User-Agent", agent)
+                        cookies.getCookie(address)?.let { put("Cookie", it) }
+                        if (within) {
+                            put("Referer", asker!!)
+                            put("Sec-Fetch-Site", "same-origin")
+                        }
+                    }
+                },
+                named = { files.nameOf(url) },
+                wanted = wanted,
+            )
         }
     }
 
@@ -514,9 +598,9 @@ class WebAppRunner(
             return false
         }
 
-        /** A page of the instance takes the files the user picks, and only those; an App's view opens no picker. */
+        /** A page takes the files the user picks, and only those. */
         override fun onShowFileChooser(view: WebView, picked: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
-            if (!pages || stopped || !isOnScreen) return false
+            if (stopped || !isOnScreen) return false
             val intent = params.createIntent()
             if (params.mode == FileChooserParams.MODE_OPEN_MULTIPLE) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             isPicking =
@@ -544,10 +628,6 @@ class WebAppRunner(
      */
     private fun present(message: String, url: String, field: String?, confirm: Boolean, done: (Boolean, String?) -> Unit) {
         if (!policy.isOwnPage(url)) return done(false, null)
-        show(message, field, confirm, done = done)
-    }
-
-    private fun show(message: String, field: String?, confirm: Boolean, accept: Int = R.string.ok, done: (Boolean, String?) -> Unit) {
         if (stopped || dialog != null || !isOnScreen || activity.isFinishing || activity.isDestroyed) {
             return done(false, null)
         }
@@ -563,7 +643,7 @@ class WebAppRunner(
         val builder =
             AlertDialog.Builder(activity)
                 .setMessage(message.take(2000))
-                .setPositiveButton(HostText.get(activity, accept)) { _, _ -> finish(true) }
+                .setPositiveButton(HostText.get(activity, R.string.ok)) { _, _ -> finish(true) }
                 .setOnCancelListener { finish(false) }
         if (confirm) builder.setNegativeButton(HostText.get(activity, R.string.cancel)) { _, _ -> finish(false) }
         if (input != null) builder.setView(input)
@@ -598,6 +678,9 @@ class WebAppRunner(
 
         /** How often a waiting dialog checks that its App is still in the UI. */
         private const val DIALOG_CHECK_MILLIS = 500L
+
+        /** How many addresses are remembered with who asked. */
+        private const val ASKERS = 200
         private const val TAG = "HatchApps"
 
         fun openOutside(activity: Activity, url: String) {

@@ -48,6 +48,12 @@ class PlatformEngineHostTest {
             return true
         }
 
+        val downloads = mutableListOf<List<String>>()
+
+        override fun download(url: String, origin: String, token: String) {
+            downloads.add(listOf(url, origin, token))
+        }
+
         override fun showLicenses() = true
 
         override fun languageChanged(language: String?) {
@@ -276,7 +282,7 @@ class PlatformEngineHostTest {
         assertFailsWith<PlatformEngineHost.Refusal> { signedIn.answer(HostCall.InstancesList, null) }
         assertEquals(listOf("url.open", "language", "licenses", "instances", "window"), picker.obj(HostCall.Hello)["capabilities"])
         assertEquals(
-            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "language", "licenses", "instances.choose", "links", "window", "pages"),
+            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "language", "licenses", "instances.choose", "links", "window", "downloads", "pages"),
             signedIn.obj(HostCall.Hello)["capabilities"],
         )
         assertEquals("android", picker.obj(HostCall.Hello)["host"].obj()["platform"])
@@ -562,6 +568,22 @@ class PlatformEngineHostTest {
         assertFailsWith<PlatformEngineHost.Refusal> { picker.answer(HostCall.ThemeChanged, null) }
         assertTrue("theme" in picker.obj(HostCall.ThemeGet))
         assertNull(picker.obj(HostCall.ThemeGet)["theme"])
+    }
+
+    /** The session goes with the instance's own files only. */
+    @Test
+    fun downloadsOnlyTheInstancesFilesWithTheSession() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        val file = "$origin/api/agent/attachments/at_1"
+        assertEquals(true, engine.obj(HostCall.UrlOpen, mapOf("url" to file, "mode" to "download"))["opened"])
+        for (other in listOf("$origin/api/auth/get-session", "https://elsewhere.example/api/agent/attachments/at_1")) {
+            assertFailsWith<PlatformEngineHost.Refusal>(other) {
+                engine.answer(HostCall.UrlOpen, mapOf("url" to other, "mode" to "download"))
+            }
+        }
+        assertEquals(listOf(file, origin), services.downloads.single().take(2))
+        assertEquals(emptyList(), services.opened)
     }
 
     @Test

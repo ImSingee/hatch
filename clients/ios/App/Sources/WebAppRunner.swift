@@ -27,17 +27,20 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private let end: (String) -> Void
     private let openOutside: (URL) -> Void
     private let openLink: (URL) -> Void
+    private let downloads: Downloads
     private var started: CheckedContinuation<Void, Error>?
     private var running = false
     private var stopped = false
     private var observation: NSKeyValueObservation?
+    /// The download the view loads as a page (`WebSurface.loadsDownload`).
+    private var askedDownload: String?
     /// The page's `alert`, `confirm` or `prompt` on show, and how it ends
     /// unanswered.
     private var dialog: (alert: UIAlertController, cancel: () -> Void)?
 
     init(
         origin: String, handoff: WebHandoff, scope: WebSurface.Scope, page: String, end: @escaping (String) -> Void,
-        openOutside: @escaping (URL) -> Void, openLink: @escaping (URL) -> Void,
+        openOutside: @escaping (URL) -> Void, openLink: @escaping (URL) -> Void, downloads: Downloads,
         startLimit: TimeInterval = WebAppRunner.startLimit
     ) {
         let configuration = WKWebViewConfiguration()
@@ -56,6 +59,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         self.end = end
         self.openOutside = openOutside
         self.openLink = openLink
+        self.downloads = downloads
         super.init()
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -162,9 +166,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         case .link(let text):
             if let url = URL(string: text) { openLink(url) }
             return false
-        case .download:
-            offerBrowser()
-            return false
+        case .download: return false  // WebKit's to begin.
         }
     }
 
@@ -172,13 +174,21 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         _ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
         decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void
     ) {
-        // A new window goes to `createWebViewWith`, which decides it.
-        guard !stopped, let frame = action.targetFrame else { return decisionHandler(stopped ? .cancel : .allow) }
-        if action.shouldPerformDownload, policy.scope == .pages, policy.signedIn {
-            offerBrowser()
-            return decisionHandler(.cancel)
-        }
+        guard !stopped else { return decisionHandler(.cancel) }
         let url = action.request.url?.absoluteString ?? ""
+        if action.targetFrame?.isMainFrame == true { askedDownload = nil }
+        if action.shouldPerformDownload {
+            let decision = policy.decideDownload(url)
+            // Only the page itself: a frame's download is never the page's load.
+            if decision == .download, action.targetFrame?.isMainFrame == true, policy.loadsDownload(url) {
+                askedDownload = url
+                return decisionHandler(.allow)
+            }
+            _ = follow(decision)
+            return decisionHandler(decision == .download ? .download : .cancel)
+        }
+        // A new window goes to `createWebViewWith`, which decides it.
+        guard let frame = action.targetFrame else { return decisionHandler(.allow) }
         let type: WebSurface.NavigationType =
             switch action.navigationType {
             case .linkActivated: .click
@@ -220,12 +230,27 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             )
             return decisionHandler(.cancel)
         }
-        // A file the view does not show: there is nowhere to save it.
-        if response.isForMainFrame, running, policy.scope == .pages, !response.canShowMIMEType {
-            offerBrowser()
-            return decisionHandler(.cancel)
+        let http = response.response as? HTTPURLResponse
+        let url = response.response.url?.absoluteString ?? ""
+        let asked = response.isForMainFrame && url == askedDownload
+        let answer = policy.answer(
+            url, isTopFrame: response.isForMainFrame, status: http?.statusCode ?? 0,
+            disposition: http?.value(forHTTPHeaderField: "Content-Disposition"),
+            type: http?.value(forHTTPHeaderField: "Content-Type"), shows: response.canShowMIMEType,
+            asked: asked)
+        switch answer {
+        case .show: decisionHandler(.allow)
+        case .save: decisionHandler(.download)
+        case .drop: decisionHandler(.cancel)
         }
-        decisionHandler(.allow)
+    }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        downloads.take(download, from: policy.origin)
+    }
+
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        downloads.take(download, from: policy.origin)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -285,24 +310,6 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         guard frame.isMainFrame, policy.ownPath(frame.request.url?.absoluteString ?? "") != nil else {
             return done(false, nil)
         }
-        show(message, field: field, confirm: confirm, done: done)
-    }
-
-    /// The view saves no file: the page as it is can open in the browser,
-    /// where the user signs in and downloads it.
-    private func offerBrowser() {
-        guard let address = webView.url.flatMap({ policy.externalUrl($0.absoluteString) }), let url = URL(string: address)
-        else { return }
-        show(HostText.downloadQuestion.text(), confirm: true, accept: .openInBrowser) {
-            [openOutside] ok, _ in
-            if ok { openOutside(url) }
-        }
-    }
-
-    private func show(
-        _ message: String, field: String?? = nil, confirm: Bool, accept: HostText = .ok,
-        done: @escaping (_ ok: Bool, _ text: String?) -> Void
-    ) {
         guard !stopped, dialog == nil, isOnScreen,
             var top = webView.window?.rootViewController
         else { return done(false, nil) }
@@ -318,7 +325,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             done(ok, alert?.textFields?.first?.text)
         }
         if confirm { alert.addAction(UIAlertAction(title: HostText.cancel.text(), style: .cancel) { _ in finish(false) }) }
-        alert.addAction(UIAlertAction(title: accept.text(), style: .default) { _ in finish(true) })
+        alert.addAction(UIAlertAction(title: HostText.ok.text(), style: .default) { _ in finish(true) })
         dialog = (alert, { finish(false) })
         top.present(alert, animated: true)
     }

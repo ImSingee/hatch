@@ -176,7 +176,8 @@ export type HostCapability =
    * surface (`window.changed`). */
   | 'window'
   /** 1.8: `url.open` takes the mode `download`: the host saves a file of
-   * the instance to the user's Downloads folder, with the session. */
+   * the instance with the session: to the user's Downloads folder, or on
+   * a phone where the user picks. */
   | 'downloads'
   /** The host gets announcements from the central server and sends
    * `announcements.changed`. Every engine lists it, the picker too. */

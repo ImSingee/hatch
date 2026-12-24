@@ -627,7 +627,7 @@
     "manageFailed": "Could not open the web",
     "download": "Download",
     "downloadSource": "Source code",
-    "downloadSourceDescription": "The App's files, saved to your Downloads folder",
+    "downloadSourceDescription": "The App's files as they are now",
     "downloadRepo": "Git repository",
     "downloadRepoDescription": "The files with their history",
     "downloadFailed": "Could not start the download",

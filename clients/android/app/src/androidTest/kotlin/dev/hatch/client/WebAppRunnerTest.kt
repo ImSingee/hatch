@@ -2,6 +2,9 @@ package dev.hatch.client
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
@@ -13,9 +16,11 @@ import androidx.test.platform.app.InstrumentationRegistry
 import dev.hatch.shell.AppOpenFailure
 import dev.hatch.shell.WebHandoff
 import dev.hatch.shell.WebSurface
+import java.io.File
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 import kotlin.test.assertEquals
@@ -23,6 +28,8 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -44,7 +51,7 @@ class WebAppRunnerTest {
 
     /** An instance on loopback: what it answers for each path, and the paths it was asked for. */
     private class Instance : AutoCloseable {
-        class Answer(val status: Int, val location: String? = null, val body: String = "", val delayMillis: Long = 0)
+        class Answer(val status: Int, val location: String? = null, val body: String = "", val delayMillis: Long = 0, val type: String = "text/html", val disposition: String? = null)
 
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val origin = "http://127.0.0.1:${socket.localPort}"
@@ -52,6 +59,9 @@ class WebAppRunnerTest {
         /** The same machine under another name: another site to a browser. */
         val elsewhere = "http://localhost:${socket.localPort}/elsewhere"
         val asked = CopyOnWriteArrayList<String>()
+
+        /** The heads each path was asked with last. */
+        val heads = ConcurrentHashMap<String, Map<String, String>>()
         val answers =
             mutableMapOf(
                 WebHandoff.CONSUME_PATH to Answer(303, WebHandoff.COMPLETION_PATH),
@@ -70,18 +80,24 @@ class WebAppRunnerTest {
                                 val reader = it.getInputStream().bufferedReader()
                                 val path = reader.readLine().split(" ")[1].substringBefore("?")
                                 var length = 0
+                                val head = mutableMapOf<String, String>()
                                 while (true) {
                                     val line = reader.readLine()
                                     if (line.isNullOrEmpty()) break
                                     if (line.startsWith("content-length:", ignoreCase = true)) length = line.substringAfter(":").trim().toInt()
+                                    head[line.substringBefore(":").lowercase()] = line.substringAfter(":").trim()
                                 }
                                 repeat(length) { reader.read() }
+                                heads[path] = head
                                 asked += path
                                 val answer = answers[path] ?: Answer(404)
                                 Thread.sleep(answer.delayMillis)
-                                val location = answer.location?.let { to -> "Location: $to\r\n" }.orEmpty()
+                                val location =
+                                    answer.location?.let { to -> "Location: $to\r\n" }.orEmpty() +
+                                        answer.disposition?.let { to -> "Content-Disposition: $to\r\n" }.orEmpty() +
+                                        (if (path == WebHandoff.CONSUME_PATH) "Set-Cookie: session=s1; HttpOnly; Path=/\r\n" else "")
                                 it.getOutputStream().write(
-                                    ("HTTP/1.1 ${answer.status} X\r\nContent-Type: text/html\r\n${location}Content-Length: ${answer.body.length}\r\n" +
+                                    ("HTTP/1.1 ${answer.status} X\r\nContent-Type: ${answer.type}\r\n${location}Content-Length: ${answer.body.length}\r\n" +
                                             "Connection: close\r\n\r\n${answer.body}")
                                         .toByteArray()
                                 )
@@ -108,8 +124,34 @@ class WebAppRunnerTest {
             )
     }
 
+    /** What was offered to save: its name and type; the file goes where [place] says. */
+    private val offered = CopyOnWriteArrayList<Pair<String, String>>()
+
+    /** What the user was told of downloads that failed. */
+    private val failures = CopyOnWriteArrayList<Pair<String?, String>>()
+    private val place by lazy { File(activity.cacheDir, "saved-by-test") }
+    private val downloads: Downloads by lazy {
+        val screen =
+            object : Downloads.Screen {
+                override val activity
+                    get() = this@WebAppRunnerTest.activity
+
+                override val canShow = true
+
+                override fun saveFile(name: String, type: String): Boolean {
+                    offered += name to type
+                    Handler(Looper.getMainLooper()).post { downloads.picked(Uri.fromFile(place)) }
+                    return true
+                }
+            }
+        Downloads(activity, File(activity.cacheDir, "downloads-test"), MainScope(), Dispatchers.IO.asExecutor(), { screen }) { name, why ->
+            failures += name to why
+        }
+    }
+
     @After
     fun close() {
+        if (::activity.isInitialized) place.delete()
         if (::activity.isInitialized) instrumentation.runOnMainSync { activity.finish() }
         instance.close()
     }
@@ -167,7 +209,9 @@ class WebAppRunnerTest {
                         links += it
                         ended.complete("linked to $it")
                     },
-                ) { _, _ -> false }
+                    { _, _ -> false },
+                    downloads,
+                )
             val surface = FrameLayout(activity)
             try {
                 surface.addView(runner.view)
@@ -258,6 +302,77 @@ class WebAppRunnerTest {
             assertEquals(listOf("/answer-false"), instance.asked.filter { it.startsWith("/answer-") })
         }
         assertNull(failure)
+    }
+
+    /**
+     * What a page makes, in the ways pages save it: the address taken back at
+     * once, the link never in the page or in a frame without an origin. Then
+     * what its backend answers, asked with the view's own session: a file is
+     * saved, a refusal is told, anything else leaves the page as it is.
+     */
+    @Test
+    fun aPageSavesWhatItMadeAndWhatItsBackendAnswers() {
+        val export = "/api/app/a1/app/export"
+        instance.answers[export] = Instance.Answer(200, body = "a,b", type = "text/csv", disposition = "attachment; filename=\"../b.csv\"")
+        instance.answers["/api/app/a1/app/sheet"] = Instance.Answer(200, body = "%PDF", type = "application/pdf")
+        instance.answers["/api/app/a1/app/gone"] = Instance.Answer(404, body = "gone")
+        instance.answers["/api/app/a1/app/act"] = Instance.Answer(200, body = "{}", type = "application/json")
+        val frame =
+            "<script>onmessage=(e)=>{const a=document.createElement('a');" +
+                "a.href=e.data==1?URL.createObjectURL(new Blob(['frame'])):'${instance.origin}'+e.data;" +
+                "a.download='frame.txt';document.body.append(a);a.click()}</script>"
+        instance.answers[PAGE] =
+            Instance.Answer(200, body = "<p>The App<iframe sandbox='allow-scripts allow-downloads' srcdoc=\"$frame\"></iframe>")
+        val big = 1_000_000
+        val failure = open { surface ->
+            val web = (surface as ViewGroup).getChildAt(0) as WebView
+            suspend fun saves(script: String, name: String, type: String): String {
+                offered.clear()
+                failures.clear()
+                place.delete()
+                web.evaluateJavascript("{$script}", null)
+                withTimeoutOrNull(15_000) { while (!place.exists() && failures.isEmpty()) delay(50) }
+                delay(300)
+                assertEquals(listOf(name to type), offered.toList(), "$script: $failures")
+                assertEquals(instance.origin + PAGE, web.url, script)
+                return place.readText()
+            }
+            val link = "const a=document.createElement('a');"
+            assertEquals(
+                "hello",
+                saves("${link}const u=URL.createObjectURL(new Blob(['hello']));a.href=u;a.download='made.txt';a.click();URL.revokeObjectURL(u)", "made.txt", "text/plain"),
+            )
+            // As FileSaver does, and larger than one message.
+            val long = "new Blob(['x'.repeat($big),'é'],{type:'text/csv'})"
+            val saved = saves("${link}a.href=URL.createObjectURL($long);a.download='报告';a.dispatchEvent(new MouseEvent('click'))", "报告.csv", "text/comma-separated-values")
+            assertEquals(big + 1, saved.length)
+            assertTrue(saved.endsWith("xé"))
+            assertEquals("a,b", saves("${link}a.href='data:text/csv,a%2Cb';a.download='d.csv';a.click()", "d.csv", "text/comma-separated-values"))
+            assertEquals("frame", saves("frames[0].postMessage(1,'*')", "frame.txt", "text/plain"))
+            for (leave in listOf("location.href='$export'", "${link}a.href='$export';a.download='mine.csv';a.click()")) {
+                assertEquals("a,b", saves(leave, "b.csv", "text/comma-separated-values"))
+                assertEquals("session=s1", instance.heads[export]?.get("cookie"), leave)
+                assertEquals("same-origin", instance.heads[export]?.get("sec-fetch-site"), leave)
+            }
+            // The instance trusts its own pages only: a frame without an origin is never called one.
+            assertEquals("a,b", saves("frames[0].postMessage('$export','*')", "b.csv", "text/comma-separated-values"))
+            assertNull(instance.heads[export]?.get("sec-fetch-site"))
+            assertEquals("%PDF", saves("location.href='/api/app/a1/app/sheet'", "sheet.pdf", "application/pdf"))
+
+            offered.clear()
+            web.evaluateJavascript("location.href='/api/app/a1/app/gone'", null)
+            withTimeoutOrNull(5_000) { while (failures.isEmpty()) delay(50) }
+            assertEquals(1, failures.size)
+            assertTrue("404" in failures[0].second, "$failures")
+            web.evaluateJavascript("location.href='/api/app/a1/app/act'", null)
+            withTimeoutOrNull(5_000) { while ("/api/app/a1/app/act" !in instance.asked) delay(50) }
+            delay(1_000)
+            assertEquals(1, failures.size)
+            assertEquals(emptyList(), offered.toList())
+            assertEquals(instance.origin + PAGE, web.url)
+        }
+        assertNull(failure)
+        assertEquals(emptyList(), File(activity.cacheDir, "downloads-test").walk().filter { it.isFile }.toList())
     }
 
     /** The instance's own page: it moves between the pages the app shows, never to the API, an App or another site. */

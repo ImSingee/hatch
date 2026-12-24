@@ -131,6 +131,114 @@ final class WebSurfaceTests: XCTestCase {
         XCTAssertEqual(WebSurface.LoadError(domain: "NSURLErrorDomain", code: 102), .failed)
     }
 
+    func testAPageSavesItsOwnFilesAndTheInstances() {
+        let page = surface()
+        for saved in [
+            "blob:\(Self.origin)/1f0e", "blob:null/1f0e", "data:text/csv,a%2Cb",
+            "\(Self.origin)/app/notes/embed/report.csv", "\(Self.origin)/api/agent/attachments/at_1",
+        ] {
+            XCTAssertEqual(page.decideDownload(saved), .download, saved)
+        }
+        for blocked in [
+            "blob:https://elsewhere.example/1f0e", "file:///etc/passwd", "javascript:alert(1)",
+            "\(Self.origin)\(WebHandoff.consumePath)", "\(Self.origin)/api/auth/%2568andoffs/complete",
+            "\(Self.origin)/%25252525252568",
+        ] {
+            XCTAssertEqual(page.decideDownload(blocked), .block, blocked)
+        }
+        XCTAssertEqual(
+            page.decideDownload("https://elsewhere.example/a.zip"), .external("https://elsewhere.example/a.zip"))
+        let shown = "\(Self.origin)/app/notes/embed/report"
+        func answer(_ status: Int, attachment: Bool, shows: Bool) -> WebSurface.Answer {
+            page.answer(
+                shown, isTopFrame: true, status: status, disposition: attachment ? "attachment" : nil, type: "text/csv",
+                shows: shows)
+        }
+        XCTAssertEqual(answer(200, attachment: true, shows: true), .save)
+        XCTAssertEqual(answer(200, attachment: false, shows: false), .save)
+        XCTAssertEqual(answer(200, attachment: false, shows: true), .show)
+        XCTAssertEqual(answer(404, attachment: true, shows: true), .show)
+        // While the App opens, an answer that is no page is a failure.
+        let opening = surface(ready: false)
+        XCTAssertEqual(opening.decideDownload("blob:\(Self.origin)/1f0e"), .block)
+        XCTAssertEqual(
+            opening.answer(shown, isTopFrame: true, status: 200, disposition: "attachment", type: nil, shows: false), .show)
+    }
+
+    /// A webhook takes the cookie only from a load, so its download is one;
+    /// what the page asked to save is saved whatever its type.
+    func testAWebhooksDownloadIsLoadedAndSaved() {
+        let page = surface()
+        let hook = "\(Self.origin)/api/app/a1/hook/export"
+        XCTAssertTrue(page.loadsDownload(hook))
+        XCTAssertTrue(page.loadsDownload("\(Self.origin)/api/app/a1/hook"))
+        for other in ["/api/app/a1/app/hook", "/api/app/a1/hooks", "/hook"] {
+            XCTAssertFalse(page.loadsDownload(Self.origin + other), other)
+        }
+        XCTAssertFalse(page.loadsDownload("https://elsewhere.example/api/app/a1/hook"))
+        XCTAssertFalse(surface(ready: false).loadsDownload(hook))
+        func answer(_ status: Int, asked: Bool) -> WebSurface.Answer {
+            page.answer(
+                hook, isTopFrame: true, status: status, disposition: nil, type: "application/json", shows: true,
+                asked: asked)
+        }
+        XCTAssertEqual(answer(200, asked: true), .save)
+        XCTAssertEqual(answer(200, asked: false), .drop)
+        XCTAssertEqual(answer(204, asked: true), .drop)
+    }
+
+    /// `<a href="/api/app/…">` without `download`: only the answer says
+    /// whether it is a file, and nothing else replaces the App's page.
+    func testALinkToTheAppsBackendSavesAFileOrLeavesThePage() {
+        let page = surface()
+        let file = "\(Self.origin)/api/app/a1/app/export"
+        XCTAssertEqual(page.decideLoad(file, isTopFrame: true, type: .click), .load)
+        func answer(_ status: Int, _ disposition: String?, _ type: String) -> WebSurface.Answer {
+            page.answer(file, isTopFrame: true, status: status, disposition: disposition, type: type, shows: true)
+        }
+        XCTAssertEqual(answer(200, "attachment; filename=a.json", "application/json"), .save)
+        XCTAssertEqual(answer(200, nil, "text/csv"), .save)
+        XCTAssertEqual(answer(404, nil, "application/json"), .save, "it says why not")
+        XCTAssertEqual(answer(200, nil, "application/json"), .drop)
+        XCTAssertEqual(answer(204, nil, "application/pdf"), .drop)
+        XCTAssertEqual(page.decideNewWindow(file), .load)
+        // A frame inside the page shows what it loads.
+        XCTAssertEqual(
+            page.answer(file, isTopFrame: false, status: 200, disposition: nil, type: "text/csv", shows: true), .show)
+        for blocked in ["/settings", "/api/auth/x", "/api/app/../auth/x"] {
+            XCTAssertEqual(page.decideLoad(Self.origin + blocked, isTopFrame: true, type: .click), .block, blocked)
+        }
+        XCTAssertEqual(surface(ready: false).decideLoad(file, isTopFrame: true, type: .click), .block)
+        // An address the page only wrote for itself loads nothing.
+        XCTAssertEqual(page.decideLanded(file), .block)
+    }
+
+    func testAPageOfTheInstanceSavesFilesAndStays() {
+        var page = WebSurface(
+            origin: Self.origin, scope: .pages, ticket: Self.ticket,
+            completionUrl: "\(Self.origin)/api/auth/handoffs/complete")
+        page.signedIn = true
+        page.ready = true
+        let source = "\(Self.origin)/api/app/a1/download?mode=source"
+        XCTAssertEqual(page.decideDownload(source), .download)
+        XCTAssertEqual(page.decideDownload("blob:\(Self.origin)/1f0e"), .download)
+        for blocked in ["/api/rpc/x", "/dashboard", "/api/app/a1%2Fdownload"] {
+            XCTAssertEqual(page.decideDownload(Self.origin + blocked), .block, blocked)
+        }
+        XCTAssertEqual(page.decideLoad(source, isTopFrame: true, type: .click), .load)
+        XCTAssertEqual(page.decideLanded(source), .block)
+        func answer(_ url: String, _ status: Int, _ type: String) -> WebSurface.Answer {
+            page.answer(url, isTopFrame: true, status: status, disposition: nil, type: type, shows: true)
+        }
+        XCTAssertEqual(answer(source, 200, "application/zip"), .save)
+        XCTAssertEqual(answer(source, 200, "text/html"), .drop)
+        XCTAssertEqual(answer(source, 404, "application/json"), .save)
+        // A page the instance has not: the web says so.
+        XCTAssertEqual(answer("\(Self.origin)/not-a-page", 404, "text/html"), .show)
+        page.ready = false
+        XCTAssertEqual(page.decideLoad(source, isTopFrame: true, type: .click), .block)
+    }
+
     func testOpensHatchLinksInTheApp() {
         let app = surface()
         for link in ["hatch://app/reading?instance=other.example#/books", "HATCH://agent/s1"] {

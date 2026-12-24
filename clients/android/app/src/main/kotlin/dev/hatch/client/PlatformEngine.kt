@@ -228,6 +228,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                 unauthorized = { shell.appsUnauthorized(origin, token) },
                 openLink = { shell.openUrl(it) },
                 pickFiles = activity::pickFiles,
+                downloads = shell.downloads,
             )
         val sessions =
             AppSessions(

@@ -627,7 +627,7 @@
     "manageFailed": "无法打开网页",
     "download": "下载",
     "downloadSource": "源代码",
-    "downloadSourceDescription": "App 的文件，保存到“下载”文件夹",
+    "downloadSourceDescription": "App 当前的文件",
     "downloadRepo": "Git 仓库",
     "downloadRepoDescription": "包含历史记录的文件",
     "downloadFailed": "无法开始下载",

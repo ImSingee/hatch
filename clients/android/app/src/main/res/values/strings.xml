@@ -12,8 +12,13 @@
     <string name="open_on_confirm">Open</string>
     <string name="ok">OK</string>
     <string name="cancel">Cancel</string>
-    <string name="download_question">Downloads do not work here. Open this page in the browser?</string>
-    <string name="open_in_browser">Open in browser</string>
+    <string name="downloading">Downloading…</string>
+    <string name="could_not_download">Couldn\'t download the file</string>
+    <string name="could_not_download_named">Couldn\'t download “%1$s”</string>
+    <string name="download_refused">The instance answered %1$s.</string>
+    <string name="download_lost">The download was interrupted. Try again.</string>
+    <string name="download_not_saved">The file could not be written there. Try another place.</string>
+    <string name="download_no_picker">This device has no app to save files with.</string>
     <string name="not_signed_in_title">Not signed in to %1$s</string>
     <string name="not_signed_in_message">Sign in to that instance in Hatch, then open the link again.</string>
 </resources>
