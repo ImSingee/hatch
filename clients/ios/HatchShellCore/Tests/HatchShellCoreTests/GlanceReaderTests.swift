@@ -88,6 +88,25 @@ final class GlanceReaderTests: XCTestCase {
         }
     }
 
+    /// "No such widget" to the session before this one, or to the App before
+    /// it was granted again, says nothing of what is kept now.
+    func testAnOlderAnswerRemovesNothingNewer() async throws {
+        let app = GlanceApp(id: "app1", slug: "one", name: "One", widgets: ["today"])
+        for token in ["t2", "t1"] {
+            try store.setInstance(GlanceInstance(origin: origin, token: "t1"))
+            store.removeWidget(id)
+            let now = GlanceInstance(origin: origin, token: token, apps: [app])
+            let (store, id, old) = (store, id, old)
+            let state = await reader { _ in
+                try store.setInstance(now)
+                try store.setWidget(old, for: id)
+                return (404, ["code": "not_found"])
+            }.read(id)
+            XCTAssertEqual(state, .document(old, now))
+            XCTAssertEqual(store.widget(id), old)
+        }
+    }
+
     func testAnEndedSessionShowsNothing() async throws {
         var state = await reader { _ in (401, ["code": "unauthenticated"]) }.read(id)
         XCTAssertEqual(state, .signedOut)

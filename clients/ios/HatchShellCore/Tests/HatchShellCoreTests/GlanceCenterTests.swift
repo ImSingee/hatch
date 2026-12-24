@@ -237,6 +237,21 @@ final class GlanceCenterTests: XCTestCase {
         XCTAssertTrue(device.shown.isEmpty)
     }
 
+    /// Its instance answered before it was started, so names it nowhere.
+    func testAnActivityPushedDuringTheReadStays() async {
+        let instance = signIn(one, ["app1": .init(grants: ["live-activity"])])
+        await center.launch()
+        device.show(activity("stray", "app1"), systemId: "old")
+        let gate = Gate()
+        instance.gate = gate
+        let read = Task { await center.syncAll() }
+        await gate.waiting()
+        device.show(activity("a7", "app1"), systemId: "pushed")
+        gate.open()
+        await read.value
+        XCTAssertEqual(device.shown.map(\.systemId), ["pushed"])
+    }
+
     func testOneRefusedByTheSystemIsStartedLater() async {
         signIn(one, ["app1": both])
         device.refusesStarts = true

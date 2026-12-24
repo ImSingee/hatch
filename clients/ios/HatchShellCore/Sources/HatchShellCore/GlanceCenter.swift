@@ -205,6 +205,8 @@ public final class GlanceCenter {
     public func syncAll() async {
         guard usable, let sessions else { return }
         let origins = sessions.glanceOrigins
+        // One a push starts from here on may be newer than the answers.
+        let before = Set(device.activities().map(\.systemId))
         let answered = await withTaskGroup(of: Bool.self) { group in
             for origin in origins { group.addTask { await self.sync(origin) } }
             var all = true
@@ -213,7 +215,9 @@ public final class GlanceCenter {
         }
         guard answered, sessions.glanceOrigins == origins else { return }
         for shown in device.activities()
-        where !store.instances().contains(where: { $0.activities[shown.activityId] == shown.appId }) {
+        where before.contains(shown.systemId)
+            && !store.instances().contains(where: { $0.activities[shown.activityId] == shown.appId })
+        {
             activityTokens[shown.systemId] = nil
             await device.end(shown.systemId, with: nil)
         }
