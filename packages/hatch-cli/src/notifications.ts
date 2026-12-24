@@ -1259,10 +1259,11 @@ const specs: Record<string, Spec> = {
   },
   'apns-credential list': {
     positionals: [],
-    build: () => ({
+    options: { limit: { type: 'string' }, cursor: { type: 'string' } },
+    build: (_positionals, values) => ({
       method: 'listApnsCredentials',
-      request: {},
-      text: apnsCredentialsText,
+      request: { cursor: str(values, 'cursor'), limit: pageLimit(values) },
+      text: (response) => page(apnsCredentialsText(response), response),
     }),
   },
   'apns-credential add': {

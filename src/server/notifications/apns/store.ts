@@ -5,7 +5,7 @@
  * credential. Shared by delivery, the Web Server Functions and the Connect
  * API.
  */
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { db, schema, type TX } from '~/db';
 import type { NotificationApnsEnvironment } from '~/db/schema';
 import { AppError } from '~server/errors';
@@ -20,6 +20,9 @@ import {
   type ApnsCredentials,
   type ApnsKey,
 } from './credentials';
+
+// Advisory-lock namespace for the (int, int) form of pg_advisory_xact_lock.
+const APNS_CREDENTIAL_LOCK_NS = 13;
 
 type StoredCredential = typeof schema.apnsCredentials.$inferSelect;
 type Environments = Record<NotificationApnsEnvironment, boolean>;
@@ -365,6 +368,11 @@ export async function createApnsCredential(
   const sealed = sealKey(id, input.keyId, input.privateKey);
   await rejectTaken(topic, () =>
     db.transaction(async (tx) => {
+      // The indexes let a production and a sandbox key in side by side, so
+      // writers of one app take turns to see each other's team.
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(${APNS_CREDENTIAL_LOCK_NS}, hashtext(${topic}))`,
+      );
       const other = await tx.query.apnsCredentials.findFirst({
         where: { topic },
         columns: { teamId: true },

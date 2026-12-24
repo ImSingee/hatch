@@ -792,10 +792,19 @@ message ApnsCredential {
   string created_at = 8;
   string updated_at = 9;
 }
-message ListApnsCredentialsRequest {}
+message ListApnsCredentialsRequest {
+  // The next_cursor of the previous page.
+  optional string cursor = 1 [(buf.validate.field).string.pattern = "^[0-9]{1,9}$"];
+  // Stored credentials per page; 0 returns every one.
+  uint32 limit = 2 [(buf.validate.field).uint32.lte = 100];
+}
 message ListApnsCredentialsResponse {
+  // On every page.
   ApnsDefaultCredential default_credential = 1;
+  // By topic.
   repeated ApnsCredential credentials = 2;
+  // Set when more stored credentials follow this page.
+  optional string next_cursor = 3;
 }
 message CreateApnsCredentialRequest {
   option (buf.validate.message).cel = {

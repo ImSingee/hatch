@@ -133,4 +133,24 @@ describe.skipIf(!adminUrl)('APNs credentials on PostgreSQL', () => {
       ),
     );
   });
+
+  it('keeps an app to one Apple team when its keys are added at once', async () => {
+    const add = (teamId: string, environment: 'production' | 'sandbox') =>
+      store.createApnsCredential({
+        topic: 'com.example.notes',
+        teamId,
+        keyId: 'NOTESKEY01',
+        privateKey: p8(),
+        production: environment === 'production',
+        sandbox: environment === 'sandbox',
+      });
+    const results = await Promise.allSettled([
+      add('TEAMNOTES1', 'production'),
+      add('TEAMNOTES2', 'sandbox'),
+    ]);
+    const rejected = results.filter((result) => result.status === 'rejected');
+    expect(rejected.map((result) => result.reason)).toEqual([
+      expect.objectContaining({ code: 'notifications.apnsTeamMismatch' }),
+    ]);
+  });
 });

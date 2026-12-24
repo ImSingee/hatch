@@ -577,6 +577,12 @@ describe('notification APNs credential commands', () => {
     expect(request.sandbox).toBeUndefined();
   });
 
+  it('pages the list', () => {
+    expect(
+      parse('apns-credential', 'list', '--limit', '1', '--cursor', '1').request,
+    ).toMatchObject({ limit: 1, cursor: '1' });
+  });
+
   it('rejects unusable input before any request', async () => {
     const { transport, received } = recordingTransport();
     const path = await file(KEY);

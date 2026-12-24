@@ -74,6 +74,7 @@ import {
   listApnsCredentials,
   replaceApnsCredential,
 } from '~server/notifications/apns/store';
+import { listPage } from '~server/list-page';
 import {
   respondToNotification,
   type NotificationResponseView,
@@ -570,8 +571,9 @@ export function registerNotificationApi(router: ConnectRouter) {
           error: none(status.error),
         };
       },
-      listApnsCredentials: async () => {
+      listApnsCredentials: async (input) => {
         const view = await listApnsCredentials();
+        const page = listPage(view.credentials, input);
         const fallback = view.defaultCredential;
         return {
           defaultCredential: {
@@ -580,7 +582,8 @@ export function registerNotificationApi(router: ConnectRouter) {
             teamId: none(fallback.teamId),
             error: none(fallback.error),
           },
-          credentials: view.credentials,
+          credentials: page.items,
+          nextCursor: page.nextCursor,
         };
       },
       createApnsCredential: async (input) => ({

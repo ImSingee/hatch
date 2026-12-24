@@ -2554,6 +2554,23 @@ describe('notification center authority', () => {
       createdAt: expect.any(String),
       updatedAt: expect.any(String),
     });
+    const sandboxOnly = await call('NotificationService/CreateApnsCredential', {
+      headers: run,
+      body: { ...apnsKey, topic: `${topic}.two` },
+    });
+    const second = (await sandboxOnly.json()) as { credential: { id: string } };
+    const list = async (body: object) =>
+      (await (
+        await call('NotificationService/ListApnsCredentials', {
+          headers: run,
+          body,
+        })
+      ).json()) as { credentials?: { id: string }[]; nextCursor?: string };
+    const first = await list({ limit: 1 });
+    expect(first.credentials).toEqual([credential]);
+    const rest = await list({ limit: 1, cursor: first.nextCursor });
+    expect(rest.credentials).toMatchObject([{ id: second.credential.id }]);
+    expect(rest.nextCursor).toBeUndefined();
     const again = await call('NotificationService/CreateApnsCredential', {
       headers: apiKey,
       body: apnsKey,

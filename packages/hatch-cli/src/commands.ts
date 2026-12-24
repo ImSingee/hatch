@@ -859,9 +859,10 @@ const definitions: readonly CliCommandDefinition[] = [
   },
   {
     path: ['notification', 'apns-credential', 'list'],
-    usage: 'notification apns-credential list',
+    usage:
+      'notification apns-credential list [--limit <n>] [--cursor <cursor>]',
     description:
-      "List the APNs keys this instance signs iOS pushes with: the default first (built in, or set with HATCH_APNS_*; not changed here), then the stored ones, each with its app's bundle id (topic), Apple team, key id, APNs environments and how many registered devices use it. Private keys are never printed. notification destination list says which devices have no key.",
+      "List the APNs keys this instance signs iOS pushes with: the default first (built in, or set with HATCH_APNS_*; not changed here), then the stored ones by bundle id, each with its app's bundle id (topic), Apple team, key id, APNs environments and how many registered devices use it. Private keys are never printed. Without --limit it prints every stored key; with it, the next cursor when more remain. notification destination list says which devices have no key.",
   },
   {
     path: ['notification', 'apns-credential', 'add'],
