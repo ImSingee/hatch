@@ -643,7 +643,7 @@
     "create": "Create an application",
     "createDescription": "%{name} in a window of its own, with its own Dock icon, notifications and sign-in",
     "creating": "Creating…",
-    "created": "%{name} is in your Applications folder",
+    "created": "%{name} is in the Applications folder of your home folder",
     "open": "Open the application",
     "openDescription": "%{name} in a window of its own",
     "openFailed": "Could not open the application",

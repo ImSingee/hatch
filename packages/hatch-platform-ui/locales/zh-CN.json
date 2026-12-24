@@ -643,7 +643,7 @@
     "create": "创建独立应用",
     "createDescription": "%{name} 单独一个窗口，有自己的程序坞图标、通知和登录",
     "creating": "正在创建…",
-    "created": "%{name} 已放入“应用程序”文件夹",
+    "created": "%{name} 已放入个人文件夹中的“应用程序”文件夹",
     "open": "打开独立应用",
     "openDescription": "在单独的窗口中使用 %{name}",
     "openFailed": "无法打开独立应用",

@@ -730,7 +730,9 @@ test('makes an application of one App, makes it again and removes it', async () 
   expect(app.shows('text:For the log.')).toBe(false);
   trouble = null;
   await app.press('text:Create an application');
-  await app.waitFor('text:Seed swap is in your Applications folder');
+  await app.waitFor(
+    'text:Seed swap is in the Applications folder of your home folder',
+  );
   await app.press('text:Open the application');
   await app.waitUntil(() => calls(app, 'standalone.open').length === 1);
   expect(calls(app, 'standalone.open')[0]?.data).toEqual({ appId: 'a2' });
