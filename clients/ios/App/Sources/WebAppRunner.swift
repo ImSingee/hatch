@@ -103,7 +103,9 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     }
 
     /// The rules refused a load the App's page could not come without.
-    private func refusedStart() { failStart("The instance led to a page the App may not show.") }
+    private func refusedStart() {
+        failStart("The instance led to a page the App may not show.", code: AppOpenFailure.pageRefused)
+    }
 
     private func finishStart() {
         guard let started else { return }

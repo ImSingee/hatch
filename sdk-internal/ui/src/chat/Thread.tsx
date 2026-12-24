@@ -9,12 +9,12 @@ import {
   untracked,
 } from 'nsh';
 import type { JSX, ListRef } from 'nsh';
-import { TextView } from 'nsh/base';
 import { Each, If } from '../core/control';
 import { byLook, mobileLook } from '../core/env';
 import { CHAT_FOLLOW_THRESHOLD } from '../core/metrics';
 import { heldLoad } from '../display/List';
 import { Spinner } from '../display/Spinner';
+import { ChatMarkdown } from './Markdown';
 import { mentionText, splitMentions } from './mentions';
 import type { ComposerMention } from './mentions';
 
@@ -319,11 +319,11 @@ export function ChatMessage(props: ChatMessageProps): JSX.Element {
       when={props.role === 'user'}
       else={
         <View class="self-stretch items-start gap-2">
-          <TextView
+          <ChatMarkdown
             class="self-stretch"
             markdown={props.text}
-            options={{ streaming: props.streaming === true }}
-            classes={{ root: REPLY.root }}
+            root={REPLY.root}
+            streaming={props.streaming === true}
             selectable
             streamingCaret={
               props.streaming ? (
@@ -333,7 +333,7 @@ export function ChatMessage(props: ChatMessageProps): JSX.Element {
                 />
               ) : undefined
             }
-            onLinkPress={(event) => props.onLinkPress?.(event.url)}
+            onLinkPress={(url) => props.onLinkPress?.(url)}
           />
           {props.children}
           <Meta text={props.meta} />

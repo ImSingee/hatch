@@ -54,6 +54,9 @@ class PlatformEngineHostTest {
             languages.add(language)
         }
 
+        override val language: String?
+            get() = languages.lastOrNull()
+
         val dark = mutableListOf<Boolean>()
 
         override fun themeRead(isDark: Boolean) {

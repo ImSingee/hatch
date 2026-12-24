@@ -27,6 +27,7 @@ class AppSessionsTest {
         override var isOnScreen = false
         override var isPicking = false
         var shownIn: Slot? = null
+        override var runningPackage: RunningPackage? = null
 
         override fun stop() {
             stopped = true
@@ -106,6 +107,28 @@ class AppSessionsTest {
     private fun id(answer: Map<String, Any?>) = answer["sessionId"] as? String
 
     private fun code(answer: Map<String, Any?>) = (answer["error"] as? Map<*, *>)?.get("code") as? String
+
+    /**
+     * A release key revoked while its App runs ends that App, and only it:
+     * not the one whose package still passes, nor a web App, which has none.
+     */
+    @Test
+    fun aRevokedPackageEndsTheSessionsThatRunIt() = runTest {
+        val sessions = sessions()
+        val revoked = id(sessions.open(AppOpenRequest("a1")))
+        sessions.open(AppOpenRequest("a2"))
+        sessions.open(AppOpenRequest("web"))
+        launcher.runners[0].runningPackage = RunningPackage("a1", 1)
+        launcher.runners[1].runningPackage = RunningPackage("a2", 4)
+        val asked = mutableListOf<String>()
+        sessions.endRevoked {
+            asked += it.appId
+            it.appId == "a1"
+        }
+        assertEquals(listOf("a1", "a2"), asked)
+        assertEquals(listOf(revoked to "closed"), closed.map { it.first to it.second })
+        assertEquals(listOf(true, false, false), launcher.runners.map { it.stopped })
+    }
 
     /** An attach that is still waiting once everything else ran. */
     private fun TestScope.waitingAttach(sessions: AppSessions, sessionId: String, viewId: String): Deferred<Boolean> {

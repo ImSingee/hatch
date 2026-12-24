@@ -236,6 +236,29 @@ final class AppPackagesTests: XCTestCase {
         XCTAssertEqual(revoking, 1)
     }
 
+    /// The build that runs is refused once its key is revoked, not because a
+    /// newer build was accepted since; one whose file is gone cannot be
+    /// checked, which counts as revoked.
+    func testTellsWhetherARunningBuildIsRevoked() async throws {
+        _ = try await open()
+        let running = RunningPackage(appId: "a1", build: 1)
+        var revoked = await packages.revoked(running)
+        XCTAssertFalse(revoked)
+        let kept = root.appendingPathComponent("apps/a1/1.nshpkg")
+        let bytes = try Data(contentsOf: kept)
+        source.package.build = 2
+        _ = try await open()
+        revoked = await packages.revoked(running)
+        XCTAssertTrue(revoked)
+        try bytes.write(to: kept)
+        revoked = await packages.revoked(running)
+        XCTAssertFalse(revoked)
+        source.trust.revoke("k1")
+        try await trust.apply(source.trust.runtimeTrust())
+        revoked = await packages.revoked(running)
+        XCTAssertTrue(revoked)
+    }
+
     /// The builds cached before stay until a newer one passed the store: a
     /// download it refuses deletes only itself.
     func testARefusedDownloadLeavesTheCachedBuilds() async throws {

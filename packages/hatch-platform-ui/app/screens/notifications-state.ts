@@ -486,7 +486,7 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
    * the host replaced it. Each connection starts with a `resync`, which
    * reads everything again.
    */
-  const follow = () => {
+  const follow = (options: { onThemeChanged?: () => void } = {}) => {
     const controller = new AbortController();
     const stopped = controller.signal;
     void (async () => {
@@ -496,6 +496,7 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
         try {
           await ctx.instance.followNotificationEvents({
             signal: stopped,
+            onThemeChanged: options.onThemeChanged,
             onEvent: (event) => {
               wait = RETRY_MS;
               handle(event);

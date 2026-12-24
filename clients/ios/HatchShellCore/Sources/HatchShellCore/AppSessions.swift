@@ -122,6 +122,8 @@ public struct AppOpenFailure: Error, Equatable, CustomStringConvertible {
     public static let packageUnavailable = "package_unavailable"
     public static let untrustedPackage = "untrusted_package"
     public static let incompatiblePackage = "incompatible_package"
+    /// A web App or a page was led to one the app may not show.
+    public static let pageRefused = "page_refused"
     public static let tooMany = "too_many"
 
     /// Why no App opens once the user signed out (or the engine stops): the
@@ -176,6 +178,8 @@ public struct AppOpenFailure: Error, Equatable, CustomStringConvertible {
 /// One running App session: a native App's engine or a web App's view.
 @MainActor
 public protocol AppSessionRunner: AnyObject {
+    /// The package it runs; nil for a web App and a page.
+    var package: RunningPackage? { get }
     /// Ends it for good; the session's view goes with it.
     func stop()
     /// The host's NSH theme, as `hatch.theme` sends it.
@@ -191,8 +195,21 @@ public protocol AppSessionRunner: AnyObject {
 }
 
 extension AppSessionRunner {
+    public var package: RunningPackage? { nil }
     public func widgetUnits(_ units: WidgetUnits) {}
     public func widgetRefresh(requestId: String) {}
+}
+
+/// A native App's package as a session runs it: its file in the cache
+/// (`AppPackages`) is checked again when a key is revoked.
+public struct RunningPackage: Equatable, Sendable {
+    public let appId: String
+    public let build: Int
+
+    public init(appId: String, build: Int) {
+        self.appId = appId
+        self.build = build
+    }
 }
 
 /// What a widget engine said, for the `widgets.*` events.
@@ -535,6 +552,17 @@ public final class AppSessions {
         answerWaiting(for: sessionId)
         if let reason { closed(sessionId, reason) }
         refreshVisibility()
+    }
+
+    /// Ends the sessions whose package `revoked` refuses now: a revoked
+    /// package must not keep the user's session. The UI offers to open the
+    /// App again, and that open says why it is refused.
+    public func endRevoked(_ revoked: (RunningPackage) async -> Bool) async {
+        for (id, session) in sessions {
+            guard let package = session.runner.package, await revoked(package) else { continue }
+            // One that ended meanwhile changes nothing: ids are not reused.
+            end(id, reason: Reason.closed)
+        }
     }
 
     /// Ends every session (`signed_out` when the engine stops or the user

@@ -28,6 +28,14 @@ final class WebAppRunnerTests: XCTestCase {
         XCTAssertEqual(down, AppOpenFailure.packageUnavailable)
     }
 
+    /// A proxy in front of the instance sends the App's page to its sign-in.
+    func testAPageLedElsewhereIsRefused() async throws {
+        for elsewhere in ["/settings", "http://localhost:9/sign-in"] {
+            let led = try await code(opening: Self.page, scope: { .app(target: $0) }, status: 303, body: elsewhere)
+            XCTAssertEqual(led, AppOpenFailure.pageRefused, elsewhere)
+        }
+    }
+
     /// The web's router changes the address without a load, as Open App on an
     /// App's Manage page does.
     func testAnAppThePagesRouterGoesToOpensAsALink() async throws {
@@ -133,9 +141,9 @@ final class WebAppRunnerTests: XCTestCase {
     /// The code the open fails with when the instance answers `path` with
     /// `status`, once the view is signed in.
     private func code(
-        opening path: String, scope: (String) -> WebSurface.Scope, status: Int
+        opening path: String, scope: (String) -> WebSurface.Scope, status: Int, body: String = "<p>No page"
     ) async throws -> String? {
-        let instance = try await LoopbackInstance(answering: path, with: status, body: "<p>\(status)")
+        let instance = try await LoopbackInstance(answering: path, with: status, body: body)
         defer { instance.close() }
         let runner = try runner(on: instance, opening: path, scope: scope(path))
         defer { runner.stop() }
@@ -174,7 +182,8 @@ final class WebAppRunnerTests: XCTestCase {
 }
 
 /// An instance on loopback that takes the sign-in and has one more page, and
-/// `/hop`, which leads to an App's screen.
+/// `/hop`, which leads to an App's screen. A page answered with 303 leads to
+/// the address in its body.
 private final class LoopbackInstance: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "loopback-instance")
@@ -238,6 +247,7 @@ private final class LoopbackInstance: @unchecked Sendable {
             switch path {
             case WebHandoff.consumePath: (303, "Location: \(WebHandoff.completionPath)\r\n", "")
             case WebHandoff.completionPath: (200, "", "<p>Signed in")
+            case page.path where page.status == 303: (303, "Location: \(page.body)\r\n", "")
             case page.path: (page.status, "", page.body)
             case "/hop": (303, "Location: /app/notes\r\n", "")
             default: (404, "", "")

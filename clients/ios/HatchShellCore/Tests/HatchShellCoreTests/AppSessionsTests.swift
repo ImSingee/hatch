@@ -17,6 +17,7 @@ final class AppSessionsTests: XCTestCase {
         var shownIn: Slot?
         var units: [WidgetUnits] = []
         var refreshes: [String] = []
+        var package: RunningPackage?
         init(appId: String) { self.appId = appId }
         func stop() { stopped = true }
         func theme(_ theme: Any) { themes.append(theme as? String ?? "") }
@@ -115,6 +116,25 @@ final class AppSessionsTests: XCTestCase {
         XCTAssertNotNil(page)
         XCTAssertEqual(closed.map(\.0), [other])
         XCTAssertTrue(sessions.sessionIds.contains(seen ?? ""))
+    }
+
+    /// A release key revoked while its App runs ends that App, and only it:
+    /// not the one whose package still passes, nor a web App, which has none.
+    func testARevokedPackageEndsTheSessionsThatRunIt() async {
+        let revoked = id(await sessions.open(AppOpenRequest(appId: "a1")))
+        _ = await sessions.open(AppOpenRequest(appId: "a2"))
+        _ = await sessions.open(AppOpenRequest(appId: "web"))
+        launcher.runners[0].package = RunningPackage(appId: "a1", build: 1)
+        launcher.runners[1].package = RunningPackage(appId: "a2", build: 4)
+        var asked: [RunningPackage] = []
+        await sessions.endRevoked { package in
+            asked.append(package)
+            return package.appId == "a1"
+        }
+        XCTAssertEqual(Set(asked.map(\.appId)), ["a1", "a2"])
+        XCTAssertEqual(closed.map(\.0), [revoked])
+        XCTAssertEqual(closed.map(\.1), ["closed"])
+        XCTAssertEqual(launcher.runners.map(\.stopped), [true, false, false])
     }
 
     func testOpeningARunningAppAnswersItsSessionAndANewSessionGetsANewId() async {

@@ -32,6 +32,9 @@ export function createLanguage(
   /** Shows the UI in the language (`showLanguage`); `null` follows the
    * device. */
   apply: (language: Language | null) => void,
+  /** The language the host kept from before (`hello`), which the UI shows
+   * already; `undefined` when it keeps none. */
+  kept?: Language | null,
 ): LanguageState {
   const language = signal<Language | null | undefined>(undefined);
   const failed = signal<unknown>(null);
@@ -40,7 +43,7 @@ export function createLanguage(
    * began (the user's own pick). */
   let shown = 0;
   /** Tells the host, unless it was told this already. */
-  let told: Language | null | undefined;
+  let told = kept;
   const tell = (next: Language | null) => {
     if (told === next) return;
     told = next;
@@ -67,9 +70,10 @@ export function createLanguage(
       } catch (error) {
         if (shown === before && !isCancelled(error)) {
           failed.set(error);
-          // Nothing shown for this user yet: the host may still show the
-          // last user's language.
-          if (shown === 0) tell(null);
+          // Nothing shown for this user yet: a host that does not say what
+          // it keeps may still show the last user's language. One that does
+          // shows what the UI shows.
+          if (shown === 0 && kept === undefined) tell(null);
         }
       }
     }),

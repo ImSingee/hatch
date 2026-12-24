@@ -183,6 +183,19 @@ public final class AppPackages {
         return (loaded.package, loaded.downloaded ?? app)
     }
 
+    /// Whether the trust store, as it stands on this device, revokes the
+    /// package a session runs. The builds accepted since do not count: a
+    /// newer one does not stop it. A package that cannot be checked (its
+    /// file went with a newer build, the store failed) counts as revoked, as
+    /// the platform UI's does.
+    public func revoked(_ running: RunningPackage) async -> Bool {
+        guard !removed, AppScope.isAppId(running.appId) else { return true }
+        let file = directory.appendingPathComponent(running.appId, isDirectory: true)
+            .appendingPathComponent("\(running.build).nshpkg")
+        guard let opened = try? await trust.probe(file, acceptedBuilds: false) else { return true }
+        return opened.id != Self.nshAppId(running.appId)
+    }
+
     /// Ends every load (it throws `CancellationError` at its next step),
     /// waits for them, then deletes the cache: nothing is written for the
     /// instance afterwards.

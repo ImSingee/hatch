@@ -1,6 +1,5 @@
 import { Text, View, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
-import { TextView } from 'nsh/base';
 import { Each, If } from '../core/control';
 import { byLook } from '../core/env';
 import { Glyph } from '../icons/Icon';
@@ -9,6 +8,7 @@ import { Button } from '../input/Button';
 import { Checkbox, RadioRows } from '../input/Choice';
 import { TextField } from '../input/TextField';
 import { Card } from '../layout/Card';
+import { ChatMarkdown, markdownText } from './Markdown';
 import {
   askAnswers,
   askComplete,
@@ -155,11 +155,7 @@ function Prompt(props: { markdown: string }): JSX.Element {
   return (
     <View class="flex-row items-start gap-2">
       <Glyph icon={IconHelpCircle} size="md" color="primary-strong" />
-      <TextView
-        class="flex-1"
-        markdown={props.markdown}
-        classes={{ root: PROMPT }}
-      />
+      <ChatMarkdown class="flex-1" markdown={props.markdown} root={PROMPT} />
     </View>
   );
 }
@@ -176,7 +172,7 @@ function QuestionField(props: {
   const otherLabel = () => props.labels?.other ?? 'Other';
   // The radios' group is named by the question, read without its markup.
   const promptText = () =>
-    TextView.plainText(TextView.parse(props.question.prompt));
+    markdownText(props.question.prompt) ?? props.question.prompt;
   return (
     <View class="self-stretch gap-3">
       <Prompt markdown={props.question.prompt} />

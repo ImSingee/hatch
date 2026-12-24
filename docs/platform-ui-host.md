@@ -159,7 +159,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 11** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 12** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -186,7 +186,8 @@ either side may be the older one:
   a package names it before it runs (`hostapi.<major>.<minor>` in its
   version). No released UI is older than minor 11, so no host holds
   anything back today, and a UI that names an older minor is served as one
-  of minor 11.
+  of minor 11. Minor 12 needs no gate: an older UI ignores `hello`'s
+  `language` and shows its general failure for `page_refused`.
 
 The first minor after a release adds its own gate in the same change: the
 host sends the new event only to a UI whose minor knows it (an older UI
@@ -214,7 +215,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 11 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 12 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -224,8 +225,16 @@ Answer:
   contract: { min: number; max: number }; // integers, 1 <= min <= max
   host: { name: string; version: string; platform: string };
   capabilities: string[]; // optional calls, without the `hatch.host.` prefix
+  language?: string | null; // since minor 12
 }
 ```
+
+`language` is the last value the UI posted with `language.changed`, which the
+host keeps on the device across engines and launches (`null`: none, so the
+device's). The UI shows it at once, in the picker too, and then goes by what
+the instance says. A host that keeps none leaves the field out, and the UI
+starts in the device's language. A language the UI does not have reads as
+`null`.
 
 Capability names the UI does not know are ignored. An invalid answer or a
 range without 1 stops the UI.
@@ -382,15 +391,16 @@ host's side; the UI waits up to two minutes:
   in logs. Errors go in the answer because NSH's `host.call` passes only a
   message, under one fixed code, when a handler throws.
 
-| Code                   | When                                                                                                                                                            |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `not_found`            | The instance has no such App for the signed-in user.                                                                                                            |
-| `not_deployed`         | The App has no live deployment.                                                                                                                                 |
-| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser.                                                          |
-| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                                                                                |
-| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                                                                                |
-| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version), is older than it runs, or is larger than the host takes (Android and desktop: 64 MiB). |
-| `too_many`             | The host runs as many sessions of the kind asked for as it allows: widgets (12 on iOS and Android). An App past the limit ends another instead (`evicted`).     |
+| Code                   | When                                                                                                                                                                                                       |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not_found`            | The instance has no such App for the signed-in user.                                                                                                                                                       |
+| `not_deployed`         | The App has no live deployment.                                                                                                                                                                            |
+| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser.                                                                                                     |
+| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                                                                                                                           |
+| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                                                                                                                           |
+| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version), is older than it runs, or is larger than the host takes (Android and desktop: 64 MiB).                                            |
+| `page_refused`         | A `web` App or a page was led to one the host may not show before its own came, such as the sign-in page of a proxy in front of the instance (iOS and Android, since minor 12). The UI offers the browser. |
+| `too_many`             | The host runs as many sessions of the kind asked for as it allows: widgets (12 on iOS and Android). An App past the limit ends another instead (`evicted`).                                                |
 
 There is no "grant needed" error. Native capability grants are not a
 condition of opening: the host grants NSH what the live deployment
@@ -555,8 +565,8 @@ per view, gone with the view, so a stopped or crashed session leaves
 nothing on disk for the next), signed in with a handoff of its own and
 kept on the App's page. A runner that ends before its open finished (a
 page that crashed as it loaded) never becomes a session: the open answers
-`package_unavailable`. So does the open of a `web` App, at once, on iOS and
-Android, when its view is led to a page it may not show before the App's
+`package_unavailable`. The open of a `web` App or a page answers
+`page_refused`, at once, on iOS and Android, when its view is led to a page it may not show before the App's
 page is there (a proxy's sign-in page on another site, by a redirect or by
 a page of its own), or when the App's page, still loading, goes to one of
 the App's own paths and the instance redirects that to such a page. A page
@@ -982,6 +992,18 @@ sends `push.opened` for it if it starts within the next minute, as for a
 push that launched the app. `pnpm platform-ui:push-opened --clear` forgets
 it.
 
+What a push may do on iOS. The Notification Service Extension shows only a
+push that decrypts with a key this device gave one of its instances; for any
+other it shows "Notification from an unverified source" and no content. It
+keeps no record of the pushes it saw. One sent a second time (only Apple, or
+someone who holds that exact ciphertext, could) shows that notification again
+in place of the one with the same id, in the version it was sent with: nothing
+new shows, the app reads the current one when it opens, and the instance
+refuses an answer to a version that is no longer the latest. The extension
+reads an `http://` origin in every build, for a development instance on this
+device; in a Release build no such instance can have the key, as the system
+refuses the app any `http://` connection.
+
 #### Notifications on the desktop
 
 The desktop host shows the notifications of the instance its
@@ -1377,7 +1399,11 @@ reads `/api/theme/native` again with the token and sends `hatch.theme` to this
 engine and to every App session it runs, as when the theme changes elsewhere
 (the desktop host reads it again when the instance's platform events say so,
 `theme.updated` for this user or `themes.updated`, and each time the app comes
-back to the foreground, and sends one that changed). The answer's `appearance` (`light` or
+back to the foreground, and sends one that changed). The phone hosts follow no
+events of their own, so there the UI also posts it when the events it follows
+(`/api/events`) say so, and each time it connects to them: a theme picked on
+another device, or on a page over the sections, reaches the status bar and the
+Apps while they are on screen. The answer's `appearance` (`light` or
 `dark`) says how the system draws over the UI: iOS and Android give the status
 bar (Android the navigation bar too) light text on a dark theme, on every
 screen, an App's and a page's too, whatever the device's own appearance.
@@ -1392,17 +1418,20 @@ follows its device. The UI posts it once it reads the language after
 signing in, and each time the user picks another in Me. The UI has shown
 itself in that language already (`showLanguage`); the host may show its own
 screens (menus, sign-in) in it. The iOS and Android hosts show their dialogs
-and the title of the notices in it, and go by the device from an engine's
-start until its first post. The system's own prompts (iOS's reason for the
+and the title of the notices in it, keep it on the device, and give it to the
+next engine in `hello`. The system's own prompts (iOS's reason for the
 camera) go by the device always. Signing out returns the UI to the
 device's language and posts `null`, so the host's screens follow the
-device again; so does a failed read of the language of a user who just
-signed in (the UI then shows a retry in Me). The instance cannot clear a
+device again; the phone hosts forget the language they kept at that point by
+themselves, as the engine may stop before the post. When the language of a
+user who just signed in cannot be read, the UI shows a retry in Me and goes on
+in the language of `hello`; on a host that gives none it posts `null`. The instance cannot clear a
 language once picked, so a signed-in user's `null` means they never
 picked one. While one user is signed in, the UI does not post the same
-value twice in a row. It forgets what it posted when a user signs in,
-so a sign-out's `null` may be followed by another `null` when the next
-user's first read fails.
+value twice in a row. It starts from
+`hello`'s value when a user signs in; on a host that gives none it forgets
+what it posted, so a sign-out's `null` may be followed by another `null` when
+the next user's first read fails.
 
 `hatch.host.licenses.show` (capability `licenses`). Request `null`.
 Answer `{ opened: boolean }`; `false`, or a failed call, shows that the
@@ -2234,6 +2263,18 @@ revocation the App's open applied stops the package even when the
 instance does not answer the check that follows; a package it can no
 longer check there (its file was purged) stops too, as in a refresh.
 
+The iOS and Android hosts check the native Apps and widgets that run whenever
+they apply a newer revocation list or drop a root, against the store on the
+device: one whose package is refused, or can no longer be checked, ends with
+`closed`. Opening it again downloads the re-signed package, or says that the
+signature check failed. A newer build does not end the one that runs.
+
+**Calls under way when an App ends.** On iOS and Android, a call an App made
+before its session ended still finishes on the instance, though its answer
+reaches no one: the user may have closed the App right after they saved in it.
+The token is gone from the App at once, so it can start no other. A wait for
+data changes (`hatch.data.events`) ends with the session.
+
 **The instance's copy wins** whenever it passes the checks, even when it is
 older than the host's built-in copy: it is the UI that matches the
 instance's API. Only the host contract decides whether it can run.
@@ -2421,8 +2462,9 @@ approved the sign-in (the host then revokes that session). A saved
 instance that becomes too new later, after an upgrade, runs the host's
 built-in copy (the fallback table above) without saying so.
 
-The UI shows the device's language until `GetInterfacePreferences`
-answers after sign-in: it keeps no copy of the user's language. A user
+On a host whose `hello` gives no `language` (the desktop's), the UI shows the
+device's language in the picker and until `GetInterfacePreferences` answers
+after sign-in: it keeps no copy of the user's language itself. A user
 cannot go back to following the device once they picked a language, as
 on the Web: the instance has no call to clear it.
 
@@ -2439,10 +2481,6 @@ Not in this slice:
   widgets, links, downloads, notifications, pages of the instance and
   the menu (the Expo app will not
   host the platform UI);
-- in the iOS and Android hosts, a native App's host calls under way
-  finish after its session closes, and a running native App whose
-  release key is revoked keeps running until it closes (the next open
-  refuses its package);
 - keeping each web widget's website data in its own view on Android
   (NSH's `incognito` does not there): the host clears WebView's default
   profile between accounts instead (see web widgets);

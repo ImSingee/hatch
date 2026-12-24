@@ -152,6 +152,10 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         // may not answer now), and the instance's check runs at once too.
         trust.revoking = { [weak self] in
             guard let self, let engine = self.engine, case .signedIn(origin) = engine.role else { return }
+            if let apps = engine.apps {
+                let packages = self.appPackages(for: origin)
+                Task { await apps.endRevoked { await packages.revoked($0) } }
+            }
             if let packages = self.packages, let running = engine.running {
                 Task { [weak self, weak engine] in
                     // A sign-out under way (it ends the engine itself) or
@@ -289,9 +293,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         schedule = nil
         engine?.stop()
         engine = nil
-        // The next engine shows neither until it read them.
+        // The next engine is light until it read a dark theme.
         isDark = false
-        HostText.language = nil
         foldReports.engineStopped()
         announcements?.engineStopped()
     }
@@ -708,6 +711,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             try? files.removeItem(at: appsDirectory.appendingPathComponent(name))
         }
     }
+
+    var language: String? { HostText.language }
 
     func languageChanged(_ language: String?) {
         HostText.language = language

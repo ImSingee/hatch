@@ -125,6 +125,9 @@ class AppOpenFailure(val code: String, message: String) : Exception(message) {
         const val PACKAGE_UNAVAILABLE = "package_unavailable"
         const val UNTRUSTED_PACKAGE = "untrusted_package"
         const val INCOMPATIBLE_PACKAGE = "incompatible_package"
+
+        /** A web App or a page was led to one the app may not show. */
+        const val PAGE_REFUSED = "page_refused"
         const val TOO_MANY = "too_many"
 
         /**
@@ -181,6 +184,10 @@ class AppOpenFailure(val code: String, message: String) : Exception(message) {
 
 /** One running App session: a native App's engine or a web App's view. */
 interface AppSessionRunner {
+    /** The package it runs; null for a web App and a page. */
+    val runningPackage: RunningPackage?
+        get() = null
+
     /** Ends it for good; the session's view goes with it. */
     fun stop()
 
@@ -207,6 +214,9 @@ interface AppSessionRunner {
     /** The user refreshed a widget session (`hatch.widget.refresh`). */
     fun widgetRefresh(requestId: String) {}
 }
+
+/** A native App's package as a session runs it: its file in the cache ([AppPackages]) is checked again when a key is revoked. */
+data class RunningPackage(val appId: String, val build: Int)
 
 /** What a widget engine said, for the `widgets.*` events. */
 sealed class WidgetReport {
@@ -529,6 +539,19 @@ class AppSessions(
         answerWaiting(sessionId)
         if (reason != null) closed(sessionId, reason)
         return true
+    }
+
+    /**
+     * Ends the sessions whose package [revoked] refuses now: a revoked
+     * package must not keep the user's session. The UI offers to open the
+     * App again, and that open says why it is refused.
+     */
+    suspend fun endRevoked(revoked: suspend (RunningPackage) -> Boolean) {
+        for (session in sessions.values.toList()) {
+            val running = session.runner.runningPackage ?: continue
+            // One that ended meanwhile changes nothing: ids are not reused.
+            if (revoked(running)) end(session.id, Reason.CLOSED)
+        }
     }
 
     /**

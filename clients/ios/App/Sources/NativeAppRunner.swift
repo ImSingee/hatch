@@ -28,6 +28,9 @@ final class NativeAppRunner: ShownRunner {
     private let token: TokenBox
     private let bridge: HostBridge
     private let build: Int
+    let package: RunningPackage?
+    /// `hatch.data.events` waits under way: they end with the session.
+    private var waits: [UUID: Task<[String: Any], Never>] = [:]
     /// Set for a Desk widget's engine.
     private let widget: WidgetSurface?
 
@@ -86,6 +89,7 @@ final class NativeAppRunner: ShownRunner {
         self.token = box
         self.widget = widget
         build = Int(package.info.build)
+        self.package = RunningPackage(appId: app.appId, build: Int(package.info.build))
         guard
             let scope = AppScope(
                 appId: app.appId, deploymentId: app.deploymentId ?? "", rpcMethods: app.rpcMethods,
@@ -115,6 +119,10 @@ final class NativeAppRunner: ShownRunner {
                         report(.started)
                     }
                     return await bridge.call(name, data)
+                }
+            } else if name == "hatch.data.events" {
+                engine.handle(name) { [weak self] data in
+                    await self?.wait { await bridge.call(name, data) } ?? HostBridge.refuse("unavailable", "The App stopped.")
                 }
             } else {
                 engine.handle(name) { data in await bridge.call(name, data) }
@@ -151,8 +159,23 @@ final class NativeAppRunner: ShownRunner {
         Self.log.debug("App engine released")
     }
 
+    /// Runs a call that waits for changes, up to half a minute; nil once
+    /// the session ended.
+    private func wait(_ call: @escaping @Sendable () async -> [String: Any]) async -> [String: Any]? {
+        guard token.value != nil else { return nil }
+        let id = UUID()
+        let task = Task { await call() }
+        waits[id] = task
+        defer { waits[id] = nil }
+        return await task.value
+    }
+
+    /// A call under way finishes, though its answer reaches no one: the
+    /// user may have closed the App right after they saved in it. Waits for
+    /// changes end.
     func stop() {
         token.value = nil
+        for wait in waits.values { wait.cancel() }
         engine.onError = nil
         engine.removeFromSuperview()
     }

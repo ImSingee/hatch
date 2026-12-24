@@ -240,7 +240,7 @@ class WebAppRunner(
     }
 
     /** The rules refused a load the App's page could not come without. */
-    private fun refusedStart() = failStart("The instance led to a page the App may not show.")
+    private fun refusedStart() = failStart("The instance led to a page the App may not show.", AppOpenFailure.PAGE_REFUSED)
 
     /**
      * [decision] on a load of the view's own page, which ends the open when

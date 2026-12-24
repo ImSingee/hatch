@@ -230,6 +230,28 @@ class AppPackages(
     }
 
     /**
+     * Whether the trust store, as it stands on this device, revokes the
+     * package a session runs. The builds accepted since do not count: a newer
+     * one does not stop it. A package that cannot be checked (its file went
+     * with a newer build, the store failed) counts as revoked, as the
+     * platform UI's does. [revocations]: the list just applied, which the
+     * store may have taken without keeping it.
+     */
+    suspend fun revoked(running: RunningPackage, revocations: String? = null): Boolean {
+        if (removed || !AppScope.isAppId(running.appId)) return true
+        val file = File(File(directory, running.appId), "${running.build}.nshpkg")
+        return try {
+            val opened = trust.probe(file, acceptedBuilds = false, revocations = revocations)
+            opened.close()
+            opened.id != nshAppId(running.appId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            true
+        }
+    }
+
+    /**
      * Ends every load (it fails at its next step), waits for them, then
      * deletes the cache: nothing is written for the instance afterwards.
      */

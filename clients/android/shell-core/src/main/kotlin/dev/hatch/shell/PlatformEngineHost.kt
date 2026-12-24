@@ -23,8 +23,11 @@ interface ShellServices {
     /** Shows the open source notices of what the app bundles. */
     fun showLicenses(): Boolean
 
-    /** The user's language as the instance stores it, null to follow the device. */
+    /** The user's language as the instance stores it, null to follow the device: kept for the engines after this one ([language]). */
     fun languageChanged(language: String?)
+
+    /** The language [languageChanged] gave last, for `hello`. */
+    val language: String?
 
     /** The running engine's theme was read: whether it is a dark one. */
     fun themeRead(isDark: Boolean)
@@ -151,7 +154,7 @@ class PlatformEngineHost(
                 // NSH keeps the event until the UI listens.
                 events.send(HostEvent.WindowChanged.wire, folds.hello())
                 announcements?.let { events.send(HostEvent.AnnouncementsChanged.wire, it.hello()) }
-                HostContract.hello(role, implemented, "Hatch", hostVersion)
+                HostContract.hello(role, implemented, "Hatch", hostVersion, services.language)
             }
             HostCall.SessionGet -> origin?.let { instances.sessionAnswer(it) }
             HostCall.SessionExpired -> {
@@ -299,6 +302,9 @@ class PlatformEngineHost(
                 // The app logged it.
             }
         }
+        // The next user's screens follow the device, whether or not the UI
+        // still says so before its engine stops.
+        services.languageChanged(null)
         if (!running) return mapOf("signedOut" to true)
         events.send(HostEvent.SessionChanged.wire, null)
         instances.delegate?.startEngine(Role.Picker)

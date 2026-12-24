@@ -357,12 +357,19 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         if (instances.expire(origin, token)) startEngine(Role.Picker)
     }
 
+    /** Ends the running Apps of [origin] whose release key was revoked. */
+    private fun endRevokedApps(origin: String, revocations: String?) {
+        val apps = engine?.takeIf { (it.role as? Role.SignedIn)?.origin == origin }?.apps ?: return
+        scope.launch { apps.endRevoked { appPackages(origin).revoked(it, revocations) } }
+    }
+
     /** The instance's one trust store. */
     private fun trust(origin: String): InstanceTrust =
         trusts.getOrPut(origin) {
             InstanceTrust(
                 BuiltInPlatformUi.instanceFiles(app, origin),
                 scratch = File(app.cacheDir, "trust-scratch"),
+                revoking = { revocations -> endRevokedApps(origin, revocations) },
                 makeStore = ::NshStore,
             )
         }
@@ -413,9 +420,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         schedule = null
         engine?.stop(keepSignIn)
         engine = null
-        // The next engine shows neither until it read them.
+        // The next engine is light until it read a dark theme.
         screen?.setDark(false)
-        HostText.language = null
     }
 
     private fun run(role: Role, screen: ShellActivity, choice: PlatformUiChoice) {
@@ -591,6 +597,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         screen.startActivity(Intent(screen, NoticesActivity::class.java))
         return true
     }
+
+    override val language: String?
+        get() = HostText.language
 
     override fun languageChanged(language: String?) {
         HostText.language = language

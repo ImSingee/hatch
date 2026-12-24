@@ -58,6 +58,12 @@ class InstanceTrust(
     private val directory: File,
     private val scratch: File,
     private val io: CoroutineContext = Dispatchers.IO,
+    /**
+     * An [apply] revoked more than the store did (a newer list, or a root the
+     * instance dropped), or failed and may have: the Apps that run from the
+     * store are checked again. Given the list, if there was one.
+     */
+    private val revoking: (String?) -> Unit = {},
     private val makeStore: (File) -> PackageStore,
 ) {
     /** Nothing was applied yet: the store trusts no root. */
@@ -120,7 +126,20 @@ class InstanceTrust(
      * The host calls it from [refresh], which keeps an older answer from
      * coming last.
      */
-    suspend fun apply(material: RuntimeTrust): Boolean =
+    suspend fun apply(material: RuntimeTrust): Boolean {
+        var revoked = true
+        try {
+            revoked = take(material)
+            return revoked
+        } catch (gone: Removed) {
+            revoked = false
+            throw gone
+        } finally {
+            if (revoked) revoking(material.revocations)
+        }
+    }
+
+    private suspend fun take(material: RuntimeTrust): Boolean =
         turn {
             // NSH keeps every root a store was given until it closes: a root
             // the instance dropped goes with a store opened afresh.
