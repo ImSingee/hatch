@@ -119,7 +119,7 @@ final class GlanceReaderTests: XCTestCase {
                     [
                         "activities": [
                             [
-                                "id": "x", "document": ["v": 1, "layouts": ["lockScreen": ["type": "text", "text": "hi"]]],
+                                "id": "x", "document": ["v": 1, "layouts": ["lock": ["type": "text", "text": "hi"]]],
                                 "relevance": 0.5, "updatedAt": "2026-12-25T01:02:03.500Z", "staleAt": "2026-12-25T02:00:00Z",
                             ]
                         ]

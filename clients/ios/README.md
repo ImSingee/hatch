@@ -19,6 +19,7 @@ Expo app on a Simulator or device.
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `HatchShellCore/`      | The host logic without UIKit or NSH: saved instances, the native sign-in, which calls each engine may make, the grant it runs under, each instance's package and trust store, App sessions and the `web` App's page rules. `swift test` runs it. |
 | `App/`                 | The app target: scenes, the engine that runs the platform UI, the App engines and web views, the Keychain, open source notices.                                                                                                                  |
+| `Widgets/`             | The widget extension: Home and Lock Screen widgets and Live Activities of `native` Apps (`docs/glance.md`, "The iOS client"). SwiftUI only.                                                                                                      |
 | `NotificationService/` | The Notification Service Extension that decrypts pushes, shared with the Mobile app (its config plugin copies this file).                                                                                                                        |
 | `project.yml`          | The Xcode project, generated with xcodegen (`Hatch.xcodeproj` is not committed).                                                                                                                                                                 |
 | `scripts/build.sh`     | Fetches the NSH SDK, builds the built-in platform UI, generates the project and builds for the Simulator.                                                                                                                                        |
@@ -43,7 +44,9 @@ run `clients/ios/scripts/build.sh` to build for the Simulator
 platform UI.
 
 Signing stays development or ad hoc: set `HATCH_IOS_TEAM` before
-`prepare`, or pick a team in Xcode, to run on a device. Simulator builds
+`prepare`, or pick a team in Xcode, to run on a device. A profile is needed
+for each of the three bundle ids: the app's, and it with
+`.NotificationService` and `.Widgets` added. Simulator builds
 are signed to run locally; an unsigned app has no Keychain and cannot keep
 a session.
 
@@ -147,6 +150,12 @@ the background minutes off screen, on sign-out and when the engine stops.
   platform UI shows a `web` App's widgets itself; the host refuses only
   an `apps.open` for a `web` App's widget surface
   (`unsupported_runtime`).
+- **App widgets and Live Activities.** A `native` App that holds `widget` or
+  `live-activity` shows them outside the app (`docs/glance.md`, "The iOS
+  client"). The `Widgets` extension reads what the app shares through the
+  same Keychain group as push; a build signed without that group offers
+  neither. iOS launches the app without a scene for a button's tap, so
+  `HatchHost`, not a scene, owns the instances and sessions.
 - **Push.** Push uses APNs and the Mobile app's encrypted payloads: the
   app keeps this device's push record (its key id and key) in its own
   Keychain items and the keys the extension decrypts with in the shared

@@ -15,6 +15,7 @@ needs the `widget` or `live-activity` native capability, declared in
 | TSX components and API | `@hatch/app/glance` (`sdk-internal/app/src/glance*.ts`), for App backends                     |
 | Platform               | `src/server/glance/`, routes under `/api/app/<appId>/glance/`                                 |
 | iOS interpreter        | `mobile/native/ios/HatchGlance` (SwiftUI; no NSH, no JS)                                      |
+| iOS client             | `clients/ios`: the `Widgets` extension, `GlanceCenter`, `HeadlessApps` (below)                |
 | Android interpreter    | `mobile/native/android/core` (`dev.hatch.app.core.glance`) and `mobile/native/android/glance` |
 | Generated assets       | `pnpm glance:generate` (icon paths, built-in theme colors)                                    |
 
@@ -45,7 +46,8 @@ needs the `widget` or `live-activity` native capability, declared in
   `expanded` (the island held open).
 - `data` holds the values nodes bind to (`bind: "<key>"`): strings, numbers,
   booleans or null. An update can send new data and keep the layouts.
-- `route` is the App route a tap outside a button opens.
+- `route` is the App route a tap outside a button opens; without it the tap
+  opens the App's home.
 
 Nodes (`type`; every other field optional unless noted):
 
@@ -87,7 +89,9 @@ unknown fields, and use the default for an unknown value.
   background, card or muted color, the surfaces the text colors are
   checked on.
 - **Family fallback.** A widget draws its own family, or else the first of
-  `small`, `medium`, `large` the document has. A Live Activity draws `lock`
+  `small`, `medium`, `large` the document has. A Lock Screen widget has no
+  family of its own: the iOS client derives it from the document
+  ([Lock Screen widgets](#lock-screen-widgets)). A Live Activity draws `lock`
   on the lock screen and in the banner, `expanded` or else `lock` when the
   island is held open, and the compact and minimal families or nothing.
 - **Binding.** `bind` wins when `data` has a non-null value for the key:
@@ -202,7 +206,8 @@ kept but not listed, and come back with the grant.
 ## Taps
 
 A button's tap runs the App on the device without opening it. The shell
-receives `(appId, actionId, source)`, where `source` is
+receives `(appId, actionId, source)`, and in the iOS client the instance a
+widget's tap came from, where `source` is
 `{ "kind": "widget", "widgetId": … }` or `{ "kind": "activity",
 "activityId": … }`, and starts a fresh engine for the App with no window:
 
@@ -322,8 +327,119 @@ put secrets in a Live Activity.
 Widgets are not pushed with content: the platform stores each widget's
 latest document (`ListAppGlanceWidgets` reads it) and the device's widget
 extension reads it when its timeline reloads. On iOS 26 and later a widget
-push token can ask the device to reload; this batch stores the token and
-does not send widget pushes yet.
+push token can ask the device to reload; the platform can store the token
+(`RegisterGlanceTokens`) but sends no widget pushes, so the iOS client
+registers none.
+
+## The iOS client
+
+`clients/ios` offers `widget` and `live-activity` on iOS 17 and later
+(`hatch.native.supports`), `live-activity` only while the user has Live
+Activities on for the app. iOS can start one by push from 17.2. The Expo app
+in `mobile/` offers neither.
+
+| Part                                     | What it does                                                                                                                       |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `clients/ios/Widgets`                    | The WidgetKit extension: one widget the user points at an App's widget, and the Live Activity. SwiftUI only: no NSH, no JS.        |
+| `HatchGlanceStore` (in `HatchShellCore`) | What the app and the extension share, and the extension's own reader of the platform.                                              |
+| `GlanceCenter`, `GlanceAccount`          | Reads the instances, keeps the shared data, starts and ends activities, registers tokens, clears.                                  |
+| `App/Sources/GlanceDeviceKit.swift`      | WidgetKit and ActivityKit behind `GlanceCenter`'s `GlanceDevice`.                                                                  |
+| `App/Sources/HeadlessApps.swift`         | The engine a tap runs in, on the app's `GlanceActionDispatcher`.                                                                   |
+| `App/Sources/HatchHost.swift`            | Owns the instances, sessions, push and glance state for the whole app, because iOS launches it for a tap or a token with no scene. |
+
+### Shared data
+
+The app and the extension share the Keychain group the Notification Service
+Extension already uses (`app.hatch.mobile.shared`), not an App Group. The
+data holds the instance's session, which belongs in the Keychain, and the
+group's name starts with the signing team's own prefix, so whoever signs the
+app with their own team registers nothing. It holds, per signed-in instance:
+its origin and session token, the granted Apps with their widget ids, the
+theme's glance colors, whose each activity is, and the last document of each
+widget. Items are `AfterFirstUnlockThisDeviceOnly`: a widget can reload on a
+locked device, and nothing is backed up or synced.
+
+A build signed without the group cannot share them. The app writes and reads
+a probe before it offers anything: when that fails it offers neither
+capability, registers no glance tokens, and a widget placed anyway asks the
+user to sign in.
+
+### Widgets
+
+- The user adds the "App Widget" widget and picks one App's widget in its
+  settings, from every granted App of every signed-in instance. Home Screen
+  sizes are small, medium and large.
+- The extension reads the document itself (`ListAppGlanceWidgets`, with the
+  instance's session) when iOS reloads the timeline, and asks to be reloaded
+  after 15 minutes; iOS decides when. While the app runs, it also has the
+  widgets redrawn after a read that changed one: when it comes to the
+  foreground (at most every 30 seconds), and a second after an App that
+  holds a capability last called its backend.
+- Without an answer the last document stays. When the instance says that
+  the App or the widget is gone, or refuses the session, the widget says so
+  and drops the document.
+- A tap outside a button opens
+  `<scheme>://app/<slug>?instance=<origin>#<route>`, like any other Hatch
+  link.
+
+### Lock Screen widgets
+
+The format has no Lock Screen family. `GlanceSummary` derives one from the
+document's smallest layout: its first icon, its texts and its first
+progress or gauge. The rectangular widget shows the icon, two texts and the
+progress (or a third text), the circular one the progress around the icon,
+or the icon and the first text, and the inline one the first two texts in a
+line. They have no buttons: a tap opens the App.
+
+### Colors
+
+The app reads the user's theme with the instance's (`GetTheme`) and computes
+its glance colors as `glanceThemeColors` does (`GlanceUserTheme`, checked
+against `mobile/native/fixtures/glance/resolved-themes.json`). Widgets and the
+Lock Screen use them on the theme's own background, whatever the system's
+appearance is. The Dynamic Island is always black, so it uses the built-in
+dark colors.
+
+### Live Activities
+
+Pushes start, update and end them, and the app reconciles with
+`ListAppLiveActivities` whenever it reads an App: it starts a listed activity
+that is not on screen (iOS allows that only in the foreground), updates one
+whose state differs, ends one the instance has ended or no longer lists, and
+ends a duplicate. An activity the user dismissed is not started again. So an
+instance without APNs credentials still has Live Activities that follow the
+App while the app is open.
+
+The push-to-start token goes to an instance while one of its Apps holds
+`live-activity`, each activity's update token to the instance that lists it.
+Both are sent again when iOS changes them, and after every `RegisterDevice`,
+since the platform keeps them under the notification destination: a device
+with Hatch notifications off gets no Live Activity pushes. An empty token
+takes one back.
+
+### Taps in the client
+
+A widget's button says which instance it is on. A Live Activity's attributes
+do not, so its tap goes to the one signed-in instance that lists the
+activity, and is refused when none or several do. A tap on an app that is not
+running launches it in the background; the client waits until its saved
+instances can be read, which is after the first unlock.
+
+### What clears it
+
+| Event                                                          | What goes                                                                                                   |
+| -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Sign-out, a session the instance refused, instance removed     | The instance's shared data, its activities, its running taps. The tokens end with the device registration.  |
+| Grant revoked, App archived or deleted                         | That App's documents and activities, its activities' tokens, and the push-to-start token with the last App. |
+| A tap refused because the App lost its grant or was archived   | The same, at once.                                                                                          |
+| The app starts with data of an instance it is not signed in to | That data.                                                                                                  |
+
+Only an explicit answer or event clears: an instance that does not answer
+changes nothing. Revoking a grant or archiving an App sends nothing to
+devices, so they learn of it at the next read (the app comes to the
+foreground, a widget reloads, or a tap). Until then the last document can
+stay on screen, but a button runs nothing: the shell asks the instance
+again before it starts the App.
 
 ## Android
 
