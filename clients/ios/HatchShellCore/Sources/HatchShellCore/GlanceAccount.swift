@@ -36,6 +36,7 @@ public protocol GlanceAccount: Sendable {
     func describe(_ appId: String) async throws -> AppDescription
     /// The App's widgets by id.
     func widgets(_ appId: String) async throws -> [String: GlanceStoredWidget]
+    /// All active ones, or the newest of the ended.
     func activities(_ appId: String, active: Bool) async throws -> [GlanceActivity]
     func theme() async throws -> GlanceUserTheme?
     /// An empty token forgets the one kept.
@@ -85,7 +86,10 @@ public struct PlatformGlanceAccount: GlanceAccount {
 
     public func activities(_ appId: String, active: Bool) async throws -> [GlanceActivity] {
         var out: [GlanceActivity] = []
-        try await pages("ListAppLiveActivities", ["id": appId, "state": active ? "active" : "ended"]) { answer in
+        // The instance keeps every ended one, newest first; one still on screen
+        // started hours ago at most, so the first page has it.
+        let body = ["id": appId, "state": active ? "active" : "ended"]
+        try await pages("ListAppLiveActivities", body, all: active) { answer in
             for entry in answer["activities"] as? [[String: Any]] ?? [] {
                 guard let id = entry["id"] as? String, let document = entry["document"] as? [String: Any] else { continue }
                 func date(_ key: String) -> Date? { (entry[key] as? String).flatMap(Self.date) }
@@ -101,15 +105,16 @@ public struct PlatformGlanceAccount: GlanceAccount {
         return out
     }
 
-    private func pages(_ method: String, _ body: [String: Any], _ read: ([String: Any]) throws -> Void) async throws {
+    private func pages(
+        _ method: String, _ body: [String: Any], all: Bool = true, _ read: ([String: Any]) throws -> Void
+    ) async throws {
         var body = body
-        body["limit"] = 50
+        body["limit"] = all ? 50 : 100
         for _ in 0..<Self.maxPages {
             let answer = try await client.unary(Self.apps, method, body)
             try read(answer)
-            guard let next = answer["nextCursor"] as? String, !next.isEmpty, next != body["cursor"] as? String else {
-                return
-            }
+            guard all, let next = answer["nextCursor"] as? String, !next.isEmpty, next != body["cursor"] as? String
+            else { return }
             body["cursor"] = next
         }
         throw PlatformError(code: "internal", message: "The instance's list does not end.")

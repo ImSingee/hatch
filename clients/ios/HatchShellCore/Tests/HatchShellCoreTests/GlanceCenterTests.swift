@@ -141,6 +141,21 @@ final class GlanceCenterTests: XCTestCase {
         } catch {}
     }
 
+    /// The platform keeps every ended activity, newest first: one that just
+    /// ended is near the start of a list that may be very long.
+    func testAnEndedActivityIsFoundInALongList() async throws {
+        let transport = FakeTransport { request in
+            let page = Int(body(request)["cursor"] as? String ?? "0")! + 1
+            let entry: [String: Any] = [
+                "id": "act\(page)", "document": ["v": 1, "layouts": ["lock": ["type": "text", "text": "Done"]]],
+            ]
+            return json(200, ["activities": [entry], "nextCursor": "\(page)"])
+        }
+        let account = PlatformGlanceAccount(origin: URL(string: one)!, token: "t", transport: transport)
+        let ended = try await account.activities("app1", active: false)
+        XCTAssertEqual(ended.first?.activityId, "act1")
+    }
+
     func testARefusedSessionIsReported() async {
         signIn(one, ["app1": both]).refusal = "unauthenticated"
         await center.launch()
