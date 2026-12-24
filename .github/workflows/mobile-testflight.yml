@@ -90,7 +90,7 @@ jobs:
           id="$(jq -er 'first(.jobs[].outputs.build_id // empty)' "$RUNNER_TEMP/run.json")"
           echo "id=$id" >> "$GITHUB_OUTPUT"
           jq -r '"- Run: \(.url)", (.jobs[].outputs | select(.build_id) | "- Build: `\(.build_id)`, \(.app_version) (\(.app_build_version))")' \
-            "$RUNNER_TEMP/run.json" >> "$GITHUB_STEP_SUMMARY"
+            "$RUNNER_TEMP/run.json" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Submit to TestFlight
         if: github.event_name == 'push' || inputs.submit
