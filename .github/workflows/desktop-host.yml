@@ -6,8 +6,8 @@ name: Desktop Host
 # a release build laid out as an app. The host embeds the platform UI, so a
 # change to it runs this too. A push to master and a release (release.yml, on
 # its tag) upload the app people install as workflow artifacts: one archive
-# for each macOS architecture and one for Windows. The builds are signed ad
-# hoc or not at all.
+# for each macOS architecture, and for Windows one and its installer. The
+# builds are signed ad hoc or not at all.
 #
 # The uploaded app is told of the central server by four repository
 # variables, HATCH_CENTRAL_SERVER_URL, HATCH_UPDATE_PUBLIC_KEY,
@@ -169,7 +169,10 @@ jobs:
           HATCH_UPDATE_PUBLIC_KEY: ${{ vars.HATCH_UPDATE_PUBLIC_KEY }}
           HATCH_CENTRAL_SERVER_KEYS: ${{ vars.HATCH_CENTRAL_SERVER_KEYS }}
           HATCH_RELEASE_CHANNEL: ${{ vars.HATCH_RELEASE_CHANNEL }}
-        run: clients\desktop\scripts\bundle-windows.ps1 -Release -Out (Join-Path $env:RUNNER_TEMP 'package')
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'package'
+          clients\desktop\scripts\bundle-windows.ps1 -Release -Out $out
+          clients\desktop\scripts\installer-windows.ps1 -App (Join-Path $out 'Hatch')
 
       # Each archive as it is, named by its file.
       - name: Upload the app (macOS, Apple silicon)
@@ -199,10 +202,30 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      - name: Upload the installer (Windows)
+        if: github.event_name != 'pull_request' && runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ runner.temp }}/package/Hatch-*-windows-x86_64-setup.exe
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
       - name: Release build (Windows)
         if: runner.os == 'Windows'
         working-directory: clients/desktop
         run: cargo build --locked --release -p hatch-desktop
+
+      # The released app, on a computer that never had it: installed, started,
+      # replaced while it runs and uninstalled while it runs, all silently.
+      - name: Installer (Windows)
+        if: runner.os == 'Windows'
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'installer'
+          clients\desktop\scripts\bundle-windows.ps1 -Release -Out $out
+          clients\desktop\scripts\test-installer-windows.ps1 -App (Join-Path $out 'Hatch') -Out $out
 
       # Laid out as an installed app, with a key made for this run: the app
       # itself says whether it would find its updates.

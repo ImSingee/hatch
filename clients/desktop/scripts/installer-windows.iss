@@ -1,0 +1,183 @@
+; The installer of an app scripts/bundle-windows.ps1 laid out, for Inno Setup
+; 6.7 or newer; scripts/installer-windows.ps1 gives it what it installs. For
+; the user alone, without an administrator, in a directory of its own:
+; updates replace everything in there but the uninstaller's files
+; (`holds_only_the_app`, app/src/platform/win_install.rs).
+
+#ifndef AppDir
+  #error Run scripts\installer-windows.ps1
+#endif
+#define Exe "hatch-desktop.exe"
+
+[Setup]
+AppId={#AppId}
+AppName={#AppTitle}
+AppVersion={#AppRelease}
+AppVerName={#AppTitle} {#AppRelease}
+AppPublisher=Hatch
+UninstallDisplayName={#AppTitle}
+UninstallDisplayIcon={app}\{#Exe}
+VersionInfoVersion={#AppNumbers}
+SetupIconFile=..\app\icons\Hatch.ico
+WizardStyle=modern dynamic
+PrivilegesRequired=lowest
+DefaultDirName={userpf}\{#AppTitle}
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+SetupMutex={#AppId}.setup
+; A copy that runs is asked to close, as Windows does before it shuts down.
+CloseApplications=yes
+RestartApplications=no
+ChangesAssociations=yes
+Compression=lzma2/max
+SolidCompression=yes
+OutputDir={#SetupDir}
+OutputBaseFilename={#SetupFile}
+
+[Files]
+Source: "{#AppDir}\*"; DestDir: "{app}"; Flags: ignoreversion
+
+[Icons]
+; The app gives its windows and notifications this id too, so the taskbar
+; and the Start menu know them as one.
+Name: "{userprograms}\{#AppTitle}"; Filename: "{app}\{#Exe}"; AppUserModelID: "{#AppId}"; AppUserModelToastActivatorCLSID: "{#AppActivator}"
+
+#if AppId == "app.hatch.desktop"
+; As the app registers them at each start (`register_scheme`, win_links.rs):
+; a link opens it before its first.
+[Registry]
+Root: HKCU; Subkey: "Software\Classes\hatch"; ValueType: string; ValueData: "URL:Hatch links"
+Root: HKCU; Subkey: "Software\Classes\hatch"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
+Root: HKCU; Subkey: "Software\Classes\hatch\DefaultIcon"; ValueType: string; ValueData: """{app}\{#Exe}"",0"
+Root: HKCU; Subkey: "Software\Classes\hatch\shell\open\command"; ValueType: string; ValueData: """{app}\{#Exe}"" ""%1"""
+#endif
+
+[Run]
+Filename: "{app}\{#Exe}"; Description: "Start {#AppTitle}"; Flags: nowait postinstall skipifsilent
+
+[UninstallDelete]
+; What an update could not delete while the app it replaced still ran.
+Type: filesandordirs; Name: "{app}\.nsh-updater-old-*"
+
+[Code]
+const
+  WM_CLOSE = $0010;
+  PROCESS_QUERY_LIMITED_INFORMATION = $1000;
+
+function FindWindowEx(Parent, After: HWND; ClassName: String; Title: LongWord): HWND;
+  external 'FindWindowExW@user32.dll stdcall uninstallonly';
+function GetWindowThreadProcessId(Window: HWND; var Process: LongWord): LongWord;
+  external 'GetWindowThreadProcessId@user32.dll stdcall uninstallonly';
+function OpenProcess(Access: LongWord; Inherit: BOOL; Process: LongWord): THandle;
+  external 'OpenProcess@kernel32.dll stdcall uninstallonly';
+function QueryFullProcessImageName(Process: THandle; Flags: LongWord; Name: String; var Size: LongWord): BOOL;
+  external 'QueryFullProcessImageNameW@kernel32.dll stdcall uninstallonly';
+function CloseHandle(Handle: THandle): BOOL;
+  external 'CloseHandle@kernel32.dll stdcall uninstallonly';
+
+function ProgramPath: String;
+begin
+  Result := ExpandConstant('{app}\{#Exe}');
+end;
+
+{ The program of the process `Window` is of; empty where it is not told. }
+function ProgramOf(Window: HWND): String;
+var
+  Id, Size: LongWord;
+  Process: THandle;
+begin
+  Result := '';
+  GetWindowThreadProcessId(Window, Id);
+  Process := OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, Id);
+  if Process = 0 then
+    Exit;
+  Size := 32768;
+  SetLength(Result, Size);
+  if not QueryFullProcessImageName(Process, 0, Result, Size) then
+    Size := 0;
+  SetLength(Result, Size);
+  CloseHandle(Process);
+end;
+
+{ Windows writes to no program that runs. }
+function Runs: Boolean;
+var
+  Opened: TFileStream;
+begin
+  Result := False;
+  if not FileExists(ProgramPath) then
+    Exit;
+  try
+    Opened := TFileStream.Create(ProgramPath, fmOpenReadWrite or fmShareDenyNone);
+    Opened.Free;
+  except
+    Result := True;
+  end;
+end;
+
+{ Every copy's main window has the class: only this program's are closed. }
+procedure AskToClose;
+var
+  Window: HWND;
+begin
+  Window := FindWindowEx(0, 0, 'HatchDesktopMain', 0);
+  while Window <> 0 do
+  begin
+    if CompareText(ProgramOf(Window), ProgramPath) = 0 then
+      PostMessage(Window, WM_CLOSE, 0, 0);
+    Window := FindWindowEx(0, Window, 'HatchDesktopMain', 0);
+  end;
+end;
+
+{ Setup closes a copy that runs by itself, Uninstall does not. }
+procedure CloseApp;
+var
+  Tries: Integer;
+begin
+  while Runs do
+  begin
+    AskToClose;
+    for Tries := 1 to 100 do
+      if Runs then
+        Sleep(100);
+    if Runs and (SuppressibleMsgBox('{#AppTitle} is still running. Quit it, then try again.',
+      mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY) then
+      Abort;
+  end;
+end;
+
+{ Whether `Key` starts this program, not another copy's. }
+function IsOurs(Key: String): Boolean;
+var
+  Command: String;
+begin
+  Result := RegQueryStringValue(HKCU, Key, '', Command) and
+    (Pos('"' + Lowercase(ProgramPath) + '"', Lowercase(Command)) = 1);
+end;
+
+{ What the app registered itself (win_links.rs, win_notices.rs). }
+procedure Unregister;
+var
+  Sender, Listener: String;
+begin
+  if IsOurs('Software\Classes\hatch\shell\open\command') then
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\hatch');
+  Sender := 'Software\Classes\AppUserModelId\{#AppId}';
+  Listener := 'Software\Classes\CLSID\{{#AppActivator}}';
+  if IsOurs(Listener + '\LocalServer32') then
+  begin
+    RegDeleteKeyIncludingSubkeys(HKCU, Listener);
+    RegDeleteKeyIncludingSubkeys(HKCU, Sender);
+  end;
+end;
+
+procedure CurUninstallStepChanged(Step: TUninstallStep);
+begin
+  case Step of
+    usAppMutexCheck: CloseApp;
+    usPostUninstall: Unregister;
+  end;
+end;

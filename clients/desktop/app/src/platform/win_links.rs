@@ -42,7 +42,7 @@ thread_local! {
 }
 
 /// Has Windows open `hatch:` links with this program, for this user. At each
-/// start: the app has no installer, and may have been moved.
+/// start: the app may have been unpacked without its installer, or moved.
 pub(super) fn register() {
     let registered = std::env::current_exe()
         .map_err(|e| e.to_string())

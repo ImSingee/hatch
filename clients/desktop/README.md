@@ -7,11 +7,11 @@ called "the Tauri app" below: copies of it may still be installed.
 
 ## Layout
 
-| Path          | What it is                                                                                                                                                                                                                                                |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crates/core` | `hatch-desktop-core`, platform-neutral: instance origins, the instance list, device sign-in, the session check, and which engine runs with which calls (`host`).                                                                                          |
-| `app`         | `hatch-desktop`, the binary: the built-in platform UI, the engines' channels, and the AppKit and Win32 layers (`src/platform`).                                                                                                                           |
-| `scripts`     | `build-platform-ui.ts`, which compiles the built-in copy; `bundle-macos.sh`, `package-macos.sh` and `package-update-macos.sh`, which make the macOS app, its archives and its updates; `bundle-windows.ps1`, which makes the Windows app and its archive. |
+| Path          | What it is                                                                                                                                                                                                                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crates/core` | `hatch-desktop-core`, platform-neutral: instance origins, the instance list, device sign-in, the session check, and which engine runs with which calls (`host`).                                                                                                                                    |
+| `app`         | `hatch-desktop`, the binary: the built-in platform UI, the engines' channels, and the AppKit and Win32 layers (`src/platform`).                                                                                                                                                                     |
+| `scripts`     | `build-platform-ui.ts`, which compiles the built-in copy; `bundle-macos.sh`, `package-macos.sh` and `package-update-macos.sh`, which make the macOS app, its archives and its updates; `bundle-windows.ps1` and `installer-windows.ps1`, which make the Windows app, its archive and its installer. |
 
 ## Building
 
@@ -55,10 +55,11 @@ On Windows `clients\desktop\scripts\bundle-windows.ps1` (`-Profile dev`) lays
 the app out in a directory of its own: the program and `hatch.json`, which
 names its id as the bundle does on macOS. The released app registers `hatch:`
 for the user at each start (`HKEY_CURRENT_USER\Software\Classes\hatch`), and a
-copy with a profile registers no scheme. Deleting the app leaves that key: take
-it away with `Remove-Item HKCU:\Software\Classes\hatch -Recurse`, or start the
-copy that shall have the links. For the debug build a script
-registers `hatch-next-dev:` (`-Remove` undoes it).
+copy with a profile registers no scheme. The uninstaller takes the key away;
+where the app was only unpacked, deleting it leaves the key: take it away with
+`Remove-Item HKCU:\Software\Classes\hatch -Recurse`, or start the copy that
+shall have the links. For the debug build a script registers `hatch-next-dev:`
+(`-Remove` undoes it).
 
 ```powershell
 clients\desktop\scripts\register-links-windows.ps1
@@ -80,10 +81,12 @@ HATCH_DESKTOP_SMOKE=1 cargo run -p hatch-desktop
 Each push to master uploads the app as artifacts of the "Desktop Host"
 workflow, kept 30 days, and so does a release, built from its tag:
 `Hatch-<version>-macos-aarch64.tar.gz` (Apple silicon),
-`Hatch-<version>-macos-x86_64.tar.gz` (Intel) and
-`Hatch-<version>-windows-x86_64.zip`. `clients/desktop/scripts/package-macos.sh`
-and `bundle-windows.ps1 -Release` make the same archives. No developer
-certificate signs them, so macOS and Windows warn before the first start.
+`Hatch-<version>-macos-x86_64.tar.gz` (Intel), and for Windows
+`Hatch-<version>-windows-x86_64-setup.exe`, the installer, and
+`Hatch-<version>-windows-x86_64.zip`, the archive an update downloads.
+`clients/desktop/scripts/package-macos.sh` and `bundle-windows.ps1 -Release`
+make the same archives. No developer certificate signs them, so macOS and
+Windows warn before the first start.
 
 They are told of the central server ("Announcements", "Updates") by the
 repository variables of the same names: `HATCH_CENTRAL_SERVER_URL`,
@@ -91,6 +94,31 @@ repository variables of the same names: `HATCH_CENTRAL_SERVER_URL`,
 `HATCH_RELEASE_CHANNEL`. All four are public values. Until they are set, the
 app has no announcements and no updates, and everyone who installed it
 installs the first one that has them by hand.
+
+### The Windows installer
+
+`installer-windows.ps1` makes it with [Inno Setup](https://jrsoftware.org) 6.7
+or newer from the directory `bundle-windows.ps1` laid out
+(`-App "…\Hatch Next (dev)"` for a profile's, which installs beside the others):
+
+```powershell
+winget install JRSoftware.InnoSetup
+clients\desktop\scripts\bundle-windows.ps1 -Release
+clients\desktop\scripts\installer-windows.ps1
+```
+
+It installs for the user alone, without an administrator, in
+`%LOCALAPPDATA%\Programs\Hatch`, with an entry in the Start menu and one in
+Settings › Apps, and registers `hatch:`. A newer installer takes the place of
+the installed version, and asks the app to close if it runs. An update of the
+app itself leaves the uninstaller where it is, and the next start tells
+Windows the new version. The uninstaller closes the app too and takes away
+what the installer and the app registered. What Hatch saved ("What it keeps")
+stays, sessions included: sign out first to end those. `/VERYSILENT
+/SUPPRESSMSGBOXES` does either without a question.
+
+`test-installer-windows.ps1` checks all this on a computer that has no Hatch,
+as CI does.
 
 ## Running
 
@@ -238,7 +266,7 @@ sidebar's are in the window's own menu (its icon, or Alt+Space) with `Ctrl+1`
 to `Ctrl+4`, `Ctrl+,`, `Ctrl+N`, `Alt+Left` and `Ctrl+Shift+O`, and closing the
 window quits.
 
-Not yet: the capabilities of `hatch.native.*`, and an installer.
+Not yet: the capabilities of `hatch.native.*`.
 
 The title bar has the colour of the theme's `background` and goes dark or light
 with it, whatever the system is set to; so does a web App's
