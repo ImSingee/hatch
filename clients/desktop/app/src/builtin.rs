@@ -6,7 +6,7 @@ use hatch_desktop_core::host::{EngineStart, Role};
 use hatch_desktop_core::ui_grant::Grant;
 use hatch_desktop_core::ui_package::HostTerms;
 use nsh_core::access::Capabilities;
-use nsh_engine::Bundle;
+use nsh_engine::{Bundle, Policy};
 use serde_json::Value;
 
 /// The NSH id the platform UI keeps its data under.
@@ -49,6 +49,13 @@ pub fn host_calls() -> Vec<String> {
 /// - A signed-in engine reaches only its own instance: its scheme, host and
 ///   port (`network.hosts` would grant every port and scheme of the host
 ///   name), and no WebSocket.
+///
+/// One entry widens: a signed-in engine may read any local file (on Windows
+/// `/` is every local drive, and no network share). NSH opens a file the
+/// user pastes or drops at its exact path, whatever the app declares, but
+/// only within the host's grant, and the user may take one from anywhere.
+/// The declaration names no file ([`without_files`] sees to a served
+/// package's), so no other file is readable, and none is writable.
 pub fn grant(role: &Role) -> Value {
     let mut grant = declared();
     let handled: &[&str] = match role {
@@ -65,7 +72,10 @@ pub fn grant(role: &Role) -> Value {
             }
             vec![]
         }
-        Role::SignedIn { origin } => origin_rule(origin).into_iter().collect(),
+        Role::SignedIn { origin } => {
+            grant["fs"]["read"] = serde_json::json!(["/"]);
+            origin_rule(origin).into_iter().collect()
+        }
     };
     if let Some(network) = grant.get_mut("network").and_then(Value::as_object_mut) {
         network.insert("hosts".into(), Value::Array(vec![]));
@@ -107,6 +117,13 @@ fn origin_rule(origin: &str) -> Option<Value> {
     })
 }
 
+/// Drops the files a served package declares. Check 5 refuses a package that
+/// declares any; the grant no longer would.
+fn without_files(policy: &mut Policy) {
+    let declared = policy.declared.get_or_insert_default();
+    declared.fs = Default::default();
+}
+
 /// What tells this build of the app from another of the same version, as
 /// the instance's package cache keys what it refused: the built-in copy and
 /// its grant.
@@ -127,8 +144,8 @@ pub fn terms() -> HostTerms {
 
 /// The bundle an engine runs, and where its assets are: the instance's
 /// package with its own code and declaration, or the built-in copy. Both
-/// run under the built-in copy's grant, narrowed for the engine's role:
-/// never under the package's declaration alone.
+/// run under the built-in copy's grant, as [`grant`] adapts it to the
+/// engine's role: never under the package's declaration alone.
 pub fn engine_bundle(start: &EngineStart) -> (Bundle, Option<std::path::PathBuf>) {
     match &start.package {
         Some(chosen) => {
@@ -136,6 +153,7 @@ pub fn engine_bundle(start: &EngineStart) -> (Bundle, Option<std::path::PathBuf>
             let granted =
                 Capabilities::from_json(&grant(&start.role)).expect("the built-in grant parses");
             bundle.policy.granted = Some(granted);
+            without_files(&mut bundle.policy);
             (bundle, Some(chosen.loaded.assets.clone()))
         }
         None => (bundle(&start.role), None),
@@ -154,6 +172,9 @@ pub fn bundle(role: &Role) -> Bundle {
     bundle.policy.granted = Some(granted);
     bundle
 }
+
+#[cfg(test)]
+mod files_tests;
 
 #[cfg(test)]
 mod tests {

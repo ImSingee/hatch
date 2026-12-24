@@ -11,7 +11,7 @@ import {
   signal,
   untracked,
 } from 'nsh';
-import type { InputRef, JSX, ViewRef } from 'nsh';
+import type { InputRef, JSX, PasteEvent, ViewRef } from 'nsh';
 import { Button as BaseButton, Input } from 'nsh/base';
 import { Each, If } from '../core/control';
 import {
@@ -47,9 +47,10 @@ import {
   compositionGate,
   compositionHoldsSend,
   editAfterComposition,
+  takePaste,
   sendAfterComposition,
 } from './rules';
-import type { Attachment } from './rules';
+import type { Attachment, PastedFiles } from './rules';
 import { MentionList } from './MentionList';
 import {
   caretAfterEdit,
@@ -63,7 +64,7 @@ import {
 } from './mentions';
 import type { ComposerMention, MentionOption } from './mentions';
 
-export type { Attachment, ComposerMention, MentionOption };
+export type { Attachment, ComposerMention, MentionOption, PastedFiles };
 
 /** The composer's built-in words, for an App in another language. */
 export type ComposerLabels = {
@@ -148,6 +149,10 @@ export type ComposerProps = {
   onRemoveAttachment?: (id: string) => void;
   /** Adds an attach button: open the App's file or photo picker. */
   onAttach?: () => void;
+  /** Takes the files pasted into the field, on the web and the desktops:
+   * add them to `attachments`. Text still goes into the field. Without it
+   * a paste is text only. */
+  onPasteFiles?: (pasted: PastedFiles) => void;
   /** Controls of the App's beside the text: a model picker, a mode. Small
    * buttons and selects. They sit in a row under the text. */
   tools?: JSX.Element;
@@ -236,6 +241,10 @@ function inputHandle() {
     /** Ends the composition: what it composed stays in the text. */
     commit() {
       input?.commitComposition();
+    },
+    /** Puts `text` in place of the selection, as the user's own edit. */
+    insert(text: string) {
+      input?.insertText(text);
     },
     /** Puts `text` in place of `start` to `end`, as the user's own edit. */
     replace(start: number, end: number, text: string) {
@@ -570,6 +579,17 @@ export function Composer(props: ComposerProps): JSX.Element {
   const tools = computed(() => props.tools);
   const stacked = () => largeText() || hasElements(tools());
 
+  const takesFiles = () => !mobileLook && props.onPasteFiles !== undefined;
+  // The field would write a copied file's name beside the attachment, so it
+  // leaves every paste to this.
+  const pasted = (event: PasteEvent) =>
+    takePaste(event, {
+      attach: (files) => props.onPasteFiles?.(files),
+      insert: handle.insert,
+      composing: () => untracked(composing),
+      afterCommit: afterCommit.start,
+    });
+
   const input = (
     <View
       class={`${!mobileLook ? 'self-stretch' : stacked() ? 'w-full' : 'flex-1'} ${FIELD_PAD}`}
@@ -584,6 +604,8 @@ export function Composer(props: ComposerProps): JSX.Element {
         value={field.get()}
         onChange={(event) => field.set(event.value)}
         ref={(ref) => handle.bind(ref)}
+        pasteBehavior={takesFiles() ? 'report' : 'insert'}
+        onPaste={takesFiles() ? pasted : undefined}
         onCompositionChange={(event) => compositionChanged(event.composing)}
         onSelectionChange={(event) => mention.caretAt(event.start, event.end)}
         onSubmit={() => {

@@ -106,6 +106,8 @@ export function prepareAppRoot(
       paths: {
         nsh: ['./.nsh/types/nsh/index.d.ts'],
         'nsh/*': ['./.nsh/types/nsh/*.d.ts'],
+        // The other modules NSH has (`fs/promises`).
+        '*': ['./.nsh/types/*.d.ts'],
         '@hatch/ui': ['../.hatch/sdk/@hatch/ui/dist/index.ts'],
         '@hatch/ui/card': ['../.hatch/sdk/@hatch/ui/dist/card/index.ts'],
         '@hatch/ui/surfaces': ['../.hatch/sdk/@hatch/ui/dist/surfaces.ts'],
