@@ -44,9 +44,13 @@ android {
         applicationId 'app.hatch.mobile.next'
         minSdk 26
         targetSdk 37
-        // Each Release given to devices needs a higher one than the last.
-        versionCode((System.getenv('HATCH_ANDROID_VERSION_CODE') ?: '1') as int)
+        // Set by scripts/release-version.ts for a release.
         versionName '0.1.0'
+        // Android refuses an update with a lower code. A release's follows
+        // from its version (1.2.3 is 1002003); the variable names a higher
+        // one for a second build of the same version.
+        versionCode((System.getenv('HATCH_ANDROID_VERSION_CODE') ?: versionName.replaceFirst(/[-+].*/, '')
+            .tokenize('.').inject(0) { code, part -> code * 1000 + (part as int) }) as int)
         // NSH ships no 32-bit x86 engine, and the 64-bit one is for
         // emulators the arm64 image serves too.
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }

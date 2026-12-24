@@ -1,19 +1,21 @@
 name: Mobile TestFlight
 
-# Builds the iOS app on EAS with the `production` profile and submits it to
-# TestFlight. The `production` submit profile in mobile/eas.json limits the
-# build to the internal tester group.
+# Builds the iOS client (clients/ios) on EAS and submits it to TestFlight,
+# for the internal tester group the submit profile in clients/ios/eas.json
+# names. EAS builds the plain Xcode project with
+# clients/ios/.eas/workflows/testflight.yml; docs/mobile-release.md has the
+# details.
 #
 # Required repository secret:
 #   EXPO_TOKEN - an Expo access token for the app's owner account.
-# The iOS distribution credentials and an App Store Connect API key must
-# already be stored on EAS (`pnpm --dir mobile eas credentials --platform ios`), so
-# the non-interactive build and submission never prompt for Apple sign-in.
+# The iOS distribution credentials of the app and each of its extensions and
+# an App Store Connect API key must already be stored on EAS, so nothing here
+# prompts for Apple sign-in.
 #
 # Every v* release tag builds automatically. The Release workflow starts this
 # workflow on the tag it creates, because a tag pushed with GITHUB_TOKEN does
 # not fire the push trigger; the push trigger covers tags pushed by people.
-# The marketing version comes from mobile/app.config.ts on that tag and EAS
+# The marketing version comes from clients/ios/project.yml on that tag and EAS
 # increments the build number.
 
 on:
@@ -26,6 +28,11 @@ on:
         required: false
         default: master
         type: string
+      submit:
+        description: Submit the build to TestFlight; off, it is only built
+        required: false
+        default: true
+        type: boolean
       what_to_test:
         description: 'TestFlight "What to Test" notes (optional)'
         required: false
@@ -42,7 +49,7 @@ jobs:
   testflight:
     name: Build and submit to TestFlight
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     env:
       EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
       EXPO_NO_TELEMETRY: 1
@@ -69,26 +76,31 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 26.x
-          cache: 'pnpm'
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      # Its dependencies are installed on EAS, where it is built.
+      - name: Build on EAS
+        id: build
+        working-directory: clients/ios
+        run: |
+          pnpm --silent eas workflow:run testflight.yml --wait --json --non-interactive \
+            -F "message=${BUILD_MESSAGE:0:64}" > "$RUNNER_TEMP/run.json" || {
+            jq -r '.jobs[]?.errors[]? | "::error::\(.title): \(.message)"' "$RUNNER_TEMP/run.json"
+            exit 1
+          }
+          id="$(jq -er 'first(.jobs[].outputs.build_id // empty)' "$RUNNER_TEMP/run.json")"
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          jq -r '"- Run: \(.url)", (.jobs[].outputs | select(.build_id) | "- Build: `\(.build_id)`, \(.app_version) (\(.app_build_version))")' \
+            "$RUNNER_TEMP/run.json" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Build on EAS and submit to TestFlight
-        working-directory: mobile
+      - name: Submit to TestFlight
+        if: github.event_name == 'push' || inputs.submit
+        working-directory: clients/ios
         env:
+          BUILD_ID: ${{ steps.build.outputs.id }}
           WHAT_TO_TEST: ${{ inputs.what_to_test }}
         run: |
-          args=(
-            build
-            --platform ios
-            --profile production
-            --auto-submit
-            --non-interactive
-            --freeze-credentials
-            --message "${BUILD_MESSAGE:0:64}"
-          )
+          args=(submit --platform ios --id "$BUILD_ID" --profile production --non-interactive)
           if [ -n "$WHAT_TO_TEST" ]; then
             args+=(--what-to-test "$WHAT_TO_TEST")
           fi
-          pnpm eas "${args[@]}"
+          pnpm --silent eas "${args[@]}"
