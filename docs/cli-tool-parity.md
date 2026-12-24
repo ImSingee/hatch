@@ -14,7 +14,7 @@ so saved transcripts keep rendering.
 
 | Removed Tool         | CLI                                     | Public API / shared behavior                                                                               |
 | -------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| list_apps            | app list                                | AppService/ListApps; currentVersion, compatibility, capabilities, nativeCapabilities                       |
+| list_apps            | app list                                | AppService/ListApps; currentVersion, compatibility, capabilities                                           |
 | get_app              | app get                                 | AppService/GetApp; full safe inspection, URLs, runtime, `frontend.runtime`/`frontend.nshVersion`, history  |
 | checkout_app         | app clone / update / adopt              | GetApp, Git fetch, SdkService/GetSdk, AssociateAppSession; frozen preparation                              |
 | create_app           | app create                              | AppService/CreateApp; template, pin, directory, SDK, ID/slug/path/recovery                                 |

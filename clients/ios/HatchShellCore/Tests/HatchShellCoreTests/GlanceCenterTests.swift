@@ -61,6 +61,43 @@ final class GlanceCenterTests: XCTestCase {
         XCTAssertFalse(instance.calls.contains { $0.hasPrefix("activities app2") || $0.hasPrefix("activities app3") })
     }
 
+    /// Coming to the front asks nothing of Apps that declare no widget and
+    /// no Live Activity, until they have another version.
+    func testAnAppThatDeclaresNoGlanceIsAskedOncePerVersion() async {
+        let instance = signIn(one, ["app1": both, "plain": .init(grants: [], declares: [])])
+        await center.launch()
+        XCTAssertEqual(instance.calls.filter { $0.hasSuffix(" plain") }, ["declared plain"])
+        XCTAssertEqual(store.widgetIDs(), [id(one)])
+        let first = instance.calls.count
+        await center.sync(one)
+        let again = instance.calls.dropFirst(first)
+        XCTAssertFalse(again.contains { $0.hasSuffix(" plain") || $0 == "declared app1" }, "\(again)")
+        XCTAssertTrue(again.contains("describe app1"), "a grant changes without a deployment")
+
+        instance.apps["plain"] = .init(
+            grants: ["widget"], version: 2, declares: ["widget"], widgets: ["today": stored("new")])
+        await center.sync(one)
+        XCTAssertEqual(store.instance(one)?.apps.map(\.id), ["app1", "plain"])
+        // The next version dropped it.
+        instance.apps["plain"] = .init(grants: ["widget"], version: 3, declares: [])
+        await center.sync(one)
+        XCTAssertEqual(store.instance(one)?.apps.map(\.id), ["app1"])
+        XCTAssertEqual(store.widgetIDs(), [id(one)])
+    }
+
+    /// Without that answer the App is asked as if it declared one.
+    func testAnAppWhoseDeclarationsDoNotComeIsAsked() async {
+        let instance = signIn(one, ["app1": both])
+        instance.declaresFails = true
+        await center.launch()
+        XCTAssertEqual(store.widgetIDs(), [id(one)])
+        instance.declaresFails = false
+        instance.apps["app1"]?.declares = []
+        instance.apps["app1"]?.grants = []
+        await center.sync(one)
+        XCTAssertEqual(store.widgetIDs(), [])
+    }
+
     /// What an App's description fails with when `answer` comes.
     private func refusal(_ answer: HTTPResponse) async -> Error? {
         let account = PlatformGlanceAccount(

@@ -94,6 +94,9 @@ final class FakeGlanceInstance: GlanceAccount, @unchecked Sendable {
     struct App {
         var grants: Set<String>
         var archived = false
+        /// Its live version, and the glance capabilities that one declares.
+        var version = 1
+        var declares: Set<String> = ["widget", "live-activity"]
         var widgets: [String: GlanceStoredWidget] = [:]
         var activities: [GlanceActivity] = []
         var ended: [GlanceActivity] = []
@@ -110,7 +113,9 @@ final class FakeGlanceInstance: GlanceAccount, @unchecked Sendable {
     var silent: Set<String> = []
     /// `RegisterDevice` was not called yet.
     var unknownDevice = false
-    /// Holds the answer of `candidates`, or of `describe`, until the test
+    /// `ListNativeGrants` does not answer.
+    var declaresFails = false
+    /// Holds the answer of `apps`, or of `describe`, until the test
     /// opens it.
     var gate: Gate?
     var describing: Gate?
@@ -130,14 +135,17 @@ final class FakeGlanceInstance: GlanceAccount, @unchecked Sendable {
         lock.withLock { _calls.append(call) }
         if let refusal { throw PlatformError(code: refusal, message: "") }
     }
-    func candidates() async throws -> [String] {
+    func listed() async throws -> [GlanceListedApp] {
         try called("list")
-        // As the instance lists them: only Apps that hold a glance capability.
-        let listed = apps.filter {
-            !$0.value.archived && !$0.value.grants.isDisjoint(with: ["widget", "live-activity"])
-        }.map(\.key).sorted()
+        let listed = apps.filter { !$0.value.archived }
+            .map { GlanceListedApp(id: $0.key, version: $0.value.version) }.sorted { $0.id < $1.id }
         try await gate?.wait()
         return listed
+    }
+    func declared(_ appId: String) async throws -> Set<String> {
+        try called("declared \(appId)")
+        if declaresFails { throw URLError(.timedOut) }
+        return apps[appId]?.declares ?? []
     }
     func describe(_ appId: String) async throws -> AppDescription {
         try called("describe \(appId)")

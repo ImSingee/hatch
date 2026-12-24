@@ -56,8 +56,7 @@ const definitions: readonly CliCommandDefinition[] = [
   {
     path: ['app', 'list'],
     usage: 'app list',
-    description:
-      'List Apps. nativeCapabilities names the native device capabilities in effect for each: declared by its live deployment and granted (app native list has the details).',
+    description: 'List Apps.',
   },
   {
     path: ['app', 'get'],

@@ -422,10 +422,11 @@ CarPlay and on the iPad's Lock Screen.
 
 ### Which Apps are read
 
-`ListApps` names each App's native capabilities in effect
-(`nativeCapabilities` in its `view`), so the app asks only the Apps that hold
-`widget` or `live-activity` for more. An instance older than the field does
-not say: there every App with a page and a backend is asked for its grants.
+The app lists the instance's Apps (`ListApps`) and asks each one with a page
+and a backend once per version what it declares (`ListNativeGrants`), for as
+long as the app runs. After that it asks only those that declare `widget` or
+`live-activity` for their grants and glances: a grant changes without a new
+version.
 
 ### Live Activities
 

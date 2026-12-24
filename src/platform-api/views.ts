@@ -41,13 +41,6 @@ export const appSummarySchema = resourceSchema
     capabilities: z.array(str),
   })
   .strict();
-/** An App in `ListApps`. */
-export const appListItemSchema = appSummarySchema
-  .extend({
-    /** Native capabilities in effect, always present (`[]` for none). */
-    nativeCapabilities: z.array(str),
-  })
-  .strict();
 const footprint = z.object({ w: z.number(), h: z.number() });
 const cron = z.object({
   name: str,

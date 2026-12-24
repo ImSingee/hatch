@@ -100,6 +100,9 @@ public final class GlanceCenter {
     private var queues: [String: Task<Void, Never>] = [:]
     private var waitingSyncs: [String: Task<Bool, Never>] = [:]
     private var settling: [String: Task<Void, Never>] = [:]
+    /// By instance and App: whether the version it last listed declares a
+    /// glance capability, for as long as the app runs.
+    private var declares: [String: [String: (version: Int, any: Bool)]] = [:]
     private var lastRead = Date.distantPast
     /// iOS refused to start an activity: only an app in front may.
     private var startRefused = false
@@ -153,6 +156,7 @@ public final class GlanceCenter {
         epochs[origin, default: 0] += 1
         for key in settling.keys where key.hasPrefix("\(origin)|") { settling.removeValue(forKey: key)?.cancel() }
         sent[origin] = nil
+        declares[origin] = nil
         guard usable else { return }
         // Whose an activity is, before the record of it goes.
         let apps = Set(store.instance(origin)?.apps.map(\.id) ?? [])
@@ -278,9 +282,9 @@ public final class GlanceCenter {
 
     private func read(_ origin: String) async -> Bool {
         guard let session = session(origin) else { return false }
-        let ids: [String]
+        let listed: [GlanceListedApp]
         do {
-            ids = try await session.account.candidates()
+            listed = try await session.account.listed()
         } catch {
             refused(error, session)
             return false
@@ -289,10 +293,12 @@ public final class GlanceCenter {
         guard current(session) else { return false }
         var outcomes: [String: Outcome] = [:]
         await withTaskGroup(of: (String, Outcome).self) { group in
-            var waiting = ids[...]
+            var waiting = listed[...]
             func next() {
-                guard let id = waiting.popFirst() else { return }
-                group.addTask { (id, await self.ask(id, session)) }
+                guard let app = waiting.popFirst() else { return }
+                group.addTask {
+                    (app.id, await self.declaresAny(app, session) ? await self.ask(app.id, session) : .none)
+                }
             }
             for _ in 0..<Self.parallel { next() }
             for await (id, outcome) in group {
@@ -311,6 +317,17 @@ public final class GlanceCenter {
         for app in old?.apps ?? [] where outcomes[app.id] == nil { outcomes[app.id] = Outcome.none }
         await apply(outcomes, theme: theme ?? old?.theme, session)
         return answered && current(session)
+    }
+
+    /// Whether the App declares a glance capability, asked once per version.
+    /// Its grants change without a new version, so one that does is asked
+    /// for them each time. True when the instance does not say.
+    private func declaresAny(_ app: GlanceListedApp, _ session: Session) async -> Bool {
+        guard let version = app.version else { return true }
+        if let known = declares[session.origin]?[app.id], known.version == version { return known.any }
+        guard let declared = try? await session.account.declared(app.id) else { return true }
+        if current(session) { declares[session.origin, default: [:]][app.id] = (version, !declared.isEmpty) }
+        return !declared.isEmpty
     }
 
     /// Asks for one App: its grants, then what each one held has.

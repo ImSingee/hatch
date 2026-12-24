@@ -28,11 +28,26 @@ public struct GlanceActivity: Equatable, Sendable {
     }
 }
 
+/// An App that may have glances.
+public struct GlanceListedApp: Hashable, Sendable {
+    public var id: String
+    /// Its live deployment's version.
+    public var version: Int?
+
+    public init(id: String, version: Int?) {
+        self.id = id
+        self.version = version
+    }
+}
+
 /// The instance's side of widgets and Live Activities, under the device's
 /// session. Every call throws `PlatformError` or the transport's error.
 public protocol GlanceAccount: Sendable {
-    /// The ids of the Apps that may hold a glance capability.
-    func candidates() async throws -> [String]
+    /// The Apps with a page and a backend, which writes glances.
+    func listed() async throws -> [GlanceListedApp]
+    /// The glance capabilities the App's live deployment declares, granted
+    /// or not.
+    func declared(_ appId: String) async throws -> Set<String>
     func describe(_ appId: String) async throws -> AppDescription
     /// The App's widgets by id.
     func widgets(_ appId: String) async throws -> [String: GlanceStoredWidget]
@@ -60,21 +75,27 @@ public struct PlatformGlanceAccount: GlanceAccount {
         client = PlatformClient(origin: origin, credential: { token }, transport: transport)
     }
 
-    /// An App with a page and a backend (which writes glances) that has a
-    /// glance capability. An instance older than `nativeCapabilities` does
-    /// not say: such an App is asked for its grants.
-    public func candidates() async throws -> [String] {
+    public func listed() async throws -> [GlanceListedApp] {
         let resources = try await client.unary(Self.apps, "ListApps")["resources"] as? [[String: Any]] ?? []
         return resources.compactMap { resource in
             let view = resource["view"] as? [String: Any]
             let has = Set(view?["capabilities"] as? [String] ?? [])
             guard let id = resource["id"] as? String, AppScope.isAppId(id), view?["status"] as? String != "archived",
-                has.isSuperset(of: ["frontend", "backend"]),
-                (view?["nativeCapabilities"] as? [String])?
-                    .contains(where: [GlanceCenter.widget, GlanceCenter.liveActivity].contains) ?? true
+                has.isSuperset(of: ["frontend", "backend"])
             else { return nil }
-            return id
+            return GlanceListedApp(id: id, version: (view?["currentVersion"] as? NSNumber)?.intValue)
         }
+    }
+
+    public func declared(_ appId: String) async throws -> Set<String> {
+        let answer = try await client.unary(Self.apps, "ListNativeGrants", ["id": appId])
+        guard let grants = answer["grants"] as? [String: Any] else {
+            throw PlatformError(code: "internal", message: "The instance's answer has no grants.")
+        }
+        // Connect leaves out what is false or empty.
+        let declared = (grants["capabilities"] as? [[String: Any]] ?? []).filter { $0["declared"] as? Bool == true }
+        return Set(declared.compactMap { $0["capability"] as? String })
+            .intersection([GlanceCenter.widget, GlanceCenter.liveActivity])
     }
 
     public func describe(_ appId: String) async throws -> AppDescription { try await client.describeApp(appId) }

@@ -13,7 +13,6 @@ import {
 } from '~/extra-permissions';
 import { listDeployments } from './manage';
 import {
-  effectiveNativeCapabilities,
   effectiveNativeGrants,
   type EffectiveNativeGrant,
 } from './native/grants';
@@ -59,8 +58,6 @@ type AppSummary = {
   currentVersion: number | null;
   compatibility: AppCompatibility | null;
   capabilities: string[];
-  /** The device capabilities shells give it: declared live and granted. */
-  nativeCapabilities: string[];
   updatedAt: string;
 };
 
@@ -88,7 +85,6 @@ export async function listAppsForAgent(): Promise<AppSummary[]> {
       appCompatibility(deployment.compatibilityVersion),
     ]),
   );
-  const nativeCapabilities = await effectiveNativeCapabilities(apps);
   return apps.map((app) => ({
     id: app.id,
     slug: app.slug,
@@ -102,7 +98,6 @@ export async function listAppsForAgent(): Promise<AppSummary[]> {
       ? (compatibilityByDeploymentId.get(app.currentDeploymentId) ?? null)
       : null,
     capabilities: enabledCapabilities(app.capabilities),
-    nativeCapabilities: nativeCapabilities.get(app.id) ?? [],
     updatedAt: app.updatedAt.toISOString(),
   }));
 }

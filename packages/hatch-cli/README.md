@@ -910,10 +910,6 @@ applies a change when it next starts the App: when it opens the App while it
 is not running, or reloads it. An App already running keeps the grant it
 started with until then.
 
-`app list --json` names each App's native capabilities in effect in
-`nativeCapabilities` (declared by the live deployment and granted; `[]` for
-none). An instance older than the field leaves it out.
-
 `app native list` prints `{ appId, catalogVersion, native, capabilities }`.
 Each capability has `capability`, `state` (`granted`: declared and granted;
 `ungranted`: declared, not granted; `lapsed`: declared and granted, but the

@@ -54,10 +54,6 @@ export const ListAppsRequestSchema: GenMessage<ListAppsRequest> =
  */
 export type ListAppsResponse = Message<'hatch.platform.v1.ListAppsResponse'> & {
   /**
-   * Each App's `view` has `nativeCapabilities`: the native capabilities in
-   * effect (declared by the live deployment and granted), `[]` for none.
-   * Absent from an instance older than the field.
-   *
    * @generated from field: repeated hatch.platform.v1.Resource resources = 1;
    */
   resources: Resource[];

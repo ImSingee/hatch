@@ -204,20 +204,28 @@ final class GlanceReaderTests: XCTestCase {
         let transport = FakeTransport { request in
             switch request.url.lastPathComponent {
             case "ListApps":
-                func app(_ id: String, _ status: String, _ has: [String], _ grants: [String]? = nil) -> [String: Any] {
-                    var view: [String: Any] = ["status": status, "capabilities": has]
-                    // An older instance does not say.
-                    view["nativeCapabilities"] = grants
-                    return ["id": id, "view": view]
+                func app(_ id: String, _ status: String, _ has: [String]) -> [String: Any] {
+                    ["id": id, "view": ["status": status, "capabilities": has, "currentVersion": 3]]
                 }
                 return json(
                     200,
                     [
                         "resources": [
                             app("a", "ready", ["frontend", "backend"]), app("b", "archived", ["frontend", "backend"]),
-                            app("c", "ready", ["backend"]), app("d", "ready", ["frontend", "backend"], []),
-                            app("e", "ready", ["frontend", "backend"], ["health", "widget"]),
-                            app("f", "ready", ["frontend", "backend"], ["live-activity"]),
+                            app("c", "ready", ["backend"]),
+                        ]
+                    ])
+            case "ListNativeGrants":
+                return json(
+                    200,
+                    [
+                        "grants": [
+                            "native": true,
+                            "capabilities": [
+                                ["capability": "widget", "state": "ungranted", "declared": true],
+                                ["capability": "health", "state": "granted", "declared": true],
+                                ["capability": "live-activity", "state": "undeclared"],
+                            ],
                         ]
                     ])
             case "ListAppLiveActivities":
@@ -236,8 +244,10 @@ final class GlanceReaderTests: XCTestCase {
             }
         }
         let account = PlatformGlanceAccount(origin: URL(string: origin)!, token: "t", transport: transport)
-        let candidates = try await account.candidates()
-        XCTAssertEqual(candidates, ["a", "e", "f"])
+        let listed = try await account.listed()
+        XCTAssertEqual(listed, [GlanceListedApp(id: "a", version: 3)])
+        let declared = try await account.declared("a")
+        XCTAssertEqual(declared, ["widget"], "declared, granted or not")
         let activity = try await account.activities("a").first
         XCTAssertEqual(activity?.activityId, "x")
         XCTAssertEqual(activity?.relevance, 0.5)

@@ -195,38 +195,6 @@ export async function effectiveNativeGrants(
   return effectiveGrants(declared, await grantRows(appId));
 }
 
-/**
- * The capabilities of `effectiveNativeGrants` for many Apps at once, by App
- * id; an App that has none is left out.
- */
-export async function effectiveNativeCapabilities(
-  apps: { id: string; currentDeploymentId: string | null }[],
-): Promise<Map<string, NativeCapabilityId[]>> {
-  const rows = new Map<string, Awaited<ReturnType<typeof grantRows>>>();
-  for (const row of await db.query.appNativeGrants.findMany()) {
-    rows.set(row.appId, [...(rows.get(row.appId) ?? []), row]);
-  }
-  const live = apps.flatMap((app) =>
-    app.currentDeploymentId && rows.has(app.id)
-      ? [app.currentDeploymentId]
-      : [],
-  );
-  if (live.length === 0) return new Map();
-  const deployments = await db.query.deployments.findMany({
-    where: { id: { in: live } },
-    columns: { appId: true, manifestNormalized: true },
-  });
-  return new Map(
-    deployments.flatMap(({ appId, manifestNormalized }) => {
-      const { declared } = nativeDeclaration(manifestNormalized);
-      const grants = effectiveGrants(declared, rows.get(appId) ?? []);
-      return grants.length > 0
-        ? [[appId, grants.map((grant) => grant.capability)] as const]
-        : [];
-    }),
-  );
-}
-
 /** Declared, granted and ungranted capabilities of an App. */
 export async function listNativeGrants(
   appId: string,
