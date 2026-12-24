@@ -251,6 +251,10 @@ class InstanceHost(
         return token to user
     }
 
+    /** Whether a saved instance is signed in: what the last user chose (the language of the picker) is kept as long. */
+    val anySignedIn: Boolean
+        get() = instances.any { session(it.origin) != null }
+
     /** `session.get`'s answer for an engine of [origin]. */
     fun sessionAnswer(origin: String): Map<String, Any?>? {
         val (token, user) = session(origin) ?: return null

@@ -280,6 +280,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         starts += 1
         let start = starts
         stopEngine()
+        // The next user's screens follow the device.
+        if role == .picker, !instances.anySignedIn { HostText.language = nil }
         guard case .signedIn(let origin) = role, let packages else { return run(role, .builtIn) }
         Task {
             let choice = await packages.choose(origin)

@@ -91,10 +91,12 @@ final class InstanceHostTests: XCTestCase {
     }
 
     /// Runs a sign-in to its end: the outcome the picker hears.
-    private func signIn(_ host: InstanceHost) async throws -> (attempt: [String: Any], outcome: String) {
+    private func signIn(_ host: InstanceHost, to origin: String = InstanceHostTests.origin) async throws
+        -> (attempt: [String: Any], outcome: String)
+    {
         let ended = expectation(description: "signIn.ended")
         delegate.onEnded = { ended.fulfill() }
-        let attempt = await host.beginSignIn(Self.origin)
+        let attempt = await host.beginSignIn(origin)
         XCTAssertNil(error(attempt), "\(attempt)")
         await fulfillment(of: [ended], timeout: 5)
         delegate.onEnded = nil
@@ -320,6 +322,23 @@ final class InstanceHostTests: XCTestCase {
         XCTAssertEqual(instance.revoked.suffix(2), ["token-unkept", "token-kept"])
         XCTAssertTrue(delegate.started.isEmpty)
         XCTAssertEqual(host.launchRole, .picker)
+    }
+
+    /// What the last user chose is kept while someone is signed in.
+    func testKnowsWhetherAnySavedInstanceIsSignedIn() async throws {
+        let host = host()
+        let other = "https://other.example.test"
+        XCTAssertFalse(host.anySignedIn)
+        for (origin, token) in [(Self.origin, "token-1"), (other, "token-2")] {
+            _ = await host.add(origin)
+            instance.polls = [json(200, ["access_token": token])]
+            instance.verificationUrl = "\(origin)/cli/authorize?user_code=ABCD-EFGH"
+            _ = try await signIn(host, to: origin)
+        }
+        XCTAssertTrue(host.expire(origin: other, token: "token-2"))
+        XCTAssertTrue(host.anySignedIn)
+        await host.signOut(origin: Self.origin)
+        XCTAssertFalse(host.anySignedIn)
     }
 
     func testASessionTheInstanceRefusedSendsThePickerAndRemovalSignsOut() async throws {

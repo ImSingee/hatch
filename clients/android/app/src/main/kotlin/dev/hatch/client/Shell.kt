@@ -388,6 +388,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         if (role !is Role.SignedIn) {
             // No widget runs now: what those of an account signed out of, removed or expired kept goes.
             scope.launch { widgetData.sweep(::signedInUser) }
+            // The next user's screens follow the device.
+            if (!instances.anySignedIn) HostText.language = null
         }
         val screen = screen ?: return
         if (role !is Role.SignedIn) return run(role, screen, PlatformUiChoice.BuiltIn)

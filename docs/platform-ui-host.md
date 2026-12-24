@@ -231,7 +231,8 @@ Answer:
 
 `language` is the last value the UI posted with `language.changed`, which the
 host keeps on the device across engines and launches (`null`: none, so the
-device's). The UI shows it at once, in the picker too, and then goes by what
+device's). It forgets it as the picker starts with no saved instance signed
+in, so one account's choice does not outlast it. The UI shows it at once, in the picker too, and then goes by what
 the instance says. A host that keeps none leaves the field out, and the UI
 starts in the device's language. A language the UI does not have reads as
 `null`.

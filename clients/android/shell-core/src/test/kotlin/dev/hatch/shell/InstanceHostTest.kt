@@ -35,9 +35,9 @@ class InstanceHostTest {
         InstanceHost(storage, InstanceClient(http), this, clock, allowLoopbackHttp).also { it.delegate = delegate }
 
     /** Runs a sign-in to its end: the outcome the picker hears. */
-    private suspend fun signIn(host: InstanceHost): Pair<Map<String, Any?>, String> {
+    private suspend fun signIn(host: InstanceHost, to: String = origin): Pair<Map<String, Any?>, String> {
         val before = delegate.ended.size
-        val attempt = host.beginSignIn(origin)
+        val attempt = host.beginSignIn(to)
         assertNull(attempt.errorCode(), "$attempt")
         host.settled()
         assertEquals(before + 1, delegate.ended.size, "the sign-in ended once")
@@ -513,6 +513,23 @@ class InstanceHostTest {
      * the sign-out: no App of the new session writes before the data went,
      * and no engine gets the old session meanwhile.
      */
+    @Test
+    fun knowsWhetherAnySavedInstanceIsSignedIn() = runTest {
+        val host = host()
+        val other = "https://other.example.test"
+        assertFalse(host.anySignedIn)
+        for ((at, token) in listOf(origin to "token-1", other to "token-2")) {
+            host.add(at)
+            instance.polls.add(json(200, mapOf("access_token" to token)))
+            instance.verificationUrl = "$at/cli/authorize?user_code=ABCD-EFGH"
+            signIn(host, at)
+        }
+        assertTrue(host.expire(other, "token-2"))
+        assertTrue(host.anySignedIn)
+        host.signOut(origin)
+        assertFalse(host.anySignedIn)
+    }
+
     @Test
     fun aSignInBegunWhileASignOutCleansUpWaitsForIt() = runTest {
         val host = host()

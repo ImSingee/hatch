@@ -280,9 +280,6 @@ public final class PlatformEngineHost {
             apps?.endAll(reason: AppSessions.Reason.signedOut)
             if moveAside { services?.appsSignedOut(origin) }
         }
-        // The next user's screens follow the device, whether or not the UI
-        // still says so before its engine stops.
-        services?.languageChanged(nil)
         guard running else { return ["signedOut": true] }
         events?.send(HostContract.Event.sessionChanged.rawValue, NSNull())
         instances.delegate?.instanceHost(start: .picker)

@@ -302,9 +302,6 @@ class PlatformEngineHost(
                 // The app logged it.
             }
         }
-        // The next user's screens follow the device, whether or not the UI
-        // still says so before its engine stops.
-        services.languageChanged(null)
         if (!running) return mapOf("signedOut" to true)
         events.send(HostEvent.SessionChanged.wire, null)
         instances.delegate?.startEngine(Role.Picker)

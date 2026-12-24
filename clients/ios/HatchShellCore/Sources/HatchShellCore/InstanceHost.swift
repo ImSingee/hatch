@@ -183,6 +183,10 @@ public final class InstanceHost {
         return (token, user)
     }
 
+    /// Whether a saved instance is signed in: what the last user chose (the
+    /// language of the picker) is kept as long.
+    public var anySignedIn: Bool { saved.instances.contains { session(for: $0.origin) != nil } }
+
     /// `session.get`'s answer for an engine of `origin`.
     public func sessionAnswer(for origin: String) -> Any {
         guard let session = session(for: origin) else { return NSNull() }
