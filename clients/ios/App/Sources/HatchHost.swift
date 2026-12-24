@@ -54,9 +54,6 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
     private lazy var headless = HeadlessApps(host: self)
     private lazy var taps = GlanceActionDispatcher(launcher: headless)
     private var launched = false
-    private var lastSync = Date.distantPast
-    /// How soon the app in front again reads its Apps again.
-    private static let syncInterval: TimeInterval = 30
     weak var shell: ShellController?
 
     private init() {
@@ -113,14 +110,12 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
         PushTokens.shared.changed = { [weak self] token in self?.refreshPush(token: token) }
         guard !launched else { return enteredForeground() }
         launched = true
-        lastSync = Date()
         Task { await glance.launch() }
     }
 
     func enteredForeground() {
-        guard launched, Date().timeIntervalSince(lastSync) >= Self.syncInterval else { return }
-        lastSync = Date()
-        Task { await glance.syncAll() }
+        guard launched else { return }
+        Task { await glance.foreground() }
     }
 
     // MARK: - An instance's Apps

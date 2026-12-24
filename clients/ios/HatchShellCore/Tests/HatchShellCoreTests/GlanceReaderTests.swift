@@ -84,6 +84,33 @@ final class GlanceReaderTests: XCTestCase {
         XCTAssertNil(store.widget(id))
     }
 
+    /// iOS asks for the default at every reload, not once per placement.
+    func testAPlacementWithNoChoiceKeepsTheWidgetItShowed() throws {
+        func list(_ widgets: [String: [String]], on origin: String) throws {
+            let apps = widgets.map { GlanceApp(id: $0.key, slug: $0.key, name: $0.key, widgets: $0.value) }
+            try store.setInstance(GlanceInstance(origin: origin, token: "t1", apps: apps))
+        }
+        XCTAssertNil(store.unchosenWidget())
+        try list(["app1": ["today", "week"]], on: origin)
+        XCTAssertNil(store.unchosenWidget(), "several, and none shown yet: the user chooses")
+
+        try list(["app1": ["today"]], on: origin)
+        XCTAssertEqual(store.unchosenWidget(), id)
+        // Another App gets a widget: the placement does not go empty.
+        try list(["app1": ["today"], "app2": ["next"]], on: origin)
+        XCTAssertEqual(store.unchosenWidget(), id)
+        // Its own goes: with several others it says so, a single one is shown.
+        try list(["app2": ["next", "later"]], on: origin)
+        XCTAssertEqual(store.unchosenWidget(), id)
+        let other = "https://two.example"
+        try list([:], on: origin)
+        try list(["app1": ["today"]], on: other)
+        XCTAssertEqual(store.unchosenWidget()?.origin, other)
+
+        store.removeInstance(other)
+        XCTAssertNil(store.defaultWidget(), "it goes with its instance")
+    }
+
     func testAPlacementsIdAndItsLinkNameTheInstance() throws {
         let local = GlanceWidgetID(origin: "http://127.0.0.1:3000", appId: "a_1", widgetId: "to-day")
         XCTAssertEqual(GlanceWidgetID(string: local.string), local)

@@ -74,6 +74,8 @@ public final class GlanceCenter {
     public static let liveActivity = "live-activity"
     /// Apps asked at once in a sync.
     static let parallel = 4
+    /// How soon the app in front again reads its Apps again.
+    static let interval: TimeInterval = 30
 
     private let store: GlanceStore
     private let device: GlanceDevice
@@ -91,6 +93,9 @@ public final class GlanceCenter {
     private var queues: [String: Task<Void, Never>] = [:]
     private var waitingSyncs: [String: Task<Bool, Never>] = [:]
     private var settling: [String: Task<Void, Never>] = [:]
+    private var lastRead = Date.distantPast
+    /// iOS refused to start an activity: only an app in front may.
+    private var startRefused = false
     private var pushToStart: String?
     private var activityTokens: [String: String] = [:]
     /// What each instance was last given, by activity id (`""` is the
@@ -113,11 +118,23 @@ public final class GlanceCenter {
     /// The app started: what is kept for an instance that is not signed in
     /// goes (the app was deleted and installed again, which keeps Keychain
     /// items, or stopped in a sign-out), then everything is read again.
-    public func launch() async {
+    public func launch(now: Date = Date()) async {
+        lastRead = now
         guard usable, let sessions else { return }
         let known = Set(sessions.glanceOrigins)
         let kept = Set(store.instanceOrigins()).union(store.widgetIDs().map(\.origin))
+            .union([store.defaultWidget()?.origin].compactMap { $0 })
         for origin in kept where !known.contains(origin) { await clear(origin) }
+        await syncAll()
+    }
+
+    /// The app is in front again: its Apps are read again, unless they just
+    /// were and no activity waits for the app to be in front (a sign-in
+    /// approved in Safari reads the instance behind it).
+    public func foreground(now: Date = Date()) async {
+        guard startRefused || now.timeIntervalSince(lastRead) >= Self.interval else { return }
+        lastRead = now
+        startRefused = false
         await syncAll()
     }
 
@@ -393,8 +410,13 @@ public final class GlanceCenter {
             // One listed before and not on screen was dismissed by the user.
             for activity in reading.activities
             where !seen.contains(activity.activityId) && instance.activities[activity.activityId] == nil {
-                // Refused: asked again next time.
-                if (try? device.start(activity)) != nil { instance.activities[activity.activityId] = appId }
+                do {
+                    try device.start(activity)
+                    instance.activities[activity.activityId] = appId
+                } catch {
+                    // Asked again next time.
+                    startRefused = true
+                }
             }
         }
         if !missing.isEmpty {

@@ -47,7 +47,8 @@ needs the `widget` or `live-activity` native capability, declared in
 - `data` holds the values nodes bind to (`bind: "<key>"`): strings, numbers,
   booleans or null. An update can send new data and keep the layouts.
 - `route` is the App route a tap outside a button opens; without it the tap
-  opens the App's home.
+  opens the App's home. An App that is already open comes to the front where
+  the user left it.
 
 Nodes (`type`; every other field optional unless noted):
 
@@ -373,8 +374,12 @@ user to sign in.
   instance's session) when iOS reloads the timeline, and asks to be reloaded
   after 15 minutes; iOS decides when. While the app runs, it also has the
   widgets redrawn after a read that changed one: when it comes to the
-  foreground (at most every 30 seconds), a second after an App that holds a
-  capability last called its backend, and after a tap.
+  foreground (at most every 30 seconds, or at once while an activity waits
+  to be started there), a second after an App that holds a capability last
+  called its backend, and after a tap.
+- A placement whose widget the user never chose shows the only widget there
+  is, and keeps it when others come (`GlanceStore.unchosenWidget`): iOS asks
+  for the default again at every reload.
 - Without an answer the last document stays. When the instance says that
   the App or the widget is gone, or refuses the session, the widget says so
   and drops the document.
@@ -404,11 +409,12 @@ dark colors.
 
 Pushes start, update and end them, and the app reconciles with
 `ListAppLiveActivities` whenever it reads an App: it starts a listed activity
-that is not on screen (iOS allows that only in the foreground), updates one
-whose state differs, ends one the instance has ended or no longer lists, and
-ends a duplicate. An activity the user dismissed is not started again. So an
-instance without APNs credentials still has Live Activities that follow the
-App while the app is open.
+that is not on screen (iOS allows that only in the foreground or while a tap
+runs; a refused start is repeated as soon as the app is in front), updates
+one whose state differs, ends one the instance has ended or no longer lists,
+and ends a duplicate. An activity the user dismissed is not started again. So
+an instance without APNs credentials still has Live Activities that follow
+the App while the app is open.
 
 The push-to-start token goes to an instance while one of its Apps holds
 `live-activity`, each activity's update token to the instance that lists it.

@@ -84,7 +84,8 @@ await glance.liveActivities.end({ key: 'order-1042' });
 ```
 
 - `route` is the App route a tap outside a button opens; without it the App
-  opens at its home.
+  opens at its home. An App that is already open only comes to the front,
+  where the user left it.
 - A widget's document is stored; an iPhone draws the new one about a second
   after this App, open on it, called its backend, when the user brings Hatch
   to the front, after a tap on one of its buttons, and otherwise when iOS

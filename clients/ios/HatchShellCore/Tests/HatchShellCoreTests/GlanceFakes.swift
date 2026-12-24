@@ -16,6 +16,7 @@ final class MemoryGlanceStore: GlanceStore, @unchecked Sendable {
     private let lock = NSLock()
     private var kept: [String: GlanceInstance] = [:]
     private var documents: [GlanceWidgetID: GlanceStoredWidget] = [:]
+    private var unchosen: GlanceWidgetID?
     /// Plays a build signed without the group.
     var usable = true
 
@@ -28,12 +29,15 @@ final class MemoryGlanceStore: GlanceStore, @unchecked Sendable {
         lock.withLock {
             kept[origin] = nil
             documents = documents.filter { $0.key.origin != origin }
+            if unchosen?.origin == origin { unchosen = nil }
         }
     }
     func widget(_ id: GlanceWidgetID) -> GlanceStoredWidget? { lock.withLock { documents[id] } }
     func setWidget(_ widget: GlanceStoredWidget, for id: GlanceWidgetID) throws { lock.withLock { documents[id] = widget } }
     func removeWidget(_ id: GlanceWidgetID) { lock.withLock { documents[id] = nil } }
     func widgetIDs() -> [GlanceWidgetID] { lock.withLock { Array(documents.keys) } }
+    func defaultWidget() -> GlanceWidgetID? { lock.withLock { unchosen } }
+    func setDefaultWidget(_ id: GlanceWidgetID) throws { lock.withLock { unchosen = id } }
 }
 
 /// WidgetKit and ActivityKit, as far as the center sees them.

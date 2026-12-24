@@ -218,6 +218,28 @@ final class GlanceCenterTests: XCTestCase {
         XCTAssertEqual(device.shown.count, 1)
     }
 
+    /// A sign-in approved in Safari reads the instance behind it, where iOS
+    /// starts no activity: coming back starts it, however soon.
+    func testOneRefusedBehindAnotherAppStartsOnceInFront() async {
+        let instance = signIn(one, ["app1": both])
+        instance.apps["app1"]!.activities = []
+        let start = Date()
+        await center.launch(now: start)
+        instance.apps["app1"]!.activities = [activity("act1", "app1")]
+        await center.foreground(now: start.addingTimeInterval(5))
+        XCTAssertEqual(device.shown, [], "its Apps were just read")
+
+        device.refusesStarts = true
+        await center.sync(one)
+        device.refusesStarts = false
+        await center.foreground(now: start.addingTimeInterval(6))
+        XCTAssertEqual(device.shown.map(\.activityId), ["act1"])
+
+        instance.apps["app1"]!.activities.append(activity("act2", "app1"))
+        await center.foreground(now: start.addingTimeInterval(7))
+        XCTAssertEqual(device.shown.map(\.activityId), ["act1"], "nothing waits any more")
+    }
+
     func testTheSameActivityStartedTwiceIsShownOnce() async {
         signIn(one, ["app1": both])
         await center.launch()

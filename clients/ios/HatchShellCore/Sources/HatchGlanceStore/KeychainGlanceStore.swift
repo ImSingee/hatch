@@ -11,6 +11,7 @@ import Security
 public struct KeychainGlanceStore: GlanceStore {
     static let instanceService = "app.hatch.mobile.glance-instances"
     static let widgetService = "app.hatch.mobile.glance-widgets"
+    static let defaultService = "app.hatch.mobile.glance-default"
     static let probeService = "app.hatch.mobile.glance-probe"
 
     public struct Failure: Error, CustomStringConvertible {
@@ -102,6 +103,7 @@ public struct KeychainGlanceStore: GlanceStore {
     public func removeInstance(_ origin: String) {
         remove(Self.instanceService, origin)
         for id in widgetIDs() where id.origin == origin { removeWidget(id) }
+        if defaultWidget()?.origin == origin { remove(Self.defaultService, "widget") }
     }
 
     public func widget(_ id: GlanceWidgetID) -> GlanceStoredWidget? {
@@ -116,6 +118,14 @@ public struct KeychainGlanceStore: GlanceStore {
 
     public func widgetIDs() -> [GlanceWidgetID] {
         accounts(Self.widgetService).compactMap(GlanceWidgetID.init(string:))
+    }
+
+    public func defaultWidget() -> GlanceWidgetID? {
+        data(Self.defaultService, "widget").flatMap { GlanceWidgetID(string: String(decoding: $0, as: UTF8.self)) }
+    }
+
+    public func setDefaultWidget(_ id: GlanceWidgetID) throws {
+        try set(Data(id.string.utf8), Self.defaultService, "widget")
     }
 
     /// Every instance an item is kept for, one that does not decode too.

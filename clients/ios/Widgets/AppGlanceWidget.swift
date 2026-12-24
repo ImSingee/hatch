@@ -35,10 +35,10 @@ struct AppWidgetQuery: EntityQuery {
 
     func suggestedEntities() async throws -> [AppWidgetEntity] { Self.all() }
 
-    /// The only widget there is needs no choice.
+    /// What a placement shows until the user chooses.
     func defaultResult() async -> AppWidgetEntity? {
-        let all = Self.all()
-        return all.count == 1 ? all[0] : nil
+        guard let id = Glances.store.unchosenWidget() else { return nil }
+        return try? await entities(for: [id.string]).first
     }
 
     private static func all() -> [AppWidgetEntity] {
@@ -73,6 +73,7 @@ struct AppWidgetEntry: TimelineEntry {
     enum Content {
         case state(GlanceWidgetID, GlanceWidgetState)
         case notChosen
+        case signedOut
         case placeholder
     }
 
@@ -87,16 +88,21 @@ struct AppWidgetProvider: AppIntentTimelineProvider {
 
     func placeholder(in context: Context) -> AppWidgetEntry { AppWidgetEntry(date: .now, content: .placeholder) }
 
+    /// With no instance signed in there is nothing to choose from.
+    private static var unchosen: AppWidgetEntry.Content {
+        Glances.store.instances().isEmpty ? .signedOut : .notChosen
+    }
+
     func snapshot(for configuration: ChooseAppWidget, in context: Context) async -> AppWidgetEntry {
         guard let id = configuration.widget.flatMap({ GlanceWidgetID(string: $0.id) }) else {
-            return AppWidgetEntry(date: .now, content: context.isPreview ? .placeholder : .notChosen)
+            return AppWidgetEntry(date: .now, content: context.isPreview ? .placeholder : Self.unchosen)
         }
         return AppWidgetEntry(date: .now, content: .state(id, Glances.reader.stored(id)))
     }
 
     func timeline(for configuration: ChooseAppWidget, in context: Context) async -> Timeline<AppWidgetEntry> {
         guard let id = configuration.widget.flatMap({ GlanceWidgetID(string: $0.id) }) else {
-            return Timeline(entries: [AppWidgetEntry(date: .now, content: .notChosen)], policy: .never)
+            return Timeline(entries: [AppWidgetEntry(date: .now, content: Self.unchosen)], policy: .never)
         }
         let state = await Glances.reader.read(id)
         return Timeline(
@@ -156,7 +162,7 @@ struct AppWidgetView: View {
         switch entry.content {
         case .placeholder: WidgetNote(note: nil, accessory: accessory)
         case .notChosen: WidgetNote(note: "noteChoose", accessory: accessory)
-        case .state(_, .signedOut): WidgetNote(note: "noteSignedOut", accessory: accessory)
+        case .signedOut, .state(_, .signedOut): WidgetNote(note: "noteSignedOut", accessory: accessory)
         case .state(_, .gone): WidgetNote(note: "noteGone", accessory: accessory)
         case .state(_, .unavailable): WidgetNote(note: "noteUnavailable", accessory: accessory)
         case .state(let id, .document(let widget, let instance)):

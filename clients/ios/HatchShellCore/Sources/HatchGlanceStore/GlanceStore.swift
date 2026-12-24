@@ -98,16 +98,37 @@ public protocol GlanceStore: Sendable {
     func instanceOrigins() -> [String]
     func instance(_ origin: String) -> GlanceInstance?
     func setInstance(_ instance: GlanceInstance) throws
-    /// Removes the instance first, then its documents.
+    /// Removes the instance first, then its documents and a default of it.
     func removeInstance(_ origin: String)
     func widget(_ id: GlanceWidgetID) -> GlanceStoredWidget?
     func setWidget(_ widget: GlanceStoredWidget, for id: GlanceWidgetID) throws
     func removeWidget(_ id: GlanceWidgetID)
     /// Every document kept, of any instance.
     func widgetIDs() -> [GlanceWidgetID]
+    /// The widget last shown where the user chose none; it goes with its
+    /// instance.
+    func defaultWidget() -> GlanceWidgetID?
+    func setDefaultWidget(_ id: GlanceWidgetID) throws
 }
 
 extension GlanceStore {
+    /// What a placement shows while the user has not chosen its widget: the
+    /// only one there is. iOS asks again at every reload, so the answer is
+    /// kept: a second widget does not empty the placement, and one that is
+    /// gone says so.
+    public func unchosenWidget() -> GlanceWidgetID? {
+        let listed = instances().flatMap { instance in
+            instance.apps.flatMap { app in
+                app.widgets.map { GlanceWidgetID(origin: instance.origin, appId: app.id, widgetId: $0) }
+            }
+        }
+        let kept = defaultWidget()
+        if let kept, listed.contains(kept) { return kept }
+        guard listed.count == 1 else { return kept }
+        try? setDefaultWidget(listed[0])
+        return listed[0]
+    }
+
     /// The instance a Live Activity is of: its attributes name only the App
     /// and the activity. The one that listed the activity, or else the only
     /// one with that App; nil when more than one could be (a copy of an
