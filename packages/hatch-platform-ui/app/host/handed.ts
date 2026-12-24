@@ -77,7 +77,8 @@ async function drawable(photo: Blob) {
   // What NSH's canvas cannot draw it leaves out without an error, and the
   // photo would be blank: it takes no `blob:` URL, and no long string put
   // together with `+` or a template (QuickJS keeps one as a rope, which
-  // `drawImage` does not see as a string). `join` makes a plain one.
+  // `drawImage` does not see as a string). `join` makes a plain one, needed
+  // until https://github.com/longbridge/nsh/issues/7696 is fixed.
   const url = ['data:', photo.type, ';base64,', bytes.toString('base64')].join(
     '',
   );
