@@ -138,6 +138,9 @@ service AppService {
 message ListAppsRequest {}
 
 message ListAppsResponse {
+  // Each App's `view` has `nativeCapabilities`: the native capabilities in
+  // effect (declared by the live deployment and granted), `[]` for none.
+  // Absent from an instance older than the field.
   repeated Resource resources = 1;
 }
 

@@ -78,7 +78,7 @@ import { listAppsForAgent, getAppDetailForAgent } from '~server/apps/inspect';
 import { listAppDocs, readAppDoc } from '~server/apps/docs';
 import { rpcReference } from '~server/apps/rpc-reference';
 import type { PublishedAppDoc } from '~server/apps/manifest';
-import { appSummarySchema, appDetailSchema } from '~/platform-api/views';
+import { appListItemSchema, appDetailSchema } from '~/platform-api/views';
 import {
   queryAppKvRequestSchema,
   queryAppDataTableRequestSchema,
@@ -248,7 +248,7 @@ async function list() {
       {
         ...project(row),
         iconPath: icons.get(row.id),
-        view: jsonValue(appSummarySchema.parse(view)),
+        view: jsonValue(appListItemSchema.parse(view)),
       },
     ];
   });

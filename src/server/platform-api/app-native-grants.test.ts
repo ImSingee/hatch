@@ -242,6 +242,28 @@ describe('native capability grants', () => {
     expect(await shellGrants()).toEqual([]);
   });
 
+  it('lists each App with the capabilities shells get', async () => {
+    const listed = async () => {
+      const { data } = await call('ListApps');
+      return data.resources[0].view.nativeCapabilities;
+    };
+    // Empty rather than left out: a client can tell it from an instance
+    // that does not say.
+    expect(await listed()).toEqual([]);
+    for (const capability of ['widget', 'media'])
+      await call('GrantNativeCapability', { id: 'tracker', capability });
+    expect(await listed()).toEqual(['media', 'widget']);
+    // The live deployment no longer declares one of them.
+    await deployment('d2', nativeManifest([{ id: 'widget', params: {} }]));
+    await makeLive('d2');
+    expect(await listed()).toEqual(['widget']);
+    expect(await listed()).toEqual(
+      (await shellGrants()).map(
+        (grant: { capability: string }) => grant.capability,
+      ),
+    );
+  });
+
   it('gives shells the granted, declared capabilities and params only', async () => {
     await call('GrantNativeCapability', {
       id: 'tracker',
