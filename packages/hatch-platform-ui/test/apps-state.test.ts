@@ -44,6 +44,7 @@ const HARVEST: AppSummary = {
   iconPath: null,
   live: true,
   runtime: 'web',
+  hasPage: true,
 };
 
 const SEEDS: AppSummary = {
@@ -57,6 +58,7 @@ const SEEDS: AppSummary = {
   iconPath: null,
   live: true,
   runtime: 'native',
+  hasPage: true,
 };
 
 /** An App listed, as the instance lists Apps, without its runtime:

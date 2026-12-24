@@ -38,6 +38,9 @@ public struct InstanceClient: Sendable {
     public enum DeviceCodeAnswer: Equatable, Sendable {
         case code(DeviceCode)
         case unreachable
+        /// It answered that it cannot serve now (a 5xx, too many requests):
+        /// no word on whether it knows this app.
+        case unavailable
         case refused
     }
 
@@ -89,6 +92,7 @@ public struct InstanceClient: Sendable {
             method: "POST", url: URL(string: "\(origin)/api/auth/device/code")!,
             headers: ["content-type": "application/json"], body: body, timeout: Self.requestTimeout)
         guard let response = try? await transport.send(request) else { return .unreachable }
+        if response.status >= 500 || response.status == 429 { return .unavailable }
         guard (200..<300).contains(response.status), let body = object(response.body),
             let deviceCode = body["device_code"] as? String, !deviceCode.isEmpty, deviceCode.utf8.count <= 8192,
             let userCode = body["user_code"] as? String,

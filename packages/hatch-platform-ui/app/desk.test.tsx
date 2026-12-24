@@ -101,6 +101,9 @@ type Instance = {
   one: boolean;
   /** Harvest (`p2`) is a native widget: its App was deployed again. */
   harvestNative: boolean;
+  /** What `GetDashboard` says of how Harvest (`p2`) runs, when set: a kind
+   * this UI does not know, or nothing (`null`), as an older instance. */
+  harvestRuntime?: string | null;
   /** The second dashboard's name. */
   secondName: string;
   /** The counter widget's name, and its App's. */
@@ -171,6 +174,9 @@ function instance(settings: Partial<Instance> = {}) {
                   appName: state.appName,
                   ...(entry.id === 'p2' && state.harvestNative
                     ? { runtime: 'native' }
+                    : {}),
+                  ...(entry.id === 'p2' && state.harvestRuntime !== undefined
+                    ? { runtime: state.harvestRuntime ?? undefined }
                     : {}),
                   ...(entry.id === 'p1' ? { name: state.counterName } : {}),
                 })),
@@ -366,6 +372,20 @@ test('runs native widgets as host sessions at their units, refreshes them, and s
   await app.waitUntil(() => calls(app, 'apps.close').length === 1);
   expect(calls(app, 'apps.close')[0].data).toEqual({ sessionId: 'w1' });
   expect(app.shows('text:Counter')).toBe(false);
+});
+
+test('says whether the app or the instance is too old for a widget', async () => {
+  const newer = await openDesk({
+    network: instance({ harvestRuntime: 'hologram' }).network,
+    host: host(),
+  });
+  await newer.waitFor('text:Update the app to see this widget.');
+  const older = await openDesk({
+    network: instance({ harvestRuntime: null }).network,
+    host: host(),
+  });
+  await older.waitFor('text:Update the instance to see this widget.');
+  expect(older.shows('text:Update the app to see this widget.')).toBe(false);
 });
 
 test('stops native widgets a moment after the Desk leaves the screen', async () => {

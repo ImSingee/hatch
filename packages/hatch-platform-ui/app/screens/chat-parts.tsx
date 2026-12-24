@@ -42,7 +42,7 @@ import type {
   ThinkingLevel,
 } from '../core/types';
 import type { ChatState } from './chat-state';
-import { errorText } from './context';
+import { chatErrorText } from './context';
 import type { Ctx } from './context';
 import { levelOf, sameModel } from './models-state';
 
@@ -523,7 +523,7 @@ export function PendingTray(props: { chat: ChatState }) {
           />
           <If when={failed() !== null}>
             <Text size="sm" tone="danger" selectable>
-              {errorText(failed())}
+              {chatErrorText(failed())}
             </Text>
           </If>
         </Dialog>

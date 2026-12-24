@@ -590,10 +590,28 @@ export class Instance {
     );
   }
 
+  /** A call about the user's own settings, which every user has: an
+   * instance that finds nothing has no such call yet (it answers both with
+   * `not_found`). */
+  private async ownRpc(
+    service: string,
+    method: string,
+    input: Record<string, unknown>,
+    signal?: AbortSignal,
+  ): Promise<unknown> {
+    try {
+      return await this.rpc(service, method, input, signal);
+    } catch (error) {
+      if (error instanceof UiError && error.code === 'not_found')
+        throw new UiError('outdated', error.message, error.status);
+      throw error;
+    }
+  }
+
   /** The language the user picked; `null` while they picked none. */
   async language(signal?: AbortSignal): Promise<Language | null> {
     return readLanguage(
-      await this.rpc(
+      await this.ownRpc(
         'PreferenceService',
         'GetInterfacePreferences',
         {},
@@ -607,7 +625,7 @@ export class Instance {
     signal?: AbortSignal,
   ): Promise<Language | null> {
     return readLanguage(
-      await this.rpc(
+      await this.ownRpc(
         'PreferenceService',
         'UpdateInterfacePreferences',
         { language },

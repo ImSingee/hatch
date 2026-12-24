@@ -242,6 +242,21 @@ final class InstanceHostTests: XCTestCase {
         XCTAssertEqual(error(offline), "unreachable")
     }
 
+    /// An instance in trouble (its database is away, say) is not taken for
+    /// one too old to know the app: only its own refusal is `refused`.
+    func testTellsAnInstanceInTroubleFromOneThatRefuses() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        for (status, expected) in [
+            (400, "refused"), (404, "refused"),
+            (429, "unavailable"), (500, "unavailable"), (503, "unavailable"),
+        ] {
+            transport.answer = { _ in json(status, [:]) }
+            let answer = await host.beginSignIn(Self.origin)
+            XCTAssertEqual(error(answer), expected, "HTTP \(status)")
+        }
+    }
+
     func testEndsASignInTheWayTheInstanceSays() async throws {
         let cases: [(HTTPResponse, String)] = [
             (json(400, ["error": "access_denied"]), "denied"),

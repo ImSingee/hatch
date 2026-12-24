@@ -35,6 +35,9 @@ export type AppSummary = {
   /** How the live deployment's frontend runs; `null` without one, and in
    * `ListApps`' entries, which leave it out (`GetApp` has it). */
   runtime: AppRuntime | null;
+  /** Whether the App has a page: with no `runtime` in `GetApp`'s answer,
+   * the instance is too old to say how it runs. */
+  hasPage: boolean;
 };
 
 /** An App another screen asks the Apps screen to open: a pin, a widget's
@@ -90,6 +93,9 @@ function readApp(value: unknown): AppSummary | null {
       frontend.runtime === 'native' || frontend.runtime === 'web'
         ? frontend.runtime
         : null,
+    hasPage:
+      Array.isArray(view.capabilities) &&
+      view.capabilities.includes('frontend'),
   };
 }
 

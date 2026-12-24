@@ -44,6 +44,7 @@ const WEATHER: DeskWidget = {
   widgetId: 'forecast',
   name: 'Forecast',
   runtime: 'native',
+  runtimeNamed: true,
 };
 const HARVEST: DeskWidget = {
   ...WEATHER,

@@ -50,7 +50,8 @@
       "noHostTitle": "Not shown on this device",
       "noHostDescription": "Open its App, or see this widget on the Web Desk.",
       "unknownRuntime": "Not shown here",
-      "unknownRuntimeDescription": "Update the app to see this widget."
+      "unknownRuntimeDescription": "Update the app to see this widget.",
+      "instanceOutdated": "Update the instance to see this widget."
     },
     "pins": {
       "title": "Pinned Apps",
@@ -95,6 +96,10 @@
     "createFailed": "Could not start a chat"
   },
   "chat": {
+    "error": {
+      "notFound": "This chat no longer exists.",
+      "conflict": "The chat changed meanwhile. Check it and try again."
+    },
     "label": "Conversation",
     "message": "Message",
     "placeholder": "Ask the Agent",
@@ -283,8 +288,9 @@
     "noModel": "No model is set up on the instance. Add one in Settings on the web.",
     "modelUnavailable": "The model this message was for is no longer available. Pick another model, or send it again to use the chat's model or the instance's default.",
     "levelUnavailable": "The model no longer offers the thinking level this message was for. Send it again to use the default, or pick another level.",
-    "notFound": "This chat no longer exists.",
-    "conflict": "The chat changed meanwhile. Check it and try again.",
+    "notFound": "This no longer exists, or you cannot open it.",
+    "conflict": "It changed meanwhile. Check it and try again.",
+    "outdated": "This instance is too old for this. Update it first.",
     "linkNotOpened": "No app on this device could open the link.",
     "linkBlocked": "This link can't be opened from a chat.",
     "redirectBlocked": "The instance answered with a redirect, which is never followed. Check the instance's address.",
@@ -339,6 +345,7 @@
       "incompatiblePackage": "This App needs a different version of the app. Update the app, or deploy the App again.",
       "tooMany": "Too many Apps are open. Close one, then try again.",
       "noFrontend": "This App has no screen to open.",
+      "instanceOutdated": "This instance is too old to show its Apps here. Open the App in your browser, or update the instance.",
       "generic": "Something went wrong. Try again."
     },
     "cancelOpening": "Cancel",

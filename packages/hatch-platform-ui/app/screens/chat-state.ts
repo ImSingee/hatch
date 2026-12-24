@@ -39,7 +39,7 @@ import { PHOTO_TYPES } from '../core/attachment-limits';
 import type { HandedFile, LocalFile } from '../host/api';
 import { base64Of } from '../core/bytes';
 import type { Ctx } from './context';
-import { errorText, isCancelled, randomId } from './context';
+import { chatErrorText, isCancelled, randomId } from './context';
 import { sameModel } from './models-state';
 
 /** What the user typed for one environment request, in memory only: never
@@ -196,7 +196,8 @@ export function createChat(
   /** Shows a failure: `title` names what failed (else the error is the
    * whole message) and `why` says why, as an error or a sentence. */
   function report(title: (() => string) | null, why: unknown) {
-    const reason = () => (typeof why === 'function' ? why() : errorText(why));
+    const reason = () =>
+      typeof why === 'function' ? why() : chatErrorText(why);
     problem.set(() =>
       title
         ? { title: title(), detail: reason() }

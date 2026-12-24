@@ -205,6 +205,26 @@ class InstanceHostTest {
         assertEquals("unreachable", host.beginSignIn(origin).errorCode())
     }
 
+    /**
+     * An instance in trouble (its database is away, say) is not taken for one
+     * too old to know the app: only its own refusal is `refused`.
+     */
+    @Test
+    fun tellsAnInstanceInTroubleFromOneThatRefuses() = runTest {
+        val host = host()
+        host.add(origin)
+        for ((status, expected) in listOf(
+            400 to "refused",
+            404 to "refused",
+            429 to "unavailable",
+            500 to "unavailable",
+            503 to "unavailable",
+        )) {
+            http.answer = { json(status, emptyMap<String, Any?>()) }
+            assertEquals(expected, host.beginSignIn(origin).errorCode(), "HTTP $status")
+        }
+    }
+
     @Test
     fun endsASignInTheWayTheInstanceSays() = runTest {
         val cases =

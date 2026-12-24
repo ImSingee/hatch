@@ -380,7 +380,11 @@ function DeskListItem(props: ListItemProps): JSX.Element {
   // The selected row is tinted with the accent, or on Windows marked by
   // the accent line at its start on a neutral fill.
   const tinted = () => props.selected === true && style.selectedTint;
-  const body = (
+  // Built anew for the button and for the plain row, never moved from one
+  // to the other: a row that gets its `onPress` and a new line at once (a
+  // retry offered once a read failed) kept its old layout on macOS, and the
+  // new line did not show.
+  const body = () => (
     <>
       {props.icon ? (
         <View
@@ -456,10 +460,10 @@ function DeskListItem(props: ListItemProps): JSX.Element {
           accessibilityLabel={rowLabel(props)}
           class={`${rowClass()} ${props.selected ? '' : style.press} ${FOCUS_RING_INSET}`}
         >
-          {body}
+          {body()}
         </BaseButton>
       ) : (
-        <View class={rowClass()}>{body}</View>
+        <View class={rowClass()}>{body()}</View>
       )}
       {props.control ? <View class="pr-4">{props.control}</View> : null}
       {/* `If` on a boolean: a ternary reading `actions` would rebuild the

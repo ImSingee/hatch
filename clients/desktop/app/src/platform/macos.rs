@@ -654,6 +654,9 @@ fn main_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
     };
     unsafe { window.setReleasedWhenClosed(false) };
     window.setTitle(&NSString::from_str("Hatch"));
+    // The Window menu has an item of its own for it, which also brings it
+    // back once closed: AppKit would list the open window a second time.
+    window.setExcludedFromWindowsMenu(true);
     window.setContentMinSize(NSSize::new(720.0, 520.0));
     draw_on(&window, Ground::default());
     window.center();

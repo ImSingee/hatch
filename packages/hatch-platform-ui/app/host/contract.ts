@@ -530,6 +530,9 @@ export type SignInBeginErrorCode =
   | 'not_found'
   /** No answer from the instance. */
   | 'unreachable'
+  /** The instance answered that it cannot serve now (a 5xx, too many
+   * requests). The UI shows its generic failure. */
+  | 'unavailable'
   /** The instance refused to start a sign-in for this app: one too old
    * for its sign-in client, or with sign-in turned off. */
   | 'refused'

@@ -121,6 +121,9 @@ pub struct DeviceCode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BeginError {
     Unreachable,
+    /// It answered that it cannot serve now (a 5xx, too many requests): no
+    /// word on whether it knows this app.
+    Unavailable,
     Refused,
     /// The instance named its sign-in page on another origin: it knows
     /// itself by another address than the one saved (`localhost` for
@@ -321,9 +324,12 @@ impl Instances {
             .send()
             .await
             .map_err(|_| BeginError::Unreachable)?;
-        let ok = response.status().is_success();
+        let status = response.status();
         let body = small_json(response).await;
-        if !ok {
+        if status.is_server_error() || status.as_u16() == 429 {
+            return Err(BeginError::Unavailable);
+        }
+        if !status.is_success() {
             return Err(BeginError::Refused);
         }
         let text = |key: &str| body.get(key).and_then(Value::as_str);
