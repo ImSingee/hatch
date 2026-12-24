@@ -1686,6 +1686,9 @@ impl<S: Shell> Host<S> {
                         BeginError::Unreachable => {
                             error("unreachable", "No answer from the instance.")
                         }
+                        BeginError::Unavailable => {
+                            error("unavailable", "The instance cannot serve now.")
+                        }
                         BeginError::Refused => {
                             error("refused", "The instance did not start a sign-in.")
                         }

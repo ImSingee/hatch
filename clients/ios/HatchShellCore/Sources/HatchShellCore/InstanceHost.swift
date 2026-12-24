@@ -370,6 +370,7 @@ public final class InstanceHost {
         else {
             attempt = nil
             if answer == .unreachable { return error("unreachable", "No answer from the instance.") }
+            if answer == .unavailable { return error("unavailable", "The instance cannot serve now.") }
             if case .code(let code) = answer, SignInPage.elsewhere(origin: origin, page: code.verificationUrl) {
                 return error("other_origin", "The instance knows itself by another address.")
             }

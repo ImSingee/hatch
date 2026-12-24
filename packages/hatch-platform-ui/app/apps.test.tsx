@@ -62,6 +62,27 @@ const APPS = [
 
 const RUNTIMES: Record<string, string> = { a1: 'native', a2: 'web' };
 
+/** `ListApps` and `GetApp` of an instance older than the Apps' frontend
+ * runtimes: an App with a page (as its capabilities say) names none. */
+function oldInstance(): OpenOptions['network'] {
+  const apps = [
+    { ...APPS[0], view: { currentVersion: 4, capabilities: ['frontend'] } },
+    { ...APPS[1], view: { currentVersion: 2, capabilities: ['backend'] } },
+  ];
+  return {
+    [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
+      if (request.url.endsWith('/hatch.platform.v1.AppService/ListApps'))
+        return { body: { resources: apps } };
+      if (request.url.endsWith('/hatch.platform.v1.AppService/GetApp')) {
+        const { id } = JSON.parse(request.body ?? '{}') as { id: string };
+        return { body: { resource: apps.find((app) => app.id === id) } };
+      }
+      return { status: 404, body: { code: 'not_found' } };
+    },
+    [`GET ${ORIGIN}/*`]: { status: 404, body: 'Not found' },
+  };
+}
+
 /** The stand-in instance; `getAppDelay` says how long `GetApp` takes,
  * `listed` what `ListApps` lists (`null`: it fails) and `listDelay` how
  * long that takes. */
@@ -267,6 +288,20 @@ test('says why the host could not open an App, and tries again', async () => {
   await app.press('text:Show again');
   await app.waitUntil(() => calls(app, 'apps.open').length === 3);
   expect(calls(app, 'apps.close')).toEqual([]);
+});
+
+test('tells an App an old instance cannot show here from one without a page', async () => {
+  const app = await openApps({
+    network: oldInstance(),
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'url.open']),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor(
+    'text:This instance is too old to show its Apps here. Open the App in your browser, or update the instance.',
+  );
+  expect(app.shows('label:Open in browser')).toBe(true);
+  await app.press('text:Harvest log');
+  await app.waitFor('text:This App has no screen to open.');
 });
 
 test('asks nothing more of an App closed while Show again reads it', async () => {

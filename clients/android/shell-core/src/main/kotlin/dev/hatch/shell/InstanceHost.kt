@@ -434,6 +434,7 @@ class InstanceHost(
         if (code == null || page == null) {
             attempt = null
             if (answer == InstanceClient.DeviceCodeAnswer.Unreachable) return error("unreachable", "No answer from the instance.")
+            if (answer == InstanceClient.DeviceCodeAnswer.Unavailable) return error("unavailable", "The instance cannot serve now.")
             if (code != null && SignInPage.elsewhere(origin, code.verificationUrl)) {
                 return error("other_origin", "The instance knows itself by another address.")
             }

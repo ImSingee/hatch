@@ -1525,7 +1525,9 @@ starts Better Auth's device login (RFC 8628) under its own device client:
 `hatch-mobile` on iOS and Android and `hatch-desktop` on the desktops
 (`src/auth/device-clients.ts`: the approval page names it, and
 `hatch-desktop`'s brings the app back to the front afterwards). No answer
-is `unreachable`; a refusal or an answer it cannot use is `refused` (an
+is `unreachable`; a 5xx or a 429 is `unavailable`, which says nothing
+about the app, so the UI shows its generic failure; any other refusal, or
+an answer it cannot use, is `refused` (an
 instance that does not know the client is too old for the app), except a
 sign-in page on another origin, which is `other_origin`: the instance
 goes by another address than the one saved (`localhost` for

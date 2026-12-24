@@ -30,8 +30,12 @@ export type DeskWidget = {
   /** The widget's id in its App's manifest. */
   widgetId: string;
   name: string;
-  /** `null` for a runtime this UI does not know: the card says so. */
+  /** `null` for a runtime this UI does not know, or the instance does not
+   * name (`runtimeNamed`): the card says which. */
   runtime: WidgetRuntime | null;
+  /** Whether the instance says how the widget runs; one too old for that
+   * leaves it out. */
+  runtimeNamed: boolean;
 };
 
 export type TilePlace = { x: number; y: number; w: number; h: number };
@@ -150,6 +154,7 @@ function readWidget(value: unknown): DeskWidget | null {
       value.runtime === 'web' || value.runtime === 'native'
         ? value.runtime
         : null,
+    runtimeNamed: Boolean(string(value.runtime)),
   };
 }
 

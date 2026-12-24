@@ -38,7 +38,7 @@ import { ready } from './chat-state';
 import { FileDropArea } from './chat-files';
 import type { ChatState, Upload } from './chat-state';
 import type { Ctx } from './context';
-import { errorText } from './context';
+import { chatErrorText } from './context';
 import { openableLink } from '../core/links';
 import {
   ChatProblem,
@@ -359,7 +359,7 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
         <EmptyState
           icon={IconAlertTriangle}
           title={t('chat.loadFailed')}
-          description={errorText(chat.loadError())}
+          description={chatErrorText(chat.loadError())}
           action={{ label: t('app.retry'), onPress: () => void chat.reload() }}
         />
       }

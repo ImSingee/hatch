@@ -35,6 +35,9 @@ class InstanceClient(private val http: Http) {
 
         data object Unreachable : DeviceCodeAnswer()
 
+        /** It answered that it cannot serve now (a 5xx, too many requests): no word on whether it knows this app. */
+        data object Unavailable : DeviceCodeAnswer()
+
         data object Refused : DeviceCodeAnswer()
     }
 
@@ -101,6 +104,7 @@ class InstanceClient(private val http: Http) {
         val response =
             send(post("$origin/api/auth/device/code", JSON, mapOf("client_id" to DEVICE_CLIENT)))
                 ?: return DeviceCodeAnswer.Unreachable
+        if (response.status >= 500 || response.status == 429) return DeviceCodeAnswer.Unavailable
         val body = obj(response)
         if (response.status !in 200..299 || body == null) return DeviceCodeAnswer.Refused
         val deviceCode = body["device_code"] as? String

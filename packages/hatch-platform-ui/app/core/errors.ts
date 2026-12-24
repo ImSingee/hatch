@@ -10,6 +10,9 @@ export type UiErrorCode =
   | 'forbidden'
   | 'not_found'
   | 'conflict'
+  /** The instance is older than what was asked of it: it has no such
+   * call. */
+  | 'outdated'
   /** The instance refused the request as it was. */
   | 'invalid'
   /** The instance answered something the UI cannot read. */

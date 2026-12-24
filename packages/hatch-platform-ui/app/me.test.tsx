@@ -72,6 +72,8 @@ type Instance = {
   accent: string;
   /** The session ended: the instance refuses its token. */
   signedOut: boolean;
+  /** The instance is older than the shared language: it has no such call. */
+  withoutLanguage: boolean;
   /** Reading an App (`GetApp`) takes this long, in milliseconds. */
   appDelay: number;
   /** Reading the theme (`GetTheme`) takes this long, in milliseconds. */
@@ -101,6 +103,7 @@ function instance(settings: Partial<Instance> = {}) {
     theme: 'paper',
     accent: '',
     signedOut: false,
+    withoutLanguage: false,
     appDelay: 0,
     themeDelay: 0,
     versionFails: false,
@@ -151,6 +154,9 @@ function instance(settings: Partial<Instance> = {}) {
         state.messageMode = body.messageMode as Instance['messageMode'];
         return { preferences: { messageMode: state.messageMode } };
       case 'GetInterfacePreferences':
+        // What an instance answers to a call it does not have.
+        if (state.withoutLanguage)
+          return { status: 404, body: { code: 'not_found' } };
         return {
           preferences: state.language ? { language: state.language } : {},
         };
@@ -400,6 +406,13 @@ test('changes how messages reach a working Agent', async () => {
   await app.waitUntil(() => state.messageMode === 'queue');
   expect(body(app, 'UpdateAgentPreferences')).toEqual({ messageMode: 'queue' });
   await app.waitFor('text:Queue');
+});
+
+test('says an instance is too old to keep the language', async () => {
+  const { network } = instance({ withoutLanguage: true });
+  const app = await openMe({ network, host: host() });
+  await app.waitFor('text:Could not load your language');
+  await app.waitFor('text:This instance is too old for this. Update it first.');
 });
 
 test('picks a theme and an accent where the host draws them', async () => {
