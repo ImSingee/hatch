@@ -71,8 +71,9 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
             withContext(Dispatchers.Main) {
                 host.loaded()
                 // Whose widget it is now: one that shows another App since it was drawn does nothing.
-                host.placement(id)?.takeIf { (_, at) -> at.appId == request.appId && at.widgetId == request.source.id }?.first
-            }?.let { origin -> GlanceTapWorker.enqueue(context, origin, request) }
+                val origin = host.placement(id)?.takeIf { (_, at) -> at.appId == request.appId && at.widgetId == request.source.id }?.first
+                origin?.let { host.account(it) }?.let { account -> GlanceTapWorker.enqueue(context, origin, account, request) }
+            }
         }
     }
 
@@ -126,10 +127,10 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
         }
     }
 
-    /** A button of a glance of [origin] was tapped at [tappedAt]: runs its App, then reads what that changed. */
-    suspend fun tapped(origin: String, request: GlanceActionRequest, tappedAt: Long): GlanceActionResult {
+    /** A button of a glance of [origin] that [account] was shown was tapped at [tappedAt]: runs its App, then reads what that changed. */
+    suspend fun tapped(origin: String, account: String, request: GlanceActionRequest, tappedAt: Long): GlanceActionResult {
         host.loaded()
-        val result = taps.run(origin, request, tappedAt)
+        val result = taps.run(origin, account, request, tappedAt)
         sync(origin)
         return result
     }

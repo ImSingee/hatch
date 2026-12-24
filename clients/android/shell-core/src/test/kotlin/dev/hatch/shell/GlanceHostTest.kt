@@ -49,7 +49,7 @@ class GlanceHostTest {
             yield()
             hold()
             failure?.let { throw it }
-            failures[app]?.let { throw it }
+            (failures["$call $app"] ?: failures[app])?.let { throw it }
             return value()
         }
 
@@ -195,6 +195,26 @@ class GlanceHostTest {
     }
 
     @Test
+    fun `a revoked grant clears its part also when the App's other part cannot be read`() = runTest {
+        for (failure in listOf(PlatformException("internal", message = "broken"), IOException("offline"))) {
+            for ((left, call) in listOf("live-activity" to "activities water", "widget" to "widgets water")) {
+                widgetApp()
+                val host = host()
+                host.placeFirst()
+                instance.grants["water"] = GlanceGrants(setOf("widget", "live-activity"), setOf(left))
+                instance.failures[call] = failure
+                assertEquals(GlanceSync.Incomplete, host.sync(ORIGIN))
+                // What the App may still show stays as it was.
+                if (left == "widget") assertEquals("5 of 8", host.shownText()) else assertEquals(GlanceWidgetView.Refused, host.views.value[7])
+                assertEquals(if (left == "widget") emptySet() else setOf("01A"), system.up.keys)
+                assertEquals(left == "widget", "5 of 8" in kept())
+                instance.failures.clear()
+                host.signedOut(ORIGIN)
+            }
+        }
+    }
+
+    @Test
     fun `an archived or deleted App clears what it sent`() = runTest {
         for (gone in listOf<(GlanceApp) -> Unit>({ instance.apps[it.id] = it.copy(archived = true) }, { instance.apps.remove(it.id) })) {
             widgetApp()
@@ -263,10 +283,13 @@ class GlanceHostTest {
         host.sync(ORIGIN)
         assertEquals("5 of 8", host.shownText())
 
-        // Another account's session: the placement was not its own.
+        // Another account's session: the placement was not its own, and a tap on it before the sync is not its tap.
+        assertEquals("u1", host.account(ORIGIN, "01A"))
         session = null
         host.expired(ORIGIN)
         session = "token-3" to HostUser("u2", "Blake", null)
+        assertEquals("u1", host.account(ORIGIN))
+        assertEquals(null, host.account(ORIGIN, "01A"))
         host.sync(ORIGIN)
         assertEquals(null, host.views.value[7])
     }

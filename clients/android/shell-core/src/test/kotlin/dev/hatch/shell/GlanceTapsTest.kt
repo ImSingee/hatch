@@ -27,7 +27,7 @@ class GlanceTapsTest {
         val order = mutableListOf<String>()
         var most = 0
         val taps =
-            GlanceTaps({ origin, request ->
+            GlanceTaps({ origin, _, request ->
                 assertEquals(false, "$origin ${request.appId}" in running, "two engines of one App")
                 running += "$origin ${request.appId}"
                 order += "${request.appId}.${request.actionId}"
@@ -37,7 +37,7 @@ class GlanceTapsTest {
                 GlanceActionResult.Ok
             }, { currentTime })
         for ((app, action) in listOf("a" to "one", "a" to "two", "b" to "one", "c" to "one")) {
-            launch { assertEquals(GlanceActionResult.Ok, taps.run("https://x.test", tap(app, action), 0)) }
+            launch { assertEquals(GlanceActionResult.Ok, taps.run("https://x.test", "u1", tap(app, action), 0)) }
         }
         testScheduler.advanceUntilIdle()
         assertEquals(2, most)
@@ -49,20 +49,20 @@ class GlanceTapsTest {
     fun `a tap's 25 seconds count from when it was made`() = runTest {
         val started = mutableListOf<String>()
         val taps =
-            GlanceTaps({ _, request ->
+            GlanceTaps({ _, _, request ->
                 started += request.actionId
                 delay(20_000)
                 GlanceActionResult.Ok
             }, { currentTime })
-        val first = async { taps.run("o", tap("a", "first"), 0) }
-        val second = async { taps.run("o", tap("a", "second"), 0) }
+        val first = async { taps.run("o", "u1", tap("a", "first"), 0) }
+        val second = async { taps.run("o", "u1", tap("a", "second"), 0) }
         assertEquals(GlanceActionResult.Ok, first.await())
         // It waited 20 s for the first and has 5 left.
         assertEquals(GlanceActionResult.TimedOut, second.await())
         assertEquals(25_000, currentTime)
         // Delivered late, or from before the clock was set back: its App does not start.
-        assertEquals(GlanceActionResult.TimedOut, taps.run("o", tap("a", "late"), 0))
-        assertEquals(GlanceActionResult.TimedOut, taps.run("o", tap("a", "future"), currentTime + 60_000))
+        assertEquals(GlanceActionResult.TimedOut, taps.run("o", "u1", tap("a", "late"), 0))
+        assertEquals(GlanceActionResult.TimedOut, taps.run("o", "u1", tap("a", "future"), currentTime + 60_000))
         assertEquals(listOf("first", "second"), started)
     }
 
@@ -72,6 +72,29 @@ class GlanceTapsTest {
         assertEquals(false, GlanceTaps.unlocked(asked = false) { currentTime < unlocksAt })
         assertEquals(true, GlanceTaps.unlocked(asked = true) { currentTime < unlocksAt })
         assertEquals(false, GlanceTaps.unlocked(asked = true) { true })
+    }
+
+    @Test
+    fun `a tap that waited runs only for the account that made it`() = runTest {
+        var signedIn: Pair<String, HostUser>? = "token-1" to HostUser("u1", "Avery", null)
+        val ran = mutableListOf<String>()
+        val taps =
+            GlanceTaps({ _, account, request ->
+                val (token, _) = GlanceTaps.session(signedIn, account)
+                ran += "${request.actionId} $token"
+                delay(5_000)
+                GlanceActionResult.Ok
+            }, { currentTime })
+        val first = async { taps.run("o", "u1", tap("a", "first"), 0) }
+        val waiting = async { runCatching { taps.run("o", "u1", tap("a", "second"), 0) } }
+        delay(1_000)
+        // Meanwhile that account signs out, and another in.
+        signedIn = "token-2" to HostUser("u2", "Blake", null)
+        first.await()
+        assertEquals("unauthenticated", (waiting.await().exceptionOrNull() as PlatformException).code)
+        assertEquals(listOf("first token-1"), ran)
+        signedIn = null
+        assertFailsWith<PlatformException> { GlanceTaps.session(signedIn, "u1") }
     }
 
     @Test

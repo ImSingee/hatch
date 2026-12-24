@@ -142,7 +142,12 @@ class GlanceNotificationReceiver : BroadcastReceiver() {
                     ) ?: return
                 // From Android 12 on the lock screen asked to unlock before it sent the tap; earlier ones do not ask.
                 val asked = Build.VERSION.SDK_INT >= 31
-                during(context) { if (GlanceTaps.unlocked(asked) { Glances.locked(context) }) GlanceTapWorker.enqueue(context, origin, request) }
+                during(context) {
+                    it.glances.host.loaded()
+                    // Read before the wait: whose activity was tapped, not whose is shown after it.
+                    val account = it.glances.host.account(origin, activity) ?: return@during
+                    if (GlanceTaps.unlocked(asked) { Glances.locked(context) }) GlanceTapWorker.enqueue(context, origin, account, request)
+                }
             }
             DISMISSED ->
                 during(context) {

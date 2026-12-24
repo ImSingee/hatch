@@ -147,6 +147,14 @@ class GlanceHost(
     fun placement(id: Int): Pair<String, GlancePlacement>? =
         lines.entries.firstNotNullOfOrNull { (origin, line) -> line.state?.placements?.get(id)?.let { origin to it } }
 
+    /**
+     * Whose widgets of [origin] are placed, or whose activity
+     * [activityId] is shown: a tap on one runs for that account only, also
+     * when another signs in before it does ([GlanceTaps.session]).
+     */
+    fun account(origin: String, activityId: String? = null): String? =
+        lines[origin]?.state?.takeIf { activityId == null || activityId in it.notifications }?.user
+
     /** What the user can place, read now from every instance of [origins] with a session. */
     suspend fun choices(origins: List<String>): List<GlanceChoices> {
         loaded()
@@ -260,6 +268,7 @@ class GlanceHost(
         /** It did not answer: what is kept stays. */
         data object Unknown : Found()
 
+        /** The capabilities it holds; of what it sent, null is not read, so what is kept of a capability it holds stays. */
         class Known(val held: Set<String>, val widgets: List<GlanceWidget>?, val activities: List<GlanceActivity>?) : Found()
     }
 
@@ -276,12 +285,38 @@ class GlanceHost(
         var surface: GlanceSurface? = null
         var themeRead = false
         var complete = true
+        // The connection failed: nothing more is asked, and what was read so far counts.
+        var stopped = false
+        fun missed(error: Exception) {
+            if ((error as? PlatformException)?.says("unauthenticated") == true) throw error
+            if (error !is PlatformException) stopped = true
+            complete = false
+            failed(origin, error)
+        }
+        // A grant that was read counts whether or not what the App sent can be read too.
+        suspend fun <T> sent(held: Boolean, read: suspend () -> List<T>): List<T>? {
+            if (!held || stopped) return null
+            return try {
+                read()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if ((error as? PlatformException)?.says("not_found") == true) throw error
+                missed(error)
+                null
+            }
+        }
         try {
             apps = source.apps().associateBy { it.id }
             val live = apps.values.filter { !it.archived && it.version != null }
             each(live) { app ->
                 val known = line.state?.declared?.get(app.id)?.takeIf { it.version == app.version }
                 val placed = line.state?.placements?.values?.any { it.appId == app.id } == true
+                if (stopped) {
+                    known?.let { declared[app.id] = it }
+                    found[app.id] = Found.Unknown
+                    return@each
+                }
                 try {
                     val grants =
                         if (known != null && !wanted(known.capabilities, placed)) GlanceGrants(known.capabilities, emptySet()) else source.grants(app.id)
@@ -289,34 +324,34 @@ class GlanceHost(
                     found[app.id] =
                         Found.Known(
                             grants.held,
-                            if (placed && GlanceCapability.WIDGET in grants.held) source.widgets(app.id) else null,
-                            if (GlanceCapability.LIVE_ACTIVITY in grants.held) source.activities(app.id) else null,
+                            sent(placed && GlanceCapability.WIDGET in grants.held) { source.widgets(app.id) },
+                            sent(GlanceCapability.LIVE_ACTIVITY in grants.held) { source.activities(app.id) },
                         )
-                } catch (error: PlatformException) {
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
                     // Deleted since it was listed.
-                    if (error.says("not_found")) return@each
-                    if (error.says("unauthenticated")) throw error
+                    if ((error as? PlatformException)?.says("not_found") == true) return@each
+                    missed(error)
                     known?.let { declared[app.id] = it }
                     found[app.id] = Found.Unknown
-                    complete = false
-                    failed(origin, error)
                 }
             }
             val drawn = line.state?.placements?.isNotEmpty() == true || found.values.any { (it as? Found.Known)?.activities?.isNotEmpty() == true }
-            if (drawn) {
+            if (drawn && !stopped) {
                 try {
                     surface = source.theme()
                     themeRead = true
-                } catch (error: PlatformException) {
-                    if (error.says("unauthenticated")) throw error
-                    complete = false
-                    failed(origin, error)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    missed(error)
                 }
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
-            // No answer at all, or one that stopped half way: nothing is taken from it.
+            // Its Apps are not known, or the session ended: nothing is taken from it.
             refusedBy(origin, token, error)
             failed(origin, error)
             return GlanceSync.Incomplete
@@ -352,7 +387,7 @@ class GlanceHost(
             val app = apps[appId]
             when {
                 known is Found.Known && app != null && GlanceCapability.WIDGET in known.held ->
-                    // Placed since the Apps were asked: what it was placed with, until the next sync.
+                    // Not read, or placed since the Apps were asked: what is kept, until the next sync.
                     contents[appId] =
                         known.widgets?.let { GlanceAppContent(app.name, app.slug, it.associate { widget -> widget.id to widget.document }) }
                             ?: this.apps[appId]
@@ -367,10 +402,13 @@ class GlanceHost(
         val shown = mutableMapOf<String, GlanceNotification>()
         for ((appId, known) in found) {
             val app = apps[appId] ?: continue
-            when (known) {
-                Found.Unknown -> notifications.values.filter { it.appId == appId }.associateByTo(shown) { it.activity.id }
-                is Found.Known ->
-                    for (activity in known.activities.orEmpty()) {
+            val held = known is Found.Known && GlanceCapability.LIVE_ACTIVITY in known.held
+            val read = (known as? Found.Known)?.activities
+            when {
+                known == Found.Unknown || (held && read == null) ->
+                    notifications.values.filter { it.appId == appId }.associateByTo(shown) { it.activity.id }
+                else ->
+                    for (activity in read.orEmpty()) {
                         if (!onScreen(activity)) continue
                         shown[activity.id] =
                             GlanceNotification(

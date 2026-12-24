@@ -51,6 +51,7 @@ class GlanceTapWorker(context: Context, parameters: WorkerParameters) : Coroutin
         // Stopped half way and started again: the App may have done it.
         if (runAttemptCount > 0) return Result.failure()
         val origin = inputData.getString(ORIGIN) ?: return Result.failure()
+        val account = inputData.getString(ACCOUNT) ?: return Result.failure()
         val request =
             GlanceActionRequest.of(
                 inputData.getString(APP) ?: "",
@@ -59,7 +60,7 @@ class GlanceTapWorker(context: Context, parameters: WorkerParameters) : Coroutin
                 inputData.getString(ID) ?: "",
             ) ?: return Result.failure()
         val glances = (applicationContext as HatchApplication).shell.glances
-        val result = withContext(Dispatchers.Main) { glances.tapped(origin, request, inputData.getLong(AT, 0)) }
+        val result = withContext(Dispatchers.Main) { glances.tapped(origin, account, request, inputData.getLong(AT, 0)) }
         when (result) {
             GlanceActionResult.Ok -> Unit
             is GlanceActionResult.Failed -> Log.w(TAG, "the action ${request.actionId} of App ${request.appId} failed: ${result.code}: ${result.message}")
@@ -71,16 +72,19 @@ class GlanceTapWorker(context: Context, parameters: WorkerParameters) : Coroutin
     companion object {
         private const val TAG = "HatchGlances"
         private const val ORIGIN = "origin"
+        private const val ACCOUNT = "account"
         private const val APP = "app"
         private const val ACTION = "action"
         private const val KIND = "kind"
         private const val ID = "id"
         private const val AT = "at"
 
-        fun enqueue(context: Context, origin: String, request: GlanceActionRequest) {
+        /** [account]: whose glance was tapped ([dev.hatch.shell.GlanceHost.account]). */
+        fun enqueue(context: Context, origin: String, account: String, request: GlanceActionRequest) {
             val data =
                 Data.Builder()
                     .putString(ORIGIN, origin)
+                    .putString(ACCOUNT, account)
                     .putString(APP, request.appId)
                     .putString(ACTION, request.actionId)
                     .putString(KIND, request.source.kind)
@@ -130,12 +134,13 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
     private val main = Handler(Looper.getMainLooper())
     private val running = mutableSetOf<Engine>()
 
-    /** Runs the App of [request] for the tap, until it answered. */
-    suspend fun act(origin: String, request: GlanceActionRequest): GlanceActionResult = GlanceActionDispatcher(launcher(origin)).await(request)
+    /** Runs the App of [request] for [account]'s tap, until it answered. */
+    suspend fun act(origin: String, account: String, request: GlanceActionRequest): GlanceActionResult =
+        GlanceActionDispatcher(launcher(origin, account)).await(request)
 
-    /** Starts Apps of [origin], while the device is unlocked. */
-    private fun launcher(origin: String): HeadlessEngineLauncher =
-        HeadlessEngineLauncher { spec, runApp, failed -> start(origin, spec, runApp, failed) }.whileUnlocked { Glances.locked(app) }
+    /** Starts Apps of [origin] as [account], while the device is unlocked. */
+    private fun launcher(origin: String, account: String): HeadlessEngineLauncher =
+        HeadlessEngineLauncher { spec, runApp, failed -> start(origin, account, spec, runApp, failed) }.whileUnlocked { Glances.locked(app) }
 
     /** Ends every App running for a tap on [origin]: its session ended. */
     fun stop(origin: String) {
@@ -145,8 +150,14 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
         }
     }
 
-    private fun start(origin: String, spec: HeadlessEngineSpec, runApp: (() -> Unit) -> Boolean, failed: (String, String) -> Unit): HeadlessEngine {
-        val (token, user) = shell.instances.session(origin) ?: throw PlatformException("unauthenticated", message = "Sign in to this instance again.")
+    private fun start(
+        origin: String,
+        account: String,
+        spec: HeadlessEngineSpec,
+        runApp: (() -> Unit) -> Boolean,
+        failed: (String, String) -> Unit,
+    ): HeadlessEngine {
+        val (token, user) = GlanceTaps.session(shell.instances.session(origin), account)
         val engine = Engine(origin, token) { failed("unauthenticated", "The session ended.") }
         running += engine
         engine.loading =
