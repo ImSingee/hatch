@@ -231,11 +231,12 @@ Answer:
 
 `language` is the last value the UI posted with `language.changed`, which the
 host keeps on the device across engines and launches (`null`: none, so the
-device's). It forgets it as the picker starts with no saved instance signed
-in, so one account's choice does not outlast it. The UI shows it at once, in the picker too, and then goes by what
-the instance says. A host that keeps none leaves the field out, and the UI
-starts in the device's language. A language the UI does not have reads as
-`null`.
+device's). It forgets it once no saved instance is signed in (the last one
+signed out of, removed or expired), so one account's choice does not outlast
+it; the UI does not clear it at sign-out. The UI shows it at once, in the
+picker too, and then goes by what the instance says. A host that keeps none
+leaves the field out, and the UI starts in the device's language. A language
+the UI does not have reads as `null`.
 
 Capability names the UI does not know are ignored. An invalid answer or a
 range without 1 stops the UI.
@@ -1422,9 +1423,9 @@ screens (menus, sign-in) in it. The iOS and Android hosts show their dialogs
 and the title of the notices in it, keep it on the device, and give it to the
 next engine in `hello`. The system's own prompts (iOS's reason for the
 camera) go by the device always. Signing out returns the UI to the
-device's language and posts `null`, so the host's screens follow the
-device again; the phone hosts forget the language they kept at that point by
-themselves, as the engine may stop before the post. When the language of a
+device's language. It then posts `null` to a host that gives no `language` in
+`hello`, so that host's screens follow the device again; one that gives it
+forgets it itself (above). When the language of a
 user who just signed in cannot be read, the UI shows a retry in Me and goes on
 in the language of `hello`; on a host that gives none it posts `null`. The instance cannot clear a
 language once picked, so a signed-in user's `null` means they never

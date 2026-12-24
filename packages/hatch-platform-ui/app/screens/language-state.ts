@@ -3,8 +3,9 @@
  * Web's Settings → Appearance → Language): read once a user signs in, shown
  * in the UI (`apply`), and handed to the host (`language.changed`) so
  * its own screens follow. Until the user picks one, each client follows its
- * device; so do the UI and the host once the user signs out, or when the
- * language of a user who just signed in cannot be read.
+ * device; so does the UI once the user signs out, or when the language of a
+ * user who just signed in cannot be read, and a host that does not say what it
+ * keeps (`hello`). One that does forgets it itself.
  */
 import { signal, untracked } from 'nsh';
 import type { Language } from '../core/account';
@@ -23,7 +24,8 @@ export type LanguageState = {
   /** Makes `language` the user's on every client; throws when the instance
    * refused it. */
   set(language: Language): Promise<void>;
-  /** Signed out: the UI and the host follow the device again. */
+  /** Signed out: the UI follows the device again, and the host unless it
+   * keeps the language itself. */
   dispose(): void;
 };
 
@@ -85,7 +87,7 @@ export function createLanguage(
     dispose() {
       controller.abort();
       apply(null);
-      tell(null);
+      if (kept === undefined) tell(null);
     },
   };
 }

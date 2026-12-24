@@ -121,3 +121,11 @@ test('follows the instance over what the host kept, and tells the host', async (
   await app.waitUntil(() => told(app).length === 1);
   expect(told(app)).toEqual([{ language: 'zh-CN' }]);
 });
+
+test("leaves the last user's language to a host that keeps it", async () => {
+  const app = await start(['en-US'], 'zh-CN', { kept: 'zh-CN' });
+  await app.waitFor('label:我');
+  await app.host.send('hatch.host.session.changed', null);
+  await app.waitFor('text:Add an instance');
+  expect(told(app)).toEqual([]);
+});

@@ -280,14 +280,19 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         starts += 1
         let start = starts
         stopEngine()
-        // The next user's screens follow the device.
-        if role == .picker, !instances.anySignedIn { HostText.language = nil }
+        if role == .picker { forgetLanguage() }
         guard case .signedIn(let origin) = role, let packages else { return run(role, .builtIn) }
         Task {
             let choice = await packages.choose(origin)
             guard start == starts else { return }
             run(role, choice)
         }
+    }
+
+    /// The language the last user chose is kept while someone is signed in
+    /// to a saved instance; the next user's screens follow the device.
+    private func forgetLanguage() {
+        if !instances.anySignedIn { HostText.language = nil }
     }
 
     private func stopEngine() {
@@ -612,6 +617,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     }
 
     func instanceHost(signedOut origin: String) {
+        forgetLanguage()
         let instance = directories.instance(origin)
         let apps = directories.apps(origin)
         Task.detached(priority: .utility) {
@@ -623,6 +629,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     }
 
     func instanceHost(expired origin: String) {
+        forgetLanguage()
         pushStates[origin] = nil
         opens.drop(for: origin)
         PushController.shared.removeDelivered(for: origin)
