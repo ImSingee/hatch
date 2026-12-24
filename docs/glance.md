@@ -420,6 +420,13 @@ appearance is. The Dynamic Island is always black, so it uses the built-in
 dark colors. So do widgets where iOS takes their background away: in StandBy,
 CarPlay and on the iPad's Lock Screen.
 
+### On a locked device
+
+iOS shows widgets on a locked device unless the user turns that off
+(Settings, Face ID & Passcode, Allow Access When Locked). Then a widget says
+only that it shows after unlocking (`glancePrivate`): no text, bar, icon or
+color of the document, and nothing of it for VoiceOver.
+
 ### Which Apps are read
 
 The app lists the instance's Apps (`ListApps`) and asks each one with a page

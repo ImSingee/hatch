@@ -7,5 +7,6 @@
 "noteNoneOffered" = "你的 App 都还没有提供小组件。";
 "noteSignedOut" = "打开 Hatch 并登录后即可显示此小组件。";
 "noteGone" = "此小组件已不可用。";
+"noteHidden" = "解锁后可查看此小组件。";
 "noteUnavailable" = "暂时无法加载此小组件。";
 "noteNothing" = "没有可显示的内容。";

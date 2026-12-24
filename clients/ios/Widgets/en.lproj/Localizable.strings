@@ -7,5 +7,6 @@
 "noteNoneOffered" = "None of your Apps offers a widget yet.";
 "noteSignedOut" = "Open Hatch and sign in to show this widget.";
 "noteGone" = "This widget is no longer available.";
+"noteHidden" = "Unlock to see this widget.";
 "noteUnavailable" = "Couldn't load this widget yet.";
 "noteNothing" = "Nothing to show.";

@@ -190,7 +190,7 @@ struct AppWidgetView: View {
             if let accessory {
                 if let summary = GlanceSummary(widget.document) {
                     GlanceAccessoryView(summary: summary, shape: accessory)
-                        .privacySensitive()
+                        .glancePrivate { WidgetNote(note: "noteHidden", accessory: accessory) }
                         .widgetURL(open(widget.document.route ?? ""))
                 } else {
                     WidgetNote(note: "noteNothing", accessory: accessory)
@@ -200,7 +200,7 @@ struct AppWidgetView: View {
                     document: widget.document, family: family, appId: id.appId, source: .widget(id: id.widgetId),
                     instance: id.origin, themes: themes(instance), routeURL: open
                 )
-                .privacySensitive()
+                .glancePrivate { WidgetNote(note: "noteHidden", accessory: nil) }
             }
         }
     }
