@@ -415,7 +415,8 @@ Pushes start, update and end them, and the app reconciles with
 that is not on screen (iOS allows that only in the foreground or while a tap
 runs; a refused start is repeated as soon as the app is in front), updates
 one whose state differs, ends one the instance has ended or no longer lists,
-and ends a duplicate. An activity the user dismissed is not started again. So
+and ends a duplicate. An activity the user dismissed is not started again;
+nor is one iOS ended because the app was updated, which looks the same. So
 an instance without APNs credentials still has Live Activities that follow
 the App while the app is open.
 
