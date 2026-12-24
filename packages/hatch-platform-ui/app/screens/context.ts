@@ -21,6 +21,8 @@ export function errorText(error: unknown): string {
       return t('error.notFound');
     case 'conflict':
       return t('error.conflict');
+    case 'outdated':
+      return t('error.outdated');
     case 'no_model':
       return t('error.noModel');
     case 'model_unavailable':
@@ -33,6 +35,18 @@ export function errorText(error: unknown): string {
       return t('error.redirectBlocked');
     default:
       return t('error.generic');
+  }
+}
+
+/** A failure of something asked of one chat, in the user's language. */
+export function chatErrorText(error: unknown): string {
+  switch (error instanceof UiError ? error.code : null) {
+    case 'not_found':
+      return t('chat.error.notFound');
+    case 'conflict':
+      return t('chat.error.conflict');
+    default:
+      return errorText(error);
   }
 }
 

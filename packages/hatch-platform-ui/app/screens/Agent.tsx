@@ -44,7 +44,7 @@ import { Chat } from './Chat';
 import { createChat } from './chat-state';
 import type { ChatState } from './chat-state';
 import type { Ctx } from './context';
-import { errorText, isCancelled, shortTime } from './context';
+import { chatErrorText, errorText, isCancelled, shortTime } from './context';
 
 /** Chats per page. */
 const PAGE = 30;
@@ -270,7 +270,7 @@ export function Agent(props: {
       )
         saveRead(markSeen(read(), row.id, renamed.updatedAt));
     } catch (error) {
-      Toast.error(t('agent.renameFailed'), errorText(error));
+      Toast.error(t('agent.renameFailed'), chatErrorText(error));
     } finally {
       saving.set(false);
     }
@@ -291,7 +291,7 @@ export function Agent(props: {
       await ctx.instance.deleteSession(row.id);
     } catch (error) {
       if (!(error instanceof UiError && error.code === 'not_found')) {
-        Toast.error(t('agent.deleteFailed'), errorText(error));
+        Toast.error(t('agent.deleteFailed'), chatErrorText(error));
         return;
       }
       // Gone already: it leaves the list all the same. An instance from
@@ -303,7 +303,7 @@ export function Agent(props: {
         return;
       } catch (gone) {
         if (!(gone instanceof UiError && gone.code === 'not_found')) {
-          Toast.error(t('agent.deleteFailed'), errorText(gone));
+          Toast.error(t('agent.deleteFailed'), chatErrorText(gone));
           return;
         }
       }

@@ -95,6 +95,10 @@
     "createFailed": "无法新建对话"
   },
   "chat": {
+    "error": {
+      "notFound": "此对话已不存在。",
+      "conflict": "对话在此期间有变化，请查看后再试。"
+    },
     "label": "对话",
     "message": "消息",
     "placeholder": "向 Agent 提问",
@@ -283,8 +287,9 @@
     "noModel": "实例上还没有配置模型。请在网页的设置中添加。",
     "modelUnavailable": "这条消息所用的模型已不可用。请换一个模型，或再次发送以改用对话的模型或实例的默认模型。",
     "levelUnavailable": "该模型不再提供这条消息所用的思考强度。可再次发送以改用默认强度，或换一个强度。",
-    "notFound": "此对话已不存在。",
-    "conflict": "对话在此期间有变化，请查看后再试。",
+    "notFound": "内容已不存在，或你无法打开它。",
+    "conflict": "内容在此期间有变化，请查看后再试。",
+    "outdated": "这个实例的版本太旧，不支持此功能。请先更新实例。",
     "linkNotOpened": "这台设备上没有应用能打开这个链接。",
     "linkBlocked": "聊天里的这个链接不能打开。",
     "redirectBlocked": "实例返回了重定向，请求不会跟随。请检查实例地址。",
@@ -339,6 +344,7 @@
       "incompatiblePackage": "这个 App 需要其他版本的应用。请更新应用，或重新部署这个 App。",
       "tooMany": "打开的 App 太多了。请先关闭一个再试。",
       "noFrontend": "这个 App 没有可以打开的界面。",
+      "instanceOutdated": "这个实例的版本太旧，无法在这里显示它的 App。请在浏览器中打开，或更新实例。",
       "generic": "出了点问题，请重试。"
     },
     "cancelOpening": "取消",

@@ -130,7 +130,11 @@ export function createApps(ctx: Ctx) {
     return (
       openRequest(detail, route) ?? {
         error: {
-          code: detail.live ? 'no_frontend' : 'not_deployed',
+          code: !detail.live
+            ? 'not_deployed'
+            : detail.hasPage
+              ? 'instance_outdated'
+              : 'no_frontend',
           message: '',
         },
       }
