@@ -576,14 +576,13 @@ describe('device refresh', () => {
       e2eKey: DEVICE_KEY.toString('base64url'),
     });
 
-  it('does not disable a token the phone registered while the old one failed', async () => {
-    const device = await registerDevice();
-    const fresh = 'ab'.repeat(32);
-    const rotating = {
+  /** Deliver a push that APNs calls dead; `meanwhile` runs while it is out. */
+  const failDuring = async (meanwhile: () => Promise<unknown>) => {
+    const failing = {
       ...adapters,
       device: createDeviceAdapter({
         send: async () => {
-          await refresh(fresh);
+          await meanwhile();
           return { status: 410, reason: 'Unregistered' };
         },
       }),
@@ -609,10 +608,30 @@ describe('device refresh', () => {
       },
     });
     for (const claimed of await claimDueDeliveries(5)) {
-      await runClaimedDelivery(claimed, rotating);
+      await runClaimedDelivery(claimed, failing);
     }
     const [stored] = await service.listDestinations();
-    expect(stored).toMatchObject({ id: device.id, enabled: true });
+    return stored;
+  };
+
+  it('does not disable a token the phone registered while the old one failed', async () => {
+    const device = await registerDevice();
+    expect(await failDuring(() => refresh('ab'.repeat(32)))).toMatchObject({
+      id: device.id,
+      enabled: true,
+    });
+  });
+
+  it('does not disable a device that named another app while the push failed', async () => {
+    await registerDevice();
+    expect(
+      await failDuring(() => refresh(TOKEN, 'com.example.todo')),
+    ).toMatchObject({ enabled: true });
+    // Naming the default app changes nothing about what the push was for.
+    await refresh(TOKEN);
+    expect(
+      await failDuring(() => refresh(TOKEN, 'app.hatch.mobile')),
+    ).toMatchObject({ enabled: false });
   });
 
   it('keeps a renamed device name when the phone registers again', async () => {

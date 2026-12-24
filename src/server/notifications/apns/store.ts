@@ -55,6 +55,11 @@ export function apnsAppTopic(topic: string | null): string | null {
   return topic ?? describeApnsCredentials().topic;
 }
 
+/** Devices of the app a push was sent for, however they registered it. */
+export function sameApnsApp(topic: string | null) {
+  return sql`coalesce(${schema.notificationDestinations.apnsTopic}, ${apnsAppTopic(null)}::text) is not distinct from ${apnsAppTopic(topic)}::text`;
+}
+
 type Selection = { topic: string | null } & (
   | { state: 'ready'; stored: StoredCredential }
   | { state: 'ready'; stored: null; sender: ApnsSender }

@@ -279,14 +279,14 @@ export function createDeviceAdapter(
       invalidateProviderToken(sender.teamId, sender.key);
     }
     const outcome = classifyApnsResult(result);
-    // The verdict is about the token we sent; the phone may have registered a
-    // new one on this destination while the request was in flight.
+    // The verdict is about the token and app we sent; the phone may have
+    // registered others on this destination while the request was in flight.
     return outcome.destination
       ? {
           ...outcome,
           destination: {
             ...outcome.destination,
-            ifApnsToken: destination.apnsToken,
+            ifApns: { token: destination.apnsToken, topic: sender.topic },
           },
         }
       : outcome;

@@ -22,7 +22,7 @@ import { db, schema } from '~/db';
 import type { JsonObject } from '~/db/schema';
 import { effectiveNativeGrants } from '~server/apps/native/grants';
 import { AppError } from '~server/errors';
-import { apnsAppTopic } from '~server/notifications/apns/store';
+import { sameApnsApp } from '~server/notifications/apns/store';
 import {
   GLANCE_ACTIVITY_KEY,
   GLANCE_ACTIVITY_PUSH_BYTES,
@@ -488,8 +488,7 @@ async function forgetDeadToken(
       and(
         eq(destinations.id, destinationId),
         eq(destinations.apnsEnvironment, environment),
-        // Naming the default app and naming none are the same app.
-        sql`coalesce(${destinations.apnsTopic}, ${apnsAppTopic(null)}::text) is not distinct from ${apnsAppTopic(topic)}::text`,
+        sameApnsApp(topic),
       ),
     );
   if (push.kind === 'start') {
