@@ -150,17 +150,17 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         // An App's open can apply a revocation of the platform UI package
         // that runs: the store on this device is asked at once (the instance
         // may not answer now), and the instance's check runs at once too.
-        trust.revoking = { [weak self] in
+        trust.revoking = { [weak self] revocations in
             guard let self, let engine = self.engine, case .signedIn(origin) = engine.role else { return }
             if let apps = engine.apps {
                 let packages = self.appPackages(for: origin)
-                Task { await apps.endRevoked { await packages.revoked($0) } }
+                Task { await apps.endRevoked { await packages.revoked($0, revocations: revocations) } }
             }
             if let packages = self.packages, let running = engine.running {
                 Task { [weak self, weak engine] in
                     // A sign-out under way (it ends the engine itself) or
                     // ended meanwhile: nothing to restart.
-                    guard await packages.revokedHere(origin, running: running),
+                    guard await packages.revokedHere(origin, running: running, revocations: revocations),
                         let self, let engine, self.engine === engine,
                         self.instances.session(for: origin) != nil
                     else { return }

@@ -372,8 +372,10 @@ public final class PlatformUiPackages {
     /// asking the instance, which may not answer now. As in a refresh, a
     /// package that cannot be checked (its file was purged, the store
     /// failed) counts as revoked, and only a verdict refuses it for good.
-    public func revokedHere(_ origin: String, running: PlatformUiPackageInfo) async -> Bool {
-        let verdict = try? await check(origin, running, acceptedBuilds: false)
+    /// `revocations` is the list that open applied, which the store may have
+    /// taken without saving it.
+    public func revokedHere(_ origin: String, running: PlatformUiPackageInfo, revocations: String? = nil) async -> Bool {
+        let verdict = try? await check(origin, running, acceptedBuilds: false, revocations: revocations)
         guard verdict != true else { return false }
         if verdict == false, cached(origin)?.sha256 == running.sha256 { refuse(origin, sha256: running.sha256) }
         return true
@@ -381,13 +383,14 @@ public final class PlatformUiPackages {
 
     /// Whether the store still takes the package of `info`; nil when its
     /// file is gone or damaged, or the store could not be asked.
-    private func check(_ origin: String, _ info: PlatformUiPackageInfo, acceptedBuilds: Bool = true) async throws
-        -> Bool?
-    {
+    private func check(
+        _ origin: String, _ info: PlatformUiPackageInfo, acceptedBuilds: Bool = true, revocations: String? = nil
+    ) async throws -> Bool? {
         let package = file(origin, info.sha256)
         guard await intact(origin, info) else { return nil }
         do {
-            let opened = try await trust(origin).probe(package, acceptedBuilds: acceptedBuilds)
+            let opened = try await trust(origin).probe(
+                package, acceptedBuilds: acceptedBuilds, revocations: revocations)
             return passes(opened, info, file: package)
         } catch is PackageRefused {
             return false

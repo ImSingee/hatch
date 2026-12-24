@@ -226,7 +226,7 @@ final class AppPackagesTests: XCTestCase {
     /// at once; an open with nothing new to revoke says nothing.
     func testAnOpenThatAppliesANewerRevocationListReportsIt() async throws {
         var revoking = 0
-        trust.revoking = { revoking += 1 }
+        trust.revoking = { _ in revoking += 1 }
         _ = try await open()
         XCTAssertEqual(revoking, 0)
         source.trust.revoke("k9")
@@ -256,6 +256,44 @@ final class AppPackagesTests: XCTestCase {
         source.trust.revoke("k1")
         try await trust.apply(source.trust.runtimeTrust())
         revoked = await packages.revoked(running)
+        XCTAssertTrue(revoked)
+    }
+
+    /// A list the store took but could not save still ends what runs on a
+    /// key it revokes: the check is given the list itself.
+    func testARevocationTheStoreCouldNotSaveStillCounts() async throws {
+        source.trust.revoke("k9")
+        _ = try await open()
+        let running = RunningPackage(appId: "a1", build: 1)
+        let state = root.appendingPathComponent("instance/trust/nsh-trust.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: state.path)
+        var given: String?
+        trust.revoking = { given = $0 }
+        source.trust.revoke("k1")
+        let material = try await source.trust.runtimeTrust()
+        do {
+            try await trust.apply(material)
+            XCTFail("the list was saved")
+        } catch {}
+        XCTAssertEqual(given, material.revocations)
+        let revoked = await packages.revoked(running, revocations: given)
+        XCTAssertTrue(revoked)
+    }
+
+    /// A root the instance dropped is not trusted again from the file kept
+    /// before, when the new roots could not be kept.
+    func testARootTheInstanceDroppedIsNotTrustedAgainWhenItCouldNotBeKept() async throws {
+        _ = try await open()
+        let running = RunningPackage(appId: "a1", build: 1)
+        let state = root.appendingPathComponent("instance/trust").path
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: state)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: state) }
+        do {
+            try await trust.apply(
+                RuntimeTrust(initialized: true, roots: ["root2"], revocations: nil, revocationSequence: 0))
+            XCTFail("the roots were kept")
+        } catch {}
+        let revoked = await packages.revoked(running)
         XCTAssertTrue(revoked)
     }
 

@@ -187,12 +187,14 @@ public final class AppPackages {
     /// package a session runs. The builds accepted since do not count: a
     /// newer one does not stop it. A package that cannot be checked (its
     /// file went with a newer build, the store failed) counts as revoked, as
-    /// the platform UI's does.
-    public func revoked(_ running: RunningPackage) async -> Bool {
+    /// the platform UI's does. `revocations` is the list a check follows,
+    /// which the store may have taken without saving it.
+    public func revoked(_ running: RunningPackage, revocations: String? = nil) async -> Bool {
         guard !removed, AppScope.isAppId(running.appId) else { return true }
         let file = directory.appendingPathComponent(running.appId, isDirectory: true)
             .appendingPathComponent("\(running.build).nshpkg")
-        guard let opened = try? await trust.probe(file, acceptedBuilds: false) else { return true }
+        guard let opened = try? await trust.probe(file, acceptedBuilds: false, revocations: revocations)
+        else { return true }
         return opened.id != Self.nshAppId(running.appId)
     }
 

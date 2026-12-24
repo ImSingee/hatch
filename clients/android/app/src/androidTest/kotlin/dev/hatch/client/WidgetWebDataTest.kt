@@ -82,8 +82,6 @@ class WidgetWebDataTest {
 
         val clears = WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)
         assertEquals(clears, runBlocking { WidgetWebData.clear() }, "whether the clear was confirmed")
-        // An older WebView keeps Cache Storage, and the clear says so.
-        if (!clears) return
 
         assertTrue(onMain { CookieManager.getInstance().getCookie(ORIGIN) }.isNullOrEmpty(), "the session cookie is still there")
         val left =
@@ -95,7 +93,8 @@ class WidgetWebDataTest {
                 return (localStorage.getItem('k') ?? '-') + '/' + (value ?? '-') + '/' + cached;
                 """.trimIndent(),
             )
-        assertEquals("\"-/-/0\"", left)
+        // An older WebView keeps Cache Storage, which is why its clear is not confirmed.
+        assertEquals(if (clears) "\"-/-/0\"" else "\"-/-/1\"", left)
     }
 
     private companion object {
