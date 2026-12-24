@@ -78,13 +78,13 @@ describe.skipIf(!nsh)('platform UI with NSH', () => {
 
   it('passes its NSH tests', () => {
     expect(run(['test', 'app/agent.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b81 passed/,
+      /^ok\n[\s\S]*\b84 passed/,
     );
     expect(run(['test', 'app/chat-files.test.tsx'], root)).toMatch(
       /^ok\n[\s\S]*\b7 passed/,
     );
     expect(run(['test', 'app/apps.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b27 passed/,
+      /^ok\n[\s\S]*\b29 passed/,
     );
     expect(run(['test', 'app/desk.test.tsx'], root)).toMatch(
       /^ok\n[\s\S]*\b30 passed/,
@@ -102,7 +102,7 @@ describe.skipIf(!nsh)('platform UI with NSH', () => {
       /^ok\n[\s\S]*\b14 passed/,
     );
     expect(run(['test', 'app/language.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b8 passed/,
+      /^ok\n[\s\S]*\b9 passed/,
     );
     expect(run(['test', 'app/notifications.test.tsx'], root)).toMatch(
       /^ok\n[\s\S]*\b52 passed/,

@@ -355,6 +355,7 @@ class PlatformClientTest {
     /** A reverse proxy's 401 or 404 says neither that the session ended nor that the App is gone; the platform names both. */
     @Test
     fun onlyThePlatformsOwnCodeSaysSignedOutOrGone() {
+        val transport = FakeTransport()
         for ((status, body, code) in
             listOf(
                 Triple(401, "Unauthorized", "unavailable"),

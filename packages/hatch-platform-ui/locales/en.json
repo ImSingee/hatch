@@ -279,7 +279,8 @@
       "ask": "Ask the user",
       "request_env": "Request environment values"
     },
-    "problemDismiss": "Dismiss the message"
+    "problemDismiss": "Dismiss the message",
+    "builtHere": "Built in this chat"
   },
   "error": {
     "network": "The instance did not answer. Check the connection and try again.",
@@ -350,7 +351,9 @@
       "generic": "Something went wrong. Try again."
     },
     "cancelOpening": "Cancel",
-    "details": "App details"
+    "details": "App details",
+    "newApp": "New App",
+    "reload": "Reload"
   },
   "notifications": {
     "title": "Notifications",

@@ -5,7 +5,7 @@
  * mentions of Apps, the model and how long it thinks. It fills its pane (`ListDetailPage`'s
  * `detailScroll={false}`).
  */
-import { View, computed, platform } from 'nsh';
+import { Image, View, computed, effect, platform, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AskCard,
@@ -24,11 +24,14 @@ import {
   IconPaperclip,
   IconPhoto,
   If,
+  List,
+  ListItem,
   Menu,
   Row,
   Text,
 } from '@hatch/ui';
 import type { Attachment, MentionOption } from '@hatch/ui';
+import type { AppTarget } from '../core/apps';
 import { MAX_MENTIONS } from '../core/mentions';
 import type { ChatItem, NoticeKind } from '../core/transcript';
 import type { PickSource } from '../host/api';
@@ -114,7 +117,11 @@ const SOURCE_ICON = {
 
 /** The view of a chat whose state (`createChat`) its owner keeps, so the
  * view can be built again without losing a draft or the followed run. */
-export function Chat(props: { ctx: Ctx; chat: ChatState }) {
+export function Chat(props: {
+  ctx: Ctx;
+  chat: ChatState;
+  openApp: (target: AppTarget) => void;
+}) {
   const { chat } = props;
   // Kept in the chat, not in the card: the thread remakes a row that
   // scrolled far away.
@@ -145,6 +152,14 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
   };
 
   const { mentionApps } = props.ctx;
+  // The Apps the chat built show by name and icon, from the same list.
+  effect(() => {
+    const built = chat.detail()?.appIds ?? [];
+    const known = mentionApps.apps();
+    if (built.some((id) => !known?.some((app) => app.id === id)))
+      untracked(() => void mentionApps.load());
+  });
+
   const mentionable = computed((): MentionOption[] =>
     (mentionApps.apps() ?? []).map((app) => ({
       id: app.id,
@@ -171,15 +186,36 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
             name,
             kind: 'file' as const,
           })),
-        ...Array.from({ length: user.images }, (_, index) => ({
-          id: `i${index}`,
-          name: t('chat.image'),
-          kind: 'image' as const,
-        })),
+        ...user.images
+          .filter((image) => image.data === null)
+          .map((_, index) => ({
+            id: `i${index}`,
+            name: t('chat.image'),
+            kind: 'image' as const,
+          })),
       ];
+      const pictures = user.images.filter((image) => image.data !== null);
       return (
         // oxlint-disable-next-line jsx-a11y/aria-role -- `ChatMessage` takes who wrote the message, not an ARIA role.
         <ChatMessage role="user" text={user.text} mentions={user.mentions}>
+          {pictures.length ? (
+            <View class="flex-row flex-wrap justify-end gap-2">
+              <Each of={pictures} key={(_, index) => index}>
+                {(picture) => (
+                  <Image
+                    src={[
+                      'data:',
+                      picture().mimeType,
+                      ';base64,',
+                      picture().data,
+                    ].join('')}
+                    accessibilityLabel={t('chat.image')}
+                    class="h-40 w-50 rounded-(--radius-md) bg-muted object-cover"
+                  />
+                )}
+              </Each>
+            </View>
+          ) : undefined}
           {files.length ? <AttachmentStrip attachments={files} /> : undefined}
           {saved.length ? (
             <Row gap="xs" wrap>
@@ -238,6 +274,37 @@ export function Chat(props: { ctx: Ctx; chat: ChatState }) {
           item={() => item() as Extract<ChatItem, { kind: 'env' }>}
         />
       );
+    if (kind === 'app') {
+      const { appId } = item() as Extract<ChatItem, { kind: 'app' }>;
+      return (
+        // None for an App that is gone since.
+        <Each
+          of={(mentionApps.apps() ?? []).filter((app) => app.id === appId)}
+          key={(app) => app.id}
+        >
+          {(app) => (
+            <List>
+              <ListItem
+                title={app().name}
+                description={t('chat.builtHere')}
+                avatar={{
+                  name: app().name,
+                  src:
+                    (app().iconPath &&
+                      mentionApps.icons()[app().iconPath ?? '']) ||
+                    undefined,
+                  shape: 'tile',
+                  colorKey: app().id,
+                }}
+                onPress={() =>
+                  props.openApp({ appId, slug: app().slug, route: '' })
+                }
+              />
+            </List>
+          )}
+        </Each>
+      );
+    }
     if (kind === 'retry')
       return (
         <RetryRow

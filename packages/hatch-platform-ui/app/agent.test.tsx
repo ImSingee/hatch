@@ -3714,3 +3714,98 @@ test('a message sent again is the same one after its App was renamed', async () 
   await app.waitUntil(() => runStarts(app).length === 2);
   expect(runStarts(app)[1]).toEqual(runStarts(app)[0]);
 });
+
+test('keeps what is not sent in each chat while the user is in another', async () => {
+  const photo = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 2, 3]);
+  const other = {
+    ...quietChat(),
+    id: 'c2',
+    title: 'Compost',
+    updatedAt: at(4),
+  };
+  const server = instance([quietChat(), other]);
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  app.onPick(() => [{ name: 'leaf.png', type: 'image/png', data: photo }]);
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  await app.press('label:Attach');
+  await app.press('text:Photos');
+  await app.waitFor('text:leaf.png');
+  await app.type('label:Message', 'Half a thought');
+  await app.press('text:Compost');
+  await app.waitUntil(() => app.value('label:Message') === '');
+  expect(app.shows('text:leaf.png')).toBe(false);
+  await app.press('text:Seed swap');
+  await app.waitFor('text:leaf.png');
+  expect(app.value('label:Message')).toBe('Half a thought');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  expect(runStarts(app)[0]).toMatchObject({
+    images: [
+      { data: btoa(String.fromCharCode(...photo)), mimeType: 'image/png' },
+    ],
+  });
+});
+
+test('shows the picture sent with a message, and opens an App the chat built', async () => {
+  const PIXEL =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const chat = {
+    ...quietChat(),
+    appIds: ['app2', 'gone'],
+    messages: [
+      {
+        role: 'user',
+        content: [{ type: 'image', data: PIXEL, mimeType: 'image/png' }],
+      },
+      { role: 'assistant', content: [{ type: 'text', text: 'Swapped.' }] },
+    ],
+  };
+  const server = chatServer(chat, {}, { [LIST_APPS]: () => ({ body: APPS }) });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('label:Image');
+  await app.waitFor('text:Built in this chat');
+  expect(app.count('text:Built in this chat')).toBe(1);
+  await app.press('text:Watering plan');
+  await app.waitFor('text:Watering plan is not deployed yet');
+});
+
+test('starts a chat with the Agent from the Apps', async () => {
+  const chats: Chat[] = [quietChat()];
+  const server = instance(chats);
+  const post = server.network?.[`POST ${ORIGIN}/*`] as (
+    request: StubRequest,
+  ) => StubResponse | Promise<StubResponse>;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    host: host(),
+    network: {
+      ...server.network,
+      [`POST ${ORIGIN}/*`]: (request: StubRequest) => {
+        if (!request.url.endsWith('/CreateSession')) return post(request);
+        chats.unshift({ id: 'c2', title: '', updatedAt: at(9), messages: [] });
+        return { body: { id: 'c2' } };
+      },
+    },
+  });
+  await app.waitFor('text:Seed swap');
+  await app.press('label:Apps');
+  await app.press('label:New App');
+  await app.waitFor('text:Ask the Agent');
+  expect(chats).toHaveLength(2);
+});

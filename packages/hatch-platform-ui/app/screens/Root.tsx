@@ -56,6 +56,7 @@ import type { HostAnnouncement, HostFold, HostSession } from '../host/contract';
 import { BelowAnnouncements } from './Announcements';
 import { createAddress } from './address';
 import { Agent } from './Agent';
+import type { ChatRequest } from './Agent';
 import { Apps, appActions } from './Apps';
 import type { AppActions, BesideControl } from './Apps';
 import { createApps } from './apps-state';
@@ -239,9 +240,7 @@ function Signed(props: {
   /** What a link asked the Agent, the Desk and Apps to show, until they
    * take it; `at` tells one request from the next. A `null` id asks for the
    * section's own page, with nothing pushed over it. */
-  const chatOpening = signal<{ chatId: string | null; at: number } | null>(
-    null,
-  );
+  const chatOpening = signal<ChatRequest | null>(null);
   const dashboardOpening = signal<{
     dashboardId: string | null;
     at: number;
@@ -445,6 +444,7 @@ function Signed(props: {
                 content: () => (
                   <Agent
                     ctx={ctx}
+                    openApp={openApp}
                     opening={chatOpening}
                     onOpening={() => chatOpening.set(null)}
                   />
@@ -463,6 +463,14 @@ function Signed(props: {
                     request={request}
                     details={appDetails}
                     onDetails={() => appDetails.set(null)}
+                    newApp={() => {
+                      chatOpening.set({
+                        chatId: null,
+                        create: true,
+                        at: ++asks.last,
+                      });
+                      section.set('agent');
+                    }}
                   />
                 ),
               },

@@ -1214,3 +1214,59 @@ test('keeps an announcement on one side of a fold', async () => {
   const strip = app.layout(STRIP)!;
   expect(strip.x + strip.width).toBeLessThanOrEqual(382);
 });
+
+test('starts a running App again on the page a link names, and from its menu', async () => {
+  let sessions = 0;
+  const app = await openApps({
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'links'], {
+      'hatch.host.apps.open': () => ({
+        sessionId: `s${++sessions}`,
+        presentation: 'embedded',
+      }),
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': null,
+    }),
+  });
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  // A link to the App alone shows it where it is.
+  await app.host.send('hatch.host.link.open', { path: '/app/seed-swap' });
+  await app.wait(300);
+  expect(calls(app, 'apps.close')).toEqual([]);
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/seed-swap#/beds/3',
+  });
+  await app.waitUntil(() => calls(app, 'apps.open').length === 2);
+  expect(calls(app, 'apps.close')[0].data).toEqual({ sessionId: 's1' });
+  expect(calls(app, 'apps.open')[1].data).toMatchObject({
+    appId: 'a1',
+    route: '/beds/3',
+  });
+  await app.waitUntil(() => attached(app, 's2').length === 1);
+  await app.rightClick('label:Seed swap, Running');
+  await app.press('text:Reload');
+  await app.waitUntil(() => attached(app, 's3').length === 1);
+  expect(calls(app, 'apps.close')[1].data).toEqual({ sessionId: 's2' });
+  expect(calls(app, 'apps.open')[2].data).toMatchObject({ route: '' });
+});
+
+test('reads the details of an App again when they are pulled down on a phone', async () => {
+  for (const platform of ['ios', 'android'] as const) {
+    const app = await open('./main.tsx', {
+      platform,
+      network: network(),
+      host: host(['links']),
+    });
+    await app.waitFor('label:Apps');
+    await app.host.send('hatch.host.link.open', {
+      path: '/app/harvest-log/manage',
+    });
+    await app.waitFor('text:Deployed');
+    const reads = () =>
+      app.requests().filter((request) => request.url.endsWith('/GetApp'))
+        .length;
+    const before = reads();
+    await app.drag('text:Deployed', { y: 300 });
+    await app.waitUntil(() => reads() > before);
+  }
+});

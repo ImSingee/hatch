@@ -279,7 +279,8 @@
       "ask": "询问用户",
       "request_env": "请求环境变量"
     },
-    "problemDismiss": "关闭这条提示"
+    "problemDismiss": "关闭这条提示",
+    "builtHere": "由此对话创建"
   },
   "error": {
     "network": "实例没有响应。请检查网络后重试。",
@@ -350,7 +351,9 @@
       "generic": "出了点问题，请重试。"
     },
     "cancelOpening": "取消",
-    "details": "App 详情"
+    "details": "App 详情",
+    "newApp": "新建 App",
+    "reload": "重新加载"
   },
   "notifications": {
     "title": "通知",

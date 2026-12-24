@@ -38,11 +38,12 @@ import {
   withBaseline,
   withCreated,
 } from '../core/sessions';
+import type { AppTarget } from '../core/apps';
 import type { ReadState, SessionList } from '../core/sessions';
 import type { SessionSummary } from '../core/types';
 import { Chat } from './Chat';
-import { createChat } from './chat-state';
-import type { ChatState } from './chat-state';
+import { createChat, createDraft } from './chat-state';
+import type { ChatDraft, ChatState } from './chat-state';
 import type { Ctx } from './context';
 import { chatErrorText, errorText, isCancelled, shortTime } from './context';
 
@@ -69,11 +70,20 @@ function status(row: Row): ListItemProps['status'] {
   }
 }
 
+/** A chat to show: by its id, or `null` for the list; `create` starts a new
+ * one. `at` tells one request from the next. */
+export type ChatRequest = {
+  chatId: string | null;
+  create?: boolean;
+  at: number;
+};
+
 export function Agent(props: {
   ctx: Ctx;
-  /** A chat to open, from a link: kept until the Agent takes it; `at`
-   * tells one request from the next. */
-  opening?: () => { chatId: string | null; at: number } | null;
+  /** Opens an App a chat built. */
+  openApp: (target: AppTarget) => void;
+  /** A chat to open, from a link or New App: kept until the Agent takes it. */
+  opening?: () => ChatRequest | null;
   onOpening?: () => void;
 }) {
   const { ctx } = props;
@@ -210,8 +220,9 @@ export function Agent(props: {
       search += 1;
       reread.set('no');
       seeking.set(request.chatId);
+      if (request.create) void create();
       // The Agent's own page: the list, with no chat open over it.
-      if (request.chatId === null) show(null);
+      else if (request.chatId === null) show(null);
       props.onOpening?.();
     });
   });
@@ -309,6 +320,7 @@ export function Agent(props: {
       }
     }
     if (selected() === row.id) selected.set(null);
+    drafts.delete(row.id);
     list.set(removeSession(list(), row.id));
     Toast.success(t('agent.deleted'));
     // A read of the list may have been out since before the deletion:
@@ -345,6 +357,14 @@ export function Agent(props: {
       ? id
       : null;
   });
+  /** What is not sent yet in each chat, kept while the user is in another:
+   * its text, files and picks. */
+  const drafts = new Map<string, ChatDraft>();
+  const draftOf = (id: string) => {
+    const kept = drafts.get(id) ?? createDraft();
+    drafts.set(id, kept);
+    return kept;
+  };
   const opened = signal<{ id: string; chat: ChatState } | null>(null);
   effect(() => {
     const id = openId();
@@ -358,6 +378,7 @@ export function Agent(props: {
           const summary = list().sessions.find((session) => session.id === id);
           return summary ? `${summary.updatedAt} ${summary.activity}` : null;
         },
+        draftOf(id),
       );
       opened.set({ id, chat });
     });
@@ -453,7 +474,7 @@ export function Agent(props: {
         detailScroll={false}
         renderDetail={(row) => (
           <Each of={chatOf(row().id)}>
-            {(chat) => <Chat ctx={ctx} chat={chat()} />}
+            {(chat) => <Chat ctx={ctx} chat={chat()} openApp={props.openApp} />}
           </Each>
         )}
       />
