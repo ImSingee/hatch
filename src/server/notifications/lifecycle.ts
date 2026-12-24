@@ -178,9 +178,14 @@ export async function updateNotification(
     const current = await lockOwnNotification(tx, sender, update.id);
     // Taken under the lock and always after the version it replaces: an edit
     // that waited for the lock must not land behind the one that held it,
-    // where a read position may already have passed it.
+    // where a read position may already have passed it. After an answer too,
+    // or readers would take the edit for what was answered.
     const now = new Date(
-      Math.max(Date.now(), current.activityAt.getTime() + 1),
+      Math.max(
+        Date.now(),
+        current.activityAt.getTime() + 1,
+        (current.respondedAt?.getTime() ?? 0) + 1,
+      ),
     );
     if (current.recalledAt) {
       throw new NotificationLifecycleError(

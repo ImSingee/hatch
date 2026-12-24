@@ -1015,7 +1015,7 @@ be silent. An edit takes the place of the version that shows. One that is
 deleted, recalled, answered or read anywhere leaves, those of an earlier run
 of the app too. What was deleted while the app was not connected it can tell
 only from the 20 newest it reads as it connects again: one newer than the
-oldest of those leaves, or any when the instance has no more than 20, while an
+oldest of those leaves, or any when the instance has fewer than 20, while an
 older one stays until it is dismissed or pressed or the user's read position
 passes it. A sign-out, a refused session or a removal takes away all of the
 instance's before anything else.

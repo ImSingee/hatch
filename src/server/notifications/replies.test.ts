@@ -349,6 +349,31 @@ describe('answering', () => {
     expect(received).toHaveLength(1);
   });
 
+  it("dates an edit after the answer it follows when the server's clock went back", async () => {
+    const id = await sendForm();
+    await respondToNotification(
+      id,
+      { decision: 'approve' },
+      { userId: 'user-2', via: 'web' },
+    );
+    // Answered while the clock was an hour ahead.
+    await db
+      .update(schema.notifications)
+      .set({ respondedAt: new Date(Date.now() + 3_600_000) })
+      .where(eq(schema.notifications.id, id));
+
+    await updateNotification(
+      { type: 'channel', channelId },
+      { id, title: 'Deployed' },
+    );
+
+    // Readers take an answer newer than `activityAt` for one to this version.
+    const view = await service.getNotification(id);
+    expect(Date.parse(view.activityAt)).toBeGreaterThan(
+      Date.parse(view.respondedAt!),
+    );
+  });
+
   it('records one answer, updates the phone in place and delivers the answer to response routes only', async () => {
     await service.createResponseRoute({
       sourceType: 'channel',
