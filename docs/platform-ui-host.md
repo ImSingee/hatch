@@ -1311,7 +1311,9 @@ its library and in its own place), and an application of one App never does.
   application's session, so the user signs in to it again.
 - `signedOut` is `false` when the application could not end its own session
   (it does not start, say). It is deleted all the same, and the UI says where
-  that session is ended.
+  that session is ended. An instance out of reach does not make it `false`:
+  the token is gone from the Mac, and the instance keeps the session until it
+  expires or the user ends it, as after signing out of Hatch offline.
 - These calls answer after the instance did, and after an application that
   runs has quit: the UI waits two minutes for `create` and `remove`.
 
