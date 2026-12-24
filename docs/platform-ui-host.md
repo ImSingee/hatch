@@ -2435,8 +2435,8 @@ Not in this slice:
   and push so far (neither has a menu for `commands`), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance and
-  the menu (the Expo and Tauri apps
-  will not host the platform UI);
+  the menu (the Expo app will not
+  host the platform UI);
 - in the iOS and Android hosts, a native App's host calls under way
   finish after its session closes, and a running native App whose
   release key is revoked keeps running until it closes (the next open

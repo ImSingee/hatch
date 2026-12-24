@@ -5,8 +5,8 @@
 //! credentials' service name. Development and acceptance runs use one, so
 //! they never touch the saved instances and sessions of the copy people
 //! use. A profile is named under [`PROFILE_ID`], never under [`BUNDLE_ID`]
-//! itself: the Tauri app's development build already uses
-//! `app.hatch.desktop.dev`.
+//! itself: the development build of the Tauri app this host
+//! replaced uses `app.hatch.desktop.dev`.
 
 use std::path::{Path, PathBuf};
 

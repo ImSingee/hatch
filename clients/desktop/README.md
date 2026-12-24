@@ -2,8 +2,8 @@
 
 The Hatch app for macOS and Windows on NSH 0.11.0. One window runs the
 platform UI (`packages/hatch-platform-ui`) and answers its host contract
-(`docs/platform-ui-host.md`). It replaces the Tauri app in `desktop/`, which
-keeps shipping until this host reaches parity.
+(`docs/platform-ui-host.md`). It replaced an earlier app built with Tauri,
+called "the Tauri app" below: copies of it may still be installed.
 
 ## Layout
 
@@ -233,10 +233,10 @@ Apps, `⌘4` Notifications, `⌘,` Settings) and what is about the page on scree
 New Chat (`⌘N`, the Agent section; it creates nothing), Back (`⌘[`), Open in
 Browser (`⇧⌘O`) and Toggle Sidebar (`⌃⌘S`). It switches instance, signs out and opens the instance on the web; without a signed-in
 instance those are disabled. Closing the window (`⌘W`) hides it and the app
-goes on, as the Tauri app does: `⌘0` or the Dock shows it again. On Windows the
-same commands but the sidebar's are in the window's own menu (its icon, or
-Alt+Space) with `Ctrl+1` to `Ctrl+4`, `Ctrl+,`, `Ctrl+N`, `Alt+Left` and
-`Ctrl+Shift+O`, and closing the window quits.
+goes on: `⌘0` or the Dock shows it again. On Windows the same commands but the
+sidebar's are in the window's own menu (its icon, or Alt+Space) with `Ctrl+1`
+to `Ctrl+4`, `Ctrl+,`, `Ctrl+N`, `Alt+Left` and `Ctrl+Shift+O`, and closing the
+window quits.
 
 Not yet: the capabilities of `hatch.native.*`, and an installer.
 
