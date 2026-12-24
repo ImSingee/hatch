@@ -309,6 +309,9 @@ priority 10):
   `endedAt` stay on the platform's clock. An activity iOS ended after 8
   hours ends, and was last updated, 8 hours after its start, or at its last
   change if one waiting for the activity was written after that.
+  `ListAppLiveActivities` gives the push time as `pushAt`: a device that
+  updates or ends the activity itself dates it so, or iOS would drop the
+  newer content as older than the last push.
 - `mobile/native/fixtures/glance/activity-push-*.json` are payloads exactly
   as the platform builds them; the interpreter's tests decode them.
 

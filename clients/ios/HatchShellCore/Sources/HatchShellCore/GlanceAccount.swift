@@ -11,12 +11,12 @@ public struct GlanceActivity: Equatable, Sendable {
     public var staleAt: Date?
     public var relevance: Double?
     public var dismissAt: Date?
-    /// When the platform last changed it.
-    public var updatedAt: Date?
+    /// The time iOS orders its content by: that of its last push.
+    public var orderedAt: Date?
 
     public init(
         activityId: String, appId: String, document: GlanceDocument, staleAt: Date? = nil, relevance: Double? = nil,
-        dismissAt: Date? = nil, updatedAt: Date? = nil
+        dismissAt: Date? = nil, orderedAt: Date? = nil
     ) {
         self.activityId = activityId
         self.appId = appId
@@ -24,7 +24,7 @@ public struct GlanceActivity: Equatable, Sendable {
         self.staleAt = staleAt
         self.relevance = relevance
         self.dismissAt = dismissAt
-        self.updatedAt = updatedAt
+        self.orderedAt = orderedAt
     }
 }
 
@@ -95,7 +95,7 @@ public struct PlatformGlanceAccount: GlanceAccount {
                         document: try JSONDecoder().decode(
                             GlanceDocument.self, from: JSONSerialization.data(withJSONObject: document)),
                         staleAt: date("staleAt"), relevance: (entry["relevance"] as? NSNumber)?.doubleValue,
-                        dismissAt: date("dismissAt"), updatedAt: date("updatedAt")))
+                        dismissAt: date("dismissAt"), orderedAt: date("pushAt") ?? date("updatedAt")))
             }
         }
         return out

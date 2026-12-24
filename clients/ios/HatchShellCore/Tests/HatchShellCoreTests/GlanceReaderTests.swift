@@ -165,7 +165,7 @@ final class GlanceReaderTests: XCTestCase {
                         "activities": [
                             [
                                 "id": "x", "document": ["v": 1, "layouts": ["lock": ["type": "text", "text": "hi"]]],
-                                "relevance": 0.5, "updatedAt": "2026-12-25T01:02:03.500Z", "staleAt": "2026-12-25T02:00:00Z",
+                                "relevance": 0.5, "staleAt": "2026-12-25T02:00:00Z",
                             ]
                         ]
                     ])
@@ -179,12 +179,30 @@ final class GlanceReaderTests: XCTestCase {
         let activity = try await account.activities("a", active: true).first
         XCTAssertEqual(activity?.activityId, "x")
         XCTAssertEqual(activity?.relevance, 0.5)
-        XCTAssertEqual(activity?.updatedAt, Date(timeIntervalSince1970: 1_798_160_523.5))
         XCTAssertEqual(activity?.staleAt, Date(timeIntervalSince1970: 1_798_164_000))
         let widgets = try await account.widgets("a")
         XCTAssertTrue(widgets.isEmpty)
         let theme = try await account.theme()
         XCTAssertNil(theme)
+    }
+
+    /// iOS drops content dated before the last push, whose time runs ahead of
+    /// the clock when an App changes an activity several times in a second.
+    func testAnActivityIsDatedNoEarlierThanItsLastPush() async throws {
+        let changed = "2026-12-25T01:02:03.500Z"
+        let lastPush = "2026-12-25T01:02:06.500Z"
+        // An instance without the field leaves it out.
+        for (pushAt, expected) in [(lastPush, 1_798_160_526.5), ("", 1_798_160_523.5), (nil, 1_798_160_523.5)] {
+            var entry: [String: Any] = [
+                "id": "x", "document": ["v": 1, "layouts": ["lock": ["type": "text", "text": "hi"]]], "updatedAt": changed,
+            ]
+            entry["pushAt"] = pushAt
+            let answer = json(200, ["activities": [entry]])
+            let account = PlatformGlanceAccount(
+                origin: URL(string: origin)!, token: "t", transport: FakeTransport { _ in answer })
+            let activity = try await account.activities("a", active: true).first
+            XCTAssertEqual(activity?.orderedAt, Date(timeIntervalSince1970: expected))
+        }
     }
 
     private final class Requests: @unchecked Sendable {

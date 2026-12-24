@@ -958,8 +958,9 @@ is empty while the App is archived or its `widget` grant is not in effect;
 the layouts are kept and listed again once it is. `app glance activities` prints
 `{ activities, nextCursor }`, newest first; each activity has `id`, `key`,
 `state` (`active` or `ended`; iOS ends an activity 8 hours after it started),
-`document`, `staleAt`, `relevance`, `dismissAt`, `startedAt`, `updatedAt` and
-`endedAt`. `--state` defaults to `active` (`all` lists both). Both lists
+`document`, `staleAt`, `relevance`, `dismissAt`, `startedAt`, `updatedAt`,
+`endedAt` and `pushAt` (the time iOS orders its content by, which can be ahead
+of the clock; `updatedAt` is when it changed). `--state` defaults to `active` (`all` lists both). Both lists
 page: pass `nextCursor` as `--cursor` for the next page of `--limit` entries
 (default 50, at most 100). `app glance end` ends an active activity on every
 signed-in iOS device that holds its update token, and prints `{ activity,

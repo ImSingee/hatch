@@ -50,10 +50,10 @@ final class GlanceDeviceKit: GlanceDevice {
 
     func update(_ systemId: String, to activity: GlanceActivity) async {
         guard let shown = onScreen.first(where: { $0.id == systemId }) else { return }
-        // Dated with the platform's change, so iOS keeps a push that came
-        // meanwhile with a newer one.
-        if #available(iOS 17.2, *), let updatedAt = activity.updatedAt {
-            await shown.update(Self.content(activity), timestamp: updatedAt)
+        // Dated as its push is, so iOS neither drops this for an older push
+        // nor puts it over a newer one that came meanwhile.
+        if #available(iOS 17.2, *), let orderedAt = activity.orderedAt {
+            await shown.update(Self.content(activity), timestamp: orderedAt)
         } else {
             await shown.update(Self.content(activity))
         }
@@ -62,8 +62,12 @@ final class GlanceDeviceKit: GlanceDevice {
     func end(_ systemId: String, with activity: GlanceActivity?) async {
         guard let shown = onScreen.first(where: { $0.id == systemId }) else { return }
         guard let activity else { return await shown.end(nil, dismissalPolicy: .immediate) }
-        await shown.end(
-            Self.content(activity), dismissalPolicy: activity.dismissAt.map { .after($0) } ?? .default)
+        let policy = activity.dismissAt.map { ActivityUIDismissalPolicy.after($0) } ?? .default
+        if #available(iOS 17.2, *), let orderedAt = activity.orderedAt {
+            await shown.end(Self.content(activity), dismissalPolicy: policy, timestamp: orderedAt)
+        } else {
+            await shown.end(Self.content(activity), dismissalPolicy: policy)
+        }
     }
 
     func reloadWidgets() {
