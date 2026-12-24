@@ -258,6 +258,9 @@ receives `(appId, actionId, source)`, where `source` is
   and Apps await their writes before they answer.
 - Signing out of the instance, or switching instances, ends the taps whose
   engines are running or loading at once, on both platforms.
+- On Android a tap runs only for the account whose glance was tapped: if that
+  account's session ended or another account signed in while the tap waited,
+  its App does not start.
 
 On iOS the tap is a `LiveActivityIntent` (`GlanceActionIntent`), compiled
 into the app and its widget extension, so iOS runs it in the app process,
@@ -408,7 +411,8 @@ Signing out and removing an instance clear at once. A grant revoked or an App
 archived elsewhere clears at the next read, like any other change; the
 platform refuses its taps from the moment it happened. An instance that does
 not answer changes nothing, and neither does a proxy in front of it: only the
-instance's own error code in the answer's body counts, not a bare HTTP 404 or 401. Android lets no app take its widgets off the home screen, so the cleared
+instance's own error code in the answer's body counts, not a bare HTTP 404 or 401. A grant that was read counts even when what the App sent cannot be read:
+a revoked capability clears then too, and the other keeps what it showed. Android lets no app take its widgets off the home screen, so the cleared
 ones stay there, with the text above.
 
 The runtime of the Expo app has a headless launcher of its own
