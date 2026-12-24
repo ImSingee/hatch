@@ -834,6 +834,50 @@ test('follows the run again once the host replaces a refused token', async () =>
   expect(tokens).toEqual(['Bearer t0k3n', 'Bearer n3w']);
 });
 
+// A reverse proxy may refuse a request for a while: the host keeps the
+// session, and no new token comes.
+test('follows the run again with the token the host kept', async () => {
+  const chat: Chat = {
+    ...quietChat(),
+    activity: 'working',
+    activeRun: { id: 'r2', status: 'running', startedAt: at(6), userTurn: 2 },
+    runs: [{ id: 'r2', status: 'running', startedAt: at(6), userTurn: 2 }],
+  };
+  let refusals = 2;
+  let asked = 0;
+  const server = instance([chat], {
+    r2: () => {
+      asked += 1;
+      if (refusals === 0)
+        return sse([
+          { seq: 1, event: { type: 'assistant_start' } },
+          { seq: 2, event: { type: 'text', delta: 'Back on it.' } },
+          { seq: 3, event: { type: 'done' } },
+        ]);
+      refusals -= 1;
+      return { status: 401, body: '<html>Sign in to the proxy</html>' };
+    },
+  });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.waitFor('text:Seed swap');
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => app.host.posts().length === 1);
+  expect(asked).toBe(1);
+  // Refused again: the host hears of it again, for its session may have
+  // ended meanwhile.
+  await app.clock?.runFor(30_000);
+  await app.waitUntil(() => app.host.posts().length === 2);
+  await app.clock?.runFor(30_000);
+  await app.waitFor('text:Back on it.');
+});
+
 test('serves only the instance it started with', async () => {
   const OTHER = 'https://other.example.test';
   const server = instance([quietChat()]);

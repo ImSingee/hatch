@@ -270,14 +270,29 @@ development builds, and all refuse `http://` on a LAN address. Any other
 
 #### `hatch.host.session.expired` (post)
 
-The instance refused the token (HTTP 401). Payload:
-`{ origin: string; token: string }`, the refused pair, posted once per
-token. `origin` is the normalized origin (see `session.get`), which may be
+A request of the UI was refused the token (HTTP 401). Payload:
+`{ origin: string; token: string }`, the refused pair, posted once for the
+requests that fail together, and again when the token is refused later.
+`origin` is the normalized origin (see `session.get`), which may be
 spelled differently from the one the host sent: a host matches the post by
 `token`, the session's own secret, and compares origins only after
 normalizing its own the same way (for example Rust's `url` crate,
-`Url::origin().ascii_serialization()`). The host signs in again (or signs
-out) and sends `hatch.host.session.changed`. A host
+`Url::origin().ascii_serialization()`).
+
+**Only the instance ends a session.** A 401 alone does not: an App's backend
+may answer Connect's `unauthenticated` for a reason of its own, which the
+instance passes on as it is, and a reverse proxy may refuse a request the
+instance never saw. So this post, a 401 to an App's call (`hatch.rpc`, its
+data, storage and events), to an App's open or to a download only makes the
+host ask `AuthService.GetStatus` with the token, once for those that come
+together. The session ended when that answers HTTP 401 with
+`"code": "unauthenticated"` in its JSON body, and the token is still the
+instance's saved one. Any other answer (a 401 without that code, a 5xx) and
+no answer keep it. An App still gets the refusal its call had, without
+waiting for the check. In the same way an App counts as gone only when the
+platform's answer says `not_found` in its body, not by a bare 404.
+
+Once the session ended, a host
 marks the instance's session as ended, ends the engine's App sessions
 (`apps.closed`, `signed_out`), stops the engine and starts the picker,
 which asks the user to sign in again (`expired` in `instances.list`).
@@ -286,9 +301,9 @@ The UI learns that a session ended only when one of its requests is
 refused, so a session revoked elsewhere (signed out on the Web, removed by
 an administrator) can go unnoticed on a screen that sends nothing. A host
 therefore checks the session when the app comes back to the foreground:
-it asks `AuthService.GetStatus` with the token, as at sign-in, and treats
-an HTTP 401 as this post (the session ended; the picker).
-No answer is not a refusal: it keeps the session. The desktop, iOS and
+it asks `AuthService.GetStatus` with the token, as above. While the token
+stays the same, the UI asks again after 30 seconds for what it follows (the
+notifications, a run of a chat). The desktop, iOS and
 Android shells (10.3 to 10.5) must do this; it needs no UI change. The
 mock host does not: it has no foreground of its own to come back to.
 

@@ -46,6 +46,11 @@ export class UiError extends Error {
   }
 }
 
+/** How long what follows the instance waits after a refusal (401) for the
+ * host's new token before it asks again with the one it has: the host keeps
+ * a session whose refusal was not the instance's own (a reverse proxy's). */
+export const REFUSED_RETRY_MS = 30_000;
+
 /** The instance refused `token`, the one the request carried: a caller
  * that sees a newer token can try again at once. */
 export class UnauthenticatedError extends UiError {

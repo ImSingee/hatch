@@ -347,16 +347,45 @@ final class PlatformEngineHostTests: XCTestCase {
 
     func testARefusedTokenEndsTheSessionOnlyWhenItIsTheSavedOne() async throws {
         let engine = engine(.signedIn(origin: origin))
+        instance.statusFor["token-1"] = json(401, ["code": "unauthenticated"])
         // Another token, or another instance, changes nothing.
         _ = try await engine.answer(.sessionExpired, ["origin": origin, "token": "older"])
         _ = try await engine.answer(.sessionExpired, ["origin": "https://other.example.test", "token": "token-1"])
-        XCTAssertEqual(delegate.started, [])
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(transport.paths(), [])
         // The origin as the UI writes it, spelled differently.
         _ = try await engine.answer(.sessionExpired, ["origin": "HTTPS://Hatch.Example.test:443", "token": "token-1"])
+        await engine.checkSession()
         XCTAssertEqual(delegate.started, [.picker])
         XCTAssertTrue(instances.sessionAnswer(for: origin) is NSNull)
         let listed = (instances.list()["instances"] as? [[String: Any]])?.first
         XCTAssertEqual(listed?["expired"] as? Bool, true)
+    }
+
+    /// An App's backend, or a reverse proxy, may answer 401 too: only what
+    /// `AuthService.GetStatus` says ends the session, asked once for the
+    /// refusals that come together.
+    func testARefusalEndsTheSessionOnlyOnceTheInstanceConfirmsIt() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        for answer in [
+            json(200, ["session": ["user": ["id": "u1", "name": "Avery", "email": nil]]]),
+            HTTPResponse(status: 401, body: Data("<html>Sign in to the proxy</html>".utf8)),
+            HTTPResponse(status: 401, body: Data(#"{"message":"no"}"#.utf8)),
+            HTTPResponse(status: 503),
+        ] {
+            instance.statusFor["token-1"] = answer
+            let before = transport.requests.count
+            for _ in 0..<3 { engine.refused(token: "token-1") }
+            await engine.checkSession()
+            XCTAssertEqual(transport.requests.count, before + 1)
+            XCTAssertEqual(delegate.started, [])
+            XCTAssertNotNil(instances.session(for: origin))
+        }
+        instance.statusFor["token-1"] = json(401, ["code": "unauthenticated"])
+        engine.refused(token: "token-1")
+        await engine.checkSession()
+        XCTAssertEqual(delegate.started, [.picker])
+        XCTAssertNil(instances.session(for: origin))
     }
 
     func testTheForegroundCheckEndsARefusedSessionAndKeepsOneWithoutAnswer() async throws {

@@ -11,7 +11,12 @@
  * Nothing about it is worked out here.
  */
 import { signal, untracked } from 'nsh';
-import { UiError, abortError, isCancelled } from '../core/errors';
+import {
+  REFUSED_RETRY_MS,
+  UiError,
+  abortError,
+  isCancelled,
+} from '../core/errors';
 import { nextMovedMarkers } from '../core/shared/timeline.gen';
 import type { MovedMarker } from '../core/shared/timeline.gen';
 import { readFromState } from '../core/notifications';
@@ -505,7 +510,12 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
         } catch (error) {
           if (stopped.aborted) return;
           if (error instanceof UiError && error.code === 'unauthenticated') {
-            while (!stopped.aborted && ctx.token() === token)
+            const refused = Date.now();
+            while (
+              !stopped.aborted &&
+              ctx.token() === token &&
+              Date.now() - refused < REFUSED_RETRY_MS
+            )
               await pause(TOKEN_POLL_MS, stopped);
             continue;
           }

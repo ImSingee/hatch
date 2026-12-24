@@ -81,6 +81,9 @@ class PlatformEngineHost(
     var running = true
         private set
 
+    /** The check of the session that is out, and the token it asks about. */
+    private var checking: Pair<String, Job>? = null
+
     /** The theme sent last, which read it came from, and the newest read. */
     private var theme: Map<String, Any?>? = null
     private var themeKept = 0
@@ -275,7 +278,19 @@ class PlatformEngineHost(
         val origin = origin ?: return
         val token = input["token"] as? String ?: return
         if ((input["origin"] as? String)?.let(InstanceOrigin::normalize) != origin) return
-        if (instances.expire(origin, token)) instances.delegate?.startEngine(Role.Picker)
+        refused(token)
+    }
+
+    /**
+     * Something was refused the session's [token] with HTTP 401: the platform
+     * UI's request, an App's call or open, a download. An App's backend or a
+     * reverse proxy may have said it, so the instance is asked; only its own
+     * refusal ends the session.
+     */
+    fun refused(token: String) {
+        val origin = origin ?: return
+        if (!running || instances.session(origin)?.first != token) return
+        scope.launch(CallScope.none) { checkSession() }
     }
 
     /**
@@ -368,14 +383,23 @@ class PlatformEngineHost(
     }
 
     /**
-     * The app came back to the foreground: asks the instance whether the
-     * session still stands. A refusal ends it (the picker starts); no answer
-     * keeps it; a renamed user is sent along.
+     * Asks the instance whether the session still stands: when the app came
+     * back to the foreground, and when something was refused its token
+     * ([refused]). A refusal ends it (the picker starts); no answer keeps it;
+     * a renamed user is sent along. Who asks while a check of the same token
+     * is out waits for that one.
      */
     suspend fun checkSession() {
         val origin = origin ?: return
         if (!running) return
         val token = instances.session(origin)?.first ?: return
+        checking?.takeIf { it.first == token && it.second.isActive }?.let { return it.second.join() }
+        val check = scope.launch(CallScope.none) { check(origin, token) }
+        checking = token to check
+        check.join()
+    }
+
+    private suspend fun check(origin: String, token: String) {
         val check = client.checkSession(origin, token)
         if (!running || instances.session(origin)?.first != token) return
         when (check) {

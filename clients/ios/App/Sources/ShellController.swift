@@ -202,10 +202,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             origin: origin, url: url, token: token, transport: transport, packages: appPackages(for: origin),
             accountDirectory: AppStorage.accountDirectory(directories.instance(origin), accountKey: account),
             cacheRoot: directories.apps(origin).appendingPathComponent("engine/\(account)", isDirectory: true),
-            unauthorized: { [weak self] in
-                guard let self, self.instances.expire(origin: origin, token: token) else { return }
-                self.instanceHost(start: .picker)
-            },
+            unauthorized: { [weak self] in self?.refused(origin, token: token) },
             openLink: { [weak self] url in self?.openURL(url) ?? false }, downloads: downloads)
     }
 
@@ -682,10 +679,14 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     }
 
     func download(_ url: URL, from origin: String, token: String) {
-        downloads.fetch(url, from: origin, token: token) { [weak self] in
-            guard let self, self.instances.expire(origin: origin, token: token) else { return }
-            self.instanceHost(start: .picker)
-        }
+        downloads.fetch(url, from: origin, token: token) { [weak self] in self?.refused(origin, token: token) }
+    }
+
+    /// An App's call or open, or a download, was refused the session's
+    /// `token`: asks `origin` whether the session ended.
+    private func refused(_ origin: String, token: String) {
+        guard let engine, engine.role == .signedIn(origin: origin) else { return }
+        engine.host.refused(token: token)
     }
 
     /// Tells the user, over the picker, why the instance did not open.

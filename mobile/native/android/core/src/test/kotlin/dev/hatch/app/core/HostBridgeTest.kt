@@ -352,6 +352,26 @@ class PlatformClientTest {
         assertEquals("APP_NOT_NATIVE", error.publicCode)
     }
 
+    /** A reverse proxy's 401 or 404 says neither that the session ended nor that the App is gone; the platform names both. */
+    @Test
+    fun onlyThePlatformsOwnCodeSaysSignedOutOrGone() {
+        for ((status, body, code) in
+            listOf(
+                Triple(401, "Unauthorized", "unavailable"),
+                Triple(404, "<html></html>", "unavailable"),
+                Triple(401, """{"code":"unauthenticated"}""", "unauthenticated"),
+                Triple(404, """{"code":"not_found"}""", "not_found"),
+                Triple(403, "", "permission_denied"),
+            )) {
+            transport.answer = { HttpResponse(status, body = body.toByteArray()) }
+            val failure =
+                assertFailsWith<PlatformException> {
+                    PlatformClient("https://hatch.example.test", { "t" }, transport).describeApp("app1")
+                }
+            assertEquals(code, failure.code, "$status $body")
+        }
+    }
+
     @Test
     fun describesAnAppFromItsView() {
         val transport = FakeTransport()

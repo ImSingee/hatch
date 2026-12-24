@@ -80,13 +80,19 @@ type State =
   | { kind: 'failed' }
   | { kind: 'ready'; host: HostApi; session: HostSession };
 
-/** `report`, once per token: requests that fail together with the same
- * token report it once. */
-function oncePerToken(report: (token: string) => void) {
-  let reported: string | null = null;
+/** How long requests refused with one token count as one report. */
+const REPORT_AGAIN_MS = 10_000;
+
+/** `report`, once for the requests that fail together with one token. A
+ * token refused again later is reported again: the host may have kept the
+ * session, because the refusal was not the instance's. */
+function reportTogether(report: (token: string) => void) {
+  let reported: { token: string; at: number } | null = null;
   return (token: string) => {
-    if (reported === token) return;
-    reported = token;
+    const now = Date.now();
+    if (reported?.token === token && now - reported.at < REPORT_AGAIN_MS)
+      return;
+    reported = { token, at: now };
     report(token);
   };
 }
@@ -141,7 +147,7 @@ function Signed(props: {
   kept: Language | null | undefined;
 }) {
   const { host, session } = props;
-  const expired = oncePerToken((token) =>
+  const expired = reportTogether((token) =>
     host.sessionExpired({ origin: session.origin, token }),
   );
   const instance = new Instance({

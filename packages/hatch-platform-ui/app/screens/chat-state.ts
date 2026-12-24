@@ -5,7 +5,11 @@
  * works), the tray's messages and replaying a failed turn.
  */
 import { batch, cleanup, computed, effect, signal, untracked } from 'nsh';
-import { UiError, UnauthenticatedError } from '../core/errors';
+import {
+  REFUSED_RETRY_MS,
+  UiError,
+  UnauthenticatedError,
+} from '../core/errors';
 import type { AskDraft, ComposerMention } from '@hatch/ui';
 import type {
   EnvEntry,
@@ -275,13 +279,19 @@ export function createChat(
   });
   function tokenReplaced(refused: string, signal: AbortSignal) {
     return new Promise<boolean>((resolve) => {
+      let late = false;
       const check = () => {
         const over = !alive || signal.aborted;
-        if (!over && untracked(ctx.token) === refused) return;
+        if (!over && !late && untracked(ctx.token) === refused) return;
+        clearTimeout(timer);
         tokenWaiters.delete(check);
         signal.removeEventListener('abort', check);
         resolve(!over);
       };
+      const timer = setTimeout(() => {
+        late = true;
+        check();
+      }, REFUSED_RETRY_MS);
       tokenWaiters.add(check);
       signal.addEventListener('abort', check, { once: true });
       check();

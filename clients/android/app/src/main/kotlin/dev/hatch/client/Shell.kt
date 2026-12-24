@@ -366,10 +366,10 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             }
         }
 
-    /** An App's call was refused the session's [token]: the session ended, and the picker starts. */
+    /** An App's call or open, or a download, was refused the session's [token]: asks [origin] whether the session ended. */
     fun appsUnauthorized(origin: String, token: String) {
-        if ((engine?.role as? Role.SignedIn)?.origin != origin) return
-        if (instances.expire(origin, token)) startEngine(Role.Picker)
+        val engine = engine ?: return
+        if ((engine.role as? Role.SignedIn)?.origin == origin) engine.host.refused(token)
     }
 
     /** Ends the running Apps of [origin] whose release key was revoked. */

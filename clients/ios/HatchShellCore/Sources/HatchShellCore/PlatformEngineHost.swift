@@ -62,6 +62,8 @@ public final class PlatformEngineHost {
     public static let notServed: Set<HostContract.Call> = [.cameraCapture]
 
     public let role: HostContract.Role
+    /// The check of the session that is out, and the token it asks about.
+    private var checking: (token: String, task: Task<Void, Never>)?
     private let instances: InstanceHost
     private let client: InstanceClient
     private weak var events: EngineEvents?
@@ -264,10 +266,18 @@ public final class PlatformEngineHost {
     /// compared once written the same way.
     private func sessionExpired(_ input: [String: Any]) {
         guard let origin, let token = input["token"] as? String,
-            let reported = (input["origin"] as? String).flatMap(InstanceOrigin.normalize), reported == origin,
-            instances.expire(origin: origin, token: token)
+            let reported = (input["origin"] as? String).flatMap(InstanceOrigin.normalize), reported == origin
         else { return }
-        instances.delegate?.instanceHost(start: .picker)
+        refused(token: token)
+    }
+
+    /// Something was refused the session's `token` with HTTP 401: the
+    /// platform UI's request, an App's call or open, a download. An App's
+    /// backend or a reverse proxy may have said it, so the instance is
+    /// asked; only its own refusal ends the session.
+    public func refused(token: String) {
+        guard running, let origin, instances.session(for: origin)?.token == token else { return }
+        Task { await checkSession() }
     }
 
     /// `session.signOut`: the App sessions (each with `apps.closed`
@@ -336,11 +346,21 @@ public final class PlatformEngineHost {
         events?.send(HostContract.Event.signInEnded.rawValue, ["attemptId": attemptId, "outcome": outcome])
     }
 
-    /// The app came back to the foreground: asks the instance whether the
-    /// session still stands. A refusal ends it (the picker starts); no
-    /// answer keeps it; a renamed user is sent along.
+    /// Asks the instance whether the session still stands: when the app
+    /// came back to the foreground, and when something was refused its token
+    /// (`refused`). A refusal ends it (the picker starts); no answer keeps
+    /// it; a renamed user is sent along. Who asks while a check of the same
+    /// token is out waits for that one.
     public func checkSession() async {
         guard running, let origin, let token = instances.session(for: origin)?.token else { return }
+        if let checking, checking.token == token { return await checking.task.value }
+        let task = Task { await check(origin, token: token) }
+        checking = (token, task)
+        await task.value
+        if checking?.token == token { checking = nil }
+    }
+
+    private func check(_ origin: String, token: String) async {
         let check = await client.checkSession(origin, token: token)
         guard running, instances.session(for: origin)?.token == token else { return }
         switch check {
