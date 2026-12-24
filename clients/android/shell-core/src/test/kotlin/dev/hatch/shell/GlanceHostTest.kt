@@ -67,8 +67,11 @@ class GlanceHostTest {
     private class System : GlanceSystem {
         val up = mutableMapOf<String, GlanceNotification>()
         val alerts = mutableListOf<String>()
+        var placed = emptySet<Int>()
         var changed = emptySet<Int>()
         var needed: Boolean? = null
+
+        override fun widgets(): Set<Int> = placed
 
         override fun widgetsChanged(ids: Set<Int>) {
             changed = changed + ids
@@ -375,6 +378,21 @@ class GlanceHostTest {
         session = signedIn
         again.sync(ORIGIN)
         assertEquals("5 of 8", again.shownText())
+    }
+
+    @Test
+    fun `a process that starts draws every widget, also one whose clearing the last did not get to draw`() = runTest {
+        widgetApp()
+        val host = host()
+        host.placeFirst()
+        system.placed = setOf(7, 8)
+        host.signedOut(ORIGIN)
+        // Ended before the system drew that.
+        system.changed = emptySet()
+        val again = host()
+        again.loaded()
+        assertEquals(setOf(7, 8), system.changed)
+        assertEquals(emptyMap<Int, GlanceWidgetView>(), again.views.value)
     }
 
     @Test

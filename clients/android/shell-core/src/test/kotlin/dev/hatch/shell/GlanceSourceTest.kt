@@ -136,6 +136,8 @@ class GlanceSourceTest {
     }
 
     private object NoSystem : GlanceSystem {
+        override fun widgets(): Set<Int> = emptySet()
+
         override fun widgetsChanged(ids: Set<Int>) = Unit
 
         override fun show(origin: String, notification: GlanceNotification, surface: GlanceSurface?, alert: Boolean) = Unit

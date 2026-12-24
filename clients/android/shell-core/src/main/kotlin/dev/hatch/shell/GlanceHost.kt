@@ -55,6 +55,9 @@ data class GlanceChoices(val origin: String, val choices: List<GlanceChoice>, va
 
 /** What the system shows for [GlanceHost]. */
 interface GlanceSystem {
+    /** Every widget on the home screen, with something chosen or not. */
+    fun widgets(): Set<Int>
+
     /** Draws these placed widgets again, from [GlanceHost.views]. */
     fun widgetsChanged(ids: Set<Int>)
 
@@ -130,6 +133,8 @@ class GlanceHost(
             for (state in going) line(state.origin).state = state
             for (state in ended) line(state.origin).state = state.emptied()
             publish()
+            // The last process may have ended before a cleared widget was drawn again.
+            (system.widgets() - views.value.keys).takeIf { it.isNotEmpty() }?.let(system::widgetsChanged)
             for (state in ended) saveSoon(state.origin)
         }
 

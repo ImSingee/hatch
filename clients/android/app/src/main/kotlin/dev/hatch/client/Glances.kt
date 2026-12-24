@@ -2,6 +2,8 @@ package dev.hatch.client
 
 import android.app.KeyguardManager
 import android.app.NotificationManager
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -141,6 +143,9 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
     }
 
     // GlanceSystem
+
+    override fun widgets(): Set<Int> =
+        AppWidgetManager.getInstance(app)?.getAppWidgetIds(ComponentName(app, HatchWidgetReceiver::class.java))?.toSet().orEmpty()
 
     override fun widgetsChanged(ids: Set<Int>) {
         shell.scope.launch(Dispatchers.Default) {
