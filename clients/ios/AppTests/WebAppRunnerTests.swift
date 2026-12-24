@@ -30,7 +30,7 @@ final class WebAppRunnerTests: XCTestCase {
 
     /// A proxy in front of the instance sends the App's page to its sign-in.
     func testAPageLedElsewhereIsRefused() async throws {
-        for elsewhere in ["/settings", "http://localhost:9/sign-in"] {
+        for elsewhere in ["/settings", "http://sign-in.example.test/"] {
             let led = try await code(opening: Self.page, scope: { .app(target: $0) }, status: 303, body: elsewhere)
             XCTAssertEqual(led, AppOpenFailure.pageRefused, elsewhere)
         }
