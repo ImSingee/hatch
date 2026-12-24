@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 /// The release of the `nsh-*` crates in `Cargo.toml`.
-const NSH_VERSION: &str = "0.10.1";
+const NSH_VERSION: &str = "0.11.0";
 const FILES: [&str; 3] = ["bundle.nshc", "capabilities.json", "nsh-version"];
 
 /// Where the app's updates come from and who signs them: both or neither, or

@@ -1,5 +1,5 @@
 {
-  "$comment": "Check 5 of docs/platform-ui-host.md, shared by scripts/grant.ts, the Swift and Kotlin cores (PlatformUiCheck) and packages/hatch-nshpkg/tests/platform_ui_grant.rs, which checks every capability vector against NSH 0.10.1's own parse and permission checks. `keys`: what NSH 0.10.1 reads in each object. `capabilities`: `declared` against `grants[grant]` (`platformUi` when absent), the first path it exceeds the grant at (`excess`, null when covered) and what NSH makes of it (`nsh`): `within` (covered), `wider` (NSH lets the declaration do something the grant does not), `unreadable` (NSH's strict parse refuses it) or `conservative` (NSH would keep it within the grant, but check 5 refuses it anyway). `headers`: a package header's JSON text, refused for a key it has twice (`duplicate`, the path of the second), refused as no JSON (`unreadable`), declaring no capabilities (`undeclared`) or read, with its `excess` over `platformUi`.",
+  "$comment": "Check 5 of docs/platform-ui-host.md, shared by scripts/grant.ts, the Swift and Kotlin cores (PlatformUiCheck) and packages/hatch-nshpkg/tests/platform_ui_grant.rs, which checks every capability vector against NSH 0.11.0's own parse and permission checks. `keys`: what NSH 0.11.0 reads in each object. `capabilities`: `declared` against `grants[grant]` (`platformUi` when absent), the first path it exceeds the grant at (`excess`, null when covered) and what NSH makes of it (`nsh`): `within` (covered), `wider` (NSH lets the declaration do something the grant does not), `unreadable` (NSH's strict parse refuses it) or `conservative` (NSH would keep it within the grant, but check 5 refuses it anyway). `headers`: a package header's JSON text, refused for a key it has twice (`duplicate`, the path of the second), refused as no JSON (`unreadable`), declaring no capabilities (`undeclared`) or read, with its `excess` over `platformUi`.",
   "keys": {
     "capabilities": [
       "windows",
@@ -12,6 +12,7 @@
       "speech",
       "notifications",
       "audio",
+      "mediaSession",
       "mediaLibrary",
       "application",
       "homeDir",
@@ -76,6 +77,7 @@
     "files": { "fs": { "read": ["/data"], "write": ["${dataDir}"] } },
     "hostPrefix": { "host": ["hatch.theme.*"] },
     "mediaLibrary": { "mediaLibrary": true },
+    "mediaSession": { "mediaSession": true },
     "webview": {
       "webview": { "hosts": ["docs.example.test"], "media": ["microphone"] }
     }
@@ -130,6 +132,7 @@
         "speech": false,
         "notifications": false,
         "audio": false,
+        "mediaSession": false,
         "application": false,
         "homeDir": false,
         "openUrl": false,
@@ -162,6 +165,17 @@
       "nsh": "wider"
     },
     { "declared": { "audio": true }, "excess": "audio", "nsh": "wider" },
+    {
+      "declared": { "mediaSession": true },
+      "excess": "mediaSession",
+      "nsh": "wider"
+    },
+    {
+      "declared": { "mediaSession": true },
+      "grant": "mediaSession",
+      "excess": null,
+      "nsh": "within"
+    },
     { "declared": { "mediaLibrary": false }, "excess": null, "nsh": "within" },
     {
       "declared": { "mediaLibrary": true },

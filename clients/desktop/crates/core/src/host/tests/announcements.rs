@@ -49,8 +49,8 @@ impl Central {
     }
 }
 
-fn hello(fixture: &Fixture, minor: u64) -> Value {
-    let contract = json!({ "contract": { "major": 1, "minor": minor } });
+fn hello(fixture: &Fixture) -> Value {
+    let contract = json!({ "contract": { "major": 1, "minor": 11 } });
     fixture.call(fixture.engine(), HELLO, contract).unwrap()
 }
 
@@ -73,7 +73,7 @@ fn wait_heard(fixture: &Fixture, expected: &[&[&str]]) {
 }
 
 #[test]
-fn every_engine_whose_ui_knows_them_hears_what_shows() {
+fn every_engine_hears_what_shows() {
     let central = Central::new(&[entry("a", 0, now_ms() + MONTH)]);
     let f = fixture_unlaunched(signed_in("https://a.example.com", "t1"));
     central.serve(&f);
@@ -82,7 +82,7 @@ fn every_engine_whose_ui_knows_them_hears_what_shows() {
         let capabilities = hello["capabilities"].as_array().unwrap().clone();
         capabilities.contains(&json!("announcements"))
     };
-    assert!(lists(hello(&f, 9)));
+    assert!(lists(hello(&f)));
     // An answer that comes after `hello` is a change; one before it is not.
     f.wait_until("the announcement", |f| {
         heard(f).last().is_some_and(|shown| shown == &["a"])
@@ -90,19 +90,11 @@ fn every_engine_whose_ui_knows_them_hears_what_shows() {
 
     f.call(f.engine(), INSTANCES_CHOOSE, Value::Null).unwrap();
     assert_eq!(f.shell.last_start().role, Role::Picker);
-    assert!(lists(hello(&f, 9)));
+    assert!(lists(hello(&f)));
     wait_heard(&f, &[&["a"]]);
 
-    // An instance's package of an older contract.
-    let old = fixture_unlaunched(|_| {});
-    central.serve(&old);
-    old.host.launch();
-    hello(&old, 8);
-    assert!(old.host.state().announced.engine.is_none());
-    assert!(heard(&old).is_empty());
-
     // An app built without a server.
-    assert!(!lists(hello(&fixture(), 9)));
+    assert!(!lists(hello(&fixture())));
 }
 
 #[test]
@@ -114,7 +106,7 @@ fn an_announcement_ends_by_the_clock_and_a_kept_one_shows_at_the_next_launch() {
     f.host.launch();
     let file = central.dir.path().join("announcements.json");
     f.wait_until("the record", |_| file.exists());
-    hello(&f, 9);
+    hello(&f);
     // Without another answer. On a busy machine it may have ended before
     // `hello`.
     f.wait_until("the end of the first", |f| {
@@ -127,7 +119,7 @@ fn an_announcement_ends_by_the_clock_and_a_kept_one_shows_at_the_next_launch() {
     let again = fixture_unlaunched(|_| {});
     central.serve(&again);
     again.host.launch();
-    hello(&again, 9);
+    hello(&again);
     assert_eq!(heard(&again), [["b"]]);
     // It was asked for within the hour: nobody asks again.
     std::thread::sleep(Duration::from_millis(100));

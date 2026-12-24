@@ -101,7 +101,7 @@ pub enum Refusal {
     /// everything.
     UndeclaredCapabilities,
     /// It declares a capability the host's grant does not allow, at the
-    /// path, or one NSH 0.10.1 would not read whole.
+    /// path, or one NSH 0.11.0 would not read whole.
     ExceedsGrant(String),
 }
 
@@ -174,9 +174,9 @@ pub fn host_api_of_version(version: &str) -> Option<(u32, u32)> {
 /// is read without checking its signature: pass only bytes the trust store
 /// verified, whose signature covers it.
 pub fn declared_capabilities(package: &[u8]) -> Result<Json, Refusal> {
-    // `NSHP`, format 1 (u16 LE), 2 reserved bytes, the header's length
+    // `NSHP`, format 2 (u16 LE), 2 reserved bytes, the header's length
     // (u32 LE), the header (UTF-8 JSON), the files, a 64-byte signature.
-    if package.len() < 12 || &package[..4] != b"NSHP" || package[4] != 1 || package[5] != 0 {
+    if package.len() < 12 || &package[..4] != b"NSHP" || package[4] != 2 || package[5] != 0 {
         return Err(Refusal::UnreadableHeader);
     }
     let length = u32::from_le_bytes([package[8], package[9], package[10], package[11]]) as usize;
@@ -248,10 +248,10 @@ pub(crate) mod tests {
 
     pub const VERSION: &str = "0.1.0+hostapi.1.1.30741956de20";
 
-    /// A package laid out as NSH 0.10.1 writes one: `NSHP`, format 1, the
+    /// A package laid out as NSH 0.11.0 writes one: `NSHP`, format 2, the
     /// header's length, the header, the files, a signature.
     pub fn package(header: &str) -> Vec<u8> {
-        let mut bytes = b"NSHP\x01\0\0\0".to_vec();
+        let mut bytes = b"NSHP\x02\0\0\0".to_vec();
         bytes.extend_from_slice(&(header.len() as u32).to_le_bytes());
         bytes.extend_from_slice(header.as_bytes());
         bytes.extend_from_slice(&[0; 64]);
@@ -264,7 +264,7 @@ pub(crate) mod tests {
             "version": VERSION,
             "build": 3,
             "hostApi": { "major": 1, "minor": 1 },
-            "nshVersion": "0.10.1",
+            "nshVersion": "0.11.0",
             "sha256": "A".repeat(64),
             "size": "120",
             "keyId": "k",
@@ -343,6 +343,14 @@ pub(crate) mod tests {
         assert_eq!(
             refusal(NSH_APP_ID, VERSION, &info, b"not a package", &host(1..=1)),
             Some(Refusal::UnreadableHeader)
+        );
+        // No instance signs a package in format 1.
+        let mut first = package(r#"{"capabilities":{}}"#);
+        assert!(declared_capabilities(&first).is_ok());
+        first[4] = 1;
+        assert_eq!(
+            declared_capabilities(&first),
+            Err(Refusal::UnreadableHeader)
         );
     }
 

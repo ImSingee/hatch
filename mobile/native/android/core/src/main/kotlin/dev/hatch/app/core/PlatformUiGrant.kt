@@ -1,7 +1,7 @@
 package dev.hatch.app.core
 
 /**
- * What a capability declaration or grant allows, as NSH 0.10.1 reads it: check 5 of `docs/platform-ui-host.md`
+ * What a capability declaration or grant allows, as NSH 0.11.0 reads it: check 5 of `docs/platform-ui-host.md`
  * ("How check 5 reads capabilities" lists every leaf). `scripts/grant.ts` and the Swift core read the same way;
  * `packages/hatch-platform-ui/grant-vectors.json` holds the vectors all three run, which `packages/hatch-nshpkg`
  * checks against NSH itself. A declaration NSH would not read whole (an unknown capability or key, a value of
@@ -73,13 +73,13 @@ class PlatformUiGrant private constructor(
     }
 
     companion object {
-        /** The keys NSH 0.10.1 reads in each object of `capabilities`, in its order. */
+        /** The keys NSH 0.11.0 reads in each object of `capabilities`, in its order. */
         val KEYS: Map<String, List<String>> =
             mapOf(
                 "capabilities" to
                     listOf(
                         "windows", "network", "webview", "statusBar", "clipboard", "picker", "share", "speech",
-                        "notifications", "audio", "mediaLibrary", "application", "homeDir", "openUrl", "process", "fs",
+                        "notifications", "audio", "mediaSession", "mediaLibrary", "application", "homeDir", "openUrl", "process", "fs",
                         "host",
                     ),
                 "network" to listOf("hosts", "http", "sockets"),
@@ -97,7 +97,7 @@ class PlatformUiGrant private constructor(
 
         private val FLAGS =
             listOf(
-                "statusBar", "clipboard", "picker", "share", "speech", "notifications", "audio", "mediaLibrary",
+                "statusBar", "clipboard", "picker", "share", "speech", "notifications", "audio", "mediaSession", "mediaLibrary",
                 "application", "homeDir",
             )
 
@@ -106,7 +106,7 @@ class PlatformUiGrant private constructor(
 
         /**
          * The host's grant: the JSON of its built-in copy's `nsh.json` `capabilities`. Null when it is not plain
-         * JSON or NSH 0.10.1 would not read it whole.
+         * JSON or NSH 0.11.0 would not read it whole.
          */
         fun fromJson(bytes: ByteArray): PlatformUiGrant? =
             try {
@@ -236,7 +236,7 @@ class PlatformUiGrant private constructor(
                 else -> throw Refused(path)
             }
 
-        // What NSH 0.10.1's strict parse accepts in each leaf (`access.rs`), read as on a Unix-like host. The values
+        // What NSH 0.11.0's strict parse accepts in each leaf (`access.rs`), read as on a Unix-like host. The values
         // are compared as written, so a value NSH would rewrite (` Example.com `, `get`) is covered only by the same
         // spelling.
 

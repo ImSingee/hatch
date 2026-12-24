@@ -4,7 +4,7 @@
  * instance sends them: the stream with its unread marker and badge, cards
  * and reply forms answered from here, an edit redrawing a card while a
  * reload keeps a draft, reading through the newest, deleting, a link
- * opening an App, push settings through `hatch.host.push.*` (1.3) and the
+ * opening an App, push settings through `hatch.host.push.*` and the
  * notification of a push the user opened.
  */
 import { expect, open, test } from 'nsh/test';

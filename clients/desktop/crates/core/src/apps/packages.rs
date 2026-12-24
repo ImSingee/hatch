@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, Weak};
 use super::{AppDescription, AppPackageInfo, OpenFailure, Runtime, is_app_id, nsh_app_id};
 use crate::instance::{Instances, MAX_PACKAGE, PackageError};
 use crate::trust::{RuntimeTrust, Unverified};
-use crate::ui_packages::PlatformUiPackages;
+use crate::ui_packages::{PlatformUiPackages, prune_assets};
 
 /// Where an App's package and its description come from.
 pub trait AppSource: Send + Sync {
@@ -296,20 +296,14 @@ impl AppPackages {
 /// store refuses costs no build cached before it. The App and its widgets
 /// open apart, so an engine may still run another build.
 fn prune(dir: &Path, file: &Path, running: &[Arc<PathBuf>]) {
-    let entries = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten();
-    for old in entries(dir).map(|entry| entry.path()) {
+    let entries = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    for old in entries.map(|entry| entry.path()) {
         if old != file && old.is_file() {
             let _ = std::fs::remove_file(old);
         }
     }
-    // `assets/<NSH app id>/<package hash>/`, one for each package.
-    for app in entries(&dir.join("assets")).map(|entry| entry.path()) {
-        for old in entries(&app).map(|entry| entry.path()) {
-            if !running.iter().any(|assets| assets.starts_with(&old)) {
-                let _ = std::fs::remove_dir_all(old);
-            }
-        }
-    }
+    let running: Vec<&Path> = running.iter().map(|assets| assets.as_path()).collect();
+    prune_assets(&dir.join("assets"), &running);
 }
 
 /// [`AppSource`] for an instance, with its session.

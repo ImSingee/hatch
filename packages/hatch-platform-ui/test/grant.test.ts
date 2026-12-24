@@ -1,7 +1,7 @@
 /**
  * Check 5 as the instance's build makes it: `grant-vectors.json` holds the
  * vectors the Swift and Kotlin cores run too, and that
- * `packages/hatch-nshpkg` checks against NSH 0.10.1 itself.
+ * `packages/hatch-nshpkg` checks against NSH 0.11.0 itself.
  */
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -40,7 +40,7 @@ const GRANT = vectors.grants.platformUi;
 function nshpkg(header: string): Uint8Array {
   const json = new TextEncoder().encode(header);
   const prefix = new Uint8Array(12);
-  prefix.set([0x4e, 0x53, 0x48, 0x50, 1, 0, 0, 0]);
+  prefix.set([0x4e, 0x53, 0x48, 0x50, 2, 0, 0, 0]);
   new DataView(prefix.buffer).setUint32(8, json.length, true);
   return new Uint8Array([...prefix, ...json, ...new Uint8Array(64)]);
 }
@@ -76,12 +76,15 @@ describe('check 5', () => {
       ok: true,
       capabilities: {},
     });
-    expect(
-      packageCapabilities(new TextEncoder().encode('not a package')),
-    ).toEqual({
-      ok: false,
-      refusal: 'unreadableHeader',
-    });
+    // No instance signs a package in format 1.
+    const first = nshpkg('{"capabilities":{}}');
+    expect(packageCapabilities(first).ok).toBe(true);
+    first[4] = 1;
+    for (const bytes of [new TextEncoder().encode('not a package'), first])
+      expect(packageCapabilities(bytes)).toEqual({
+        ok: false,
+        refusal: 'unreadableHeader',
+      });
   });
 
   it('reads two spellings of one grant as the same', () => {

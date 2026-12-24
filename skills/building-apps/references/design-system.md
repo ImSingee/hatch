@@ -954,7 +954,7 @@ A hint shown while the pointer rests on its element, on desktops. Touch screens 
 
 #### Menu
 
-Actions behind a button: a popup on desktops, a sheet on phones. Use it for secondary actions; keep the main action of a view on a visible button.
+Actions behind a button: a popup on desktops and wide touch screens (a tablet, an unfolded phone), a sheet on phones. Use it for secondary actions; keep the main action of a view on a visible button.
 
 | Prop               | Type                   | Description                                                                                                                       |
 | ------------------ | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------- |

@@ -170,7 +170,7 @@ describe("a notification's link", () => {
   });
 });
 
-describe('a page a hatch: link opens (link.open, 1.6)', () => {
+describe('a page a hatch: link opens (link.open)', () => {
   it('opens the pages the UI has, as the Mobile app reads their paths', () => {
     const cases: [string, unknown][] = [
       ['/', { kind: 'desk' }],

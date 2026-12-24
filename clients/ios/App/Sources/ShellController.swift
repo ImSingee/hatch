@@ -78,8 +78,6 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         super.init(nibName: nil, bundle: nil)
         instances.delegate = self
         announcements = makeAnnouncements(support)
-        // Before anything opens an instance's files.
-        directories.migrate(instances.origins)
         // What a sign-out moved aside and did not delete (the app stopped
         // first, or the deletion failed): only those, so it runs beside the
         // first screen.
@@ -321,12 +319,10 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             next.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
         ])
         engine = next
-        next.onHello = { [weak self, weak next] contractMinor in
+        next.onHello = { [weak self, weak next] in
             guard let self, let next, self.engine === next else { return }
-            if let payload = self.foldReports.hello(contractMinor: contractMinor) {
-                next.send(HostContract.Event.windowChanged.rawValue, payload)
-            }
-            if let payload = self.announcements?.hello(contractMinor: contractMinor) {
+            next.send(HostContract.Event.windowChanged.rawValue, self.foldReports.hello())
+            if let payload = self.announcements?.hello() {
                 next.send(HostContract.Event.announcementsChanged.rawValue, payload)
             }
             self.deliverOpen()

@@ -158,7 +158,7 @@ export function notificationLink(
   return { kind: 'url', url };
 }
 
-/** The page a `link.open` path names (1.6), on the instance the UI shows. */
+/** The page a `link.open` path names, on the instance the UI shows. */
 export type LinkTarget =
   /** The Desk; `dashboardId`: that dashboard. */
   | { kind: 'desk'; dashboardId?: string }

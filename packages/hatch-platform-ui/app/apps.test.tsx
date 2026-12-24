@@ -552,7 +552,7 @@ test('leaves the App the user picked while a link looks for one that is new', as
   ]);
 });
 
-/** A fold across a display `width` points wide at `x` (1.7). */
+/** A fold across a display `width` points wide at `x`. */
 function fold(
   x: number,
   width: number,
@@ -1069,7 +1069,7 @@ const ANNOUNCED = {
 };
 const STRIP = 'label:Update Hatch now';
 
-/** Apps in a window of this size, on a host with announcements (1.9). */
+/** Apps in a window of this size, on a host with announcements. */
 async function announcing(width: number, height: number): Promise<App> {
   let sessions = 0;
   const app = await open('./main.tsx', {

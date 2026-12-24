@@ -242,11 +242,9 @@ final class AnnouncementFeedTests: XCTestCase {
             request.headers, ["Accept": "application/json", "Accept-Language": "*", "User-Agent": "Hatch"])
         XCTAssertEqual(request.maxBody, 262_144)
         XCTAssertEqual(request.timeout, 15)
-        // An engine whose UI predates announcements hears nothing.
+        // Nothing before an engine's UI said `hello`.
         XCTAssertEqual(heard.count, 0)
-        XCTAssertNil(feed.hello(contractMinor: 8))
-        feed.engineStopped()
-        XCTAssertEqual(ids(feed.hello(contractMinor: 9)), ["a"])
+        XCTAssertEqual(ids(feed.hello()), ["a"])
     }
 
     func testAWithdrawalAndARefusalAndANotModified() async {
@@ -255,7 +253,7 @@ final class AnnouncementFeedTests: XCTestCase {
         let feed = feed(transport)
         var heard: [[String]?] = []
         feed.onChange = { heard.append(self.ids($0)) }
-        XCTAssertEqual(ids(feed.hello(contractMinor: 9)), [])
+        XCTAssertEqual(ids(feed.hello()), [])
         feed.setActive(true)
         await advance(0)
         XCTAssertEqual(heard, [["a"]])
@@ -290,7 +288,7 @@ final class AnnouncementFeedTests: XCTestCase {
         let feed = feed(transport)
         var heard: [[String]?] = []
         feed.onChange = { heard.append(self.ids($0)) }
-        _ = feed.hello(contractMinor: 9)
+        _ = feed.hello()
         feed.setActive(true)
         await advance(299_999)
         XCTAssertEqual(heard, [["a"]])
@@ -344,7 +342,7 @@ final class AnnouncementFeedTests: XCTestCase {
         let again = feed(offline)
         again.setActive(true)
         await advance(1000)
-        XCTAssertEqual(ids(again.hello(contractMinor: 9)), ["a"])
+        XCTAssertEqual(ids(again.hello()), ["a"])
         XCTAssertEqual(offline.requests.count, 0)
         again.setActive(false)
 
@@ -352,10 +350,10 @@ final class AnnouncementFeedTests: XCTestCase {
         let old = answer([entry("old")], issued: time.now - 86_400_000)
         let kept = store.data
         let elsewhere = feed(FakeTransport { _ in old }, server: "https://other.example")
-        XCTAssertEqual(ids(elsewhere.hello(contractMinor: 9)), [])
+        XCTAssertEqual(ids(elsewhere.hello()), [])
         elsewhere.setActive(true)
         await advance(0)
-        XCTAssertEqual(ids(elsewhere.hello(contractMinor: 9)), ["old"])
+        XCTAssertEqual(ids(elsewhere.hello()), ["old"])
         elsewhere.setActive(false)
         store.data = kept
 
@@ -364,18 +362,18 @@ final class AnnouncementFeedTests: XCTestCase {
         let next = Next(old)
         let transport = FakeTransport { _ in next.answer }
         let updated = feed(transport, version: "0.2.0")
-        XCTAssertEqual(ids(updated.hello(contractMinor: 9)), [])
+        XCTAssertEqual(ids(updated.hello()), [])
         updated.setActive(true)
         await advance(0)
         XCTAssertNil(transport.requests[0].headers["If-None-Match"])
-        XCTAssertEqual(ids(updated.hello(contractMinor: 9)), [])
+        XCTAssertEqual(ids(updated.hello()), [])
         // It has nothing a 304 could stand for.
         next.answer = HTTPResponse(status: 304)
         await advance(60_000)
         XCTAssertEqual(transport.requests.count, 2)
         next.answer = answer([entry("b")])
         await advance(120_000)
-        XCTAssertEqual(ids(updated.hello(contractMinor: 9)), ["b"])
+        XCTAssertEqual(ids(updated.hello()), ["b"])
     }
 
     func testAKeptAnswerIsCheckedAgain() async {
@@ -387,7 +385,7 @@ final class AnnouncementFeedTests: XCTestCase {
         time.now += 60_000
         let transport = FakeTransport { _ in nil }
         let expired = feed(transport)
-        XCTAssertEqual(ids(expired.hello(contractMinor: 9)), [])
+        XCTAssertEqual(ids(expired.hello()), [])
         expired.setActive(true)
         await advance(0)
         XCTAssertEqual(transport.requests.count, 1)

@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-/** `hatch.host.window.changed` (1.7): the folds as the UI reads them, and when the engine hears of them. */
+/** `hatch.host.window.changed`: the folds as the UI reads them, and when the engine hears of them. */
 class WindowFoldsTest {
     private fun folds(payload: Map<String, Any?>?): List<Map<*, *>> =
         (payload?.get("folds") as List<*>).map { it as Map<*, *> }
@@ -68,7 +68,7 @@ class WindowFoldsTest {
     @Test
     fun sendsAgainOnlyWhenTheFoldsChange() {
         val reporter = WindowFolds.Reporter()
-        assertNotNull(reporter.hello(contractMinor = 7))
+        reporter.hello()
         assertNull(reporter.read(emptyList()))
         assertNotNull(reporter.read(listOf(flat)))
         assertNull(reporter.read(listOf(flat)))
@@ -88,21 +88,12 @@ class WindowFoldsTest {
         // Folds that change before the UI said hello reach it as they are at its hello.
         assertNull(reporter.read(listOf(flat)))
         assertNull(reporter.read(listOf(flat.copy(halfOpened = true))))
-        assertEquals("halfOpened", folds(reporter.hello(contractMinor = 7)).single()["state"])
+        assertEquals("halfOpened", folds(reporter.hello()).single()["state"])
         // A hello before any read says there are none; a read of none then sends nothing.
         val fresh = WindowFolds.Reporter()
-        assertEquals(emptyList(), folds(fresh.hello(contractMinor = 8)))
+        assertEquals(emptyList(), folds(fresh.hello()))
         assertNull(fresh.read(emptyList()))
         assertNotNull(fresh.read(listOf(flat)))
-    }
-
-    @Test
-    fun aUiBeforeFoldsHearsNothing() {
-        val reporter = WindowFolds.Reporter()
-        assertNull(reporter.hello(contractMinor = 6))
-        assertNull(reporter.hello(contractMinor = null))
-        assertNull(reporter.read(listOf(flat)))
-        assertNull(reporter.read(emptyList()))
     }
 
     /**
@@ -116,7 +107,7 @@ class WindowFoldsTest {
         val turned = WindowFolds.Display(1840, 2208)
         val features = WindowFolds.Features<WindowFolds.Region>()
         val reporter = WindowFolds.Reporter()
-        reporter.hello(contractMinor = 7)
+        reporter.hello()
         features.reported(listOf(flat), inner)
         assertNotNull(reporter.read(features.current(inner)))
         // Folded: the outer display has no fold, whatever was reported for the inner one.

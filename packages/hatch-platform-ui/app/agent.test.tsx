@@ -2388,7 +2388,7 @@ test('says a value named like a built-in is shared when it is', async () => {
   ).toBe(true);
 });
 
-/** `host()` on a host that opens `hatch:` links (1.6). */
+/** `host()` on a host that opens `hatch:` links. */
 function linkHost() {
   // Opens on the Desk: the link switches to the Agent.
   const { handlers } = host();

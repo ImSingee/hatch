@@ -20,7 +20,7 @@ final class PlatformUiPackageTests: XCTestCase {
         return [
             "nshAppId": PlatformUiPackageInfo.nshAppId, "version": version, "build": 3,
             "hostApi": ["major": 1, "minor": 1], "commit": "30741956de20bfd3f603085a9257ad08589096b5",
-            "nshVersion": "0.7.0", "sha256": hasher.hexDigest(), "size": size ?? bytes.count,
+            "nshVersion": "0.11.0", "sha256": hasher.hexDigest(), "size": size ?? bytes.count,
             "keyId": "0123456789abcdef", "bytecode": true,
         ]
     }
@@ -103,6 +103,11 @@ final class PlatformUiPackageTests: XCTestCase {
             PlatformUiCheck.refusal(
                 verifiedId: PlatformUiPackageInfo.nshAppId, verifiedVersion: version, described: info, hostMajors: 1...1,
                 package: Data("not a package".utf8), hostGrant: grant), .unreadableHeader)
+        // No instance signs a package in format 1.
+        var first = Self.package(header: #"{"capabilities":{}}"#)
+        XCTAssertNoThrow(try PlatformUiCheck.declaredCapabilities(ofPackage: first).get())
+        first[4] = 1
+        XCTAssertThrowsError(try PlatformUiCheck.declaredCapabilities(ofPackage: first).get())
         // The host's grant as it ships it, as JSON.
         XCTAssertNotNil(PlatformUiGrant(json: Data(#"{"picker":true,"openUrl":{"schemes":["https"]}}"#.utf8)))
         XCTAssertNil(PlatformUiGrant(json: Data(#"{"picker":true,"picker":false}"#.utf8)))
@@ -121,11 +126,11 @@ final class PlatformUiPackageTests: XCTestCase {
         throw CocoaError(.fileNoSuchFile)
     }
 
-    /// A package laid out as NSH 0.10.1 writes one: `NSHP`, format 1, the
+    /// A package laid out as NSH 0.11.0 writes one: `NSHP`, format 2, the
     /// header's length, the header, the files, a signature.
     static func package(header: String) -> Data {
         let json = Data(header.utf8)
-        var bytes = Data("NSHP".utf8) + Data([1, 0, 0, 0])
+        var bytes = Data("NSHP".utf8) + Data([2, 0, 0, 0])
         withUnsafeBytes(of: UInt32(json.count).littleEndian) { bytes.append(contentsOf: $0) }
         return bytes + json + Data(count: 64)
     }

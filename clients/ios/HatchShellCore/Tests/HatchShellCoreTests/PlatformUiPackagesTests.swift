@@ -508,44 +508,6 @@ extension PlatformUiPackagesTests {
     }
 }
 
-/// The directories kept per instance.
-final class InstanceDirectoriesTests: XCTestCase {
-    func testTheFirstBuildsDirectoriesMoveToTheirSHA256Names() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("dirs-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: root) }
-        let directories = InstanceDirectories(
-            support: root.appendingPathComponent("support"), caches: root.appendingPathComponent("caches"))
-        let origin = "https://hatch.example.com", other = "https://other.example.com"
-        let old = InstanceKey.of(URL(string: origin)!)
-        let files = FileManager.default
-        let legacy = [
-            directories.support.appendingPathComponent("Instances/\(old)/trust"),
-            directories.caches.appendingPathComponent("PlatformUI/\(old)"),
-            directories.support.appendingPathComponent("PlatformUI/instance-\(old)"),
-            directories.caches.appendingPathComponent("PlatformUIEngine/instance-\(old)"),
-        ]
-        for directory in legacy { try files.createDirectory(at: directory, withIntermediateDirectories: true) }
-        // Already under its new name: kept as it is.
-        let kept = directories.platformUiPackages(other)
-        try files.createDirectory(at: kept, withIntermediateDirectories: true)
-        let oldOther = directories.caches.appendingPathComponent(
-            "PlatformUI/\(InstanceKey.of(URL(string: other)!))")
-        try files.createDirectory(at: oldOther, withIntermediateDirectories: true)
-
-        directories.migrate([origin, other])
-
-        XCTAssertTrue(files.fileExists(atPath: directories.instance(origin).appendingPathComponent("trust").path))
-        XCTAssertTrue(files.fileExists(atPath: directories.platformUiPackages(origin).path))
-        XCTAssertTrue(files.fileExists(atPath: directories.platformUiStorage(.signedIn(origin: origin)).path))
-        XCTAssertTrue(files.fileExists(atPath: directories.platformUiCache(.signedIn(origin: origin)).path))
-        for directory in legacy { XCTAssertFalse(files.fileExists(atPath: directory.path)) }
-        XCTAssertTrue(files.fileExists(atPath: kept.path))
-        XCTAssertTrue(files.fileExists(atPath: oldOther.path))
-        // Removing the instance takes the old directory that stayed too.
-        XCTAssertTrue(directories.all(other).map(\.path).contains(oldOther.path))
-    }
-}
-
 /// When a failed check is tried again.
 @MainActor
 final class RefreshScheduleTests: XCTestCase {
@@ -744,7 +706,7 @@ struct FakePackage {
         var header = #"{"id":"\#(id)","version":"\#(version)","build":\#(build),"key":"\#(key)","root":"\#(root)""#
         if let capabilities { header += #","capabilities":\#(capabilities)"# }
         header += "}"
-        var out = Data("NSHP".utf8) + Data([1, 0, 0, 0])
+        var out = Data("NSHP".utf8) + Data([2, 0, 0, 0])
         withUnsafeBytes(of: UInt32(header.utf8.count).littleEndian) { out.append(contentsOf: $0) }
         return out + Data(header.utf8) + Data(repeating: 0, count: 64)
     }

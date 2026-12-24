@@ -84,11 +84,11 @@ public enum HostContract {
         case pushChanged = "hatch.host.push.changed"
         case pushOpened = "hatch.host.push.opened"
         case signInEnded = "hatch.host.signIn.ended"
-        /// 1.6: a link to a page of the instance (`links`).
+        /// A link to a page of the instance (`links`).
         case linkOpen = "hatch.host.link.open"
-        /// 1.7: where the display folds across the engine (`window`).
+        /// Where the display folds across the engine (`window`).
         case windowChanged = "hatch.host.window.changed"
-        /// 1.9: the central server's announcements (`announcements`).
+        /// The central server's announcements (`announcements`).
         case announcementsChanged = "hatch.host.announcements.changed"
         /// `@hatch/ui`'s theme event, as every App gets it.
         case theme = "hatch.theme"
@@ -108,19 +108,19 @@ public enum HostContract {
         case licenses
         case instances
         case instancesChoose = "instances.choose"
-        /// 1.6: the host sends `hatch.host.link.open` for a `hatch:` link.
+        /// The host sends `hatch.host.link.open` for a `hatch:` link.
         case links
-        /// 1.7: the host sends `hatch.host.window.changed` with the display's
+        /// The host sends `hatch.host.window.changed` with the display's
         /// folds, once after `hello` and on every change.
         case window
-        /// 1.8: `url.open` takes the mode `download`.
+        /// `url.open` takes the mode `download`.
         case downloads
-        /// 1.9: the host sends `hatch.host.announcements.changed`, once after
+        /// The host sends `hatch.host.announcements.changed`, once after
         /// `hello` and on every change. Both roles get it.
         case announcements
-        /// 1.10: `apps.open` takes a page of the instance (`InstancePages`).
+        /// `apps.open` takes a page of the instance (`InstancePages`).
         case pages
-        /// 1.11: the host sends `hatch.host.command` for what the user chose in
+        /// The host sends `hatch.host.command` for what the user chose in
         /// the app's menu. A phone has none.
         case commands
     }

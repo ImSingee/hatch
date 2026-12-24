@@ -1,6 +1,6 @@
 /**
  * The central server's announcements in the built-in bundle (`main.tsx`) on
- * a host that plays contract 1.9: the strip above the picker and above the
+ * a host with `announcements`: the strip above the picker and above the
  * signed-in screens, what it opens, which links open, that it goes only
  * when the host says so, and that the screens below it keep their place and
  * their distance from the top of the window.

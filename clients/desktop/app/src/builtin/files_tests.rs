@@ -23,7 +23,7 @@ import { bindProp, element, insert, prop, setup } from 'nsh:rt';
 import { mount, signal } from 'nsh';
 import fs from 'fs/promises';
 
-target?.('0.10.1');
+target?.('0.11.0');
 setup(null, null, null, null, '{"id":"dev.hatch.app.platform-ui","name":"files"}');
 
 const shown = signal('');
@@ -134,7 +134,7 @@ fn served(code: String, capabilities: Value, root: &Path) -> Arc<ChosenPackage> 
             version: "1".into(),
             build: 1,
             host_api: (1, 0),
-            nsh_version: "0.10.1".into(),
+            nsh_version: "0.11.0".into(),
             sha256: String::new(),
             size: 0,
             key_id: String::new(),

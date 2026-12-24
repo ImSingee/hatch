@@ -124,7 +124,7 @@ kotlin {
 
 dependencies {
     implementation project(':shell-core')
-    implementation 'com.longbridge.nsh:nsh:0.10.1'
+    implementation 'com.longbridge.nsh:nsh:0.11.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2'
     implementation 'androidx.activity:activity:1.11.0'
     implementation 'androidx.core:core:1.17.0'

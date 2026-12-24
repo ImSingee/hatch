@@ -143,10 +143,9 @@ A `View` there with an `accessibilityLabel` and content of its own needs a
 `accessible` if it is one thing: without either, a screen reader on iOS reads
 the label and nothing inside.
 
-Code in `app/custom/` must not import what NSH 0.8 removed: `Share` from
-`nsh`, and `Switch`, `SegmentedControl` and `DateTimePicker` from
-`nsh/mobile`. The Mobile and macOS apps run NSH 0.8, where an App that
-imports them fails to load. Use the catalogue instead: `Switch`,
+`nsh` exports no `Share`, and `nsh/mobile` no `Switch`, `SegmentedControl`
+or `DateTimePicker`: an App whose `app/custom/` imports one fails to load in
+the native apps. Use the catalogue instead: `Switch`,
 `RadioGroup` or `Tabs` for a segmented choice, and `DatePicker`. There is no
 share sheet for Apps.
 

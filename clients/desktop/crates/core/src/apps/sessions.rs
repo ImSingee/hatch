@@ -4,7 +4,7 @@
 //! The platform layer ([`Runner`]) runs and shows them; every session ends
 //! with the engine that opened it ([`AppSessions::end_all`]).
 //!
-//! The Desk's widgets (1.2) run as sessions of their own, one per placement,
+//! The Desk's widgets run as sessions of their own, one per placement,
 //! counted apart from the Apps: the UI runs them only while the Desk shows,
 //! so none takes an App's place or waits off screen, and they end only when
 //! the UI closes them or the engine stops.
@@ -1228,7 +1228,8 @@ mod tests {
                     &format!("POST /api/rpc/hatch.platform.v1.{method}"),
                     Answer::json(status, json!({})),
                 );
-                let request = OpenRequest::read(&json!({ "appId": "notes" })).unwrap();
+                let request =
+                    OpenRequest::read(&json!({ "appId": "notes", "surface": "app" })).unwrap();
                 let answer = fx.runtime.block_on(fx.sessions.open(request));
                 assert_eq!(answer["error"]["code"], OpenFailure::PACKAGE_UNAVAILABLE);
                 assert_eq!(fx.events.unauthorized.load(Ordering::SeqCst), refused);
@@ -1292,7 +1293,7 @@ mod tests {
                     } } }),
                 ),
             );
-            self.ask(json!({ "appId": id }))
+            self.ask(json!({ "appId": id, "surface": "app" }))
         }
 
         /// Asks to open `request`: what the open answers.
@@ -1529,7 +1530,7 @@ mod tests {
         assert!(runner.stopped.lock().unwrap().contains(&session));
         assert!(sessions.sessions().is_empty());
         // No App opens once signed out.
-        let again = OpenRequest::read(&json!({ "appId": "notes" })).unwrap();
+        let again = OpenRequest::read(&json!({ "appId": "notes", "surface": "app" })).unwrap();
         let answer = runtime.block_on(sessions.open(again));
         assert_eq!(answer["error"]["code"], OpenFailure::PACKAGE_UNAVAILABLE);
     }
@@ -1542,7 +1543,7 @@ mod tests {
         let keys = crate::trust::tests::Keys::new();
         keys.serve_app(&fx.stub, "notes", 4);
         let session = |answer: Value| answer["sessionId"].as_str().expect("runs").to_owned();
-        let opened = fx.ask(json!({ "appId": "notes", "route": "/a" }));
+        let opened = fx.ask(json!({ "appId": "notes", "surface": "app", "route": "/a" }));
         let started = fx.start_native();
         let app = session(answer(&opened));
         assert_eq!(started.heap_bytes, NATIVE_HEAP_BYTES);
@@ -1594,7 +1595,7 @@ mod tests {
             [(app.clone(), Ended::Evicted)]
         );
         keys.serve_app(&fx.stub, "notes", 4);
-        let opened = fx.ask(json!({ "appId": "notes" }));
+        let opened = fx.ask(json!({ "appId": "notes", "surface": "app" }));
         fx.start_native();
         let app = session(answer(&opened));
         fx.sessions.close(&widgets[0]);

@@ -1,6 +1,6 @@
 /**
- * The Desk's native widgets against a host whose answers the test holds
- * (host contract 1.2): a widget runs only while the Desk wants it, gets its
+ * The Desk's native widgets against a host whose answers the test holds:
+ * a widget runs only while the Desk wants it, gets its
  * units and refreshes through the host, and its session ends when the Desk
  * stops wanting it, when it does not start in time and on sign-out. Events
  * that come before the answer naming their session still count.

@@ -8,6 +8,9 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { NSH_VERSION } from './nsh-toolchain';
 
+/** Where a runtime set of a version is, under its content digest. */
+const SET = `sets/${'a'.repeat(64)}`;
+
 let dataDir: string;
 let store: typeof import('./runtime-store');
 
@@ -18,11 +21,11 @@ beforeAll(async () => {
   store = await import('./runtime-store');
   const source = path.join(dataDir, 'source.js');
   await fs.writeFile(source, 'export const runtime = 1;');
-  await store.publishRuntimeFile('0.6.1', 'nsh.0123456789.js', source);
+  await store.publishRuntimeFile('0.6.1', `${SET}/nsh.0123456789.js`, source);
   await fs.writeFile(source + '.br', 'compressed');
   await store.publishRuntimeFile(
     '0.6.1',
-    'nsh.0123456789.js.br',
+    `${SET}/nsh.0123456789.js.br`,
     source + '.br',
   );
   await fs.writeFile(path.join(dataDir, 'secret.txt'), 'not runtime');
@@ -37,7 +40,7 @@ describe('NSH runtime store', () => {
   it('serves a published file immutable, precompressed when accepted', async () => {
     const plain = await store.serveNshRuntimeFile(
       '0.6.1',
-      'nsh.0123456789.js',
+      `${SET}/nsh.0123456789.js`,
       null,
     );
     expect(plain.status).toBe(200);
@@ -47,7 +50,7 @@ describe('NSH runtime store', () => {
     );
     const brotli = await store.serveNshRuntimeFile(
       '0.6.1',
-      'nsh.0123456789.js',
+      `${SET}/nsh.0123456789.js`,
       'gzip, br',
     );
     expect(brotli.headers.get('content-encoding')).toBe('br');
@@ -57,7 +60,7 @@ describe('NSH runtime store', () => {
     // Quality zero excludes a coding.
     const refused = await store.serveNshRuntimeFile(
       '0.6.1',
-      'nsh.0123456789.js',
+      `${SET}/nsh.0123456789.js`,
       'gzip, br;q=0',
     );
     expect(refused.headers.get('content-encoding')).toBeNull();
@@ -65,14 +68,14 @@ describe('NSH runtime store', () => {
     // Excluding the plain file leaves only Brotli, or nothing at all.
     const brotliOnly = await store.serveNshRuntimeFile(
       '0.6.1',
-      'nsh.0123456789.js',
+      `${SET}/nsh.0123456789.js`,
       'br, identity;q=0',
     );
     expect(brotliOnly.headers.get('content-encoding')).toBe('br');
     for (const header of ['gzip, identity;q=0', 'gzip, *;q=0']) {
       const none = await store.serveNshRuntimeFile(
         '0.6.1',
-        'nsh.0123456789.js',
+        `${SET}/nsh.0123456789.js`,
         header,
       );
       expect(none.status).toBe(406);
@@ -81,14 +84,17 @@ describe('NSH runtime store', () => {
 
   it('refuses anything that is not a runtime file of a version', async () => {
     for (const [version, file] of [
-      // Both would reach `<data>/secret.txt` without the name guard.
+      // Each would reach `<data>/secret.txt` without the name guard.
       ['0.6.1', '../../../secret.txt'],
-      ['0.6.1', 'browser.0123456789/../../../../secret.txt'],
-      ['..', 'nsh.0123456789.js'],
-      ['0.6', 'nsh.0123456789.js'],
-      ['0.6.1', 'nsh.0123456789.js.br'],
-      ['0.6.1', 'secret.txt'],
-      ['0.6.2', 'nsh.0123456789.js'],
+      ['0.6.1', `${SET}/../../../../../secret.txt`],
+      ['0.6.1', `${SET}/browser.0123456789/../../../../../../secret.txt`],
+      // Only a set holds runtime files.
+      ['0.6.1', 'nsh.0123456789.js'],
+      ['..', `${SET}/nsh.0123456789.js`],
+      ['0.6', `${SET}/nsh.0123456789.js`],
+      ['0.6.1', `${SET}/nsh.0123456789.js.br`],
+      ['0.6.1', `${SET}/secret.txt`],
+      ['0.6.2', `${SET}/nsh.0123456789.js`],
     ]) {
       const response = await store.serveNshRuntimeFile(version, file, 'br');
       expect(response.status).toBe(404);
@@ -99,10 +105,10 @@ describe('NSH runtime store', () => {
     const other = path.join(dataDir, 'other.js');
     await fs.writeFile(other, 'export const runtime = 2;');
     await expect(
-      store.publishRuntimeFile('0.6.1', 'nsh.0123456789.js', other),
+      store.publishRuntimeFile('0.6.1', `${SET}/nsh.0123456789.js`, other),
     ).rejects.toThrow(/differs from the one already published/);
     await expect(
-      store.publishRuntimeFile('0.6.1', '../escape.js', other),
+      store.publishRuntimeFile('0.6.1', `${SET}/../escape.js`, other),
     ).rejects.toThrow(/Not an NSH runtime file/);
   });
 
@@ -113,18 +119,18 @@ describe('NSH runtime store', () => {
     await fs.writeFile(pinned, 'pinned engine');
     await store.publishRuntimeFile(
       NSH_VERSION,
-      'nsh-pickers.0123456789.wasm',
+      `${SET}/nsh-pickers.0123456789.wasm`,
       pinned,
     );
     const earlier = await store.serveNshRuntimeFile(
       '0.6.1',
-      'nsh.0123456789.js',
+      `${SET}/nsh.0123456789.js`,
       null,
     );
     expect(await earlier.text()).toBe('export const runtime = 1;');
     const current = await store.serveNshRuntimeFile(
       NSH_VERSION,
-      'nsh-pickers.0123456789.wasm',
+      `${SET}/nsh-pickers.0123456789.wasm`,
       null,
     );
     expect(await current.text()).toBe('pinned engine');

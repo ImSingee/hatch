@@ -558,34 +558,4 @@ pub(crate) mod tests {
                 .is_err()
         );
     }
-
-    /// A package NSH 0.7.0 built and signed (`trust_fixtures/README.md`)
-    /// keeps running after the app moves to a newer runtime. Its bytecode is
-    /// for an older engine, so its source runs.
-    #[test]
-    fn a_package_an_earlier_nsh_release_built_still_loads() {
-        let dir = tempfile::tempdir().unwrap();
-        let trust = InstanceTrust::new(dir.path().join("trust"));
-        trust
-            .apply(&RuntimeTrust {
-                initialized: true,
-                roots: vec![TrustRoot {
-                    key_id: "2996295b6e41bf73".into(),
-                    public_key: include_str!("trust_fixtures/nsh-0.7.0-root.pub")
-                        .trim()
-                        .into(),
-                }],
-                revocations: None,
-            })
-            .unwrap();
-        let package = include_bytes!("trust_fixtures/nsh-0.7.0.nshpkg");
-        let loaded = trust
-            .verify(package, &dir.path().join("assets"), &host_profile(), true)
-            .unwrap();
-        assert_eq!(loaded.app.id, "dev.hatch.app.legacy");
-        assert!(matches!(
-            &loaded.bundle.code,
-            nsh_engine::BundleCode::Source(source) if source.contains("nsh:rt")
-        ));
-    }
 }

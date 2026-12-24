@@ -2,7 +2,7 @@ package dev.hatch.shell
 
 /**
  * A push channel this device can receive the instances' pushes through
- * (`docs/platform-ui-host.md`, "Push", 1.3). Android has none yet: the
+ * (`docs/platform-ui-host.md`, "Push"). Android has none yet: the
  * channel is undecided (FCM needs Google Play services), so the app plugs in
  * no provider, `hello` lists no `push`, and the UI says push is not
  * available in this app. A provider plugged in through

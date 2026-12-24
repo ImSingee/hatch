@@ -160,7 +160,7 @@ class NativeAppRunner(
 
         override fun setRoute(route: String) {}
 
-        /** The platform UI opens the App (`apps.navigate`, 1.2). */
+        /** The platform UI opens the App (`apps.navigate`). */
         override fun openApp(slug: String, route: String): Boolean {
             // A route the platform UI would drop opens nothing: the App hears so, not ok.
             if (token == null || !HostContract.navigable(route)) return false

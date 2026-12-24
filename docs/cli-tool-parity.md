@@ -166,7 +166,7 @@ actions belong to the native host and have no CLI command:
 
 ## The platform UI's instance picker: host-bound exceptions
 
-The instance picker (contract 1.5) manages what a native app keeps on its
+The instance picker manages what a native app keeps on its
 device: the instances it signs in to and their sessions. It adds no RPC and
 has no CLI command of its own; the CLI does the same for its own profiles:
 
@@ -189,7 +189,7 @@ How the platform UI lays itself out on the device it runs on has no CLI
 command, since it changes nothing on the instance and the CLI has no
 screen to lay out:
 
-- Folds (contract 1.7, `hatch.host.window.changed`) report where the
+- Folds (`hatch.host.window.changed`) report where the
   device's display folds, so the UI places its columns on either side.
 - Open beside shows a running App in a second column of the same window.
   The App runs as when Apps opens it, and Apps stay reachable from the CLI

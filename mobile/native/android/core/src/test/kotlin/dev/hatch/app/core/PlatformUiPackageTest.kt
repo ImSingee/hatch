@@ -26,7 +26,7 @@ class PlatformUiPackageTest {
             "build" to 3,
             "hostApi" to mapOf("major" to 1, "minor" to 1),
             "commit" to "30741956de20bfd3f603085a9257ad08589096b5",
-            "nshVersion" to "0.7.0",
+            "nshVersion" to "0.11.0",
             "sha256" to SumHasher().also { it.update(bytes) }.hexDigest(),
             "size" to (size ?: bytes.size),
             "keyId" to "0123456789abcdef",
@@ -247,6 +247,11 @@ class PlatformUiPackageTest {
             PlatformUiRefusal.UnreadableHeader,
             PlatformUiCheck.refusal(PlatformUiPackageInfo.NSH_APP_ID, version, info, 1..1, "not a package".toByteArray(), grant),
         )
+        // No instance signs a package in format 1.
+        val first = nshpkg("""{"capabilities":{}}""")
+        assertTrue(PlatformUiCheck.declaredCapabilities(first) is PlatformUiCheck.DeclaredCapabilities.Read)
+        first[4] = 1
+        assertEquals(PlatformUiCheck.DeclaredCapabilities.Refused(PlatformUiRefusal.UnreadableHeader), PlatformUiCheck.declaredCapabilities(first))
         // The host's grant as it ships it, as JSON.
         assertNotNull(PlatformUiGrant.fromJson("""{"picker":true,"openUrl":{"schemes":["https"]}}""".toByteArray()))
         assertNull(PlatformUiGrant.fromJson("""{"picker":true,"picker":false}""".toByteArray()))
@@ -342,13 +347,13 @@ class PlatformUiPackageTest {
 
         fun grant(name: String): PlatformUiGrant = PlatformUiGrant.read((VECTORS["grants"] as StrictJson.Obj)[name]!!)
 
-        /** A package laid out as NSH 0.7.0 writes one: `NSHP`, format 1, the header's length, the header, the files, a signature. */
+        /** A package laid out as NSH 0.11.0 writes one: `NSHP`, format 2, the header's length, the header, the files, a signature. */
         fun nshpkg(header: String): ByteArray {
             val json = header.toByteArray()
             val length = json.size
             val prefix =
                 "NSHP".toByteArray() +
-                    byteArrayOf(1, 0, 0, 0, length.toByte(), (length shr 8).toByte(), (length shr 16).toByte(), (length shr 24).toByte())
+                    byteArrayOf(2, 0, 0, 0, length.toByte(), (length shr 8).toByte(), (length shr 16).toByte(), (length shr 24).toByte())
             return prefix + json + ByteArray(64)
         }
     }

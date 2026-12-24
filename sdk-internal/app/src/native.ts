@@ -75,8 +75,7 @@ export function initialRoute(): string {
  * deploy and rollback (a rolled-back version is a newer build of older code).
  * The native shells pass the package's; the web player passes the build of
  * the activation that served its page, the same number. Null where the shell
- * does not say: a web player page deployed before the platform named it
- * (until the App is deployed again). Use it, not NSH's `appInfo().build`,
+ * does not say. Use it, not NSH's `appInfo().build`,
  * which is the build the bundle was compiled with and stays 1.
  */
 export function packageBuild(): number | null {
@@ -128,8 +127,7 @@ export async function openApp(slug: string, route = ''): Promise<void> {
  * What the running shell says about native capabilities: those the App can
  * use here (`capabilities`: offered by the shell and granted to the App),
  * each set alone, and the shell's capability catalog version. The web
- * player offers none; a shell from before grants answers `capabilities`
- * only.
+ * player offers none.
  */
 export type NativeSupport = {
   capabilities: string[];

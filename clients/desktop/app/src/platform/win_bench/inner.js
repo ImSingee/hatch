@@ -3,7 +3,7 @@ import { target } from 'nsh:rt';
 import { bindProp, element, prop, setup } from 'nsh:rt';
 import { host, mount, signal } from 'nsh';
 
-target?.('0.10.1');
+target?.('0.11.0');
 setup(null, null, null, null, '{"id":"com.example.inner","name":"inner"}');
 
 mount(() => {

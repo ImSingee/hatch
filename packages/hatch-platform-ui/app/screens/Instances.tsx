@@ -1,5 +1,5 @@
 /**
- * The instance picker (contract 1.5, capability `instances`): the screens
+ * The instance picker (capability `instances`): the screens
  * of an engine the host started, signed out, from its built-in copy. The
  * user adds an instance by its address (the host checks that it is a
  * Hatch instance before it saves it), signs in to one through the native

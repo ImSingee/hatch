@@ -2,7 +2,7 @@
  * The Desk, as the Web Desk and the Mobile home show it: the widgets of a
  * dashboard, one dashboard at a time with dots to page between them,
  * refreshed now or every so often, and the pinned Apps. A native widget
- * runs as a session of its App on the host (contract 1.2), shown in its
+ * runs as a session of its App on the host, shown in its
  * card; a web widget in a web view signed in to the instance. Widgets run
  * only while the Desk is on screen. Dashboards and their layouts are made
  * and edited on the Web.

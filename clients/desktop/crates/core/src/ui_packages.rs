@@ -399,8 +399,8 @@ impl PlatformUiPackages {
         }
     }
 
-    /// Removes every package file and asset directory but the cached
-    /// package's, and what downloads a crash ended left.
+    /// Removes every package file but the cached package's, and what
+    /// downloads a crash ended left.
     fn prune(&self, shared: &Shared, key: &str) {
         let keep = self.cached(key).map(|info| info.sha256);
         if let Ok(entries) = std::fs::read_dir(self.directory(key)) {
@@ -416,20 +416,6 @@ impl PlatformUiPackages {
                     } else {
                         std::fs::remove_file(entry.path())
                     };
-                }
-            }
-        }
-        // `<assets>/<app id>/<sha256>/`, as NSH writes them.
-        if let Ok(apps) = std::fs::read_dir(self.assets(key)) {
-            for app in apps.flatten() {
-                for package in std::fs::read_dir(app.path())
-                    .into_iter()
-                    .flatten()
-                    .flatten()
-                {
-                    if Some(package.file_name().to_string_lossy().as_ref()) != keep.as_deref() {
-                        let _ = std::fs::remove_dir_all(package.path());
-                    }
                 }
             }
         }
@@ -542,11 +528,17 @@ impl PlatformUiPackages {
             return None;
         }
         self.prune(&shared, key);
-        let info = self.cached(key)?;
+        let Some(info) = self.cached(key) else {
+            prune_assets(&self.assets(key), &[]);
+            return None;
+        };
         let bytes = self.read(key, &info)?;
         let trust = self.trust_in(&shared, key);
         match self.open(&trust, &self.assets(key), &info, &bytes, true) {
-            Ok(loaded) => Some(Arc::new(ChosenPackage { info, loaded })),
+            Ok(loaded) => {
+                prune_assets(&self.assets(key), &[&loaded.assets]);
+                Some(Arc::new(ChosenPackage { info, loaded }))
+            }
             Err(Unverified::Refused(why)) => {
                 log::warn!(
                     "hatch: the cached platform UI {} is refused: {why}",
@@ -833,6 +825,21 @@ impl PlatformUiPackages {
             info.version
         );
         Ok(Refreshed::Staged)
+    }
+}
+
+/// Removes every package's assets under `root` but those `kept`. NSH names
+/// the directories (`<root>/<app id>/<package identity>/`), and a package's
+/// identity is not its file's SHA-256 when the file is compressed: what a
+/// verified package says ([`nsh_engine::LoadedPackage::assets`]) counts.
+pub(crate) fn prune_assets(root: &Path, kept: &[&Path]) {
+    let entries = |dir: &Path| std::fs::read_dir(dir).into_iter().flatten().flatten();
+    for app in entries(root) {
+        for package in entries(&app.path()).map(|entry| entry.path()) {
+            if !kept.iter().any(|assets| assets.starts_with(&package)) {
+                let _ = std::fs::remove_dir_all(package);
+            }
+        }
     }
 }
 

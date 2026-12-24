@@ -5,8 +5,8 @@ import kotlin.math.roundToLong
 
 /**
  * Where the display folds across the platform UI's engine, as the host
- * reports it in `hatch.host.window.changed` (contract 1.7,
- * `docs/platform-ui-host.md`, "Folds"). The app reads Jetpack
+ * reports it in `hatch.host.window.changed`
+ * (`docs/platform-ui-host.md`, "Folds"). The app reads Jetpack
  * WindowManager's `FoldingFeature`s into [Region]s; this maps them to the
  * payload, as the iOS host's `WindowFolds` does.
  */
@@ -62,9 +62,6 @@ object WindowFolds {
 
     /** The largest coordinate the UI takes (`MAX_POINTS`). */
     private const val MAX_POINTS = 100_000.0
-
-    /** The first contract minor whose UI reads `window.changed`. */
-    const val CONTRACT_MINOR = 7
 
     /**
      * The folds [regions] report, at the half dp layout places views on: a
@@ -137,9 +134,9 @@ object WindowFolds {
      * What the host tells one engine about folds (each engine's host has its
      * own, so a new engine hears nothing before its own `hello`). The app reads the
      * window's layout whenever it changes and the view moves; the engine
-     * hears only a change of the folds, and only once its UI said `hello`
-     * for a minor that reads them. At that `hello` it gets the folds as they
-     * are then, whatever changed before.
+     * hears only a change of the folds, and only once its UI said `hello`.
+     * At that `hello` it gets the folds as they are then, whatever changed
+     * before.
      */
     class Reporter {
         /** The folds read last; null before the first read. */
@@ -154,14 +151,9 @@ object WindowFolds {
             return if (listening) payloadOf(next) else null
         }
 
-        /**
-         * A new engine's UI said `hello` with [contractMinor]: the payload to
-         * send it, or null for a UI that predates folds (it would never
-         * listen, and the event would only wait in the engine).
-         */
-        fun hello(contractMinor: Int?): Map<String, Any?>? {
-            listening = (contractMinor ?: 0) >= CONTRACT_MINOR
-            if (!listening) return null
+        /** A new engine's UI said `hello`: the payload to send it. */
+        fun hello(): Map<String, Any?> {
+            listening = true
             // What it is told before the first read: no folds, which a read of none then does not repeat.
             val told = folds ?: emptyList<Region>().also { folds = it }
             return payloadOf(told)

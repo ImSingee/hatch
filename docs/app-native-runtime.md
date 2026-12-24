@@ -86,7 +86,7 @@ use the same release and compiler as a deploy.
 ## Toolchain
 
 The platform runs one pinned NSH release, `NSH_VERSION` in
-`src/server/apps/native/nsh-toolchain.ts` (0.10.1). It finds `nsh` at
+`src/server/apps/native/nsh-toolchain.ts` (0.11.0). It finds `nsh` at
 `HATCH_NSH_BIN`, then on `PATH`, `~/.local/bin`, `~/.nsh/bin` and
 `/opt/nsh/bin`, and refuses any binary whose `nsh --version` differs; the
 error says how to install the pinned release. The Docker image installs the
@@ -113,21 +113,22 @@ store below keeps every version's files. The image carries only the pinned
 The native shells are released apart from the platform, and people update
 the platform and their apps separately, so an upgrade goes in two steps:
 
-1. **The apps first.** The Mobile app (`mobile/native/nsh-sdk.json`, and the
-   `com.longbridge.nsh:nsh` coordinate in
-   `mobile/native/android/runtime/build.gradle`) and the macOS app
-   (`desktop/src-tauri/Cargo.toml`) move to the new runtime and are
+1. **The apps first.** The iOS and Android apps
+   (`mobile/native/nsh-sdk.json`, and the `com.longbridge.nsh:nsh` coordinate
+   in `clients/android/app/build.gradle` and
+   `mobile/native/android/runtime/build.gradle`) and the desktop app
+   (`clients/desktop/Cargo.toml`) move to the new runtime and are
    released while the platform still builds with the old one. A newer runtime
    runs the packages older releases built, their bytecode too while its
    format is unchanged (`hatch-nshpkg version` prints it). An App whose own
    code (`app/custom/`) uses an NSH API the new release removed stops loading
    on the new apps (it still runs on the web); its source must change first
-   (`skills/app-compatibility`). A package keeps its imports of NSH modules
+   (`skills/building-apps/references/frontend-native.md`). A package keeps its imports of NSH modules
    as written, so searching every deployment's package input finds these
-   Apps before the apps are released. For the APIs NSH 0.8 removed:
+   Apps before the apps are released. For an export `Name` of `nsh`:
 
    ```bash
-   rg -l -P 'import\{[^}]*\bShare\b[^}]*\}from"nsh"|import\{[^}]*\b(Switch|SegmentedControl|DateTimePicker)\b[^}]*\}from"nsh/mobile"' \
+   rg -l -P 'import\{[^}]*\bName\b[^}]*\}from"nsh"' \
      "$HATCH_DATA_DIR"/artifacts/*/*/native-package/files/bundle.js
    ```
 
@@ -137,11 +138,9 @@ the platform and their apps separately, so an upgrade goes in two steps:
 2. **Then the platform.** A package needs the runtime it was built with or a
    newer one, so once the platform builds with the new release, its new
    deployments open only in apps that have it. An older app refuses such a
-   package. The macOS app shows the App page the platform serves, so even an
-   old one asks the person to update the app (the page reads the refusal,
-   `runtimeOutdated`); the Mobile app does the same from the release that
-   moved it to NSH 0.8.1, and an earlier Mobile build shows NSH's own
-   sentence ("the package needs runtime … or newer"). A test keeps the
+   package and asks the person to update the app: it knows NSH's words for a
+   package that needs a newer runtime, and for a package format it does not
+   read (`incompatible_package` in `docs/platform-ui-host.md`). A test keeps the
    platform's pin at or below the apps' runtimes. The Builder moves with the
    platform: a build from the other release is refused, and retrying it on
    the upgraded Builder works. A `--local` deploy needs the new `nsh` on
@@ -267,8 +266,7 @@ trust, so it publishes their runtime files (the runtime module, the engine
 SHA-256 over every file name and its bytes, write-once
 (`publishRuntimeSet`). No package can replace or add a file another App's
 player loads. Deployments share a set only when every runtime file name and
-its bytes match, as with the same NSH release and the same side modules. Deployments
-built before sets keep their flat `<version>/` files.
+its bytes match, as with the same NSH release and the same side modules.
 
 ## Signed packages
 
@@ -439,7 +437,7 @@ anything is signed under it. That is a separate, deliberate migration with
 no command. A leaked root key means resetting every shell's trust.
 
 `hatch-nshpkg` (`packages/hatch-nshpkg`) is built on the `nsh-package` crate
-of the pinned release (`=0.10.1`) from the repository's source and
+of the pinned release (`=0.11.0`) from the repository's source and
 `Cargo.lock`, in the Dockerfile's `nshpkg` stage and in CI; locally,
 `pnpm nshpkg:build` puts it in `bin/` (or set `HATCH_NSHPKG_BIN`).
 
@@ -476,8 +474,7 @@ page needs no import map and no blob script. The build fails when
 `nsh package` writes a module that is not linked (its description lacks
 `"linked": true`): that module imports NSH by bare names, which the page's
 `script-src 'self'` cannot resolve, and the App would fail to start after a
-ready deploy (NSH 0.8.0 and 0.8.1 package every TSX App that way,
-longbridge/nsh#4085).
+ready deploy (longbridge/nsh#4085).
 
 Code the App imports lazily (`import()`) is a chunk. `nsh package` moves the
 `nsh/base` parts only chunks use (pickers, the editor, ...) out of the

@@ -81,8 +81,8 @@ const KIND: Record<TextFieldKind, InputBehaviour> = {
     autoCapitalize: 'none',
     autoCorrect: false,
   },
-  tel: { keyboardType: 'phone-pad', autoComplete: 'tel' },
-  search: { returnKeyType: 'search', autoComplete: 'off' },
+  tel: { keyboardType: 'phone-pad', autoComplete: 'tel', autoCorrect: false },
+  search: { returnKeyType: 'search', autoComplete: 'off', autoCorrect: false },
   name: { autoComplete: 'name', autoCapitalize: 'words', autoCorrect: false },
   code: { autoCapitalize: 'none', autoCorrect: false, autoComplete: 'off' },
 };

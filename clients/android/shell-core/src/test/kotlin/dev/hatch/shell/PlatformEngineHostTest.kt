@@ -116,9 +116,8 @@ class PlatformEngineHostTest {
 
     /**
      * Every engine, the picker too, lists `window` and hears where the
-     * display folds (1.7): once its UI said `hello` for a minor that reads
-     * folds, with the folds read before, then on each change. A UI before
-     * 1.7 hears nothing.
+     * display folds: once its UI said `hello`, with the folds read before,
+     * then on each change.
      */
     @Test
     fun anEngineHearsTheFoldsOnceItsUiReadsThem() = runTest {
@@ -130,7 +129,8 @@ class PlatformEngineHostTest {
             engine.start()
             engine.foldsRead(listOf(fold))
             assertTrue(events.sent.isEmpty(), "sent before hello")
-            val hello = engine.obj(HostCall.Hello, mapOf("contract" to mapOf("major" to 1, "minor" to 7)))
+            val hello = engine.obj(HostCall.Hello, mapOf("contract" to mapOf("major" to 1, "minor" to 12)))
+            assertEquals(12, engine.uiMinor)
             assertTrue("window" in (hello["capabilities"] as List<*>), "$hello")
             val told = events.sent.single { it.first == "hatch.host.window.changed" }.second as Map<*, *>
             assertEquals(1, (told["folds"] as List<*>).size)
@@ -140,12 +140,6 @@ class PlatformEngineHostTest {
             assertEquals(3, events.names().count { it == "hatch.host.window.changed" })
             engine.stop()
         }
-        events.sent.clear()
-        val old = engine(Role.Picker)
-        old.start()
-        old.obj(HostCall.Hello, mapOf("contract" to mapOf("major" to 1, "minor" to 6)))
-        old.foldsRead(listOf(fold))
-        assertTrue("hatch.host.window.changed" !in events.names())
     }
 
     /**
@@ -166,15 +160,13 @@ class PlatformEngineHostTest {
         val feed = AnnouncementFeed(server, AnnouncementClient("android", "1.0", "1", "stable", "15"), FakeHttp { null }, store, this)
         for (role in listOf(Role.Picker, Role.SignedIn(origin))) {
             for (announcements in listOf(null, feed)) {
-                for (minor in listOf(8, 9)) {
-                    events.sent.clear()
-                    val engine =
-                        PlatformEngineHost(role, instances, InstanceClient(http), events, services, "1.0", this, announcements)
-                    val hello = engine.obj(HostCall.Hello, mapOf("contract" to mapOf("major" to 1, "minor" to minor)))
-                    assertEquals(announcements != null, "announcements" in (hello["capabilities"] as List<*>))
-                    assertEquals(announcements != null && minor == 9, "hatch.host.announcements.changed" in events.names())
-                    engine.stop()
-                }
+                events.sent.clear()
+                val engine =
+                    PlatformEngineHost(role, instances, InstanceClient(http), events, services, "1.0", this, announcements)
+                val hello = engine.obj(HostCall.Hello, mapOf("contract" to mapOf("major" to 1, "minor" to 11)))
+                assertEquals(announcements != null, "announcements" in (hello["capabilities"] as List<*>))
+                assertEquals(announcements != null, "hatch.host.announcements.changed" in events.names())
+                engine.stop()
             }
         }
     }
@@ -229,7 +221,7 @@ class PlatformEngineHostTest {
     }
 
     /**
-     * Push (1.3) has no channel on Android yet: `hello` lists no `push`, so
+     * Push has no channel on Android yet: `hello` lists no `push`, so
      * the UI says push is not available here, and the calls are refused. A
      * provider plugged in serves them as the contract says.
      */
@@ -340,11 +332,11 @@ class PlatformEngineHostTest {
         setUp()
         val engine = engine(Role.SignedIn(origin))
         // An engine whose sessions are not set up runs no App, and says so with a contract code.
-        assertEquals("package_unavailable", (engine.obj(HostCall.AppsOpen, mapOf("appId" to "a1", "slug" to "notes", "name" to "Notes", "runtime" to "native"))["error"] as Map<*, *>)["code"])
+        assertEquals("package_unavailable", (engine.obj(HostCall.AppsOpen, mapOf("appId" to "a1", "slug" to "notes", "name" to "Notes", "runtime" to "native", "surface" to "app"))["error"] as Map<*, *>)["code"])
         val launcher = AppSessionsTest.Launcher()
         val closed = mutableListOf<Pair<String, String>>()
         engine.apps = AppSessions(launcher, 3, backgroundScope, { id, reason -> closed += id to reason }, { _, _ -> }, now = { 0L })
-        val opened = engine.obj(HostCall.AppsOpen, mapOf("appId" to "a1", "slug" to "notes", "name" to "Notes", "runtime" to "native"))
+        val opened = engine.obj(HostCall.AppsOpen, mapOf("appId" to "a1", "slug" to "notes", "name" to "Notes", "runtime" to "native", "surface" to "app"))
         val sessionId = assertNotNull(opened["sessionId"] as? String)
         // A request the contract cannot read finds no App, as the contract answers it.
         assertEquals("not_found", (engine.obj(HostCall.AppsOpen, mapOf("slug" to "notes"))["error"] as Map<*, *>)["code"])

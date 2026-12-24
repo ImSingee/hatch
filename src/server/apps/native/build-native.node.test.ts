@@ -190,7 +190,7 @@ describe('the pinned NSH release', () => {
       await fs.readFile('mobile/native/nsh-sdk.json', 'utf8'),
     ) as { version: string };
     const desktop = /^nsh-engine = \{ version = "=(\d+\.\d+\.\d+)"/m.exec(
-      await fs.readFile('desktop/src-tauri/Cargo.toml', 'utf8'),
+      await fs.readFile('clients/desktop/Cargo.toml', 'utf8'),
     )?.[1];
     expect(atLeast(mobile.version, NSH_VERSION)).toBe(true);
     expect(desktop && atLeast(desktop, NSH_VERSION)).toBe(true);
@@ -324,8 +324,7 @@ describe.skipIf(!nshAvailable())(
     });
 
     it('fails the deploy when nsh packages a web module that is not linked', async () => {
-      // NSH 0.8.0 and 0.8.1 package every TSX App this way
-      // (longbridge/nsh#4085): the module imports NSH by bare names, which
+      // NSH has packaged TSX Apps this way (longbridge/nsh#4085): the module imports NSH by bare names, which
       // the player's script policy cannot resolve. The pinned nsh stands in
       // for such a release with `linked` dropped from its package.
       const real = nshBinary();

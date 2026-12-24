@@ -1,7 +1,7 @@
 /**
  * The user's language on every client (`UpdateInterfacePreferences`, the
  * Web's Settings → Appearance → Language): read once a user signs in, shown
- * in the UI (`apply`), and handed to the host (`language.changed`, 1.4) so
+ * in the UI (`apply`), and handed to the host (`language.changed`) so
  * its own screens follow. Until the user picks one, each client follows its
  * device; so do the UI and the host once the user signs out, or when the
  * language of a user who just signed in cannot be read.

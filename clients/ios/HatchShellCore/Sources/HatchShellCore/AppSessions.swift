@@ -24,7 +24,7 @@ public struct WidgetUnits: Equatable, Sendable {
     public var json: [String: Any] { ["w": w, "h": h] }
 }
 
-/// `apps.open`'s `widget` (1.2): the Desk placement a `widget:<id>` surface
+/// `apps.open`'s `widget`: the Desk placement a `widget:<id>` surface
 /// shows, and its units at the open.
 public struct WidgetOpen: Equatable, Sendable {
     /// The widget's id in the App's manifest.
@@ -48,8 +48,7 @@ public struct WidgetOpen: Equatable, Sendable {
 }
 
 /// What the platform UI asks `apps.open` for (`docs/platform-ui-host.md`,
-/// "App sessions"). A 1.0 request names only `appId` and `route`: an `app`
-/// surface of an App the host looks up itself.
+/// "App sessions").
 public struct AppOpenRequest: Equatable, Sendable {
     public let appId: String
     public let slug: String?
@@ -85,15 +84,15 @@ public struct AppOpenRequest: Equatable, Sendable {
             }
         }
         guard let slug = optional("slug", limit: 191), let name = optional("name", limit: 1024),
-            let runtime = optional("runtime", limit: 64), let surface = optional("surface", limit: 256),
+            let runtime = optional("runtime", limit: 64), let surface = input["surface"] as? String,
+            surface.utf8.count <= 256,
             let route = optional("route", limit: HostBridge.maxRouteLength)
         else { return nil }
-        let shown = surface ?? "app"
         var widget: WidgetOpen?
-        if shown.hasPrefix("widget:") {
+        if surface.hasPrefix("widget:") {
             // A widget surface names a valid widget and comes with its
             // placement and units.
-            let widgetId = String(shown.dropFirst("widget:".count))
+            let widgetId = String(surface.dropFirst("widget:".count))
             guard WidgetOpen.isName(widgetId), let open = input["widget"] as? [String: Any],
                 let instanceId = open["instanceId"] as? String, WidgetOpen.isName(instanceId),
                 let units = WidgetUnits.read(open["units"])
@@ -101,7 +100,7 @@ public struct AppOpenRequest: Equatable, Sendable {
             widget = WidgetOpen(widgetId: widgetId, instanceId: instanceId, units: units)
         }
         return AppOpenRequest(
-            appId: appId, slug: slug, name: name, runtime: runtime, surface: shown, route: route ?? "", widget: widget)
+            appId: appId, slug: slug, name: name, runtime: runtime, surface: surface, route: route ?? "", widget: widget)
     }
 }
 
@@ -159,12 +158,14 @@ public struct AppOpenFailure: Error, Equatable, CustomStringConvertible {
     }
 
     /// The trust store refused the package. NSH says so in words: a package
-    /// for a newer runtime, or older than a build the store accepted, is
-    /// incompatible; any other refusal (its signature, a revoked or unknown
-    /// key, a damaged file) is a failed verification.
+    /// for a newer runtime (or in a format this one does not read), or older
+    /// than a build the store accepted, is incompatible; any other refusal
+    /// (its signature, a revoked or unknown key, a damaged file) is a failed
+    /// verification.
     public static func refused(_ message: String) -> AppOpenFailure {
         let incompatible = [
             "or newer; the host runs", "or newer; this runtime is", "a newer runtime does",
+            "this runtime reads", "this runtime knows",
             "which the host does not link", "is older than build", "is not newer than the installed build",
         ]
         let code = incompatible.contains { message.contains($0) } ? incompatiblePackage : untrustedPackage
@@ -194,7 +195,7 @@ extension AppSessionRunner {
     public func widgetRefresh(requestId: String) {}
 }
 
-/// What a widget engine said, for the `widgets.*` events (1.2).
+/// What a widget engine said, for the `widgets.*` events.
 public enum WidgetReport: Equatable, Sendable {
     /// Its entry module ran.
     case started
@@ -248,7 +249,7 @@ public protocol AppSurfaceSlot: AnyObject {
 /// sessions' ends (`apps.closed`). The Desk's rules decide how many App
 /// sessions run (`RunLedger`): at the limit the session shown least
 /// recently ends (`evicted`), and one off screen ends (`closed`) once it
-/// waited the user's background minutes. Desk widgets (1.2) run as
+/// waited the user's background minutes. Desk widgets run as
 /// sessions of their own, one per placement, counted apart: the UI runs
 /// them only while the Desk shows, so they never evict an App, never wait
 /// out the background minutes and end only when the UI closes them, past
@@ -365,7 +366,7 @@ public final class AppSessions {
         return answer
     }
 
-    /// `apps.open` for a page of the instance (1.10): a session of its own
+    /// `apps.open` for a page of the instance: a session of its own
     /// each time, so a page never shows another's address. It counts as an
     /// App does; the App the user came from was on screen last, so it is
     /// the last one a page ends.

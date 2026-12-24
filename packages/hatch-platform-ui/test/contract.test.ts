@@ -273,10 +273,7 @@ describe('host contract', () => {
     ])
       expect(() => readAppsOpen(bad)).toThrow(HostContractError);
     expect(readAppsAttach({ attached: false })).toEqual({ attached: false });
-    // 1.0 defined no answer: one without `attached` is attached.
-    expect(readAppsAttach(null)).toEqual({ attached: true });
-    expect(readAppsAttach({})).toEqual({ attached: true });
-    for (const bad of ['yes', { attached: 'no' }])
+    for (const bad of [null, {}, 'yes', { attached: 'no' }])
       expect(() => readAppsAttach(bad)).toThrow(HostContractError);
     expect(readAppsClosed({ sessionId: 's1', reason: 'evicted' })).toEqual({
       sessionId: 's1',
@@ -296,7 +293,7 @@ describe('host contract', () => {
     ).toEqual(['apps.open', 'apps.attach', 'apps.close']);
   });
 
-  it('reads the widget events of contract 1.2, and drops those it cannot use', () => {
+  it('reads the widget events, and drops those it cannot use', () => {
     expect(
       readHello(hello({ min: 1, max: 1 }, ['apps.open', 'widgets']))
         .capabilities,
@@ -338,7 +335,7 @@ describe('host contract', () => {
       expect(readAppsNavigate(bad)).toBeNull();
   });
 
-  it('reads push answers (1.3), with codes and permissions to come', () => {
+  it('reads push answers, with codes and permissions to come', () => {
     expect(readHello(hello({ min: 1, max: 1 }, ['push'])).capabilities).toEqual(
       ['push'],
     );
@@ -372,7 +369,7 @@ describe('host contract', () => {
       expect(() => readPushOpened(bad)).toThrow(HostContractError);
   });
 
-  it('reads the 1.6 link event, by its shape only', () => {
+  it('reads the link event, by its shape only', () => {
     expect(
       readHello(hello({ min: 1, max: 1 }, ['links'])).capabilities,
     ).toEqual(['links']);
@@ -391,7 +388,7 @@ describe('host contract', () => {
       expect(() => readLinkOpen(bad)).toThrow(HostContractError);
   });
 
-  it('reads the 1.11 commands, and passes over one it does not know', () => {
+  it('reads the commands, and passes over one it does not know', () => {
     expect(
       readHello(hello({ min: 1, max: 1 }, ['commands'])).capabilities,
     ).toEqual(['commands']);
@@ -402,13 +399,13 @@ describe('host contract', () => {
       expect(() => readCommand(bad)).toThrow(HostContractError);
   });
 
-  it('reads the 1.8 downloads capability', () => {
+  it('reads the downloads capability', () => {
     expect(
       readHello(hello({ min: 1, max: 1 }, ['downloads'])).capabilities,
     ).toEqual(['downloads']);
   });
 
-  it('reads the 1.7 folds, and drops the ones it cannot lay out around', () => {
+  it('reads the folds, and drops the ones it cannot lay out around', () => {
     expect(
       readHello(hello({ min: 1, max: 1 }, ['window'])).capabilities,
     ).toEqual(['window']);
@@ -450,7 +447,7 @@ describe('host contract', () => {
       expect(() => readWindowChanged(bad)).toThrow(HostContractError);
   });
 
-  it('reads the 1.4 answers, from a host that answers sign-out with nothing', () => {
+  it('reads the answers, from a host that answers sign-out with nothing', () => {
     const all = ['session.signOut', 'theme', 'language', 'licenses'];
     expect(readHello(hello({ min: 1, max: 1 }, all)).capabilities).toEqual(all);
     expect(readSessionSignOut({ signedOut: false })).toEqual({
@@ -488,7 +485,7 @@ describe('host contract', () => {
       expect(() => readLicensesShow(bad)).toThrow(HostContractError);
   });
 
-  it('reads the instance picker (1.5), one row per instance', () => {
+  it('reads the instance picker, one row per instance', () => {
     const all = ['instances', 'instances.choose'];
     expect(readHello(hello({ min: 1, max: 1 }, all)).capabilities).toEqual(all);
     const avery = { id: 'u1', name: 'Avery', email: null };
@@ -670,7 +667,7 @@ describe('host contract', () => {
   it('grants every host call the UI and @hatch/ui make', () => {
     const granted = platformUiCapabilities().host as string[];
     expect([...granted].sort()).toEqual([...GRANTED_HOST_CALLS].sort());
-    // The 1.5 names hosts answer, spelled out: renaming one breaks hosts.
+    // The names hosts answer, spelled out: renaming one breaks hosts.
     expect(granted).toEqual(
       expect.arrayContaining([
         'hatch.host.instances.list',

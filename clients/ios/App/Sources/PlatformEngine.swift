@@ -168,15 +168,15 @@ final class PlatformEngine: EngineEvents {
     /// Whether the UI called `hello` for the major this host serves: it
     /// runs, and keeps events for its listeners from then on.
     private(set) var listening = false
-    /// Runs at the UI's first such `hello`, with the minor it declared.
-    var onHello: ((_ contractMinor: Int?) -> Void)?
+    /// Runs at the UI's first such `hello`.
+    var onHello: (() -> Void)?
 
-    func helloReceived(contractMajor: Int?, contractMinor: Int?) {
+    func helloReceived(contractMajor: Int?) {
         watch?.hello(contractMajor: contractMajor)
         // A UI of another major is replaced by the built-in copy.
         guard !listening, contractMajor == HostContract.major else { return }
         listening = true
-        onHello?(contractMinor)
+        onHello?()
     }
 
     /// Stops the engine: it is released with its view.

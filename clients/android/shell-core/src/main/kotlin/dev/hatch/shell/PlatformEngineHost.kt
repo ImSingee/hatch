@@ -64,6 +64,13 @@ class PlatformEngineHost(
     /** A refused call: NSH rejects it with this message. */
     class Refusal(message: String) : Exception(message)
 
+    /**
+     * The contract minor the UI said in `hello`, null before it and for one that said none: what a UI older than this
+     * host does not know is held back by it ("Contract version"). Nothing is yet.
+     */
+    var uiMinor: Int? = null
+        private set
+
     /** False once the engine stopped: its late calls change nothing. */
     var running = true
         private set
@@ -139,11 +146,11 @@ class PlatformEngineHost(
             HostCall.Hello -> {
                 val contract = input["contract"] as? Map<*, *>
                 val major = (contract?.get("major") as? Number)?.toInt()
+                uiMinor = (contract?.get("minor") as? Number)?.toInt()
                 events.helloReceived(major)
                 // NSH keeps the event until the UI listens.
-                val minor = (contract?.get("minor") as? Number)?.toInt()
-                folds.hello(minor)?.let { events.send(HostEvent.WindowChanged.wire, it) }
-                announcements?.hello(minor)?.let { events.send(HostEvent.AnnouncementsChanged.wire, it) }
+                events.send(HostEvent.WindowChanged.wire, folds.hello())
+                announcements?.let { events.send(HostEvent.AnnouncementsChanged.wire, it.hello()) }
                 HostContract.hello(role, implemented, "Hatch", hostVersion)
             }
             HostCall.SessionGet -> origin?.let { instances.sessionAnswer(it) }
@@ -266,7 +273,7 @@ class PlatformEngineHost(
     }
 
     /**
-     * `session.signOut`, in the order of `docs/platform-ui-host.md` (1.4):
+     * `session.signOut`, in the order of `docs/platform-ui-host.md`:
      * the App sessions end (each with `apps.closed` `signed_out`), what
      * their Apps saved on the device is moved aside, then the push
      * registration and the session on the instance go, then

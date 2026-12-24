@@ -4,7 +4,7 @@ import OSLog
 import UIKit
 import WebKit
 
-/// A web App's session, or that of a page of the instance (1.10): one web
+/// A web App's session, or that of a page of the instance: one web
 /// view of its own, signed in with a handoff of its own
 /// (`AuthService.CreateHandoff`) and kept on the App's page, or on the
 /// instance's pages (`WebSurface`). Its cookies live in a store no other view shares and

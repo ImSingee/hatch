@@ -166,7 +166,7 @@ struct Announcement {
     /// It shows from `starts_at` until just before `ends_at`.
     starts_at: u64,
     ends_at: u64,
-    /// As the platform UI reads it (contract 1.9).
+    /// As the platform UI reads it.
     entry: Value,
 }
 

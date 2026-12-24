@@ -1,6 +1,6 @@
 /**
  * One sign-in page's state: the host's device login to one instance
- * (contract 1.5, `signIn.begin`, `signIn.cancel`, `signIn.ended`), from
+ * (`signIn.begin`, `signIn.cancel`, `signIn.ended`), from
  * the start to the code the user approves in the browser, to how it ended.
  */
 import { signal } from '@hatch/ui';

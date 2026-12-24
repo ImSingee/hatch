@@ -301,7 +301,7 @@ function Overview(props: {
     }
   };
 
-  // The host shows its instance picker (1.5): it may stop this engine.
+  // The host shows its instance picker: it may stop this engine.
   const chooseInstance = host.chooseInstance;
   const choosing = signal(false);
   const switchInstance = async (choose: () => Promise<boolean>) => {
@@ -599,7 +599,7 @@ function Swatch(props: { color: string }): JSX.Element {
 }
 
 /** The user's theme and accent, which every client draws (the host
- * applies them: `theme`, 1.4). */
+ * applies them: `theme`). */
 function Appearance(props: { ctx: Ctx; theme: ThemeStore }) {
   const { ctx } = props;
   ctx.showsAt(() => '/settings/appearance');

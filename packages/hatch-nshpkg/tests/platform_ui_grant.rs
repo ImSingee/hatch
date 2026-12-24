@@ -1,5 +1,5 @@
 //! Checks the platform UI's grant check (check 5 of
-//! `docs/platform-ui-host.md`) against NSH 0.10.1 itself: every vector of
+//! `docs/platform-ui-host.md`) against NSH 0.11.0 itself: every vector of
 //! `packages/hatch-platform-ui/grant-vectors.json`, which `scripts/grant.ts`
 //! and the Swift and Kotlin cores run, is read by NSH's own parse and tried
 //! with NSH's own permission checks. A vector the check covers must allow
@@ -62,6 +62,7 @@ fn probes(declared: &Value, grant: &Value) -> Vec<Probe> {
         ("speech", Access::allows_speech),
         ("notifications", Access::allows_notifications),
         ("audio", Access::allows_audio),
+        ("mediaSession", Access::allows_media_session),
         ("application", Access::allows_application),
         ("homeDir", Access::allows_home_dir),
         ("exit", Access::allows_exit),

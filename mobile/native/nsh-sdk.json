@@ -1,19 +1,19 @@
 {
-  "version": "0.10.1",
+  "version": "0.11.0",
   "ios": {
-    "url": "https://github.com/longbridge/nsh/releases/download/v0.10.1/nsh-embed-ios.zip",
-    "sha256": "58bf9d2789c7b3a522e8135797bb01423ebfb1a9a34c2cf389678264b72cb272"
+    "url": "https://github.com/longbridge/nsh/releases/download/v0.11.0/nsh-embed-ios.zip",
+    "sha256": "3f0803d82c8cc8b9d795c52a884b7a3de4a7d8b7dfe9e7292c8c60e2edc9ecf2"
   },
   "android": {
-    "url": "https://github.com/longbridge/nsh/releases/download/v0.10.1/nsh-embed-android.zip",
-    "sha256": "0ca6a19943dd2a2bbde5deb31962554875a0c6e41e157e8a350dc4931d68b888"
+    "url": "https://github.com/longbridge/nsh/releases/download/v0.11.0/nsh-embed-android.zip",
+    "sha256": "b241c14a66efad45cc1ae0eab13db18245f201ba8e853934e26f4dd0cce7820b"
   },
   "cli-macos-arm64": {
-    "url": "https://github.com/longbridge/nsh/releases/download/v0.10.1/nsh-macos-arm64.tar.gz",
-    "sha256": "cc5d47a2b914517ccf87d1077562daf8c4f1849ae2bd5a885290642f1aa50678"
+    "url": "https://github.com/longbridge/nsh/releases/download/v0.11.0/nsh-macos-arm64.tar.gz",
+    "sha256": "0a226c02f5fed9f2259394f8aabd0ffb5bbdbdf226711ea4be429639ca91761c"
   },
   "cli-linux-x86_64": {
-    "url": "https://github.com/longbridge/nsh/releases/download/v0.10.1/nsh-linux-x86_64.tar.gz",
-    "sha256": "2db39dbf996459f477d34d7ab95e730ec4af1902965fd0b6cb9ea34bc1a18ed6"
+    "url": "https://github.com/longbridge/nsh/releases/download/v0.11.0/nsh-linux-x86_64.tar.gz",
+    "sha256": "518c8536ce9c4bbcf47b5827af70404027a2bb7d287c05f1537d0dbbdd4dc287"
   }
 }

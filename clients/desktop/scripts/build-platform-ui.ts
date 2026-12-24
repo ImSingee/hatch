@@ -14,7 +14,7 @@
  *
  *   pnpm desktop:platform-ui [out]
  *
- * The CLI is `HATCH_DESKTOP_NSH_BIN`, else `~/.nsh-0.10.1/bin/nsh`, else
+ * The CLI is `HATCH_DESKTOP_NSH_BIN`, else `~/.nsh-0.11.0/bin/nsh`, else
  * `nsh` on the path; it must report the pinned release.
  */
 import { spawnSync } from 'node:child_process';
@@ -29,7 +29,7 @@ import {
 } from '../../../packages/hatch-platform-ui/scripts/prepare.ts';
 
 /** The NSH release `clients/desktop/app/Cargo.toml` pins. */
-export const DESKTOP_NSH_VERSION = '0.10.1';
+export const DESKTOP_NSH_VERSION = '0.11.0';
 
 const desktop = fileURLToPath(new URL('..', import.meta.url));
 

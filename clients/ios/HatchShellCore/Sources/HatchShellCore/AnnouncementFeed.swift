@@ -27,12 +27,10 @@ public final class FileAnnouncementStore: AnnouncementStore {
 /// The central server's announcements for the whole app
 /// (`docs/central-server-protocol.md`): asks for them while the app is in
 /// the foreground, keeps the last answer that passed every check, and tells
-/// the running engine what to show (`hatch.host.announcements.changed`,
-/// contract 1.9) as announcements come, start, end and are withdrawn.
+/// the running engine what to show (`hatch.host.announcements.changed`)
+/// as announcements come, start, end and are withdrawn.
 @MainActor
 public final class AnnouncementFeed {
-    /// The first contract minor whose UI reads the event.
-    public static let contractMinor = 9
     static let firstRetry: Int64 = 60_000
     static let longestRetry: Int64 = 6 * 3_600_000
     /// The longest wait before the clock is read again: the user may set it.
@@ -112,11 +110,9 @@ public final class AnnouncementFeed {
 
     // MARK: - The engine
 
-    /// A new engine's UI said `hello`: the payload to send it, nil for a UI
-    /// that predates announcements.
-    public func hello(contractMinor: Int?) -> [String: Any]? {
-        listening = (contractMinor ?? 0) >= Self.contractMinor
-        guard listening else { return nil }
+    /// A new engine's UI said `hello`: the payload to send it.
+    public func hello() -> [String: Any] {
+        listening = true
         shown = payload?.shown(at: clock()) ?? []
         return event
     }

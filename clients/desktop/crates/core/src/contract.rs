@@ -112,11 +112,11 @@ pub const SIGNED_IN_CAPABILITIES: [&str; 5] = [
 pub const APPS_CAPABILITIES: [&str; 3] = ["apps.open", "apps.attach", "apps.close"];
 
 /// The capability a signed-in engine gets where the host runs native Apps:
-/// it runs their Desk widgets too (1.2).
+/// it runs their Desk widgets too.
 pub const WIDGETS_CAPABILITY: &str = "widgets";
 
 /// The capability a signed-in engine gets with [`APPS_CAPABILITIES`]:
-/// `apps.open` takes a page of the instance (1.10, [`crate::pages`]) as the
+/// `apps.open` takes a page of the instance ([`crate::pages`]) as the
 /// surface [`PAGE_SURFACE`].
 pub const PAGES_CAPABILITY: &str = "pages";
 pub const PAGE_SURFACE: &str = "page";
@@ -126,22 +126,18 @@ pub const PAGE_SURFACE: &str = "page";
 pub const LINKS_CAPABILITY: &str = "links";
 
 /// The capability a signed-in engine gets where the host saves the
-/// instance's files to the user's Downloads folder (1.8): `url.open` takes
+/// instance's files to the user's Downloads folder: `url.open` takes
 /// the mode [`DOWNLOAD_MODE`].
 pub const DOWNLOADS_CAPABILITY: &str = "downloads";
 pub const DOWNLOAD_MODE: &str = "download";
 
 /// The capability every engine gets, the picker too, where the app was built
-/// with a central server; and the first contract minor whose UI reads
-/// [`ANNOUNCEMENTS_CHANGED`].
+/// with a central server.
 pub const ANNOUNCEMENTS_CAPABILITY: &str = "announcements";
-pub const ANNOUNCEMENTS_MINOR: u64 = 9;
 
 /// The capability of every signed-in engine: the app has a menu, and sends
-/// [`COMMAND`] for what the user chooses there about the page on screen; and
-/// the first contract minor whose UI does it.
+/// [`COMMAND`] for what the user chooses there about the page on screen.
 pub const COMMANDS_CAPABILITY: &str = "commands";
-pub const COMMANDS_MINOR: u32 = 11;
 
 /// Schemes `url.open` opens: those the UI asks for (`app/core/links.ts`).
 pub const OPENABLE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "tel"];

@@ -37,10 +37,11 @@ objc2-foundation = "0.3"
 block2 = "0.6"
 objc2-app-kit = "0.3"
 objc2-web-kit = "0.3"
-# NSH, at exactly one release: the platform's (src/server/apps/native/nsh-toolchain.ts)
-# or a newer one, which runs the packages older releases built. Every nsh
-# crate is named so that `^0.10.1` requirements inside NSH cannot resolve to a
-# newer patch release.
+# NSH, at exactly one release. It stays at 0.10.1, older than the platform's
+# (src/server/apps/native/nsh-toolchain.ts), so this app opens no native App
+# deployed on 0.11.0: clients/desktop replaces it. Every nsh crate is named so
+# that `^0.10.1` requirements inside NSH cannot resolve to a newer patch
+# release.
 nsh-platform-macos = "=0.10.1"
 nsh-engine = { version = "=0.10.1", default-features = false, features = [
   "js-core",

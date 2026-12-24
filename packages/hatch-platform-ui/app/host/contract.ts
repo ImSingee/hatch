@@ -32,44 +32,44 @@ export const HOST_CALLS = {
   appsAttach: 'hatch.host.apps.attach',
   /** Ends an App session. */
   appsClose: 'hatch.host.apps.close',
-  /** A post (1.2): a widget session's card changed its grid units. */
+  /** A post: a widget session's card changed its grid units. */
   widgetsUnits: 'hatch.host.widgets.units',
-  /** A post (1.2): refresh a widget session. */
+  /** A post: refresh a widget session. */
   widgetsRefresh: 'hatch.host.widgets.refresh',
   /** Takes a photo with the camera, for an attachment. */
   cameraCapture: 'hatch.host.camera.capture',
-  /** 1.3: whether this device gets push notifications from the instance. */
+  /** Whether this device gets push notifications from the instance. */
   pushGet: 'hatch.host.push.get',
-  /** 1.3: turns push on (asking the system's permission and registering
+  /** Turns push on (asking the system's permission and registering
    * the device) or off (unregistering it). */
   pushSet: 'hatch.host.push.set',
-  /** 1.3: shows the system's notification settings for the app. */
+  /** Shows the system's notification settings for the app. */
   pushOpenSettings: 'hatch.host.push.openSettings',
-  /** 1.4: signs out: the host ends every App session, forgets the
+  /** Signs out: the host ends every App session, forgets the
    * session and sends `session.changed` with `null`. */
   sessionSignOut: 'hatch.host.session.signOut',
-  /** A post (1.4): the user picked another theme or accent on the
+  /** A post: the user picked another theme or accent on the
    * instance; the host reads it again and restyles every engine. */
   themeChanged: 'hatch.host.theme.changed',
-  /** A post (1.4): the language the user's preference names, for the
+  /** A post: the language the user's preference names, for the
    * host's own text; `null` while they have picked none. */
   languageChanged: 'hatch.host.language.changed',
-  /** 1.4: shows the notices of the software the app is built with. */
+  /** Shows the notices of the software the app is built with. */
   licensesShow: 'hatch.host.licenses.show',
-  /** 1.5, in a signed-in engine: leave for the instance picker. */
+  /** In a signed-in engine: leave for the instance picker. */
   instancesChoose: 'hatch.host.instances.choose',
-  /** 1.5, in the picker only: the saved instances. */
+  /** In the picker only: the saved instances. */
   instancesList: 'hatch.host.instances.list',
-  /** 1.5, in the picker only: checks an instance and saves it. */
+  /** In the picker only: checks an instance and saves it. */
   instancesAdd: 'hatch.host.instances.add',
-  /** 1.5, in the picker only: signs out there and forgets the instance. */
+  /** In the picker only: signs out there and forgets the instance. */
   instancesRemove: 'hatch.host.instances.remove',
-  /** 1.5, in the picker only: runs the platform UI for a saved instance
+  /** In the picker only: runs the platform UI for a saved instance
    * that has a session. */
   instancesSelect: 'hatch.host.instances.select',
-  /** 1.5, in the picker only: starts the native sign-in to an instance. */
+  /** In the picker only: starts the native sign-in to an instance. */
   signInBegin: 'hatch.host.signIn.begin',
-  /** A post (1.5), in the picker only: stops a sign-in. */
+  /** A post, in the picker only: stops a sign-in. */
   signInCancel: 'hatch.host.signIn.cancel',
 } as const;
 
@@ -79,32 +79,32 @@ export const HOST_EVENTS = {
   sessionChanged: 'hatch.host.session.changed',
   /** An App session ended (the user closed it, or it crashed). */
   appsClosed: 'hatch.host.apps.closed',
-  /** An App session asked to open an App (`hatch.nav.open`), 1.2. */
+  /** An App session asked to open an App (`hatch.nav.open`). */
   appsNavigate: 'hatch.host.apps.navigate',
-  /** A widget session's entry module ran, 1.2. */
+  /** A widget session's entry module ran. */
   widgetsStarted: 'hatch.host.widgets.started',
-  /** A widget session says whether it refreshes, 1.2. */
+  /** A widget session says whether it refreshes. */
   widgetsRefreshable: 'hatch.host.widgets.refreshable',
-  /** A widget session finished a refresh, 1.2. */
+  /** A widget session finished a refresh. */
   widgetsRefreshed: 'hatch.host.widgets.refreshed',
-  /** 1.3: push turned on or off, or the system's permission changed. */
+  /** Push turned on or off, or the system's permission changed. */
   pushChanged: 'hatch.host.push.changed',
-  /** 1.3: the user opened a push from the instance: the UI shows that
+  /** The user opened a push from the instance: the UI shows that
    * notification. */
   pushOpened: 'hatch.host.push.opened',
-  /** 1.5, in the picker: a sign-in ended (approved, declined, expired,
+  /** In the picker: a sign-in ended (approved, declined, expired,
    * failed). */
   signInEnded: 'hatch.host.signIn.ended',
-  /** 1.6, in a signed-in engine: the user opened a `hatch:` link to a
+  /** In a signed-in engine: the user opened a `hatch:` link to a
    * page of this instance; the UI shows that page. */
   linkOpen: 'hatch.host.link.open',
-  /** 1.7: where the display folds across the engine's surface, once after
+  /** Where the display folds across the engine's surface, once after
    * `hello` and again on every change. */
   windowChanged: 'hatch.host.window.changed',
-  /** 1.9: the announcements to show, once after `hello` and again on every
+  /** The announcements to show, once after `hello` and again on every
    * change. */
   announcementsChanged: 'hatch.host.announcements.changed',
-  /** 1.11, in a signed-in engine: the user chose a command of the app's
+  /** In a signed-in engine: the user chose a command of the app's
    * menu that is about what the UI shows. */
   command: 'hatch.host.command',
 } as const;
@@ -141,51 +141,51 @@ export type HostCapability =
   | 'apps.open'
   | 'apps.attach'
   | 'apps.close'
-  /** 1.2: the host runs Desk widgets as App sessions on `widget:<id>`
+  /** The host runs Desk widgets as App sessions on `widget:<id>`
    * surfaces (`apps.open` with `widget`), takes `widgets.units` and
    * `widgets.refresh`, and sends the `widgets.*` events. The UI uses it
    * only with `apps.open`, `apps.attach` and `apps.close`. */
   | 'widgets'
   | 'camera.capture'
-  /** 1.3: the device takes push notifications. The host answers
+  /** The device takes push notifications. The host answers
    * `push.get`, `push.set` and `push.openSettings` and sends
    * `push.changed` and `push.opened`. */
   | 'push'
-  /** 1.4: the host signs out when the user asks here
+  /** The host signs out when the user asks here
    * (`session.signOut`). */
   | 'session.signOut'
-  /** 1.4: the host applies the user's theme to every engine and reads it
+  /** The host applies the user's theme to every engine and reads it
    * again on `theme.changed`. */
   | 'theme'
-  /** 1.4: the host takes the user's language (`language.changed`). */
+  /** The host takes the user's language (`language.changed`). */
   | 'language'
-  /** 1.4: the host shows its open source notices (`licenses.show`). */
+  /** The host shows its open source notices (`licenses.show`). */
   | 'licenses'
-  /** 1.5: this engine is the instance picker: the host started the
+  /** This engine is the instance picker: the host started the
    * built-in copy, signed out, to manage instances and sign in. It answers
    * `instances.list`, `add`, `remove`, `select` and `signIn.*` and sends
    * `signIn.ended`. No engine with a session lists it. */
   | 'instances'
-  /** 1.5: a signed-in engine may leave for the picker
+  /** A signed-in engine may leave for the picker
    * (`instances.choose`). */
   | 'instances.choose'
-  /** 1.6: the host opens `hatch:` links: it sends `link.open` with the
+  /** The host opens `hatch:` links: it sends `link.open` with the
    * page's path on this instance. */
   | 'links'
-  /** 1.7: the host reports where the display folds across the engine's
+  /** The host reports where the display folds across the engine's
    * surface (`window.changed`). */
   | 'window'
   /** 1.8: `url.open` takes the mode `download`: the host saves a file of
    * the instance to the user's Downloads folder, with the session. */
   | 'downloads'
-  /** 1.9: the host gets announcements from the central server and sends
+  /** The host gets announcements from the central server and sends
    * `announcements.changed`. Every engine lists it, the picker too. */
   | 'announcements'
   /** 1.10: `apps.open` takes a page of the instance (`PageOpenRequest`),
    * which the host shows signed in, in a web view of its own. The UI uses
    * it only with `apps.open`, `apps.attach` and `apps.close`. */
   | 'pages'
-  /** 1.11: the app has a menu, and sends `command` for what the user
+  /** The app has a menu, and sends `command` for what the user
    * chooses there. */
   | 'commands';
 
@@ -247,7 +247,7 @@ export type SessionExpired = { origin: string; token: string };
  * browser. */
 export type UrlOpenRequest = {
   url: string;
-  /** `download` (1.8): only where the host lists `downloads`. */
+  /** `download`: only where the host lists `downloads`. */
   mode: 'browser' | 'inApp' | 'download';
 };
 export type UrlOpenResponse = { opened: boolean };
@@ -257,7 +257,7 @@ export type UrlOpenResponse = { opened: boolean };
 export type AppRuntime = 'native' | 'web';
 
 /** Where an App session shows. `app`: the App's own screen.
- * `widget:<id>` (1.2): one of the App's Desk widgets, by its id in the
+ * `widget:<id>`: one of the App's Desk widgets, by its id in the
  * App's manifest, on a host that lists `widgets`. */
 export type AppSurface = 'app' | `widget:${string}`;
 
@@ -265,7 +265,7 @@ export type AppSurface = 'app' | `widget:${string}`;
  * 100 rows. */
 export type WidgetUnits = { w: number; h: number };
 
-/** `apps.open`'s `widget` (1.2), with every `widget:<id>` surface: the
+/** `apps.open`'s `widget`, with every `widget:<id>` surface: the
  * placement it shows and its grid units at the open. */
 export type WidgetOpen = {
   /** The Desk placement: one session per placement, so a widget placed
@@ -275,9 +275,7 @@ export type WidgetOpen = {
 };
 
 /** `apps.open`: runs an App, or finds the session that already runs it for
- * this `surface`. Contract 1.0 defined `appId` and `route` only; the other
- * fields came in 1.1, and a host reads a request without them as an `app`
- * surface of an App it looks up itself. */
+ * this `surface`. */
 export type AppsOpenRequest = {
   appId: string;
   /** The App's slug, as the instance listed it: the web player's address
@@ -291,7 +289,7 @@ export type AppsOpenRequest = {
   surface: AppSurface;
   /** Where the App opens: its own route, `''` for its home. */
   route: string;
-  /** With a `widget:<id>` surface only (1.2). */
+  /** With a `widget:<id>` surface only. */
   widget?: WidgetOpen;
 };
 
@@ -342,9 +340,7 @@ export type AppsOpenResponse =
  * (`APP_SURFACE_COMPONENT`). The host moves the session's view there and
  * out of any view it showed in before. */
 export type AppsAttachRequest = { sessionId: string; viewId: string };
-/** `false` when the session has ended: the UI opens the App again. A 1.0
- * host defined no answer: one without `attached` (`null` included) reads
- * as attached. */
+/** `false` when the session has ended: the UI opens the App again. */
 export type AppsAttachResponse = { attached: boolean };
 /** `apps.close`: ends an App session; ending one that has ended already
  * changes nothing. */
@@ -370,10 +366,10 @@ const CLOSED_REASONS: readonly AppsClosedReason[] = [
 /** `apps.closed`'s payload. */
 export type AppsClosedEvent = { sessionId: string; reason: AppsClosedReason };
 
-/** `hatch.host.widgets.units` (a post, 1.2): the widget session's card now
+/** `hatch.host.widgets.units` (a post): the widget session's card now
  * spans `units`. */
 export type WidgetsUnitsPost = { sessionId: string; units: WidgetUnits };
-/** `hatch.host.widgets.refresh` (a post, 1.2): the host sends the widget
+/** `hatch.host.widgets.refresh` (a post): the host sends the widget
  * `hatch.widget.refresh { requestId }`. */
 export type WidgetsRefreshPost = { sessionId: string; requestId: string };
 /** `hatch.host.widgets.started`: the widget's entry module ran. */
@@ -388,7 +384,7 @@ export type WidgetRefreshedEvent = {
   requestId: string;
   ok: boolean;
 };
-/** `hatch.host.apps.navigate` (1.2): the App session asked to open the App
+/** `hatch.host.apps.navigate`: the App session asked to open the App
  * `slug` at `route` (`hatch.nav.open`). */
 export type AppsNavigateEvent = {
   sessionId: string;
@@ -421,17 +417,17 @@ const PUSH_PERMISSIONS: readonly PushPermission[] = [
   'prompt',
 ];
 
-/** `push.get`'s answer and `push.changed`'s payload (1.3). `enabled`: the
+/** `push.get`'s answer and `push.changed`'s payload. `enabled`: the
  * host registered this device with the instance (`RegisterDevice`, under
  * the native session whose token the UI has), so `GetCurrentDevice` names
  * it. */
 export type PushState = { enabled: boolean; permission: PushPermission };
 
-/** `push.opened`'s payload (1.3): the notification whose push the user
+/** `push.opened`'s payload: the notification whose push the user
  * opened, on the instance the session names. */
 export type PushOpenedEvent = { notificationId: string };
 
-/** `push.set` (1.3). */
+/** `push.set`. */
 export type PushSetRequest = { enabled: boolean };
 
 /** Why `push.set` did not change push. An open set: the UI shows a
@@ -450,20 +446,20 @@ export type PushSetResponse =
   | PushState
   | { error: { code: PushErrorCode; message: string } };
 
-/** `session.signOut`'s answer (1.4): whether the host signed out here
+/** `session.signOut`'s answer: whether the host signed out here
  * (whether or not the instance could be told), or why it could not. */
 export type SessionSignOutResponse =
   | { signedOut: boolean }
   | { error: { code: string; message: string } };
 
-/** `language.changed`'s payload (1.4): the user's language preference on
+/** `language.changed`'s payload: the user's language preference on
  * the instance (`en`, `zh-CN`), `null` while they have picked none. */
 export type LanguageChangedPost = { language: string | null };
 
-/** `licenses.show`'s answer (1.4). */
+/** `licenses.show`'s answer. */
 export type LicensesShowResponse = { opened: boolean };
 
-/** A saved instance, as `instances.list` names it (1.5). */
+/** A saved instance, as `instances.list` names it. */
 export type SavedInstance = {
   /** The origin, as `instanceOrigin` writes it. */
   origin: string;
@@ -475,7 +471,7 @@ export type SavedInstance = {
   expired: boolean;
 };
 
-/** `instances.list`'s answer (1.5). */
+/** `instances.list`'s answer. */
 export type InstancesListResponse = {
   /** The saved instances, most recently used first. */
   instances: SavedInstance[];
@@ -484,7 +480,7 @@ export type InstancesListResponse = {
   current: string | null;
 };
 
-/** `instances.add` (1.5): the origin as the user typed it, written as
+/** `instances.add`: the origin as the user typed it, written as
  * `instanceOrigin` writes it (the UI does that first; the host checks it
  * again). */
 export type InstancesAddRequest = { origin: string };
@@ -504,10 +500,10 @@ export type InstancesAddResponse =
   | { instance: SavedInstance }
   | { error: { code: InstancesAddErrorCode; message: string } };
 
-/** `instances.remove` and `instances.select` (1.5). */
+/** `instances.remove` and `instances.select`. */
 export type InstanceRequest = { origin: string };
 
-/** `instances.remove`'s answer (1.5): `false` when no such instance was
+/** `instances.remove`'s answer: `false` when no such instance was
  * saved. */
 export type InstancesRemoveResponse = { removed: boolean };
 
@@ -519,13 +515,13 @@ export type InstancesSelectErrorCode =
   | 'signed_out'
   | (string & {});
 
-/** `instances.select`'s answer (1.5). The host stops this engine once it
+/** `instances.select`'s answer. The host stops this engine once it
  * switched, so the UI may never read `{ selected: true }`. */
 export type InstancesSelectResponse =
   | { selected: boolean }
   | { error: { code: InstancesSelectErrorCode; message: string } };
 
-/** `signIn.begin` (1.5): the saved instance to sign in to. */
+/** `signIn.begin`: the saved instance to sign in to. */
 export type SignInBeginRequest = { origin: string };
 
 /** Why `signIn.begin` did not start. An open set. */
@@ -542,7 +538,7 @@ export type SignInBeginErrorCode =
   | 'other_origin'
   | (string & {});
 
-/** A sign-in the host started (1.5): the user approves `userCode` on the
+/** A sign-in the host started: the user approves `userCode` on the
  * instance's page at `verificationUrl`, in the browser. */
 export type SignInAttempt = {
   /** Names the attempt in `signIn.cancel` and `signIn.ended`. */
@@ -559,10 +555,10 @@ export type SignInBeginResponse =
   | SignInAttempt
   | { error: { code: SignInBeginErrorCode; message: string } };
 
-/** `signIn.cancel` (a post, 1.5). */
+/** `signIn.cancel` (a post). */
 export type SignInCancelPost = { attemptId: string };
 
-/** How a sign-in ended (1.5). An open set: the UI reads one it does not
+/** How a sign-in ended. An open set: the UI reads one it does not
  * know as `failed`. */
 export type SignInOutcome =
   /** The host saved the session and now runs the platform UI for the
@@ -591,10 +587,10 @@ const SIGN_IN_OUTCOMES: readonly SignInOutcome[] = [
   'failed',
 ];
 
-/** `signIn.ended`'s payload (1.5). */
+/** `signIn.ended`'s payload. */
 export type SignInEndedEvent = { attemptId: string; outcome: SignInOutcome };
 
-/** `instances.choose`'s answer (1.5): whether the host shows the picker. */
+/** `instances.choose`'s answer: whether the host shows the picker. */
 export type InstancesChooseResponse = { opened: boolean };
 
 /** A host answer the UI cannot use. */
@@ -719,7 +715,7 @@ export function readUrlOpen(value: unknown): UrlOpenResponse {
   return { opened: value.opened };
 }
 
-/** Reads `instances.choose`'s answer (1.5). */
+/** Reads `instances.choose`'s answer. */
 export function readInstancesChoose(value: unknown): InstancesChooseResponse {
   if (!record(value) || typeof value.opened !== 'boolean')
     throw invalid('instances.choose answer');
@@ -747,13 +743,10 @@ export function readAppsOpen(value: unknown): AppsOpenResponse {
   };
 }
 
-/** Reads `apps.attach`'s answer. A 1.0 host's answer has no `attached`
- * (it may be `null`): attached. */
+/** Reads `apps.attach`'s answer. */
 export function readAppsAttach(value: unknown): AppsAttachResponse {
-  if (value === null || value === undefined) return { attached: true };
-  if (!record(value)) throw invalid('apps.attach answer');
-  if (value.attached === undefined) return { attached: true };
-  if (typeof value.attached !== 'boolean') throw invalid('apps.attach answer');
+  if (!record(value) || typeof value.attached !== 'boolean')
+    throw invalid('apps.attach answer');
   return { attached: value.attached };
 }
 
@@ -834,7 +827,7 @@ export function readAppsNavigate(value: unknown): AppsNavigateEvent | null {
   return { sessionId: value.sessionId, slug: value.slug, route };
 }
 
-/** Reads `push.get`'s answer or `push.changed`'s payload (1.3). */
+/** Reads `push.get`'s answer or `push.changed`'s payload. */
 export function readPushState(value: unknown): PushState {
   if (!record(value) || typeof value.enabled !== 'boolean')
     throw invalid('push state');
@@ -845,14 +838,14 @@ export function readPushState(value: unknown): PushState {
   };
 }
 
-/** Reads `push.opened`'s payload (1.3). */
+/** Reads `push.opened`'s payload. */
 export function readPushOpened(value: unknown): PushOpenedEvent {
   if (!record(value) || !text(value.notificationId, 64))
     throw invalid('push.opened');
   return { notificationId: value.notificationId };
 }
 
-/** `link.open`'s payload (1.6): the page's path on the instance, as a
+/** `link.open`'s payload: the page's path on the instance, as a
  * `hatch:` link names it (`hatchLinkPath`): segments, the query without
  * `instance`, and the fragment. */
 export type LinkOpenEvent = { path: string };
@@ -862,7 +855,7 @@ export type LinkOpenEvent = { path: string };
  * without slashes (`hatch:agent/c1`): its path gains the leading `/`. */
 export const LINK_PATH_MAX = MAX_DEEP_LINK_LENGTH - 'hatch:'.length + 1;
 
-/** Reads `link.open`'s payload (1.6). Only its shape: `core/links.ts`
+/** Reads `link.open`'s payload. Only its shape: `core/links.ts`
  * reads the path itself, by the shared link grammar. */
 export function readLinkOpen(value: unknown): LinkOpenEvent {
   if (
@@ -875,12 +868,12 @@ export function readLinkOpen(value: unknown): LinkOpenEvent {
   return { path: value.path };
 }
 
-/** What `command` asks (1.11): `back`, what the back button of the page on
+/** What `command` asks: `back`, what the back button of the page on
  * screen does; `openInBrowser`, that page in the browser; `toggleSidebar`,
  * what the sidebar's button does. */
 export type HostCommand = 'back' | 'openInBrowser' | 'toggleSidebar';
 
-/** `command`'s payload (1.11). */
+/** `command`'s payload. */
 export type CommandEvent = { command: HostCommand };
 
 const COMMANDS: readonly HostCommand[] = [
@@ -889,7 +882,7 @@ const COMMANDS: readonly HostCommand[] = [
   'toggleSidebar',
 ];
 
-/** Reads `command`'s payload (1.11); `null`: a command this UI does not
+/** Reads `command`'s payload; `null`: a command this UI does not
  * know, which a later minor may add. */
 export function readCommand(value: unknown): CommandEvent | null {
   if (!record(value) || typeof value.command !== 'string')
@@ -911,7 +904,7 @@ const FOLD_ORIENTATIONS: readonly FoldOrientation[] = [
  * still where it would bend) or `halfOpened` (bent part way). */
 export type FoldState = 'flat' | 'halfOpened';
 
-/** A place where the display folds (1.7), as UIKit's division reserved
+/** A place where the display folds, as UIKit's division reserved
  * regions and Jetpack WindowManager's `FoldingFeature` report one. */
 export type HostFold = {
   /** In the engine's surface, in points as layout places views, with the
@@ -924,7 +917,7 @@ export type HostFold = {
   occludes: boolean;
 };
 
-/** `window.changed`'s payload (1.7): every fold across the surface, none
+/** `window.changed`'s payload: every fold across the surface, none
  * while the display does not fold (a closed foldable, a phone, a tablet). */
 export type WindowChangedEvent = { folds: HostFold[] };
 
@@ -971,7 +964,7 @@ function readFold(value: unknown): HostFold | null {
   };
 }
 
-/** Reads `window.changed`'s payload (1.7). */
+/** Reads `window.changed`'s payload. */
 export function readWindowChanged(value: unknown): WindowChangedEvent {
   if (
     !record(value) ||
@@ -1004,7 +997,7 @@ export type HostAnnouncement = {
   actions: AnnouncementAction[];
 };
 
-/** `announcements.changed`'s payload (1.9): every announcement to show now,
+/** `announcements.changed`'s payload: every announcement to show now,
  * the most urgent first; none while there is nothing to say. */
 export type AnnouncementsChangedEvent = { announcements: HostAnnouncement[] };
 
@@ -1044,7 +1037,7 @@ function readAnnouncement(value: unknown): HostAnnouncement | null {
   };
 }
 
-/** Reads `announcements.changed`'s payload (1.9). One the UI cannot show
+/** Reads `announcements.changed`'s payload. One the UI cannot show
  * is left out, so it does not hide the others. */
 export function readAnnouncementsChanged(
   value: unknown,
@@ -1062,14 +1055,14 @@ export function readAnnouncementsChanged(
   return { announcements: announcements.slice(0, MAX_ANNOUNCEMENTS) };
 }
 
-/** Reads `push.set`'s answer (1.3). A `null` error is absent. */
+/** Reads `push.set`'s answer. A `null` error is absent. */
 export function readPushSet(value: unknown): PushSetResponse {
   const error = record(value) ? readError(value, 'push.set') : null;
   if (error) return { error };
   return readPushState(value);
 }
 
-/** Reads `session.signOut`'s answer (1.4). An `error` (not `null`) is a
+/** Reads `session.signOut`'s answer. An `error` (not `null`) is a
  * failure: the host did not sign out. Otherwise a `null` answer, or one
  * without `signedOut`, is a sign-out: the host ends the session whether or
  * not the instance answered. */
@@ -1083,7 +1076,7 @@ export function readSessionSignOut(value: unknown): SessionSignOutResponse {
   return { signedOut };
 }
 
-/** Reads `licenses.show`'s answer (1.4). */
+/** Reads `licenses.show`'s answer. */
 export function readLicensesShow(value: unknown): LicensesShowResponse {
   if (!record(value) || typeof value.opened !== 'boolean')
     throw invalid('licenses.show answer');
@@ -1127,7 +1120,7 @@ function readSavedInstance(value: unknown): SavedInstance {
   return { origin, user, expired: value.expired === true };
 }
 
-/** Reads `instances.list`'s answer (1.5). An origin listed twice is kept
+/** Reads `instances.list`'s answer. An origin listed twice is kept
  * once, where it first shows; an entry the UI cannot read is left out
  * (and logged), so one bad entry does not hide the others. */
 export function readInstancesList(value: unknown): InstancesListResponse {
@@ -1157,7 +1150,7 @@ export function readInstancesList(value: unknown): InstancesListResponse {
   };
 }
 
-/** Reads `instances.add`'s answer (1.5). */
+/** Reads `instances.add`'s answer. */
 export function readInstancesAdd(value: unknown): InstancesAddResponse {
   if (!record(value)) throw invalid('instances.add answer');
   const error = readError(value, 'instances.add');
@@ -1165,14 +1158,14 @@ export function readInstancesAdd(value: unknown): InstancesAddResponse {
   return { instance: readSavedInstance(value.instance) };
 }
 
-/** Reads `instances.remove`'s answer (1.5). */
+/** Reads `instances.remove`'s answer. */
 export function readInstancesRemove(value: unknown): InstancesRemoveResponse {
   if (!record(value) || typeof value.removed !== 'boolean')
     throw invalid('instances.remove answer');
   return { removed: value.removed };
 }
 
-/** Reads `instances.select`'s answer (1.5). A `null` answer, or one
+/** Reads `instances.select`'s answer. A `null` answer, or one
  * without `selected`, is a switch: the host may stop the engine before it
  * answers. */
 export function readInstancesSelect(value: unknown): InstancesSelectResponse {
@@ -1248,7 +1241,7 @@ export function signInAttemptId(value: unknown): string | null {
   return record(value) && text(value.attemptId, 200) ? value.attemptId : null;
 }
 
-/** Reads `signIn.begin`'s answer (1.5) for a sign-in to `origin`. */
+/** Reads `signIn.begin`'s answer for a sign-in to `origin`. */
 export function readSignInBegin(
   origin: string,
   value: unknown,
@@ -1272,7 +1265,7 @@ export function readSignInBegin(
   return { attemptId, userCode, verificationUrl, expiresAt };
 }
 
-/** Reads `signIn.ended`'s payload (1.5); `null` when it names no attempt.
+/** Reads `signIn.ended`'s payload; `null` when it names no attempt.
  * An outcome the UI does not know is `failed`. */
 export function readSignInEnded(value: unknown): SignInEndedEvent | null {
   if (!record(value) || !text(value.attemptId, 200)) return null;

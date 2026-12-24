@@ -120,7 +120,7 @@ function Signed(props: {
   host: HostApi;
   session: NonNullable<HostSession>;
   token: () => string;
-  /** The window's width, and the fold across it (1.7). */
+  /** The window's width, and the fold across it. */
   width: () => number;
   fold: () => PaneFold | null;
   announcements: () => readonly HostAnnouncement[];
@@ -141,7 +141,7 @@ function Signed(props: {
   // Signed out, or another user or instance: what is still in flight here
   // ends, and nothing more is sent.
   cleanup(() => instance.dispose());
-  /** The web page over the sections (1.10). */
+  /** The web page over the sections. */
   const pages = createPages(host, instance);
   cleanup(pages.dispose);
   const address = createAddress();
@@ -510,11 +510,11 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
       }) satisfies Required<LibraryLabels>,
   );
   const state = signal<State>({ kind: 'connecting' });
-  /** The folds across the surface, as the host last reported them (1.7):
+  /** The folds across the surface, as the host last reported them:
    * kept for the engine's life, since the host reports them once after
    * `hello` and then only when they change. */
   const folds = signal<readonly HostFold[]>([]);
-  /** The announcements to show, as the host last sent them (1.9): kept for
+  /** The announcements to show, as the host last sent them: kept for
    * the engine's life, as the folds are. */
   const announcements = signal<readonly HostAnnouncement[]>([]);
   /** The language the signed-in user picked, over the device's. */
@@ -696,7 +696,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
               </Page>
             </If>
             {/* Signed out: the instance picker where the host started this
-          engine for it (1.5), else the way to it, else a note. Built once
+          engine for it, else the way to it, else a note. Built once
           per answer, as the signed-in screens are. */}
             <Each of={signedOut() ? ['signed-out'] : []}>
               {() =>

@@ -1,8 +1,8 @@
 import Foundation
 
 /// Where the display folds across the platform UI's engine, as the host
-/// reports it in `hatch.host.window.changed` (contract 1.7,
-/// `docs/platform-ui-host.md`, "Folds"). The app target reads UIKit's
+/// reports it in `hatch.host.window.changed`
+/// (`docs/platform-ui-host.md`, "Folds"). The app target reads UIKit's
 /// division reserved regions into `Region`s; this maps them to the payload.
 public enum WindowFolds {
     /// A division reserved region of the engine's view: where the display
@@ -83,14 +83,10 @@ public enum WindowFolds {
             && [region.width, region.height].allSatisfy { $0.isFinite && $0 >= 0 && $0 <= maxPoints }
     }
 
-    /// The first contract minor whose UI reads `window.changed`.
-    public static let contractMinor = 7
-
     /// What the host tells the running engine about folds. The probe reads
     /// regions many times a second while layout settles; the engine hears
-    /// only a change of the folds, and only once its UI said `hello` for a
-    /// minor that reads them. At that `hello` it gets the folds as they are
-    /// then, whatever changed before.
+    /// only a change of the folds, and only once its UI said `hello`. At that
+    /// `hello` it gets the folds as they are then, whatever changed before.
     public struct Reporter: Sendable {
         /// The folds read last; nil before the first read.
         public private(set) var folds: [Fold]?
@@ -110,12 +106,9 @@ public enum WindowFolds {
             return (true, listening ? payload : nil)
         }
 
-        /// A new engine's UI said `hello` with `contractMinor`: the payload
-        /// to send it, or nil for a UI that predates folds (it would never
-        /// listen, and the event would only wait in the engine).
-        public mutating func hello(contractMinor: Int?) -> [String: Any]? {
-            listening = (contractMinor ?? 0) >= WindowFolds.contractMinor
-            guard listening else { return nil }
+        /// A new engine's UI said `hello`: the payload to send it.
+        public mutating func hello() -> [String: Any] {
+            listening = true
             // What it is told before the first read: no folds, which a read
             // of none then does not repeat.
             if folds == nil { folds = [] }

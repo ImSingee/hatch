@@ -1,6 +1,6 @@
 /**
  * The Desk's native widgets: one App session per placement on a
- * `widget:<id>` surface (host contract 1.2), apart from the Apps screen's
+ * `widget:<id>` surface, apart from the Apps screen's
  * sessions. The screen says which placements should run (`sync`): those
  * of the dashboard on show while the Desk is on screen, none otherwise, so
  * a widget runs only while it can be seen. The rules of `app-sessions.ts`

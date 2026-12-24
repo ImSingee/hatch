@@ -2,7 +2,7 @@ package dev.hatch.shell
 
 /**
  * What the host hands a signed-in engine from outside the UI: a link the
- * user opened (`link.open`, 1.6) or a push they opened (`push.opened`, 1.3).
+ * user opened (`link.open`) or a push they opened (`push.opened`).
  */
 sealed class HostOpen {
     /** The event that carries it. */
