@@ -148,6 +148,33 @@ describe('Run command credentials', () => {
     });
   });
 
+  it('passes output on at once, except what may be the start of a secret', async () => {
+    const f = await fixture();
+    await f.run('one').withEnvironment(undefined, async (credential) => {
+      const token = credential.env.HATCH_CLI_TOKEN!;
+      const shown: string[] = [];
+      const stream = credential.stream((value) => {
+        shown.push(value);
+      });
+      stream.write('bed 1 watered\n');
+      expect(shown.join('')).toBe('bed 1 watered\n');
+      // Every place a chunk may end inside the token.
+      for (let cut = 1; cut < token.length; cut++) {
+        shown.length = 0;
+        stream.write(`token: ${token.slice(0, cut)}`);
+        expect(shown.join('')).toBe('token: ');
+        stream.write(`${token.slice(cut)}\n`);
+        expect(shown.join('')).toBe('token: [redacted]\n');
+      }
+      // The start of a token that turns out to be something else.
+      shown.length = 0;
+      stream.write(token.slice(0, 5));
+      expect(shown.join('')).toBe('');
+      stream.write(' is not it\n');
+      expect(shown.join('')).toBe(`${token.slice(0, 5)} is not it\n`);
+    });
+  });
+
   it('fails closed on rejected binding without launching a command or echoing responses', async () => {
     const f = await fixture();
     f.status(403);

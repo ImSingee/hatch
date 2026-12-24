@@ -178,11 +178,16 @@ export function createCommandCredentials(options: {
             return {
               write: (value) => {
                 pending += value;
-                const longest = Math.max(
-                  ...[...secrets].map((item) => item.length),
-                );
+                const known = [...secrets];
+                const longest = Math.max(...known.map((item) => item.length));
+                // Keep back only an end that may be the start of a secret:
+                // the rest shows now, also when nothing follows for a while.
                 let end = Math.max(0, pending.length - longest + 1);
-                for (const secret of secrets) {
+                for (; end < pending.length; end++) {
+                  const tail = pending.slice(end);
+                  if (known.some((secret) => secret.startsWith(tail))) break;
+                }
+                for (const secret of known) {
                   let index = pending.indexOf(secret);
                   while (index >= 0 && index < end) {
                     end = Math.max(end, index + secret.length);
