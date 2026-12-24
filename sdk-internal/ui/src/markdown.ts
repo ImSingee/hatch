@@ -1,6 +1,7 @@
 /** Lists and quotes in each other past this read as they are written. NSH's
  * reader (`TextView`) takes 20 ms for so many, but about the cube of their
- * number: 2 seconds for 250 and 11 for 500, while nothing else is drawn. */
+ * number: 0.8 seconds for 500 on a Mac, while nothing else is drawn, and for
+ * 1000 the engine stops the call at its limit of 2. */
 const MAX_NESTING = 100;
 
 const SPACE = 32;
