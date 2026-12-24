@@ -121,4 +121,4 @@ set -o pipefail
 NSUnbufferedIO=YES xcodebuild test-without-building "$@" -collect-test-diagnostics never -test-timeouts-enabled YES \
   -default-test-execution-time-allowance 600 -maximum-test-execution-time-allowance 600 2>&1 |
   tee "$log" |
-  awk '/^Test Case |: error: |^\*\* |^Testing failed|^Restarting / { print; fflush() }'
+  awk '/^Test Case |^Screen Time |: error: |^\*\* |^Testing failed|^Restarting / { print; fflush() }'
