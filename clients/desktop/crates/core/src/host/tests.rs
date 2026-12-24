@@ -480,6 +480,32 @@ fn a_device_sign_in_keeps_the_session_and_starts_the_instance() {
     assert_eq!(session["token"], "new-token");
 }
 
+/// An instance in trouble (its database is away, say) is not taken for one
+/// too old to know the app: only its own refusal is `refused`.
+#[test]
+fn a_sign_in_tells_an_instance_in_trouble_from_one_that_refuses() {
+    let stub = StubInstance::start();
+    sign_in_routes(&stub, 1);
+    let picker = picker_with(&stub);
+    let engine = picker.engine();
+    for (status, expected) in [
+        (400, "refused"),
+        (404, "refused"),
+        (429, "unavailable"),
+        (500, "unavailable"),
+        (503, "unavailable"),
+    ] {
+        stub.route(
+            "POST /api/auth/device/code",
+            Answer::json(status, json!({})),
+        );
+        let begun = picker
+            .call(engine, SIGN_IN_BEGIN, json!({ "origin": stub.origin() }))
+            .unwrap();
+        assert_eq!(begun["error"]["code"], expected, "HTTP {status}");
+    }
+}
+
 #[test]
 fn a_sign_in_to_an_instance_too_new_is_revoked() {
     let stub = StubInstance::start();
