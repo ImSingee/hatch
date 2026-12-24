@@ -134,6 +134,19 @@ extension GlanceStore {
         return listed[0]
     }
 
+    /// Keeps a document as it was read, and answers the one kept: the app and
+    /// the extension read on their own, so another may have come since
+    /// `before`, what was kept when this one was asked for, and be newer.
+    @discardableResult
+    public func keep(
+        _ read: GlanceStoredWidget, for id: GlanceWidgetID, since before: GlanceStoredWidget?
+    ) -> GlanceStoredWidget {
+        // The platform's times are all of one form, so they sort as text.
+        if let now = widget(id), now != before, now.updatedAt > read.updatedAt { return now }
+        try? setWidget(read, for: id)
+        return read
+    }
+
     /// The instance a Live Activity is of: its attributes name only the App
     /// and the activity. The one that listed the activity, or else the only
     /// one with that App; nil when more than one could be (a copy of an

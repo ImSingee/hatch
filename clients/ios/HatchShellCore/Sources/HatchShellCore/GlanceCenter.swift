@@ -35,6 +35,9 @@ public protocol GlanceDevice: AnyObject {
     var available: Set<String> { get }
     /// The activities on screen, oldest first; not those that ended.
     func activities() -> [GlanceShownActivity]
+    /// Those that ended and iOS still shows on the Lock Screen: up to four
+    /// hours, or until their dismissal date.
+    func endedActivities() -> [GlanceShownActivity]
     /// Throws when iOS refuses: the app is not in front, too many are
     /// shown, or the user has them off.
     func start(_ activity: GlanceActivity) throws
@@ -148,13 +151,20 @@ public final class GlanceCenter {
         sent[origin] = nil
         guard usable else { return }
         // Whose an activity is, before the record of it goes.
-        let owned = device.activities().filter { owns(origin, $0) }
+        let apps = Set(store.instance(origin)?.apps.map(\.id) ?? [])
+        let owned = device.activities().filter { owns(origin, $0) } + ended(of: apps)
         store.removeInstance(origin)
         device.reloadWidgets()
         for activity in owned {
             activityTokens[activity.systemId] = nil
             await device.end(activity.systemId, with: nil)
         }
+    }
+
+    /// Finished ones are recorded nowhere: those of an instance's Apps are
+    /// its own, or a copy's, which loses little by it.
+    private func ended(of apps: Set<String>) -> [GlanceShownActivity] {
+        device.endedActivities().filter { apps.contains($0.appId) }
     }
 
     private func owns(_ origin: String, _ activity: GlanceShownActivity) -> Bool {
@@ -244,6 +254,8 @@ public final class GlanceCenter {
     private struct Reading: Sendable {
         var app: GlanceApp
         var widgets: [String: GlanceStoredWidget]
+        /// The documents kept when it was asked.
+        var kept: [GlanceWidgetID: GlanceStoredWidget]
         var activities: [GlanceActivity]
         /// The activities on screen when it was asked: one that changed
         /// since got a push newer than the answer.
@@ -297,6 +309,10 @@ public final class GlanceCenter {
     /// Asks for one App: its grants, then what each one held has.
     private func ask(_ appId: String, _ session: Session) async -> Outcome {
         let before = device.activities()
+        var kept: [GlanceWidgetID: GlanceStoredWidget] = [:]
+        for id in store.widgetIDs() where id.origin == session.origin && id.appId == appId {
+            kept[id] = store.widget(id)
+        }
         do {
             let app = try await session.account.describe(appId)
             guard app.appId == appId else { return .none }
@@ -305,7 +321,8 @@ public final class GlanceCenter {
             }
             guard holds(Self.widget) || holds(Self.liveActivity) else { return .none }
             var reading = Reading(
-                app: GlanceApp(id: appId, slug: app.slug, name: app.name), widgets: [:], activities: [], before: before)
+                app: GlanceApp(id: appId, slug: app.slug, name: app.name), widgets: [:], kept: kept, activities: [],
+                before: before)
             if holds(Self.widget) {
                 reading.widgets = try await session.account.widgets(appId)
                 reading.app.widgets = reading.widgets.keys.sorted()
@@ -329,7 +346,8 @@ public final class GlanceCenter {
             activities: old?.activities ?? [:], holdsPushToStart: old?.holdsPushToStart ?? false)
         // Whose the activities on screen are, by what was known before.
         let owned = Dictionary(
-            grouping: device.activities().filter { owns(origin, $0) }, by: \.appId)
+            grouping: device.activities().filter { owns(origin, $0) } + ended(of: Set(old?.apps.map(\.id) ?? [])),
+            by: \.appId)
         var changed = false
         var ending: [GlanceShownActivity] = []
         for (appId, outcome) in outcomes {
@@ -351,9 +369,8 @@ public final class GlanceCenter {
                 }
                 for (widgetId, widget) in reading.widgets {
                     let id = GlanceWidgetID(origin: origin, appId: appId, widgetId: widgetId)
-                    guard store.widget(id) != widget else { continue }
-                    changed = true
-                    try? store.setWidget(widget, for: id)
+                    let shown = store.widget(id)
+                    if store.keep(widget, for: id, since: reading.kept[id]) != shown { changed = true }
                 }
             }
         }

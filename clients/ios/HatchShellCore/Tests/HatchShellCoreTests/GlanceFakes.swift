@@ -54,6 +54,9 @@ final class FakeGlanceDevice: GlanceDevice {
     private var made = 0
 
     func activities() -> [GlanceShownActivity] { shown }
+    /// On the Lock Screen after their end, until ended at once.
+    private(set) var lingering: [GlanceShownActivity] = []
+    func endedActivities() -> [GlanceShownActivity] { lingering }
     func start(_ activity: GlanceActivity) throws {
         if refusesStarts { throw URLError(.cancelled) }
         made += 1
@@ -74,6 +77,8 @@ final class FakeGlanceDevice: GlanceDevice {
     }
     func end(_ systemId: String, with activity: GlanceActivity?) async {
         ended.append((systemId, activity))
+        lingering.removeAll { $0.systemId == systemId }
+        if activity != nil { lingering += shown.filter { $0.systemId == systemId } }
         shown.removeAll { $0.systemId == systemId }
     }
     func reloadWidgets() { reloads += 1 }
@@ -102,6 +107,8 @@ final class FakeGlanceInstance: GlanceAccount, @unchecked Sendable {
     /// opens it.
     var gate: Gate?
     var describing: Gate?
+    /// Holds the answer of `widgets`.
+    var listing: Gate?
 
     var apps: [String: App] {
         get { lock.withLock { _apps } }
@@ -133,7 +140,9 @@ final class FakeGlanceInstance: GlanceAccount, @unchecked Sendable {
     }
     func widgets(_ appId: String) async throws -> [String: GlanceStoredWidget] {
         try called("widgets \(appId)")
-        return apps[appId]?.widgets ?? [:]
+        let widgets = apps[appId]?.widgets ?? [:]
+        try await listing?.wait()
+        return widgets
     }
     func activities(_ appId: String, active: Bool) async throws -> [GlanceActivity] {
         try called("activities \(appId) \(active)")

@@ -66,6 +66,7 @@ public struct GlanceReader: Sendable {
     /// The widget as the instance has it now, kept for the next time.
     public func read(_ id: GlanceWidgetID) async -> GlanceWidgetState {
         guard let instance = store.instance(id.origin) else { return .signedOut }
+        let before = store.widget(id)
         let answer = await fetch(id, token: instance.token)
         // The session may have ended, or another one begun, meanwhile: what
         // was read with this one is not kept or drawn, and removes nothing.
@@ -74,8 +75,7 @@ public struct GlanceReader: Sendable {
         case .found(let widget):
             // The app read it meanwhile and found it gone: this is older.
             guard now.lists(id) || !instance.lists(id) else { return .gone }
-            try? store.setWidget(widget, for: id)
-            return .document(widget, now)
+            return .document(store.keep(widget, for: id, since: before), now)
         case .none:
             // The app read it meanwhile and found it there: this is older.
             guard !now.lists(id) || instance.lists(id) else { return stored(id) }

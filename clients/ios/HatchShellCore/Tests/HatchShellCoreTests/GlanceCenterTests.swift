@@ -198,6 +198,47 @@ final class GlanceCenterTests: XCTestCase {
         }
     }
 
+    /// iOS keeps an ended activity on the Lock Screen for hours: it goes with
+    /// its App's grant and with the session, not with another instance's.
+    func testAnEndedActivityStillShownIsClearedToo() async {
+        for clearing in ["grant", "sign-out"] {
+            let instance = signIn(one, ["app1": both])
+            signIn(two, ["app2": .init(grants: ["live-activity"], activities: [activity("b1", "app2")])])
+            await center.launch()
+            instance.apps["app1"]!.ended = instance.apps["app1"]!.activities
+            instance.apps["app1"]!.activities = []
+            await center.syncAll()
+            XCTAssertEqual(device.lingering.map(\.activityId), ["a1"])
+            await center.clear(two)
+            XCTAssertEqual(device.lingering.map(\.activityId), ["a1"])
+            if clearing == "grant" {
+                instance.apps["app1"]!.grants = ["widget"]
+                await center.sync(one)
+            } else {
+                await center.clear(one)
+            }
+            XCTAssertEqual(device.lingering, [], clearing)
+            await center.clear(one)
+        }
+    }
+
+    /// The extension read a newer document while the app read an older one.
+    func testAnOlderReadKeepsTheNewerWidget() async throws {
+        let instance = signIn(one, ["app1": both])
+        await center.launch()
+        let gate = Gate()
+        instance.apps["app1"]!.widgets["today"] = GlanceStoredWidget(
+            document: glanceDocument("6 of 8"), updatedAt: "2026-12-25T00:00:01.000Z")
+        instance.listing = gate
+        let read = Task { await center.sync(one) }
+        await gate.waiting()
+        let newer = GlanceStoredWidget(document: glanceDocument("7 of 8"), updatedAt: "2026-12-25T00:00:02.000Z")
+        try store.setWidget(newer, for: id(one))
+        gate.open()
+        _ = await read.value
+        XCTAssertEqual(store.widget(id(one)), newer)
+    }
+
     func testASignOutWhileAnActivityUpdatesStartsNoOther() async {
         let instance = signIn(one, ["app1": both])
         await center.launch()

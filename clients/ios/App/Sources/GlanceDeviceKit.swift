@@ -23,12 +23,17 @@ final class GlanceDeviceKit: GlanceDevice {
         Shown.activities.filter { $0.activityState != .ended && $0.activityState != .dismissed }
     }
 
-    func activities() -> [GlanceShownActivity] {
-        onScreen.map {
-            GlanceShownActivity(
-                systemId: $0.id, appId: $0.attributes.appId, activityId: $0.attributes.activityId,
-                document: $0.content.state, staleAt: $0.content.staleDate, relevance: $0.content.relevanceScore)
-        }
+    func activities() -> [GlanceShownActivity] { onScreen.map(Self.shown) }
+
+    func endedActivities() -> [GlanceShownActivity] {
+        Shown.activities.filter { $0.activityState == .ended }.map(Self.shown)
+    }
+
+    private static func shown(_ activity: Shown) -> GlanceShownActivity {
+        GlanceShownActivity(
+            systemId: activity.id, appId: activity.attributes.appId, activityId: activity.attributes.activityId,
+            document: activity.content.state, staleAt: activity.content.staleDate,
+            relevance: activity.content.relevanceScore)
     }
 
     private static func content(_ activity: GlanceActivity) -> ActivityContent<GlanceDocument> {
@@ -60,7 +65,8 @@ final class GlanceDeviceKit: GlanceDevice {
     }
 
     func end(_ systemId: String, with activity: GlanceActivity?) async {
-        guard let shown = onScreen.first(where: { $0.id == systemId }) else { return }
+        // One that ended already too: at once takes it off the Lock Screen.
+        guard let shown = Shown.activities.first(where: { $0.id == systemId }) else { return }
         guard let activity else { return await shown.end(nil, dismissalPolicy: .immediate) }
         let policy = activity.dismissAt.map { ActivityUIDismissalPolicy.after($0) } ?? .default
         if #available(iOS 17.2, *), let orderedAt = activity.orderedAt {

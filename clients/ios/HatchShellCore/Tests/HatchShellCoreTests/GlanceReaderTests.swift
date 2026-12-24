@@ -88,6 +88,23 @@ final class GlanceReaderTests: XCTestCase {
         }
     }
 
+    /// The app read a newer document while this answer was on its way.
+    func testAnOlderDocumentReplacesNoNewerOne() async throws {
+        let newer = GlanceStoredWidget(document: glanceDocument("new"), updatedAt: "3")
+        let page = ["widgets": [widget("today")]]
+        let (store, id) = (store, id)
+        let state = await reader { _ in
+            try store.setWidget(newer, for: id)
+            return (200, page)
+        }.read(id)
+        XCTAssertEqual(state, .document(newer, store.instance(origin)!))
+        XCTAssertEqual(store.widget(id), newer)
+        // One that was there before gives way: the instance may have been
+        // restored to an earlier state.
+        let restored = await reader { _ in (200, page) }.read(id)
+        XCTAssertEqual(store.widget(id)?.updatedAt, "2", "\(restored)")
+    }
+
     /// "No such widget" to the session before this one, or to the App before
     /// it was granted again, says nothing of what is kept now.
     func testAnOlderAnswerRemovesNothingNewer() async throws {
