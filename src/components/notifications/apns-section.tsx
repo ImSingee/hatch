@@ -283,7 +283,11 @@ export function ApnsSection() {
                 <Table.Tr>
                   <Table.Td>
                     <Group gap={6} wrap="nowrap">
-                      <Text size="sm" fw={700} truncate>
+                      <Text
+                        size="sm"
+                        fw={700}
+                        style={{ overflowWrap: 'anywhere' }}
+                      >
                         {fallback.topic}
                       </Text>
                       <Badge
@@ -315,7 +319,11 @@ export function ApnsSection() {
               {data.credentials.map((credential) => (
                 <Table.Tr key={credential.id}>
                   <Table.Td>
-                    <Text size="sm" fw={700} truncate>
+                    <Text
+                      size="sm"
+                      fw={700}
+                      style={{ overflowWrap: 'anywhere' }}
+                    >
                       {credential.topic}
                     </Text>
                     <Text size="xs" c="dimmed" truncate>

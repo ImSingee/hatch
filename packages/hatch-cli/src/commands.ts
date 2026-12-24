@@ -875,7 +875,7 @@ const definitions: readonly CliCommandDefinition[] = [
     usage:
       'notification apns-credential replace <id> --key-id <key-id> --key-file <path|-> [--team <team-id>] [--environment production|sandbox|both]',
     description:
-      'Put a new .p8 key in place of a stored one, for example before revoking the old one at Apple. The old key is lost. Devices stay registered and their next push uses the new key. Without --team or --environment those stay as they are; the bundle id cannot change.',
+      'Put a new .p8 key in place of a stored one, for example before revoking the old one at Apple. The old key is lost. Devices stay registered and their next push uses the new key. Without --team or --environment those stay as they are; the bundle id cannot change. After an app transfer, replace every key of the app (production and sandbox may be two) with --team.',
   },
   {
     path: ['notification', 'apns-credential', 'delete'],

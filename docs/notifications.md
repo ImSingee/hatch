@@ -653,12 +653,13 @@ relies on are invalid). In a Live Activity's `delivery.ios` it counts as
 failed, and the server logs the reason.
 
 **Replacing a key** changes the key and, when given, its team (after an app
-transfer) or environments; the bundle id is fixed. **Deleting** one keeps the
-app's devices with their routes and groups, because only the phone could
-register them again. Their pushes fail until the app has a key, and then work
-without the phone doing anything. Failed deliveries are not sent again on their
-own (`hatch notification retry`). Either change clears the credential error
-recorded on the devices concerned.
+transfer) or environments; the bundle id is fixed. An app with separate
+production and sandbox keys needs both replaced after a transfer. **Deleting**
+one keeps the app's devices with their routes and groups, because only the
+phone could register them again. Their pushes fail until the app has a key, and
+then work without the phone doing anything. Failed deliveries are not sent
+again on their own (`hatch notification retry`). Either change clears the
+credential error recorded on the devices concerned.
 
 The private key is encrypted with the platform `SECRET` like the other stored
 secrets, bound to its row, and no API, CLI output or log carries it. The
