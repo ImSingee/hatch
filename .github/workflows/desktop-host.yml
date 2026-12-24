@@ -158,7 +158,9 @@ jobs:
           tar -xzf "$RUNNER_TEMP"/package/Hatch-*-macos-x86_64.tar.gz -C "$RUNNER_TEMP/x86_64"
           app="$RUNNER_TEMP/x86_64/Hatch.app"
           codesign --verify --strict "$app"
-          test "$(lipo -archs "$app/Contents/MacOS/hatch-desktop")" = x86_64
+          for file in MacOS/hatch-desktop Frameworks/libhatch_desktop_shell.dylib; do
+            test "$(lipo -archs "$app/Contents/$file")" = x86_64
+          done
           HATCH_DESKTOP_SMOKE=1 "$app/Contents/MacOS/hatch-desktop"
 
       - name: Package the app (Windows)
