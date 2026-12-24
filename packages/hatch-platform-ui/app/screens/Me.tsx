@@ -413,9 +413,7 @@ function Overview(props: {
                   ? shortCommit(build()?.commit as string)
                   : build()
                     ? t('me.unknown')
-                    : buildFailed()
-                      ? t('app.retry')
-                      : ''
+                    : ''
               }
               onPress={buildFailed() ? () => void readBuild() : undefined}
               description={
@@ -423,7 +421,9 @@ function Overview(props: {
                   ? new Intl.DateTimeFormat(locale(), {
                       dateStyle: 'medium',
                     }).format(new Date(build()?.commitTime as string))
-                  : undefined
+                  : buildFailed()
+                    ? t('app.retry')
+                    : undefined
               }
             />
             <ListItem

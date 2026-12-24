@@ -336,7 +336,7 @@ test("offers to read the server's version again when it could not", async () => 
   const app = await openMe({ network, host: host() });
   await app.waitFor('text:Try again');
   state.versionFails = false;
-  await app.press('text:Server version');
+  await app.press('label:Server version, Try again');
   await app.waitFor('text:0123456');
   expect(app.shows('text:Try again')).toBe(false);
 });
