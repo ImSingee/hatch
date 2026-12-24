@@ -35,8 +35,9 @@ import type {
  * `camera.capture` capability. */
 export type PickSource = 'photos' | 'files' | 'camera';
 
-/** A file the user picked, read lazily. `stream` is null for a file over
- * the size the picker reads. */
+/** A file the user picked, pasted or dropped, read lazily. `stream` is
+ * null for a file over the size the picker reads, and for one with a
+ * `problem`. */
 export type LocalFile = {
   name: string;
   type: string;
@@ -46,6 +47,22 @@ export type LocalFile = {
    * an image the model sees, not as a file. */
   photo: boolean;
   stream: (() => ReadableStream<Uint8Array>) | null;
+  /** A pasted or dropped photo, in place of `stream`: reads and scales it,
+   * one photo at a time. Its bytes as the message carries them, or why there
+   * are none: `photo`, nothing can be drawn of it. */
+  prepare?: (signal: AbortSignal) => Promise<Blob | 'photo' | 'unreadable'>;
+  /** Pasted or dropped, but no file a message can carry: a folder, one on
+   * a network share, which the host does not let the app read, or one that
+   * is gone. */
+  problem?: 'folder' | 'remote' | 'unreadable';
+};
+
+/** A file the user pasted or dropped, before anything was read of it. */
+export type HandedFile = {
+  name: string;
+  image: boolean;
+  /** Finds out what it is, without reading it. Never rejects. */
+  look: () => Promise<LocalFile>;
 };
 
 /** App sessions the host runs (`apps.*`). */

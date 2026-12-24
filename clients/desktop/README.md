@@ -174,7 +174,11 @@ Every engine runs under the built-in copy's grant, narrowed for its role:
 each names only the host calls its role is answered, the picker reaches
 no host and shows no web view, and a signed-in engine reaches only its
 instance's host, scheme and port (one `network.http` rule, no
-WebSocket). A loopback instance is reached directly, never through a
+WebSocket). One thing is added rather than narrowed: a signed-in engine may
+read (`fs.read`) every local drive, because NSH opens a file the user pastes
+or drops only within the grant. A package's own `fs.read` and `fs.write` are
+cleared before it runs, so NSH opens nothing but those files
+(`docs/platform-ui-host.md`, "The grant it runs under"). A loopback instance is reached directly, never through a
 system proxy; others through the proxy the system names, trusting the
 system's certificate roots.
 

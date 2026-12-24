@@ -18,6 +18,28 @@ declare module 'nsh' {
     getItem(key: string): Promise<string | null>;
     setItem(key: string, value: string): Promise<void>;
   };
+  /** What a pasted or dropped photo is scaled with (`host/handed.ts`). */
+  export const Image: {
+    getSize(url: string): Promise<{ width: number; height: number }>;
+  };
+  export class OffscreenCanvas {
+    constructor(width: number, height: number);
+    readonly width: number;
+    readonly height: number;
+    getContext(kind: '2d'): {
+      fillStyle: string;
+      fillRect(x: number, y: number, width: number, height: number): void;
+      transform(...by: [number, number, number, number, number, number]): void;
+      drawImage(
+        url: string,
+        x: number,
+        y: number,
+        width: number,
+        height: number,
+      ): void;
+    };
+    convertToBlob(options: { type: string; scale: number }): Promise<Blob>;
+  }
   /** What a component returns (`host/api.ts`'s `Surface`). */
   export namespace JSX {
     type Element = unknown;

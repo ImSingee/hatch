@@ -2292,7 +2292,21 @@ its declaration and the grant allow. So an instance, even one that signs a
 package declaring files, processes or the clipboard, cannot give its UI
 more on a device than the host's own copy has. A host may narrow the grant
 for one instance's engine (for example `network.hosts` to that instance),
-never widen it.
+never widen it, with one exception.
+
+The exception is `fs.read` on the desktops, for the files a user pastes or
+drops into a chat. NSH opens such a file at its exact path whatever the app
+declares, but only within the host's grant, and the user may take one from
+any folder. So the desktop host grants a signed-in engine `fs.read: ["/"]`
+(on Windows every local drive, and no network share: the UI says so on the
+attachment). The declaration stays empty: the built-in copy declares no
+files, check 5 refuses a package that declares any, and the host also
+clears `fs` in a served package's declaration before it starts it. So the
+engine reads what the user handed it and no other file, not those beside it
+or in a dropped folder, and writes none. The picker is granted no files.
+From NSH 0.11.0 on, what the user chooses in `FileDialog.openFiles` and
+`openFolder` is handed over the same way, a folder with everything below
+it; the grant then covers that as well.
 
 Check 5 compares the package's declaration with this built-in grant,
 before any narrowing, and refuses a package that declares more, so a host
