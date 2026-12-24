@@ -5,6 +5,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.WebViewFeature
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
@@ -79,7 +80,10 @@ class WidgetWebDataTest {
             )
         assertEquals("\"written\"", written)
 
-        assertTrue(runBlocking { WidgetWebData.clear() }, "the clear was not confirmed")
+        val clears = WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)
+        assertEquals(clears, runBlocking { WidgetWebData.clear() }, "whether the clear was confirmed")
+        // An older WebView keeps Cache Storage, and the clear says so.
+        if (!clears) return
 
         assertTrue(onMain { CookieManager.getInstance().getCookie(ORIGIN) }.isNullOrEmpty(), "the session cookie is still there")
         val left =
