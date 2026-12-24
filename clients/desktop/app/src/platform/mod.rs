@@ -19,7 +19,8 @@
 //! - `launch_link()`: the `hatch:` link the system started this process with
 //!   as its argument. macOS hands an app its links once it launched.
 //! - `hand_over(data, link)`: has the copy that runs with `data` show its
-//!   window and open `link`; `HAND_OVER` is how long a start tries.
+//!   window and open `link`, which stays with this start when none does;
+//!   `HAND_OVER` is how long a start tries.
 //! - `on_main(f)`: runs `f` on the UI thread, from any thread.
 //! - `show_engine(start, channel, storage)`: on the UI thread, stops the
 //!   engine the window shows and shows a new one.
