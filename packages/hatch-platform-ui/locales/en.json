@@ -50,7 +50,8 @@
       "noHostTitle": "Not shown on this device",
       "noHostDescription": "Open its App, or see this widget on the Web Desk.",
       "unknownRuntime": "Not shown here",
-      "unknownRuntimeDescription": "Update the app to see this widget."
+      "unknownRuntimeDescription": "Update the app to see this widget.",
+      "instanceOutdated": "Update the instance to see this widget."
     },
     "pins": {
       "title": "Pinned Apps",

@@ -265,7 +265,11 @@ function WidgetCard(props: {
       ) : (
         <WidgetProblem
           title={t('desk.widget.unknownRuntime')}
-          description={t('desk.widget.unknownRuntimeDescription')}
+          description={
+            widget.runtimeNamed
+              ? t('desk.widget.unknownRuntimeDescription')
+              : t('desk.widget.instanceOutdated')
+          }
         />
       )}
     </Card>
