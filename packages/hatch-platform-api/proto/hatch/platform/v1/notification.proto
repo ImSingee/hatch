@@ -39,7 +39,17 @@ service NotificationService {
   // newest. A position behind the current one changes nothing.
   rpc MarkNotificationsRead(MarkNotificationsReadRequest) returns (MarkNotificationsReadResponse);
   rpc ListNotificationSources(ListNotificationSourcesRequest) returns (ListNotificationSourcesResponse);
+  // The default APNs credential only; ListApnsCredentials has them all.
   rpc GetApnsStatus(GetApnsStatusRequest) returns (GetApnsStatusResponse);
+  // APNs signing keys for iOS apps with other bundle ids than the default
+  // credential's. A device's push is signed with the key for its app's topic
+  // and APNs environment. Private keys are stored encrypted, never returned.
+  rpc ListApnsCredentials(ListApnsCredentialsRequest) returns (ListApnsCredentialsResponse);
+  rpc CreateApnsCredential(CreateApnsCredentialRequest) returns (CreateApnsCredentialResponse);
+  // A new key in place of the old one; devices keep their registration.
+  rpc ReplaceApnsCredential(ReplaceApnsCredentialRequest) returns (ReplaceApnsCredentialResponse);
+  // Devices of the app stay registered; their pushes fail until it has a key.
+  rpc DeleteApnsCredential(DeleteApnsCredentialRequest) returns (DeleteApnsCredentialResponse);
 
   rpc ListDestinations(ListDestinationsRequest) returns (ListDestinationsResponse);
   rpc CreateWebhook(CreateWebhookRequest) returns (CreateWebhookResponse);
@@ -756,6 +766,82 @@ message GetApnsStatusResponse {
   optional string error = 5;
 }
 
+// The credential built into Hatch or set with HATCH_APNS_*; read-only here.
+message ApnsDefaultCredential {
+  // builtin | environment
+  string source = 1;
+  optional string topic = 2;
+  optional string team_id = 3;
+  bool production = 4;
+  bool sandbox = 5;
+  optional string error = 6;
+  // Registered devices whose pushes it signs.
+  int32 device_count = 7;
+}
+message ApnsCredential {
+  string id = 1;
+  // The app's bundle id.
+  string topic = 2;
+  string team_id = 3;
+  string key_id = 4;
+  // The APNs environments the key signs for.
+  bool production = 5;
+  bool sandbox = 6;
+  // Registered devices whose pushes it signs.
+  int32 device_count = 7;
+  string created_at = 8;
+  string updated_at = 9;
+}
+message ListApnsCredentialsRequest {}
+message ListApnsCredentialsResponse {
+  ApnsDefaultCredential default_credential = 1;
+  repeated ApnsCredential credentials = 2;
+}
+message CreateApnsCredentialRequest {
+  option (buf.validate.message).cel = {
+    id: "create_apns_credential.environment"
+    message: "set production, sandbox or both"
+    expression: "this.production || this.sandbox"
+  };
+  // The app's bundle id, without a push-type suffix. A topic has at most one
+  // key for each environment.
+  string topic = 1 [(buf.validate.field).string.pattern = "^[A-Za-z0-9.-]{1,155}$"];
+  string team_id = 2 [(buf.validate.field).string.pattern = "^[A-Z0-9]{10}$"];
+  string key_id = 3 [(buf.validate.field).string.pattern = "^[A-Z0-9]{10}$"];
+  // The .p8 file's text (PEM).
+  string private_key = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 4096
+  }];
+  bool production = 5;
+  bool sandbox = 6;
+}
+message CreateApnsCredentialResponse {
+  ApnsCredential credential = 1;
+}
+message ReplaceApnsCredentialRequest {
+  string id = 1 [(buf.validate.field).string.min_len = 1];
+  string key_id = 2 [(buf.validate.field).string.pattern = "^[A-Z0-9]{10}$"];
+  string private_key = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 4096
+  }];
+  // Unset keeps the current value. The team changes with an app transfer.
+  optional string team_id = 4 [(buf.validate.field).string.pattern = "^[A-Z0-9]{10}$"];
+  optional bool production = 5;
+  optional bool sandbox = 6;
+}
+message ReplaceApnsCredentialResponse {
+  ApnsCredential credential = 1;
+}
+message DeleteApnsCredentialRequest {
+  string id = 1 [(buf.validate.field).string.min_len = 1];
+}
+message DeleteApnsCredentialResponse {
+  // Registered devices that used the key and now have none.
+  int32 devices_without_key = 1;
+}
+
 // ---------------------------------------------------------------- destinations
 
 message NotificationDeviceInfo {
@@ -765,6 +851,13 @@ message NotificationDeviceInfo {
   string user_id = 3;
   optional string user_name = 4;
   string session_id = 5;
+  // The app's bundle id: the one it registered with, or the default APNs
+  // credential's for an app that sent none. Unset when that default is
+  // misconfigured.
+  optional string topic = 6;
+  // Whether this instance has an APNs key for the app in its environment:
+  // ready | no_credential | no_environment_key | misconfigured
+  string push_credential = 7;
 }
 
 message NotificationWebhookInfo {
@@ -884,6 +977,10 @@ message RegisterDeviceRequest {
   string e2e_key_id = 5 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_-]{8,64}$"];
   // 32-byte AES-256-GCM key, base64url without padding.
   string e2e_key = 6 [(buf.validate.field).string.pattern = "^[A-Za-z0-9_-]{43}$"];
+  // The app's bundle id (its APNs topic), without a push-type suffix; it
+  // picks the APNs key for this device's notifications and Live Activities.
+  // Unset means the app of the instance's default APNs credential.
+  optional string apns_topic = 7 [(buf.validate.field).string.pattern = "^[A-Za-z0-9.-]{1,155}$"];
 }
 message RegisterDeviceResponse {
   NotificationDestination destination = 1;

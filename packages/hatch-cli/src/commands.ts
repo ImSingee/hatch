@@ -855,7 +855,33 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['notification', 'apns-status'],
     usage: 'notification apns-status',
     description:
-      'Show which APNs key this instance uses for iOS device deliveries.',
+      'Show the default APNs key of this instance (built in, or set with HATCH_APNS_*). apns-credential list shows the keys of other iOS apps too.',
+  },
+  {
+    path: ['notification', 'apns-credential', 'list'],
+    usage: 'notification apns-credential list',
+    description:
+      "List the APNs keys this instance signs iOS pushes with: the default first (built in, or set with HATCH_APNS_*; not changed here), then the stored ones, each with its app's bundle id (topic), Apple team, key id, APNs environments and how many registered devices use it. Private keys are never printed. notification destination list says which devices have no key.",
+  },
+  {
+    path: ['notification', 'apns-credential', 'add'],
+    usage:
+      'notification apns-credential add --topic <bundle-id> --team <team-id> --key-id <key-id> --key-file <path|-> --environment production|sandbox|both',
+    description:
+      'Store an APNs key for an iOS app with another bundle id, such as a standalone build of one App. --key-file is the .p8 file from the Apple developer account (- reads stdin); it is stored encrypted and never printed. --environment is what the key was made for: TestFlight, ad hoc and App Store builds use production, builds run from Xcode use sandbox. An app has at most one key for each environment. Devices of the app that registered before can receive pushes right away; deliveries that already failed are not sent again.',
+  },
+  {
+    path: ['notification', 'apns-credential', 'replace'],
+    usage:
+      'notification apns-credential replace <id> --key-id <key-id> --key-file <path|-> [--team <team-id>] [--environment production|sandbox|both]',
+    description:
+      'Put a new .p8 key in place of a stored one, for example before revoking the old one at Apple. The old key is lost. Devices stay registered and their next push uses the new key. Without --team or --environment those stay as they are; the bundle id cannot change.',
+  },
+  {
+    path: ['notification', 'apns-credential', 'delete'],
+    usage: 'notification apns-credential delete <id> --yes',
+    description:
+      "Delete a stored APNs key; it cannot be undone. The app's devices stay registered with their routes and groups, but their pushes fail until the app has a key again. Prints how many devices that is.",
   },
   {
     path: ['notification', 'destination', 'list'],
@@ -1040,6 +1066,7 @@ export const commandGroups: Readonly<Record<string, string>> = {
   preferences: 'Show or change personal preferences.',
   notification: 'Send, inspect and route notifications.',
   'notification card': 'Check card markup and list its components, offline.',
+  'notification apns-credential': 'Manage APNs keys for other iOS apps.',
   'notification destination': 'Manage devices and other delivery targets.',
   'notification webhook': 'Manage webhook destinations.',
   'notification group': 'Manage destination groups.',

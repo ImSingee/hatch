@@ -9,7 +9,6 @@ import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { authMiddleware, requireSession } from './auth';
 import {
-  apnsStatus,
   createChannel,
   createGroup,
   createResponseRoute,
@@ -45,6 +44,12 @@ import {
   markNotificationsRead,
 } from './notifications/read-state';
 import { respondToNotification } from './notifications/responses';
+import {
+  createApnsCredential,
+  deleteApnsCredential,
+  listApnsCredentials,
+  replaceApnsCredential,
+} from './notifications/apns/store';
 import { idSchema } from './validation';
 import type { JsonObject } from '~/db/schema';
 import type { NotificationDetailView } from './notifications/service';
@@ -55,7 +60,10 @@ export type NotificationDetail = Omit<NotificationDetailView, 'data'> & {
 };
 
 export type {
-  ApnsStatusView,
+  ApnsCredentialsView,
+  ApnsCredentialView,
+} from './notifications/apns/store';
+export type {
   ChannelView,
   DeliveryView,
   DestinationView,
@@ -212,9 +220,40 @@ export const listNotificationSourcesFn = createServerFn({ method: 'GET' })
   .middleware([authMiddleware])
   .handler(() => listNotificationSources());
 
-export const getApnsStatusFn = createServerFn({ method: 'GET' })
+export const listApnsCredentialsFn = createServerFn({ method: 'GET' })
   .middleware([authMiddleware])
-  .handler(() => apnsStatus());
+  .handler(() => listApnsCredentials());
+
+const apnsKeySchema = z.object({
+  teamId: z.string().max(100),
+  keyId: z.string().max(100),
+  privateKey: z.string().max(4096),
+  production: z.boolean(),
+  sandbox: z.boolean(),
+});
+const createApnsCredentialSchema = apnsKeySchema.extend({
+  topic: z.string().max(200),
+});
+const replaceApnsCredentialSchema = apnsKeySchema.extend({ id: idSchema });
+
+export const createApnsCredentialFn = createServerFn({ method: 'POST' })
+  .middleware([authMiddleware])
+  .validator((input: z.input<typeof createApnsCredentialSchema>) =>
+    createApnsCredentialSchema.parse(input),
+  )
+  .handler(({ data }) => createApnsCredential(data));
+
+export const replaceApnsCredentialFn = createServerFn({ method: 'POST' })
+  .middleware([authMiddleware])
+  .validator((input: z.input<typeof replaceApnsCredentialSchema>) =>
+    replaceApnsCredentialSchema.parse(input),
+  )
+  .handler(({ data }) => replaceApnsCredential(data));
+
+export const deleteApnsCredentialFn = createServerFn({ method: 'POST' })
+  .middleware([authMiddleware])
+  .validator((id: string) => idSchema.parse(id))
+  .handler(({ data }) => deleteApnsCredential(data));
 
 /** ================== destinations ================== */
 

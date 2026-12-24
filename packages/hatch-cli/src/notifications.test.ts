@@ -5,6 +5,7 @@ import { createRouterTransport } from '@connectrpc/connect';
 import { describe, expect, it } from 'vitest';
 import {
   NotificationService,
+  type CreateApnsCredentialRequest,
   type CreateChannelRequest,
   type CreateResponseRouteRequest,
   type ListResponseRoutesRequest,
@@ -12,6 +13,7 @@ import {
   type DeleteNotificationRequest,
   type RecallNotificationRequest,
   type RespondToNotificationRequest,
+  type ReplaceApnsCredentialRequest,
   type SendNotificationRequest,
   type UpdateGroupRequest,
   type UpdateNotificationRequest,
@@ -43,6 +45,8 @@ function recordingTransport() {
     updateNotification?: UpdateNotificationRequest;
     recallNotification?: RecallNotificationRequest;
     deleteNotification?: DeleteNotificationRequest;
+    createApnsCredential?: CreateApnsCredentialRequest;
+    replaceApnsCredential?: ReplaceApnsCredentialRequest;
   } = {};
   const transport = createRouterTransport(({ service }) => {
     service(NotificationService, {
@@ -102,6 +106,15 @@ function recordingTransport() {
         received.deleteNotification = request;
         return {};
       },
+      createApnsCredential: (request) => {
+        received.createApnsCredential = request;
+        return { credential: { id: 'credential-1', topic: request.topic } };
+      },
+      replaceApnsCredential: (request) => {
+        received.replaceApnsCredential = request;
+        return { credential: { id: request.id } };
+      },
+      deleteApnsCredential: () => ({ devicesWithoutKey: 2 }),
     });
   });
   return { transport, received };
@@ -501,6 +514,104 @@ describe('notification update and recall', () => {
     expect(() =>
       parse('delete', 'notification-1', 'notification-2', '--yes'),
     ).toThrow(/<notification-id>/);
+  });
+});
+
+describe('notification APNs credential commands', () => {
+  const KEY =
+    '-----BEGIN PRIVATE KEY-----\nc2VjcmV0\n-----END PRIVATE KEY-----\n';
+  const file = async (contents: string) => {
+    const directory = await mkdtemp(join(tmpdir(), 'hatch-apns-'));
+    const path = join(directory, 'AuthKey_TODOKEY001.p8');
+    await writeFile(path, contents);
+    return path;
+  };
+  const add = (path: string, ...rest: string[]) => [
+    'apns-credential',
+    'add',
+    '--topic',
+    'com.example.todo',
+    '--team',
+    'TEAMTODO01',
+    '--key-id',
+    'TODOKEY001',
+    '--key-file',
+    path,
+    ...rest,
+  ];
+
+  it('sends the key file and environments without printing the key', async () => {
+    const { transport, received } = recordingTransport();
+    const path = await file(KEY);
+    const result = await executeNotificationCall(
+      transport,
+      parse(...add(path, '--environment', 'both')),
+    );
+    expect(received.createApnsCredential).toMatchObject({
+      topic: 'com.example.todo',
+      teamId: 'TEAMTODO01',
+      keyId: 'TODOKEY001',
+      privateKey: KEY,
+      production: true,
+      sandbox: true,
+    });
+    expect(JSON.stringify(result)).not.toContain('c2VjcmV0');
+
+    // Replacing leaves out what was not given, so it stays as it is.
+    await executeNotificationCall(
+      transport,
+      parse(
+        'apns-credential',
+        'replace',
+        'credential-1',
+        '--key-id',
+        'TODOKEY002',
+        '--key-file',
+        path,
+      ),
+    );
+    const request = received.replaceApnsCredential!;
+    expect(request).toMatchObject({ id: 'credential-1', keyId: 'TODOKEY002' });
+    expect(request.teamId).toBeUndefined();
+    expect(request.production).toBeUndefined();
+    expect(request.sandbox).toBeUndefined();
+  });
+
+  it('rejects unusable input before any request', async () => {
+    const { transport, received } = recordingTransport();
+    const path = await file(KEY);
+    expect(() => parse(...add(path))).toThrow(/--environment/);
+    expect(() => parse(...add(path, '--environment', 'dev'))).toThrow(
+      /--environment/,
+    );
+    expect(() =>
+      parse(...add(path, '--environment', 'both', '--team', 'x')),
+    ).toThrow(/--team/);
+    expect(() =>
+      parse(
+        ...add(path, '--environment', 'both', '--topic'),
+        'com.example.todo.push-type.liveactivity',
+      ),
+    ).toThrow(/--topic/);
+    await expect(
+      executeNotificationCall(
+        transport,
+        parse(...add(await file('secret text'), '--environment', 'both')),
+      ),
+    ).rejects.toThrow(/^--key-file is not a \.p8 key file/);
+    expect(received.createApnsCredential).toBeUndefined();
+  });
+
+  it('deletes only with --yes and says what that leaves without a key', async () => {
+    const { transport } = recordingTransport();
+    expect(() => parse('apns-credential', 'delete', 'credential-1')).toThrow(
+      /--yes/,
+    );
+    const result = await executeNotificationCall(
+      transport,
+      parse('apns-credential', 'delete', 'credential-1', '--yes'),
+    );
+    expect(result.text).toContain('2 devices have no key now');
   });
 });
 

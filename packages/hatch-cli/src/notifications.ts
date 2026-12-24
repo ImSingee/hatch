@@ -435,6 +435,113 @@ const table = (lines: string[][]) => {
     .join('\n');
 };
 
+/** Why a device cannot be pushed to, when it lacks an APNs key. */
+function pushProblem(device: Row | undefined): string {
+  switch (field(device, 'pushCredential')) {
+    case 'no_credential':
+      return 'no APNs key for this app';
+    case 'no_environment_key':
+      return `no APNs ${field(device, 'environment')} key for this app`;
+    case 'misconfigured':
+      return 'default APNs settings are invalid';
+    default:
+      return '';
+  }
+}
+
+const BUNDLE_ID_RE = /^[A-Za-z0-9.-]{1,155}$/;
+/** An APNs .p8 file is under 300 bytes. */
+const APNS_KEY_MAX_BYTES = 4096;
+
+const apnsKeyOptions = {
+  team: { type: 'string' },
+  'key-id': { type: 'string' },
+  'key-file': { type: 'string' },
+  environment: { type: 'string' },
+} as const;
+
+/** Apple's 10-character team and key ids. */
+function appleId(values: Values, flag: 'team' | 'key-id'): string | undefined {
+  const value = str(values, flag);
+  if (value !== undefined && !/^[A-Z0-9]{10}$/.test(value))
+    invalid(
+      `Invalid --${flag} "${value}": use Apple's 10 capital letters and digits.`,
+    );
+  return value;
+}
+
+function apnsEnvironments(values: Values) {
+  const value = str(values, 'environment');
+  if (value === undefined) return undefined;
+  if (value !== 'production' && value !== 'sandbox' && value !== 'both')
+    invalid(
+      `Invalid --environment "${value}": use production, sandbox or both.`,
+    );
+  return { production: value !== 'sandbox', sandbox: value !== 'production' };
+}
+
+/** Read the .p8 file; its content never reaches a message. */
+async function readApnsKey(path: string, signal: AbortSignal) {
+  const privateKey = await readTextInput(path, signal, APNS_KEY_MAX_BYTES);
+  if (!/^\s*-----BEGIN PRIVATE KEY-----/.test(privateKey))
+    throw new CliError(
+      'invalid_input',
+      '--key-file is not a .p8 key file (-----BEGIN PRIVATE KEY-----).',
+    );
+  return { privateKey };
+}
+
+function apnsEnvironmentText(row: Row): string {
+  return (
+    [
+      row.production === true ? 'production' : '',
+      row.sandbox === true ? 'sandbox' : '',
+    ]
+      .filter(Boolean)
+      .join('+') || 'no key'
+  );
+}
+
+function deviceCountText(row: Row): string {
+  const count = Number(row.deviceCount ?? 0);
+  return `${count} ${count === 1 ? 'device' : 'devices'}`;
+}
+
+function apnsCredentialCells(row: Row): string[] {
+  return [
+    field(row, 'id'),
+    field(row, 'topic'),
+    `team ${field(row, 'teamId')}`,
+    `key ${field(row, 'keyId')}`,
+    apnsEnvironmentText(row),
+    deviceCountText(row),
+  ];
+}
+
+const apnsCredentialLine = (row: Row) => table([apnsCredentialCells(row)]);
+
+function apnsCredentialsText(response: Record<string, unknown>): string {
+  const fallback = (response.defaultCredential ?? {}) as Row;
+  const source =
+    field(fallback, 'source') === 'builtin' ? 'built in' : 'HATCH_APNS_*';
+  return table([
+    field(fallback, 'error')
+      ? [
+          'default',
+          `invalid HATCH_APNS_* settings: ${field(fallback, 'error')}`,
+        ]
+      : [
+          'default',
+          field(fallback, 'topic'),
+          `team ${field(fallback, 'teamId') || '-'}`,
+          source,
+          apnsEnvironmentText(fallback),
+          deviceCountText(fallback),
+        ],
+    ...rows(response.credentials).map(apnsCredentialCells),
+  ]);
+}
+
 function destinationLines(response: Record<string, unknown>, key: string) {
   return table(
     rows(response[key]).map((row) => {
@@ -444,6 +551,8 @@ function destinationLines(response: Record<string, unknown>, key: string) {
         [
           field(row.device as Row, 'userName'),
           field(row.device as Row, 'environment'),
+          field(row.device as Row, 'topic'),
+          pushProblem(row.device as Row | undefined),
         ]
           .filter(Boolean)
           .join(' · ');
@@ -1148,6 +1257,83 @@ const specs: Record<string, Spec> = {
       },
     }),
   },
+  'apns-credential list': {
+    positionals: [],
+    build: () => ({
+      method: 'listApnsCredentials',
+      request: {},
+      text: apnsCredentialsText,
+    }),
+  },
+  'apns-credential add': {
+    positionals: [],
+    options: { topic: { type: 'string' }, ...apnsKeyOptions },
+    build: (_positionals, values) => {
+      const topic = str(values, 'topic');
+      const teamId = appleId(values, 'team');
+      const keyId = appleId(values, 'key-id');
+      const keyFile = str(values, 'key-file');
+      if (!topic || !teamId || !keyId || !keyFile)
+        invalid('Supply --topic, --team, --key-id and --key-file.');
+      if (!BUNDLE_ID_RE.test(topic) || topic.includes('.push-type.'))
+        invalid(
+          `Invalid --topic "${topic}": use the app's bundle id, such as com.example.todo, without a push-type suffix.`,
+        );
+      const environments = apnsEnvironments(values);
+      if (!environments)
+        invalid(
+          'Supply --environment production, sandbox or both: what the key was made for in the Apple developer account.',
+        );
+      return {
+        method: 'createApnsCredential',
+        request: { topic, teamId, keyId, ...environments },
+        prepare: (signal) => readApnsKey(keyFile, signal),
+        text: (response) =>
+          `APNs key added.\n${apnsCredentialLine(response.credential as Row)}`,
+      };
+    },
+  },
+  'apns-credential replace': {
+    ...id,
+    options: apnsKeyOptions,
+    build: ([credentialId], values) => {
+      const keyId = appleId(values, 'key-id');
+      const keyFile = str(values, 'key-file');
+      if (!keyId || !keyFile) invalid('Supply --key-id and --key-file.');
+      return {
+        method: 'replaceApnsCredential',
+        request: {
+          id: credentialId,
+          keyId,
+          teamId: appleId(values, 'team'),
+          ...apnsEnvironments(values),
+        },
+        prepare: (signal) => readApnsKey(keyFile, signal),
+        text: (response) =>
+          `APNs key replaced.\n${apnsCredentialLine(response.credential as Row)}`,
+      };
+    },
+  },
+  'apns-credential delete': {
+    ...id,
+    options: { yes: { type: 'boolean' } },
+    build: ([credentialId], values) => {
+      if (values.yes !== true)
+        invalid(
+          "Deleting an APNs key cannot be undone, and its app's devices stop receiving pushes. Repeat with --yes.",
+        );
+      return {
+        method: 'deleteApnsCredential',
+        request: { id: credentialId },
+        text: (response) => {
+          const left = Number(response.devicesWithoutKey ?? 0);
+          return left === 0
+            ? 'APNs key deleted.'
+            : `APNs key deleted. ${left} ${left === 1 ? 'device has' : 'devices have'} no key now and cannot receive pushes until one is added.`;
+        },
+      };
+    },
+  },
   'destination list': {
     positionals: [],
     build: () => ({
@@ -1689,6 +1875,7 @@ const specs: Record<string, Spec> = {
 
 /** Subcommand groups with their own verbs (`notification route create`). */
 const GROUPS = [
+  'apns-credential',
   'destination',
   'webhook',
   'group',

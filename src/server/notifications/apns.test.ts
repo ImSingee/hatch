@@ -3,6 +3,7 @@ import {
   createPublicKey,
   generateKeyPairSync,
   verify,
+  type KeyObject,
 } from 'node:crypto';
 import http2 from 'node:http2';
 import type { AddressInfo } from 'node:net';
@@ -32,6 +33,8 @@ const { claimDueDeliveries, pruneEndedDeviceDestinations, runClaimedDelivery } =
 const { LOWEST_PRIORITY_RESULT, createDeviceAdapter } =
   await import('./adapters/device');
 const { recallNotification, updateNotification } = await import('./lifecycle');
+const credentials = await import('./apns/store');
+const { parseApnsKey } = await import('./apns/credentials');
 type DeliveryAdapter = import('./delivery').DeliveryAdapter;
 const { closeApnsSessions, sendApnsRequest } = await import('./apns/client');
 const { APNS_MAX_PAYLOAD_BYTES, pushAssociatedData } =
@@ -41,7 +44,12 @@ const DEVICE_KEY = Buffer.alloc(32, 9);
 const KEY_ID = 'device-key-1';
 const TOKEN = 'cd'.repeat(32);
 
-type Seen = { headers: http2.IncomingHttpHeaders; body: string };
+type Seen = {
+  headers: http2.IncomingHttpHeaders;
+  body: string;
+  /** The client's port: one for each HTTP/2 connection. */
+  connection: number | undefined;
+};
 const seen: Seen[] = [];
 let reply: { status: number; reason?: string; reset?: boolean } = {
   status: 200,
@@ -49,9 +57,10 @@ let reply: { status: number; reason?: string; reset?: boolean } = {
 const apns = http2.createServer();
 apns.on('stream', (stream: http2.ServerHttp2Stream, headers) => {
   let body = '';
+  const connection = stream.session?.socket.remotePort;
   stream.on('data', (chunk) => (body += chunk));
   stream.on('end', () => {
-    seen.push({ headers, body });
+    seen.push({ headers, body, connection });
     if (reply.reset) {
       stream.close(http2.constants.NGHTTP2_CANCEL);
       return;
@@ -162,6 +171,7 @@ beforeEach(async () => {
   await db.delete(schema.notificationDestinations);
   await db.delete(schema.notificationGroups);
   await db.delete(schema.notificationChannels);
+  await db.delete(schema.apnsCredentials);
   await db.delete(schema.user);
   channelId = (
     await service.createChannel({
@@ -703,13 +713,254 @@ describe('groups that auto-add devices', () => {
   });
 });
 
+describe('apps with their own APNs key', () => {
+  const TODO = 'com.example.todo';
+  const newKey = () => {
+    const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
+    return {
+      publicKey: pair.publicKey,
+      p8: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    };
+  };
+  const todoKey = newKey();
+  const addTodoKey = (extra = {}) =>
+    credentials.createApnsCredential({
+      topic: TODO,
+      teamId: 'TEAMTODO01',
+      keyId: 'TODOKEY001',
+      privateKey: todoKey.p8,
+      production: false,
+      sandbox: true,
+      ...extra,
+    });
+
+  /** Another signed-in phone running the app `topic`, routed to as well. */
+  async function registerApp(
+    n: number,
+    apnsTopic: string,
+    apnsEnvironment: 'sandbox' | 'production' = 'sandbox',
+  ) {
+    await db.insert(schema.session).values({
+      id: `session-${n}`,
+      token: `session-token-${n}`,
+      userId: 'user-1',
+      expiresAt: new Date(Date.now() + 3600_000),
+      updatedAt: new Date(),
+    });
+    const device = await service.registerDevice({
+      sessionId: `session-${n}`,
+      userId: 'user-1',
+      name: `Phone ${n}`,
+      platform: 'ios',
+      apnsToken: String(n).repeat(64),
+      apnsEnvironment,
+      apnsTopic,
+      e2eKeyId: KEY_ID,
+      e2eKey: DEVICE_KEY.toString('base64url'),
+    });
+    await service.createRoute({
+      sourceType: 'any',
+      targetType: 'destination',
+      targetId: device.id,
+    });
+    return device.id;
+  }
+
+  const signer = (request: Seen) => {
+    const [header, claims, signature] = String(request.headers.authorization)
+      .replace(/^bearer /, '')
+      .split('.');
+    return {
+      keyId: JSON.parse(Buffer.from(header, 'base64url').toString()).kid,
+      teamId: JSON.parse(Buffer.from(claims, 'base64url').toString()).iss,
+      signedBy: (publicKey: KeyObject) =>
+        verify(
+          'sha256',
+          Buffer.from(`${header}.${claims}`),
+          { key: publicKey, dsaEncoding: 'ieee-p1363' },
+          Buffer.from(signature, 'base64url'),
+        ),
+    };
+  };
+  const byTopic = (topic: string) =>
+    seen.find((request) => request.headers['apns-topic'] === topic)!;
+  const deliveriesOf = async () => {
+    const { items } = await service.listNotifications({ limit: 1 });
+    const { deliveryList } = await service.getNotification(items[0].id);
+    return new Map(deliveryList.map((entry) => [entry.destinationId, entry]));
+  };
+  const destination = async (id: string) =>
+    (await service.listDestinations()).find((entry) => entry.id === id)!;
+
+  it('signs each push with the key of its device’s app, on its own connection', async () => {
+    const official = await registerDevice();
+    const todo = await registerApp(2, TODO);
+    const unknown = await registerApp(3, 'com.example.other');
+    await addTodoKey();
+    await deliver('Hello', null);
+
+    expect(seen).toHaveLength(2);
+    const mine = byTopic('app.hatch.mobile');
+    const theirs = byTopic(TODO);
+    expect(signer(mine)).toMatchObject({
+      keyId: 'KEY1234567',
+      teamId: 'TEAM123456',
+    });
+    expect(signer(theirs)).toMatchObject({
+      keyId: 'TODOKEY001',
+      teamId: 'TEAMTODO01',
+    });
+    expect(signer(theirs).signedBy(todoKey.publicKey)).toBe(true);
+    // APNs refuses a second team or key on a connection.
+    expect(mine.connection).not.toBe(theirs.connection);
+
+    // The app without a key fails alone, saying so; its device stays on.
+    const deliveries = await deliveriesOf();
+    expect(deliveries.get(official.id)?.status).toBe('succeeded');
+    expect(deliveries.get(todo)?.status).toBe('succeeded');
+    expect(deliveries.get(unknown)).toMatchObject({
+      status: 'failed',
+      lastError: expect.stringContaining('No APNs key for com.example.other.'),
+    });
+    expect(await destination(unknown)).toMatchObject({
+      enabled: true,
+      device: { topic: 'com.example.other', pushCredential: 'no_credential' },
+    });
+    expect((await destination(todo)).device).toMatchObject({
+      topic: TODO,
+      pushCredential: 'ready',
+    });
+    expect((await destination(official.id)).device).toMatchObject({
+      topic: 'app.hatch.mobile',
+      pushCredential: 'ready',
+    });
+  });
+
+  it('tells a missing environment from a missing key', async () => {
+    await registerDevice();
+    const phone = await registerApp(2, TODO, 'production');
+    await addTodoKey();
+    await deliver('Hello', null);
+    expect((await deliveriesOf()).get(phone)?.lastError).toContain(
+      `No APNs production key for ${TODO}.`,
+    );
+    expect((await destination(phone)).device?.pushCredential).toBe(
+      'no_environment_key',
+    );
+  });
+
+  it('uses a replaced key at once, also under the same key id', async () => {
+    await registerDevice();
+    const phone = await registerApp(2, TODO);
+    const { id } = await addTodoKey();
+    await deliver('Before', null);
+    const before = byTopic(TODO);
+    await db
+      .update(schema.notificationDestinations)
+      .set({ lastError: 'APNs rejected the push (403 InvalidProviderToken).' })
+      .where(eq(schema.notificationDestinations.id, phone));
+
+    const next = newKey();
+    await credentials.replaceApnsCredential({
+      id,
+      keyId: 'TODOKEY001',
+      privateKey: next.p8,
+    });
+    expect((await destination(phone)).lastError).toBeNull();
+    seen.length = 0;
+    await deliver('After', null);
+    const after = byTopic(TODO);
+    expect(signer(after)).toMatchObject({
+      keyId: 'TODOKEY001',
+      teamId: 'TEAMTODO01',
+    });
+    expect(signer(after).signedBy(next.publicKey)).toBe(true);
+    expect(after.connection).not.toBe(before.connection);
+  });
+
+  it('keeps the devices of a deleted key until their app has one again', async () => {
+    await registerDevice();
+    const phone = await registerApp(2, TODO);
+    const { id } = await addTodoKey();
+    expect((await credentials.listApnsCredentials()).credentials).toMatchObject(
+      [{ id, deviceCount: 1 }],
+    );
+    expect(await credentials.deleteApnsCredential(id)).toEqual({
+      devicesWithoutKey: 1,
+    });
+    await deliver('Without', null);
+    expect((await deliveriesOf()).get(phone)?.status).toBe('failed');
+    expect(await destination(phone)).toMatchObject({ enabled: true });
+
+    await addTodoKey();
+    await deliver('Again', null);
+    expect((await deliveriesOf()).get(phone)?.status).toBe('succeeded');
+  });
+
+  it('stores the private key encrypted and never shows it', async () => {
+    const created = await addTodoKey();
+    const [row] = await db.query.apnsCredentials.findMany();
+    const secret = todoKey.p8.split('\n')[1];
+    const shown = JSON.stringify([
+      created,
+      await credentials.listApnsCredentials(),
+      row,
+    ]);
+    expect(shown).not.toContain(secret);
+    expect(shown).not.toContain('PRIVATE KEY');
+
+    // Moved to another row, the ciphertext does not open.
+    await db.insert(schema.apnsCredentials).values({
+      ...row,
+      id: 'other',
+      topic: 'com.example.moved',
+    });
+    await registerDevice();
+    const phone = await registerApp(2, 'com.example.moved');
+    await deliver('Hello', null);
+    expect((await deliveriesOf()).get(phone)?.lastError).toContain(
+      'cannot be read. Replace it.',
+    );
+  });
+
+  it('refuses keys that could not work, without quoting them', async () => {
+    const wrongCurve = generateKeyPairSync('ec', { namedCurve: 'P-384' })
+      .privateKey.export({ type: 'pkcs8', format: 'pem' })
+      .toString();
+    for (const [extra, code] of [
+      [{ privateKey: 'not a key' }, 'apnsPrivateKeyInvalid'],
+      [{ privateKey: wrongCurve }, 'apnsPrivateKeyInvalid'],
+      [{ keyId: 'short' }, 'apnsKeyIdInvalid'],
+      [{ teamId: 'short' }, 'apnsTeamIdInvalid'],
+      [{ topic: `${TODO}.push-type.liveactivity` }, 'apnsTopicInvalid'],
+      [{ sandbox: false }, 'apnsEnvironmentRequired'],
+      // The default key's app belongs to the default key's team.
+      [{ topic: 'app.hatch.mobile' }, 'apnsTeamMismatch'],
+    ] as const) {
+      await expect(addTodoKey(extra)).rejects.toMatchObject({
+        code: `notifications.${code}`,
+        message: expect.not.stringContaining('BEGIN'),
+      });
+    }
+    await addTodoKey();
+    await expect(addTodoKey()).rejects.toMatchObject({
+      status: 409,
+      code: 'notifications.apnsCredentialExists',
+    });
+    await expect(
+      addTodoKey({ production: true, sandbox: false, teamId: 'TEAMOTHER1' }),
+    ).rejects.toMatchObject({ code: 'notifications.apnsTeamMismatch' });
+    await addTodoKey({ production: true, sandbox: false });
+  });
+});
+
 describe('APNs client', () => {
   it('reports Apple rejection reasons', async () => {
     reply = { status: 400, reason: 'BadDeviceToken' };
     const result = await sendApnsRequest({
       origin,
       teamId: 'TEAM123456',
-      key: { keyId: 'KEY1234567', key: privateKey },
+      key: parseApnsKey('KEY1234567', pem)!,
       topic: 'app.hatch.mobile',
       deviceToken: TOKEN,
       payload: '{}',

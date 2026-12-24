@@ -112,6 +112,10 @@ production APNs.
 The extension's version and build number are copied from the app config at
 prebuild, so they always match the containing app.
 
+A build under another bundle id cannot use the shared keys, which Apple limits to
+`app.hatch.mobile`. Its instance needs an APNs key of the team that signs it: see
+"Keys for other iOS apps" in `docs/notifications.md`.
+
 ## Source archive and completion
 
 EAS runs from `mobile/` but archives the monorepo root. The root `.easignore`

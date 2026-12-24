@@ -1,0 +1,315 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "589546e6-e78e-4993-82e9-49478bbdfb1a",
+  "prevIds": ["7cfce645-7c64-4abe-97bb-9ef900b5615a"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "apns_credentials"],
+      "writes": [
+        "s|tbl|public.apns_credentials",
+        "n|tbl|public.apns_credentials",
+        "e|tbl|public.apns_credentials",
+        "n|rel|public.apns_credentials",
+        "n|type|public.apns_credentials",
+        "n|rel|public.apns_credentials_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notification_destinations",
+        "apns_topic"
+      ],
+      "writes": [
+        "s|col|public.notification_destinations.apns_topic",
+        "n|col|public.notification_destinations.apns_topic",
+        "e|col|public.notification_destinations.apns_topic"
+      ],
+      "reads": ["n|tbl|public.notification_destinations", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "apns_credentials",
+        "apns_credentials_production_idx"
+      ],
+      "writes": [
+        "s|idx|public.apns_credentials_production_idx",
+        "n|idx|public.apns_credentials_production_idx",
+        "e|idx|public.apns_credentials_production_idx",
+        "n|rel|public.apns_credentials_production_idx"
+      ],
+      "reads": [
+        "n|tbl|public.apns_credentials",
+        "n|sch|public",
+        "n|col|public.apns_credentials.topic"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "public",
+        "apns_credentials",
+        "apns_credentials_sandbox_idx"
+      ],
+      "writes": [
+        "s|idx|public.apns_credentials_sandbox_idx",
+        "n|idx|public.apns_credentials_sandbox_idx",
+        "e|idx|public.apns_credentials_sandbox_idx",
+        "n|rel|public.apns_credentials_sandbox_idx"
+      ],
+      "reads": [
+        "n|tbl|public.apns_credentials",
+        "n|sch|public",
+        "n|col|public.apns_credentials.topic"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "apns_credentials",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apns_credentials",
+        "name": "id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apns_credentials",
+        "name": "topic",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apns_credentials",
+        "name": "team_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apns_credentials",
+        "name": "key_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apns_credentials",
+        "name": "private_key_ciphertext",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apns_credentials",
+        "name": "production",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apns_credentials",
+        "name": "sandbox",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apns_credentials",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apns_credentials",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_destinations",
+        "name": "apns_topic",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apns_credentials",
+        "name": "apns_credentials_production_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "topic",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"apns_credentials\".\"production\"",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apns_credentials",
+        "name": "apns_credentials_sandbox_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "topic",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": "\"apns_credentials\".\"sandbox\"",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apns_credentials",
+        "name": "apns_credentials_pkey",
+        "columns": ["id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apns_credentials",
+        "name": "apns_credentials_environment_check",
+        "value": "\"apns_credentials\".\"production\" or \"apns_credentials\".\"sandbox\"",
+        "entityType": "checks"
+      }
+    }
+  ]
+}

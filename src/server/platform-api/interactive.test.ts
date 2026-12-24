@@ -12,7 +12,12 @@ import {
 import { AuthService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/auth_pb';
 import { WorkspaceService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/workspace_pb';
 import { PublicErrorSchema } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/error_pb';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import {
+  createHash,
+  generateKeyPairSync,
+  randomBytes,
+  randomUUID,
+} from 'node:crypto';
 import { execFile } from 'node:child_process';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -2492,6 +2497,90 @@ describe('notification center authority', () => {
       body: { ...device, apnsToken: 'ab'.repeat(256) + 'a' },
     });
     expect(oversizedToken.status).toBe(400);
+
+    // An app that names no topic (every one up to 0.1.7) is the default
+    // credential's; one that does needs a key of its own, which any
+    // credential can add.
+    const pushOf = async (response: Response) => {
+      expect(response.status).toBe(200);
+      return (
+        (await response.json()) as {
+          destination: { device: { topic: string; pushCredential: string } };
+        }
+      ).destination.device;
+    };
+    const registerApp = (extra: object) =>
+      call('NotificationService/RegisterDevice', {
+        headers: session,
+        body: { ...device, ...extra },
+      });
+    expect(await pushOf(await registerApp({}))).toMatchObject({
+      topic: 'app.hatch.mobile',
+      pushCredential: 'ready',
+    });
+    const topic = 'com.example.todo';
+    expect(await pushOf(await registerApp({ apnsTopic: topic }))).toMatchObject(
+      { topic, pushCredential: 'no_credential' },
+    );
+    for (const apnsTopic of ['', 'a b', `${topic}.push-type.liveactivity`]) {
+      expect((await registerApp({ apnsTopic })).status).toBe(400);
+    }
+    const p8 = () =>
+      generateKeyPairSync('ec', { namedCurve: 'P-256' })
+        .privateKey.export({ type: 'pkcs8', format: 'pem' })
+        .toString();
+    const apnsKey = {
+      topic,
+      teamId: 'TEAMTODO01',
+      keyId: 'TODOKEY001',
+      privateKey: p8(),
+      sandbox: true,
+    };
+    const added = await call('NotificationService/CreateApnsCredential', {
+      headers: run,
+      body: apnsKey,
+    });
+    expect(added.status).toBe(200);
+    const { credential } = (await added.json()) as {
+      credential: { id: string };
+    };
+    expect(credential).toEqual({
+      id: expect.any(String),
+      topic,
+      teamId: 'TEAMTODO01',
+      keyId: 'TODOKEY001',
+      sandbox: true,
+      deviceCount: 1,
+      createdAt: expect.any(String),
+      updatedAt: expect.any(String),
+    });
+    const again = await call('NotificationService/CreateApnsCredential', {
+      headers: apiKey,
+      body: apnsKey,
+    });
+    expect(again.status).toBe(409);
+    const nowhere = await call('NotificationService/CreateApnsCredential', {
+      headers: apiKey,
+      body: { ...apnsKey, sandbox: false },
+    });
+    expect(nowhere.status).toBe(400);
+    const replaced = await call('NotificationService/ReplaceApnsCredential', {
+      headers: apiKey,
+      body: { id: credential.id, keyId: 'TODOKEY002', privateKey: p8() },
+    });
+    expect(await replaced.json()).toMatchObject({
+      credential: { teamId: 'TEAMTODO01', keyId: 'TODOKEY002', sandbox: true },
+    });
+    const removed = await call('NotificationService/DeleteApnsCredential', {
+      headers: apiKey,
+      body: { id: credential.id },
+    });
+    expect(await removed.json()).toEqual({ devicesWithoutKey: 1 });
+    const gone = await call('NotificationService/DeleteApnsCredential', {
+      headers: apiKey,
+      body: { id: credential.id },
+    });
+    expect(gone.status).toBe(404);
 
     await authCall('sign-out', {}, { cookie: user.cookie });
     const after = await call('NotificationService/ListDestinations', {

@@ -13,6 +13,7 @@ import {
   gt,
   inArray,
   isNotNull,
+  isNull,
   lt,
   ne,
   sql,
@@ -393,6 +394,7 @@ async function pushToStartTargets(now: Date) {
     .select({
       token: tokens.pushToStartToken,
       environment: destinations.apnsEnvironment,
+      topic: destinations.apnsTopic,
       destinationId: destinations.id,
     })
     .from(tokens)
@@ -408,6 +410,7 @@ async function updateTargets(activityId: string, now: Date) {
     .select({
       token: tokens.token,
       environment: destinations.apnsEnvironment,
+      topic: destinations.apnsTopic,
       destinationId: destinations.id,
     })
     .from(tokens)
@@ -423,6 +426,7 @@ function usable(
   rows: {
     token: string | null;
     environment: string | null;
+    topic: string | null;
     destinationId: string;
   }[],
 ): DeviceTarget[] {
@@ -433,6 +437,7 @@ function usable(
           {
             token: row.token,
             environment: row.environment,
+            topic: row.topic,
             destinationId: row.destinationId,
           },
         ]
@@ -467,13 +472,13 @@ async function fanOut(
 
 /**
  * Forget only the registration that was sent: the same token on the same
- * device, still in the same APNs environment (and for an update token, the
- * same activity). The token may have moved to another device, or the device
- * to another environment, while the push was out.
+ * device, still for the same app and APNs environment (and for an update
+ * token, the same activity). The token may have moved to another device, or
+ * the device to another app or environment, while the push was out.
  */
 async function forgetDeadToken(
   push: PushKind,
-  { token, environment, destinationId }: DeviceTarget,
+  { token, environment, topic, destinationId }: DeviceTarget,
 ): Promise<void> {
   const destinations = schema.notificationDestinations;
   const sameDevice = db
@@ -483,6 +488,9 @@ async function forgetDeadToken(
       and(
         eq(destinations.id, destinationId),
         eq(destinations.apnsEnvironment, environment),
+        topic === null
+          ? isNull(destinations.apnsTopic)
+          : eq(destinations.apnsTopic, topic),
       ),
     );
   if (push.kind === 'start') {
@@ -1059,7 +1067,7 @@ export async function registerLiveActivityToken(
   // mean no catch-up either.
   const current = await db.query.notificationDestinations.findFirst({
     where: { id: destination.id },
-    columns: { enabled: true, apnsEnvironment: true },
+    columns: { enabled: true, apnsEnvironment: true, apnsTopic: true },
   });
   const environment = current?.apnsEnvironment;
   if (!current?.enabled || !environment) return;
@@ -1075,7 +1083,14 @@ export async function registerLiveActivityToken(
   if (!encoded.fits) return;
   await fanOut(
     { kind: 'update', activityId },
-    [{ token: value, environment, destinationId: destination.id }],
+    [
+      {
+        token: value,
+        environment,
+        topic: current.apnsTopic,
+        destinationId: destination.id,
+      },
+    ],
     encoded.body,
     deps,
   );

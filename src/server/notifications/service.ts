@@ -33,6 +33,11 @@ import { getAgentModelCatalog } from '~server/agent-model-catalog';
 import { AppError } from '~server/errors';
 import { publishPlatformEvent } from '~server/platform-events';
 import { describeApnsCredentials } from './apns/credentials';
+import {
+  isBundleId,
+  loadApnsCredentials,
+  type ApnsCredentialState,
+} from './apns/store';
 import { channelPushPath } from './channel-ingress';
 import {
   DEFAULT_NOTIFICATION_PRIORITY,
@@ -283,6 +288,13 @@ export type DestinationView = {
   device: {
     platform: string;
     environment: string;
+    /**
+     * The app's bundle id: as it registered, or the default credential's app
+     * for one that sent none. Null when that default is misconfigured.
+     */
+    topic: string | null;
+    /** Whether this instance has an APNs key for the app and environment. */
+    pushCredential: ApnsCredentialState;
     userId: string;
     userName: string | null;
     sessionId: string;
@@ -920,9 +932,12 @@ export async function listDestinations(): Promise<DestinationView[]> {
   );
   const userNames = new Map(users.map((u) => [u.id, u.name]));
   const appById = new Map(apps.map((app) => [app.id, app]));
+  const credentials = await loadApnsCredentials();
 
   return rows.map((row) => {
     const app = row.appId ? appById.get(row.appId) : undefined;
+    const environment = row.apnsEnvironment ?? 'production';
+    const push = credentials.select({ topic: row.apnsTopic, environment });
     return {
       id: row.id,
       type: row.type,
@@ -941,7 +956,9 @@ export async function listDestinations(): Promise<DestinationView[]> {
         row.type === 'device' && row.userId && row.sessionId
           ? {
               platform: row.platform ?? 'ios',
-              environment: row.apnsEnvironment ?? 'production',
+              environment,
+              topic: push.topic,
+              pushCredential: push.state,
               userId: row.userId,
               userName: userNames.get(row.userId) ?? null,
               sessionId: row.sessionId,
@@ -1092,6 +1109,11 @@ export type RegisterDeviceInput = {
   platform: 'ios';
   apnsToken: string;
   apnsEnvironment: 'sandbox' | 'production';
+  /**
+   * The app's bundle id. An app that sends none (every one up to 0.1.7) is
+   * taken for the app of the instance's default APNs credential.
+   */
+  apnsTopic?: string;
   e2eKeyId: string;
   e2eKey: string;
 };
@@ -1106,6 +1128,12 @@ export async function registerDevice(
 ): Promise<DestinationView> {
   if (!/^[0-9a-f]{16,512}$/i.test(input.apnsToken)) {
     throw new AppError('APNs device token is malformed.', 400);
+  }
+  if (input.apnsTopic !== undefined && !isBundleId(input.apnsTopic)) {
+    throw new AppError(
+      "The APNs topic must be the app's bundle id, without a push-type suffix.",
+      400,
+    );
   }
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(input.e2eKeyId)) {
     throw new AppError('Device key id is malformed.', 400);
@@ -1163,6 +1191,7 @@ export async function registerDevice(
       platform: input.platform,
       apnsToken,
       apnsEnvironment: input.apnsEnvironment,
+      apnsTopic: input.apnsTopic ?? null,
       e2eKeyId: input.e2eKeyId,
       e2eKeyCiphertext: encryptDeviceKey(destinationId, input.e2eKey),
     };
