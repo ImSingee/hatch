@@ -196,7 +196,10 @@ refuse every App that uses it.
 The script prints each test as it starts and ends, with how long it ran and
 each failed assertion's file and line; `build/test.log` keeps the whole output.
 A test that hangs is ended after ten minutes, unless the whole app stands
-still: the limit is kept inside it. CI ends the step after 30.
+still: the limit is kept inside it. CI ends the step after 30. Before the web
+view tests it prints how long the Simulator's Screen Time service took to
+answer: minutes on a Simulator that never ran before
+(`AppTests/ScreenTimeService.swift` says why they wait for it).
 
 Another runs the platform UI's `NavStack` on the real
 `UINavigationController`, with pages that change in the first milliseconds:

@@ -12,6 +12,11 @@ import XCTest
 final class WebAppRunnerTests: XCTestCase {
     private static let page = "/api/app/a1/web/"
 
+    override class func setUp() {
+        super.setUp()
+        MainActor.assumeIsolated { ScreenTimeService.awaitAnswer() }
+    }
+
     /// Only a page of the instance can be one it does not have; an App
     /// without its page is still there.
     func testAMissingPageIsNotAMissingApp() async throws {
@@ -138,7 +143,8 @@ final class WebAppRunnerTests: XCTestCase {
             try await runner.start()
             return nil
         } catch let failure as AppOpenFailure {
-            XCTAssertTrue(instance.asked.contains(path), "\(failure.message) Asked for \(instance.asked).")
+            XCTAssertTrue(
+                instance.asked.contains(path), "\(path) with \(status): \(failure.message) Asked for \(instance.asked).")
             return failure.code
         }
     }
