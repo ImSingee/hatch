@@ -321,6 +321,40 @@ class GlanceHostTest {
     }
 
     @Test
+    fun `an activity a refresh put back as it was swiped away goes again`() = runTest {
+        widgetApp()
+        val host = host()
+        host.sync(ORIGIN)
+        // The swipe: the system took it down, and says so only after the next refresh.
+        system.up.clear()
+        host.sync(ORIGIN)
+        assertEquals(setOf("01A"), system.up.keys)
+        host.dismissed(ORIGIN, "01A")
+        assertEquals(emptySet(), system.up.keys)
+        host.sync(ORIGIN)
+        assertEquals(emptySet(), system.up.keys)
+    }
+
+    @Test
+    fun `a session that ends before the device's copy is read keeps the placement too`() = runTest {
+        widgetApp()
+        host().placeFirst()
+        val signedIn = session
+        // The process starts again, and its first check finds the session gone.
+        val again = host()
+        session = null
+        again.expired(ORIGIN)
+        runCurrent()
+        assertEquals(GlanceWidgetView.SignedOut(ORIGIN), again.views.value[7])
+        assertEquals(emptySet(), system.up.keys)
+        assertFalse("5 of 8" in kept())
+
+        session = signedIn
+        again.sync(ORIGIN)
+        assertEquals("5 of 8", again.shownText())
+    }
+
+    @Test
     fun `Apps of one name are told apart by their address when choosing`() = runTest {
         for (id in listOf("water", "water-2", "tea")) {
             instance.app(id, "widget")

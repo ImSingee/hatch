@@ -3,10 +3,13 @@ package dev.hatch.shell
 import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpResponse
 import dev.hatch.app.core.HttpTransport
+import dev.hatch.app.core.PlatformException
+import java.time.Instant
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -65,6 +68,28 @@ class GlanceSourceTest {
         }
         assertEquals(listOf("a", "b"), source.widgets("water").map { it.id })
         assertEquals("Bearer token", requests.last().headers["authorization"])
+    }
+
+    /** What is left out of a list counts as gone, so no list may be cut short. */
+    @Test
+    fun `a long list is read to its end, and ended activities as far as one may still show`() = runTest {
+        val now = System.currentTimeMillis()
+        answer = { method, body ->
+            val page = (body["cursor"] as? String)?.toInt() ?: 0
+            val more = if (page < 9) mapOf("nextCursor" to "${page + 1}") else emptyMap()
+            if (method == "ListAppGlanceWidgets") mapOf("widgets" to listOf(mapOf("widgetId" to "w$page", "document" to mapOf("v" to 1)))) + more
+            else {
+                // Newest first; an ended one started 3 hours before the one ahead of it.
+                val started = Instant.ofEpochMilli(now - page * 3 * 60 * 60 * 1000L).toString()
+                val activity = mapOf("id" to "${body["state"]}$page", "state" to body["state"], "startedAt" to started, "document" to mapOf("v" to 1))
+                mapOf("activities" to listOf(activity)) + more
+            }
+        }
+        assertEquals(List(10) { "w$it" }, source.widgets("water").map { it.id })
+        assertEquals(List(10) { "active$it" } + List(5) { "ended$it" }, source.activities("water").map { it.id })
+        // An answer that leads nowhere is no list.
+        answer = { _, _ -> mapOf("widgets" to emptyList<Any>(), "nextCursor" to "a") }
+        assertFailsWith<PlatformException> { source.widgets("water") }
     }
 
     /** Only the instance itself can say that an App is gone or a session ended: a proxy in front of it answers too while it restarts. */

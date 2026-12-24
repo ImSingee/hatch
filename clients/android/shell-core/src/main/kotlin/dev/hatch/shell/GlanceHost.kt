@@ -125,8 +125,12 @@ class GlanceHost(
     private val loading: Deferred<Unit> =
         scope.async {
             val kept = withContext(io) { files.readAll() }
-            for (state in kept) line(state.origin).let { if (it.state == null && it.generation == 0) it.state = state }
+            // Only [expired] comes before this: the rest waits for it.
+            val (ended, going) = kept.partition { line(it.origin).generation > 0 }
+            for (state in going) line(state.origin).state = state
+            for (state in ended) line(state.origin).state = state.emptied()
             publish()
+            for (state in ended) saveSoon(state.origin)
         }
 
     /** What every placed widget draws, by the system's widget id; a widget that is absent has nothing chosen. */
@@ -410,8 +414,13 @@ class GlanceHost(
     fun expired(origin: String) {
         val line = line(origin)
         line.generation += 1
-        if (line.state == null) return publish()
+        // Nothing kept, or not read yet: then only the placements are taken from it ([loading]).
+        if (line.state == null) return system.shown(origin).forEach { system.cancel(origin, it) }
         change(origin) { it.emptied() }
+        saveSoon(origin)
+    }
+
+    private fun saveSoon(origin: String) {
         scope.launch {
             try {
                 save(origin)
@@ -442,8 +451,12 @@ class GlanceHost(
         val up = system.shown(origin)
         for (id in before?.notifications.orEmpty().keys + up) if (id !in after.notifications) system.cancel(origin, id)
         for ((id, notification) in after.notifications) {
-            if (notification.dismissed) continue
             val old = before?.notifications?.get(id)
+            if (notification.dismissed) {
+                // A sync between the swipe and the system's word of it put it back.
+                if (id in up || old?.dismissed == false) system.cancel(origin, id)
+                continue
+            }
             // Up again too after a restart of the device, which drops every notification.
             if (old == notification && before.surface == after.surface && id in up) continue
             system.show(origin, notification, after.surface, alert = old == null)

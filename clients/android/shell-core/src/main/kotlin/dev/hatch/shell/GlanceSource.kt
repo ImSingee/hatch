@@ -104,11 +104,12 @@ class InstanceGlanceSource(
         }
 
     override suspend fun activities(appId: String): List<GlanceActivity> =
-        // Active first: an App's ended ones, which the platform keeps, are only read as far as one page.
-        activities(appId, "active", MAX_PAGES) + activities(appId, "ended", 1)
+        // The platform keeps the ended ones, newest first: those that started too long ago to show are not read.
+        activities(appId, "active") { true } +
+            (System.currentTimeMillis() - ENDED_MILLIS).let { oldest -> activities(appId, "ended") { it.startedAt >= oldest } }
 
-    private suspend fun activities(appId: String, state: String, pages: Int): List<GlanceActivity> =
-        pages("ListAppLiveActivities", "activities", appId, mapOf("state" to state), pages) { entry ->
+    private suspend fun activities(appId: String, state: String, further: (GlanceActivity) -> Boolean): List<GlanceActivity> =
+        pages("ListAppLiveActivities", "activities", appId, mapOf("state" to state), further) { entry ->
             val id = entry["id"] as? String ?: return@pages null
             val started = time(entry["startedAt"]) ?: return@pages null
             GlanceActivity(
@@ -125,23 +126,31 @@ class InstanceGlanceSource(
     override suspend fun theme(): GlanceSurface? =
         GlanceSurface.of(unary("ThemeService", "GetTheme", mapOf("resolve" to true))["resolved"] as? Map<*, *>)
 
+    /**
+     * Every entry of a list, or those up to the first page whose last entry
+     * is not worth reading [further] from. What is missing from the answer
+     * counts as gone, so a list that cannot be read whole throws.
+     */
     private suspend fun <T : Any> pages(
         method: String,
         field: String,
         appId: String,
         filter: Map<String, Any?> = emptyMap(),
-        most: Int = MAX_PAGES,
+        further: (T) -> Boolean = { true },
         read: (Map<*, *>) -> T?,
     ): List<T> {
         val out = mutableListOf<T>()
         var cursor: String? = null
-        for (page in 0 until most) {
+        while (true) {
             val body = mapOf("id" to appId, "limit" to PAGE) + filter + (cursor?.let { mapOf("cursor" to it) } ?: emptyMap())
             val answer = unary("AppService", method, body)
-            out += objects(answer[field]).mapNotNull(read)
-            cursor = answer["nextCursor"] as? String ?: break
+            val page = objects(answer[field]).mapNotNull(read)
+            out += page
+            val next = answer["nextCursor"] as? String ?: return out
+            if (next == cursor) throw PlatformException("internal", message = "The instance's list does not go on.")
+            if (page.isNotEmpty() && !further(page.last())) return out
+            cursor = next
         }
-        return out
     }
 
     private fun objects(value: Any?): List<Map<*, *>> = (value as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }
@@ -151,7 +160,9 @@ class InstanceGlanceSource(
     private companion object {
         val GLANCES = setOf(GlanceCapability.WIDGET, GlanceCapability.LIVE_ACTIVITY)
         const val PAGE = 50
-        const val MAX_PAGES = 4
+
+        /** An activity runs for 8 hours at most, and iOS shows one for up to 4 more once it ended. */
+        const val ENDED_MILLIS = GlanceHost.ACTIVITY_MILLIS + 4 * 60 * 60 * 1000L
 
         /** A page of [PAGE] documents of 16 KiB, and what is around them. */
         const val PAGE_BYTES = 2L * 1024 * 1024
