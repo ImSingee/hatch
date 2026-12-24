@@ -98,9 +98,31 @@ export const VERSION_FILES: VersionFile[] = [
         source,
       ),
   },
+  {
+    // iOS CFBundleShortVersionString only accepts major.minor.patch. EAS
+    // sets the build number (clients/ios/.eas/workflows/testflight.yml).
+    path: 'clients/ios/project.yml',
+    rewrite: (source, { core }) =>
+      replaceOnce(
+        'clients/ios/project.yml',
+        source,
+        /(\n {4}MARKETING_VERSION: )[^\n]*(\n)/,
+        core,
+      ),
+  },
+  {
+    path: 'clients/android/app/build.gradle',
+    rewrite: (source, { version }) =>
+      replaceOnce(
+        'clients/android/app/build.gradle',
+        source,
+        /(\n {8}versionName ')[^']*('\n)/,
+        version,
+      ),
+  },
   jsonVersion('mobile/package.json'),
   {
-    // iOS CFBundleShortVersionString only accepts major.minor.patch.
+    // Major.minor.patch, as above.
     path: 'mobile/app.config.ts',
     rewrite: (source, { core }) =>
       replaceOnce(
