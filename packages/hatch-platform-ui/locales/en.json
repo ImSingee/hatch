@@ -638,6 +638,32 @@
       "archived": "Archived"
     }
   },
+  "application": {
+    "title": "On this Mac",
+    "create": "Create an application",
+    "createDescription": "%{name} in a window of its own, with its own Dock icon, notifications and sign-in",
+    "creating": "Creating…",
+    "created": "%{name} is in your Applications folder",
+    "open": "Open the application",
+    "openDescription": "%{name} in a window of its own",
+    "openFailed": "Could not open the application",
+    "again": "Create it again",
+    "againDescription": "Uses the App’s current name and icon. If they changed, you sign in to it again",
+    "updated": "The application is up to date",
+    "remove": "Remove the application",
+    "removeDescription": "The App stays in Hatch",
+    "removing": "Removing…",
+    "removeTitle": "Remove the application of %{name}?",
+    "removeConfirm": "It is deleted from this Mac with what it saved here. The App and its data on your instance stay.",
+    "removeAction": "Remove",
+    "cancel": "Cancel",
+    "removed": "The application was removed",
+    "stillSignedIn": "Its sign-in is still valid. End it on the web, in Settings › Account",
+    "createFailed": "Could not create the application",
+    "removeFailed": "Could not remove the application",
+    "running": "It is still open. Quit it, then try again",
+    "notDeployed": "The App has nothing deployed to open"
+  },
   "instances": {
     "title": "Instances",
     "description": "Hatch instances this device signs in to. Pick one to open it.",

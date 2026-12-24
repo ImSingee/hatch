@@ -18,6 +18,8 @@ mod platform;
 mod shell;
 
 use hatch_desktop_core::announcements::{Announcements, CentralServer, Client};
+#[cfg(target_os = "macos")]
+use hatch_desktop_core::applications;
 use hatch_desktop_core::downloads::Folders;
 use hatch_desktop_core::host::{Host, HostApps, HostInfo, START_TIMEOUT, UiPackages};
 use hatch_desktop_core::instance::Instances;
@@ -51,6 +53,15 @@ const SMOKE_DEADLINE: Duration = Duration::from_secs(60);
 /// ([`check_updates`]) and shows nothing.
 const CHECK_UPDATES: &str = "HATCH_DESKTOP_CHECK_UPDATES";
 
+/// Set to 1, the application of one App only ends its session
+/// ([`end_session`]) and shows nothing: Hatch asks it to, before it replaces
+/// or removes it.
+#[cfg(target_os = "macos")]
+pub(crate) const END_SESSION: &str = "HATCH_DESKTOP_END_SESSION";
+/// How long the instance has to answer that.
+#[cfg(target_os = "macos")]
+const REVOKE_DEADLINE: Duration = Duration::from_secs(5);
+
 /// The whole app, on the thread the process started on.
 pub fn main() -> ExitCode {
     env_logger::Builder::from_env(
@@ -61,6 +72,10 @@ pub fn main() -> ExitCode {
     .init();
     if std::env::var(CHECK_UPDATES).is_ok_and(|v| v == "1") {
         return check_updates();
+    }
+    #[cfg(target_os = "macos")]
+    if std::env::var(END_SESSION).is_ok_and(|v| v == "1") {
+        return end_session();
     }
     platform::begin();
     let smoke = std::env::var("HATCH_DESKTOP_SMOKE").is_ok_and(|v| v == "1");
@@ -132,6 +147,47 @@ fn check_updates() -> ExitCode {
         Err(why) => eprintln!("this app would find no updates: {why}"),
     }
     ExitCode::FAILURE
+}
+
+/// Ends the session of the application this process is, without a window and
+/// without a question of the system's: 0 once it is gone from here.
+#[cfg(target_os = "macos")]
+fn end_session() -> ExitCode {
+    let end = || -> Result<(), String> {
+        let identity = paths::identity_for(
+            platform::bundle_id().as_deref(),
+            Err(std::env::VarError::NotPresent),
+            false,
+        )?;
+        if !matches!(identity, Identity::App(_)) {
+            return Err("only the application of an App ends its session so".into());
+        }
+        let origin = platform::own_app()?.origin;
+        let paths = Paths::of(identity)?;
+        let Some(_lock) = paths.lock()? else {
+            return Err("it is still open".into());
+        };
+        let credentials = platform::silent_credentials(&paths.credentials_service())?;
+        let mut store = InstanceStore::open(Some(paths.instances_file()), credentials);
+        let instances = Instances::new(&format!("{PRODUCT}/{VERSION} ({})", platform::NAME));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|e| e.to_string())?;
+        runtime.block_on(applications::end_session(
+            &mut store,
+            &instances,
+            &origin,
+            REVOKE_DEADLINE,
+        ))
+    };
+    match end() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            log::error!("hatch: the session was not ended: {why}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 /// Holds this copy for this process; `None` when the process that has it
@@ -236,6 +292,10 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         &builtin::build_parts(),
         Duration::from_secs(5),
     );
+    let applications = smoke
+        .is_none()
+        .then(|| platform::applications(&paths))
+        .flatten();
     let root = paths.root().to_owned();
     let (app_data, app_packages) = (paths.app_data_root(), paths.app_packages_root());
     let staging = paths.downloads_root();
@@ -259,6 +319,9 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     }
     if let Some(downloads) = platform::downloads_folder() {
         host.serve_downloads(Folders { downloads, staging });
+    }
+    if let Some(applications) = applications {
+        host.serve_applications(applications);
     }
     if let Some(runner) = platform::apps_runner(&host) {
         host.serve_apps(HostApps {

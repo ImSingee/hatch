@@ -1275,6 +1275,46 @@ sections, no list, no Desk.
 The host always runs its built-in UI there, never the instance's package,
 so no older UI meets `app` or `reload` and neither needs a gate.
 
+#### Making one: `hatch.host.standalone.*` (capability `standalone`)
+
+Hatch itself makes such an application, for a signed-in engine. The App's
+details show it: create, open, create again, remove. A host lists
+`standalone` only where it can make them (the macOS app, from a bundle with
+its library and in its own place), and an application of one App never does.
+
+```ts
+// hatch.host.standalone.get, create, open and remove all take:
+{
+  appId: string; // The App's id, never its slug.
+}
+// get
+{ made: boolean }
+// create
+{ made: true } | { error: { code: string; message: string } }
+// open
+{ opened: boolean }
+// remove
+{ signedOut: boolean } | { error: { code: string; message: string } }
+```
+
+- The App is one of the engine's own instance. The host reads its name, slug
+  and icon there (`GetApp`, the icon route) and takes nothing else from the
+  call. An App that would not open here is refused with the code `apps.open`
+  uses (`not_found`, `not_deployed`, `unsupported_runtime`,
+  `package_unavailable`).
+- `running`: the application is open and did not quit within ten seconds of
+  being asked. `failed`: anything else, such as a folder it may not write to.
+  The UI words each code itself; `message` is for logs.
+- `create` for an App that has an application puts it in the same place, with
+  the App's current name and icon. Where neither changed and nothing is
+  damaged, the host leaves it as it is. Otherwise it first ends the
+  application's session, so the user signs in to it again.
+- `signedOut` is `false` when the application could not end its own session
+  (it does not start, say). It is deleted all the same, and the UI says where
+  that session is ended.
+- These calls answer after the instance did, and after an application that
+  runs has quit: the UI waits two minutes for `create` and `remove`.
+
 #### Announcements: `hatch.host.announcements.changed`
 
 Capability `announcements`. The central server

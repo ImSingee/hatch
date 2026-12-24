@@ -36,6 +36,7 @@ import {
 } from '@hatch/ui';
 import type { AppSummary } from '../core/apps';
 import { oneAtATime } from '../core/promises';
+import { ApplicationSection } from './Application';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import { RetryNote } from './notification-parts';
@@ -264,6 +265,9 @@ export function AppDetails(props: {
                 />
               </List>
             </Section>
+            {ctx.host.standalone ? (
+              <ApplicationSection host={ctx.host.standalone} app={current()} />
+            ) : null}
             {download ? (
               <Section title={t('appDetails.download')}>
                 <List>

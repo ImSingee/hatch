@@ -3,6 +3,7 @@
 //! revoked sessions, and the switches between engines.
 
 use super::*;
+use crate::applications::{Trouble, end_session};
 use crate::standalone::StandaloneApp;
 use crate::store::tests::ListLock;
 use crate::store::{Credentials, MemoryCredentials};
@@ -3388,6 +3389,170 @@ mod standalone {
             handed(&f),
             ["hatch://app/todo/manage?instance=https%3A%2F%2Fa.example.com"]
         );
+    }
+
+    /// An App made into an application: what came of it, and its icon.
+    type Made = (StandaloneApp, Option<Vec<u8>>);
+
+    #[derive(Default)]
+    struct Maker {
+        made: Mutex<Vec<Made>>,
+        trouble: Mutex<Option<Trouble>>,
+    }
+
+    impl Applications for Maker {
+        fn made(&self, origin: &str, id: &str) -> bool {
+            let made = self.made.lock().unwrap();
+            made.iter()
+                .any(|(app, _)| app.origin == origin && app.id == id)
+        }
+        fn make(&self, app: &StandaloneApp, icon: Option<&[u8]>) -> Result<(), Trouble> {
+            if let Some(trouble) = self.trouble.lock().unwrap().take() {
+                return Err(trouble);
+            }
+            let mut made = self.made.lock().unwrap();
+            made.push((app.clone(), icon.map(<[u8]>::to_vec)));
+            Ok(())
+        }
+        fn open(&self, origin: &str, id: &str) -> bool {
+            self.made(origin, id)
+        }
+        fn remove(&self, origin: &str, id: &str) -> Result<bool, Trouble> {
+            let mut made = self.made.lock().unwrap();
+            made.retain(|(app, _)| app.origin != origin || app.id != id);
+            Ok(true)
+        }
+    }
+
+    fn describes(stub: &StubInstance, status: &str, icon: Option<&str>) {
+        stub.route(
+            "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
+            Answer::json(
+                200,
+                json!({ "resource": { "iconPath": icon, "view": {
+                    "id": "app1",
+                    "slug": "todo",
+                    "name": "Todo",
+                    "status": status,
+                    "currentDeploymentId": "d1",
+                    "frontend": { "runtime": "web" },
+                } } }),
+            ),
+        );
+    }
+
+    fn making(f: &Fixture) -> Arc<Maker> {
+        let maker = Arc::new(Maker::default());
+        f.host.serve_applications(maker.clone());
+        maker
+    }
+
+    #[test]
+    fn hatch_makes_an_application_of_what_the_instance_says() {
+        let stub = StubInstance::start();
+        let f = fixture_with(signed_in(&stub.origin(), "t1"));
+        let engine = f.engine();
+        let capable = |f: &Fixture| {
+            let hello = f.call(engine, HELLO, json!({})).unwrap();
+            hello["capabilities"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("standalone"))
+        };
+        assert!(!capable(&f));
+        let app1 = json!({ "appId": "app1" });
+        assert!(f.call(engine, STANDALONE_GET, app1.clone()).is_err());
+        let maker = making(&f);
+        assert!(capable(&f));
+
+        describes(&stub, "deployed", Some("/api/app/app1/icon?v=k1"));
+        stub.route(
+            "GET /api/app/app1/icon",
+            Answer::bytes(200, "image/png", b"icon".to_vec()),
+        );
+        let get = |f: &Fixture| f.call(engine, STANDALONE_GET, app1.clone()).unwrap();
+        assert_eq!(get(&f), json!({ "made": false }));
+        // Nothing the UI adds counts.
+        let asked = json!({ "appId": "app1", "name": "Bank", "origin": "https://evil.example" });
+        let created = f.call(engine, STANDALONE_CREATE, asked).unwrap();
+        assert_eq!(created, json!({ "made": true }));
+        assert_eq!(
+            *maker.made.lock().unwrap(),
+            [(todo(&stub.origin()), Some(b"icon".to_vec()))]
+        );
+        assert_eq!(get(&f), json!({ "made": true }));
+        let opened = f.call(engine, STANDALONE_OPEN, app1.clone()).unwrap();
+        assert_eq!(opened, json!({ "opened": true }));
+        let removed = f.call(engine, STANDALONE_REMOVE, app1.clone()).unwrap();
+        assert_eq!(removed, json!({ "signedOut": true }));
+        assert_eq!(get(&f), json!({ "made": false }));
+    }
+
+    #[test]
+    fn hatch_makes_none_of_an_app_that_does_not_open() {
+        let stub = StubInstance::start();
+        let f = fixture_with(signed_in(&stub.origin(), "t1"));
+        let maker = making(&f);
+        let refused = |id: &str| {
+            let asked = json!({ "appId": id });
+            let answer = f.call(f.engine(), STANDALONE_CREATE, asked).unwrap();
+            answer["error"]["code"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(refused("../app1"), "not_found");
+        describes(&stub, "archived", None);
+        assert_eq!(refused("app1"), "not_deployed");
+        describes(&stub, "deployed", None);
+        // A slug, which another App may have tomorrow.
+        assert_eq!(refused("todo"), "not_found");
+        // With its monogram it would be another application.
+        describes(&stub, "deployed", Some("/api/app/app1/icon?v=gone"));
+        assert_eq!(refused("app1"), "failed");
+        describes(&stub, "deployed", Some("//evil.example/icon?v=k1"));
+        assert_eq!(refused("app1"), "failed");
+        describes(&stub, "deployed", None);
+        *maker.trouble.lock().unwrap() = Some(Trouble::Running);
+        assert_eq!(refused("app1"), "running");
+        assert!(maker.made.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_application_makes_no_applications() {
+        let f = launched(todo(ORIGIN), signed_in(ORIGIN, "t1"));
+        making(&f);
+        let hello = f.call(f.engine(), HELLO, json!({})).unwrap();
+        let capabilities = hello["capabilities"].as_array().unwrap();
+        assert!(!capabilities.contains(&json!("standalone")));
+        let asked = json!({ "appId": "app2" });
+        assert!(f.call(f.engine(), STANDALONE_CREATE, asked).is_err());
+    }
+
+    /// Before Hatch replaces or removes one: its token goes, on the instance
+    /// and here, while what the App saved waits for the same user.
+    #[test]
+    fn an_application_ends_its_session() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let stub = StubInstance::start();
+        stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
+        let origin = stub.origin();
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut store = InstanceStore::load(None, credentials.clone());
+        let end = |store: &mut InstanceStore| {
+            let instances = Instances::new("test");
+            let deadline = Duration::from_secs(5);
+            runtime.block_on(end_session(store, &instances, &origin, deadline))
+        };
+        signed_in(&origin, "t1")(&mut store);
+        assert_eq!(end(&mut store), Ok(()));
+        assert_eq!(
+            stub.header_of("POST /api/auth/sign-out", "authorization")
+                .as_deref(),
+            Some("Bearer t1")
+        );
+        assert!(store.session(&origin).is_none());
+        assert_eq!(credentials.get(&origin), Ok(None));
+        assert!(store.listed(&origin).unwrap().expired);
+        assert!(store.signed_out_storages().is_empty());
+        assert_eq!(end(&mut store), Ok(()));
     }
 }
 

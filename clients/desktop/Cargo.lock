@@ -1576,6 +1576,7 @@ dependencies = [
  "nsh-platform-macos",
  "nsh-platform-windows",
  "nsh-updater",
+ "objc2-app-kit",
  "objc2-user-notifications",
  "security-framework",
  "serde",

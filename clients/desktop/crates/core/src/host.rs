@@ -21,6 +21,7 @@ pub use links::{Agreed, Question};
 pub use menu::MenuCommand;
 pub use updates::{Ending, UpdateItem};
 
+use crate::applications::Applications;
 use crate::apps::bridge::{MAX_REQUEST_ID, WidgetReport};
 use crate::apps::sessions::{Account, AccountEvents, AppSessions, Ended, Runner};
 use crate::apps::{
@@ -303,6 +304,9 @@ pub struct Host<S: Shell> {
     packages: Option<UiPackages>,
     apps: OnceLock<HostApps>,
     downloads: OnceLock<Folders>,
+    /// The applications of one App, and the turn to change them.
+    applications: OnceLock<Arc<dyn Applications>>,
+    changing: Arc<Mutex<()>>,
     updates: OnceLock<Arc<Updates>>,
     announcements: OnceLock<Arc<crate::announcements::Source>>,
     /// The window came into view, or a dialog of the host ended: the next
@@ -367,6 +371,8 @@ impl<S: Shell> Host<S> {
             packages,
             apps: OnceLock::new(),
             downloads: OnceLock::new(),
+            applications: OnceLock::new(),
+            changing: Arc::default(),
             updates: OnceLock::new(),
             announcements: OnceLock::new(),
             settled: Notify::new(),
@@ -871,6 +877,10 @@ impl<S: Shell> Host<S> {
                 self.widgets_post(engine, name, &data);
                 reply(Ok(Value::Null));
             }
+            (
+                STANDALONE_GET | STANDALONE_CREATE | STANDALONE_OPEN | STANDALONE_REMOVE,
+                Role::SignedIn { origin },
+            ) => self.application(name, origin, &data, reply),
             (SIGN_IN_BEGIN, _) => self.begin_sign_in(engine, data, reply),
             (SIGN_IN_CANCEL, _) => {
                 reply(Ok(Value::Null));
@@ -911,6 +921,9 @@ impl<S: Shell> Host<S> {
         }
         if matches!(role, Role::SignedIn { .. }) && self.downloads.get().is_some() {
             capabilities.push(DOWNLOADS_CAPABILITY);
+        }
+        if matches!(role, Role::SignedIn { .. }) && self.applications.get().is_some() {
+            capabilities.push(STANDALONE_CAPABILITY);
         }
         if self.announcements.get().is_some() {
             capabilities.push(ANNOUNCEMENTS_CAPABILITY);

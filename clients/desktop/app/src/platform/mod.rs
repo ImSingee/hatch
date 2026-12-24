@@ -13,6 +13,8 @@
 //!   the platform makes none).
 //! - `open_in_hatch(link)`: from such an application, opens a `hatch:` link
 //!   in the Hatch it belongs to; whether there is one.
+//! - `applications(paths)`: what makes the applications of one App (`None`:
+//!   this copy makes none, and the host lists no `standalone`).
 //! - `come_forward()`: on the UI thread, brings the window to the front.
 //! - `launch_link()`: the `hatch:` link the system started this process with
 //!   as its argument. macOS hands every link to the running app instead.
@@ -55,13 +57,19 @@ mod macos;
 #[cfg(target_os = "macos")]
 pub use macos::*;
 #[cfg(target_os = "macos")]
+mod macos_applications;
+#[cfg(target_os = "macos")]
 mod macos_apps;
 #[cfg(target_os = "macos")]
 mod macos_downloads;
 #[cfg(target_os = "macos")]
+mod macos_icon;
+#[cfg(target_os = "macos")]
 mod macos_notices;
 #[cfg(target_os = "macos")]
 mod macos_standalone;
+#[cfg(target_os = "macos")]
+pub use macos_applications::applications;
 #[cfg(target_os = "macos")]
 pub use macos_apps::apps_runner;
 #[cfg(target_os = "macos")]
