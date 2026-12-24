@@ -19,7 +19,7 @@ use nsh_platform_macos::objc2_app_kit::{
 };
 use nsh_platform_macos::objc2_foundation::{NSArray, NSNotification, NSObjectProtocol, NSURL};
 use sha2::{Digest, Sha256};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_long, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
@@ -38,19 +38,17 @@ type Opens = Box<dyn Fn(Option<&str>)>;
 thread_local! {
     /// The port, and what shows the window and opens a link.
     static SERVES: RefCell<Option<(Port, Opens)>> = const { RefCell::new(None) };
+    /// Whether the system was asked what this process was started for: it
+    /// says so once, and a second question would wait for ever.
+    static ASKED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Has the copy that runs with `data` show its window and open the link this
 /// process was started for; `false` when none answers. The system hands a
 /// started app its link as it finishes launching, so this process does that
-/// first, without a window.
-pub fn hand_over(data: &Path, _link: Option<&str>) -> bool {
-    let name = Text::new(&port_name(data));
-    if !answers(&name) {
-        return false;
-    }
-    let link = launched_with();
-    let Some(process) = send(&name, link.as_deref()) else {
+/// first, without a window, and puts the link in `link`.
+pub fn hand_over(data: &Path, link: &mut Option<String>) -> bool {
+    let Some(process) = hand(&Text::new(&port_name(data)), link, launched_with) else {
         return false;
     };
     // SAFETY: a class method that takes a `pid_t`, which is an `int`.
@@ -61,6 +59,24 @@ pub fn hand_over(data: &Path, _link: Option<&str>) -> bool {
         app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);
     }
     true
+}
+
+/// The process that took what this one was started for, which `launched`
+/// says. With none, `link` keeps it for the next try, or for this process.
+fn hand(
+    name: &Text,
+    link: &mut Option<String>,
+    launched: impl FnOnce() -> Option<String>,
+) -> Option<i32> {
+    if !answers(name) {
+        return None;
+    }
+    if !ASKED.replace(true)
+        && let Some(launched) = launched()
+    {
+        *link = Some(launched);
+    }
+    send(name, link.as_deref())
 }
 
 /// From here on this process takes what is for `data`, on this thread's run
@@ -374,5 +390,34 @@ mod tests {
         copy.join().unwrap();
         // On its way out it takes nothing.
         assert!(!answers(&one));
+    }
+
+    /// The copy that runs may quit between the question and the answer: the
+    /// system says only once what a process was started for.
+    #[test]
+    fn a_link_nobody_took_stays_with_the_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let name = Text::new(&port_name(dir.path()));
+        // Its app is on its way out: the port is there, and answers nothing.
+        let (ready, listening) = mpsc::channel();
+        let (end, ended) = mpsc::channel::<()>();
+        let served = port_name(dir.path());
+        let copy = std::thread::spawn(move || {
+            let _port = Port::listen(&Text::new(&served)).expect("a port");
+            ready.send(()).unwrap();
+            while ended.try_recv() == Err(mpsc::TryRecvError::Empty) {
+                // SAFETY: this thread's own run loop.
+                unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.05, 0) };
+            }
+        });
+        listening.recv().unwrap();
+        let link = "hatch://app/todo";
+        let mut kept = None;
+        assert_eq!(hand(&name, &mut kept, || Some(link.to_owned())), None);
+        assert_eq!(kept.as_deref(), Some(link));
+        assert_eq!(hand(&name, &mut kept, || panic!("asked twice")), None);
+        assert_eq!(kept.as_deref(), Some(link));
+        end.send(()).unwrap();
+        copy.join().unwrap();
     }
 }

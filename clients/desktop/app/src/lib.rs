@@ -138,8 +138,9 @@ fn check_updates() -> ExitCode {
 }
 
 /// Holds this copy for this process; `None` when the process that has it
-/// took over what this one was started for.
-fn hold(paths: &Paths, link: Option<&str>) -> Result<Option<std::fs::File>, String> {
+/// took over what this one was started for. What nobody took stays in
+/// `link`, for this process to open.
+fn hold(paths: &Paths, link: &mut Option<String>) -> Result<Option<std::fs::File>, String> {
     let end = Instant::now() + platform::HAND_OVER;
     loop {
         if let Some(lock) = paths.lock()? {
@@ -192,8 +193,8 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     // One process per copy: two would each write the instance list and the
     // same credentials from what they last read, and could pair one's
     // user with the other's token. Held until the window closes.
-    let link = platform::launch_link();
-    let Some(lock) = hold(&paths, link.as_deref())? else {
+    let mut link = platform::launch_link();
+    let Some(lock) = hold(&paths, &mut link)? else {
         return Ok(ExitCode::SUCCESS);
     };
     log::info!("hatch: data in {}", paths.root().display());
