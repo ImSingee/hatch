@@ -89,6 +89,8 @@ function createStandalone(
   let begun = false;
   /** The live version it runs, to tell when a newer one is live. */
   let version: number | null = null;
+  /** The toast that offers it. */
+  let offer: string | null = null;
   const open = () => {
     const now = untracked(app);
     if (!now?.live) return;
@@ -105,6 +107,7 @@ function createStandalone(
   });
   const reload = async () => {
     const now = untracked(app);
+    if (offer) Toast.dismiss(offer);
     if (!now) return state.refresh();
     if (!(await actions.close(now))) return;
     // What is live now, for the next time a newer version is.
@@ -116,15 +119,15 @@ function createStandalone(
     if (!running() || now?.version == null || version === null) return;
     if (now.version === version) return;
     version = now.version;
-    untracked(() =>
+    offer = untracked(() =>
       Toast.show({
         title: t('standalone.newVersion', { name: now.name }),
         action: {
           label: t('standalone.reload'),
           onPress: () => void reload(),
         },
-        // Until the user answers: nothing else says it.
-        duration: 86_400,
+        // Later there is Reload in the menu, or the next start.
+        duration: 30,
       }),
     );
   });
