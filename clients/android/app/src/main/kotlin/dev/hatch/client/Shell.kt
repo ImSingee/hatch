@@ -242,7 +242,6 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         screen = activity
         localNetwork.attach(activity)
         sweepWebProfiles()
-        glances.screenAttached()
         // A session that ended while no screen was there sends the picker.
         val kept = role?.takeIf { it !is Role.SignedIn || instances.session(it.origin) != null }
         start(pending ?: kept ?: instances.launchRole)
@@ -256,6 +255,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         if (screen !== activity) return
         stopEngine(keepSignIn = true)
         localNetwork.detach(activity)
+        // A question over this screen went with it.
+        glances.ask.answered(seen = false)
         screen = null
     }
 
@@ -322,6 +323,18 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                         .setPositiveButton(HostText.get(screen, R.string.ok), null)
                 }
             }
+        }
+    }
+
+    /**
+     * To [origin], from its widget that asks to sign in again: the picker,
+     * which lists it, or its platform UI if it was signed in to since.
+     */
+    fun signIn(origin: String) {
+        if (instances.session(origin) != null) {
+            if (shownInstance != origin) instances.select(origin)
+        } else if ((pending ?: role) != Role.Picker) {
+            startEngine(Role.Picker)
         }
     }
 

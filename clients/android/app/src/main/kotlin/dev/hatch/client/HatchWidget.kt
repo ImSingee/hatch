@@ -101,7 +101,7 @@ private fun Widget(id: Int, view: GlanceWidgetView?) {
         null -> Message(context.getString(R.string.widget_choose), null, GlanceConfigActivity.intent(context, id))
         GlanceWidgetView.Refused -> Message(context.getString(R.string.widget_refused), null, GlanceConfigActivity.intent(context, id))
         is GlanceWidgetView.SignedOut ->
-            Message(context.getString(R.string.widget_signed_out, InstanceOrigin.displayName(view.origin)), null, GlanceOpenActivity.intent(context, null, null, "sign-in"))
+            Message(context.getString(R.string.widget_signed_out, InstanceOrigin.displayName(view.origin)), null, GlanceOpenActivity.intent(context, view.origin, null, "sign-in"))
         is GlanceWidgetView.Empty ->
             Message(context.getString(R.string.widget_empty), view.name, open(context, id, view.origin, view.slug, null))
         is GlanceWidgetView.Shown -> {
@@ -182,6 +182,7 @@ class GlanceOpenActivity : Activity() {
         val path = intent.getStringExtra(PATH)
         // Asked for by the user on that App's own widget: no question before it leaves the instance shown.
         if (origin != null && path != null) shell.open(HostOpen.Link(path), origin, trusted = true)
+        else if (origin != null) shell.signIn(origin)
         startActivity(Intent(this, ShellActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         finish()
     }
@@ -190,7 +191,11 @@ class GlanceOpenActivity : Activity() {
         private const val ORIGIN = "origin"
         private const val PATH = "path"
 
-        /** [from] tells the intents of two widgets or activities apart. */
+        /**
+         * Opens [path] on [origin]; with no path, [origin] itself, to sign in to
+         * it; with neither, the app. [from] tells the intents of two widgets
+         * or activities apart.
+         */
         fun intent(context: Context, origin: String?, path: String?, from: String): Intent =
             Intent(context, GlanceOpenActivity::class.java)
                 .setData(Uri.fromParts("glance", "${origin?.let(InstanceKeys::of)}/$from", null))

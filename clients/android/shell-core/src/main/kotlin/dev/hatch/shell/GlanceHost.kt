@@ -115,6 +115,9 @@ class GlanceHost(
         /** Bumped when what is kept is cleared: a sync that began before writes nothing. */
         var generation = 0
 
+        /** Whether the last sync read all of it. */
+        var complete = false
+
         /** One sync at a time; one asked for meanwhile waits, and those asked for after it share that one. */
         val turn = Mutex()
         var waiting: Deferred<GlanceSync>? = null
@@ -262,14 +265,21 @@ class GlanceHost(
                 ?: scope.async {
                     line.turn.withLock {
                         line.waiting = null
-                        read(origin, line)
+                        line.complete = false
+                        read(origin, line).also { line.complete = it == GlanceSync.Done }
                     }
                 }.also { line.waiting = it }
         return waiting.await()
     }
 
+    /** Whether [origin] is still to be read whole: its last sync was not complete, or this process did none. */
+    fun unfinished(origin: String): Boolean = lines[origin]?.complete != true
+
     /** What the instance said about one App. */
     private sealed class Found {
+        /** Not asked: it has no activities, and nothing of it was placed. What is placed since stays as it is. */
+        data object Skipped : Found()
+
         /** It did not answer: what is kept stays. */
         data object Unknown : Found()
 
@@ -322,9 +332,13 @@ class GlanceHost(
                     found[app.id] = Found.Unknown
                     return@each
                 }
+                if (known != null && !wanted(known.capabilities, placed)) {
+                    declared[app.id] = known
+                    found[app.id] = Found.Skipped
+                    return@each
+                }
                 try {
-                    val grants =
-                        if (known != null && !wanted(known.capabilities, placed)) GlanceGrants(known.capabilities, emptySet()) else source.grants(app.id)
+                    val grants = source.grants(app.id)
                     declared[app.id] = GlanceState.Declared(app.version!!, grants.declared)
                     found[app.id] =
                         Found.Known(
@@ -397,7 +411,7 @@ class GlanceHost(
                         known.widgets?.let { GlanceAppContent(app.name, app.slug, it.associate { widget -> widget.id to widget.document }) }
                             ?: this.apps[appId]
                             ?: continue
-                known == Found.Unknown -> {
+                known == Found.Unknown || known == Found.Skipped -> {
                     this.apps[appId]?.let { contents[appId] = it }
                     if (appId in this.refused) refused += appId
                 }
@@ -441,7 +455,7 @@ class GlanceHost(
         )
     }
 
-    /** An active activity for 8 hours from its start (iOS's own limit), an ended one until its dismissal time. */
+    /** Until [endsAt]. */
     private fun onScreen(activity: GlanceActivity): Boolean = endsAt(activity) > now()
 
     // The session
@@ -502,7 +516,8 @@ class GlanceHost(
             }
             // Up again too after a restart of the device, which drops every notification.
             if (old == notification && before.surface == after.surface && id in up) continue
-            system.show(origin, notification, after.surface, alert = old == null)
+            // Sounds for one that starts, not for one that was over before this device heard of it.
+            system.show(origin, notification, after.surface, alert = old == null && notification.activity.active)
         }
         publish()
     }
@@ -560,9 +575,18 @@ class GlanceHost(
         /** How long iOS shows an activity; the platform ends it then. */
         const val ACTIVITY_MILLIS = 8 * 60 * 60 * 1000L
 
-        /** When [activity] leaves the screen if nothing changes it. */
+        /** How long an ended activity shows what it ended with, when its App named no time. */
+        const val ENDED_MILLIS = 15 * 60 * 1000L
+
+        /**
+         * When [activity] leaves the screen if nothing changes it: within 8
+         * hours of its start (iOS's own limit) unless its App named a later
+         * time to dismiss it.
+         */
         fun endsAt(activity: GlanceActivity): Long =
-            if (activity.active) activity.startedAt + ACTIVITY_MILLIS else activity.dismissAt ?: 0L
+            (activity.startedAt + ACTIVITY_MILLIS).let { limit ->
+                if (activity.active) limit else activity.dismissAt ?: minOf(activity.updatedAt + ENDED_MILLIS, limit)
+            }
 
         /** The document of a widget view, null when this app cannot read it. */
         fun document(value: Map<*, *>): GlanceDocument? = runCatching { GlanceDocument.from(value) }.getOrNull()

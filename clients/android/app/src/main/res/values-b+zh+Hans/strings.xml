@@ -24,7 +24,7 @@
     <string name="widget_config_signed_out">请先在 Hatch 中登录实例。</string>
     <string name="widget_open_hatch">打开 Hatch</string>
     <string name="widget_config_failed">此实例没有响应。</string>
-    <string name="widget_config_none">这里没有提供小组件的 App。App 需要在管理页面获得小组件能力的授权，并在发送过小组件后才会显示在这里。</string>
+    <string name="widget_config_none">这里没有提供小组件的 App。App 需要在管理页面的“原生能力”中获得“主屏幕小组件”授权，并在发送过小组件后才会显示在这里。</string>
     <string name="retry">重试</string>
     <string name="live_activities">实时活动</string>
     <string name="activity_stale">%1$s · 内容已过期</string>

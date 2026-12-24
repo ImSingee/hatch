@@ -368,7 +368,10 @@ they showed at the last read, and an activity the App's backend starts,
 updates or ends meanwhile appears, changes or goes away only at the next one.
 `alert` is not shown: a new activity's notification sounds instead. An
 activity's own end (8 hours, or its `dismissAt`) needs no read: the system
-takes the notification down on time.
+takes the notification down on time. An activity ended without a `dismissAt`
+shows what it ended with for 15 minutes after its end, but never past the 8
+hours, so that the App's last update is seen; one that began and ended
+between two reads is shown without a sound.
 
 **Widgets.** The launcher offers one "App widget". Placing it opens a screen
 that lists the widgets of the user's Apps by App and widget id (and by the
@@ -394,7 +397,8 @@ and the first three buttons are its actions. The first text of
 `compactTrailing`, `compactLeading` or `minimal` is the chip's. After
 `staleAt` it says that it is out of date, from the next read on. The app asks
 for Android 13's notification permission once, when there is an activity to
-show and the app is in front; without it no activity is shown. The user can
+show and the app is in front; a question the system closed before the user
+answered is asked again. Without the permission no activity is shown. The user can
 swipe an activity away (Android 14 and later allow it for ongoing
 notifications), and it does not come back.
 

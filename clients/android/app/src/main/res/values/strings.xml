@@ -25,7 +25,7 @@
     <string name="widget_config_signed_out">Sign in to an instance in Hatch first.</string>
     <string name="widget_open_hatch">Open Hatch</string>
     <string name="widget_config_failed">This instance didn\'t answer.</string>
-    <string name="widget_config_none">No App here has a widget. An App needs the Widget capability, granted on its manage page, and shows up once it has sent a widget.</string>
+    <string name="widget_config_none">No App here has a widget. An App needs “Home widgets” granted under “Native capabilities” on its manage page, and shows up once it has sent a widget.</string>
     <string name="retry">Try again</string>
     <string name="live_activities">Live Activities</string>
     <string name="activity_stale">%1$s · Out of date</string>

@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import androidx.lifecycle.Lifecycle
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -30,6 +31,7 @@ import dev.hatch.shell.GlanceSync
 import dev.hatch.shell.GlanceSystem
 import dev.hatch.shell.GlanceTaps
 import dev.hatch.shell.InstanceGlanceSource
+import dev.hatch.shell.NotificationAsk
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -96,10 +98,10 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
                 }
     }
 
-    /** Reads every instance signed in to, now. */
-    suspend fun syncAll(): GlanceSync {
+    /** Reads every instance signed in to, now; to [retry], only those not read whole yet. */
+    suspend fun syncAll(retry: Boolean = false): GlanceSync {
         host.loaded()
-        return shell.instances.origins.map { sync(it) }.firstOrNull { it == GlanceSync.Incomplete } ?: GlanceSync.Done
+        return shell.instances.origins.filter { !retry || host.unfinished(it) }.map { sync(it) }.firstOrNull { it == GlanceSync.Incomplete } ?: GlanceSync.Done
     }
 
     private suspend fun sync(origin: String): GlanceSync =
@@ -164,10 +166,14 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
     }
 
     override fun show(origin: String, notification: GlanceNotification, surface: GlanceSurface?, alert: Boolean) {
-        if (!notifications.show(origin, notification, surface, alert)) askForNotifications()
+        if (notifications.show(origin, notification, surface, alert)) ask.settled(origin, notification.activity.id)
+        else ask.missed(origin, notification.activity.id)
     }
 
-    override fun cancel(origin: String, activityId: String) = notifications.cancel(origin, activityId)
+    override fun cancel(origin: String, activityId: String) {
+        ask.settled(origin, activityId)
+        notifications.cancel(origin, activityId)
+    }
 
     override fun shown(origin: String): Set<String> = notifications.shown(origin)
 
@@ -191,23 +197,26 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
 
     // The notification permission
 
-    private var unshown = false
+    val ask =
+        NotificationAsk(
+            object : NotificationAsk.Device {
+                private val kept = app.getSharedPreferences("glances", Context.MODE_PRIVATE)
 
-    private fun askForNotifications() {
-        unshown = true
-        val screen = shell.shownScreen ?: return
-        if (Build.VERSION.SDK_INT < 33 || app.checkSelfPermission(NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
-        // Asked once: the user's answer, or the system settings, decide from then on.
-        val asked = app.getSharedPreferences("glances", Context.MODE_PRIVATE)
-        if (asked.getBoolean(ASKED, false)) return
-        asked.edit().putBoolean(ASKED, true).apply()
-        screen.requestNotifications()
-    }
+                override val settled: Boolean
+                    get() = Build.VERSION.SDK_INT < 33 || app.checkSelfPermission(NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    /** A screen is there: an activity that could not be shown for want of the permission asks for it now. */
-    fun screenAttached() {
-        if (unshown) shell.scope.launch { askForNotifications() }
-    }
+                override var asked: Boolean
+                    get() = kept.getBoolean(ASKED, false)
+                    set(value) = kept.edit().putBoolean(ASKED, value).apply()
+
+                override fun ask(): Boolean {
+                    // Not one stopped behind another app: the question would be over nothing the user sees.
+                    val screen = shell.shownScreen?.takeIf { it.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) } ?: return false
+                    screen.requestNotifications()
+                    return true
+                }
+            }
+        )
 
     companion object {
         const val NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
@@ -235,7 +244,7 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
 class GlanceRefreshWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
         val glances = (applicationContext as HatchApplication).shell.glances
-        val done = withContext(Dispatchers.Main) { glances.syncAll() }
+        val done = withContext(Dispatchers.Main) { glances.syncAll(retry = runAttemptCount > 0) }
         return if (done == GlanceSync.Incomplete && runAttemptCount < RETRIES) Result.retry() else Result.success()
     }
 

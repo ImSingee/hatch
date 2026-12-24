@@ -124,7 +124,10 @@ export type GlanceActivityEndInput = GlanceActivityRef & {
   /** The final content, shown until the activity is dismissed. */
   layouts?: GlanceActivityLayouts;
   data?: GlanceData;
-  /** When iOS removes it from the lock screen; default iOS's (up to 4 hours). Past or now removes it at once. */
+  /**
+   * When it leaves the lock screen; past or now removes it at once. By
+   * default iOS decides (up to 4 hours), and Android shows it for 15 minutes.
+   */
   dismissAt?: Date | string;
 };
 

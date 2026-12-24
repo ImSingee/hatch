@@ -163,6 +163,74 @@ class GlanceHostTest {
     }
 
     @Test
+    fun `an ended activity without a dismissal time shows what it ended with for 15 minutes`() = runTest {
+        widgetApp()
+        val host = host()
+        host.sync(ORIGIN)
+        val started = time
+        time += 60 * MINUTE
+        instance.activities["water"] = listOf(activity("01A", "delivered", active = false).copy(startedAt = started))
+        host.sync(ORIGIN)
+        assertEquals(document("delivered"), system.up.getValue("01A").activity.document)
+        time += 14 * MINUTE
+        host.sync(ORIGIN)
+        assertEquals(setOf("01A"), system.up.keys)
+        time += 2 * MINUTE
+        host.sync(ORIGIN)
+        assertEquals(emptySet(), system.up.keys)
+
+        // Listed as ended because its 8 hours are over: it left the screen then, and does not come back.
+        instance.activities["water"] = listOf(activity("01B", active = false).copy(startedAt = time - 8 * 60 * MINUTE))
+        host.sync(ORIGIN)
+        assertEquals(emptySet(), system.up.keys)
+        // One that began and ended since the last read is not news any more.
+        instance.activities["water"] = listOf(activity("01C", active = false))
+        host.sync(ORIGIN)
+        assertEquals(setOf("01C"), system.up.keys)
+        assertEquals(listOf("01A"), system.alerts)
+    }
+
+    @Test
+    fun `a widget placed during a read that did not ask about its App shows what it was placed with`() = runTest {
+        instance.app("water", "widget")
+        instance.app("tea", "live-activity")
+        instance.widgets["water"] = listOf(GlanceWidget("today", document("5 of 8")))
+        val host = host()
+        // It learns what the App declares; with nothing placed, the next read does not ask about it.
+        host.sync(ORIGIN)
+        val choice = host.choices(listOf(ORIGIN)).single().choices.first()
+        val gate = CompletableDeferred<Unit>()
+        instance.hold = { if (instance.asked.last() == "grants tea") gate.await() }
+        instance.asked.clear()
+        val reading = async { host.sync(ORIGIN) }
+        runCurrent()
+        assertEquals(listOf("apps", "grants tea"), instance.asked)
+        assertTrue(host.place(7, choice))
+        // The read under way ends; the one the placement asked for does not answer.
+        instance.hold = {}
+        gate.complete(Unit)
+        instance.failures["grants water"] = PlatformException("internal", message = "broken")
+        reading.await()
+        assertEquals("5 of 8", host.shownText())
+    }
+
+    @Test
+    fun `an instance is unfinished until a sync read all of it`() = runTest {
+        widgetApp()
+        val host = host()
+        assertTrue(host.unfinished(ORIGIN))
+        instance.failures["activities water"] = PlatformException("internal", message = "broken")
+        host.sync(ORIGIN)
+        assertTrue(host.unfinished(ORIGIN))
+        instance.failures.clear()
+        host.sync(ORIGIN)
+        assertFalse(host.unfinished(ORIGIN))
+        instance.failure = IOException("offline")
+        host.sync(ORIGIN)
+        assertTrue(host.unfinished(ORIGIN))
+    }
+
+    @Test
     fun `only an App that holds the grant shows anything`() = runTest {
         instance.app("water", declared = setOf("widget", "live-activity"))
         instance.widgets["water"] = listOf(GlanceWidget("today", document("secret")))
@@ -439,6 +507,7 @@ class GlanceHostTest {
     }
 
     private companion object {
+        const val MINUTE = 60_000L
         const val ORIGIN = "https://hatch.example.test"
     }
 }

@@ -39,7 +39,7 @@ data class GlanceActivity(
     val startedAt: Long,
     val updatedAt: Long,
     val staleAt: Long?,
-    /** When an ended activity leaves the screen; null: at once. */
+    /** When an ended activity leaves the screen; null: a while after it ended ([GlanceHost.endsAt]). */
     val dismissAt: Long?,
 )
 
@@ -106,7 +106,7 @@ class InstanceGlanceSource(
     override suspend fun activities(appId: String): List<GlanceActivity> =
         // The platform keeps the ended ones, newest first: those that started too long ago to show are not read.
         activities(appId, "active") { true } +
-            (System.currentTimeMillis() - ENDED_MILLIS).let { oldest -> activities(appId, "ended") { it.startedAt >= oldest } }
+            (System.currentTimeMillis() - READ_MILLIS).let { oldest -> activities(appId, "ended") { it.startedAt >= oldest } }
 
     private suspend fun activities(appId: String, state: String, further: (GlanceActivity) -> Boolean): List<GlanceActivity> =
         pages("ListAppLiveActivities", "activities", appId, mapOf("state" to state), further) { entry ->
@@ -162,7 +162,7 @@ class InstanceGlanceSource(
         const val PAGE = 50
 
         /** An activity runs for 8 hours at most, and iOS shows one for up to 4 more once it ended. */
-        const val ENDED_MILLIS = GlanceHost.ACTIVITY_MILLIS + 4 * 60 * 60 * 1000L
+        const val READ_MILLIS = GlanceHost.ACTIVITY_MILLIS + 4 * 60 * 60 * 1000L
 
         /** A page of [PAGE] documents of 16 KiB, and what is around them. */
         const val PAGE_BYTES = 2L * 1024 * 1024

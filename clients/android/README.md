@@ -163,8 +163,11 @@ it clears it) and `app` shows them.
 
 What the Apps sent is in `files/glances/<instance>/glances.json`. In a Debug
 build,
-`adb shell run-as app.hatch.mobile.next.dev cat files/glances/*/glances.json`
-prints it.
+this prints it:
+
+```sh
+adb shell "run-as app.hatch.mobile.next.dev sh -c 'cat files/glances/*/glances.json'"
+```
 
 ## Announcements
 

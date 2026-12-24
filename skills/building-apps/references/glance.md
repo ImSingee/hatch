@@ -65,19 +65,19 @@ export const deliveryLock = (
 ```ts
 await glance.widgets.update('orders', {
   layouts: { small: deliveryLock },
-  data: { title: 'Order #1042', eta: '12 min', progress: 0.4 },
+  data: { title: 'Order #1042', eta: '18:40', progress: 0.4 },
   route: '/orders/1042',
 });
 
 await glance.liveActivities.start({
   key: 'order-1042',
   layouts: { lock: deliveryLock },
-  data: { title: 'Order #1042', eta: '12 min', progress: 0.4 },
+  data: { title: 'Order #1042', eta: '18:40', progress: 0.4 },
   alert: { title: 'Order #1042', body: 'Your order is on its way.' },
 });
 await glance.liveActivities.update({
   key: 'order-1042',
-  data: { title: 'Order #1042', eta: '3 min', progress: 0.9 },
+  data: { title: 'Order #1042', eta: '18:35', progress: 0.9 },
 });
 await glance.liveActivities.end({ key: 'order-1042' });
 ```
@@ -96,19 +96,24 @@ await glance.liveActivities.end({ key: 'order-1042' });
 
 ## On Android
 
-The Android app fetches: at once while it is open, right after the App called
-its backend from that phone or a button was tapped there, and otherwise
-every 15 minutes at best, later while the phone sleeps. Tell the user so
+The Android app fetches: when it comes to the front and every 30 seconds
+while it stays there, right after the App called its backend from that phone
+or a button was tapped there, and otherwise every 15 minutes at best, later
+while the phone sleeps. Tell the user so
 when the App depends on it, and design for it:
 
 - Do not count on an Android phone showing a change the backend made on its
-  own within minutes. For something urgent, also send a notification.
+  own within minutes. Nothing the backend can send reaches it sooner:
+  notifications are not pushed to Android phones either. For something
+  urgent, tell the user to use another way (an iPhone, the desktop app, a
+  message to a notification destination).
 - Show times that stay true ("Arrives 18:40"), not ones that age ("12 min").
 - A Live Activity is a notification with fixed parts, so its `lock` layout
   is read, not drawn: the largest text is the title, the other texts one
   line, the first `Progress` or `Gauge` the bar, the first icon and up to
   three buttons. Give `lock` one clear title and short texts, and a
-  `compactTrailing` text for the status bar's chip. `alert` is not shown.
+  `compactTrailing` text for the status bar's chip. `alert` is not shown. After `end` it shows
+  its last content for 15 minutes, or until `dismissAt`.
 - Widgets are drawn as laid out. The user adds Hatch's "App widget" to the
   home screen and picks the App's widget by its id, so give widgets ids that
   read well (`today`, `next-delivery`), and send each widget once before the
