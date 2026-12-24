@@ -77,3 +77,52 @@ test('takes its own choice at the front of the list for no language of the devic
   await app.wait(50);
   expect(app.shows('text:in zh-CN')).toBe(true);
 });
+
+/** What a device shows whose region's locale is not its first language: iOS
+ * gives an app the locale of a language the app itself is translated into,
+ * so Hatch on a Italian iPhone gets `en-US` with `it-IT` as the language. */
+const written = async (locale: string, ...languages: string[]) => {
+  const app = await open('./main.tsx', {
+    locale,
+    localeSettings: { languages },
+  });
+  await app.waitFor('label:Device');
+  await app.wait(50);
+  return [app.texts()[0], app.texts()[2]];
+};
+
+test('writes dates in the language it shows', async () => {
+  expect(await written('en-US', 'it-IT')).toEqual(['Ciao', '22 dicembre']);
+  expect(await written('en-CN', 'zh-CN')).toEqual(['你好', '12月22日']);
+  expect(await written('zh-CN', 'en-US')).toEqual(['Hello', 'December 22']);
+  expect(await written('en-US', 'de-DE', 'it-IT')).toEqual([
+    'Ciao',
+    '22 dicembre',
+  ]);
+  // The same language: the region decides how dates look.
+  expect(await written('en-GB', 'en-US')).toEqual(['Hello', '22 December']);
+  // None it has: English, as before.
+  expect(await written('en-US', 'de-DE')).toEqual(['Hello', 'December 22']);
+});
+
+test("keeps to the device's languages after it set the one for dates", async () => {
+  const app = await open('./main.tsx', {
+    locale: 'en-US',
+    localeSettings: { languages: ['de-DE', 'it-IT'] },
+  });
+  await app.waitFor('text:22 dicembre');
+  await app.setLocaleSettings({ languages: ['zh-Hans-CN', 'it-IT'] });
+  await app.waitFor('text:12月22日');
+  await app.setLocaleSettings({ languages: ['es-ES', 'en-US'] });
+  await app.waitFor('text:December 22');
+  expect(app.shows('text:Hello')).toBe(true);
+  // The App's own choice goes over all of them, until it sets none.
+  await app.setLocaleSettings({ languages: ['it-IT'] });
+  await app.waitFor('text:22 dicembre');
+  await app.press('label:Simplified');
+  await app.waitFor('text:12月22日');
+  await app.wait(50);
+  expect(app.shows('text:你好')).toBe(true);
+  await app.press('label:Device');
+  await app.waitFor('text:22 dicembre');
+});

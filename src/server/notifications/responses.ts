@@ -244,7 +244,6 @@ export async function respondToNotification(
   responder: Responder,
   shown?: ShownForm,
 ): Promise<NotificationResponseView> {
-  const now = new Date();
   const outcome = await db.transaction(async (tx) => {
     const [notification] = await tx
       .select()
@@ -298,6 +297,12 @@ export async function respondToNotification(
       throw error;
     }
 
+    // Taken under the lock and never before the version it answers, also when
+    // the server's clock went back: readers take an older answer for one to
+    // an earlier version and would show the notification as open.
+    const answeredAt = new Date(
+      Math.max(Date.now(), notification.activityAt.getTime()),
+    );
     const [row] = await tx
       .insert(schema.notificationResponses)
       .values({
@@ -309,20 +314,20 @@ export async function respondToNotification(
         respondedByName: await responderName(tx, responder),
         via: responder.via,
         destinationId: responder.destinationId ?? null,
-        createdAt: now,
+        createdAt: answeredAt,
       })
       .returning();
     await tx
       .update(schema.notifications)
       .set({
-        respondedAt: now,
+        respondedAt: answeredAt,
         revision: sql`${schema.notifications.revision} + 1`,
         responseRevision: sql`${schema.notifications.revision} + 1`,
       })
       .where(eq(schema.notifications.id, notificationId));
     // Phones replace the shown notification with the answered one. Webhooks
     // and Apps learn of the answer only through response routes.
-    await requeueDelivered(tx, notificationId, now, { devicesOnly: true });
+    await requeueDelivered(tx, notificationId, { devicesOnly: true });
 
     // Like routing, response routes apply to App and Channel notifications;
     // a member's direct notification keeps its answer in history only.
@@ -378,7 +383,7 @@ export async function respondToNotification(
           ...delivery,
           notificationId,
           round: currentRound,
-          nextAttemptAt: now,
+          nextAttemptAt: new Date(),
         })),
       );
     }

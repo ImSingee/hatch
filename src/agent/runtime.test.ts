@@ -799,6 +799,59 @@ describe('runAgentTurn terminal outcomes', () => {
     );
   });
 
+  it('streams the newest lines of a running command, and says what it left out', async () => {
+    const sessionId = 'command-stream-session';
+    const events: AgentStreamEvent[] = [];
+    const arrived: number[] = [];
+    // One burst, then silence: its last lines have to come without more
+    // output to carry them.
+    const result = await runWithResponses(
+      [
+        fauxAssistantMessage(
+          fauxToolCall('run_command', {
+            purpose: 'Water every bed',
+            command:
+              'echo start; sleep 0.02; seq -f "bed %g watered" 1 2000; ' +
+              'printf "all beds done"; sleep 0.6',
+          }),
+        ),
+        fauxAssistantMessage('done'),
+      ],
+      sessionId,
+      (event) => {
+        events.push(event);
+        arrived.push(performance.now());
+      },
+    );
+
+    const updates = events.flatMap((event) =>
+      event.type === 'tool_update' ? [event.output] : [],
+    );
+    const newest = updates.at(-1) ?? '';
+    expect(newest.startsWith('… (earlier output omitted)\nbed ')).toBe(true);
+    expect(newest.endsWith('bed 2000 watered\nall beds done')).toBe(true);
+    for (const update of updates)
+      expect(update.length).toBeLessThanOrEqual(4_000);
+    // While it still ran, not as it ended.
+    const at = (type: AgentStreamEvent['type']) =>
+      arrived[events.map((event) => event.type).lastIndexOf(type)]!;
+    expect(at('tool_end') - at('tool_update')).toBeGreaterThan(200);
+    // The end of a finished command stays in view too, with its exit code.
+    const end = events.find((event) => event.type === 'tool_end');
+    expect(end?.output?.startsWith('… (earlier output omitted)\n')).toBe(true);
+    expect(end?.output?.endsWith('all beds done\n\nexit code: 0')).toBe(true);
+    expect(end?.output?.length).toBeLessThanOrEqual(4_000);
+
+    // The model still reads all of it.
+    const toolResult = result.messages.find(
+      (message) => (message as { role?: string }).role === 'toolResult',
+    ) as { content?: Array<{ text?: string }> } | undefined;
+    const full = toolResult?.content?.[0]?.text ?? '';
+    expect(full).toContain('start\nbed 1 watered\n');
+    expect(full).toContain('bed 2000 watered\nall beds done');
+    expect(full).not.toContain('omitted');
+  });
+
   it('keeps the Tavily key out of the model shell environment', () => {
     const original = process.env.TAVILY_API_KEY;
     process.env.TAVILY_API_KEY = 'tvly-shell-secret';

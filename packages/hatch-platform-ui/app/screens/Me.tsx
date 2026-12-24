@@ -210,6 +210,7 @@ function Overview(props: {
   const account = signal<AccountUser>({ ...ctx.user });
   const avatar = signal<string | null>(null);
   const build = signal<ServerBuild | null>(null);
+  const buildFailed = signal(false);
   const mode = signal<MessageMode | null>(null);
   const modeFailed = signal<unknown>(null);
   const picking = signal<'language' | 'mode' | null>(null);
@@ -248,6 +249,12 @@ function Overview(props: {
     );
   });
   const readTheme = () => props.theme.read();
+  const readBuild = oneAtATime(() => {
+    buildFailed.set(false);
+    return settle(instance.serverBuild(controller.signal), build.set, () =>
+      buildFailed.set(true),
+    );
+  });
   /** What Settings on the web changes too. */
   const readAll = () => {
     void readAccount();
@@ -257,7 +264,7 @@ function Overview(props: {
   };
   readAll();
   cleanup(ctx.onPageLeft(readAll));
-  void settle(instance.serverBuild(controller.signal), build.set);
+  void readBuild();
 
   const origin = instance.origin;
   const address = origin.replace(/^https?:\/\//, '');
@@ -408,12 +415,15 @@ function Overview(props: {
                     ? t('me.unknown')
                     : ''
               }
+              onPress={buildFailed() ? () => void readBuild() : undefined}
               description={
                 build()?.commitTime
                   ? new Intl.DateTimeFormat(locale(), {
                       dateStyle: 'medium',
                     }).format(new Date(build()?.commitTime as string))
-                  : undefined
+                  : buildFailed()
+                    ? t('app.retry')
+                    : undefined
               }
             />
             <ListItem

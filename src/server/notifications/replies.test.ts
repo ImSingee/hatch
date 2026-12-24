@@ -298,6 +298,82 @@ describe('sending a reply form', () => {
 });
 
 describe('answering', () => {
+  it("delivers an edit at once when the server's clock went back", async () => {
+    const id = await sendForm();
+    await db
+      .update(schema.notifications)
+      .set({ activityAt: new Date(Date.now() + 3_600_000) })
+      .where(eq(schema.notifications.id, id));
+    deviceCalls.length = 0;
+
+    await updateNotification(
+      { type: 'channel', channelId },
+      { id, title: 'Deploy now?' },
+    );
+    await runAll();
+    expect(deviceCalls.map((call) => call.event)).toEqual(['updated']);
+  });
+
+  it("never dates an answer before the version it answers, and tells phones at once, when the server's clock went back", async () => {
+    await service.createResponseRoute({
+      sourceType: 'channel',
+      sourceId: channelId,
+      kind: 'deploy',
+      target: { destinationId: webhookId },
+    });
+    const id = await sendForm();
+    // Sent while the clock was an hour ahead.
+    const sent = new Date(Date.now() + 3_600_000);
+    await db
+      .update(schema.notifications)
+      .set({ activityAt: sent })
+      .where(eq(schema.notifications.id, id));
+    received.length = 0;
+    deviceCalls.length = 0;
+
+    await respondToNotification(
+      id,
+      { decision: 'approve' },
+      { userId: 'user-2', via: 'web' },
+    );
+
+    // Readers take an answer older than `activityAt` for one to an earlier
+    // version, and keep showing the notification as open.
+    const view = await service.getNotification(id);
+    expect(Date.parse(view.respondedAt!)).toBeGreaterThanOrEqual(
+      Date.parse(view.activityAt),
+    );
+    expect(view.response?.respondedAt).toBe(view.respondedAt);
+    await runAll();
+    expect(deviceCalls).toHaveLength(1);
+    expect(received).toHaveLength(1);
+  });
+
+  it("dates an edit after the answer it follows when the server's clock went back", async () => {
+    const id = await sendForm();
+    await respondToNotification(
+      id,
+      { decision: 'approve' },
+      { userId: 'user-2', via: 'web' },
+    );
+    // Answered while the clock was an hour ahead.
+    await db
+      .update(schema.notifications)
+      .set({ respondedAt: new Date(Date.now() + 3_600_000) })
+      .where(eq(schema.notifications.id, id));
+
+    await updateNotification(
+      { type: 'channel', channelId },
+      { id, title: 'Deployed' },
+    );
+
+    // Readers take an answer newer than `activityAt` for one to this version.
+    const view = await service.getNotification(id);
+    expect(Date.parse(view.activityAt)).toBeGreaterThan(
+      Date.parse(view.respondedAt!),
+    );
+  });
+
   it('records one answer, updates the phone in place and delivers the answer to response routes only', async () => {
     await service.createResponseRoute({
       sourceType: 'channel',

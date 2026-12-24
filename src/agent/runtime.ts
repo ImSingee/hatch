@@ -66,6 +66,30 @@ function clip(text: string): string {
     : text;
 }
 
+const EARLIER_OMITTED = '… (earlier output omitted)\n';
+
+/** A command's output while and after it runs: its newest lines, and that
+ * earlier ones were left out. */
+function clipCommand(text: string): string {
+  if (text.length <= MAX_STREAM_OUTPUT) return text;
+  const tail = text.slice(EARLIER_OMITTED.length - MAX_STREAM_OUTPUT);
+  // From the start of a line where one is near, never half a character.
+  const line = tail.indexOf('\n') + 1;
+  const start =
+    line > 0 && line <= MAX_STREAM_OUTPUT / 10
+      ? line
+      : /^[\uDC00-\uDFFF]/.test(tail)
+        ? 1
+        : 0;
+  return EARLIER_OMITTED + tail.slice(start);
+}
+
+/** What the stream carries of a tool's output: `run_command` keeps the end,
+ * where a command says how it is going, any other tool the start. */
+function clipToolOutput(name: string, text: string): string {
+  return name === 'run_command' ? clipCommand(text) : clip(text);
+}
+
 /** Extract readable text from a tool result or a tool's partial update. */
 function extractToolText(value: unknown): string {
   if (typeof value === 'string') return value;
@@ -593,7 +617,7 @@ export async function runAgentTurn(
             type: 'tool_update',
             id: event.toolCallId,
             name: event.toolName,
-            output: clip(output),
+            output: clipToolOutput(event.toolName, output),
           });
         }
         break;
@@ -609,7 +633,7 @@ export async function runAgentTurn(
           id: event.toolCallId,
           name: event.toolName,
           isError: event.isError,
-          output: clip(extractToolText(event.result)),
+          output: clipToolOutput(event.toolName, extractToolText(event.result)),
           ...(details === undefined ? {} : { details }),
         });
         break;

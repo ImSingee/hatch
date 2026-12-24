@@ -74,3 +74,25 @@ export function missedTranslation(
   }
   return null;
 }
+
+/**
+ * The language of `languages` NSH shows a translation of, where `locale`
+ * names another language, or the same one in another script; `null` where
+ * they agree or NSH finds none. Dates and numbers follow `locale`, which on
+ * iOS is always a language the host app itself is translated into: an App
+ * in Italian inside Hatch would write its dates in English.
+ */
+export function languageBesideLocale(
+  languages: readonly string[],
+  locale: string,
+  available: readonly string[],
+): string | null {
+  const names = new Set(available.map(normal));
+  const shows = languages.find((language) => found(language, names));
+  if (shows === undefined) return null;
+  const [shown, given] = [readTag(shows), readTag(locale)];
+  const agree =
+    shown.language === given.language &&
+    (!shown.script || !given.script || shown.script === given.script);
+  return agree ? null : shows;
+}

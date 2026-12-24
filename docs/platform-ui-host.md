@@ -571,14 +571,13 @@ page process dies ends with `crashed`. A `web` App's `alert`, `confirm` or
 `prompt` that waits when the App leaves the UI's screen (another section, a
 link, another instance) goes within half a second, and the page gets the
 answer of one dismissed, on Android too (there also when the app goes to
-the background). The system's picker for `<input type="file">` goes once
-the App's surface left the window, but stays up over one that is only
-hidden; the Android host offers no picker. It runs each `native` widget as an
-engine of its own, with a 32 MB JS heap (an App's has 96), up to 12 at
-once (`too_many` past them), never evicted and never ended by the
-background minutes: the UI closes them. An `apps.open` for a `web` App's
-widget surface answers `unsupported_runtime`; the UI shows those widgets
-itself. A widget reports `widgets.started` when it first reads the theme
+the background). So does the system's picker for `<input type="file">` on
+iOS: the page gets `cancel` and may open another one. The Android host offers
+an App no picker. It runs each `native` widget as an engine of its own, with
+a 32 MB JS heap (an App's has 96), up to 12 at once (`too_many` past them),
+never evicted and never ended by the background minutes: the UI closes them.
+An `apps.open` for a `web` App's widget surface answers `unsupported_runtime`;
+the UI shows those widgets itself. A widget reports `widgets.started` when it first reads the theme
 (`@hatch/ui` does before it draws anything, on every surface), as NSH
 tells the host nothing when a module ran. Unlike the web player, where a
 widget shares its App's `Storage`, each placement keeps a `Storage` of its
@@ -1014,9 +1013,12 @@ The words are a phone push's. Low priority and every edit go to the list
 without a banner or a sound: the instance does not say which edits asked to
 be silent. An edit takes the place of the version that shows. One that is
 deleted, recalled, answered or read anywhere leaves, those of an earlier run
-of the app too, and one deleted while the app was not connected leaves as it
-connects again; a sign-out, a refused session or a removal takes away all of
-the instance's before anything else.
+of the app too. What was deleted while the app was not connected it can tell
+only from the 20 newest it reads as it connects again: one newer than the
+oldest of those leaves, or any when the instance has fewer than 20, while an
+older one stays until it is dismissed or pressed or the user's read position
+passes it. A sign-out, a refused session or a removal takes away all of the
+instance's before anything else.
 
 Pressing one brings the window up and opens the notification, as a link the
 user opened (`/notifications/log/<id>`), switching to its instance

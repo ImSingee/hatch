@@ -14,9 +14,9 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "apps")
     /// How long signing in and loading the App's page may take.
     nonisolated static let startLimit: TimeInterval = 60
-    /// How often a waiting dialog checks that its App is still in the UI,
-    /// which says nothing when a link or the user's instance takes it away.
-    private static let dialogCheck: UInt64 = 500_000_000
+    /// How often the App checks that it is still in the UI, which says
+    /// nothing when a link or the user's instance takes it away.
+    private static let screenCheck: UInt64 = 500_000_000
 
     private let webView: WKWebView
     var view: UIView { webView }
@@ -84,6 +84,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 started = continuation
                 webView.load(request)
+                watchScreen()
                 Task { [weak self, startLimit] in
                     try? await Task.sleep(nanoseconds: UInt64(startLimit * 1_000_000_000))
                     self?.failStart("The App's page did not load in time.")
@@ -318,12 +319,36 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         alert.addAction(UIAlertAction(title: accept.text(), style: .default) { _ in finish(true) })
         dialog = (alert, { finish(false) })
         top.present(alert, animated: true)
-        Task { [weak self, weak alert] in
-            while let self, let alert, self.dialog?.alert === alert {
-                if !self.isOnScreen && alert.presentedViewController == nil { return self.cancelDialog() }
-                try? await Task.sleep(nanoseconds: Self.dialogCheck)
+    }
+
+    /// Takes what waits for the user over the UI away once the App is no
+    /// longer on its screen.
+    private func watchScreen() {
+        Task { [weak self] in
+            var wasOnScreen = false
+            while let self, !self.stopped {
+                let onScreen = self.isOnScreen
+                if !onScreen {
+                    if self.dialog?.alert.presentedViewController == nil { self.cancelDialog() }
+                    if wasOnScreen { self.cancelPicker() }
+                }
+                wasOnScreen = onScreen
+                try? await Task.sleep(nanoseconds: Self.screenCheck)
             }
         }
+    }
+
+    /// Takes the system's picker of an `<input type="file">` away. WebKit
+    /// does not say whether one is up, and does this itself as its view
+    /// leaves the window: the page gets its `cancel`, and its next picker
+    /// opens, which one dismissed from here would prevent. Back in the same
+    /// turn, the page hears of nothing else and keeps its place and focus.
+    private func cancelPicker() {
+        guard webView.window != nil, let surface = webView.superview,
+            let place = surface.subviews.firstIndex(of: webView)
+        else { return }
+        webView.removeFromSuperview()
+        surface.insertSubview(webView, at: place)
     }
 
     /// Takes the waiting dialog away, answered as one dismissed.

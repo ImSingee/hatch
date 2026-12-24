@@ -123,7 +123,6 @@ async function lockOwnNotification(
 export async function requeueDelivered(
   tx: TX,
   notificationId: string,
-  now: Date,
   options: { devicesOnly?: boolean } = {},
 ) {
   const deliveries = schema.notificationDeliveries;
@@ -147,7 +146,9 @@ export async function requeueDelivered(
     .set({
       status: 'pending',
       attempts: 0,
-      nextAttemptAt: now,
+      // By the clock, not by the change's own time: that one never lies
+      // before the version it replaces, so it can be ahead of the clock.
+      nextAttemptAt: new Date(),
       leaseExpiresAt: null,
       completedAt: null,
       lastError: null,
@@ -177,9 +178,14 @@ export async function updateNotification(
     const current = await lockOwnNotification(tx, sender, update.id);
     // Taken under the lock and always after the version it replaces: an edit
     // that waited for the lock must not land behind the one that held it,
-    // where a read position may already have passed it.
+    // where a read position may already have passed it. After an answer too,
+    // or readers would take the edit for what was answered.
     const now = new Date(
-      Math.max(Date.now(), current.activityAt.getTime() + 1),
+      Math.max(
+        Date.now(),
+        current.activityAt.getTime() + 1,
+        (current.respondedAt?.getTime() ?? 0) + 1,
+      ),
     );
     if (current.recalledAt) {
       throw new NotificationLifecycleError(
@@ -291,7 +297,7 @@ export async function updateNotification(
       })
       .where(eq(schema.notifications.id, current.id))
       .returning({ revision: schema.notifications.revision });
-    await requeueDelivered(tx, current.id, now);
+    await requeueDelivered(tx, current.id);
     return { id: current.id, revision: row!.revision, changed: true };
   });
   if (outcome.changed) publishChange(outcome.id);
@@ -338,7 +344,7 @@ export async function recallNotification(
           inArray(deliveries.status, ['pending', 'failed']),
         ),
       );
-    await requeueDelivered(tx, id, now);
+    await requeueDelivered(tx, id);
     return { revision: row!.revision, changed: true };
   });
   if (outcome.changed) publishChange(id);

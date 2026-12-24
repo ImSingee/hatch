@@ -85,6 +85,46 @@ final class WebAppRunnerTests: XCTestCase {
         }
     }
 
+    /// The platform UI hides an App's surface when the user goes elsewhere:
+    /// by a link or a notification also while a file picker is up. The page
+    /// is told, and its next picker opens.
+    func testAFilePickerGoesWithTheAppAndTheNextOneOpens() async throws {
+        let path = "/app/notes"
+        let instance = try await LoopbackInstance(
+            answering: path, with: 200,
+            body: """
+                <input type=file accept=application/pdf><script>
+                let cancelled = 0; const input = document.querySelector('input');
+                input.addEventListener('cancel', () => { cancelled += 1 })
+                </script>
+                """)
+        defer { instance.close() }
+        let runner = try runner(on: instance, opening: path, scope: .app(target: path))
+        defer { runner.stop() }
+        try await runner.start()
+        let web = try XCTUnwrap(runner.view as? WKWebView)
+        let window = try XCTUnwrap(web.window)
+        let surface = UIView(frame: window.bounds)
+        window.addSubview(surface)
+        defer { surface.removeFromSuperview() }
+        surface.addSubview(web)
+        func picks() -> Bool { window.rootViewController?.presentedViewController is UIDocumentPickerViewController }
+
+        try await web.evaluateJavaScript("input.click()")
+        try await waitUntil { picks() }
+        XCTAssertTrue(picks())
+        surface.isHidden = true
+        try await waitUntil { !picks() }
+        XCTAssertFalse(picks())
+        let cancelled = try await web.evaluateJavaScript("cancelled") as? Int
+        XCTAssertEqual(cancelled, 1)
+
+        surface.isHidden = false
+        try await web.evaluateJavaScript("input.click()")
+        try await waitUntil { picks() }
+        XCTAssertTrue(picks())
+    }
+
     /// The code the open fails with when the instance answers `path` with
     /// `status`, once the view is signed in.
     private func code(
