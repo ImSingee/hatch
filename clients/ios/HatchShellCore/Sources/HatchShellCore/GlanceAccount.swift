@@ -47,7 +47,8 @@ public protocol GlanceAccount: Sendable {
 public struct PlatformGlanceAccount: GlanceAccount {
     private static let apps = "hatch.platform.v1.AppService"
     private static let notifications = "hatch.platform.v1.NotificationService"
-    /// Pages asked for at most: a cursor that never ends stops there.
+    /// Pages asked for at most: a list that goes on is no answer, since what
+    /// it left out would be taken for removed.
     private static let maxPages = 50
 
     let client: PlatformClient
@@ -111,6 +112,7 @@ public struct PlatformGlanceAccount: GlanceAccount {
             }
             body["cursor"] = next
         }
+        throw PlatformError(code: "internal", message: "The instance's list does not end.")
     }
 
     public func theme() async throws -> GlanceUserTheme? {

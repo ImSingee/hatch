@@ -65,7 +65,7 @@ final class GlanceCenterTests: XCTestCase {
         let instance = signIn(one, ["app1": both])
         await center.pushToStartChanged("aa")
         await center.launch()
-        await center.activityToken("a1", appId: "app1", "bb")
+        await center.activityToken("local-1", "a1", appId: "app1", "bb")
         XCTAssertEqual(instance.tokens, ["token start aa", "token a1 bb"])
 
         instance.apps["app1"]?.grants = ["widget"]
@@ -128,6 +128,19 @@ final class GlanceCenterTests: XCTestCase {
         XCTAssertEqual(sessions.refused, [])
     }
 
+    /// What a list left out would be taken for removed.
+    func testAListWithTooManyPagesIsNoAnswer() async throws {
+        let transport = FakeTransport { request in
+            let page = Int(body(request)["cursor"] as? String ?? "0")! + 1
+            return json(200, ["widgets": [], "nextCursor": "\(page)"])
+        }
+        let account = PlatformGlanceAccount(origin: URL(string: one)!, token: "t", transport: transport)
+        do {
+            _ = try await account.widgets("app1")
+            XCTFail("took a part for the whole list")
+        } catch {}
+    }
+
     func testARefusedSessionIsReported() async {
         signIn(one, ["app1": both]).refusal = "unauthenticated"
         await center.launch()
@@ -168,6 +181,21 @@ final class GlanceCenterTests: XCTestCase {
             XCTAssertEqual(store.widgetIDs(), [])
             XCTAssertTrue(device.shown.isEmpty)
         }
+    }
+
+    func testASignOutWhileAnActivityUpdatesStartsNoOther() async {
+        let instance = signIn(one, ["app1": both])
+        await center.launch()
+        instance.apps["app1"]!.activities = [activity("a1", "app1", "Closer"), activity("a2", "app1")]
+        let gate = Gate()
+        device.updating = gate
+        let read = Task { await center.sync(one) }
+        await gate.waiting()
+        sessions.signedIn[one] = nil
+        await center.clear(one)
+        gate.open()
+        _ = await read.value
+        XCTAssertEqual(device.shown, [])
     }
 
     func testALaunchRemovesWhatAnInstanceNoLongerSignedInLeft() async throws {
@@ -268,8 +296,8 @@ final class GlanceCenterTests: XCTestCase {
         await center.launch()
         await center.pushToStartChanged("aa")
         await center.pushToStartChanged("aa")
-        await center.activityToken("a1", appId: "app1", "bb")
-        await center.activityToken("a1", appId: "app1", "cc")
+        await center.activityToken("local-1", "a1", appId: "app1", "bb")
+        await center.activityToken("local-1", "a1", appId: "app1", "cc")
         await center.syncAll()
         XCTAssertEqual(instance.tokens, ["token start aa", "token a1 bb", "token a1 cc"])
         XCTAssertEqual(other.tokens, [])
@@ -295,10 +323,23 @@ final class GlanceCenterTests: XCTestCase {
         await center.launch()
         instance.apps["app1"]?.activities = [activity("a7", "app1")]
         device.show(activity("a7", "app1"), systemId: "pushed")
-        await center.activityToken("a7", appId: "app1", "dd")
+        await center.activityToken("pushed", "a7", appId: "app1", "dd")
         XCTAssertEqual(store.instance(one)?.activities, ["a7": "app1"])
         XCTAssertEqual(device.shown.map(\.systemId), ["pushed"])
         XCTAssertEqual(instance.tokens, ["token a7 dd"])
+    }
+
+    /// A late push-to-start shows a second one of what the app had started:
+    /// the platform keeps one token for both, that of the one that stays.
+    func testADuplicatesTokenGivesWayToThatOfTheOneThatStays() async {
+        let instance = signIn(one, ["app1": both])
+        await center.launch()
+        await center.activityToken("local-1", "a1", appId: "app1", "kept")
+        device.show(activity("a1", "app1"), systemId: "pushed")
+        await center.activityToken("pushed", "a1", appId: "app1", "late")
+        await center.syncAll()
+        XCTAssertEqual(device.shown.map(\.systemId), ["local-1"])
+        XCTAssertEqual(instance.tokens.last, "token a1 kept")
     }
 
     // MARK: - Taps

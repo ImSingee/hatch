@@ -71,6 +71,8 @@ public struct GlanceReader: Sendable {
             // The session may have ended, or another one begun, meanwhile:
             // what was read with this one is not kept or drawn.
             guard let now = store.instance(id.origin), now.token == instance.token else { return stored(id) }
+            // The app read it meanwhile and found it gone: this is older.
+            guard now.lists(id) || !instance.lists(id) else { return .gone }
             try? store.setWidget(widget, for: id)
             return .document(widget, now)
         case .none:

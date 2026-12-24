@@ -99,7 +99,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
         }
         glanceDevice.watch(
             pushToStart: { [weak self] in await self?.glance.pushToStartChanged($0) },
-            activity: { [weak self] in await self?.glance.activityToken($0, appId: $1, $2) })
+            activity: { [weak self] in await self?.glance.activityToken($0, $1, appId: $2, $3) })
     }
 
     // MARK: - The screen

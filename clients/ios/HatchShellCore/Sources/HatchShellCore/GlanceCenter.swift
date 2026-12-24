@@ -97,6 +97,7 @@ public final class GlanceCenter {
     /// iOS refused to start an activity: only an app in front may.
     private var startRefused = false
     private var pushToStart: String?
+    /// By ActivityKit's id: two that show the same activity have their own.
     private var activityTokens: [String: String] = [:]
     /// What each instance was last given, by activity id (`""` is the
     /// push-to-start token): sent again only when it changes or the device
@@ -151,7 +152,7 @@ public final class GlanceCenter {
         store.removeInstance(origin)
         device.reloadWidgets()
         for activity in owned {
-            activityTokens[activity.activityId] = nil
+            activityTokens[activity.systemId] = nil
             await device.end(activity.systemId, with: nil)
         }
     }
@@ -213,7 +214,7 @@ public final class GlanceCenter {
         guard answered, sessions.glanceOrigins == origins else { return }
         for shown in device.activities()
         where !store.instances().contains(where: { $0.activities[shown.activityId] == shown.appId }) {
-            activityTokens[shown.activityId] = nil
+            activityTokens[shown.systemId] = nil
             await device.end(shown.systemId, with: nil)
         }
     }
@@ -352,20 +353,20 @@ public final class GlanceCenter {
                 }
             }
         }
-        for id in store.widgetIDs() where id.origin == origin {
-            guard !next.apps.contains(where: { $0.id == id.appId && $0.widgets.contains(id.widgetId) }) else { continue }
-            changed = true
-            store.removeWidget(id)
-        }
         next.apps.sort { $0.id < $1.id }
         if next != old {
             try? store.setInstance(next)
             changed = changed || next.apps != old?.apps || next.theme != old?.theme || next.token != old?.token
         }
+        // After the list, by which the extension drops an older answer.
+        for id in store.widgetIDs() where id.origin == origin && !next.lists(id) {
+            changed = true
+            store.removeWidget(id)
+        }
         if changed { device.reloadWidgets() }
 
         for activity in ending {
-            activityTokens[activity.activityId] = nil
+            activityTokens[activity.systemId] = nil
             await device.end(activity.systemId, with: nil)
             await send(activity.activityId, "", session)
         }
@@ -394,7 +395,9 @@ public final class GlanceCenter {
             }
             guard seen.insert(shown.activityId).inserted else {
                 // A push started what the app had started too, or the reverse.
+                activityTokens[shown.systemId] = nil
                 await device.end(shown.systemId, with: nil)
+                guard current(session) else { return }
                 continue
             }
             instance.activities[shown.activityId] = appId
@@ -404,6 +407,8 @@ public final class GlanceCenter {
                     || shown.relevance != activity.relevance ?? 0
             {
                 await device.update(shown.systemId, to: activity)
+                // A sign-out meanwhile ended what was shown: start no more.
+                guard current(session) else { return }
             }
         }
         if offered.contains(Self.liveActivity) {
@@ -424,7 +429,7 @@ public final class GlanceCenter {
             // instance still says them.
             let ended = (try? await session.account.activities(appId, active: false)) ?? []
             for shown in missing {
-                activityTokens[shown.activityId] = nil
+                activityTokens[shown.systemId] = nil
                 await device.end(shown.systemId, with: ended.first { $0.activityId == shown.activityId })
             }
         }
@@ -448,8 +453,8 @@ public final class GlanceCenter {
 
     /// An activity got its update token, or a new one. One started by a push
     /// is not known yet: the instances are read for whose it is.
-    public func activityToken(_ activityId: String, appId: String, _ token: String) async {
-        activityTokens[activityId] = token
+    public func activityToken(_ systemId: String, _ activityId: String, appId: String, _ token: String) async {
+        activityTokens[systemId] = token
         if !claimed(activityId, appId) { await syncAll() }
         for origin in sessions?.glanceOrigins ?? [] where store.instance(origin)?.activities[activityId] == appId {
             if let session = session(origin) { await sendTokens(session) }
@@ -479,8 +484,11 @@ public final class GlanceCenter {
         } else if instance.holdsPushToStart {
             if await send("", "", session) { remember(false, session) }
         }
-        for (activityId, token) in activityTokens where instance.activities[activityId] != nil {
-            await send(activityId, token, session)
+        // Of two that show the same one, the first stays (`show`).
+        var seen: Set<String> = []
+        for shown in device.activities() where instance.activities[shown.activityId] != nil {
+            guard let token = activityTokens[shown.systemId], seen.insert(shown.activityId).inserted else { continue }
+            await send(shown.activityId, token, session)
         }
     }
 

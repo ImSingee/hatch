@@ -70,6 +70,24 @@ final class GlanceReaderTests: XCTestCase {
         XCTAssertEqual(state, .document(old, instance))
     }
 
+    /// The app read the App meanwhile and found the grant revoked, the App
+    /// archived or the widget deleted: the older answer brings nothing back.
+    func testAnAnswerOlderThanTheAppsOwnReadIsDropped() async throws {
+        let app = GlanceApp(id: "app1", slug: "one", name: "One", widgets: ["today"])
+        for later in [[], [GlanceApp(id: "app1", slug: "one", name: "One", widgets: ["other"])]] {
+            try store.setInstance(GlanceInstance(origin: origin, token: "t1", apps: [app]))
+            try store.setWidget(old, for: id)
+            let (store, id, origin, page) = (store, id, origin, ["widgets": [widget("today")]])
+            let state = await reader { _ in
+                store.removeWidget(id)
+                try store.setInstance(GlanceInstance(origin: origin, token: "t1", apps: later))
+                return (200, page)
+            }.read(id)
+            XCTAssertEqual(state, .gone)
+            XCTAssertNil(store.widget(id))
+        }
+    }
+
     func testAnEndedSessionShowsNothing() async throws {
         var state = await reader { _ in (401, ["code": "unauthenticated"]) }.read(id)
         XCTAssertEqual(state, .signedOut)

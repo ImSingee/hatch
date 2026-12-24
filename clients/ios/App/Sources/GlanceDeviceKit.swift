@@ -71,11 +71,11 @@ final class GlanceDeviceKit: GlanceDevice {
     }
 
     /// Hears the device's push-to-start token and each activity's update
-    /// token (its platform id, its App, the token), now and when iOS changes
-    /// one.
+    /// token (its own id, its platform id, its App, the token), now and when
+    /// iOS changes one.
     func watch(
         pushToStart: @escaping @MainActor (String) async -> Void,
-        activity: @escaping @MainActor (String, String, String) async -> Void
+        activity: @escaping @MainActor (String, String, String, String) async -> Void
     ) {
         guard #available(iOS 17.0, *) else { return }
         if #available(iOS 17.2, *) {
@@ -89,11 +89,11 @@ final class GlanceDeviceKit: GlanceDevice {
         }
     }
 
-    private func follow(_ shown: Shown, _ token: @escaping @MainActor (String, String, String) async -> Void) {
+    private func follow(_ shown: Shown, _ token: @escaping @MainActor (String, String, String, String) async -> Void) {
         guard watched.insert(shown.id).inserted else { return }
         Task { [weak self] in
             for await data in shown.pushTokenUpdates {
-                await token(shown.attributes.activityId, shown.attributes.appId, Self.hex(data))
+                await token(shown.id, shown.attributes.activityId, shown.attributes.appId, Self.hex(data))
             }
             self?.watched.remove(shown.id)
         }

@@ -46,6 +46,8 @@ final class FakeGlanceDevice: GlanceDevice {
     var available: Set<String> = ["widget", "live-activity"]
     var shown: [GlanceShownActivity] = []
     var refusesStarts = false
+    /// Holds an update until it is opened.
+    var updating: Gate?
     var reloads = 0
     private(set) var ended: [(systemId: String, last: GlanceActivity?)] = []
     private(set) var updated: [String] = []
@@ -66,6 +68,7 @@ final class FakeGlanceDevice: GlanceDevice {
     }
     func update(_ systemId: String, to activity: GlanceActivity) async {
         updated.append(systemId)
+        try? await updating?.wait()
         guard let at = shown.firstIndex(where: { $0.systemId == systemId }) else { return }
         shown[at].document = activity.document
     }

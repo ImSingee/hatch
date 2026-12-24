@@ -73,6 +73,11 @@ public struct GlanceInstance: Codable, Equatable, Sendable {
         self.activities = activities
         self.holdsPushToStart = holdsPushToStart
     }
+
+    /// Whether the app last read that the App has this widget.
+    public func lists(_ id: GlanceWidgetID) -> Bool {
+        apps.contains { $0.id == id.appId && $0.widgets.contains(id.widgetId) }
+    }
 }
 
 /// A widget's document as last read.
