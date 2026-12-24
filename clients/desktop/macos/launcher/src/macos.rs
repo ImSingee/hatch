@@ -1,4 +1,5 @@
 use std::ffi::{CStr, CString, OsStr, c_char, c_int, c_void};
+use std::io::Read;
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -14,6 +15,15 @@ const OWNER: &str = "HatchOwner";
 /// path, and a bookmark, which follows it when it moves.
 const PLACE: &str = "app-path";
 const BOOKMARK: &str = "app-bookmark";
+/// Between the owner's bundle id and an application's own part.
+const INFIX: &str = ".app.";
+/// Set to 1, what each starts ends by itself and nobody answers a dialog
+/// (`app/src/lib.rs`).
+const UNATTENDED: [&str; 3] = [
+    "HATCH_DESKTOP_SMOKE",
+    "HATCH_DESKTOP_CHECK_UPDATES",
+    "HATCH_DESKTOP_END_SESSION",
+];
 
 pub fn main() -> ExitCode {
     let Some(bundle) = bundle() else {
@@ -30,19 +40,76 @@ pub fn main() -> ExitCode {
         Ok(status) => ExitCode::from(u8::try_from(status).unwrap_or(1)),
         Err(failure) => {
             eprintln!("hatch-launcher: {}", failure.detail);
-            let name = bundle.file_stem().unwrap_or(OsStr::new("Hatch"));
-            alert(
-                &format!("{} can\u{2019}t open", name.to_string_lossy()),
-                failure.message,
-            );
+            if !UNATTENDED
+                .iter()
+                .any(|name| std::env::var(name).is_ok_and(|v| v == "1"))
+            {
+                let name = bundle.file_stem().unwrap_or(OsStr::new("Hatch"));
+                let (title, message) = failure.why.told(&name.to_string_lossy(), chinese());
+                alert(&title, message);
+            }
             ExitCode::FAILURE
         }
     }
 }
 
 struct Failure {
-    message: &'static str,
+    why: Why,
     detail: String,
+}
+
+/// Why nothing starts, as the user is told. An application keeps the
+/// launcher it was made with, so these texts stay as they were then.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Why {
+    /// Hatch itself, without its library.
+    HatchDamaged,
+    /// An application that does not say what it is of.
+    Damaged,
+    NoHatch,
+    /// Hatch is for the other kind of Mac: this launcher was made on, or
+    /// copied from, one.
+    OtherProcessor,
+    NotLoaded,
+}
+
+impl Why {
+    /// The dialog's title and text, for the app `name`.
+    fn told(self, name: &str, chinese: bool) -> (String, &'static str) {
+        let (english, translated) = match self {
+            Self::HatchDamaged => (
+                "It is damaged. Download Hatch again and replace it.",
+                "应用已损坏。请重新下载 Hatch 并替换它。",
+            ),
+            Self::Damaged => (
+                "It is damaged. Open Hatch and create it again.",
+                "应用已损坏。请打开 Hatch 重新创建。",
+            ),
+            Self::NoHatch => (
+                "It runs with the Hatch app, which isn\u{2019}t on this Mac or is too old. \
+                 Install the latest Hatch, open it once, then open this application again.",
+                "它需要 Hatch 才能运行，但这台 Mac 上没有 Hatch，或版本太旧。\
+                 请安装最新的 Hatch 并打开一次，然后重新打开此应用。",
+            ),
+            Self::OtherProcessor => (
+                "It was created for a Mac with a different processor. \
+                 Open Hatch and create it again.",
+                "它是为另一种处理器的 Mac 创建的。请打开 Hatch 重新创建。",
+            ),
+            Self::NotLoaded => (
+                "The Hatch app it runs with could not be loaded. Install the latest Hatch.",
+                "无法加载它所需的 Hatch。请安装最新的 Hatch。",
+            ),
+        };
+        if chinese {
+            (format!("无法打开“{name}”"), translated)
+        } else {
+            (
+                format!("\u{201c}{name}\u{201d} can\u{2019}t be opened"),
+                english,
+            )
+        }
+    }
 }
 
 /// `<app>/Contents/MacOS/<this>`.
@@ -54,11 +121,19 @@ fn bundle() -> Option<PathBuf> {
 
 fn run_owner(bundle: &Path) -> Result<c_int, Failure> {
     let broken = |detail: String| Failure {
-        message: "This application is damaged. Create it again in Hatch.",
+        why: if bundle_id(bundle).is_some_and(|id| id.contains(INFIX)) {
+            Why::Damaged
+        } else {
+            Why::HatchDamaged
+        },
         detail,
     };
-    let owner =
-        info(OWNER).ok_or_else(|| broken(format!("{} has no {OWNER}", bundle.display())))?;
+    let owner = info(OWNER).ok_or_else(|| {
+        broken(format!(
+            "{} has no {OWNER} and no library",
+            bundle.display()
+        ))
+    })?;
     if !owner
         .bytes()
         .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
@@ -69,11 +144,12 @@ fn run_owner(bundle: &Path) -> Result<c_int, Failure> {
         .into_iter()
         .chain(registered(&owner))
         .filter(|app| !in_trash(app) && app != bundle)
+        // Another app may be where Hatch was.
+        .filter(|app| bundle_id(app).as_deref() == Some(&owner))
         .map(|app| app.join(LIBRARY))
         .find(|library| library.is_file())
         .ok_or_else(|| Failure {
-            message: "It runs with the Hatch app, which isn\u{2019}t on this Mac or is too old. \
-                      Install Hatch again, open it once, then open this application.",
+            why: Why::NoHatch,
             detail: format!("no {owner} with {LIBRARY}"),
         })?;
     run(&library)
@@ -151,7 +227,11 @@ fn in_trash(app: &Path) -> bool {
 
 fn run(library: &Path) -> Result<c_int, Failure> {
     let failed = |detail: String| Failure {
-        message: "The Hatch app it runs with could not be loaded. Install Hatch again.",
+        why: if runs_here(library) {
+            Why::NotLoaded
+        } else {
+            Why::OtherProcessor
+        },
         detail,
     };
     let path = CString::new(library.as_os_str().as_bytes())
@@ -169,6 +249,41 @@ fn run(library: &Path) -> Result<c_int, Failure> {
         }
         let entry: extern "C" fn() -> c_int = std::mem::transmute(entry);
         Ok(entry())
+    }
+}
+
+/// Whether the library has code for the processor this process runs as; one
+/// that cannot be read counts as having it.
+fn runs_here(library: &Path) -> bool {
+    let mut head = [0u8; 4096];
+    let read = std::fs::File::open(library)
+        .and_then(|mut file| file.read(&mut head))
+        .unwrap_or(0);
+    processors(&head[..read]).is_none_or(|all| all.contains(&PROCESSOR))
+}
+
+/// `CPU_TYPE_ARM64` or `CPU_TYPE_X86_64`.
+const PROCESSOR: u32 = if cfg!(target_arch = "aarch64") {
+    0x0100_000c
+} else {
+    0x0100_0007
+};
+
+/// The processors a Mach-O file is for, by its first bytes: one, or those a
+/// universal file lists.
+fn processors(head: &[u8]) -> Option<Vec<u32>> {
+    let word = |at: usize| head.get(at..at + 4)?.try_into().ok();
+    match u32::from_le_bytes(word(0)?) {
+        // MH_MAGIC_64
+        0xfeed_facf => Some(vec![u32::from_le_bytes(word(4)?)]),
+        // FAT_MAGIC, which is big-endian: a count, then 20 bytes each.
+        0xbeba_feca => {
+            let count = u32::from_be_bytes(word(4)?).min(16) as usize;
+            (0..count)
+                .map(|index| word(8 + index * 20).map(u32::from_be_bytes))
+                .collect()
+        }
+        _ => None,
     }
 }
 
@@ -193,6 +308,47 @@ fn info(key: &str) -> Option<String> {
             return None;
         }
         text(value)
+    }
+}
+
+/// The bundle id of the app at `app`.
+fn bundle_id(app: &Path) -> Option<String> {
+    let path = app.as_os_str().as_bytes();
+    let none = std::ptr::null();
+    // SAFETY: the URL and the bundle are this function's to release, the id
+    // the bundle's.
+    unsafe {
+        let url =
+            CFURLCreateFromFileSystemRepresentation(none, path.as_ptr(), path.len() as isize, 1);
+        if url.is_null() {
+            return None;
+        }
+        let bundle = CFBundleCreate(none, url);
+        CFRelease(url);
+        if bundle.is_null() {
+            return None;
+        }
+        let id = CFBundleGetIdentifier(bundle);
+        let id = if id.is_null() { None } else { text(id) };
+        CFRelease(bundle);
+        id
+    }
+}
+
+/// Whether the user reads Chinese first.
+fn chinese() -> bool {
+    // SAFETY: the array is this function's to release, its strings the
+    // array's.
+    unsafe {
+        let languages = CFLocaleCopyPreferredLanguages();
+        if languages.is_null() {
+            return false;
+        }
+        let first = (CFArrayGetCount(languages) > 0)
+            .then(|| text(CFArrayGetValueAtIndex(languages, 0)))
+            .flatten();
+        CFRelease(languages);
+        first.is_some_and(|language| language == "zh" || language.starts_with("zh-"))
     }
 }
 
@@ -303,6 +459,15 @@ unsafe extern "C" {
     fn CFRelease(object: Ref);
     fn CFGetTypeID(object: Ref) -> usize;
     fn CFBundleGetMainBundle() -> Ref;
+    fn CFBundleCreate(allocator: Ref, url: Ref) -> Ref;
+    fn CFBundleGetIdentifier(bundle: Ref) -> Ref;
+    fn CFLocaleCopyPreferredLanguages() -> Ref;
+    fn CFURLCreateFromFileSystemRepresentation(
+        allocator: Ref,
+        path: *const u8,
+        length: isize,
+        directory: u8,
+    ) -> Ref;
     fn CFBundleGetValueForInfoDictionaryKey(bundle: Ref, key: Ref) -> Ref;
     fn CFStringGetTypeID() -> usize;
     fn CFStringCreateWithBytes(
@@ -344,4 +509,48 @@ unsafe extern "C" {
 #[link(name = "CoreServices", kind = "framework")]
 unsafe extern "C" {
     fn LSCopyApplicationURLsForBundleIdentifier(id: Ref, error: *mut Ref) -> Ref;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app(at: &Path, id: &str) -> PathBuf {
+        let app = at.join("Some.app");
+        std::fs::create_dir_all(app.join("Contents")).unwrap();
+        let plist = format!(
+            "<plist version=\"1.0\"><dict><key>CFBundleIdentifier</key>\
+             <string>{id}</string></dict></plist>"
+        );
+        std::fs::write(app.join("Contents/Info.plist"), plist).unwrap();
+        app
+    }
+
+    #[test]
+    fn an_app_is_known_by_its_bundle_id() {
+        let dir = std::env::temp_dir().join(format!("hatch-launcher-test-{}", std::process::id()));
+        let hatch = app(&dir, "app.hatch.desktop");
+        assert_eq!(bundle_id(&hatch).as_deref(), Some("app.hatch.desktop"));
+        assert_eq!(bundle_id(&dir.join("None.app")), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_library_for_another_processor_is_told_from_a_broken_one() {
+        const ARM: u32 = 0x0100_000c;
+        const INTEL: u32 = 0x0100_0007;
+        let thin = |cpu: u32| [0xfeed_facf_u32.to_le_bytes(), cpu.to_le_bytes()].concat();
+        assert_eq!(processors(&thin(ARM)), Some(vec![ARM]));
+        assert_eq!(processors(&thin(INTEL)), Some(vec![INTEL]));
+        let mut both = [0xcafe_babe_u32.to_be_bytes(), 2u32.to_be_bytes()].concat();
+        for cpu in [INTEL, ARM] {
+            both.extend(cpu.to_be_bytes());
+            both.extend([0; 16]);
+        }
+        assert_eq!(processors(&both), Some(vec![INTEL, ARM]));
+        assert_eq!(processors(b"<html>not found"), None);
+        assert_eq!(processors(b""), None);
+        // This program itself.
+        assert!(runs_here(&std::env::current_exe().unwrap()));
+    }
 }

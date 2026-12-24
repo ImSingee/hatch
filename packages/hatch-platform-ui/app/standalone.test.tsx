@@ -49,12 +49,15 @@ function network(own: () => Listed | 'down'): OpenOptions['network'] {
 function start(options: {
   own?: () => Listed | 'down';
   signedOut?: boolean;
+  /** Time stands still until the test moves it. */
+  still?: boolean;
 }): Promise<App> {
   let sessions = 0;
   return open('./main.tsx', {
     platform: 'macos',
     width: 1000,
     height: 720,
+    ...(options.still ? { clock: {} } : {}),
     network: network(
       options.own ?? (() => ({ status: 'deployed', version: 4 })),
     ),
@@ -143,6 +146,61 @@ test('opens the App by itself, in the whole window, and reloads it', async () =>
   await app.host.send('hatch.host.command', { command: 'reload' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 3);
   expect(calls(app, 'apps.close')).toEqual([{ sessionId: 's2' }]);
+});
+
+test('offers a newer version once, and never the one that runs', async () => {
+  let version = 4;
+  const app = await start({
+    own: () => ({ status: 'deployed', version }),
+    still: true,
+  });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  const offer = 'text:A new version of Seed swap is available';
+  // The list is read every 30 seconds.
+  const readAgain = () => app.clock?.runFor(30_000);
+  await readAgain();
+  expect(app.shows(offer)).toBe(false);
+
+  version = 5;
+  await readAgain();
+  await app.waitFor(offer);
+  await app.press('text:Reload');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  expect(calls(app, 'apps.close')).toEqual([{ sessionId: 's1' }]);
+  await readAgain();
+  expect(app.shows(offer)).toBe(false);
+
+  // Live since the list was read: it is what opens.
+  version = 6;
+  await app.host.send('hatch.host.apps.closed', {
+    sessionId: 's2',
+    reason: 'crashed',
+  });
+  await app.waitFor('text:Seed swap stopped unexpectedly');
+  await app.host.send('hatch.host.link.open', { path: '/app/seed-swap' });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 3);
+  await readAgain();
+  expect(app.shows(offer)).toBe(false);
+
+  // A link to the App that runs says nothing about its version.
+  version = 7;
+  await app.host.send('hatch.host.link.open', { path: '/app/seed-swap' });
+  await readAgain();
+  await app.waitFor(offer);
+});
+
+test('leaves the route of a link to another App alone', async () => {
+  let own: Listed | 'down' = 'down';
+  const app = await start({ own: () => own });
+  await app.waitFor('text:Could not load Seed swap');
+  // The slug the application was made with, before a rename.
+  await app.host.send('hatch.host.link.open', { path: '/app/old-swap#/bed' });
+  own = { status: 'deployed', version: 1 };
+  await app.press('text:Try again');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  expect(calls(app, 'apps.open')).toMatchObject([
+    { slug: 'seed-swap', route: '' },
+  ]);
 });
 
 test('says why there is no App to show, and opens it once there is', async () => {

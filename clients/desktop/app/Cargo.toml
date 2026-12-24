@@ -38,6 +38,7 @@ nsh-macros = "=0.11.0"
 nsh-package.workspace = true
 nsh-updater.workspace = true
 nsh-gpu = "=0.11.0"
+sha2 = "0.11"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 nsh-platform-macos = "=0.11.0"
@@ -96,7 +97,6 @@ windows = { version = "0.62", features = [
 ] }
 windows-core = "0.62"
 windows-registry = "0.101"
-sha2 = "0.11"
 # The web Apps' views, at the release NSH's own web view uses.
 webview2-com = "0.39"
 

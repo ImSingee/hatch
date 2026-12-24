@@ -4,7 +4,7 @@
 //! application is found by its bundle id, there and wherever else the system
 //! knows it, so the user may rename and move it.
 
-use super::macos::{bundle_id, process_of};
+use super::macos::bundle_id;
 use super::macos_icon;
 use crate::END_SESSION;
 use crate::paths::Paths;
@@ -12,11 +12,12 @@ use hatch_desktop_core::applications::{
     APP_NAME, Applications, EXECUTABLE, ICON, OWNER, Trouble, info_plist, name_of,
 };
 use hatch_desktop_core::standalone::{self, StandaloneApp};
+use nsh_platform_macos::objc2::msg_send;
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2_app_kit::{NSRunningApplication, NSWorkspace};
 use nsh_platform_macos::objc2_foundation::{NSBundle, NSDictionary, NSString, NSURL};
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
@@ -77,6 +78,7 @@ impl Applications for Maker {
         if let Some(before) = &before
             && holds(before, "Info.plist", plist.as_bytes())
             && holds(before, &format!("Resources/{ICON}"), &icon)
+            && kind(&before.join("Contents/MacOS").join(EXECUTABLE)) == kind(&self.launcher)
             && verified(before)
         {
             // Made again it would be another application to the system, with
@@ -262,6 +264,14 @@ fn holds(app: &Path, file: &str, bytes: &[u8]) -> bool {
     fs::read(app.join("Contents").join(file)).is_ok_and(|now| now == bytes)
 }
 
+/// What a program is and the processors it is for, as its first bytes say: a
+/// Mac moved to from one with another processor needs its own launcher.
+fn kind(program: &Path) -> Option<[u8; 8]> {
+    let mut first = [0; 8];
+    fs::File::open(program).ok()?.read_exact(&mut first).ok()?;
+    Some(first)
+}
+
 fn verified(app: &Path) -> bool {
     let mut verify = Command::new("/usr/bin/codesign");
     verify.args(["--verify", "--strict"]).arg(app);
@@ -294,7 +304,8 @@ fn quit(id: &str) -> Result<(), Trouble> {
             return Ok(());
         }
         for app in &running {
-            let process = process_of(&app);
+            // SAFETY: a `pid_t`, which is an `int`.
+            let process: i32 = unsafe { msg_send![&*app, processIdentifier] };
             if !asked.contains(&process) {
                 app.terminate();
                 asked.push(process);
@@ -486,6 +497,27 @@ mod tests {
             .make(&app("app1", "Tasks"), Some(&picture))
             .unwrap();
         assert!(verified(&mac.maker.folder.join("Tasks.app")));
+    }
+
+    /// A launcher for the other kind of Mac says to make it again.
+    #[test]
+    fn an_application_for_another_processor_is_made_again() {
+        let mac = mac();
+        mac.maker.make(&app("app1", "Todo"), None).unwrap();
+        let place = mac.maker.folder.join("Todo.app");
+        let launcher = place.join("Contents/MacOS").join(EXECUTABLE);
+        fs::write(&launcher, fs::read("/usr/bin/true").unwrap()).unwrap();
+        let mut sign = Command::new("/usr/bin/codesign");
+        sign.args(["--force", "--sign", "-"]).arg(&place);
+        assert!(run(&mut sign, TOOL).unwrap().success());
+        assert!(verified(&place));
+
+        mac.maker.make(&app("app1", "Todo"), None).unwrap();
+        assert_eq!(
+            fs::read(&launcher).unwrap(),
+            fs::read(&mac.maker.launcher).unwrap()
+        );
+        assert_eq!(mac.names(), ["Todo.app"]);
     }
 
     #[test]

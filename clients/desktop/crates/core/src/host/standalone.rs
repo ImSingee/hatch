@@ -163,6 +163,9 @@ impl<S: Shell> Host<S> {
     pub(super) fn open_for_app(self: &Arc<Self>, app: &StandaloneApp, link: Link) {
         let mut state = self.state();
         if app.opens(&link, state.app_slug.as_deref()) {
+            if state.app_slug.is_none() {
+                state.guessed = Some(link.clone());
+            }
             // Whoever signs in next is on this instance.
             state.opens.put(None, link.path);
             drop(state);
@@ -171,9 +174,28 @@ impl<S: Shell> Host<S> {
         }
         drop(state);
         if link.path != "/" {
-            let origin = link.instance.as_deref().unwrap_or(&app.origin);
-            self.hand_to_hatch(&links::write(origin, &link.path));
+            self.hand_over(app, &link);
         }
+    }
+
+    /// The UI opens the App, whose slug is `slug` now. A link that was taken
+    /// for it under the slug the application was made with may turn out to
+    /// be another App's, which has that slug since: Hatch opens it, and the
+    /// UI leaves its route alone.
+    pub(super) fn app_is_now(self: &Arc<Self>, app: &StandaloneApp, slug: &str) {
+        let guessed = {
+            let mut state = self.state();
+            state.app_slug = Some(slug.to_owned());
+            state.guessed.take()
+        };
+        if let Some(link) = guessed.filter(|link| !app.opens(link, Some(slug))) {
+            self.hand_over(app, &link);
+        }
+    }
+
+    fn hand_over(self: &Arc<Self>, app: &StandaloneApp, link: &Link) {
+        let origin = link.instance.as_deref().unwrap_or(&app.origin);
+        self.hand_to_hatch(&links::write(origin, &link.path));
     }
 
     /// An App of `origin` asked to open the App `slug` at `route`: whether

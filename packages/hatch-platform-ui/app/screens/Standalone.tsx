@@ -18,7 +18,7 @@ import {
   Toast,
   signal,
 } from '@hatch/ui';
-import { sessionOf } from '../core/app-sessions';
+import { needsOpen, sessionOf } from '../core/app-sessions';
 import type { AppSummary } from '../core/apps';
 import type { Language } from '../core/account';
 import { Instance } from '../core/instance';
@@ -82,8 +82,9 @@ function createStandalone(
       ) ?? null,
   );
 
-  /** The route a link asked for before the App could open. */
-  let route = '';
+  /** What a link asked for, until the App opens: its route, and the slug
+   * the link has for the App. */
+  let asked: { slug: string; route: string } | null = null;
   /** The App opened, or the user closed what did: from then on it opens
    * when they ask. */
   let begun = false;
@@ -91,28 +92,37 @@ function createStandalone(
   let version: number | null = null;
   /** The toast that offers it. */
   let offer: string | null = null;
-  const open = () => {
+  /** Opens what the list says is live. */
+  const start = () => {
     const now = untracked(app);
     if (!now?.live) return;
     begun = true;
+    const link = asked;
+    asked = null;
+    // One that runs is shown where it is.
+    if (!needsOpen(untracked(state.sessions), now.id)) return;
     version = now.version;
-    state.open(now, route);
-    route = '';
+    // A link with another slug is to another App (the host opens it in
+    // Hatch), which took the one this App had when its application was made.
+    state.open(now, link?.slug === now.slug ? link.route : '');
+  };
+  /** The same after a new look at the list, which may be old: another
+   * version may be live since. */
+  const open = async () => {
+    await state.refresh();
+    start();
   };
   // At once, and as soon as there is something to open: the instance
   // answered after all, or the App was deployed.
   effect(() => {
     const now = app();
-    if (now?.live && now.status !== 'archived' && !begun) untracked(open);
+    if (now?.live && now.status !== 'archived' && !begun) untracked(start);
   });
   const reload = async () => {
     const now = untracked(app);
     if (offer) Toast.dismiss(offer);
     if (!now) return state.refresh();
-    if (!(await actions.close(now))) return;
-    // What is live now, for the next time a newer version is.
-    await state.refresh();
-    open();
+    if (await actions.close(now)) await open();
   };
   effect(() => {
     const now = app();
@@ -132,17 +142,17 @@ function createStandalone(
     );
   });
 
-  const go = (to: string) => {
-    route = to;
-    if (begun) open();
+  const go = (link: { slug: string; route: string }) => {
+    asked = link;
+    if (begun) void open();
   };
-  if (host.apps) cleanup(host.apps.onNavigate((event) => go(event.route)));
+  if (host.apps) cleanup(host.apps.onNavigate(go));
   if (host.links)
     cleanup(
       host.links.onOpen((event) => {
         const target = linkTarget(event.path, ctx.instance.origin);
         // The host opens the others in Hatch.
-        if (target?.kind === 'app') go(target.route);
+        if (target?.kind === 'app') go(target);
       }),
     );
   if (host.commands)
@@ -154,7 +164,12 @@ function createStandalone(
       }),
     );
 
-  return { state, actions: { ...actions, open }, app, running };
+  return {
+    state,
+    actions: { ...actions, open: () => void open() },
+    app,
+    running,
+  };
 }
 
 /** The App for one user: built again when the host signs in as another. */

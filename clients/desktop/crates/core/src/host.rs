@@ -31,6 +31,7 @@ use crate::contract::*;
 use crate::downloads::Folders;
 use crate::ground::Ground;
 use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
+use crate::links::Link;
 use crate::notices::{Followed, Notice, Withdraw};
 use crate::origin::instance_origin;
 use crate::pages;
@@ -274,6 +275,9 @@ struct State {
     opens: links::Opens,
     /// In an application of one App: the slug the UI last opened it under.
     app_slug: Option<String>,
+    /// The link the App got under the slug the application was made with,
+    /// before the UI said the one it has now.
+    guessed: Option<Link>,
     files: downloads::Running,
     update: updates::Update,
     announced: announcements::Announced,
@@ -394,6 +398,7 @@ impl<S: Shell> Host<S> {
                 ui_minor: None,
                 opens: links::Opens::default(),
                 app_slug: None,
+                guessed: None,
                 files: downloads::Running::default(),
                 update: updates::Update::default(),
                 announced: announcements::Announced::default(),
@@ -1235,7 +1240,9 @@ impl<S: Shell> Host<S> {
         let request = match (&self.info.app, request) {
             (None, request) => request,
             (Some(own), Asked::App(request)) if own.id == request.app_id => {
-                self.state().app_slug = request.slug.clone();
+                if let Some(slug) = &request.slug {
+                    self.app_is_now(own, slug);
+                }
                 Asked::App(request)
             }
             (Some(_), _) => {
@@ -1292,6 +1299,7 @@ impl<S: Shell> Host<S> {
             cache: account_dir.join(app_data::CACHE),
             storage: account_dir,
             platform: self.info.platform.clone(),
+            stays: self.info.app.is_some(),
         };
         let events = Arc::new(EngineEvents {
             host: Arc::downgrade(self),

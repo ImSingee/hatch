@@ -12,7 +12,6 @@
 //! separate copy as well, named after its bundle id.
 
 use hatch_desktop_core::standalone;
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 /// The id the host's data and credentials are named after.
@@ -179,41 +178,25 @@ impl Paths {
     }
 
     /// Holds this copy for the calling process until the returned file is
-    /// dropped (an advisory lock on `host.lock`, which then names the
-    /// process); `None` when another process holds it.
+    /// dropped (an advisory lock on `host.lock`); `None` when another
+    /// process holds it.
     pub fn lock(&self) -> Result<Option<std::fs::File>, String> {
         std::fs::create_dir_all(&self.root)
             .map_err(|e| format!("{} could not be created: {e}", self.root.display()))?;
         let path = self.root.join("host.lock");
-        let mut file = std::fs::OpenOptions::new()
+        let file = std::fs::OpenOptions::new()
             .create(true)
             .truncate(false)
             .write(true)
             .open(&path)
             .map_err(|e| format!("{} could not be opened: {e}", path.display()))?;
         match file.try_lock() {
-            Ok(()) => {
-                let named = file
-                    .set_len(0)
-                    .and_then(|()| write!(file, "{}", std::process::id()));
-                if let Err(e) = named {
-                    log::warn!("hatch: {} names no process: {e}", path.display());
-                }
-                Ok(Some(file))
-            }
+            Ok(()) => Ok(Some(file)),
             Err(std::fs::TryLockError::WouldBlock) => Ok(None),
             Err(std::fs::TryLockError::Error(e)) => {
                 Err(format!("{} could not be locked: {e}", path.display()))
             }
         }
-    }
-
-    /// The process that holds the data at `root`, as it wrote it. Only
-    /// while `lock` finds it held: the last one's stays in the file.
-    #[cfg(target_os = "macos")]
-    pub fn holder(root: &Path) -> Option<i32> {
-        let named = std::fs::read_to_string(root.join("host.lock")).ok()?;
-        named.parse().ok().filter(|process| *process > 0)
     }
 
     /// The id the data and the credentials are named after.
@@ -427,18 +410,14 @@ mod tests {
         let paths = Paths::at(dir.path().join("copy"));
         let held = paths.lock().unwrap().expect("free");
         assert!(paths.lock().unwrap().is_none(), "a second holder");
-        // A second start brings this process forward, not another of the
-        // same bundle that runs with other data.
-        #[cfg(target_os = "macos")]
-        assert_eq!(
-            Paths::holder(&paths.root),
-            i32::try_from(std::process::id()).ok()
-        );
         drop(held);
-        assert!(
-            paths.lock().unwrap().is_some(),
-            "free once the first lets go"
-        );
+        // A process another test starts just now has the lock too, until its
+        // own program runs.
+        let free = (0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            paths.lock().unwrap().is_some()
+        });
+        assert!(free, "free once the first lets go");
     }
 
     #[test]

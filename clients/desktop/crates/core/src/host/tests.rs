@@ -1993,6 +1993,15 @@ mod apps {
     /// The host signed in to `stub`'s instance as `u1`, running Apps, with
     /// its list in a directory of its own.
     fn with_apps(stub: StubInstance, credentials: Arc<dyn Credentials>) -> WithApps {
+        with_apps_of(None, stub, credentials)
+    }
+
+    /// The same in the application of the App `of`, its id and slug.
+    fn with_apps_of(
+        of: Option<(&str, &str)>,
+        stub: StubInstance,
+        credentials: Arc<dyn Credentials>,
+    ) -> WithApps {
         let origin = stub.origin();
         let dir = tempfile::tempdir().unwrap();
         let list = dir.path().join("list");
@@ -2002,7 +2011,13 @@ mod apps {
         saved.set_session(&origin, "t1", user("u1")).unwrap();
         saved.use_instance(&origin).unwrap();
         let storage = saved.storage(&origin).unwrap();
-        let (fixture, runner) = launch(saved, dir.path());
+        let app = of.map(|(id, slug)| StandaloneApp {
+            origin: origin.clone(),
+            id: id.into(),
+            slug: slug.into(),
+            name: "Notes".into(),
+        });
+        let (fixture, runner) = launch_of(app, saved, dir.path());
         WithApps {
             fixture,
             runner,
@@ -2017,6 +2032,14 @@ mod apps {
     }
 
     fn launch(saved: InstanceStore, root: &std::path::Path) -> (Fixture, Arc<FakeRunner>) {
+        launch_of(None, saved, root)
+    }
+
+    fn launch_of(
+        app: Option<StandaloneApp>,
+        saved: InstanceStore,
+        root: &std::path::Path,
+    ) -> (Fixture, Arc<FakeRunner>) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -2032,9 +2055,9 @@ mod apps {
                 name: "Hatch".into(),
                 version: "0.0.0".into(),
                 platform: "macos".into(),
-                links: false,
+                links: app.is_some(),
                 notifications: false,
-                app: None,
+                app,
             },
             Some(UiPackages {
                 cache: Arc::new(packages(root)),
@@ -2140,6 +2163,53 @@ mod apps {
             )
             .unwrap_err();
         assert!(attached.contains("not handled"), "{attached}");
+    }
+
+    /// Hatch ends an App the user left off screen for a while. The only App
+    /// of an application stays: a covered or hidden window is no reason to
+    /// find it closed.
+    #[test]
+    fn the_app_of_an_application_stays_however_long_it_is_off_screen() {
+        for (of, ends) in [(None, true), (Some(("notes", "notes")), false)] {
+            let credentials = Arc::new(MemoryCredentials::default());
+            let w = with_apps_of(of, instance(), credentials);
+            let f = &w.fixture;
+            let session = open(f, f.engine())["sessionId"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            f.host.apps_visible(&HashSet::from([session]));
+            f.host.apps_visible(&HashSet::new());
+            let sessions = f.host.state().apps.clone().expect("the App's sessions").1;
+            assert_eq!(sessions.next_end().is_some(), ends);
+        }
+    }
+
+    /// The slug an application was made with may be another App's by now.
+    #[test]
+    fn an_application_opens_links_to_the_slug_its_app_has_now() {
+        let credentials = Arc::new(MemoryCredentials::default());
+        let w = with_apps_of(Some(("notes", "journal")), instance(), credentials);
+        let f = &w.fixture;
+        f.hello();
+        let handed = || std::mem::take(&mut f.shell.0.lock().unwrap().handed);
+        // Nobody has said yet that the App is `notes` now: the UI gets the
+        // link, and Hatch as soon as it is known to be another App's.
+        f.host.open_link("hatch://app/journal#/may");
+        assert_eq!(f.shell.sent(LINK_OPEN).len(), 1);
+        assert_eq!(handed(), [""; 0]);
+        open(f, f.engine());
+        let named: String = url::form_urlencoded::byte_serialize(w.origin.as_bytes()).collect();
+        let journal = format!("hatch://app/journal?instance={named}#/may");
+        assert_eq!(handed(), std::slice::from_ref(&journal));
+        open(f, f.engine());
+        assert_eq!(handed(), [""; 0]);
+
+        f.host.open_link("hatch://app/journal#/may");
+        assert_eq!(handed(), [journal]);
+        f.host.open_link("hatch://app/notes#/june");
+        assert_eq!(handed(), [""; 0]);
+        assert_eq!(f.shell.sent(LINK_OPEN).len(), 2);
     }
 
     /// `apps.open` for a page of the instance: one that shows in the app

@@ -131,9 +131,10 @@ What it keeps:
   and none of its files are changed.
 - Where the window was: `window.json` on Windows; macOS keeps it in the app's
   defaults.
-- `host.lock`: one process holds a copy's data at a time, and names itself
-  there. A second one started on the same data brings that process forward, or
-  says that it runs, and quits.
+- `host.lock`: one process holds a copy's data at a time. A second one
+  started on the same data has it show its window and open the link the start
+  was for, and quits; when it gives no answer for 10 seconds, the second one
+  says that it runs.
 - Session tokens in the Keychain (macOS) or the Credential Manager
   (Windows), under the service `app.hatch.desktop.credentials` (a profile:
   `app.hatch.desktop.next.<profile>.credentials`). An instance origin has
@@ -214,7 +215,11 @@ follows, and those the system hands the app. A link for another instance the
 device is signed in to asks before it switches; one for an instance without
 a session says so. Windows hands a link to a new process, which passes it to
 the copy that runs with the same data and ends; a second start without a link
-only brings that window to the front.
+only brings that window to the front. macOS hands links to the app that runs;
+a second process started anyway (`open -n`, a copy of the bundle) does as on
+Windows. It reaches the copy with its data through a message port named after
+that directory (`platform/macos_links.rs`), so of two profiles of one bundle
+it is the right one.
 
 Downloads (`url.open` with `download`, and what a web App's page
 starts) are written under `downloads/` in the app's data, which each launch
@@ -265,8 +270,16 @@ start that needs more takes a new symbol beside it.
 
 The launcher looks for Hatch where Hatch said it is at its last start (its
 path in `app-path`, then the bookmark in `app-bookmark`, which follows a move,
-both in Hatch's data), then asks LaunchServices for its bundle id. It never
-takes one in the Trash, and says so when there is none.
+both in Hatch's data), then asks LaunchServices for its bundle id. It takes
+only an app that has that id and the library, and never one in the Trash. When
+there is none, or it cannot be loaded (another processor, a library without
+the symbol), it says what to do, in English or Chinese; nothing else of it
+shows. A run nobody watches (`HATCH_DESKTOP_SMOKE` and the like) only prints.
+
+An application that runs while Hatch is updated goes on with the version it
+started with until it quits, and its next start loads the new one. The update
+neither waits for it nor ends it: `nsh-updater` swaps the bundle's `Contents`
+by a rename, so the library the application has mapped stays as it is.
 
 `Info.plist` names the App: `HatchOwner` (the bundle id of the Hatch it was
 made by), `HatchOrigin`, `HatchAppId`, `HatchAppSlug` and `HatchAppName`. The
@@ -290,8 +303,8 @@ Hatch makes one from the App's details in the platform UI
 - macOS knows an ad hoc signed application by the digest of its contents:
   Keychain access and the permission to notify hold for that digest. So the
   bundle has no date and no version of Hatch in it, and making it again
-  changes nothing unless the App's name or icon did, it is damaged, or
-  `FORM` was raised.
+  changes nothing unless the App's name or icon did, it is damaged, its
+  launcher is for another processor than Hatch's, or `FORM` was raised.
 - Nothing lists the applications. One is found by its bundle id and
   `HatchOwner`, in `~/Applications` and where LaunchServices knows it, so the
   user may rename or move it. Hatch replaces and deletes only what passes that
@@ -312,7 +325,11 @@ of one App"):
 - It is signed in to the App's instance alone, with a session of its own,
   and always runs the built-in platform UI.
 - It opens no other App, page or widget. A link to anything else, and Show in
-  Hatch in its File menu, open Hatch.
+  Hatch in its File menu, open Hatch. A link names an App by its slug, which
+  is the one the App has now once the UI opened it, and the one in the bundle
+  before that.
+- Its App runs until it quits. In Hatch one ends after the user's background
+  minutes off screen.
 - It shows the notifications this App sends, and no others.
 - It registers no link scheme, shows no announcements and updates nothing:
   Hatch does.

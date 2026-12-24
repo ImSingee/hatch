@@ -122,8 +122,8 @@ Tests:
   contract check or while the sign-in starts, the seed after the last
   removal), as `test/apps-state.test.ts` does for Apps.
 - `nsh test app/standalone.test.tsx` plays the application of one App: the
-  sign-in to its instance, the App opened by itself, a link, a reload, and an
-  App that is archived, gone or out of reach.
+  sign-in to its instance, the App opened by itself, links, a reload, the
+  offer of a newer version, and an App that is archived, gone or out of reach.
 - `nsh test app/announcements.test.tsx` plays a host with `announcements`: the strip above
   the picker and above a signed-in engine's sections, the sheet with every
   announcement in the user's language, scrolled to its last link, every kind
@@ -1268,7 +1268,13 @@ sections, no list, no Desk.
   archived, was deleted, or the instance cannot be reached. The host refuses
   `apps.open` for any other App, and lists neither `pages` nor `widgets`.
 - **Links** (`link.open`) and `apps.navigate` name only this App: the host
-  hands every other address of the instance to Hatch itself.
+  hands every other address of the instance to Hatch itself. It learns the
+  App's slug from the first `apps.open`. A link before that may have the slug
+  in `app`, which another App may have taken since a rename: the UI opens a
+  link's route only when its slug is the one the instance lists for the App,
+  and the host then hands the link to Hatch.
+- **Off screen** the App keeps running: the host ends it for no background
+  minutes.
 - **A newer version** of the App than the one that runs is offered, not
   forced: the user reloads.
 
@@ -1306,8 +1312,8 @@ its library and in its own place), and an application of one App never does.
   being asked. `failed`: anything else, such as a folder it may not write to.
   The UI words each code itself; `message` is for logs.
 - `create` for an App that has an application puts it in the same place, with
-  the App's current name and icon. Where neither changed and nothing is
-  damaged, the host leaves it as it is. Otherwise it first ends the
+  the App's current name and icon. Where neither changed, nothing is damaged
+  and it is for this Mac's processor, the host leaves it as it is. Otherwise it first ends the
   application's session, so the user signs in to it again.
 - `signedOut` is `false` when the application could not end its own session
   (it does not start, say). It is deleted all the same, and the UI says where
