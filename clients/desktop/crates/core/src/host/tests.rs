@@ -3,6 +3,8 @@
 //! revoked sessions, and the switches between engines.
 
 use super::*;
+use crate::applications::{Trouble, end_session};
+use crate::standalone::StandaloneApp;
 use crate::store::tests::ListLock;
 use crate::store::{Credentials, MemoryCredentials};
 use crate::test_server::{Gate, Reply as Answer, StubInstance};
@@ -26,6 +28,9 @@ struct Recorded {
     notices: Vec<Notice>,
     withdrawn: Vec<Withdraw>,
     quit: bool,
+    /// The links an application of one App gave to Hatch.
+    handed: Vec<String>,
+    came_forward: bool,
     /// Dialogs the host asked for, with the answers they wait for.
     asked: Vec<(Question, Option<Agreed>)>,
 }
@@ -75,6 +80,14 @@ impl Shell for FakeShell {
     }
     fn withdraw(&self, which: Withdraw) {
         self.0.lock().unwrap().withdrawn.push(which);
+    }
+
+    fn open_in_hatch(&self, link: &str) -> bool {
+        self.0.lock().unwrap().handed.push(link.to_owned());
+        true
+    }
+    fn come_forward(&self) {
+        self.0.lock().unwrap().came_forward = true;
     }
 
     fn quit(&self) {
@@ -139,6 +152,15 @@ fn unlaunched_with(
     credentials: Arc<MemoryCredentials>,
     notifications: bool,
 ) -> Fixture {
+    unlaunched_of(None, saved, credentials, notifications)
+}
+
+fn unlaunched_of(
+    app: Option<StandaloneApp>,
+    saved: InstanceStore,
+    credentials: Arc<MemoryCredentials>,
+    notifications: bool,
+) -> Fixture {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -156,6 +178,7 @@ fn unlaunched_with(
             platform: "test".into(),
             links: true,
             notifications,
+            app,
         },
         None,
     );
@@ -745,6 +768,7 @@ fn selecting_asks_the_credential_store_without_the_lock() {
             platform: "test".into(),
             links: true,
             notifications: false,
+            app: None,
         },
         None,
     );
@@ -822,6 +846,7 @@ fn a_selection_that_outlasts_its_picker_saves_nothing() {
             platform: "test".into(),
             links: true,
             notifications: false,
+            app: None,
         },
         None,
     );
@@ -884,6 +909,7 @@ fn launching_asks_the_credential_store_without_the_lock() {
             platform: "test".into(),
             links: true,
             notifications: false,
+            app: None,
         },
         None,
     );
@@ -961,6 +987,7 @@ fn launching_asks_the_credential_store_once() {
             platform: "test".into(),
             links: true,
             notifications: false,
+            app: None,
         },
         None,
     );
@@ -1704,6 +1731,7 @@ mod packages {
                 platform: "test".into(),
                 links: true,
                 notifications: false,
+                app: None,
             },
             Some(UiPackages {
                 cache,
@@ -1965,6 +1993,15 @@ mod apps {
     /// The host signed in to `stub`'s instance as `u1`, running Apps, with
     /// its list in a directory of its own.
     fn with_apps(stub: StubInstance, credentials: Arc<dyn Credentials>) -> WithApps {
+        with_apps_of(None, stub, credentials)
+    }
+
+    /// The same in the application of the App `of`, its id and slug.
+    fn with_apps_of(
+        of: Option<(&str, &str)>,
+        stub: StubInstance,
+        credentials: Arc<dyn Credentials>,
+    ) -> WithApps {
         let origin = stub.origin();
         let dir = tempfile::tempdir().unwrap();
         let list = dir.path().join("list");
@@ -1974,7 +2011,13 @@ mod apps {
         saved.set_session(&origin, "t1", user("u1")).unwrap();
         saved.use_instance(&origin).unwrap();
         let storage = saved.storage(&origin).unwrap();
-        let (fixture, runner) = launch(saved, dir.path());
+        let app = of.map(|(id, slug)| StandaloneApp {
+            origin: origin.clone(),
+            id: id.into(),
+            slug: slug.into(),
+            name: "Notes".into(),
+        });
+        let (fixture, runner) = launch_of(app, saved, dir.path());
         WithApps {
             fixture,
             runner,
@@ -1989,6 +2032,14 @@ mod apps {
     }
 
     fn launch(saved: InstanceStore, root: &std::path::Path) -> (Fixture, Arc<FakeRunner>) {
+        launch_of(None, saved, root)
+    }
+
+    fn launch_of(
+        app: Option<StandaloneApp>,
+        saved: InstanceStore,
+        root: &std::path::Path,
+    ) -> (Fixture, Arc<FakeRunner>) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -2004,8 +2055,9 @@ mod apps {
                 name: "Hatch".into(),
                 version: "0.0.0".into(),
                 platform: "macos".into(),
-                links: false,
+                links: app.is_some(),
                 notifications: false,
+                app,
             },
             Some(UiPackages {
                 cache: Arc::new(packages(root)),
@@ -2111,6 +2163,53 @@ mod apps {
             )
             .unwrap_err();
         assert!(attached.contains("not handled"), "{attached}");
+    }
+
+    /// Hatch ends an App the user left off screen for a while. The only App
+    /// of an application stays: a covered or hidden window is no reason to
+    /// find it closed.
+    #[test]
+    fn the_app_of_an_application_stays_however_long_it_is_off_screen() {
+        for (of, ends) in [(None, true), (Some(("notes", "notes")), false)] {
+            let credentials = Arc::new(MemoryCredentials::default());
+            let w = with_apps_of(of, instance(), credentials);
+            let f = &w.fixture;
+            let session = open(f, f.engine())["sessionId"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            f.host.apps_visible(&HashSet::from([session]));
+            f.host.apps_visible(&HashSet::new());
+            let sessions = f.host.state().apps.clone().expect("the App's sessions").1;
+            assert_eq!(sessions.next_end().is_some(), ends);
+        }
+    }
+
+    /// The slug an application was made with may be another App's by now.
+    #[test]
+    fn an_application_opens_links_to_the_slug_its_app_has_now() {
+        let credentials = Arc::new(MemoryCredentials::default());
+        let w = with_apps_of(Some(("notes", "journal")), instance(), credentials);
+        let f = &w.fixture;
+        f.hello();
+        let handed = || std::mem::take(&mut f.shell.0.lock().unwrap().handed);
+        // Nobody has said yet that the App is `notes` now: the UI gets the
+        // link, and Hatch as soon as it is known to be another App's.
+        f.host.open_link("hatch://app/journal#/may");
+        assert_eq!(f.shell.sent(LINK_OPEN).len(), 1);
+        assert_eq!(handed(), [""; 0]);
+        open(f, f.engine());
+        let named: String = url::form_urlencoded::byte_serialize(w.origin.as_bytes()).collect();
+        let journal = format!("hatch://app/journal?instance={named}#/may");
+        assert_eq!(handed(), std::slice::from_ref(&journal));
+        open(f, f.engine());
+        assert_eq!(handed(), [""; 0]);
+
+        f.host.open_link("hatch://app/journal#/may");
+        assert_eq!(handed(), [journal]);
+        f.host.open_link("hatch://app/notes#/june");
+        assert_eq!(handed(), [""; 0]);
+        assert_eq!(f.shell.sent(LINK_OPEN).len(), 2);
     }
 
     /// `apps.open` for a page of the instance: one that shows in the app
@@ -3249,6 +3348,367 @@ fn signing_out_stops_the_downloads() {
     );
 }
 
+mod standalone {
+    //! The application of one App.
+
+    use super::*;
+
+    const ORIGIN: &str = "https://a.example.com";
+
+    pub(super) fn todo(origin: &str) -> StandaloneApp {
+        StandaloneApp {
+            origin: origin.into(),
+            id: "app1".into(),
+            slug: "todo".into(),
+            name: "Todo".into(),
+        }
+    }
+
+    fn launched(app: StandaloneApp, prepare: impl FnOnce(&mut InstanceStore)) -> Fixture {
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut saved = InstanceStore::load(None, credentials.clone());
+        prepare(&mut saved);
+        let fixture = unlaunched_of(Some(app), saved, credentials, false);
+        fixture.host.keep_to_the_app();
+        fixture.host.launch();
+        fixture
+    }
+
+    fn handed(f: &Fixture) -> Vec<String> {
+        std::mem::take(&mut f.shell.0.lock().unwrap().handed)
+    }
+
+    fn opened(f: &Fixture) -> Vec<Value> {
+        let sent = f.shell.sent(LINK_OPEN);
+        sent.into_iter()
+            .map(|(_, data)| data["path"].clone())
+            .collect()
+    }
+
+    #[test]
+    fn it_has_the_apps_instance_and_no_other() {
+        let f = launched(todo(ORIGIN), |_| {});
+        assert_eq!(f.shell.last_start().role, Role::Picker);
+        let engine = f.engine();
+        let hello = f.call(engine, HELLO, json!({})).unwrap();
+        assert_eq!(
+            hello["app"],
+            json!({ "origin": ORIGIN, "id": "app1", "slug": "todo", "name": "Todo" })
+        );
+        let list = f.call(engine, INSTANCES_LIST, Value::Null).unwrap();
+        assert_eq!(list["instances"].as_array().unwrap().len(), 1);
+        assert_eq!(list["instances"][0]["origin"], ORIGIN);
+        for name in [INSTANCES_ADD, INSTANCES_REMOVE, INSTANCES_SELECT] {
+            assert!(f.call(engine, name, json!({ "origin": ORIGIN })).is_err());
+        }
+
+        let f = launched(todo(ORIGIN), signed_in(ORIGIN, "t1"));
+        let hello = f.call(f.engine(), HELLO, json!({})).unwrap();
+        assert_eq!(hello["app"]["id"], "app1");
+        let capabilities = hello["capabilities"].as_array().unwrap();
+        assert!(!capabilities.contains(&json!("instances.choose")));
+        assert!(f.call(f.engine(), INSTANCES_CHOOSE, Value::Null).is_err());
+    }
+
+    #[test]
+    fn it_signs_in_and_comes_back_from_the_browser() {
+        let stub = StubInstance::start();
+        sign_in_routes(&stub, 1);
+        let f = launched(todo(&stub.origin()), |_| {});
+        let begun = json!({ "origin": stub.origin() });
+        f.call(f.engine(), SIGN_IN_BEGIN, begun).unwrap();
+        f.wait_until("the App's engine", |f| {
+            matches!(f.shell.last_start().role, Role::SignedIn { .. })
+        });
+        f.wait_until("its window", |f| f.shell.0.lock().unwrap().came_forward);
+    }
+
+    #[test]
+    fn links_to_anything_else_open_in_hatch() {
+        let f = launched(todo(ORIGIN), signed_in(ORIGIN, "t1"));
+        f.hello();
+        f.host.open_link("hatch://app/todo#/bed/2");
+        assert_eq!(opened(&f), ["/app/todo#/bed/2"]);
+        assert_eq!(handed(&f), [""; 0]);
+
+        for (link, expected) in [
+            (
+                "hatch://notifications/log/n1",
+                "hatch://notifications/log/n1?instance=https%3A%2F%2Fa.example.com",
+            ),
+            (
+                "hatch://app/other?instance=a.example.com#/x",
+                "hatch://app/other?instance=https%3A%2F%2Fa.example.com#/x",
+            ),
+            // An App of that slug on another instance.
+            (
+                "hatch://app/todo?instance=b.example.com",
+                "hatch://app/todo?instance=https%3A%2F%2Fb.example.com",
+            ),
+        ] {
+            f.host.open_link(link);
+            assert_eq!(handed(&f), [expected]);
+        }
+        // What brings an app to the front opens nothing.
+        f.host.open_link("hatch://");
+        assert_eq!(handed(&f), [""; 0]);
+        assert_eq!(opened(&f).len(), 1);
+
+        f.host.menu(MenuCommand::ShowInHatch);
+        assert_eq!(
+            handed(&f),
+            ["hatch://app/app1/manage?instance=https%3A%2F%2Fa.example.com"]
+        );
+    }
+
+    /// An App made into an application: what came of it, and its icon.
+    type Made = (StandaloneApp, Option<Vec<u8>>);
+
+    #[derive(Default)]
+    struct Maker {
+        made: Mutex<Vec<Made>>,
+        trouble: Mutex<Option<Trouble>>,
+    }
+
+    impl Applications for Maker {
+        fn made(&self, origin: &str, id: &str) -> bool {
+            let made = self.made.lock().unwrap();
+            made.iter()
+                .any(|(app, _)| app.origin == origin && app.id == id)
+        }
+        fn make(&self, app: &StandaloneApp, icon: Option<&[u8]>) -> Result<(), Trouble> {
+            if let Some(trouble) = self.trouble.lock().unwrap().take() {
+                return Err(trouble);
+            }
+            let mut made = self.made.lock().unwrap();
+            made.push((app.clone(), icon.map(<[u8]>::to_vec)));
+            Ok(())
+        }
+        fn open(&self, origin: &str, id: &str) -> bool {
+            self.made(origin, id)
+        }
+        fn remove(&self, origin: &str, id: &str) -> Result<bool, Trouble> {
+            let mut made = self.made.lock().unwrap();
+            made.retain(|(app, _)| app.origin != origin || app.id != id);
+            Ok(true)
+        }
+    }
+
+    fn describes(stub: &StubInstance, status: &str, icon: Option<&str>) {
+        stub.route(
+            "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
+            Answer::json(
+                200,
+                json!({ "resource": { "iconPath": icon, "view": {
+                    "id": "app1",
+                    "slug": "todo",
+                    "name": "Todo",
+                    "status": status,
+                    "currentDeploymentId": "d1",
+                    "frontend": { "runtime": "web" },
+                } } }),
+            ),
+        );
+    }
+
+    fn making(f: &Fixture) -> Arc<Maker> {
+        let maker = Arc::new(Maker::default());
+        f.host.serve_applications(maker.clone());
+        maker
+    }
+
+    #[test]
+    fn hatch_makes_an_application_of_what_the_instance_says() {
+        let stub = StubInstance::start();
+        let f = fixture_with(signed_in(&stub.origin(), "t1"));
+        let engine = f.engine();
+        let capable = |f: &Fixture| {
+            let hello = f.call(engine, HELLO, json!({})).unwrap();
+            hello["capabilities"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("standalone"))
+        };
+        assert!(!capable(&f));
+        let app1 = json!({ "appId": "app1" });
+        assert!(f.call(engine, STANDALONE_GET, app1.clone()).is_err());
+        let maker = making(&f);
+        assert!(capable(&f));
+
+        describes(&stub, "deployed", Some("/api/app/app1/icon?v=k1"));
+        stub.route(
+            "GET /api/app/app1/icon",
+            Answer::bytes(200, "image/png", b"icon".to_vec()),
+        );
+        let get = |f: &Fixture| f.call(engine, STANDALONE_GET, app1.clone()).unwrap();
+        assert_eq!(get(&f), json!({ "made": false }));
+        // Nothing the UI adds counts.
+        let asked = json!({ "appId": "app1", "name": "Bank", "origin": "https://evil.example" });
+        let created = f.call(engine, STANDALONE_CREATE, asked).unwrap();
+        assert_eq!(created, json!({ "made": true }));
+        assert_eq!(
+            *maker.made.lock().unwrap(),
+            [(todo(&stub.origin()), Some(b"icon".to_vec()))]
+        );
+        assert_eq!(get(&f), json!({ "made": true }));
+        let opened = f.call(engine, STANDALONE_OPEN, app1.clone()).unwrap();
+        assert_eq!(opened, json!({ "opened": true }));
+        let removed = f.call(engine, STANDALONE_REMOVE, app1.clone()).unwrap();
+        assert_eq!(removed, json!({ "signedOut": true }));
+        assert_eq!(get(&f), json!({ "made": false }));
+    }
+
+    #[test]
+    fn hatch_makes_none_of_an_app_that_does_not_open() {
+        let stub = StubInstance::start();
+        let f = fixture_with(signed_in(&stub.origin(), "t1"));
+        let maker = making(&f);
+        let refused = |id: &str| {
+            let asked = json!({ "appId": id });
+            let answer = f.call(f.engine(), STANDALONE_CREATE, asked).unwrap();
+            answer["error"]["code"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(refused("../app1"), "not_found");
+        describes(&stub, "archived", None);
+        assert_eq!(refused("app1"), "not_deployed");
+        describes(&stub, "deployed", None);
+        // A slug, which another App may have tomorrow.
+        assert_eq!(refused("todo"), "not_found");
+        // With its monogram it would be another application.
+        describes(&stub, "deployed", Some("/api/app/app1/icon?v=gone"));
+        assert_eq!(refused("app1"), "failed");
+        describes(&stub, "deployed", Some("//evil.example/icon?v=k1"));
+        assert_eq!(refused("app1"), "failed");
+        // The instance in trouble may give it the next time.
+        describes(&stub, "deployed", Some("/api/app/app1/icon?v=k1"));
+        stub.route("GET /api/app/app1/icon", Answer::json(502, json!({})));
+        assert_eq!(refused("app1"), "package_unavailable");
+        describes(&stub, "deployed", None);
+        for (trouble, code) in [
+            (Trouble::Running, "running"),
+            (
+                std::io::Error::from(std::io::ErrorKind::PermissionDenied).into(),
+                "not_writable",
+            ),
+            (Trouble::Unsigned("exit 1".into()), "not_signed"),
+        ] {
+            *maker.trouble.lock().unwrap() = Some(trouble);
+            assert_eq!(refused("app1"), code);
+        }
+        assert!(maker.made.lock().unwrap().is_empty());
+    }
+
+    /// A refused call alone ends no session: the instance is asked.
+    #[test]
+    fn a_session_refused_to_a_making_ends_once_the_instance_says_so() {
+        const STATUS: &str = "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus";
+        let stub = StubInstance::start();
+        let f = fixture_with(signed_in(&stub.origin(), "t1"));
+        making(&f);
+        let refused = || Answer::json(401, json!({ "code": "unauthenticated" }));
+        stub.route(
+            "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
+            refused(),
+        );
+        let user = json!({ "session": { "user": { "id": "u1", "name": "A", "email": null } } });
+        stub.route(STATUS, Answer::json(200, user));
+        let create = || {
+            let asked = json!({ "appId": "app1" });
+            f.call(f.engine(), STANDALONE_CREATE, asked).unwrap()
+        };
+        assert!(create()["error"].is_object());
+        assert!(f.host.state().store.session(&stub.origin()).is_some());
+        stub.route(STATUS, refused());
+        create();
+        f.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+    }
+
+    #[test]
+    fn an_application_makes_no_applications() {
+        let f = launched(todo(ORIGIN), signed_in(ORIGIN, "t1"));
+        making(&f);
+        let hello = f.call(f.engine(), HELLO, json!({})).unwrap();
+        let capabilities = hello["capabilities"].as_array().unwrap();
+        assert!(!capabilities.contains(&json!("standalone")));
+        let asked = json!({ "appId": "app2" });
+        assert!(f.call(f.engine(), STANDALONE_CREATE, asked).is_err());
+    }
+
+    /// Before Hatch replaces or removes one: its token goes, on the instance
+    /// and here, while what the App saved waits for the same user.
+    #[test]
+    fn an_application_ends_its_session() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let stub = StubInstance::start();
+        stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
+        let origin = stub.origin();
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut store = InstanceStore::load(None, credentials.clone());
+        let end = |store: &mut InstanceStore| {
+            let instances = Instances::new("test");
+            let deadline = Duration::from_secs(5);
+            runtime.block_on(end_session(store, &instances, &origin, deadline))
+        };
+        signed_in(&origin, "t1")(&mut store);
+        assert_eq!(end(&mut store), Ok(()));
+        assert_eq!(
+            stub.header_of("POST /api/auth/sign-out", "authorization")
+                .as_deref(),
+            Some("Bearer t1")
+        );
+        assert!(store.session(&origin).is_none());
+        assert_eq!(credentials.get(&origin), Ok(None));
+        assert!(store.listed(&origin).unwrap().expired);
+        assert!(store.signed_out_storages().is_empty());
+        assert_eq!(end(&mut store), Ok(()));
+    }
+
+    /// Its list goes with it, the only place that names a token a sign-in
+    /// left behind when it was cut off.
+    #[test]
+    fn an_application_that_ends_leaves_no_token_behind() {
+        struct Keeps(MemoryCredentials, AtomicBool);
+        impl Credentials for Keeps {
+            fn get(&self, name: &str) -> Result<Option<String>, String> {
+                self.0.get(name)
+            }
+            fn set(&self, name: &str, token: &str) -> Result<(), String> {
+                self.0.set(name, token)
+            }
+            fn delete(&self, name: &str) -> Result<(), String> {
+                if self.1.load(Ordering::SeqCst) {
+                    return Err("locked".into());
+                }
+                self.0.delete(name)
+            }
+        }
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let list = dir.path().join("instances.json");
+        let left = json!({ "version": 1, "instances": [], "unused": [ORIGIN] });
+        std::fs::write(&list, left.to_string()).unwrap();
+        let credentials = Arc::new(Keeps(MemoryCredentials::default(), AtomicBool::new(true)));
+        credentials.set(ORIGIN, "t1").unwrap();
+        let end = || {
+            let mut store = InstanceStore::open(Some(list.clone()), credentials.clone());
+            let instances = Instances::new("test");
+            runtime.block_on(end_session(
+                &mut store,
+                &instances,
+                ORIGIN,
+                Duration::from_secs(5),
+            ))
+        };
+        assert!(end().is_err());
+        credentials.1.store(false, Ordering::SeqCst);
+        assert_eq!(end(), Ok(()));
+        assert_eq!(credentials.get(ORIGIN), Ok(None));
+        // One that cannot be read may name others.
+        std::fs::write(&list, "{").unwrap();
+        assert!(end().is_err());
+    }
+}
+
 mod notifications {
     //! The instance's notifications as the system's.
 
@@ -3295,6 +3755,15 @@ mod notifications {
 
         fn saved(
             items: &[Value],
+            saved: InstanceStore,
+            credentials: Arc<MemoryCredentials>,
+        ) -> Self {
+            Self::of(|_| None, items, saved, credentials)
+        }
+
+        fn of(
+            app: impl FnOnce(&str) -> Option<StandaloneApp>,
+            items: &[Value],
             mut saved: InstanceStore,
             credentials: Arc<MemoryCredentials>,
         ) -> Self {
@@ -3310,7 +3779,8 @@ mod notifications {
                 .fed(&feed),
             );
             signed_in(&stub.origin(), "t1")(&mut saved);
-            let fixture = unlaunched_with(saved, credentials, true);
+            let app = app(&stub.origin());
+            let fixture = unlaunched_of(app, saved, credentials, true);
             fixture.host.state().settle = Duration::from_millis(50);
             let timeline = Self {
                 stub,
@@ -3417,6 +3887,28 @@ mod notifications {
             timeline.stub.header_of(EVENTS, "authorization").as_deref(),
             Some("Bearer t1")
         );
+    }
+
+    #[test]
+    fn the_application_of_an_app_shows_that_apps_alone() {
+        let credentials = Arc::new(MemoryCredentials::default());
+        let saved = InstanceStore::load(None, credentials.clone());
+        let app = |origin: &str| Some(super::standalone::todo(origin));
+        let timeline = Timeline::of(app, &[], saved, credentials);
+        let from = |id: &str, minute: u32, kind: &str, source: &str| {
+            let mut item = item(id, minute);
+            item["sourceType"] = kind.into();
+            item["sourceId"] = source.into();
+            item
+        };
+        timeline.list(&[
+            from("n1", 1, "app", "app2"),
+            from("n2", 2, "app", "app1"),
+            from("n3", 3, "user", "app1"),
+        ]);
+        timeline.after(|| timeline.event("created", "n3"));
+        let ids: Vec<String> = timeline.shown().into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, ["n2"]);
     }
 
     #[test]

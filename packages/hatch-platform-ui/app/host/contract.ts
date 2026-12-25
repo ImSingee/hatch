@@ -14,7 +14,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 11;
+export const HOST_CONTRACT_MINOR = 14;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -71,6 +71,14 @@ export const HOST_CALLS = {
   signInBegin: 'hatch.host.signIn.begin',
   /** A post, in the picker only: stops a sign-in. */
   signInCancel: 'hatch.host.signIn.cancel',
+  /** Whether this computer has an application of one App. */
+  standaloneGet: 'hatch.host.standalone.get',
+  /** Makes that application, or makes it again. */
+  standaloneCreate: 'hatch.host.standalone.create',
+  /** Opens it. */
+  standaloneOpen: 'hatch.host.standalone.open',
+  /** Ends its session and deletes it with its data. */
+  standaloneRemove: 'hatch.host.standalone.remove',
 } as const;
 
 /** The events of version 1 (`host.on`). */
@@ -187,7 +195,10 @@ export type HostCapability =
   | 'pages'
   /** The app has a menu, and sends `command` for what the user
    * chooses there. */
-  | 'commands';
+  | 'commands'
+  /** The host makes an application of one App on this computer: it answers
+   * `standalone.get`, `create`, `open` and `remove`. */
+  | 'standalone';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -209,6 +220,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'announcements',
   'pages',
   'commands',
+  'standalone',
 ];
 
 /** What the UI sends with `hello`. */
@@ -225,6 +237,18 @@ export type HelloResponse = {
   host: { name: string; version: string; platform: string };
   /** The optional calls it answers; names it does not know are dropped. */
   capabilities: HostCapability[];
+  /** In the application of one App: that App, the only one the host runs
+   * there. */
+  app?: StandaloneApp;
+};
+
+/** The App an application is made of: its instance's origin and its id
+ * there, and its slug and name when the application was made. */
+export type StandaloneApp = {
+  origin: string;
+  id: string;
+  slug: string;
+  name: string;
 };
 
 /** The signed-in user, for display. */
@@ -334,6 +358,33 @@ export type AppsOpenResponse =
       presentation: 'embedded' | 'external';
     }
   | { error: { code: AppsOpenErrorCode; message: string } };
+
+/** `standalone.*`: the App, of the instance the UI is signed in to. */
+export type StandaloneRequest = { appId: string };
+/** `standalone.get`: whether this computer has its application. */
+export type StandaloneGetResponse = { made: boolean };
+/** Why the host did not make or remove an application: one of `apps.open`'s
+ * codes, `running` (it is open and did not quit), `not_writable` (the user
+ * may not write to its folder), `not_signed` (the system did not sign it) or
+ * `failed`. */
+export type StandaloneError = {
+  code:
+    | 'running'
+    | 'not_writable'
+    | 'not_signed'
+    | 'failed'
+    | AppsOpenErrorCode;
+  message: string;
+};
+export type StandaloneCreateResponse =
+  | { made: true }
+  | { error: StandaloneError };
+export type StandaloneOpenResponse = { opened: boolean };
+/** `signedOut`: whether its session is gone from this computer. When it is
+ * not, the instance still takes that session. */
+export type StandaloneRemoveResponse =
+  | { signedOut: boolean }
+  | { error: StandaloneError };
 
 /** `apps.attach`: shows a running App session in the view the UI names:
  * the `viewId` of a `HatchAppSurface` native component the UI renders
@@ -622,6 +673,19 @@ function invalid(what: string): HostContractError {
   );
 }
 
+function readStandaloneApp(value: unknown): StandaloneApp {
+  const origin = record(value) ? instanceOrigin(value.origin) : null;
+  if (
+    !record(value) ||
+    !origin ||
+    !text(value.id, 191) ||
+    !text(value.slug, 191) ||
+    !text(value.name, 1024)
+  )
+    throw invalid('App of its own');
+  return { origin, id: value.id, slug: value.slug, name: value.name };
+}
+
 /** Reads `hello`'s answer; throws `incompatible` when the host serves no
  * range including this UI's major. */
 export function readHello(value: unknown): HelloResponse {
@@ -653,6 +717,7 @@ export function readHello(value: unknown): HelloResponse {
     capabilities: CAPABILITIES.filter((capability) =>
       (value.capabilities as unknown[]).includes(capability),
     ),
+    ...(value.app === undefined ? {} : { app: readStandaloneApp(value.app) }),
   };
 }
 
@@ -751,6 +816,39 @@ export function readAppsAttach(value: unknown): AppsAttachResponse {
   if (!record(value) || typeof value.attached !== 'boolean')
     throw invalid('apps.attach answer');
   return { attached: value.attached };
+}
+
+/** Reads `standalone.get`'s answer. */
+export function readStandaloneGet(value: unknown): StandaloneGetResponse {
+  if (!record(value) || typeof value.made !== 'boolean')
+    throw invalid('standalone.get answer');
+  return { made: value.made };
+}
+
+/** Reads `standalone.create`'s answer. */
+export function readStandaloneCreate(value: unknown): StandaloneCreateResponse {
+  if (!record(value)) throw invalid('standalone.create answer');
+  const error = readError(value, 'standalone.create');
+  if (error) return { error };
+  if (value.made !== true) throw invalid('standalone.create answer');
+  return { made: true };
+}
+
+/** Reads `standalone.open`'s answer. */
+export function readStandaloneOpen(value: unknown): StandaloneOpenResponse {
+  if (!record(value) || typeof value.opened !== 'boolean')
+    throw invalid('standalone.open answer');
+  return { opened: value.opened };
+}
+
+/** Reads `standalone.remove`'s answer. */
+export function readStandaloneRemove(value: unknown): StandaloneRemoveResponse {
+  if (!record(value)) throw invalid('standalone.remove answer');
+  const error = readError(value, 'standalone.remove');
+  if (error) return { error };
+  if (typeof value.signedOut !== 'boolean')
+    throw invalid('standalone.remove answer');
+  return { signedOut: value.signedOut };
 }
 
 /** Reads `apps.closed`'s payload; `null` when it names no session. */
@@ -873,8 +971,9 @@ export function readLinkOpen(value: unknown): LinkOpenEvent {
 
 /** What `command` asks: `back`, what the back button of the page on
  * screen does; `openInBrowser`, that page in the browser; `toggleSidebar`,
- * what the sidebar's button does. */
-export type HostCommand = 'back' | 'openInBrowser' | 'toggleSidebar';
+ * what the sidebar's button does; `reload`, in the application of one App,
+ * closes the App and opens it in its newest version. */
+export type HostCommand = 'back' | 'openInBrowser' | 'toggleSidebar' | 'reload';
 
 /** `command`'s payload. */
 export type CommandEvent = { command: HostCommand };
@@ -883,6 +982,7 @@ const COMMANDS: readonly HostCommand[] = [
   'back',
   'openInBrowser',
   'toggleSidebar',
+  'reload',
 ];
 
 /** Reads `command`'s payload; `null`: a command this UI does not

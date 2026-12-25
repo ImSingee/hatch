@@ -33,6 +33,10 @@ import {
   readSessionSignOut,
   readSignInBegin,
   readSignInEnded,
+  readStandaloneCreate,
+  readStandaloneGet,
+  readStandaloneOpen,
+  readStandaloneRemove,
   readWidgetRefreshable,
   readWidgetRefreshed,
   readWidgetStarted,
@@ -104,6 +108,30 @@ describe('host contract', () => {
       { ...hello({ min: 1, max: 1 }), host: { name: '', version: '1' } },
     ])
       expect(() => readHello(value)).toThrow(HostContractError);
+  });
+
+  it('knows the application of one App by the App it names, whole', () => {
+    const app = {
+      origin: 'https://Hatch.example.test',
+      id: 'a1',
+      slug: 'seed-swap',
+      name: 'Seed swap',
+    };
+    const served = hello({ min: 1, max: 1 });
+    expect(readHello(served).app).toBeUndefined();
+    expect(readHello({ ...served, app }).app).toEqual({
+      ...app,
+      origin: 'https://hatch.example.test',
+    });
+    // Never the whole platform UI in its place.
+    for (const bad of [
+      null,
+      { ...app, origin: 'http://hatch.example.test' },
+      { ...app, id: '' },
+    ])
+      expect(() => readHello({ ...served, app: bad })).toThrow(
+        HostContractError,
+      );
   });
 
   it('keeps only the capabilities this version knows', () => {
@@ -662,6 +690,23 @@ describe('host contract', () => {
     expect(read.announcements[0]?.actions).toHaveLength(3);
     for (const bad of [null, [], {}, { announcements: {} }])
       expect(() => readAnnouncementsChanged(bad)).toThrow(HostContractError);
+  });
+
+  it('reads what the host did with an application of one App', () => {
+    expect(readStandaloneGet({ made: false })).toEqual({ made: false });
+    expect(readStandaloneCreate({ made: true })).toEqual({ made: true });
+    expect(readStandaloneOpen({ opened: false })).toEqual({ opened: false });
+    expect(readStandaloneRemove({ signedOut: false })).toEqual({
+      signedOut: false,
+    });
+    const error = { code: 'running', message: 'It is open.' };
+    expect(readStandaloneCreate({ error })).toEqual({ error });
+    expect(readStandaloneRemove({ error })).toEqual({ error });
+    // Never taken for done.
+    for (const bad of [null, {}, { made: false }, { signedOut: 'yes' }]) {
+      expect(() => readStandaloneCreate(bad)).toThrow(HostContractError);
+      expect(() => readStandaloneRemove(bad)).toThrow(HostContractError);
+    }
   });
 
   it('grants every host call the UI and @hatch/ui make', () => {

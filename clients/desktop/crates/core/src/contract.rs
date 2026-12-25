@@ -35,6 +35,10 @@ pub const WIDGETS_REFRESHABLE: &str = "hatch.host.widgets.refreshable";
 pub const WIDGETS_REFRESHED: &str = "hatch.host.widgets.refreshed";
 pub const LINK_OPEN: &str = "hatch.host.link.open";
 pub const ANNOUNCEMENTS_CHANGED: &str = "hatch.host.announcements.changed";
+pub const STANDALONE_GET: &str = "hatch.host.standalone.get";
+pub const STANDALONE_CREATE: &str = "hatch.host.standalone.create";
+pub const STANDALONE_OPEN: &str = "hatch.host.standalone.open";
+pub const STANDALONE_REMOVE: &str = "hatch.host.standalone.remove";
 pub const COMMAND: &str = "hatch.host.command";
 
 /// `@hatch/ui`'s own calls (not versioned), which every engine may make.
@@ -76,7 +80,7 @@ pub const PICKER_HANDLED: [&str; 13] = [
 /// The calls the host answers for a signed-in engine, as above. The App
 /// calls are refused where the host runs no Apps (it lists them in `hello`
 /// only where it does).
-pub const SIGNED_IN_HANDLED: [&str; 17] = [
+pub const SIGNED_IN_HANDLED: [&str; 21] = [
     HELLO,
     SESSION_GET,
     SESSION_EXPIRED,
@@ -94,6 +98,19 @@ pub const SIGNED_IN_HANDLED: [&str; 17] = [
     APPS_CLOSE,
     WIDGETS_UNITS,
     WIDGETS_REFRESH,
+    STANDALONE_GET,
+    STANDALONE_CREATE,
+    STANDALONE_OPEN,
+    STANDALONE_REMOVE,
+];
+
+/// The calls refused in an application of one App, whose instance is the
+/// App's.
+pub const NOT_STANDALONE: [&str; 4] = [
+    INSTANCES_ADD,
+    INSTANCES_REMOVE,
+    INSTANCES_SELECT,
+    INSTANCES_CHOOSE,
 ];
 
 /// The optional capabilities (`hello`'s `capabilities`) of the picker engine.
@@ -138,6 +155,10 @@ pub const ANNOUNCEMENTS_CAPABILITY: &str = "announcements";
 /// The capability of every signed-in engine: the app has a menu, and sends
 /// [`COMMAND`] for what the user chooses there about the page on screen.
 pub const COMMANDS_CAPABILITY: &str = "commands";
+
+/// The capability a signed-in engine gets where the host makes an application
+/// of one App ([`crate::applications`]).
+pub const STANDALONE_CAPABILITY: &str = "standalone";
 
 /// Schemes `url.open` opens: those the UI asks for (`app/core/links.ts`).
 pub const OPENABLE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "tel"];

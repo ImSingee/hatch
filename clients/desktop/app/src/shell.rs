@@ -70,7 +70,6 @@ impl DesktopShell {
     }
 
     /// What this copy's data is in: no other process uses it.
-    #[cfg(windows)]
     pub fn data(&self) -> &std::path::Path {
         self.paths.root()
     }
@@ -175,6 +174,14 @@ impl Shell for DesktopShell {
 
     fn open_url(&self, url: &str) -> bool {
         platform::open_url(url)
+    }
+
+    fn open_in_hatch(&self, link: &str) -> bool {
+        platform::open_in_hatch(link)
+    }
+
+    fn come_forward(&self) {
+        platform::on_main(Box::new(platform::come_forward));
     }
 
     fn ask(&self, question: Question, answer: Agreed) {

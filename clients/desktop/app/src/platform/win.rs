@@ -5,10 +5,13 @@
 
 use super::{win_apps, win_links, win_menu, win_notices, win_place};
 use crate::builtin;
+use crate::paths::Paths;
 use crate::shell::DesktopHost;
+use hatch_desktop_core::applications::Applications;
 use hatch_desktop_core::chunks;
 use hatch_desktop_core::ground::Ground;
 use hatch_desktop_core::host::{Agreed, EngineStart, Question, Role};
+use hatch_desktop_core::standalone::StandaloneApp;
 use hatch_desktop_core::store::Credentials;
 use nsh_engine::HostChannel;
 use nsh_platform_windows::{AppOptions, AppView};
@@ -641,7 +644,29 @@ pub fn host_profile() -> nsh_package::HostProfile {
     nsh_platform_windows::host_profile()
 }
 
-pub fn run(host: Arc<DesktopHost>, ended: Box<dyn FnOnce()>) -> ExitCode {
+/// This platform makes no application of one App yet: an app that says it is
+/// one does not start.
+pub fn own_app() -> Result<StandaloneApp, String> {
+    Err("applications of one App run on macOS only".into())
+}
+
+pub fn open_in_hatch(_link: &str) -> bool {
+    false
+}
+
+pub fn applications(_paths: &Paths) -> Option<Arc<dyn Applications>> {
+    None
+}
+
+pub fn come_forward() {
+    super::win_links::show_window();
+}
+
+pub fn run(
+    host: Arc<DesktopHost>,
+    _app: Option<StandaloneApp>,
+    ended: Box<dyn FnOnce()>,
+) -> ExitCode {
     let code = run_window(host);
     ended();
     code

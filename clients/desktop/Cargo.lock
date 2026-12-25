@@ -1576,6 +1576,7 @@ dependencies = [
  "nsh-platform-macos",
  "nsh-platform-windows",
  "nsh-updater",
+ "objc2-app-kit",
  "objc2-user-notifications",
  "security-framework",
  "serde",
@@ -1608,6 +1609,17 @@ dependencies = [
  "tokio",
  "url",
 ]
+
+[[package]]
+name = "hatch-desktop-shell"
+version = "0.2.0"
+dependencies = [
+ "hatch-desktop",
+]
+
+[[package]]
+name = "hatch-launcher"
+version = "0.2.0"
 
 [[package]]
 name = "hex-simd"

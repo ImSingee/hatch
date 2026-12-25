@@ -4,6 +4,7 @@
 //! the `hatch-desktop` crate and start the engines this core decides on.
 
 pub mod announcements;
+pub mod applications;
 pub mod apps;
 pub mod chunks;
 pub mod contract;
@@ -15,6 +16,7 @@ pub mod links;
 pub mod notices;
 pub mod origin;
 pub mod pages;
+pub mod standalone;
 pub mod store;
 pub mod strict_json;
 pub mod trust;

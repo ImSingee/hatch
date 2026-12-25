@@ -67,6 +67,7 @@ import { Me } from './Me';
 import { errorText, isCancelled } from './context';
 import type { Ctx } from './context';
 import { Notifications } from './Notifications';
+import { Standalone, StandaloneSignIn } from './Standalone';
 import { createNotifications } from './notifications-state';
 import { createPages } from './pages-state';
 import { WebPage } from './WebPage';
@@ -120,6 +121,8 @@ function Signed(props: {
   host: HostApi;
   session: NonNullable<HostSession>;
   token: () => string;
+  /** The host's `session.expired`, once per token. */
+  expired: (token: string) => void;
   /** The window's width, and the fold across it. */
   width: () => number;
   fold: () => PaneFold | null;
@@ -130,13 +133,10 @@ function Signed(props: {
   showIn: (language: Language | null) => void;
 }) {
   const { host, session } = props;
-  const expired = oncePerToken((token) =>
-    host.sessionExpired({ origin: session.origin, token }),
-  );
   const instance = new Instance({
     origin: session.origin,
     token: props.token,
-    onUnauthenticated: expired,
+    onUnauthenticated: props.expired,
   });
   // Signed out, or another user or instance: what is still in flight here
   // ends, and nothing more is sent.
@@ -651,31 +651,48 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
         {() =>
           untracked(() => {
             const current = signedIn();
-            return current ? (
+            if (!current) return undefined;
+            const { host, session } = current;
+            const showIn = (language: Language | null) => {
+              picked.set(language);
+              showLanguage(language);
+            };
+            const token = () => {
+              // A new token for the same user and instance only: once the
+              // host switches, this instance never sees another's.
+              const now = signedIn()?.session;
+              return now &&
+                now.origin === session.origin &&
+                now.user.id === session.user.id
+                ? now.token
+                : session.token;
+            };
+            const expired = oncePerToken((refused) =>
+              host.sessionExpired({ origin: session.origin, token: refused }),
+            );
+            return host.hello.app ? (
+              <Standalone
+                host={host}
+                session={session}
+                app={host.hello.app}
+                token={token}
+                expired={expired}
+                showIn={showIn}
+              />
+            ) : (
               <Signed
-                host={current.host}
-                session={current.session}
+                host={host}
+                session={session}
                 width={width}
                 fold={fold}
                 announcements={announcements}
                 openUrl={openUrl}
                 languages={languages}
-                showIn={(language) => {
-                  picked.set(language);
-                  showLanguage(language);
-                }}
-                token={() => {
-                  // A new token for the same user and instance only: once
-                  // the host switches, this instance never sees another's.
-                  const now = signedIn()?.session;
-                  return now &&
-                    now.origin === current.session.origin &&
-                    now.user.id === current.session.user.id
-                    ? now.token
-                    : current.session.token;
-                }}
+                showIn={showIn}
+                token={token}
+                expired={expired}
               />
-            ) : undefined;
+            );
           })
         }
       </Each>
@@ -704,6 +721,14 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
                 untracked(() => {
                   const host = signedOut();
                   if (!host) return undefined;
+                  if (host.hello.app && host.instances)
+                    return (
+                      <StandaloneSignIn
+                        host={host}
+                        instances={host.instances}
+                        app={host.hello.app}
+                      />
+                    );
                   if (host.instances)
                     return <Instances host={host} instances={host.instances} />;
                   if (host.chooseInstance)

@@ -446,6 +446,19 @@ impl InstanceStore {
         }
     }
 
+    /// Deletes every credential the list lists as unused, which may wait on
+    /// the credential store; whether none is left. A list with entries left
+    /// out deletes none ([`Self::startup`]) and cannot say.
+    pub fn delete_all_unused(&mut self) -> bool {
+        let deleted = Startup {
+            read: None,
+            ..self.startup()
+        }
+        .run();
+        self.finish_startup(deleted);
+        self.whole && self.saved.unused.is_empty()
+    }
+
     /// The read `origin`'s session needs from the credential store, if
     /// this run has not read it yet: run it without the store held, then
     /// [`Self::keep_session_read`].
