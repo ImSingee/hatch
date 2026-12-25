@@ -1,0 +1,270 @@
+import AVFoundation
+import Combine
+import Foundation
+import HatchAppCore
+
+/// The device's player on `AVPlayer`.
+@MainActor
+public final class AVMediaDevice: MediaDevice {
+    public var report: (MediaReport) -> Void = { _ in }
+    /// What a view shows the picture of.
+    public let player = AVPlayer()
+
+    private var loader: MediaLoader?
+    private var loaded: MediaLoad?
+    private var watches: Set<AnyCancellable> = []
+    /// Asked to play: `AVPlayer` may pause itself.
+    private var plays = false
+    private var rate = 1.0
+    /// Where to begin, until the item is ready for it.
+    private var start: Double?
+    private var seeks = 0
+    private var retryAfter: TimeInterval = 1
+    #if os(iOS)
+        private var before: AVAudioSession.Category?
+        private var session: Set<AnyCancellable> = []
+    #endif
+
+    public init() {
+        player.actionAtItemEnd = .pause
+        // Its requests come from here: another device could not make them.
+        player.allowsExternalPlayback = false
+        // A video's sound goes on without its picture.
+        player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
+        #if os(iOS)
+            watchSession()
+        #endif
+    }
+
+    convenience init(retryAfter: TimeInterval) {
+        self.init()
+        self.retryAfter = retryAfter
+    }
+
+    public func load(_ load: MediaLoad) {
+        unload()
+        let loader = MediaLoader(load, retryAfter: retryAfter) { [weak self] _ in
+            // What it has still plays.
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.checkFailure() } }
+        }
+        self.loader = loader
+        loaded = load
+        plays = load.plays
+        rate = load.rate
+        start = load.seconds
+        let item = AVPlayerItem(asset: loader.asset)
+        watch(item)
+        player.replaceCurrentItem(with: item)
+        if plays { begin() }
+    }
+
+    public func play() {
+        if lost { return again(from: player.currentTime().seconds, plays: true) }
+        plays = true
+        if start == nil { begin() }
+    }
+
+    /// Takes the sound, and plays once there is something to.
+    private func begin() {
+        #if os(iOS)
+            guard takeSession() else {
+                plays = false
+                return report(.paused)
+            }
+        #endif
+        if start == nil { player.rate = Float(rate) }
+    }
+
+    public func pause() {
+        plays = false
+        player.pause()
+    }
+
+    public func seek(to seconds: Double) {
+        guard start == nil else { return start = seconds }
+        if lost { return again(from: seconds, plays: plays) }
+        seeks += 1
+        let item = player.currentItem
+        player.seek(
+            to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero
+        ) { [weak self] _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.player.currentItem === item else { return }
+                    self.seeks -= 1
+                }
+            }
+        }
+    }
+
+    /// The item can be played, but no more of it came: `AVPlayer` plays what
+    /// it has and never asks again.
+    private var lost: Bool { start == nil && loader?.failure != nil }
+
+    private func again(from seconds: Double, plays: Bool) {
+        guard var load = loaded else { return }
+        load.seconds = seconds
+        load.rate = rate
+        load.plays = plays
+        self.load(load)
+    }
+
+    public func setRate(_ rate: Double) {
+        self.rate = rate
+        if plays, start == nil { player.rate = Float(rate) }
+    }
+
+    public var position: (seconds: Double, duration: Double?)? {
+        guard let item = player.currentItem, start == nil, seeks == 0 else { return nil }
+        let duration = item.duration.seconds
+        return (item.currentTime().seconds, duration.isFinite ? duration : nil)
+    }
+
+    public func unload() {
+        watches = []
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+        loader?.close()
+        loader = nil
+        loaded = nil
+        plays = false
+        start = nil
+        seeks = 0
+    }
+
+    public func stop() {
+        unload()
+        #if os(iOS)
+            giveSession()
+        #endif
+    }
+
+    // MARK: - What AVPlayer says
+
+    private func watch(_ item: AVPlayerItem) {
+        let center = NotificationCenter.default
+        item.publisher(for: \.status).receive(on: DispatchQueue.main).sink { [weak self] status in
+            MainActor.assumeIsolated {
+                switch status {
+                case .readyToPlay: self?.ready(item)
+                case .failed: self?.fail(item)
+                default: break
+                }
+            }
+        }.store(in: &watches)
+        item.publisher(for: \.duration).dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.report(.measured) }
+        }.store(in: &watches)
+        player.publisher(for: \.timeControlStatus).dropFirst().receive(on: DispatchQueue.main).sink { [weak self] status in
+            MainActor.assumeIsolated { self?.moved(status, item) }
+        }.store(in: &watches)
+        center.publisher(for: AVPlayerItem.didPlayToEndTimeNotification, object: item).receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.plays = false
+                    self?.report(.ended)
+                }
+            }.store(in: &watches)
+        center.publisher(for: AVPlayerItem.failedToPlayToEndTimeNotification, object: item)
+            .receive(on: DispatchQueue.main).sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.fail(item) }
+            }.store(in: &watches)
+    }
+
+    /// The item can be played: from where the queue said, then with sound.
+    private func ready(_ item: AVPlayerItem) {
+        guard let start else { return }
+        self.start = nil
+        if start > 0 { seek(to: start) }
+        report(.measured)
+        if plays { player.rate = Float(rate) }
+    }
+
+    private func moved(_ status: AVPlayer.TimeControlStatus, _ item: AVPlayerItem) {
+        switch status {
+        case .playing: report(.moves(true))
+        case .waitingToPlayAtSpecifiedRate:
+            report(.moves(false))
+            checkFailure()
+        case .paused:
+            // At its end, on a failure and before it is ready `AVPlayer`
+            // stands still by itself, and says so in another way.
+            guard plays, start == nil, item.status == .readyToPlay, item.error == nil,
+                item.duration.seconds.isNaN || item.currentTime().seconds < item.duration.seconds - 0.5
+            else { return }
+            plays = false
+            report(.paused)
+        @unknown default: break
+        }
+    }
+
+    /// Fails the item once nothing is left to play and no more comes. One
+    /// that cannot begin fails by itself.
+    private func checkFailure() {
+        guard lost, player.timeControlStatus == .waitingToPlayAtSpecifiedRate, let item = player.currentItem
+        else { return }
+        fail(item)
+    }
+
+    private func fail(_ item: AVPlayerItem) {
+        guard item === player.currentItem else { return }
+        let why = loader?.failure
+        // Its bytes came, so it is the file: `AVPlayer` says no more than
+        // "unknown" of most.
+        var own = Media.Failure.unsupportedSource
+        #if os(iOS)
+            if (item.error as? AVError)?.code == .mediaServicesWereReset { own = .failed }
+        #endif
+        unload()
+        report(.failed(why?.failure ?? own, tokenRefused: why?.tokenRefused ?? false))
+    }
+
+    // MARK: - The audio session
+
+    #if os(iOS)
+        /// False while another app holds the sound, in a call.
+        private func takeSession() -> Bool {
+            let session = AVAudioSession.sharedInstance()
+            if before == nil { before = session.category }
+            do {
+                try session.setCategory(.playback)
+                try session.setActive(true)
+                return true
+            } catch {
+                return false
+            }
+        }
+
+        /// What the App's own clips play with again.
+        private func giveSession() {
+            guard let before else { return }
+            self.before = nil
+            let session = AVAudioSession.sharedInstance()
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            try? session.setCategory(before)
+        }
+
+        private func watchSession() {
+            NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
+                .receive(on: DispatchQueue.main).sink { [weak self] note in
+                    MainActor.assumeIsolated { self?.interrupted(note) }
+                }.store(in: &session)
+        }
+
+        private func interrupted(_ note: Notification) {
+            guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                let type = AVAudioSession.InterruptionType(rawValue: raw)
+            else { return }
+            switch type {
+            case .began:
+                plays = false
+                report(.interrupted)
+            case .ended:
+                let options = AVAudioSession.InterruptionOptions(
+                    rawValue: note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0)
+                report(.interruptionEnded(resumes: options.contains(.shouldResume)))
+            @unknown default: break
+            }
+        }
+    #endif
+}
