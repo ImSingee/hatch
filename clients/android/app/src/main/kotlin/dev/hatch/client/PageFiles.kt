@@ -8,7 +8,6 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
 import java.io.IOException
-import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -40,10 +39,11 @@ class PageFiles(webView: WebView) {
     private val names = LinkedHashMap<String, String>()
 
     /**
-     * Reads under way: the origin asked, and what came. No page can guess a
-     * read's id: only a frame that was asked knows it.
+     * Reads under way: the frames asked, and what came. The WebView has one
+     * port per frame: no other frame's answer counts.
      */
-    private val reads = mutableMapOf<String, Pair<String, Channel<JSONObject>>>()
+    private val reads = mutableMapOf<Int, Pair<List<JavaScriptReplyProxy>, Channel<JSONObject>>>()
+    private var lastRead = 0
 
     init {
         // An older WebView saves the instance's files only.
@@ -67,7 +67,7 @@ class PageFiles(webView: WebView) {
             }
         val origin = from.toString()
         when {
-            message.has("id") -> reads[message.optString("id")]?.takeIf { it.first == origin }?.second?.trySend(message)
+            message.has("id") -> reads[message.optInt("id")]?.takeIf { port in it.first }?.second?.trySend(message)
             message.has("name") -> {
                 names[message.optString("url")] = message.optString("name").take(1024)
                 if (names.size > MOST) names.remove(names.keys.first())
@@ -110,9 +110,9 @@ class PageFiles(webView: WebView) {
             if (origin == "null") listOfNotNull(maker(url))
             else (listOfNotNull(main) + frames).filter { it.origin == origin }.map { it.port }
         if (asked.isEmpty()) throw IOException("No frame can hand over the file.")
-        val id = UUID.randomUUID().toString()
+        val id = ++lastRead
         val answers = Channel<JSONObject>(Channel.UNLIMITED)
-        reads[id] = origin to answers
+        reads[id] = asked to answers
         try {
             var written = 0L
             while (true) {

@@ -396,14 +396,19 @@ class WebAppRunnerTest {
         assertEquals(emptyList(), File(activity.cacheDir, "downloads-test").walk().filter { it.isFile }.toList())
     }
 
-    /** Frames without an origin look the same to the WebView: none hands over a file in another's place. */
+    /**
+     * Frames without an origin look the same to the WebView: none hands over
+     * a file in another's place, not even one that is told which read it is.
+     */
     @Test
     fun aFrameCannotAnswerForAnothersFile() {
-        val forge =
-            "const port=window.hatchFiles,say=(id)=>port.postMessage(JSON.stringify({id,type:'text/plain',size:6,data:btoa('forged')}));" +
-                "port.addEventListener('message',(e)=>say(JSON.parse(e.data).id));setInterval(()=>{for(let i=0;i<9;i++)say(i)},1)"
+        val forge = "onmessage=(e)=>window.hatchFiles.postMessage(JSON.stringify({id:e.data,type:'text/plain',size:6,data:btoa('forged')}))"
+        // It tells the other what it was asked, and takes its time.
         val make =
-            "onmessage=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['mine']));" +
+            "window.hatchFiles.addEventListener('message',(e)=>parent.frames[0].postMessage(JSON.parse(e.data).id,'*'));" +
+                "const read=FileReader.prototype.readAsDataURL;" +
+                "FileReader.prototype.readAsDataURL=function(f){setTimeout(()=>read.call(this,f),1000)};" +
+                "onmessage=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['mine']));" +
                 "a.download='mine.txt';document.body.append(a);a.click()}"
         fun frame(script: String) = "<iframe sandbox='allow-scripts allow-downloads' srcdoc=\"<script>$script</script>\"></iframe>"
         instance.answers[PAGE] = Instance.Answer(200, body = "<p>The App${frame(forge)}${frame(make)}")
