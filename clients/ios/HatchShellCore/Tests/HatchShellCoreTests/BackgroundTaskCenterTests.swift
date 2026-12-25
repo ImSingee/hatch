@@ -383,6 +383,26 @@ final class BackgroundTaskCenterTests: XCTestCase {
         XCTAssertEqual(system.wakes.last, .some(nil), "a damaged one holds no task")
     }
 
+    /// iOS used up its request when it gave the time: none is left to stand.
+    func testAWindowInWhichTheListsCannotBeReadIsFollowedByAnother() async throws {
+        set("a")
+        passed(60)
+        let file = apps.accounts[one]!.directory.appendingPathComponent("background-tasks.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        await runDue()
+        XCTAssertEqual(apps.ran, [])
+        XCTAssertEqual(system.wakes.last, Date(timeIntervalSince1970: Double(clock + 15 * minute) / 1000))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        passed(15)
+        await runDue()
+        XCTAssertEqual(apps.ran.map(\.appId), ["a"])
+        XCTAssertEqual(system.wakes.last, Date(timeIntervalSince1970: Double(clock + 60 * minute) / 1000))
+        set("a", [])
+        await runDue()
+        XCTAssertEqual(system.wakes.last, .some(nil), "without tasks no other window follows")
+    }
+
     /// Two engines of one App at once could send its outbox twice.
     func testAnAppTheUserOpensWaitsUntilItsTasksEngineStopped() async {
         set("a")

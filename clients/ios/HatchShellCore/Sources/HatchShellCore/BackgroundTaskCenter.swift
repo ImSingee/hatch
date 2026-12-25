@@ -172,7 +172,10 @@ public final class BackgroundTaskCenter {
         guard window == nil else { return }
         let window = Window()
         self.window = window
-        // Asked for again first: the app may end before this does.
+        // Asked for again first: the app may end before this does. iOS used
+        // up its request for this window, so one stands in until the lists
+        // say when: they may not be readable now.
+        system.wake(at: Date(timeIntervalSince1970: Double(now() / 1000 + BackgroundSchedule.skippedWait * 60)))
         schedule()
         let end = Int(end.timeIntervalSince1970 * 1000)
         tried = []
