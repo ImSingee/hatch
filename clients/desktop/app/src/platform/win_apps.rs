@@ -573,7 +573,7 @@ impl Shown {
                 // The Tab that led here goes on to a control of the App's.
                 let tab = Some(WPARAM(VK_TAB.0.into()));
                 SendMessageW(app.hwnd(), WM_KEYDOWN, tab, None);
-                give_back_unused(app.hwnd());
+                give_back_unused(app.hwnd(), 10);
                 true
             },
             Shown::Web(app) => app.focus(direction),
@@ -1427,8 +1427,9 @@ fn leave_by_key(app: HWND) {
 /// tells no host, but it tells screen readers: where no control has the
 /// keyboard, the window itself does. Asked from another thread, as Microsoft
 /// says to: this one may have to answer. A press or a key since then may have
-/// given it to a control, so it is asked again.
-fn give_back_unused(app: HWND) {
+/// given it to a control, so it is asked again, `more` times at most: the
+/// mouse may not rest.
+fn give_back_unused(app: HWND, more: u8) {
     let app = app.0 as isize;
     let input = last_input();
     std::thread::spawn(move || {
@@ -1447,8 +1448,8 @@ fn give_back_unused(app: HWND) {
                 let app = HWND(app as *mut _);
                 // SAFETY: plain calls on windows of this thread.
                 if let Some(slot) = slot_of(app).filter(|_| unsafe { GetFocus() } == app) {
-                    if last_input() != input {
-                        return give_back_unused(app);
+                    if more > 0 && last_input() != input {
+                        return give_back_unused(app, more - 1);
                     }
                     let _ = unsafe { SetFocus(Some(slot.engine)) };
                 }

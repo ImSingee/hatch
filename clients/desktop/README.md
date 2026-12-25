@@ -69,7 +69,9 @@ Start-Process 'hatch-next-dev://agent'
 ```
 
 Checks, as CI runs them (`.github/workflows/desktop-host.yml`, on macOS and
-Windows):
+Windows). On Windows the tests show a widget built with `@hatch/ui`:
+`node_modules/.bin/tsx clients/desktop/scripts/build-test-widget.ts` first, in
+the root of the repository.
 
 ```bash
 cargo fmt --all --check

@@ -351,6 +351,27 @@ fn the_window_follows_the_ground_and_an_app_draws_its_own() {
     });
 }
 
+/// The host draws the card around a widget, in the theme's `card`. NSH's view
+/// is not see-through here, so a widget draws it too.
+#[test]
+fn a_widget_has_the_colour_of_its_card() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (options, channel, bundle) = bench::widget();
+        let app = Rc::new(NativeApp::new(options, channel).unwrap());
+        app.view.load(bundle.into());
+        add_session("w".into(), Shown::Native(app.clone()));
+        attach("w", "v1");
+        for card in ["#22242c", "#fdf6e3"] {
+            let theme = json!({ "cssVars": { "light": { "card": card } } });
+            app.channel
+                .send("hatch.theme", json!({ "theme": theme }))
+                .unwrap();
+            desk.shows(400, 500, card);
+        }
+    });
+}
+
 /// The mouse's Back button is the platform UI's, over an App too.
 #[test]
 fn the_back_button_goes_back_over_an_app() {

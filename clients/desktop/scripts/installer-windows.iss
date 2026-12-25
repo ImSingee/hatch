@@ -35,6 +35,7 @@ SetupMutex={#AppId}.setup
 CloseApplications=no
 ; Only for what [Run] starts, which is WebView2's setup: that leaves old files
 ; of its own to the next start of Windows, and Hatch does not wait for it.
+; Files of Hatch's never wait for one (`restartreplace`).
 RestartIfNeededByRun=no
 ChangesAssociations=yes
 Compression=lzma2/max
