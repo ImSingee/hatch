@@ -111,10 +111,12 @@ public final class PlatformClient: @unchecked Sendable {
     }
 
     /// A unary call; throws [`PlatformError`].
-    public func unary(_ service: String, _ method: String, _ body: [String: Any] = [:]) async throws -> [String: Any] {
+    public func unary(
+        _ service: String, _ method: String, _ body: [String: Any] = [:], timeout: TimeInterval = 30
+    ) async throws -> [String: Any] {
         let request = HTTPRequest(
             method: "POST", url: url(service, method), headers: try headers("application/json"),
-            body: try JSONSerialization.data(withJSONObject: body))
+            body: try JSONSerialization.data(withJSONObject: body), timeout: timeout)
         let response = try await transport.send(request)
         let object = try? JSONSerialization.jsonObject(with: response.body)
         guard (200..<300).contains(response.status), let result = object as? [String: Any] else {
@@ -123,8 +125,9 @@ public final class PlatformClient: @unchecked Sendable {
         return result
     }
 
-    public func describeApp(_ id: String) async throws -> AppDescription {
-        let resource = try await unary("hatch.platform.v1.AppService", "GetApp", ["id": id])["resource"]
+    public func describeApp(_ id: String, timeout: TimeInterval = 30) async throws -> AppDescription {
+        let answer = try await unary("hatch.platform.v1.AppService", "GetApp", ["id": id], timeout: timeout)
+        let resource = answer["resource"]
         guard let resource = resource as? [String: Any], let view = resource["view"] as? [String: Any],
             let appId = view["id"] as? String
         else { throw PlatformError(code: "internal", message: "The instance described the App wrongly.") }

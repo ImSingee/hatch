@@ -156,6 +156,13 @@ the background minutes off screen, on sign-out and when the engine stops.
   same Keychain group as push; a build signed without that group offers
   neither. iOS launches the app without a scene for a button's tap, so
   `HatchHost`, not a scene, owns the instances and sessions.
+- **Background tasks.** A `native` App that holds `background-task` runs its
+  due tasks when iOS gives the app a background refresh
+  (`docs/background-tasks.md`): `BackgroundTaskCenter` picks them, an open App
+  runs its own, any other gets an engine with no window (`HeadlessApps`).
+  iOS starts no refresh on a Simulator; a Debug build launched there with
+  `HATCH_RUN_BACKGROUND_TASKS=1` runs what is due whenever it goes to the
+  background. Not yet seen on an iPhone.
 - **Push.** Push uses APNs and the Mobile app's encrypted payloads: the
   app keeps this device's push record (its key id and key) in its own
   Keychain items and the keys the extension decrypts with in the shared

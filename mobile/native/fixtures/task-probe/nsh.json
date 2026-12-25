@@ -1,0 +1,13 @@
+{
+  "name": "Task probe",
+  "id": "dev.hatch.test.task-probe",
+  "version": "1.0.0",
+  "build": 1,
+  "capabilities": {
+    "host": [
+      "hatch.rpc",
+      "hatch.nav.setTitle",
+      "hatch.native.background-task.started"
+    ]
+  }
+}
