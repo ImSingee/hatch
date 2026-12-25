@@ -14,6 +14,23 @@ public enum AppStorage {
         instanceDirectory.appendingPathComponent("\(accounts)/\(accountKey)", isDirectory: true)
     }
 
+    /// The directory of every account that kept something on this instance.
+    /// Throws when that cannot be told now.
+    public static func accountDirectories(_ instanceDirectory: URL) throws -> [URL] {
+        try directories(in: instanceDirectory.appendingPathComponent(accounts, isDirectory: true))
+    }
+
+    /// The directories in `directory`: none where it does not exist, and
+    /// throws when it is there and cannot be read now.
+    public static func directories(in directory: URL) throws -> [URL] {
+        do {
+            return try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey])
+                .filter { try $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true }
+        } catch CocoaError.fileReadNoSuchFile {
+            return []
+        }
+    }
+
     /// Deletes what Apps saved for the instance; false when some of it is still there.
     @discardableResult
     public static func forget(_ instanceDirectory: URL) -> Bool {
