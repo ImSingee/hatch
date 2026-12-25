@@ -163,16 +163,23 @@ extension GlanceStore {
 /// at the document's route.
 public enum GlanceLink {
     /// `route` is a fragment as the App reads it, percent-encoded or not;
-    /// empty for the App's home. `scheme` is this build's own.
-    public static func url(scheme: String, origin: String, slug: String, route: String) -> URL? {
+    /// empty for the App's home. `scheme` is this build's own. `appId` is for
+    /// the app made for one App, which then opens the link itself whatever the
+    /// App's slug is by now (`StandaloneLinks`).
+    public static func url(
+        scheme: String, origin: String, slug: String, route: String, appId: String? = nil
+    ) -> URL? {
         var query = CharacterSet.alphanumerics
         query.insert(charactersIn: "-._~")
         var fragment = CharacterSet.urlFragmentAllowed
         // An escape the App wrote stays one.
         fragment.insert("%")
         guard let instance = origin.addingPercentEncoding(withAllowedCharacters: query),
-            let hash = route.addingPercentEncoding(withAllowedCharacters: fragment)
+            let hash = route.addingPercentEncoding(withAllowedCharacters: fragment),
+            let id = (appId ?? "").addingPercentEncoding(withAllowedCharacters: query)
         else { return nil }
-        return URL(string: "\(scheme)://app/\(slug)?instance=\(instance)" + (hash.isEmpty ? "" : "#\(hash)"))
+        return URL(
+            string: "\(scheme)://app/\(slug)?instance=\(instance)" + (id.isEmpty ? "" : "&appId=\(id)")
+                + (hash.isEmpty ? "" : "#\(hash)"))
     }
 }

@@ -205,7 +205,7 @@ final class GlanceReaderTests: XCTestCase {
             switch request.url.lastPathComponent {
             case "ListApps":
                 func app(_ id: String, _ status: String, _ has: [String]) -> [String: Any] {
-                    ["id": id, "view": ["status": status, "capabilities": has, "currentVersion": 3]]
+                    ["id": id, "slug": "slug-\(id)", "view": ["status": status, "capabilities": has, "currentVersion": 3]]
                 }
                 return json(
                     200,
@@ -245,7 +245,7 @@ final class GlanceReaderTests: XCTestCase {
         }
         let account = PlatformGlanceAccount(origin: URL(string: origin)!, token: "t", transport: transport)
         let listed = try await account.listed()
-        XCTAssertEqual(listed, [GlanceListedApp(id: "a", version: 3)])
+        XCTAssertEqual(listed, [GlanceListedApp(id: "a", slug: "slug-a", version: 3)])
         let declared = try await account.declared("a")
         XCTAssertEqual(declared, ["widget"], "declared, granted or not")
         let activity = try await account.activities("a").first

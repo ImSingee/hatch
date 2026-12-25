@@ -190,7 +190,9 @@ either side may be the older one:
   version). No released UI is older than minor 11, so no host holds
   anything back today, and a UI that names an older minor is served as one
   of minor 11. Minor 13 needs no gate: an older UI ignores `hello`'s
-  `language` and shows its general failure for `page_refused`.
+  `language` and shows its general failure for `page_refused`. Minor 15 needs
+  none: only the application of one App is sent `settings`, and that always runs
+  its built-in UI.
 
 The first minor after a release adds its own gate in the same change: the
 host sends the new event only to a UI whose minor knows it (an older UI
@@ -218,7 +220,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 16 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 17 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1373,11 +1375,12 @@ while it reloads).
 
 #### The app's menu: `hatch.host.command`
 
-Capability `commands`, for a host whose app has a menu. Most of the menu is
+Capability `commands`, for a host whose app has a menu, which on an iPhone is
+the quick actions of the application of one App's icon. Most of the menu is
 the host's: a section opens with `link.open`, signing out is the host's own.
 What is about the page on screen only the UI knows, so the host sends the
 `command` event with `{ command: string }`, to a signed-in engine that said
-hello:
+hello (`settings` to the sign-in's too):
 
 | `command`       | The UI                                                                                                                                                                                                                     |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1385,6 +1388,7 @@ hello:
 | `openInBrowser` | opens the web's page for what shows with `url.open`, mode `browser`: the dashboard, the chat, the App, its management for its details, the notification, else the section's own page. The browser asks for its own sign-in |
 | `toggleSidebar` | hides or shows the sidebar, where the look has one that hides (macOS); nothing under a dialog, or a page over the sections                                                                                                 |
 | `reload`        | closes the App and opens it again, in its newest version. Only in the application of one App, whose UI knows no `back` or `toggleSidebar`                                                                                  |
+| `settings`      | shows Settings over the App, which keeps running. Only in the application of one App on a phone (since minor 15)                                                                                                           |
 
 The UI ignores a command it does not know: a later minor may add one. The
 event has no answer, so the menu cannot tell whether there was a page to go
@@ -1396,8 +1400,9 @@ place of `openInBrowser`, and the page stays open.
 
 #### The application of one App: `hello`'s `app`
 
-The macOS app can run one App as an application of its own
-(`clients/desktop/README.md`, "The application of one App"): `hello` then
+One App can run as an application of its own, on macOS
+(`clients/desktop/README.md`, "The application of one App") and as an iPhone app
+(`docs/standalone-ios.md`): `hello` then
 carries `app`, the App it is made of. `origin` and `id` name it for good;
 `slug` and `name` are those it had when the application was made. The UI
 shows that App in the whole window and nothing else of the instance: no
@@ -1412,17 +1417,36 @@ sections, no list, no Desk.
   `apps.open` for any other App, and lists neither `pages` nor `widgets`.
 - **Links** (`link.open`) and `apps.navigate` name only this App: the host
   hands every other address of the instance to Hatch itself. It learns the
-  App's slug from the first `apps.open`. A link before that may have the slug
+  App's slug from `apps.open`. A link before the first one may have the slug
   in `app`, which another App may have taken since a rename: the UI opens a
   link's route only when its slug is the one the instance lists for the App,
-  and the host then hands the link to Hatch.
+  and the host then hands the link to Hatch. An App that runs starts again for
+  a link to another page than it was opened at, as in Hatch's Apps section.
+  An App asks to open another one only while the user sees it
+  (`not_in_front`), also when that one is not in this application. The iPhone
+  app also learns the slug when it lists the Apps for its widgets, and keeps it
+  for its next start, as a link may start it. Its own widgets and Live Activities add the App's id
+  to their links (`/app/<slug>?appId=<id>#<route>`), since iOS may still show one
+  drawn before a rename: such a link is the App's under any slug, for the host
+  and for the UI.
 - **Off screen** the App keeps running: the host ends it for no background
   minutes.
 - **A newer version** of the App than the one that runs is offered, not
   forced: the user reloads.
+- **Settings**, on a phone, which has no menu for it: the `settings` command
+  shows a page over the App with its notifications, the user's language, the App
+  in the browser, versions, licences and signing out. Every screen that is not
+  the App itself (the sign-in, a failure, archived, deleted) has a button to it,
+  and once, after the App first ran, a note says where it is.
+- **Notifications**, on a phone, are turned on when the App runs (`push.set`),
+  which the system asks the user about the first time, unless this user turned
+  them off in Settings or the system does not allow them. The device gets that
+  App's and no others (`docs/notifications.md`, "An iOS app made for one App").
+  Pressing one shows the App: its page is in Hatch. The UI follows no list of
+  notifications there, so the host lists no `notifications.deleted`.
 
 The host always runs its built-in UI there, never the instance's package,
-so no older UI meets `app` or `reload` and neither needs a gate.
+so no older UI meets `app`, `reload` or `settings` and none needs a gate.
 
 #### Making one: `hatch.host.standalone.*` (capability `standalone`)
 
@@ -2745,8 +2769,8 @@ Not in this slice:
 - the whole contract in every host: the dev harness's mock host plays
   it but pages, commands and `standalone`, the iOS host (`clients/ios`) serves it all but camera capture
   and `consents`, the Android host (`clients/android`) all but camera capture
-  and push so far (neither has a menu for `commands`, nor makes
-  applications of one App, `standalone`), and the desktop host (`clients/desktop`) the
+  and push so far (neither lists `commands`, but for the iPhone app of one
+  App, nor makes applications of one App, `standalone`), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance,
   the menu and, on macOS, applications of one App (the Expo app will not

@@ -64,8 +64,10 @@ import {
   HATCH_CALLER_SIGNATURE_HEADER,
   HATCH_SIGNATURE_HEADER,
   HATCH_TIMESTAMP_HEADER,
+  HATCH_UPLOAD_SIGNATURE_HEADER,
   appAccessSignaturePayload,
   hatchSignature,
+  hatchUploadSignature,
 } from '../secrets';
 import {
   buildMatchesDeployment,
@@ -2081,6 +2083,8 @@ function forwardToAppBackend(
   headers: Headers,
   body: Buffer | ReadableStream<Uint8Array> | null,
   signal: AbortSignal,
+  /** Called for each part of a streamed body until the backend answers. */
+  onBodyPart?: () => void,
 ): Promise<BackendUpstream> {
   return new Promise((resolve, reject) => {
     const outgoing: Record<string, string> = {};
@@ -2136,6 +2140,11 @@ function forwardToAppBackend(
       req.destroy(error);
       fail(error);
     });
+    if (onBodyPart) {
+      source.on('data', () => {
+        if (!settled) onBodyPart();
+      });
+    }
     source.pipe(req);
   });
 }
@@ -2148,6 +2157,8 @@ function forwardToAppBackend(
  * When `signWithSecret` is set the body is buffered and signed with the per-app
  * key (HMAC over `<timestamp>.<body>`), forwarding `x-hatch-timestamp` +
  * `x-hatch-signature` so the backend can verify the platform vetted the call.
+ * With `streamedUpload` as well, the body streams and only the method and path
+ * are signed (`x-hatch-upload-signature`).
  *
  * Request `Range` and conditional validators are forwarded. The response status
  * (including 206, 304, and 416) and the media/cache headers listed in
@@ -2156,6 +2167,8 @@ function forwardToAppBackend(
 export type ProxyAppRequestOptions = {
   stripSecretParam?: boolean;
   signWithSecret?: string;
+  /** Stream the body and sign the method and path; needs `signWithSecret`. */
+  streamedUpload?: boolean;
   expectedDeploymentId?: string;
   /**
    * Relay from another App (`appAccess`): stream the body unsigned and sign
@@ -2217,7 +2230,7 @@ async function forwardProxiedRequest(
   prependPath: string,
   options: Pick<
     ProxyAppRequestOptions,
-    'stripSecretParam' | 'signWithSecret' | 'caller'
+    'stripSecretParam' | 'signWithSecret' | 'streamedUpload' | 'caller'
   >,
 ): Promise<BackendUpstream | Response> {
   const url = new URL(request.url);
@@ -2293,7 +2306,8 @@ async function forwardProxiedRequest(
   headers.set('accept-encoding', 'identity');
   let backendBody: Buffer | ReadableStream<Uint8Array> | null = null;
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
-  if (options.signWithSecret) {
+  const streamedUpload = Boolean(options.streamedUpload && hasBody);
+  if (options.signWithSecret && !streamedUpload) {
     // Signed forward (platform webhook): buffer the (bounded) body so we can
     // HMAC it, then attach the platform signature headers. GET/HEAD sign over an
     // empty payload. Reject oversize bodies rather than buffer unbounded memory.
@@ -2335,6 +2349,21 @@ async function forwardProxiedRequest(
       hatchSignature(options.signWithSecret, timestamp, payload),
     );
   } else {
+    if (options.signWithSecret) {
+      // A streamed upload. The body is not signed, so it is never buffered
+      // here and has no size limit; the App sets its own.
+      const timestamp = String(Date.now());
+      headers.set(HATCH_TIMESTAMP_HEADER, timestamp);
+      headers.set(
+        HATCH_UPLOAD_SIGNATURE_HEADER,
+        hatchUploadSignature(
+          options.signWithSecret,
+          timestamp,
+          request.method,
+          `${rest}${search}`,
+        ),
+      );
+    }
     if (options.caller) {
       // The body is not part of an App-to-App signature, so it streams.
       const timestamp = String(Date.now());
@@ -2362,7 +2391,10 @@ async function forwardProxiedRequest(
 
   // Bound only the time to response headers: abort if the backend never
   // answers, but clear the timer once headers arrive so streaming bodies
-  // (server-streaming RPCs, long downloads) are not cut off mid-flight.
+  // (server-streaming RPCs, long downloads) are not cut off mid-flight. A
+  // backend answers an upload only after its last byte, so each part of a
+  // streamed upload starts the wait again: a large file on a slow network
+  // passes, and one that stalls still ends.
   const headerTimeout = new AbortController();
   const headerTimer = setTimeout(
     () => headerTimeout.abort(new Error('app backend response timed out')),
@@ -2377,6 +2409,7 @@ async function forwardProxiedRequest(
       headers,
       backendBody,
       signal,
+      streamedUpload ? () => headerTimer.refresh() : undefined,
     );
   } finally {
     clearTimeout(headerTimer);

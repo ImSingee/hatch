@@ -263,7 +263,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     private func run(_ role: HostContract.Role, _ choice: PlatformUiChoice) {
         let next = PlatformEngine(
             role: role, instances: instances, client: host.client, services: self, directories: directories,
-            launcher: launcher(for: role), announcements: announcements != nil)
+            launcher: launcher(for: role), announcements: announcements != nil, standalone: host.standalone?.links)
         next.view.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(next.view, aboveSubview: folds)
         NSLayoutConstraint.activate([
@@ -280,6 +280,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
                 next.send(HostContract.Event.announcementsChanged.rawValue, payload)
             }
             self.deliverOpen()
+            self.host.standalone?.listening(next)
         }
         do {
             try next.load(choice) { [weak self, weak next] in
@@ -302,7 +303,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
                 start(.picker)
                 return couldNotOpen(origin, because: error)
             }
-            failure.text = HostText.couldNotStart.text()
+            failure.text = HostText.couldNotStart.text(host.standalone?.iconName ?? "Hatch")
             failure.isHidden = false
         }
         if case .signedIn(let origin) = role { watch(origin, role: role, engine: next) }
@@ -377,19 +378,18 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         return engine.apps
     }
 
-    /// Opens a `hatch:` link the system or a web App handed the app (this
-    /// build's own scheme in a development build). False for any other URL;
-    /// a malformed link opens nothing, and is not handed on.
+    /// Opens a `hatch:` link the system or a web App handed the app (with
+    /// this app's own scheme in a development build and in the app made for
+    /// one App). False for any other URL; a malformed link opens nothing, and
+    /// is not handed on.
     @discardableResult
     func openURL(_ url: URL) -> Bool {
         var text = url.absoluteString
-        #if DEBUG
-            if let scheme = Bundle.main.object(forInfoDictionaryKey: "HatchUrlScheme") as? String, scheme != "hatch",
-                text.lowercased().hasPrefix("\(scheme):")
-            {
-                text = "hatch:" + text.dropFirst(scheme.count + 1)
-            }
-        #endif
+        if let scheme = Bundle.main.object(forInfoDictionaryKey: "HatchUrlScheme") as? String, scheme != "hatch",
+            text.lowercased().hasPrefix("\(scheme.lowercased()):")
+        {
+            text = "hatch:" + text.dropFirst(scheme.count + 1)
+        }
         guard HatchLinks.isLink(text) else { return false }
         guard let link = HatchLinks.parse(text, allowLoopbackHTTP: HatchHost.loopbackHTTP) else {
             Self.log.notice("ignored a link this app cannot open")
@@ -403,6 +403,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     /// shown), once that engine listens: as `deliveryPlan` decides, after
     /// the user agreed to leave the instance shown when `confirm`.
     func open(_ open: HostOpen, instance: String?, trusted: Bool) {
+        if let standalone = host.standalone, !standalone.takes(open, instance: instance) { return }
         let plan = OpenPlan.of(
             instance: instance, trusted: trusted, shown: shownInstance,
             signedIn: { [instances] in instances.session(for: $0) != nil })

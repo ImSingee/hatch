@@ -25,7 +25,8 @@ such as X-App-Token, a provider signature header, or a raw-body signature.
   Only a query secret that authenticated the call is removed from the forwarded URL.
   Cookie-only calls require a trusted Origin or same-origin fetch metadata on a
   trusted request origin; cross-site and unproven-origin Cookie requests fail.
-  Successful authentication uses the existing per-App raw-body HMAC forwarding.
+  Successful authentication uses the existing per-App raw-body HMAC forwarding,
+  or that of a [streamed upload](#streamed-uploads).
 - `none`: public and unsigned at the platform layer. Invalid incoming platform
   credentials do not reject the call. They are stripped. The App must still verify
   its own authentication, even when its caller has a valid platform key.
@@ -33,6 +34,54 @@ such as X-App-Token, a provider signature header, or a raw-body signature.
 No new scopes, roles, resource permissions, CORS policy, DB schema/backfill,
 App/Workflow compatibility version or Runner protocol version is introduced.
 Interactive management APIs retain their session-only rules.
+
+## Streamed uploads
+
+The platform reads the body of a `platform` webhook whole to sign it, so it
+takes at most 1 MiB and answers 413 above that. A caller that sends a file adds
+`x-hatch-body: streamed` to a request with a body. After the same
+authentication the platform then streams the body to the App, without a size
+limit of its own, and replaces `x-hatch-signature` with
+
+```text
+x-hatch-timestamp: <Unix milliseconds>
+x-hatch-upload-signature: sha256=<hex HMAC-SHA256(signing secret,
+  "hatch-upload-v1\n" + timestamp + "\n" + METHOD + "\n" + path and query)>
+```
+
+The path is the one the App receives (`/__webhook/...`), after `?secret=` was
+removed. An App checks it with `verifyUpload` from `@hatch/app/apps`, which also
+sets the App's own size limit (200 MiB by default).
+
+- **The body is not signed**, nor are its headers, `Content-Type` included. The
+  signature says that the platform authenticated the sender of this request to
+  this path within the last five minutes, not what the bytes are.
+- The two kinds of signature never pass as each other. The tag stands before
+  the timestamp, where every other signature made with the App's secret has
+  `<timestamp>.`, so a webhook whose body spells the upload message has no valid
+  upload signature.
+- A backend that does not know uploads refuses them, since it finds no
+  `x-hatch-signature`. One built with an older `@hatch/app` first reads the
+  whole body into its memory before `verifyPlatformRequest` refuses it.
+- The App learns that an upload was cut off: its body stream fails instead of
+  ending.
+- Any other value of `x-hatch-body` is ignored, as is the header with `GET` and
+  `HEAD`. An `auth: none` webhook streams every body already and is never
+  signed, so `verifyUpload` refuses its requests.
+- The App cannot send the caller elsewhere: `Location` is dropped from its
+  answer as from every other, and the caller's credentials never reach it. A
+  native client that uploads must still follow no redirect.
+- Time: three limits, and none on the whole exchange.
+  - Until the App answers, the platform gives up when no byte arrived for five
+    minutes, and when the App has sent no response headers five minutes after
+    the last one.
+  - Receiving a request may take an hour, on every route of the platform
+    (Node's `requestTimeout`, five minutes by default; set in
+    `patches/nitro@*.patch`). It ends with the last byte of the upload, so the
+    wait for the App's answer comes on top.
+  - The body of the App's answer has no limit.
+
+  A proxy in front of the platform has limits of its own.
 
 ## CLI
 
@@ -52,7 +101,9 @@ only the canonical runtime URL, without obtaining the webhook secret.
 
 Default method is POST with an empty body and application/octet-stream. Set
 --content-type explicitly for JSON/text; --file never parses or transforms bytes.
-GET/HEAD reject --file. Supported verbs are GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS.
+GET/HEAD reject --file. --streamed sends the file as a
+[streamed upload](#streamed-uploads) and needs --file; raise --timeout (at most
+3600 seconds) for a large one. Supported verbs are GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS.
 --path accepts nonempty relative segments without traversal, percent escapes,
 query, fragment, scheme or leading slash. Repeat --query name=value to encode query
 parameters safely; values are literal, including percent characters. Repeat

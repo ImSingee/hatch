@@ -114,8 +114,10 @@ targets:
       configs:
         Release:
           PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile.NotificationService
+          HATCH_DISPLAY_NAME: Hatch
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile.next.dev.NotificationService
+          HATCH_DISPLAY_NAME: Hatch Dev
   # The Apps' widgets and Live Activities (docs/glance.md). SwiftUI and the
   # glance packages only: no NSH and no JavaScript, whose memory a widget
   # extension does not have. iOS 17: its buttons run intents.
