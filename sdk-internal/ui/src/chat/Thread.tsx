@@ -341,28 +341,31 @@ export function ChatMessage(props: ChatMessageProps): JSX.Element {
       }
     >
       <View class="self-stretch items-end gap-2">
-        <View class={`max-w-[80%] ${BUBBLE.shape}`} selectable>
-          <Text class={BUBBLE.text}>
-            <If when={(props.mentions?.length ?? 0) > 0} else={props.text}>
-              <Each
-                of={splitMentions(props.text, props.mentions ?? [])}
-                // A changed piece is another row: a row reads its own once.
-                key={(piece, index) => JSON.stringify([index, piece])}
-              >
-                {(piece) => {
-                  const part = piece();
-                  return typeof part === 'string' ? (
-                    part
-                  ) : (
-                    <Text class="font-heading underline">
-                      {mentionText(part)}
-                    </Text>
-                  );
-                }}
-              </Each>
-            </If>
-          </Text>
-        </View>
+        {/* No empty bubble over a message of pictures or files alone. */}
+        <If when={props.text !== ''}>
+          <View class={`max-w-[80%] ${BUBBLE.shape}`} selectable>
+            <Text class={BUBBLE.text}>
+              <If when={(props.mentions?.length ?? 0) > 0} else={props.text}>
+                <Each
+                  of={splitMentions(props.text, props.mentions ?? [])}
+                  // A changed piece is another row: a row reads its own once.
+                  key={(piece, index) => JSON.stringify([index, piece])}
+                >
+                  {(piece) => {
+                    const part = piece();
+                    return typeof part === 'string' ? (
+                      part
+                    ) : (
+                      <Text class="font-heading underline">
+                        {mentionText(part)}
+                      </Text>
+                    );
+                  }}
+                </Each>
+              </If>
+            </Text>
+          </View>
+        </If>
         {props.children}
         <Meta text={props.meta} />
       </View>

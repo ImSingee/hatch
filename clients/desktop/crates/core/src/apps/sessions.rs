@@ -18,7 +18,7 @@ use std::time::Instant;
 use tokio::sync::{Notify, watch};
 
 use super::bridge::{
-    AppScope, Bridge, BridgeShell, THEME_EVENT, UPDATE_EVENT, VISIBILITY_EVENT,
+    AppScope, Bridge, BridgeShell, Navigated, THEME_EVENT, UPDATE_EVENT, VISIBILITY_EVENT,
     WIDGET_REFRESH_EVENT, WIDGET_UNITS_EVENT, WidgetReport,
 };
 use super::ledger::{LIMIT, RunLedger};
@@ -228,6 +228,8 @@ struct Running {
     started: bool,
     /// The UI showed it: it drops a page the user left while it opened.
     attached: bool,
+    /// The user saw it, now or before.
+    shown: bool,
     /// Where the user is in a page of the instance, once it shows.
     at: Option<String>,
 }
@@ -695,6 +697,7 @@ impl AppSessions {
                 alive: None,
                 started: false,
                 attached: false,
+                shown: false,
                 at: None,
             },
         );
@@ -959,6 +962,13 @@ impl AppSessions {
                 .filter(|(id, _)| sessions.contains(*id) != state.visible.contains(*id))
                 .map(|(id, _)| (id.clone(), sessions.contains(id)))
                 .collect();
+            for (_, seen) in state
+                .running
+                .iter_mut()
+                .filter(|(id, _)| sessions.contains(*id))
+            {
+                seen.shown = true;
+            }
             state.visible = sessions.clone();
             changed
         };
@@ -1091,16 +1101,15 @@ struct SessionShell {
 
 impl SessionShell {
     /// Runs `tell` while the session is listed, whether or not its open has
-    /// answered yet; `false` once it ended.
-    fn tell(&self, tell: impl FnOnce(&AppSessions)) -> bool {
+    /// answered yet.
+    fn tell(&self, tell: impl FnOnce(&AppSessions)) {
         let Some(sessions) = self.sessions.upgrade() else {
-            return false;
+            return;
         };
         let listed = sessions.state().running.contains_key(&self.session);
         if listed {
             tell(&sessions);
         }
-        listed
     }
 }
 
@@ -1118,8 +1127,26 @@ impl BridgeShell for SessionShell {
         }
     }
 
-    fn navigate(&self, slug: &str, route: &str) -> bool {
-        self.tell(|sessions| sessions.events.navigate(&self.session, slug, route))
+    /// An App the user does not see would pull them out of what they do, so
+    /// it is refused; one that was not shown yet may, as when it moves on at
+    /// once: they just opened it. A widget has no such start.
+    fn navigate(&self, slug: &str, route: &str) -> Navigated {
+        let Some(sessions) = self.sessions.upgrade() else {
+            return Navigated::Ended;
+        };
+        let leads = {
+            let state = sessions.state();
+            let Some(running) = state.running.get(&self.session) else {
+                return Navigated::Ended;
+            };
+            let opening = !running.shown && matches!(running.runs, Runs::App(_));
+            opening || state.visible.contains(&self.session)
+        };
+        if !leads {
+            return Navigated::NotInFront;
+        }
+        sessions.events.navigate(&self.session, slug, route);
+        Navigated::Opened
     }
 
     fn report(&self, report: WidgetReport) {

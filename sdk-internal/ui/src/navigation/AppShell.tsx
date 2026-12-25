@@ -97,6 +97,8 @@ const WEB_SHELL: DeskShell = {
   topGlyph: 'md' as IconSize,
   topText:
     'text-body font-label text-muted-foreground group-selected:text-foreground',
+  topBadge:
+    'text-caption font-label text-muted-foreground group-selected:text-foreground',
   topContent: 'flex-1 self-stretch',
 };
 
@@ -131,6 +133,7 @@ const SHELL = byLook<DeskShell>({
     topTabRest: 'active:bg-surface-pressed',
     topGlyph: 'sm' as IconSize,
     topText: 'text-mac-body font-medium text-foreground',
+    topBadge: 'text-mac-callout font-medium text-muted-foreground',
     topContent: 'flex-1 self-stretch bg-surface-window',
   },
   windows: {
@@ -160,6 +163,7 @@ const SHELL = byLook<DeskShell>({
     topGlyph: 'md' as IconSize,
     topText:
       'text-win-label font-semibold text-muted-foreground group-selected:text-foreground',
+    topBadge: 'text-win-caption font-semibold text-muted-foreground',
     topContent:
       'flex-1 self-stretch border-t border-hairline bg-surface-window',
   },
@@ -190,6 +194,7 @@ type DeskShell = {
   topTabRest: string;
   topGlyph: IconSize;
   topText: string;
+  topBadge: string;
   topContent: string;
 };
 
@@ -306,6 +311,9 @@ function TopTabs(props: AppShellProps & { selected: Selected }): JSX.Element {
                   }
                 />
                 <Text class={SHELL.topText}>{item().label}</Text>
+                {item().badge ? (
+                  <Text class={SHELL.topBadge}>{item().badge ?? ''}</Text>
+                ) : null}
               </Tab>
             )}
           </Each>

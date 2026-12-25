@@ -13,7 +13,7 @@ import UIKit
 /// activity runs the app with no scene, so none of it belongs to one; the
 /// screen (`ShellController`) is told what concerns it.
 @MainActor
-final class HatchHost: InstanceHostDelegate, GlanceSessions {
+final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps {
     nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "host")
     #if DEBUG
         static let loopbackHTTP = true
@@ -52,7 +52,13 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
     private(set) lazy var glance = GlanceCenter(
         store: KeychainGlanceStore(group: KeychainGlanceStore.sharedGroup()), device: glanceDevice, sessions: self)
     private lazy var headless = HeadlessApps(host: self)
-    private lazy var taps = GlanceTaps(dispatcher: GlanceActionDispatcher(launcher: headless))
+    /// The engines with no window, for taps and background tasks alike.
+    private lazy var runs = HeadlessRuns(launcher: headless)
+    private lazy var taps = GlanceTaps(dispatcher: GlanceActionDispatcher(runs: runs))
+    private let refresh = BackgroundRefresh()
+    private(set) lazy var tasks = BackgroundTaskCenter(apps: self, system: refresh)
+    /// The App whose background task runs in an engine of its own.
+    private var taskEngine: (id: UUID, origin: String, appId: String)?
     private var launched = false
     weak var shell: ShellController?
 
@@ -119,6 +125,13 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
         Task { await glance.foreground() }
     }
 
+    func enteredBackground() {
+        tasks.schedule()
+        #if DEBUG && targetEnvironment(simulator)
+            refresh.runOnSimulator { [tasks] in await tasks.runDue(until: $0) }
+        #endif
+    }
+
     // MARK: - An instance's Apps
 
     /// What an App of a signed-in instance runs with.
@@ -175,6 +188,76 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
         shell?.startSoon(.picker)
     }
 
+    /// An App's call or open, or a download, was refused `token` with HTTP
+    /// 401. An App's backend or a reverse proxy may have said it, so the
+    /// instance is asked whether the session ended: by the platform UI that
+    /// shows it, or from here for an App a widget's tap runs without one.
+    func refused(_ origin: String, token: String) {
+        if shell?.askedAboutSession(origin, token: token) == true { return }
+        Task {
+            if await instances.confirmsRefusal(origin: origin, token: token) { expire(origin, token: token) }
+        }
+    }
+
+    // MARK: - Background tasks
+
+    var taskOrigins: [String] { instances.signedInOrigins }
+
+    func taskAccount(_ origin: String) -> BackgroundTaskAccount? {
+        apps(origin).map { BackgroundTaskAccount(token: $0.token, directory: $0.accountDirectory) }
+    }
+
+    /// The App runs in one engine at a time: one that is open runs its task
+    /// itself.
+    func runTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult {
+        guard apps(request.origin) != nil else { return .skipped }
+        if let sessions = shell?.sessions(of: request.origin) {
+            switch sessions.taskEngine(for: request.appId) {
+            case .busy: return .skipped
+            case .open(let runner): return await runner.backgroundTask(request)
+            case .none: break
+            }
+        }
+        // The user goes first, also while the tap has no engine yet.
+        guard !taps.atWork(request.origin, appId: request.appId) else { return .skipped }
+        // One that still stops does not take the next one's place.
+        let id = UUID()
+        taskEngine = (id, request.origin, request.appId)
+        defer { if taskEngine?.id == id { taskEngine = nil } }
+        let accepted = Accepted()
+        let run = HeadlessRun(
+            instance: request.origin, appId: request.appId, capability: BackgroundTasks.capability,
+            doneCall: BackgroundTasks.hostCall(BackgroundTasks.doneMethod),
+            params: { id in
+                [
+                    "surface": BackgroundTasks.surface,
+                    "backgroundTask": BackgroundTasks.request(id: id, name: request.name, deadline: request.deadline),
+                ]
+            },
+            handlers: [
+                BackgroundTasks.hostCall(BackgroundTasks.startedMethod): { _ in
+                    await accepted.set()
+                    return ["ok": true]
+                }
+            ])
+        let outcome = await runs.run(run, timeout: request.limit, waits: false, untilStopped: true)
+        return BackgroundTaskResult(outcome, accepted: accepted.value)
+    }
+
+    @MainActor
+    private final class Accepted {
+        private(set) var value = false
+        func set() { value = true }
+    }
+
+    func behindFailure(_ origin: String, appId: String, within seconds: TimeInterval) async -> BackgroundTaskResult? {
+        guard let apps = apps(origin) else { return .unreachable }
+        let client = PlatformClient(origin: apps.url, credential: { apps.token }, transport: transport)
+        return await BackgroundTaskResult.behindFailure(of: appId, within: seconds) {
+            try await client.describeApp(appId, timeout: seconds)
+        }
+    }
+
     // MARK: - Glance
 
     /// Runs a tap's action in its App, on the instance it belongs to, then
@@ -184,7 +267,12 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
             Self.log.notice("a glance tap names no signed-in instance")
             return
         }
-        let outcome = await taps.run(tap, on: origin)
+        // The user goes first: the tap's engine would wait for the task's.
+        let outcome = await taps.run(tap, on: origin) { [self] in
+            if let taskEngine, taskEngine.origin == origin, taskEngine.appId == tap.appId {
+                await tasks.userOpens(origin, appId: tap.appId)
+            }
+        }
         if outcome != .ok {
             Self.log.notice("a glance tap ended: \(String(describing: outcome), privacy: .public)")
         }
@@ -282,14 +370,15 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
     }
 
     /// Those that wait for their turn too, and their engines at once.
-    private func endTaps(_ origin: String) {
+    private func endHeadless(_ origin: String) {
+        tasks.endAll(origin)
         taps.endAll(origin)
         headless.endAll(origin)
     }
 
     /// Ends what runs and shows for the instance's Apps outside the screen.
     private func glanceEnded(_ origin: String) async {
-        endTaps(origin)
+        endHeadless(origin)
         await glance.clear(origin)
     }
 
@@ -317,8 +406,8 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
     /// caches for them, out of reach in a rename each: the UI waits for the
     /// sign-out, so the deletion comes after it (`instanceHost(signedOut:)`).
     func appsSignedOut(_ origin: String) {
-        // An App a tap runs would write there again.
-        endTaps(origin)
+        // An App a tap or a task runs would write there again.
+        endHeadless(origin)
         // Each account has its own storage, so another account never finds
         // it even if this fails.
         if !AppStorage.moveAside(directories.instance(origin)) {

@@ -109,11 +109,14 @@ public struct AppOpenRequest: Equatable, Sendable {
 public struct AppOpenFailure: Error, Equatable, CustomStringConvertible {
     public let code: String
     public let message: String
+    /// The platform's own code for it, when the platform refused.
+    public let publicCode: String?
     public var description: String { "\(code): \(message)" }
 
-    public init(_ code: String, _ message: String) {
+    public init(_ code: String, _ message: String, publicCode: String? = nil) {
         self.code = code
         self.message = message
+        self.publicCode = publicCode
     }
 
     public static let notFound = "not_found"
@@ -125,6 +128,12 @@ public struct AppOpenFailure: Error, Equatable, CustomStringConvertible {
     /// A web App or a page was led to one the app may not show.
     public static let pageRefused = "page_refused"
     public static let tooMany = "too_many"
+
+    /// The key was revoked after the package opened and before its App ran.
+    /// Not `untrustedPackage`: the next start asks for the package the
+    /// instance signed again, so a background task is only skipped.
+    public static let revokedAsItStarted = AppOpenFailure(
+        packageUnavailable, "The App's package was revoked as it started.")
 
     /// Why no App opens once the user signed out (or the engine stops): the
     /// contract has no code of its own for it, and the UI is going away.
@@ -192,12 +201,15 @@ public protocol AppSessionRunner: AnyObject {
     func widgetUnits(_ units: WidgetUnits)
     /// The user refreshed a widget session (`hatch.widget.refresh`).
     func widgetRefresh(requestId: String)
+    /// Has the App that is open run one of its background tasks.
+    func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult
 }
 
 extension AppSessionRunner {
     public var package: RunningPackage? { nil }
     public func widgetUnits(_ units: WidgetUnits) {}
     public func widgetRefresh(requestId: String) {}
+    public func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult { .skipped }
 }
 
 /// A native App's package as a session runs it: its file in the cache
@@ -234,11 +246,11 @@ public struct AppSessionEvents {
     /// A widget session's reports.
     public let widget: @MainActor (WidgetReport) -> Void
     /// The App asked to open an App (`hatch.nav.open`): `apps.navigate`.
-    public let navigate: @MainActor (_ slug: String, _ route: String) -> Void
+    public let navigate: @MainActor (_ slug: String, _ route: String) -> OpenAppResult
 
     public init(
         end: @escaping @MainActor (String) -> Void, widget: @escaping @MainActor (WidgetReport) -> Void = { _ in },
-        navigate: @escaping @MainActor (String, String) -> Void = { _, _ in }
+        navigate: @escaping @MainActor (String, String) -> OpenAppResult = { _, _ in .unavailable }
     ) {
         self.end = end
         self.widget = widget
@@ -289,6 +301,8 @@ public final class AppSessions {
         let key: String
         let runner: AppSessionRunner
         let widget: Bool
+        /// The user saw it, now or before.
+        var wasShown = false
     }
 
     /// The most widget sessions that run at once.
@@ -419,8 +433,7 @@ public final class AppSessions {
             end: { [weak self] reason in self?.ended(id, reason: reason) },
             widget: { [weak self] report in self?.report(id, report) },
             navigate: { [weak self] slug, route in
-                guard let self, !self.stopped, self.sessions[id] != nil else { return }
-                self.send(HostContract.Event.appsNavigate.rawValue, ["sessionId": id, "slug": slug, "route": route])
+                self?.navigate(id, widget: widget, slug: slug, route: route) ?? .unavailable
             })
         starting.insert(id)
         defer {
@@ -452,8 +465,7 @@ public final class AppSessions {
         }
         guard !revoked else {
             runner.stop()
-            return Self.answer(
-                AppOpenFailure(AppOpenFailure.packageUnavailable, "The App's package was revoked as it started."))
+            return Self.answer(AppOpenFailure.revokedAsItStarted)
         }
         sessions[id] = Session(id: id, key: key, runner: runner, widget: widget)
         byKey[key] = id
@@ -517,6 +529,45 @@ public final class AppSessions {
                 HostContract.Event.widgetsRefreshed.rawValue,
                 ["sessionId": sessionId, "requestId": requestId, "ok": ok])
         }
+    }
+
+    /// The App asked to open another. One the user does not see would pull
+    /// them out of what they do, so it is refused; one that was not shown
+    /// yet may, as when it moves on at once: they just opened it. A widget
+    /// has no such start.
+    private func navigate(_ sessionId: String, widget: Bool, slug: String, route: String) -> OpenAppResult {
+        // What shows may have changed inside the UI, which says nothing.
+        refreshVisibility()
+        guard !stopped, sessions[sessionId] != nil || starting.contains(sessionId),
+            endedWhileStarting[sessionId] == nil
+        else { return .unavailable }
+        guard visible.contains(sessionId) || !(widget || sessions[sessionId]?.wasShown == true) else {
+            return .notInFront
+        }
+        send(HostContract.Event.appsNavigate.rawValue, ["sessionId": sessionId, "slug": slug, "route": route])
+        return .opened
+    }
+
+    // MARK: - Background tasks
+
+    public enum TaskEngine {
+        /// The App does not run: its task needs an engine of its own.
+        case none
+        /// The App starts now, or the sessions end: no task runs beside it.
+        case busy
+        /// The App runs, on screen or off: it runs the task itself.
+        case open(AppSessionRunner)
+    }
+
+    /// What runs a background task of the App. A session that is past the
+    /// background minutes ends first: iOS may have suspended the app, and
+    /// the timer with it.
+    public func taskEngine(for appId: String) -> TaskEngine {
+        guard !stopped else { return .busy }
+        refreshVisibility(returning: !appActive)
+        let key = "\(appId)\napp"
+        if opening[key] != nil { return .busy }
+        return byKey[key].flatMap { sessions[$0] }.map { .open($0.runner) } ?? .none
     }
 
     // MARK: - Surfaces
@@ -658,6 +709,7 @@ public final class AppSessions {
             session.runner.visibilityChanged(shown.contains(session.id))
         }
         visible = shown
+        for id in shown { sessions[id]?.wasShown = true }
         ledger.setVisible(
             Set(shown.compactMap { id in sessions[id].flatMap { $0.widget ? nil : $0.key } }), now: at)
         if !returning { endOverdue(at) }

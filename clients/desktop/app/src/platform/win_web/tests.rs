@@ -1,7 +1,7 @@
 use super::*;
 use crate::paths::Paths;
 use crate::platform::on_main;
-use crate::platform::win_apps::{ENDED, LEFT, LOST, show_web, stop_session, take_host};
+use crate::platform::win_apps::{ENDED, LEFT, LOST, attach, show_web, stop_session, take_host};
 use crate::platform::win_bench::{Desk, key, mouse, on_ui, pump, send, stroke, until};
 use crate::platform::win_open::tests::Scheme;
 use crate::shell::{DesktopHost, DesktopShell};
@@ -157,6 +157,11 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
             "",
             "<script>location.href='/apps'</script><img src=/api/app/plants/page>",
         ),
+        "/app/plants/embed/sent" => (
+            "200 OK",
+            "",
+            "<script>location.href='leaves?/apps'</script><img src=/api/app/plants/page>",
+        ),
         "/app/plants/embed/" if cookie != "s=1" => ("401 Unauthorized", "", "no"),
         "/app/plants/embed/" => (
             "200 OK",
@@ -230,6 +235,18 @@ pub(crate) fn open(start: WebStart) -> (Rc<WebApp>, Outcome) {
         outcome.lock().unwrap().is_some()
     });
     (app, outcome)
+}
+
+/// Shows the App in the platform UI's first surface.
+fn shows(app: &WebApp) {
+    attach("web", "v1");
+    until("the App shows", || app.placed());
+}
+
+/// Nothing was handed out of the App since the last look.
+#[track_caller]
+fn nothing_left() {
+    assert_eq!(LEFT.take(), Vec::<String>::new());
 }
 
 /// Runs `script` in the page; what it gave, as JSON.
@@ -487,8 +504,17 @@ fn a_web_app_stays_on_its_page() {
         LEFT.take();
         // Its script opens a window as it loads, with no click.
         let (app, _) = open(instance.start("?opens"));
-        super::super::win_apps::attach("web", "v1");
         ENDED.take();
+        // In no surface yet, a click by its script takes the user nowhere.
+        for to in ["hatch://agent", &format!("{out}/a")] {
+            script(
+                &app,
+                &format!("{{const a=document.createElement('a');a.href='{to}';a.click()}}0"),
+            );
+        }
+        pump(500);
+        nothing_left();
+        shows(&app);
         let asked = |path: &str| instance.asked(path);
         let stays = |app: &WebApp| {
             pump(500);
@@ -531,7 +557,7 @@ fn a_web_app_stays_on_its_page() {
             );
         }
         stays(&app);
-        assert!(LEFT.take().is_empty());
+        nothing_left();
         let taken = Scheme::new("web");
         script(&app, &format!("location.href='{}:plants';0", taken.0));
         until("the other app opens", || {
@@ -539,16 +565,30 @@ fn a_web_app_stays_on_its_page() {
         });
         assert_eq!(LEFT.take(), [format!("{}:plants", taken.0)]);
         stays(&app);
-        // Another page of the instance, and one that may be a file: that one is
-        // asked for as a file, once, which no host saves here.
+        // Another page of the instance opens in Hatch, once. The page sends
+        // itself there, but WebView2 calls that a click, as for seconds after
+        // one: see below.
         script(&app, "location.href='/apps';0");
+        until("the page opens", || LEFT.with_borrow(|l| !l.is_empty()));
         stays(&app);
+        assert_eq!(LEFT.take(), ["hatch:apps"]);
+        // Once the browser says that the click has worn off, it stays. The page
+        // tells the instance as it goes: a script from here would be a click.
+        script(
+            &app,
+            "const worn=setInterval(()=>{if(navigator.userActivation.isActive)return;clearInterval(worn);fetch('went');location.href='/apps'},100);0",
+        );
+        until("the click wears off", || asked("/embed/went") > 0);
+        stays(&app);
+        nothing_left();
+        // One that may be a file is asked for as a file, once, which no host
+        // saves here.
         script(&app, "location.href='/api/app/plants/report';0");
         stays(&app);
         assert_eq!((asked("/apps"), asked("/api/app/")), (0, 1));
         // What a script run from here does counts as the user's, as after a
         // click: a window it opens is, a frame's own address is not.
-        assert!(LEFT.take().is_empty());
+        nothing_left();
         for (kind, to) in [
             ("iframe", "src=url"),
             ("iframe", "src=url+'#part'"),
@@ -565,7 +605,7 @@ fn a_web_app_stays_on_its_page() {
                 ),
             );
             stays(&app);
-            assert!(LEFT.take().is_empty());
+            nothing_left();
         }
         assert_eq!(asked("/leaves"), 2);
         // Frames that go to one address at once.
@@ -576,7 +616,7 @@ fn a_web_app_stays_on_its_page() {
             ),
         );
         stays(&app);
-        assert!(LEFT.take().is_empty());
+        nothing_left();
         assert!(other.heard.lock().unwrap().is_empty());
         script(&app, &format!("open('{out}/b');0"));
         until("the window opens outside", || {
@@ -675,6 +715,7 @@ fn a_page_of_the_instance_moves_between_pages() {
         ENDED.take();
         let (app, outcome) = open(instance.page("/settings"));
         assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
+        shows(&app);
         assert!(script(&app, "navigator.userAgent").ends_with(" HatchPage/1\""));
         // Nothing white shows before the page's first frame.
         assert_eq!(ground(&app).A, 0);
@@ -683,7 +724,7 @@ fn a_page_of_the_instance_moves_between_pages() {
         script(&app, "open('/executions');0");
         at(&app, "/executions");
         assert_eq!(instance.asked("/executions"), 1);
-        assert!(LEFT.take().is_empty());
+        nothing_left();
         script(&app, "history.pushState(0,'','/app/plants#/a');0");
         until("the link opens", || LEFT.with_borrow(|l| !l.is_empty()));
         assert_eq!(LEFT.take(), ["hatch:app/plants#/a"]);
@@ -727,7 +768,12 @@ fn a_web_app_that_fails_says_so() {
             outcome.unwrap_err()
         };
         assert!(failure(instance.start("missing")).contains("404"));
-        for led in ["away", "leaves?https://sign-in.example.test/"] {
+        for led in [
+            "away",
+            "leaves?https://sign-in.example.test/",
+            // There already, and still loading.
+            "sent",
+        ] {
             assert!(failure(instance.start(led)).starts_with("page_refused: "));
         }
         for ticket in [LED, PROXY] {

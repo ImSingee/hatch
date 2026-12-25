@@ -1,5 +1,7 @@
 package dev.hatch.shell
 
+import dev.hatch.app.core.NativeConsentEntry
+import java.io.IOException
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -20,8 +22,17 @@ interface ShellServices {
     /** Opens a link the UI may open: in the browser, or in the app. */
     suspend fun open(url: String, inApp: Boolean): Boolean
 
+    /** Fetches a file of [origin] with the session's [token], and lets the user pick where it is saved; it says itself when that fails. */
+    fun download(url: String, origin: String, token: String): Boolean
+
     /** Shows the open source notices of what the app bundles. */
     fun showLicenses(): Boolean
+
+    /** What the account's user allows its Apps on this device. */
+    suspend fun consents(account: DeviceAccount): List<NativeConsentEntry>
+
+    /** Takes one of those back, with what the App kept by it; false when that could not be written. */
+    suspend fun withdraw(account: DeviceAccount, appId: String, capability: String): Boolean
 
     /** The user's language as the instance stores it, null to follow the device: kept for the engines after this one ([language]). */
     fun languageChanged(language: String?)
@@ -77,6 +88,9 @@ class PlatformEngineHost(
     /** False once the engine stopped: its late calls change nothing. */
     var running = true
         private set
+
+    /** The check of the session that is out, and the token it asks about. */
+    private var checking: Pair<String, Job>? = null
 
     /** The theme sent last, which read it came from, and the newest read. */
     private var theme: Map<String, Any?>? = null
@@ -172,6 +186,19 @@ class PlatformEngineHost(
                 null
             }
             HostCall.LicensesShow -> mapOf("opened" to services.showLicenses())
+            HostCall.ConsentsList ->
+                mapOf(
+                    "consents" to
+                        try {
+                            services.consents(account())
+                        } catch (error: IOException) {
+                            throw Refusal(error.message ?: "The consents cannot be read.")
+                        }.map {
+                            mapOf("appId" to it.appId, "capability" to it.capability, "at" to it.at?.toString())
+                        }
+                )
+            HostCall.ConsentsWithdraw ->
+                mapOf("withdrawn" to services.withdraw(account(), text(input, "appId"), text(input, "capability")))
             HostCall.InstancesChoose -> {
                 instances.delegate?.startEngine(Role.Picker)
                 mapOf("opened" to true)
@@ -230,6 +257,7 @@ class PlatformEngineHost(
                 push().set(signedIn(), enabled).json
             }
             HostCall.PushOpenSettings -> mapOf("opened" to push().openSettings())
+            HostCall.NotificationsDeleted,
             HostCall.CameraCapture,
             HostCall.StandaloneGet,
             HostCall.StandaloneCreate,
@@ -242,6 +270,13 @@ class PlatformEngineHost(
     private fun push(): PushProvider = services.push ?: throw Refusal("Push is not available in this app.")
 
     private fun signedIn(): String = origin ?: throw Refusal("No session.")
+
+    /** Whose Apps this engine shows: never what the UI says. */
+    private fun account(): DeviceAccount {
+        val origin = signedIn()
+        val (_, user) = instances.session(origin) ?: throw Refusal("No session.")
+        return DeviceAccount(origin, user.id)
+    }
 
     private val folds = WindowFolds.Reporter()
 
@@ -277,7 +312,19 @@ class PlatformEngineHost(
         val origin = origin ?: return
         val token = input["token"] as? String ?: return
         if ((input["origin"] as? String)?.let(InstanceOrigin::normalize) != origin) return
-        if (instances.expire(origin, token)) instances.delegate?.startEngine(Role.Picker)
+        refused(token)
+    }
+
+    /**
+     * Something was refused the session's [token] with HTTP 401: the platform
+     * UI's request, an App's call or open, a download. An App's backend or a
+     * reverse proxy may have said it, so the instance is asked; only its own
+     * refusal ends the session.
+     */
+    fun refused(token: String) {
+        val origin = origin ?: return
+        if (!running || instances.session(origin)?.first != token) return
+        scope.launch(CallScope.none) { checkSession() }
     }
 
     /**
@@ -314,6 +361,14 @@ class PlatformEngineHost(
     }
 
     private suspend fun open(input: Map<*, *>): Boolean {
+        if (input["mode"] == "download") {
+            val file = input["url"] as? String
+            val session = origin?.let(instances::session)
+            if (origin == null || session == null || file == null || !DownloadFile.isInstanceFile(file, origin)) {
+                throw Refusal("This is not a file of the instance.")
+            }
+            return services.download(file, origin, session.first)
+        }
         val text = input["url"] as? String ?: return false
         if (text.toByteArray().size > 8192) return false
         val scheme = runCatching { URI(text).scheme?.lowercase() }.getOrNull() ?: return false
@@ -361,14 +416,23 @@ class PlatformEngineHost(
     }
 
     /**
-     * The app came back to the foreground: asks the instance whether the
-     * session still stands. A refusal ends it (the picker starts); no answer
-     * keeps it; a renamed user is sent along.
+     * Asks the instance whether the session still stands: when the app came
+     * back to the foreground, and when something was refused its token
+     * ([refused]). A refusal ends it (the picker starts); no answer keeps it;
+     * a renamed user is sent along. Who asks while a check of the same token
+     * is out waits for that one.
      */
     suspend fun checkSession() {
         val origin = origin ?: return
         if (!running) return
         val token = instances.session(origin)?.first ?: return
+        checking?.takeIf { it.first == token && it.second.isActive }?.let { return it.second.join() }
+        val check = scope.launch(CallScope.none) { check(origin, token) }
+        checking = token to check
+        check.join()
+    }
+
+    private suspend fun check(origin: String, token: String) {
         val check = client.checkSession(origin, token)
         if (!running || instances.session(origin)?.first != token) return
         when (check) {
@@ -396,10 +460,12 @@ class PlatformEngineHost(
                 Capability.Theme,
                 Capability.Language,
                 Capability.Licenses,
+                Capability.Consents,
                 Capability.Instances,
                 Capability.InstancesChoose,
                 Capability.Links,
                 Capability.Window,
+                Capability.Downloads,
                 Capability.Pages,
             )
 
@@ -412,6 +478,7 @@ class PlatformEngineHost(
         val NOT_SERVED: Set<HostCall> =
             setOf(
                 HostCall.CameraCapture,
+                HostCall.NotificationsDeleted,
                 HostCall.StandaloneGet,
                 HostCall.StandaloneCreate,
                 HostCall.StandaloneOpen,

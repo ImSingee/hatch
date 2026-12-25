@@ -82,7 +82,7 @@ private final class HeadlessShell: BridgeShell, @unchecked Sendable {
     func themeJSON() async -> String? { await MainActor.run { manager?.currentTheme } }
     func setTitle(_ title: String?) async {}
     func setRoute(_ route: String) async {}
-    func openApp(slug: String, route: String) async -> Bool { false }
+    func openApp(slug: String, route: String) async -> OpenAppResult { .unavailable }
     func unauthorized() async {
         await MainActor.run { if let session { manager?.engineUnauthorized(session) } }
     }
@@ -125,7 +125,7 @@ extension AppEngineManager {
             // Nothing below waits: once these hold, the App runs.
             guard engine.running, self.session === session else { throw CancellationError() }
             try Task.checkCancellation()
-            if let refusal = app.glanceTapRefusal(capability: capability, loadedDeployment: opened.deploymentId) {
+            if let refusal = app.headlessRefusal(capability: capability, loadedDeployment: opened.deploymentId) {
                 throw refusal
             }
             let build = Int(opened.package.info.build)

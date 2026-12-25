@@ -3,9 +3,10 @@
  * bundle (`main.tsx`) runs with.
  */
 import { host, openUrl } from 'nsh';
-import { linkNotOpened } from '../core/errors';
+import { downloadNotStarted, linkNotOpened } from '../core/errors';
 import type { HostApi, LocalFile, PickSource } from './api';
 import {
+  MAX_DELETED_NOTIFICATIONS,
   HOST_CALLS,
   HOST_CONTRACT_MAJOR,
   HOST_CONTRACT_MINOR,
@@ -17,6 +18,8 @@ import {
   readAppsNavigate,
   readAppsOpen,
   readCameraCapture,
+  readConsentsList,
+  readConsentsWithdraw,
   readHello,
   readInstancesAdd,
   readInstancesList,
@@ -48,10 +51,12 @@ import type {
   PageOpenRequest,
   AppsAttachRequest,
   AppsCloseRequest,
+  ConsentsWithdrawRequest,
   HelloRequest,
   InstanceRequest,
   InstancesAddRequest,
   LanguageChangedPost,
+  NotificationsDeletedPost,
   PushSetRequest,
   SessionExpired,
   SignInBeginRequest,
@@ -421,6 +426,14 @@ export async function connectHost(): Promise<HostApi> {
     themeChanged: can('theme')
       ? () => host.post(HOST_CALLS.themeChanged, null)
       : null,
+    notificationsDeleted: can('notifications.deleted')
+      ? (ids) => {
+          for (let at = 0; at < ids.length; at += MAX_DELETED_NOTIFICATIONS)
+            host.post(HOST_CALLS.notificationsDeleted, {
+              notificationIds: ids.slice(at, at + MAX_DELETED_NOTIFICATIONS),
+            } satisfies NotificationsDeletedPost);
+        }
+      : null,
     languageChanged: can('language')
       ? (language) =>
           host.post(HOST_CALLS.languageChanged, {
@@ -434,6 +447,26 @@ export async function connectHost(): Promise<HostApi> {
               timeout: CALL_TIMEOUT_MS,
             }),
           ).opened
+      : null,
+    consents: can('consents')
+      ? {
+          async list() {
+            return readConsentsList(
+              await host.call(HOST_CALLS.consentsList, null, {
+                timeout: CALL_TIMEOUT_MS,
+              }),
+            );
+          },
+          async withdraw({ appId, capability }) {
+            return readConsentsWithdraw(
+              await host.call(
+                HOST_CALLS.consentsWithdraw,
+                { appId, capability } satisfies ConsentsWithdrawRequest,
+                { timeout: CALL_TIMEOUT_MS },
+              ),
+            ).withdrawn;
+          },
+        }
       : null,
     async session() {
       return readSession(
@@ -466,7 +499,7 @@ export async function connectHost(): Promise<HostApi> {
       can('url.open') && can('downloads')
         ? async (url) => {
             const { opened } = await open(url, 'download');
-            if (!opened) throw linkNotOpened();
+            if (!opened) throw downloadNotStarted();
           }
         : null,
     sources() {

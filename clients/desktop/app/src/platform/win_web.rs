@@ -7,7 +7,7 @@
 //! WebView2 has no window of ours to give it the mouse, so the engine's
 //! window passes that on. The keyboard is its own once it has the focus.
 
-use super::win_apps::{Slot, ended, host, leave_app, open_link, origin, parked};
+use super::win_apps::{Slot, ended, host, leave_app, on_screen, open_link, origin, parked};
 use super::win_dialog::{self, Answer, Dialog};
 use super::win_downloads;
 use hatch_desktop_core::apps::OpenFailure;
@@ -1103,7 +1103,8 @@ impl WebApp {
         let (decision, ends) = {
             let surface = self.surface.borrow();
             let decision = surface.decide_load(&url, top, kind);
-            let ends = surface.refusal_ends_open(&decision, top, redirected);
+            let ends =
+                surface.refusal_ends_open(&decision, top, redirected, on_screen(&self.session));
             // An address of the instance that may be a file: WebView2 shows
             // what it answers before anyone can look at it, and the App's
             // page gives way to nothing else. So it is asked for as a file.
@@ -1354,6 +1355,11 @@ impl WebApp {
         match decision {
             Decision::Load => true,
             Decision::Block | Decision::Download => false,
+            Decision::External(_) | Decision::Link(_)
+                if !self.surface.borrow().leads_away(on_screen(&self.session)) =>
+            {
+                false
+            }
             Decision::External(url) => {
                 leave_app(&url);
                 false

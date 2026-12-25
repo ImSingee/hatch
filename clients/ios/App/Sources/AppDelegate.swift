@@ -25,6 +25,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             await host.run(
                 GlanceActionRequest(appId: appId, actionId: actionId, source: source.tap, instance: instance))
         }
+        BackgroundRefresh.register()
         if HatchHost.ready() == nil {
             // Before the first unlock: once the device is unlocked.
             unlocked = NotificationCenter.default.addObserver(
@@ -112,6 +113,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             let done = "expoSessionsRetired", attempts = "expoSessionsAttempts", keysDone = "expoPushKeysRetired"
             let defaults = UserDefaults.standard
             guard UIApplication.shared.isProtectedDataAvailable else { return }
+            // Its list of instances goes with them, so only once it is kept.
+            guard defaults.bool(forKey: ShellController.expoInstancesDone) else { return }
             func removeKeys() {
                 if PushDevice().removeForeignSharedKeys() {
                     defaults.set(true, forKey: keysDone)

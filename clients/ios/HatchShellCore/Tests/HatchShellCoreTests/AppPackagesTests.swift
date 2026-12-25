@@ -19,15 +19,24 @@ final class AppPackagesTests: XCTestCase {
         /// Holds the next answer with the trust material, read before.
         var trustGate: Gate?
         var calls: [String] = []
+        /// How long each description may take.
+        var timeouts: [TimeInterval] = []
+        /// Deployed anew while the package downloads.
+        var deployedMeanwhile: String?
+        /// Why the instance no longer describes the App once that happened.
+        var undescribed: Error?
+        var grants = NativeGrants.parse(nil)
 
         var app: AppDescription {
             AppDescription(
                 appId: appId, slug: "notes", name: "Notes", runtime: "native", packageBuild: Int(package.build),
-                deploymentId: deployment, rpcMethods: [:], hasData: false)
+                deploymentId: deployment, rpcMethods: [:], hasData: false, nativeGrants: grants)
         }
 
-        func describe(_ appId: String) async throws -> AppDescription {
+        func describe(_ appId: String, timeout: TimeInterval) async throws -> AppDescription {
             calls.append("describe")
+            timeouts.append(timeout)
+            if let undescribed, deployment == deployedMeanwhile { throw undescribed }
             return app
         }
 
@@ -44,6 +53,7 @@ final class AppPackagesTests: XCTestCase {
             calls.append("download")
             try await gate?.wait()
             if let downloadError { throw downloadError }
+            if let deployedMeanwhile { deployment = deployedMeanwhile }
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try package.bytes.write(to: file)
             return AppPackageInfo(
@@ -203,6 +213,29 @@ final class AppPackagesTests: XCTestCase {
         }
         source.package.id = "dev.hatch.app.a1"
         _ = try await open()
+    }
+
+    /// One of them comes from within the load, for an App deployed anew
+    /// meanwhile.
+    func testEveryDescriptionOfATasksAppHasTheTasksTime() async throws {
+        source.grants = NativeGrants.parse([["capability": BackgroundTasks.capability, "params": [String: Any]()]])
+        source.deployedMeanwhile = "d9"
+        _ = try await packages.openHeadless("a1", capability: BackgroundTasks.capability, source: source)
+        XCTAssertEqual(source.timeouts, [6, 6, 6])
+    }
+
+    /// An instance that stops answering within the load is as unreachable
+    /// as before it: its other tasks are left out.
+    func testAnInstanceThatStopsAnsweringWithinTheLoadIsUnreachable() async throws {
+        source.grants = NativeGrants.parse([["capability": BackgroundTasks.capability, "params": [String: Any]()]])
+        source.deployedMeanwhile = "d9"
+        source.undescribed = PlatformUiTimeout()
+        do {
+            _ = try await packages.openHeadless("a1", capability: BackgroundTasks.capability, source: source)
+            XCTFail("opened")
+        } catch {
+            XCTAssertEqual(BackgroundTaskResult(.refused(error), accepted: false), .unreachable)
+        }
     }
 
     func testNamesTheNshAppIdAsTheInstanceSigns() {

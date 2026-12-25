@@ -3,6 +3,8 @@ package dev.hatch.shell
 import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpResponse
 import dev.hatch.app.core.Json
+import dev.hatch.app.core.NativeConsentEntry
+import java.time.Instant
 import java.util.IdentityHashMap
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -48,7 +50,26 @@ class PlatformEngineHostTest {
             return true
         }
 
+        val downloads = mutableListOf<List<String>>()
+
+        /** Whether another download may start. */
+        var takesDownloads = true
+
+        override fun download(url: String, origin: String, token: String): Boolean {
+            downloads.add(listOf(url, origin, token))
+            return takesDownloads
+        }
+
         override fun showLicenses() = true
+
+        val consents = mutableMapOf<DeviceAccount, List<NativeConsentEntry>>()
+
+        override suspend fun consents(account: DeviceAccount) = consents[account].orEmpty()
+
+        override suspend fun withdraw(account: DeviceAccount, appId: String, capability: String): Boolean {
+            consents[account] = consents(account).filterNot { it.appId == appId && it.capability == capability }
+            return true
+        }
 
         override fun languageChanged(language: String?) {
             languages.add(language)
@@ -276,7 +297,7 @@ class PlatformEngineHostTest {
         assertFailsWith<PlatformEngineHost.Refusal> { signedIn.answer(HostCall.InstancesList, null) }
         assertEquals(listOf("url.open", "language", "licenses", "instances", "window"), picker.obj(HostCall.Hello)["capabilities"])
         assertEquals(
-            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "language", "licenses", "instances.choose", "links", "window", "pages"),
+            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "language", "licenses", "consents", "instances.choose", "links", "window", "downloads", "pages"),
             signedIn.obj(HostCall.Hello)["capabilities"],
         )
         assertEquals("android", picker.obj(HostCall.Hello)["host"].obj()["platform"])
@@ -287,6 +308,34 @@ class PlatformEngineHostTest {
         assertEquals("unimplemented", opened["code"])
         assertNotNull(opened["message"] as? String)
         assertNull(opened["error"])
+    }
+
+    /** The account is the engine's own session, whatever the UI names. */
+    @Test
+    fun listsAndWithdrawsTheConsentsOfItsOwnAccountOnly() = runTest {
+        setUp()
+        val own = DeviceAccount(origin, "u1")
+        val other = DeviceAccount(origin, "u2")
+        val consent = NativeConsentEntry("notes", "alarm", emptyMap(), Instant.parse("2026-12-25T08:00:00Z"))
+        services.consents[own] = listOf(consent, consent.copy(appId = "tea", at = null))
+        services.consents[other] = listOf(consent)
+        val engine = engine(Role.SignedIn(origin))
+        engine.start()
+        assertEquals(
+            listOf(
+                mapOf("appId" to "notes", "capability" to "alarm", "at" to "2026-12-25T08:00:00Z"),
+                mapOf("appId" to "tea", "capability" to "alarm", "at" to null),
+            ),
+            engine.obj(HostCall.ConsentsList)["consents"],
+        )
+        val request = mapOf("appId" to "notes", "capability" to "alarm", "user" to "u2")
+        assertEquals(mapOf("withdrawn" to true), engine.answer(HostCall.ConsentsWithdraw, request))
+        assertEquals(listOf("tea"), services.consents[own]?.map { it.appId })
+        assertEquals(listOf(consent), services.consents[other])
+        assertFailsWith<PlatformEngineHost.Refusal> { engine.answer(HostCall.ConsentsWithdraw, mapOf("appId" to "tea")) }
+        val picker = engine(Role.Picker)
+        picker.start()
+        assertFailsWith<PlatformEngineHost.Refusal> { picker.answer(HostCall.ConsentsList, null) }
     }
 
     @Test
@@ -454,15 +503,50 @@ class PlatformEngineHostTest {
     fun aRefusedTokenEndsTheSessionOnlyWhenItIsTheSavedOne() = runTest {
         setUp()
         val engine = engine(Role.SignedIn(origin))
+        instance.statusFor["token-1"] = json(401, mapOf("code" to "unauthenticated"))
         // Another token, or another instance, changes nothing.
         engine.answer(HostCall.SessionExpired, mapOf("origin" to origin, "token" to "older"))
         engine.answer(HostCall.SessionExpired, mapOf("origin" to "https://other.example.test", "token" to "token-1"))
-        assertEquals(emptyList(), delegate.started)
+        testScheduler.advanceUntilIdle()
+        assertEquals(emptyList(), http.paths())
         // The origin as the UI writes it, spelled differently.
         engine.answer(HostCall.SessionExpired, mapOf("origin" to "HTTPS://Hatch.Example.test:443", "token" to "token-1"))
+        testScheduler.advanceUntilIdle()
         assertEquals(listOf<Role>(Role.Picker), delegate.started)
         assertNull(instances.sessionAnswer(origin))
         assertEquals(true, (instances.list()["instances"] as List<*>).first().obj()["expired"])
+    }
+
+    /**
+     * An App's backend, or a reverse proxy, may answer 401 too: only what
+     * `AuthService.GetStatus` says ends the session, asked once for the
+     * refusals that come together.
+     */
+    @Test
+    fun aRefusalEndsTheSessionOnlyOnceTheInstanceConfirmsIt() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        val answers =
+            listOf(
+                json(200, mapOf("session" to mapOf("user" to mapOf("id" to "u1", "name" to "Avery", "email" to null)))),
+                HttpResponse(401, body = "<html>Sign in to the proxy</html>".toByteArray()),
+                json(401, mapOf("message" to "no")),
+                HttpResponse(503),
+            )
+        for (answer in answers) {
+            instance.statusFor["token-1"] = answer
+            val before = http.requests.size
+            repeat(3) { engine.refused("token-1") }
+            testScheduler.advanceUntilIdle()
+            assertEquals(before + 1, http.requests.size)
+            assertEquals(emptyList(), delegate.started)
+            assertNotNull(instances.session(origin))
+        }
+        instance.statusFor["token-1"] = json(401, mapOf("code" to "unauthenticated"))
+        engine.refused("token-1")
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf<Role>(Role.Picker), delegate.started)
+        assertNull(instances.session(origin))
     }
 
     @Test
@@ -562,6 +646,24 @@ class PlatformEngineHostTest {
         assertFailsWith<PlatformEngineHost.Refusal> { picker.answer(HostCall.ThemeChanged, null) }
         assertTrue("theme" in picker.obj(HostCall.ThemeGet))
         assertNull(picker.obj(HostCall.ThemeGet)["theme"])
+    }
+
+    /** The session goes with the instance's own files only. */
+    @Test
+    fun downloadsOnlyTheInstancesFilesWithTheSession() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        val file = "$origin/api/agent/attachments/at_1"
+        assertEquals(true, engine.obj(HostCall.UrlOpen, mapOf("url" to file, "mode" to "download"))["opened"])
+        for (other in listOf("$origin/api/auth/get-session", "https://elsewhere.example/api/agent/attachments/at_1")) {
+            assertFailsWith<PlatformEngineHost.Refusal>(other) {
+                engine.answer(HostCall.UrlOpen, mapOf("url" to other, "mode" to "download"))
+            }
+        }
+        assertEquals(listOf(file, origin), services.downloads.single().take(2))
+        services.takesDownloads = false
+        assertEquals(false, engine.obj(HostCall.UrlOpen, mapOf("url" to file, "mode" to "download"))["opened"])
+        assertEquals(emptyList(), services.opened)
     }
 
     @Test

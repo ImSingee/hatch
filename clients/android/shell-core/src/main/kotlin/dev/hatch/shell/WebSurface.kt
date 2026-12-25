@@ -82,7 +82,7 @@ class WebSurface(
         /** A `hatch:` link to a page the platform UI shows, which the app opens itself. */
         data class Link(val url: String) : Decision()
 
-        /** A file the user asked a page for, which the view does not save. */
+        /** A file the page saves, or an address that may be one: the host fetches it, never the view ([DownloadFile.isFile]). */
         data object Download : Decision()
     }
 
@@ -122,6 +122,7 @@ class WebSurface(
         if (!signedIn) {
             return if (own == WebHandoff.CONSUME_PATH || (own != null && value == completionUrl)) Decision.Load else Decision.Block
         }
+        if (type == NavigationType.Click) instanceLink(value)?.let { return it }
         // Followed links leave the view. Script navigation counts only once
         // the page is showing, so a page cannot send the person away while it loads.
         val followed = type == NavigationType.Click || (type == NavigationType.Other && ready)
@@ -134,11 +135,30 @@ class WebSurface(
     /** Whether [value] would run an App in a frame of a page's view. */
     fun runsApp(value: String): Boolean = scope == Scope.Pages && InstancePages.isAppContent(value, origin)
 
+    /**
+     * The link that opens another page of the instance, for one the user
+     * follows in an App: its own view shows only the App. A page that sends
+     * itself there stays.
+     */
+    private fun instanceLink(value: String): Decision? {
+        if (scope !is Scope.App || isOwnPage(value)) return null
+        return when (val place = InstancePages.place(value, origin)) {
+            is InstancePages.Place.Screen -> leave(place.link)
+            InstancePages.Place.Page -> {
+                val path = value.indexOfAny(charArrayOf('/', '?', '#'), value.indexOf("://") + 3)
+                if (path < 0) null else leave("hatch:" + value.substring(path))
+            }
+            else -> null
+        }
+    }
+
     /** Where an address in the view's own window leads, once signed in. */
     private fun decide(value: String): Decision {
         if (scope is Scope.App) {
             val own = ownPath(value) ?: return leave(value)
             if (inTarget(own)) return Decision.Load
+            // Not before the page showed: nothing takes its place then.
+            if (ready && own.startsWith(FILES_PREFIX)) return Decision.Download
             return if (own == "/login") Decision.Expired else Decision.Block
         }
         return when (val place = InstancePages.place(value, origin)) {
@@ -149,6 +169,26 @@ class WebSurface(
             InstancePages.Place.Refused -> Decision.Block
             InstancePages.Place.Elsewhere -> leave(value)
         }
+    }
+
+    /**
+     * A download the page starts (`<a download>`, or an answer that is a
+     * file): one the page made (`blob:`, `data:`), or one of the instance's,
+     * whichever frame asks. A link elsewhere leaves the app as any other: the
+     * browser downloads it. Nothing downloads before the view's page showed.
+     */
+    fun decideDownload(value: String): Decision {
+        if (!ready) return Decision.Block
+        val made = value.startsWith("blob:")
+        val own =
+            ownPath(if (made) value.substring(5) else value)
+                // A sandboxed frame's own files have no origin.
+                ?: return if (value.startsWith("data:") || value.startsWith("blob:null/")) Decision.Download else leave(value)
+        // A hidden escape names no page.
+        if (own.isEmpty() || own.startsWith(HANDOFF_PREFIX)) return Decision.Block
+        if (made || scope is Scope.App) return Decision.Download
+        val place = InstancePages.place(value, origin)
+        return if (place == InstancePages.Place.Page || place == InstancePages.Place.Download) Decision.Download else Decision.Block
     }
 
     /** The view shows the document of [value] now (its load committed). */
@@ -168,10 +208,19 @@ class WebSurface(
         decision == Decision.Block && isTopFrame && !ready && (isRedirect || !shown)
 
     /**
+     * Whether the page may send the user elsewhere ([Decision.Link],
+     * [Decision.External]): not from a view they do not see, where only a
+     * script can have asked. A page of the instance that still opens may:
+     * they asked for it, and its view is not in the UI yet.
+     */
+    fun leadsAway(isOnScreen: Boolean): Boolean = isOnScreen || (scope == Scope.Pages && !ready)
+
+    /**
      * A new window (`target="_blank"`, `window.open` on a tap): an App's
-     * always opens outside the app, even its own pages. The view of the
-     * instance's pages has no other window, and the system browser no
-     * session: another page takes the place of this one ([Decision.Load]).
+     * always opens outside the app, even its own pages and its backend's.
+     * The view of the instance's pages has no other window, and the system
+     * browser no session: another page takes the place of this one
+     * ([Decision.Load]).
      */
     fun decideNewWindow(value: String): Decision =
         when {
@@ -220,9 +269,10 @@ class WebSurface(
         // The link grammar decides what a link is (java.net.URI refuses `hatch:` and `hatch://app/x##y`);
         // like any address leaving the view, it never carries the handoff ticket.
         if (carriesTicket(value)) return Decision.Block
-        // A page the app has no screen for stays where it is: the system browser has no session there.
+        // A link that leads to no page is not followed: the UI could open nothing.
         val link = HatchLinks.parse(value, allowLoopbackHttp = origin.startsWith("http://")) ?: return Decision.Block
-        return if (HatchLinks.hasScreen(link.path)) Decision.Link(value) else Decision.Block
+        val opens = HatchLinks.hasScreen(link.path) || InstancePages.opens(link.path, origin)
+        return if (opens) Decision.Link(value) else Decision.Block
     }
 
     /** Whether [value] carries the handoff ticket, however its ASCII is escaped (one it cannot read does). */
@@ -263,6 +313,9 @@ class WebSurface(
 
     companion object {
         private const val HANDOFF_PREFIX = "/api/auth/handoffs/"
+
+        /** Where an App serves files: its backend's routes, and its archive. */
+        private const val FILES_PREFIX = "/api/app/"
         private val DOCUMENT_SCHEMES = setOf("about", "blob", "data", "file", "javascript")
 
         /**

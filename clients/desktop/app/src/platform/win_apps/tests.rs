@@ -2,7 +2,7 @@ use super::*;
 use crate::platform::win_bench::{
     self as bench, Desk, Said, key, mouse, on_ui, pump, settle, until,
 };
-use hatch_desktop_core::apps::bridge::{AppScope, Bridge, BridgeShell, WidgetReport};
+use hatch_desktop_core::apps::bridge::{AppScope, Bridge, BridgeShell, Navigated, WidgetReport};
 use hatch_desktop_core::apps::catalog::{self, NativeGrants};
 use serde_json::json;
 use std::sync::Mutex;
@@ -508,9 +508,9 @@ impl BridgeShell for Asked {
     fn theme(&self, _: Box<dyn FnOnce(Option<Value>) + Send>) {}
     fn unauthorized(&self) {}
     fn deployment_stale(&self) {}
-    fn navigate(&self, slug: &str, _: &str) -> bool {
+    fn navigate(&self, slug: &str, _: &str) -> Navigated {
         self.0.lock().unwrap().push(slug.to_owned());
-        true
+        Navigated::Opened
     }
     fn report(&self, _: WidgetReport) {}
 }

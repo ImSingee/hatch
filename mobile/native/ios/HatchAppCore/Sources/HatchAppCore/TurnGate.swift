@@ -50,6 +50,15 @@ public final class TurnGate: @unchecked Sendable {
         }
     }
 
+    /// Takes `appId`'s turn if it is free now.
+    public func tryAcquire(_ appId: String) -> Bool {
+        lock.withLock {
+            guard running.count < limit, !running.contains(appId) else { return false }
+            running.insert(appId)
+            return true
+        }
+    }
+
     /// Gives back `appId`'s turn.
     public func release(_ appId: String) {
         lock.lock()

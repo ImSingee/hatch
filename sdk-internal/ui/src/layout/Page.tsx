@@ -58,6 +58,10 @@ export type PageProps = {
    * its own, such as a chat's `ChatThread` above a pinned `Composer`.
    * Default `true`. */
   scroll?: boolean;
+  /** Reads the page's content again when the user pulls it down, on iOS and
+   * Android; the spinner stays until the promise settles. Give a refresh
+   * button too where there is no pull: the web and the desktops. */
+  onRefresh?: () => Promise<unknown>;
 };
 
 const WIDTH: Record<PageWidth, string> = {
@@ -338,9 +342,18 @@ function PlatformBody(props: {
 }): JSX.Element {
   const bottom = BottomChromeContext();
   const insets = pageInsets(currentPane());
+  const refreshing = signal(false);
+  const refresh = () => {
+    if (untracked(refreshing)) return;
+    refreshing.set(true);
+    const done = () => refreshing.set(false);
+    props.page.onRefresh?.().then(done, done);
+  };
   return (
     <Scroll
       class="flex-1 self-stretch"
+      refreshing={refreshing()}
+      onRefresh={props.page.onRefresh ? refresh : undefined}
       contentClass={`grow ${insets.bottomClass()}`}
       contentStyle={insets.bottomStyle()}
       keyboardShouldPersistTaps="handled"

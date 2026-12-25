@@ -9,12 +9,12 @@ import {
   type ChildProcess,
 } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createServer } from 'node:net';
+import { connect, createServer } from 'node:net';
 import { once } from 'node:events';
 import { mkdtemp, writeFile, rm, access, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { randomUUID, createHmac } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -47,7 +47,7 @@ const caps = {
   cron: false,
   webhook: true,
   kv: false,
-  storage: false,
+  storage: true,
   dataTable: false,
 };
 
@@ -151,6 +151,40 @@ async function signRun(overrides: Record<string, unknown> = {}) {
 }
 function fixtureBackend(mode: 'platform' | 'none') {
   return `
+import { UploadTooLargeError, verifyUpload } from '@hatch/app/apps';
+// The handler of the building-apps Skill ("Receiving an upload").
+const photos = \`\${Deno.env.get('STORAGE_DIR')}/photos\`;
+async function receivePhoto(request: Request): Promise<Response> {
+  const upload = await verifyUpload(request, { maxBytes: 4 * 1024 * 1024 });
+  if (!upload) return new Response('Forbidden', { status: 403 });
+  const id = crypto.randomUUID();
+  const partial = \`\${photos}/\${id}.part\`;
+  await Deno.mkdir(photos, { recursive: true });
+  try {
+    const file = await Deno.open(partial, { write: true, createNew: true });
+    await upload.body.pipeTo(file.writable);
+    await Deno.rename(partial, \`\${photos}/\${id}\`);
+  } catch (error) {
+    await Deno.remove(partial).catch(() => {});
+    if (error instanceof UploadTooLargeError) {
+      return new Response('Too large', { status: 413 });
+    }
+    throw error;
+  }
+  return Response.json({ id });
+}
+async function listPhotos(): Promise<Response> {
+  const files: Record<string, string> = {};
+  try {
+    for await (const { name } of Deno.readDir(photos)) {
+      const digest = await crypto.subtle.digest('SHA-256', await Deno.readFile(\`\${photos}/\${name}\`));
+      files[name] = [...new Uint8Array(digest)].map((x) => x.toString(16).padStart(2, '0')).join('');
+    }
+  } catch (error) {
+    if (!(error instanceof Deno.errors.NotFound)) throw error;
+  }
+  return Response.json(files);
+}
 const mode: string = ${JSON.stringify(mode)};
 let count = 0;
 async function hmac(secret: string, bytes: Uint8Array): Promise<string> {
@@ -159,6 +193,7 @@ async function hmac(secret: string, bytes: Uint8Array): Promise<string> {
 }
 export default { async fetch(request: Request): Promise<Response> {
   const url = new URL(request.url);
+  if (url.pathname === '/__webhook/photos') return request.method === 'GET' ? listPhotos() : receivePhoto(request);
   const body = new Uint8Array(await request.arrayBuffer());
   const timestamp = request.headers.get('x-hatch-timestamp');
   const signature = request.headers.get('x-hatch-signature');
@@ -605,6 +640,80 @@ describe.runIf(Boolean(databaseUrl && cliEntry))(
       const failure = await hook(headers, { body: binary, suffix: '/failure' });
       expect(failure.status).toBe(422);
       expect(new Uint8Array(await failure.arrayBuffer())).toEqual(binary);
+    });
+
+    it('streams an upload over the signing limit into a file, whole or not at all', async () => {
+      const headers = {
+        authorization: `Bearer ${token}`,
+        'x-hatch-body': 'streamed',
+      };
+      const stored = async () =>
+        (await (
+          await hook(headers, { method: 'GET', suffix: '/photos' })
+        ).json()) as Record<string, string>;
+      const photo = randomBytes(3 * 1024 * 1024);
+      await writeFile(join(root, 'photo.jpg'), photo);
+      const send = ['--path', 'photos', '--file', 'photo.jpg', '--json'];
+      const command = [...send, '--workdir', root];
+
+      const sent = await invoke([...command, '--streamed']);
+      expect(sent).toMatchObject({ code: 0, stderr: '' });
+      const answer = JSON.parse(sent.stdout.toString()) as { body: string };
+      const { id } = JSON.parse(
+        Buffer.from(answer.body, 'base64').toString(),
+      ) as { id: string };
+      const expected = {
+        [id]: createHash('sha256').update(photo).digest('hex'),
+      };
+      expect(await stored()).toEqual(expected);
+
+      // Without the flag it is an ordinary webhook, which is limited and which
+      // the upload handler refuses.
+      const signed = await invoke(command);
+      expect(JSON.parse(signed.stdout.toString())).toMatchObject({
+        status: 413,
+      });
+      expect(
+        (
+          await hook(
+            { authorization: headers.authorization },
+            { suffix: '/photos', body: 'small' },
+          )
+        ).status,
+      ).toBe(403);
+      // A handler that knows only the signed body refuses an upload.
+      const unaware = await hook(headers, { suffix: '/verbs', body: 'photo' });
+      expect(unaware.status).toBe(401);
+
+      const tooLarge = await hook(headers, {
+        suffix: '/photos',
+        body: Buffer.alloc(5 * 1024 * 1024),
+      });
+      expect(tooLarge.status).toBe(413);
+      expect(await stored()).toEqual(expected);
+
+      // A sender that goes away midway leaves no file behind.
+      const { hostname, port } = new URL(origin);
+      const socket = connect(Number(port), hostname);
+      await once(socket, 'connect');
+      socket.write(
+        [
+          `POST /api/app/${appId}/hook/photos HTTP/1.1`,
+          `Host: ${hostname}:${port}`,
+          `Authorization: ${headers.authorization}`,
+          'x-hatch-body: streamed',
+          `Content-Length: ${2 * 1024 * 1024}`,
+          '',
+          '',
+        ].join('\r\n'),
+      );
+      socket.write(Buffer.alloc(1024 * 1024));
+      const names = async () => Object.keys(await stored());
+      await expect
+        .poll(names, { timeout: 10_000 })
+        .toContainEqual(expect.stringMatching(/\.part$/));
+      socket.destroy();
+      await expect.poll(names, { timeout: 10_000 }).toEqual([id]);
     });
 
     it('uses installed CLI from outside the repo for file/stdin/empty, text/binary/JSON, App headers and actual HTTP exits', async () => {
@@ -1069,6 +1178,12 @@ const { spawn } = require('node:child_process');
         { credential: { apiKey: key } },
       );
       expect(cliAllowed.code).toBe(0);
+      // Nothing vouches for the sender of an upload here.
+      const upload = await hook(
+        { authorization: `Bearer ${token}`, 'x-hatch-body': 'streamed' },
+        { suffix: '/photos', body: 'photo' },
+      );
+      expect(upload.status).toBe(403);
       // Unsigned ingress continues streaming bodies beyond the signed 1 MiB cap.
       const large = await hook(
         { 'X-App-Token': privateToken },

@@ -49,8 +49,13 @@ class AppLauncher(
     private val openLink: (String) -> Unit,
     /** Asks the user for files with the system's picker ([ShellActivity.pickFiles]). */
     private val pickFiles: (Intent, (List<Uri>?) -> Unit) -> Boolean,
+    private val downloads: Downloads,
     /** An App may have changed what its widgets or Live Activities show; off the main thread. */
     private val glancesChanged: () -> Unit,
+    /** What the App at a slug may use of the device. */
+    private val device: (slug: String) -> NativeAppRunner.Device,
+    /** The instance described an App. */
+    private val described: suspend (AppDescription) -> Unit,
 ) : AppSessionLauncher {
     private val source = InstanceAppSource(origin, token, transport, network)
 
@@ -92,6 +97,8 @@ class AppLauncher(
         // Everything below (cache paths, the App's scope) is keyed on the id
         // the platform UI asked for: a description of another App ends the start.
         if (app.appId != request.appId) throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "The instance described another App.")
+        // Before it runs: a capability it lost since is gone, consent and all.
+        described(app)
         val runtime = AppOpenFailure.runtime(app)
         request.widget?.let { widget ->
             // The platform UI shows a web App's widgets itself: the host runs native ones only.
@@ -115,9 +122,11 @@ class AppLauncher(
         }
         try {
             currentCoroutineContext().ensureActive()
-        } catch (cancelled: CancellationException) {
+            // A deployment made live meanwhile runs instead of the one described before.
+            if (opened.app != app) described(opened.app)
+        } catch (error: Throwable) {
             pkg.close()
-            throw cancelled
+            throw error
         }
         val shell =
             NativeAppRunner.Shell(
@@ -128,6 +137,7 @@ class AppLauncher(
                 navigate = events.navigate,
                 report = events.widget,
                 glancesChanged = glancesChanged,
+                device = device(opened.app.slug),
             )
         return try {
             NativeAppRunner(activity, pkg, opened.running, opened.app, route, widget, origin, token, transport, accountDirectory, cacheRoot, shell)
@@ -174,7 +184,7 @@ class AppLauncher(
                 answer["completionUrl"] as? String ?: "",
             ) ?: throw AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The sign-in handoff is invalid or expired.")
         currentCoroutineContext().ensureActive()
-        val runner = WebAppRunner(activity, origin, handoff, scope, page, end, { WebAppRunner.openOutside(activity, it) }, openLink, pickFiles)
+        val runner = WebAppRunner(activity, origin, handoff, scope, page, end, { WebAppRunner.openOutside(activity, it) }, openLink, pickFiles, downloads)
         try {
             runner.start()
         } catch (error: Throwable) {

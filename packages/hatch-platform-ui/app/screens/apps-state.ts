@@ -223,7 +223,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
       if (!hostApps || !app.live) return;
       if (!needsOpen(untracked(sessions), app.id)) return;
       const attempt = ++attempts;
-      sessions.set(opening(untracked(sessions), app.id, attempt));
+      sessions.set(opening(untracked(sessions), app.id, attempt, route));
       const rest = { ...untracked(ended) };
       delete rest[app.id];
       ended.set(rest);

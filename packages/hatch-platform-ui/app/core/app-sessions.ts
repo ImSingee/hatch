@@ -13,11 +13,14 @@ import type {
 } from '../host/contract';
 
 export type AppSession =
-  | { kind: 'opening'; attempt: number }
+  | { kind: 'opening'; attempt: number; route: string }
   | {
       kind: 'running';
       sessionId: string;
       presentation: 'embedded' | 'external';
+      /** The route it was opened at (`''` its home); the user may have gone
+       * on from there, which the host does not say. */
+      route: string;
     }
   | { kind: 'failed'; code: AppsOpenErrorCode; message: string };
 
@@ -47,13 +50,31 @@ export function needsOpen(state: AppSessions, appId: string): boolean {
   return session === null || session.kind === 'failed';
 }
 
-/** The App is opening, under `attempt` (unique per open). */
+/** The App is opening at `route`, under `attempt` (unique per open). */
 export function opening(
   state: AppSessions,
   appId: string,
   attempt: number,
+  route = '',
 ): AppSessions {
-  return { ...state, [appId]: { kind: 'opening', attempt } };
+  return { ...state, [appId]: { kind: 'opening', attempt, route } };
+}
+
+/** Whether the App runs, or opens, at another route than `route`: only
+ * opening it again shows that one. No route (`''`) asks for the App
+ * wherever it is. */
+export function elsewhere(
+  state: AppSessions,
+  appId: string,
+  route: string,
+): boolean {
+  const session = sessionOf(state, appId);
+  return (
+    route !== '' &&
+    session !== null &&
+    session.kind !== 'failed' &&
+    session.route !== route
+  );
 }
 
 /** Whether the App is still opening under `attempt`: not closed, nor
@@ -106,6 +127,7 @@ function running(
   appId: string,
   answer: Exclude<AppsOpenResponse, { error: unknown }>,
 ): AppSessions {
+  const before = sessionOf(state, appId);
   const next = Object.fromEntries(
     Object.entries(state).filter(
       ([id, session]) =>
@@ -120,6 +142,12 @@ function running(
       kind: 'running',
       sessionId: answer.sessionId,
       presentation: answer.presentation,
+      // Another session than the one that ran opened at the App's home.
+      route:
+        before?.kind === 'opening' ||
+        (before?.kind === 'running' && before.sessionId === answer.sessionId)
+          ? before.route
+          : '',
     },
   };
 }
