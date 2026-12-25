@@ -14,6 +14,7 @@ import {
   isNull,
   lt,
   notExists,
+  or,
   sql,
   type SQL,
 } from 'drizzle-orm';
@@ -296,6 +297,11 @@ export type DestinationView = {
     topic: string | null;
     /** Whether this instance has an APNs key for the app and environment. */
     pushCredential: ApnsCredentialState;
+    /**
+     * Set for an iOS app made for one App: the only App it gets
+     * notifications and Live Activities from.
+     */
+    onlyApp: { appId: string; slug: string; name: string } | null;
     userId: string;
     userName: string | null;
     sessionId: string;
@@ -897,7 +903,12 @@ export async function listDestinations(): Promise<DestinationView[]> {
           columns: { id: true, name: true },
         });
   const appIds = [
-    ...new Set(rows.flatMap((row) => (row.appId ? [row.appId] : []))),
+    ...new Set(
+      rows.flatMap((row) => {
+        const appId = row.appId ?? row.onlyAppId;
+        return appId ? [appId] : [];
+      }),
+    ),
   ];
   const apps =
     appIds.length === 0
@@ -907,6 +918,7 @@ export async function listDestinations(): Promise<DestinationView[]> {
           columns: {
             id: true,
             slug: true,
+            name: true,
             status: true,
             currentDeploymentId: true,
           },
@@ -937,6 +949,7 @@ export async function listDestinations(): Promise<DestinationView[]> {
 
   return rows.map((row) => {
     const app = row.appId ? appById.get(row.appId) : undefined;
+    const onlyApp = row.onlyAppId ? appById.get(row.onlyAppId) : undefined;
     const environment = row.apnsEnvironment ?? 'production';
     const push = credentials.select({ topic: row.apnsTopic, environment });
     return {
@@ -960,6 +973,13 @@ export async function listDestinations(): Promise<DestinationView[]> {
               environment,
               topic: push.topic,
               pushCredential: push.state,
+              onlyApp: onlyApp
+                ? {
+                    appId: onlyApp.id,
+                    slug: onlyApp.slug,
+                    name: onlyApp.name,
+                  }
+                : null,
               userId: row.userId,
               userName: userNames.get(row.userId) ?? null,
               sessionId: row.sessionId,
@@ -1115,6 +1135,8 @@ export type RegisterDeviceInput = {
    * taken for the app of the instance's default APNs credential.
    */
   apnsTopic?: string;
+  /** For an iOS app made for one App: the only App it gets pushes from. */
+  appId?: string;
   e2eKeyId: string;
   e2eKey: string;
 };
@@ -1123,6 +1145,11 @@ export type RegisterDeviceInput = {
  * Register (or refresh) the push destination for the calling session. One
  * device row per session; an APNs token seen on another session moves here,
  * because the same phone signed in again.
+ *
+ * A device that starts or stops belonging to one App, or belongs to another
+ * one, gets a new row. Its groups, routes, glance tokens and queued
+ * deliveries go with the old one, so nothing chosen for the one role reaches
+ * the other; only the name and a person's off switch carry over.
  */
 export async function registerDevice(
   input: RegisterDeviceInput,
@@ -1145,27 +1172,49 @@ export async function registerDevice(
   const name = cleanName(input.name, 'Device name');
   const apnsToken = input.apnsToken.toLowerCase();
   const apnsTopic = input.apnsTopic ?? null;
+  const onlyAppId = input.appId ?? null;
 
   const id = await db.transaction(async (tx) => {
-    const existing = await tx.query.notificationDestinations.findFirst({
+    if (onlyAppId) {
+      // Held until commit, so the App cannot be deleted under the insert.
+      const [app] = await tx
+        .select({ id: schema.apps.id })
+        .from(schema.apps)
+        .where(eq(schema.apps.id, onlyAppId))
+        .for('key share');
+      if (!app) throw new AppError('App not found.', 404);
+    }
+    const registered = await tx.query.notificationDestinations.findFirst({
       where: { sessionId: input.sessionId },
       columns: {
         id: true,
+        name: true,
         enabled: true,
         disabledReason: true,
         apnsToken: true,
         apnsTopic: true,
+        onlyAppId: true,
       },
     });
+    const existing =
+      registered?.onlyAppId === onlyAppId ? registered : undefined;
+    const replaced = existing ? undefined : registered;
     // A new device joins auto-add groups. Lock them before the delete below
     // cascades into memberships: group row, then member rows is the order
     // `updateGroup` and `deleteGroup` use, so they cannot deadlock with this.
-    const autoAddGroupIds = existing ? [] : await lockAutoAddGroups(tx);
+    // An app made for one App joins none.
+    const autoAddGroupIds =
+      existing || onlyAppId ? [] : await lockAutoAddGroups(tx);
     await tx
       .delete(schema.notificationDestinations)
       .where(
         and(
-          eq(schema.notificationDestinations.apnsToken, apnsToken),
+          replaced
+            ? or(
+                eq(schema.notificationDestinations.id, replaced.id),
+                eq(schema.notificationDestinations.apnsToken, apnsToken),
+              )
+            : eq(schema.notificationDestinations.apnsToken, apnsToken),
           existing
             ? sql`${schema.notificationDestinations.id} <> ${existing.id}`
             : undefined,
@@ -1197,6 +1246,7 @@ export async function registerDevice(
       apnsToken,
       apnsEnvironment: input.apnsEnvironment,
       apnsTopic,
+      onlyAppId,
       e2eKeyId: input.e2eKeyId,
       e2eKeyCiphertext: encryptDeviceKey(destinationId, input.e2eKey),
     };
@@ -1206,9 +1256,14 @@ export async function registerDevice(
         .set(values)
         .where(eq(schema.notificationDestinations.id, destinationId));
     } else {
-      await tx
-        .insert(schema.notificationDestinations)
-        .values({ id: destinationId, name, ...values });
+      await tx.insert(schema.notificationDestinations).values({
+        id: destinationId,
+        ...values,
+        name: replaced?.name ?? name,
+        ...(replaced && !replaced.enabled && replaced.disabledReason === 'user'
+          ? { enabled: false, disabledReason: 'user' as const }
+          : {}),
+      });
       await joinGroups(tx, autoAddGroupIds, destinationId);
     }
     return destinationId;
@@ -1289,7 +1344,26 @@ async function joinGroups(
     .onConflictDoNothing();
 }
 
-async function assertDestinationsExist(ids: string[]): Promise<string[]> {
+/** An app made for one App: no group, route or direct send may name it. */
+async function refuseOneAppDevice(
+  destinations: { name: string; onlyAppId: string | null }[],
+): Promise<void> {
+  const device = destinations.find((row) => row.onlyAppId !== null);
+  if (!device?.onlyAppId) return;
+  const app = await db.query.apps.findFirst({
+    where: { id: device.onlyAppId },
+    columns: { name: true },
+  });
+  const params = { name: device.name, app: app?.name ?? device.onlyAppId };
+  throw new AppError(
+    `"${params.name}" is an app made for "${params.app}". It gets that App's notifications without a route, and no others.`,
+    409,
+    { code: 'notifications.deviceOnlyOneApp', params },
+  );
+}
+
+/** Check that groups may hold these destinations. */
+async function assertGroupable(ids: string[]): Promise<string[]> {
   const unique = [...new Set(ids)];
   if (unique.length > MAX_GROUP_MEMBERS) {
     throw new AppError(
@@ -1300,9 +1374,10 @@ async function assertDestinationsExist(ids: string[]): Promise<string[]> {
   if (unique.length === 0) return unique;
   const found = await db.query.notificationDestinations.findMany({
     where: { id: { in: unique } },
-    columns: { id: true },
+    columns: { id: true, name: true, onlyAppId: true },
   });
   if (found.length !== unique.length) notFound('Destination');
+  await refuseOneAppDevice(found);
   return unique;
 }
 
@@ -1339,9 +1414,7 @@ export async function createGroup(input: {
   autoAddDevices?: boolean;
   destinationIds?: string[];
 }): Promise<GroupView> {
-  const destinationIds = await assertDestinationsExist(
-    input.destinationIds ?? [],
-  );
+  const destinationIds = await assertGroupable(input.destinationIds ?? []);
   const id = newNotificationId();
   await db.transaction(async (tx) => {
     await tx.insert(schema.notificationGroups).values({
@@ -1377,7 +1450,7 @@ export async function updateGroup(input: {
   const destinationIds =
     input.destinationIds === undefined
       ? undefined
-      : await assertDestinationsExist(input.destinationIds);
+      : await assertGroupable(input.destinationIds);
   await db.transaction(async (tx) => {
     const values = {
       ...(input.name !== undefined
@@ -1511,9 +1584,10 @@ async function routeValues(
   } else {
     const destination = await db.query.notificationDestinations.findFirst({
       where: { id: input.targetId },
-      columns: { id: true },
+      columns: { id: true, name: true, onlyAppId: true },
     });
     if (!destination) notFound('Destination');
+    await refuseOneAppDevice([destination]);
   }
   const name = input.name?.trim() ? cleanName(input.name, 'Route name') : null;
   return {
@@ -2008,6 +2082,7 @@ export async function sendTestNotification(
     kind: TEST_KIND,
     push,
     target: { type: 'destination', id: destination.id },
+    test: true,
   });
   return { id: result.id };
 }
@@ -2038,7 +2113,8 @@ export const AGENT_SENDER: DirectSender = {
  * - `channel`: as that Channel, without its token: the same body rules,
  *   declared kinds, dedupe scope and routing as a token push.
  * - `group` / `destination`: from the sender, never routed. It reaches the
- *   destination, or the group's enabled members. `kind` is a free label
+ *   destination, or the group's enabled members, but never an app made for
+ *   one App, which hears only from that App. `kind` is a free label
  *   (default `message`), and dedupe keys are scoped to the sending user, or
  *   shared by all platform sends.
  */
@@ -2079,9 +2155,10 @@ export async function sendNotification(input: {
   } else {
     const destination = await db.query.notificationDestinations.findFirst({
       where: { id: to.id },
-      columns: { id: true, enabled: true },
+      columns: { id: true, name: true, enabled: true, onlyAppId: true },
     });
     if (!destination) notFound('Destination');
+    await refuseOneAppDevice([destination]);
     if (!destination.enabled) {
       throw new AppError('Enable the destination before sending to it.', 409);
     }

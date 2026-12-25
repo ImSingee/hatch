@@ -48,14 +48,12 @@ app: {
   and `app.native` in a web App.
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
-- Only the Android app implements any yet: `widget`, `live-activity` and
-  `alarm`.
-  Declare a capability only when the user asks for it, and build the App so
-  it works without it (below).
+- Hatch's native iOS app (iOS 17 and later) and its Android app offer
+  `widget` and `live-activity`, and the Android app `alarm`; no shell offers
+  any other capability yet. Declare one only when the user asks for it, and
+  build the App so it works without it (below).
 - `widget` and `live-activity` are used from the backend:
-  [Home-screen widgets and Live Activities](glance.md). The platform side
-  works today, and Android phones show them; iPhones do once their app
-  implements them.
+  [Home-screen widgets and Live Activities](glance.md).
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
 
 ## Granting

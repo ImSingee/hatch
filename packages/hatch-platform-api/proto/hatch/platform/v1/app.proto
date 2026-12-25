@@ -1436,6 +1436,12 @@ message AppLiveActivity {
   string started_at = 8;
   string updated_at = 9;
   optional string ended_at = 10;
+  // RFC 3339: the time iOS orders this activity's content by, which its last
+  // push carries as `timestamp`. It can be ahead of the clock (each change
+  // moves it on by a second at least), and an ended activity's is never
+  // before the time of this answer. For a device that updates or ends the
+  // activity itself; never the time to show a person, which is updated_at.
+  string push_at = 11;
 }
 
 message ListAppLiveActivitiesRequest {

@@ -108,6 +108,30 @@ describe('host contract', () => {
       expect(() => readHello(value)).toThrow(HostContractError);
   });
 
+  it('knows the application of one App by the App it names, whole', () => {
+    const app = {
+      origin: 'https://Hatch.example.test',
+      id: 'a1',
+      slug: 'seed-swap',
+      name: 'Seed swap',
+    };
+    const served = hello({ min: 1, max: 1 });
+    expect(readHello(served).app).toBeUndefined();
+    expect(readHello({ ...served, app }).app).toEqual({
+      ...app,
+      origin: 'https://hatch.example.test',
+    });
+    // Never the whole platform UI in its place.
+    for (const bad of [
+      null,
+      { ...app, origin: 'http://hatch.example.test' },
+      { ...app, id: '' },
+    ])
+      expect(() => readHello({ ...served, app: bad })).toThrow(
+        HostContractError,
+      );
+  });
+
   it('keeps only the capabilities this version knows', () => {
     expect(
       readHello(

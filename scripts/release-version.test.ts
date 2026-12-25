@@ -46,7 +46,7 @@ describe('setReleaseVersion', () => {
       // iOS takes the core version; everything else takes the full one.
       const version = path === 'mobile/app.config.ts' ? '2.3.4' : '2.3.4-rc.1';
       const quoted = new RegExp(`['"]${version.replaceAll('.', '\\.')}['"]`);
-      const ours = path === 'clients/desktop/Cargo.lock' ? 2 : 1;
+      const ours = path === 'clients/desktop/Cargo.lock' ? 4 : 1;
       expectedLines[path] = Array(ours).fill(expect.stringMatching(quoted));
     }
 
@@ -54,7 +54,7 @@ describe('setReleaseVersion', () => {
     expect(changedLines).toEqual(expectedLines);
     // Dependencies that share a version string stay untouched.
     const lock = await read('clients/desktop/Cargo.lock');
-    expect(lock.match(/version = "2\.3\.4-rc\.1"/g)).toHaveLength(2);
+    expect(lock.match(/version = "2\.3\.4-rc\.1"/g)).toHaveLength(4);
   });
 
   it('rejects versions that are not semver', async () => {

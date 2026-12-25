@@ -1,0 +1,587 @@
+[
+  {
+    "appearance": "light",
+    "colors": {
+      "background": "#EDEBE6",
+      "foreground": "#1E2230",
+      "card": "#FFFFFF",
+      "primary": "#3F51C7",
+      "secondary": "#F6F5F1",
+      "muted": "#F6F5F1",
+      "muted-foreground": "#4F5666",
+      "border": "#ECEAE4",
+      "destructive": "#B91C1C",
+      "card-foreground": "#1E2230",
+      "popover": "#FFFFFF",
+      "popover-foreground": "#1E2230",
+      "primary-foreground": "#FFFFFF",
+      "secondary-foreground": "#1E2230",
+      "input": "#D5D1C8",
+      "ring": "#1E2230",
+      "destructive-foreground": "#FFFFFF",
+      "destructive-text": "#B91C1C",
+      "surface-panel": "rgba(255, 255, 255, 0.72)",
+      "surface-dock": "rgba(255, 255, 255, 0.82)",
+      "surface-widget": "rgba(255, 255, 255, 0.8)",
+      "surface-window": "#FAF9F6",
+      "surface-bubble": "#F3F2EE",
+      "surface-sunken": "#E4E2DC",
+      "surface-hover": "rgba(30, 34, 48, 0.06)",
+      "surface-pressed": "rgba(30, 34, 48, 0.1)",
+      "surface-scrim": "rgba(30, 34, 48, 0.45)",
+      "hairline": "rgba(30, 34, 48, 0.14)",
+      "composer-border": "#DEDBD3",
+      "glass-edge": "#FFFFFF",
+      "on-fill": "#FFFFFF",
+      "ground-accent": "#DCE0F5",
+      "ground-warm": "#F1DFD3",
+      "ground-fresh": "#DCEADF"
+    },
+    "ramps": {
+      "primary": {
+        "shades": [
+          "#F0F1FB",
+          "#E4E7F7",
+          "#C9CEEF",
+          "#9FA8E3",
+          "#7985D8",
+          "#5A69CF",
+          "#3F51C7",
+          "#3544A7",
+          "#2B3787",
+          "#212A67"
+        ]
+      },
+      "neutral": {
+        "shades": [
+          "#FAF9F6",
+          "#F6F5F1",
+          "#ECEAE4",
+          "#DEDBD3",
+          "#B9B6AE",
+          "#8A8F9C",
+          "#4F5666",
+          "#3A4050",
+          "#2B3040",
+          "#1E2230"
+        ]
+      },
+      "red": {
+        "shades": [
+          "#F9EDED",
+          "#F5DFDF",
+          "#EBBFBF",
+          "#DC8E8E",
+          "#CE6060",
+          "#C33C3C",
+          "#B91C1C",
+          "#9B1818",
+          "#7E1313",
+          "#600F0F"
+        ]
+      },
+      "orange": {
+        "shades": [
+          "#FAF0EC",
+          "#F6E4DD",
+          "#EECABB",
+          "#E1A086",
+          "#D47A55",
+          "#CB5C2E",
+          "#C2410C",
+          "#A3370A",
+          "#842C08",
+          "#652206"
+        ]
+      },
+      "amber": {
+        "shades": [
+          "#F9F1EB",
+          "#F5E7DD",
+          "#EACFBA",
+          "#DAA984",
+          "#CB8753",
+          "#BF6B2B",
+          "#B45309",
+          "#974608",
+          "#7A3806",
+          "#5E2B05"
+        ]
+      },
+      "green": {
+        "shades": [
+          "#ECF5EF",
+          "#DEEDE4",
+          "#BDDBC9",
+          "#8AC09E",
+          "#5BA677",
+          "#369258",
+          "#15803D",
+          "#126C33",
+          "#0E5729",
+          "#0B4320"
+        ]
+      },
+      "teal": {
+        "shades": [
+          "#ECF4F3",
+          "#DDECEB",
+          "#BCD9D6",
+          "#87BBB7",
+          "#579F9A",
+          "#318982",
+          "#0F766E",
+          "#0D635C",
+          "#0A504B",
+          "#083D39"
+        ]
+      },
+      "blue": {
+        "shades": [
+          "#EBF3F7",
+          "#DCEAF2",
+          "#B8D5E5",
+          "#81B4D0",
+          "#4F96BD",
+          "#267EAE",
+          "#0369A1",
+          "#035887",
+          "#02476D",
+          "#023754"
+        ]
+      },
+      "violet": {
+        "shades": [
+          "#F5EFFE",
+          "#EDE3FC",
+          "#DAC8FA",
+          "#BE9DF6",
+          "#A375F2",
+          "#8E56F0",
+          "#7C3AED",
+          "#6831C7",
+          "#5427A1",
+          "#401E7B"
+        ]
+      },
+      "pink": {
+        "shades": [
+          "#FAEDF2",
+          "#F6DFE8",
+          "#EDBED2",
+          "#DF8CAE",
+          "#D25D8E",
+          "#C73874",
+          "#BE185D",
+          "#A0144E",
+          "#81103F",
+          "#630C30"
+        ]
+      }
+    },
+    "glance": {
+      "foreground": "#1E2230",
+      "muted": "#4F5666",
+      "primary": "#3544A7",
+      "destructive": "#B91C1C",
+      "red": "#9B1818",
+      "orange": "#A3370A",
+      "amber": "#974608",
+      "green": "#126C33",
+      "teal": "#0D635C",
+      "blue": "#035887",
+      "violet": "#6831C7",
+      "pink": "#A0144E"
+    }
+  },
+  {
+    "appearance": "dark",
+    "colors": {
+      "background": "#17191F",
+      "foreground": "#ECEAE4",
+      "card": "#21242C",
+      "primary": "#3F51C7",
+      "secondary": "#2A2D37",
+      "muted": "#2A2D37",
+      "muted-foreground": "#A3A8B4",
+      "border": "#333743",
+      "destructive": "#B91C1C",
+      "card-foreground": "#ECEAE4",
+      "popover": "#21242C",
+      "popover-foreground": "#ECEAE4",
+      "primary-foreground": "#FFFFFF",
+      "secondary-foreground": "#ECEAE4",
+      "input": "#494C56",
+      "ring": "#ECEAE4",
+      "destructive-foreground": "#FFFFFF",
+      "destructive-text": "#E3A4A4",
+      "surface-panel": "rgba(33, 36, 44, 0.72)",
+      "surface-dock": "rgba(33, 36, 44, 0.82)",
+      "surface-widget": "rgba(33, 36, 44, 0.8)",
+      "surface-window": "#262933",
+      "surface-bubble": "#2C303A",
+      "surface-sunken": "#212228",
+      "surface-hover": "rgba(236, 234, 228, 0.06)",
+      "surface-pressed": "rgba(236, 234, 228, 0.1)",
+      "surface-scrim": "rgba(0, 0, 0, 0.45)",
+      "hairline": "rgba(236, 234, 228, 0.14)",
+      "composer-border": "#3E424E",
+      "glass-edge": "rgba(236, 234, 228, 0.08)",
+      "on-fill": "#FFFFFF",
+      "ground-accent": "#262C48",
+      "ground-warm": "#3E2926",
+      "ground-fresh": "#1F332F"
+    },
+    "ramps": {
+      "primary": {
+        "shades": [
+          "#262B43",
+          "#292F53",
+          "#2D366A",
+          "#323E86",
+          "#3846A0",
+          "#3B4CB4",
+          "#3F51C7",
+          "#8C97DD",
+          "#B2B9E9",
+          "#CFD4F1"
+        ]
+      },
+      "neutral": {
+        "shades": [
+          "#262933",
+          "#2A2D37",
+          "#333743",
+          "#3E424E",
+          "#5A5F6B",
+          "#767B87",
+          "#A3A8B4",
+          "#C2C4C8",
+          "#D8D8D7",
+          "#ECEAE4"
+        ]
+      },
+      "red": {
+        "shades": [
+          "#38232A",
+          "#472228",
+          "#5E2126",
+          "#791F23",
+          "#931E20",
+          "#A71D1E",
+          "#B91C1C",
+          "#D57777",
+          "#E3A4A4",
+          "#EEC6C6"
+        ]
+      },
+      "orange": {
+        "shades": [
+          "#392827",
+          "#492B24",
+          "#61301F",
+          "#7E3519",
+          "#9A3A14",
+          "#AF3E10",
+          "#C2410C",
+          "#DA8D6D",
+          "#E7B39E",
+          "#F0D0C2"
+        ]
+      },
+      "amber": {
+        "shades": [
+          "#372B27",
+          "#463023",
+          "#5C371E",
+          "#763F18",
+          "#8F4712",
+          "#A24D0D",
+          "#B45309",
+          "#D2986B",
+          "#E1BA9D",
+          "#ECD4C2"
+        ]
+      },
+      "green": {
+        "shades": [
+          "#1F322F",
+          "#1E3B30",
+          "#1C4933",
+          "#1A5936",
+          "#186939",
+          "#16753B",
+          "#15803D",
+          "#73B38B",
+          "#A1CCB1",
+          "#C5DFCF"
+        ]
+      },
+      "teal": {
+        "shades": [
+          "#1E3036",
+          "#1D393D",
+          "#1A4546",
+          "#175452",
+          "#14625E",
+          "#116C66",
+          "#0F766E",
+          "#6FADA8",
+          "#9FC8C5",
+          "#C3DDDB"
+        ]
+      },
+      "blue": {
+        "shades": [
+          "#1D2E3E",
+          "#1A3549",
+          "#15405B",
+          "#104C70",
+          "#0B5884",
+          "#076193",
+          "#0369A1",
+          "#68A5C7",
+          "#9AC3D9",
+          "#C0DAE8"
+        ]
+      },
+      "violet": {
+        "shades": [
+          "#2F2749",
+          "#382A5C",
+          "#452D79",
+          "#56319C",
+          "#6535BD",
+          "#7137D6",
+          "#7C3AED",
+          "#B089F4",
+          "#CBB0F8",
+          "#DECEFB"
+        ]
+      },
+      "pink": {
+        "shades": [
+          "#392233",
+          "#482138",
+          "#601F40",
+          "#7C1D48",
+          "#971B51",
+          "#AB1957",
+          "#BE185D",
+          "#D8749E",
+          "#E5A3BE",
+          "#EFC5D7"
+        ]
+      }
+    },
+    "glance": {
+      "foreground": "#ECEAE4",
+      "muted": "#A3A8B4",
+      "primary": "#8C97DD",
+      "destructive": "#E3A4A4",
+      "red": "#E3A4A4",
+      "orange": "#DA8D6D",
+      "amber": "#D2986B",
+      "green": "#73B38B",
+      "teal": "#6FADA8",
+      "blue": "#68A5C7",
+      "violet": "#B089F4",
+      "pink": "#D8749E"
+    }
+  },
+  {
+    "appearance": "light",
+    "colors": {
+      "background": "#EDEBE6",
+      "foreground": "#1E2230",
+      "card": "#FFFFFF",
+      "primary": "#FFD400",
+      "secondary": "#F6F5F1",
+      "muted": "#F6F5F1",
+      "muted-foreground": "#4F5666",
+      "border": "#ECEAE4",
+      "destructive": "#B91C1C",
+      "card-foreground": "#1E2230",
+      "popover": "#FFFFFF",
+      "popover-foreground": "#1E2230",
+      "primary-foreground": "#1E2230",
+      "secondary-foreground": "#1E2230",
+      "input": "#D5D1C8",
+      "ring": "#1E2230",
+      "destructive-foreground": "#FFFFFF",
+      "destructive-text": "#B91C1C",
+      "surface-panel": "rgba(255, 255, 255, 0.72)",
+      "surface-dock": "rgba(255, 255, 255, 0.82)",
+      "surface-widget": "rgba(255, 255, 255, 0.8)",
+      "surface-window": "#FAF9F6",
+      "surface-bubble": "#F3F2EE",
+      "surface-sunken": "#E4E2DC",
+      "surface-hover": "rgba(30, 34, 48, 0.06)",
+      "surface-pressed": "rgba(30, 34, 48, 0.1)",
+      "surface-scrim": "rgba(30, 34, 48, 0.45)",
+      "hairline": "rgba(30, 34, 48, 0.14)",
+      "composer-border": "#DEDBD3",
+      "glass-edge": "#FFFFFF",
+      "on-fill": "#FFFFFF",
+      "ground-accent": "#FFF7D1",
+      "ground-warm": "#F1DFD3",
+      "ground-fresh": "#DCEADF"
+    },
+    "ramps": {
+      "primary": {
+        "shades": [
+          "#FFFCEB",
+          "#FFF9DB",
+          "#FFF3B8",
+          "#FFEA80",
+          "#FFE14D",
+          "#FFDA24",
+          "#FFD400",
+          "#D6B200",
+          "#AD9000",
+          "#856E00"
+        ]
+      },
+      "neutral": {
+        "shades": [
+          "#FAF9F6",
+          "#F6F5F1",
+          "#ECEAE4",
+          "#DEDBD3",
+          "#B9B6AE",
+          "#8A8F9C",
+          "#4F5666",
+          "#3A4050",
+          "#2B3040",
+          "#1E2230"
+        ]
+      },
+      "red": {
+        "shades": [
+          "#F9EDED",
+          "#F5DFDF",
+          "#EBBFBF",
+          "#DC8E8E",
+          "#CE6060",
+          "#C33C3C",
+          "#B91C1C",
+          "#9B1818",
+          "#7E1313",
+          "#600F0F"
+        ]
+      },
+      "orange": {
+        "shades": [
+          "#FAF0EC",
+          "#F6E4DD",
+          "#EECABB",
+          "#E1A086",
+          "#D47A55",
+          "#CB5C2E",
+          "#C2410C",
+          "#A3370A",
+          "#842C08",
+          "#652206"
+        ]
+      },
+      "amber": {
+        "shades": [
+          "#F9F1EB",
+          "#F5E7DD",
+          "#EACFBA",
+          "#DAA984",
+          "#CB8753",
+          "#BF6B2B",
+          "#B45309",
+          "#974608",
+          "#7A3806",
+          "#5E2B05"
+        ]
+      },
+      "green": {
+        "shades": [
+          "#ECF5EF",
+          "#DEEDE4",
+          "#BDDBC9",
+          "#8AC09E",
+          "#5BA677",
+          "#369258",
+          "#15803D",
+          "#126C33",
+          "#0E5729",
+          "#0B4320"
+        ]
+      },
+      "teal": {
+        "shades": [
+          "#ECF4F3",
+          "#DDECEB",
+          "#BCD9D6",
+          "#87BBB7",
+          "#579F9A",
+          "#318982",
+          "#0F766E",
+          "#0D635C",
+          "#0A504B",
+          "#083D39"
+        ]
+      },
+      "blue": {
+        "shades": [
+          "#EBF3F7",
+          "#DCEAF2",
+          "#B8D5E5",
+          "#81B4D0",
+          "#4F96BD",
+          "#267EAE",
+          "#0369A1",
+          "#035887",
+          "#02476D",
+          "#023754"
+        ]
+      },
+      "violet": {
+        "shades": [
+          "#F5EFFE",
+          "#EDE3FC",
+          "#DAC8FA",
+          "#BE9DF6",
+          "#A375F2",
+          "#8E56F0",
+          "#7C3AED",
+          "#6831C7",
+          "#5427A1",
+          "#401E7B"
+        ]
+      },
+      "pink": {
+        "shades": [
+          "#FAEDF2",
+          "#F6DFE8",
+          "#EDBED2",
+          "#DF8CAE",
+          "#D25D8E",
+          "#C73874",
+          "#BE185D",
+          "#A0144E",
+          "#81103F",
+          "#630C30"
+        ]
+      }
+    },
+    "glance": {
+      "foreground": "#1E2230",
+      "muted": "#4F5666",
+      "primary": "#856E00",
+      "destructive": "#B91C1C",
+      "red": "#9B1818",
+      "orange": "#A3370A",
+      "amber": "#974608",
+      "green": "#126C33",
+      "teal": "#0D635C",
+      "blue": "#035887",
+      "violet": "#6831C7",
+      "pink": "#A0144E"
+    }
+  }
+]

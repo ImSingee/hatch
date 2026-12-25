@@ -97,8 +97,8 @@ final class GlanceActionTests: XCTestCase {
         }
 
         func start(
-            appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
-            runApp: @escaping HeadlessAppStart, failed: @escaping HeadlessEngineFailure
+            instance: String?, appId: String, capability: String, params: [String: Any],
+            handlers: [String: HeadlessHostCall], runApp: @escaping HeadlessAppStart, failed: @escaping HeadlessEngineFailure
         ) async throws -> HeadlessEngineHandle {
             await hold?.wait()
             if delay > 0 { await GlanceActionTests.pause(delay) }
@@ -371,8 +371,8 @@ final class GlanceActionTests: XCTestCase {
         }
 
         func start(
-            appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
-            runApp: @escaping HeadlessAppStart, failed: @escaping HeadlessEngineFailure
+            instance: String?, appId: String, capability: String, params: [String: Any],
+            handlers: [String: HeadlessHostCall], runApp: @escaping HeadlessAppStart, failed: @escaping HeadlessEngineFailure
         ) async throws -> HeadlessEngineHandle {
             lock.withLock {
                 _starts.append(appId)
