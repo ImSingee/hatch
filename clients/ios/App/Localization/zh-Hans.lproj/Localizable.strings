@@ -13,6 +13,7 @@
 "couldNotDownload" = "无法下载文件";
 "couldNotDownloadNamed" = "无法下载“%@”";
 "downloadRefused" = "实例返回了 %d。";
+"downloadsFull" = "同时下载的文件太多，请先保存或取消前面的文件。";
 "answerNotNeeded" = "无需再回答";
 "answerNotSent" = "回答未发送";
 "answerInApp" = "请打开通知进行回答。";

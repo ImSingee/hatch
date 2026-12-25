@@ -17,6 +17,7 @@ import android.view.View
 import android.webkit.GeolocationPermissions
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
+import android.webkit.MimeTypeMap
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
@@ -33,6 +34,7 @@ import androidx.annotation.RequiresApi
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import dev.hatch.shell.AcceptedFiles
 import dev.hatch.shell.AppOpenFailure
 import dev.hatch.shell.AppSessions
 import dev.hatch.shell.DownloadFile
@@ -166,7 +168,7 @@ class WebAppRunner(
     /** Asks the user for files with the system's picker; the answer comes once, null for none. False when no picker opened. */
     private val pickFiles: (Intent, (List<Uri>?) -> Unit) -> Boolean,
     private val downloads: Downloads,
-) : ShownRunner {
+) : ShownRunner, Downloads.Page {
     /** It shows the instance's own pages, not an App's. */
     private val pages = scope == WebSurface.Scope.Pages
 
@@ -212,8 +214,9 @@ class WebAppRunner(
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
-            // A new window navigates this view, where the rules below decide it.
-            setSupportMultipleWindows(false)
+            // A new window is asked for ([Chrome.onCreateWindow]), so `window.open`
+            // never answers the page's own.
+            setSupportMultipleWindows(true)
             javaScriptCanOpenWindowsAutomatically = false
             allowFileAccess = false
             allowContentAccess = false
@@ -222,9 +225,6 @@ class WebAppRunner(
         webView.webChromeClient = Chrome()
         if (pages) {
             webView.settings.userAgentString += " ${InstancePages.USER_AGENT_TOKEN}"
-            // Without windows `window.open` answers the page's own, which its
-            // script would then write over; with them it is refused below.
-            webView.settings.setSupportMultipleWindows(true)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 back = PageBack(webView)
             } else {
@@ -295,6 +295,7 @@ class WebAppRunner(
     override fun stop() {
         if (stopped) return
         stopped = true
+        downloads.left(this)
         failStart("Stopped.")
         cancelDialog()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) back?.end()
@@ -302,6 +303,7 @@ class WebAppRunner(
         webView.webViewClient = WebViewClient()
         webView.webChromeClient = null
         release(webView)
+        endLeaving()
         webView.destroy()
         WebProfiles.end(profile)
     }
@@ -396,10 +398,6 @@ class WebAppRunner(
             return nothing()
         }
 
-        /** A navigation with no content leaves the page as it was. */
-        private fun nothing() =
-            WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
-
         override fun onPageStarted(view: WebView, url: String, favicon: Bitmap?) {
             policy.committed(url)
             // A POST sent on to another page (307) is reported only here, once that page is in the view.
@@ -484,6 +482,38 @@ class WebAppRunner(
         }
     }
 
+    /** An App's window on its way out of the app: it shows nothing, and only says where it was to go. */
+    private var leaving: WebView? = null
+
+    private fun leaveIn(window: WebView.WebViewTransport): Boolean {
+        endLeaving()
+        val view = WebView(activity)
+        leaving = view
+        WebViewCompat.setProfile(view, profile)
+        view.webViewClient =
+            object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                    if (leaving === view && !stopped) follow(policy.decideNewWindow(request.url.toString()), request.url.toString())
+                    // Not from its own call.
+                    main.post { if (leaving === view) endLeaving() }
+                    return true
+                }
+
+                override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest) = nothing()
+            }
+        window.webView = view
+        return true
+    }
+
+    private fun endLeaving() {
+        leaving?.destroy()
+        leaving = null
+    }
+
+    /** A navigation with no content leaves the page as it was. */
+    private fun nothing() =
+        WebResourceResponse("text/plain", "utf-8", 204, "No Content", emptyMap(), ByteArrayInputStream(ByteArray(0)))
+
     private fun followInNewWindow(url: String) {
         when (val decision = policy.decideNewWindow(url)) {
             Decision.Load -> webView.loadUrl(url)
@@ -501,13 +531,13 @@ class WebAppRunner(
     private fun save(url: String) {
         when {
             url.startsWith("blob:") ->
-                downloads.start(origin) { directory ->
+                downloads.start(origin, this) { directory ->
                     val file = File(directory, Downloads.PARTIAL)
                     val type = files.read(url, file)
                     downloads.finish(file, files.nameOf(url), type)
                 }
             url.startsWith("data:") ->
-                downloads.start(origin) { directory ->
+                downloads.start(origin, this) { directory ->
                     val file = File(directory, Downloads.PARTIAL)
                     val type =
                         withContext(Dispatchers.IO) {
@@ -535,7 +565,7 @@ class WebAppRunner(
         val agent = webView.settings.userAgentString
         val asker = synchronized(askers) { askers.remove(url) }?.takeIf { policy.ownPath(it) != null }
         var within = asker != null
-        downloads.start(origin) { directory ->
+        downloads.start(origin, this) { directory ->
             downloads.get(
                 url,
                 directory,
@@ -583,12 +613,14 @@ class WebAppRunner(
         }
 
         /**
-         * A page of the instance has one window: the link the user followed
-         * to a new one goes by the rules in place, and a script's window
-         * (a sign-in's popup) does not open.
+         * An App's new window always leaves the app. A page of the instance
+         * has one window: the link the user followed to a new one goes by the
+         * rules in place, and a script's window (a sign-in's popup) does not
+         * open.
          */
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
-            if (!pages || !isUserGesture) return false
+            if (stopped || !isUserGesture) return false
+            if (!pages) return leaveIn(resultMsg.obj as WebView.WebViewTransport).also { resultMsg.sendToTarget() }
             view.requestFocusNodeHref(
                 Handler(Looper.getMainLooper()) { link ->
                     link.data.getString("url")?.takeIf { it.isNotEmpty() && !stopped }?.let(::followInNewWindow)
@@ -602,6 +634,9 @@ class WebAppRunner(
         override fun onShowFileChooser(view: WebView, picked: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
             if (stopped || !isOnScreen) return false
             val intent = params.createIntent()
+            val types = AcceptedFiles.types(params.acceptTypes.orEmpty().toList(), MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
+            intent.type = types.singleOrNull() ?: "*/*"
+            if (types.size > 1) intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
             if (params.mode == FileChooserParams.MODE_OPEN_MULTIPLE) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
             isPicking =
                 pickFiles(intent) { files ->

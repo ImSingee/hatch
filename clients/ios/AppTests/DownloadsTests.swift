@@ -151,7 +151,7 @@ final class DownloadsTests: XCTestCase {
         defer { instance.close() }
         let downloads = Self.downloads()
         func fetch(_ path: String) {
-            downloads.fetch(URL(string: instance.origin + path)!, from: instance.origin, token: "token-1") {
+            _ = downloads.fetch(URL(string: instance.origin + path)!, from: instance.origin, token: "token-1") {
                 XCTFail("the session still works")
             }
         }
@@ -168,6 +168,111 @@ final class DownloadsTests: XCTestCase {
         XCTAssertEqual(held(downloads), [:])
     }
 
+    /// A download ends while the failure of another stands above the
+    /// progress: the failure stays until it is read, then the file is saved.
+    func testAFailureStandsWhileAnotherDownloadEnds() async throws {
+        let (file, gone) = ("/api/agent/attachments/at_1", "/api/agent/attachments/at_2")
+        let instance = try await LoopbackInstance(
+            answering: "/", with: 200, body: "",
+            files: [
+                file: ("200 OK\r\nContent-Disposition: attachment; filename=a.txt", "hello"), gone: ("404 Not Found", ""),
+            ])
+        defer { instance.close() }
+        let downloads = Self.downloads()
+        instance.hold(file)
+        for path in [file, gone] {
+            XCTAssertTrue(downloads.fetch(URL(string: instance.origin + path)!, from: instance.origin, token: "token-1") {})
+            try await waitUntil { alert != nil && !Self.top.isBeingPresented }
+        }
+        try await waitUntil { alert?.message == HostText.downloadRefused.text(404) }
+        let failure = try XCTUnwrap(alert)
+        instance.release()
+        try await waitUntil { held(downloads) == ["a.txt": "hello"] }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertIdentical(alert, failure)
+        failure.dismiss(animated: false)
+        try await waitUntil { picker != nil }
+        XCTAssertNotNil(picker)
+    }
+
+    private static let page = "/app/notes/embed/"
+    /// Saves `count` files the page makes, `0.txt` and on; WebKit takes the
+    /// last of those asked for in one go only.
+    private static func saves(_ count: Int, _ name: String = "") -> String {
+        """
+        for (let i = 0; i < \(count); i++) setTimeout(() => {
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(new Blob(['x'])); link.download = '\(name)' + i + '.txt'; link.click();
+        }, i * 100); true
+        """
+    }
+
+    /// What a page starts while the user does not see it waits until they
+    /// do, or goes with the page.
+    func testAHiddenAppsDownloadWaitsForTheUserToSeeIt() async throws {
+        let instance = try await LoopbackInstance(answering: Self.page, with: 200, body: "<p>Notes")
+        defer { instance.close() }
+        for seen in [true, false] {
+            let downloads = Self.downloads()
+            let runner = try WebAppRunnerTests().runner(
+                on: instance, opening: Self.page, scope: .app(target: Self.page), downloads: downloads)
+            defer { runner.stop() }
+            try await runner.start()
+            let web = try XCTUnwrap(runner.view as? WKWebView)
+            web.isHidden = true
+            try await web.evaluateJavaScript(Self.saves(1))
+            try await waitUntil { held(downloads) == ["0.txt": "x"] }
+            try await Task.sleep(nanoseconds: 1_200_000_000)
+            XCTAssertNil(Self.root.presentedViewController)
+            if !seen { runner.stop() }
+            web.isHidden = false
+            try await waitUntil { picker != nil || !seen }
+            XCTAssertEqual(held(downloads), seen ? ["0.txt": "x"] : [:])
+            if seen { try await close(XCTUnwrap(picker)) }
+        }
+        XCTAssertNil(Self.root.presentedViewController)
+    }
+
+    /// A page may not have more under way than fits, which is said once. The
+    /// user who cancels gives up what else it has waiting, and WebKit's
+    /// download goes with it.
+    func testCancelingDropsThePagesOthersAndTooManyIsSaid() async throws {
+        let export = "/api/app/a1/app/export"
+        let instance = try await LoopbackInstance(
+            answering: Self.page, with: 200, body: "<p>Notes",
+            files: [export: ("200 OK\r\nContent-Type: text/csv", "a,b")])
+        defer { instance.close() }
+        let downloads = Self.downloads()
+        let runner = try WebAppRunnerTests().runner(
+            on: instance, opening: Self.page, scope: .app(target: Self.page), downloads: downloads)
+        defer { runner.stop() }
+        try await runner.start()
+        let web = try XCTUnwrap(runner.view as? WKWebView)
+        try await web.evaluateJavaScript(Self.saves(1))
+        try await waitUntil { picker != nil }
+        let first = try XCTUnwrap(picker)
+        try await web.evaluateJavaScript(Self.saves(21, "more"))
+        try await waitUntil { alert != nil }
+        XCTAssertEqual(alert?.message, HostText.downloadsFull.text())
+        try await waitUntil { held(downloads).count == 20 }
+        // The page asks for its last one.
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(held(downloads).count, 20)
+        alert?.dismiss(animated: false)
+        first.delegate?.documentPickerWasCancelled?(first)
+        first.dismiss(animated: false)
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertNil(Self.root.presentedViewController)
+        XCTAssertEqual(held(downloads), [:])
+
+        instance.hold(export)
+        try await web.evaluateJavaScript("{const a = document.createElement('a'); a.href = '\(export)'; a.download = ''; a.click()}; true")
+        try await waitUntil { !downloads.kept.isEmpty }
+        downloads.stopAll(from: instance.origin)
+        XCTAssertTrue(downloads.kept.isEmpty)
+        instance.release()
+    }
+
     /// Signing out takes away what waits to be saved.
     func testLeavingTheInstanceStopsItsDownloads() async throws {
         let file = "/api/agent/attachments/at_1"
@@ -175,7 +280,7 @@ final class DownloadsTests: XCTestCase {
             answering: "/", with: 200, body: "", files: [file: ("200 OK\r\nContent-Type: text/plain", "hello")])
         defer { instance.close() }
         let downloads = Self.downloads()
-        downloads.fetch(URL(string: instance.origin + file)!, from: instance.origin, token: "token-1") {}
+        _ = downloads.fetch(URL(string: instance.origin + file)!, from: instance.origin, token: "token-1") {}
         try await waitUntil { picker != nil }
         downloads.stopAll(from: instance.origin)
         try await waitUntil { Self.root.presentedViewController == nil }

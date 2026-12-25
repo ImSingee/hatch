@@ -620,12 +620,11 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         }
     }
 
-    override fun download(url: String, origin: String, token: String) {
+    override fun download(url: String, origin: String, token: String): Boolean =
         downloads.start(origin, refused = { appsUnauthorized(origin, token) }) { directory ->
             // The session goes to the file's own address only: a redirect is an answer that is no file.
             downloads.get(url, directory, headers = { address -> if (address == url) mapOf("Authorization" to "Bearer $token") else null })
         }
-    }
 
     override fun showLicenses(): Boolean {
         val screen = screen ?: return false

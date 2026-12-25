@@ -18,6 +18,8 @@
     <string name="download_refused">The instance answered %1$s.</string>
     <string name="download_lost">The download was interrupted. Try again.</string>
     <string name="download_not_saved">The file could not be written there. Try another place.</string>
+    <string name="download_too_many">Too many files are on their way. Save or cancel those first.</string>
+    <string name="download_gone">The file is no longer on this device. Download it again.</string>
     <string name="download_no_picker">This device has no app to save files with.</string>
     <string name="not_signed_in_title">Not signed in to %1$s</string>
     <string name="not_signed_in_message">Sign in to that instance in Hatch, then open the link again.</string>

@@ -681,7 +681,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         return await UIApplication.shared.open(url)
     }
 
-    func download(_ url: URL, from origin: String, token: String) {
+    func download(_ url: URL, from origin: String, token: String) -> Bool {
         downloads.fetch(url, from: origin, token: token) { [weak self] in
             guard let self, self.instances.expire(origin: origin, token: token) else { return }
             self.instanceHost(start: .picker)

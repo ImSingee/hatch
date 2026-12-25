@@ -204,7 +204,10 @@ final class WebSurfaceTests: XCTestCase {
         XCTAssertEqual(answer(404, nil, "application/json"), .save, "it says why not")
         XCTAssertEqual(answer(200, nil, "application/json"), .drop)
         XCTAssertEqual(answer(204, nil, "application/pdf"), .drop)
-        XCTAssertEqual(page.decideNewWindow(file), .load)
+        // A new window always leaves for the browser, a webhook's page among them.
+        for address in [file, "\(Self.origin)/api/app/a1/hook/page"] {
+            XCTAssertEqual(page.decideNewWindow(address), .external(address))
+        }
         // A frame inside the page shows what it loads.
         XCTAssertEqual(
             page.answer(file, isTopFrame: false, status: 200, disposition: nil, type: "text/csv", shows: true), .show)

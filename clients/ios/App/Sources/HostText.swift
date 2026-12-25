@@ -8,7 +8,7 @@ enum HostText: String, CaseIterable {
     case openOnTitle, openOnLink, openOnPush
     case notSignedInTitle, notSignedInMessage
     case couldNotStart, couldNotOpenTitle, couldNotOpenMessage
-    case downloading, couldNotDownload, couldNotDownloadNamed, downloadRefused
+    case downloading, couldNotDownload, couldNotDownloadNamed, downloadRefused, downloadsFull
     case answerNotNeeded, answerNotSent, answerInApp
     case noticesTitle
 

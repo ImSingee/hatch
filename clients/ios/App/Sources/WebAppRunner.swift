@@ -10,7 +10,7 @@ import WebKit
 /// instance's pages (`WebSurface`). Its cookies live in a store no other view shares and
 /// nothing keeps, so the browser session ends with the view.
 @MainActor
-final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDelegate {
+final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDelegate, DownloadPage {
     nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "apps")
     /// How long signing in and loading the App's page may take.
     nonisolated static let startLimit: TimeInterval = 60
@@ -136,6 +136,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     func stop() {
         stopped = true
         endAwaited()
+        downloads.left(self)
         failStart("Stopped.")
         cancelDialog()
         observation = nil
@@ -216,7 +217,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
 
     private func awaitFile(_ url: String) {
         guard policy.awaitsFile(url) else { return }
-        awaited = downloads.expect(from: policy.origin) { [weak self] in self?.webView.stopLoading() }
+        awaited = downloads.expect(from: policy.origin, for: self) { [weak self] in self?.webView.stopLoading() }
     }
 
     private func endAwaited(why: String? = nil) {
@@ -267,13 +268,13 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
-        downloads.take(download, from: policy.origin)
+        downloads.take(download, from: policy.origin, for: self)
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
         let awaited = navigationResponse.isForMainFrame ? awaited : nil
         if awaited != nil { self.awaited = nil }
-        downloads.take(download, from: policy.origin, awaited: awaited)
+        downloads.take(download, from: policy.origin, for: self, awaited: awaited)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {

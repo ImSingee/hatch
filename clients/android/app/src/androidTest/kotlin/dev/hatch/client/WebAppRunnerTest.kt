@@ -127,6 +127,9 @@ class WebAppRunnerTest {
     /** What was offered to save: its name and type; the file goes where [place] says. */
     private val offered = CopyOnWriteArrayList<Pair<String, String>>()
 
+    /** How the user answers the picker: with a place, with none, or not yet. */
+    private var answer: (() -> Uri?)? = { Uri.fromFile(place) }
+
     /** What the user was told of downloads that failed. */
     private val failures = CopyOnWriteArrayList<Pair<String?, String>>()
     private val place by lazy { File(activity.cacheDir, "saved-by-test") }
@@ -140,7 +143,7 @@ class WebAppRunnerTest {
 
                 override fun saveFile(name: String, type: String): Boolean {
                     offered += name to type
-                    Handler(Looper.getMainLooper()).post { downloads.picked(Uri.fromFile(place)) }
+                    answer?.let { answer -> Handler(Looper.getMainLooper()).post { downloads.picked(answer()) } }
                     return true
                 }
             }
@@ -161,6 +164,9 @@ class WebAppRunnerTest {
 
     /** The links the last view opened led to. */
     private val links = CopyOnWriteArrayList<String>()
+
+    /** Where the last view sent the user out of the app. */
+    private val left = CopyOnWriteArrayList<String>()
 
     /** Why the last view's session ended. */
     private val ends = CopyOnWriteArrayList<String>()
@@ -183,6 +189,7 @@ class WebAppRunnerTest {
         val ended = CompletableDeferred<String>()
         code = null
         links.clear()
+        left.clear()
         ends.clear()
         withContext(Dispatchers.Main) {
             val handoff =
@@ -204,7 +211,10 @@ class WebAppRunnerTest {
                         ends += it
                         ended.complete(it)
                     },
-                    { ended.complete("left to $it") },
+                    {
+                        left += it
+                        ended.complete("left to $it")
+                    },
                     {
                         links += it
                         ended.complete("linked to $it")
@@ -373,6 +383,108 @@ class WebAppRunnerTest {
         }
         assertNull(failure)
         assertEquals(emptyList(), File(activity.cacheDir, "downloads-test").walk().filter { it.isFile }.toList())
+    }
+
+    /** Frames come and go in a page that stays: it still hands over what it makes. */
+    @Test
+    fun aPageStillSavesWhatItMadeAfterManyFramesCame() {
+        val failure = open { surface ->
+            val web = (surface as ViewGroup).getChildAt(0) as WebView
+            web.evaluateJavascript(
+                "(async()=>{for(let i=0;i<70;i++){const f=document.createElement('iframe');f.srcdoc='<p>'+i;" +
+                    "const on=new Promise((r)=>f.onload=r);document.body.append(f);await on;f.remove()}" +
+                    "const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['hello']));a.download='made.txt';a.click()})()",
+                null,
+            )
+            withTimeoutOrNull(30_000) { while (offered.isEmpty() && failures.isEmpty()) delay(50) }
+            assertEquals(listOf("made.txt" to "text/plain"), offered.toList(), "$failures")
+        }
+        assertNull(failure)
+    }
+
+    /** A new window leaves for the browser, wherever it leads; the page stays. */
+    @Test
+    fun anAppsNewWindowLeavesTheApp() {
+        val hook = "${instance.origin}/api/app/a1/hook/page"
+        for (page in
+            listOf(
+                "<a target='_blank' href='$hook' style='position:fixed;inset:0'>Open",
+                "<div onclick=\"window.open('$hook')\" style='position:fixed;inset:0'>Open",
+            )) {
+            instance.answers[PAGE] = Instance.Answer(200, body = page)
+            val failure = open { surface ->
+                val web = (surface as ViewGroup).getChildAt(0) as WebView
+                // Until the page takes input.
+                withTimeoutOrNull(10_000) {
+                    while (left.isEmpty()) {
+                        tap(web)
+                        delay(500)
+                    }
+                }
+                assertEquals(hook, left.firstOrNull(), page)
+                assertEquals(instance.origin + PAGE, web.url)
+            }
+            assertNull(failure)
+        }
+        assertTrue("/api/app/a1/hook/page" !in instance.asked)
+    }
+
+    /** What a page starts while the user does not see it waits until they do, or goes with the page. */
+    @Test
+    fun aHiddenAppsDownloadWaitsForTheUserToSeeIt() {
+        val save = "{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['hello']));a.download='made.txt';a.click()}"
+        val gone = "location.href='/api/app/a1/app/gone'"
+        for (seen in listOf(true, false)) {
+            offered.clear()
+            failures.clear()
+            val failure = open { surface ->
+                val web = (surface as ViewGroup).getChildAt(0) as WebView
+                surface.visibility = View.INVISIBLE
+                web.evaluateJavascript(save, null)
+                delay(500)
+                web.evaluateJavascript(gone, null)
+                delay(2_000)
+                assertEquals(emptyList(), offered.toList())
+                assertEquals(emptyList(), failures.toList())
+                if (!seen) return@open
+                surface.visibility = View.VISIBLE
+                withTimeoutOrNull(5_000) { while (offered.isEmpty() || failures.isEmpty()) delay(50) }
+                assertEquals(1, offered.size)
+                assertEquals(1, failures.size)
+            }
+            assertNull(failure)
+            runBlocking { delay(1_000) }
+        }
+        assertEquals(emptyList(), offered.toList())
+        assertEquals(emptyList(), failures.toList())
+    }
+
+    /** The user cancels one of a page's files: the others that wait go too. One too many is said, once. */
+    @Test
+    fun cancelingOneDropsThePagesOthersAndTooManyIsSaid() {
+        fun saves(count: Int) =
+            "for(let i=0;i<$count;i++){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['x']));a.download=i+'.txt';a.click()}"
+        answer = null
+        val failure = open { surface ->
+            val web = (surface as ViewGroup).getChildAt(0) as WebView
+            // Chromium takes ten a second from one page.
+            repeat(3) {
+                web.evaluateJavascript(saves(10), null)
+                delay(1_500)
+            }
+            withTimeoutOrNull(10_000) { while (offered.isEmpty() || failures.isEmpty()) delay(50) }
+            assertEquals(1, offered.size)
+            assertEquals(1, failures.size, "$failures")
+            downloads.picked(null)
+            delay(1_000)
+            assertEquals(1, offered.size)
+            // The next one is asked again.
+            web.evaluateJavascript(saves(1), null)
+            withTimeoutOrNull(5_000) { while (offered.size < 2) delay(50) }
+            assertEquals(2, offered.size)
+            downloads.picked(null)
+        }
+        assertNull(failure)
     }
 
     /** The instance's own page: it moves between the pages the app shows, never to the API, an App or another site. */

@@ -1134,7 +1134,9 @@ origin, and refuses any other address with an error:
 | `/api/agent/attachments/<id>`                 | a file sent with a chat message          |
 | `/api/app/<id>/download?mode=source\|repo\|…` | an App's files, its Git repository, etc. |
 
-It answers `{ opened: true }` as the download begins. The name is the one the
+It answers `{ opened: true }` as the download begins, and `{ opened: false }`
+when the host starts none now (on a phone, with 20 of the UI's under way or
+waiting to be saved); the UI says so. The name is the one the
 instance's `Content-Disposition` gives, reduced to one plain file name. The
 session goes to that address only: a redirect is an answer that is no file.
 The host itself says when a download fails, and why; the UI hears nothing more
@@ -1152,7 +1154,10 @@ On a phone, the file waits in the app's own temporary files until it is whole.
 Then the system's file picker asks where it goes, and may rename it: iOS asks
 once for all the files that came together, Android for one after another. It
 asks only while the app is on screen; until then the file waits. Canceling the
-picker discards the file, as does the app's end before the user picked.
+picker discards the file, as does the app's end before the user picked. On
+Android the picker may still come back with a document then, and the host says
+that the file is gone. A document the user picked to write over is theirs: only
+one that held nothing is deleted when the file cannot be saved.
 "Downloading…" with Cancel shows for a download that takes longer than a
 moment. Signing out also discards a file still waiting to be saved.
 
@@ -1167,6 +1172,15 @@ to the App's backend (`/api/app/…`) saves a file, says when the instance
 refused it, and otherwise leaves the page as it is. Such a download goes on
 after the App closes (on iOS once the backend has answered: until then it is a
 load of the App's page). An App whose page has not shown yet downloads nothing.
+
+On a phone a page may start downloads without a tap, so they stay within
+bounds. What it starts while its App is off screen runs, but shows nothing (no
+picker, no progress, one failure at most) until the user sees the App again,
+and goes with the App. When the user cancels a picker or "Downloading…", the
+page's files that wait to be saved go too. Each page has room for 20 files
+under way or waiting; the host says once that another did not start. A new
+window (`target="_blank"`, `window.open`) downloads nothing: it always leaves
+for the browser.
 
 On a phone an answer of the backend is a file when it is an attachment, or of
 any type but a page, JSON or plain text, which is what an action answers. An

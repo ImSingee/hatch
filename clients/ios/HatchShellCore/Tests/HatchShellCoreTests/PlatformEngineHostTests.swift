@@ -25,8 +25,11 @@ final class PlatformEngineHostTests: XCTestCase {
             return true
         }
         var downloads: [[String]] = []
-        func download(_ url: URL, from origin: String, token: String) {
+        /// Whether another download may start.
+        var takesDownloads = true
+        func download(_ url: URL, from origin: String, token: String) -> Bool {
             downloads.append([url.absoluteString, origin, token])
+            return takesDownloads
         }
         func showLicenses() -> Bool { true }
         func languageChanged(_ language: String?) { languages.append(language) }
@@ -512,6 +515,9 @@ final class PlatformEngineHostTests: XCTestCase {
             } catch is PlatformEngineHost.Refusal {}
         }
         XCTAssertEqual(services.downloads, [[file, origin, "token-1"]])
+        services.takesDownloads = false
+        let full = try await object(engine, .urlOpen, ["url": file, "mode": "download"])
+        XCTAssertEqual(full["opened"] as? Bool, false)
         XCTAssertTrue(services.opened.isEmpty)
     }
 

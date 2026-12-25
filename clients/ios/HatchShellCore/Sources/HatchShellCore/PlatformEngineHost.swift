@@ -16,7 +16,7 @@ public protocol ShellServices: AnyObject {
     func open(_ url: URL, inApp: Bool) async -> Bool
     /// Fetches a file of `origin` with the session's `token`, and lets the
     /// user pick where it is saved; it says itself when that fails.
-    func download(_ url: URL, from origin: String, token: String)
+    func download(_ url: URL, from origin: String, token: String) -> Bool
     /// Shows the open source notices of what the app bundles.
     func showLicenses() -> Bool
     /// The user's language as the instance stores it, nil to follow the
@@ -294,8 +294,7 @@ public final class PlatformEngineHost {
             guard let origin, let session = instances.session(for: origin),
                 let file = DownloadFile.address(input["url"] as? String ?? "", origin: origin)
             else { throw Refusal(message: "This is not a file of the instance.") }
-            services?.download(file, from: origin, token: session.token)
-            return true
+            return services?.download(file, from: origin, token: session.token) ?? false
         }
         guard let text = input["url"] as? String, text.utf8.count <= 8192, let url = URL(string: text),
             let scheme = url.scheme?.lowercased(), ["https", "http", "mailto", "tel"].contains(scheme)

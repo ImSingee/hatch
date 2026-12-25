@@ -24,8 +24,12 @@ import org.json.JSONObject
  * main thread.
  */
 class PageFiles(webView: WebView) {
-    /** The frames that can be asked, with the origin the WebView gives each. */
-    private val frames = ArrayDeque<Pair<String, JavaScriptReplyProxy>>()
+    /** A frame that can be asked: the origin the WebView gives it, and the name its script picked. */
+    private class Frame(val origin: String, val id: String, val port: JavaScriptReplyProxy)
+
+    /** The page's own, always there; the frames in it say when they go. */
+    private var main: Frame? = null
+    private val frames = ArrayDeque<Frame>()
 
     /** The names links gave their files, by address. */
     private val names = LinkedHashMap<String, String>()
@@ -40,14 +44,14 @@ class PageFiles(webView: WebView) {
             WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) &&
                 WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         ) {
-            WebViewCompat.addWebMessageListener(webView, PORT, setOf("*")) { _, message, from, _, frame ->
-                message.data?.let { heard(it, from, frame) }
+            WebViewCompat.addWebMessageListener(webView, PORT, setOf("*")) { _, message, from, isMain, port ->
+                message.data?.let { heard(it, from, isMain, port) }
             }
             WebViewCompat.addDocumentStartJavaScript(webView, SCRIPT, setOf("*"))
         }
     }
 
-    private fun heard(text: String, from: Uri, frame: JavaScriptReplyProxy) {
+    private fun heard(text: String, from: Uri, isMain: Boolean, port: JavaScriptReplyProxy) {
         val message =
             try {
                 JSONObject(text)
@@ -61,9 +65,17 @@ class PageFiles(webView: WebView) {
                 names[message.optString("url")] = message.optString("name").take(1024)
                 if (names.size > MOST) names.remove(names.keys.first())
             }
+            message.has("gone") -> frames.removeAll { it.origin == origin && it.id == message.optString("gone") }
             else -> {
-                frames.addLast(origin to frame)
-                if (frames.size > MOST) frames.removeFirst()
+                val frame = Frame(origin, message.optString("here"), port)
+                if (isMain) {
+                    // Another page: the frames of the one before are gone.
+                    main = frame
+                    frames.clear()
+                } else {
+                    frames.addLast(frame)
+                    if (frames.size > MOST) frames.removeFirst()
+                }
             }
         }
     }
@@ -75,7 +87,7 @@ class PageFiles(webView: WebView) {
     suspend fun read(url: String, file: File): String {
         val inner = url.removePrefix("blob:")
         val origin = if (inner.startsWith("null/")) "null" else inner.split('/').take(3).joinToString("/")
-        val asked = frames.filter { it.first == origin }.map { it.second }
+        val asked = (listOfNotNull(main) + frames).filter { it.origin == origin }.map { it.port }
         if (asked.isEmpty()) throw IOException("No frame can hand over the file.")
         val id = ++lastRead
         val answers = Channel<JSONObject>(Channel.UNLIMITED)
@@ -109,7 +121,7 @@ class PageFiles(webView: WebView) {
     private companion object {
         const val PORT = "hatchFiles"
 
-        /** How many frames and names are remembered. */
+        /** How many frames of a page, and names, are remembered. */
         const val MOST = 50
 
         /** How much of an address names a file: a `data:` one holds it all. */
@@ -119,8 +131,8 @@ class PageFiles(webView: WebView) {
 
         /**
          * Keeps each file a page gives a `blob:` address for as long as the
-         * address, and a while after: pages take it back as soon as they
-         * clicked. A link that is not in the page is clicked without an event
+         * address, a while after (pages take it back as soon as they
+         * clicked), and until a read that began by then ends. A link that is not in the page is clicked without an event
          * the document sees.
          */
         val SCRIPT =
@@ -128,7 +140,8 @@ class PageFiles(webView: WebView) {
             (() => {
               const port = window.$PORT;
               if (!port) return;
-              const kept = new Map();
+              const me = Math.random().toString(36).slice(2);
+              const kept = new Map(), reading = new Map();
               const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
               URL.createObjectURL = function (made) {
                 const url = create.call(URL, made);
@@ -155,8 +168,12 @@ class PageFiles(webView: WebView) {
               };
               port.onmessage = (message) => {
                 const { id, url, from } = JSON.parse(message.data);
-                const file = kept.get(url);
+                const read = reading.get(id) || { file: kept.get(url) };
+                const file = read.file;
                 if (!file) return;
+                clearTimeout(read.over);
+                read.over = setTimeout(() => reading.delete(id), $NEXT_MILLIS * 2);
+                reading.set(id, read);
                 const answer = (data) =>
                   port.postMessage(JSON.stringify({ id, type: file.type, size: file.size, data }));
                 const reader = new FileReader();
@@ -164,7 +181,10 @@ class PageFiles(webView: WebView) {
                 reader.onerror = () => answer('');
                 reader.readAsDataURL(file.slice(from, from + ${384 * 1024}));
               };
-              port.postMessage('{}');
+              const say = (what) => port.postMessage(JSON.stringify({ [what]: me }));
+              addEventListener('pagehide', () => say('gone'));
+              addEventListener('pageshow', (event) => { if (event.persisted) say('here'); });
+              say('here');
             })();
             """
                 .trimIndent()
