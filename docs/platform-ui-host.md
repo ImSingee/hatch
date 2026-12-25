@@ -2673,8 +2673,8 @@ Not in this slice:
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
-  it but pages, commands and `standalone`, the iOS host (`clients/ios`) serves it all but camera capture,
-  the Android host (`clients/android`) all but that
+  it but pages, commands and `standalone`, the iOS host (`clients/ios`) serves it all but camera capture
+  and `consents`, the Android host (`clients/android`) all but camera capture
   and push so far (neither has a menu for `commands`, nor makes
   applications of one App, `standalone`), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,

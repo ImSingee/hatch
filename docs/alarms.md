@@ -73,7 +73,8 @@ account's directory, written before the system is told. An alarm that rang
 for the last time leaves it; a repeating one goes on. How long one rings, and
 what becomes of one that is late, is each system's own. A client that starts
 drops the alarms of an App without the user's consent, should their removal
-not have been written; consents that cannot be read end nothing.
+not have been written; consents that cannot be read end nothing. So it does
+with those of an instance whose sign-out it stopped in, before any rings.
 
 An alarm at a time of day moves with the zone; one at a moment does not.
 Where that time has just passed in the new zone, one without weekdays rings,

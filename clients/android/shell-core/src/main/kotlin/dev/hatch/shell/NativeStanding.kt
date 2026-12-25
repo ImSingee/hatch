@@ -35,7 +35,7 @@ class NativeStanding(
     private val io: CoroutineContext = Dispatchers.IO,
     private val failed: (Exception) -> Unit = {},
 ) {
-    /** What the account's user allows the Apps on this device now. */
+    /** What the account's user allows the Apps on this device now. Throws [IOException] when that cannot be read: it is not nothing. */
     suspend fun consents(account: DeviceAccount): List<NativeConsentEntry> = withContext(io) { store(account).entries() }
 
     /** The user took the consent back, or it ended; false when that could not be written, so the App may still use it. */
@@ -64,7 +64,14 @@ class NativeStanding(
     suspend fun check(origin: String) {
         val (token, user) = session(origin) ?: return
         val account = DeviceAccount(origin, user.id)
-        val apps = holders(account) + consents(account).map { it.appId }
+        val consented =
+            try {
+                consents(account)
+            } catch (error: IOException) {
+                failed(error)
+                emptyList()
+            }
+        val apps = holders(account) + consented.map { it.appId }
         for (appId in apps) {
             val app =
                 try {

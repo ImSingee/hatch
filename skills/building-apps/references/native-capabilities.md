@@ -55,11 +55,11 @@ app: {
   [Home-screen widgets, Live Activities and the menu bar](glance.md). The
   platform side of `menu-bar` works today; Macs draw the item once Hatch for
   Mac ships its part.
+- `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
 - `background-task` is for work that lives on the device: sending what was
   saved offline, or fetching ahead. The phone decides when it runs. Work that
   can run on the server belongs in an App task:
   [Background tasks on the device](background-tasks.md).
-- `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
 
 An icon on a phone's home screen that opens the App is no capability and needs
 nothing from the App: any App with a UI can have one. Run

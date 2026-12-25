@@ -1,6 +1,7 @@
 package dev.hatch.shell
 
 import dev.hatch.app.core.NativeConsentEntry
+import java.io.IOException
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -185,7 +186,11 @@ class PlatformEngineHost(
             HostCall.ConsentsList ->
                 mapOf(
                     "consents" to
-                        services.consents(account()).map {
+                        try {
+                            services.consents(account())
+                        } catch (error: IOException) {
+                            throw Refusal(error.message ?: "The consents cannot be read.")
+                        }.map {
                             mapOf("appId" to it.appId, "capability" to it.capability, "at" to it.at?.toString())
                         }
                 )

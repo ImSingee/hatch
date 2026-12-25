@@ -4,10 +4,13 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.hatch.app.core.AlarmRecord
@@ -16,6 +19,9 @@ import dev.hatch.shell.AlarmHost
 import dev.hatch.shell.AlarmKey
 import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.KeptAlarm
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -32,6 +38,7 @@ class AlarmTest {
     private val app = instrumentation.targetContext.applicationContext as HatchApplication
     private val system = app.getSystemService(NotificationManager::class.java)
     private val audio = app.getSystemService(AudioManager::class.java)
+    private val ringing = File(app.noBackupFilesDir, Alarms.RINGING_FILE)
     private val now = System.currentTimeMillis()
     private val tea = alarm("tea", "Kitchen")
     private val wake = alarm("wake", "Clock")
@@ -44,6 +51,10 @@ class AlarmTest {
 
     @Before
     fun allow() {
+        // These tests notify faster than any user is woken: the system would mute the second of two notifications that
+        // come close together, and drop the updates of one.
+        shell("settings put system notification_cooldown_enabled 0")
+        shell("settings put global max_notification_enqueue_rate 1000")
         if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
     }
 
@@ -51,8 +62,15 @@ class AlarmTest {
     fun clear() {
         onMain { listOf(tea, wake).forEach { app.shell.alarms.silence(it.first) } }
         system.cancel(OTHER)
-        eventually("nothing sounds") { !sounds() }
+        // The next test would take one that is still there for its own.
+        shell("settings delete system notification_cooldown_enabled")
+        shell("settings delete global max_notification_enqueue_rate")
+        eventually("nothing rings") { !sounds() && notices().isEmpty() }
     }
+
+    /** Runs as the shell, to its end. */
+    private fun shell(command: String) =
+        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
 
     private fun onMain(work: () -> Unit) = instrumentation.runOnMainSync(work)
 
@@ -67,6 +85,15 @@ class AlarmTest {
 
     /** Whether a player with the alarm usage runs, whoever's it is. */
     private fun sounds() = audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
+
+    /**
+     * The ids of the notifications that show what rings. Not the summary the system adds, in the same channel, as the
+     * next one comes before the last is gone: it can stay, and shows nothing.
+     */
+    private fun notices() =
+        system.activeNotifications
+            .filter { it.notification.channelId == "alarms" && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+            .map { it.id }
 
     private fun shown(alarm: Pair<AlarmKey, KeptAlarm>, channel: String = "alarms"): Notification? =
         system.activeNotifications.map { it.notification }
@@ -108,23 +135,34 @@ class AlarmTest {
     /** Only a notification that is new lights the screen of a locked phone. */
     @Test
     fun eachRingIsANewNotification() {
-        fun id() = system.activeNotifications.single { it.notification.channelId == "alarms" }.id
         ring(tea)
         eventually("it shows") { shown(tea) != null }
-        val first = id()
+        val first = notices().single()
         ring(tea)
-        eventually("only the new one shows") { system.activeNotifications.count { it.notification.channelId == "alarms" } == 1 && id() != first }
+        eventually("only the new one shows") { notices().singleOrNull().let { it != null && it != first } }
         assertTrue(sounds())
     }
 
     @Test
     fun anotherNotificationWithASoundDoesNotEndIt() {
         system.createNotificationChannel(NotificationChannel("test-sound", "Test", NotificationManager.IMPORTANCE_DEFAULT))
-        ring(tea)
-        eventually("it sounds") { sounds() }
-        Thread.sleep(1_000)
-        system.notify(OTHER, Notification.Builder(app, "test-sound").setSmallIcon(R.drawable.ic_alarm).setContentTitle("A message").build())
-        Thread.sleep(4_000)
+        val other = CountDownLatch(1)
+        val heard =
+            object : AudioManager.AudioPlaybackCallback() {
+                override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) {
+                    if (configs.any { it.audioAttributes.usage == AudioAttributes.USAGE_NOTIFICATION }) other.countDown()
+                }
+            }
+        audio.registerAudioPlaybackCallback(heard, Handler(Looper.getMainLooper()))
+        try {
+            ring(tea)
+            eventually("it sounds") { sounds() }
+            system.notify(OTHER, Notification.Builder(app, "test-sound").setSmallIcon(R.drawable.ic_alarm).setContentTitle("A message").build())
+            assertTrue(other.await(10, TimeUnit.SECONDS), "the other one sounds")
+        } finally {
+            audio.unregisterAudioPlaybackCallback(heard)
+        }
+        Thread.sleep(2_000)
         assertTrue(sounds())
     }
 
@@ -133,7 +171,7 @@ class AlarmTest {
     fun oneNobodyStoppedWasMissed() {
         val shown = Alarms.Shown(tea.first, tea.second, now - AlarmRecord.LATE_MILLIS)
         assertEquals(shown, Alarms.decode(Alarms.encode(shown)))
-        app.getSharedPreferences("alarms", Context.MODE_PRIVATE).edit().putString("ringing", Json.stringify(listOf(Alarms.encode(shown)))).commit()
+        ringing.writeText(Json.stringify(listOf(Alarms.encode(shown))))
         val consents = app.shell.alarms.consents(tea.first.account)
         // Without it an alarm goes, and nothing is said.
         consents.record(tea.first.appId, AlarmHost.CAPABILITY, emptyMap())
@@ -146,6 +184,41 @@ class AlarmTest {
         assertNull(assertNotNull(shown(tea, "alarms-missed")).sound)
         assertNull(shown(tea))
         assertTrue(!sounds())
+    }
+
+    /** Written with nothing in it, one stopped on a full disk would be heard again. */
+    @Test
+    fun aStoppedOneLeavesNoFile() {
+        ring(tea)
+        assertTrue(ringing.exists())
+        stop(tea)
+        assertTrue(!ringing.exists())
+    }
+
+    /** What rings is written as soon as that can be: a process started later neither forgets one nor rings one that was stopped. */
+    @Test
+    fun whatRingsIsWrittenOnceItCanBe() {
+        // In the way of the next write.
+        val partial = File(ringing.path + ".partial")
+        fun written() = if (ringing.exists()) (Json.parse(ringing.readText()) as List<*>).map { Alarms.decode(it as String)!!.key } else emptyList()
+        try {
+            assertTrue(partial.mkdir())
+            ring(tea)
+            assertEquals(emptyList(), written())
+            onMain { assertTrue(!app.shell.alarms.remembers(tea.first.account)) }
+            partial.delete()
+            eventually("it is written") { written() == listOf(tea.first) }
+            onMain { assertTrue(app.shell.alarms.remembers(tea.first.account)) }
+            ring(wake)
+
+            assertTrue(partial.mkdir())
+            stop(tea)
+            assertEquals(listOf(tea.first, wake.first), written())
+            partial.delete()
+            eventually("the stopped one is gone") { written() == listOf(wake.first) }
+        } finally {
+            partial.delete()
+        }
     }
 
     private companion object {
