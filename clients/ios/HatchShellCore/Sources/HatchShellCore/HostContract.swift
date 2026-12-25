@@ -34,6 +34,11 @@ public enum HostContract {
         case instancesSelect = "hatch.host.instances.select"
         case signInBegin = "hatch.host.signIn.begin"
         case signInCancel = "hatch.host.signIn.cancel"
+        // The application of one App: the macOS app's alone.
+        case standaloneGet = "hatch.host.standalone.get"
+        case standaloneCreate = "hatch.host.standalone.create"
+        case standaloneOpen = "hatch.host.standalone.open"
+        case standaloneRemove = "hatch.host.standalone.remove"
         // `@hatch/ui`'s own calls, granted to the UI as to every App.
         case themeGet = "hatch.theme.get"
         case navSetTitle = "hatch.nav.setTitle"
@@ -68,6 +73,7 @@ public enum HostContract {
             case .languageChanged: return .language
             case .licensesShow: return .licenses
             case .instancesChoose: return .instancesChoose
+            case .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove: return .standalone
             case .instancesList, .instancesAdd, .instancesRemove, .instancesSelect, .signInBegin, .signInCancel:
                 return .instances
             }
@@ -126,6 +132,8 @@ public enum HostContract {
         /// the app's menu: on a phone, the quick actions of the app made for
         /// one App, signed out too.
         case commands
+        /// The host makes an application of one App. A phone does not.
+        case standalone
     }
 
     /// What started an engine. Only the host's own record of it decides
@@ -150,7 +158,8 @@ public enum HostContract {
             // or receive.
             case (.sessionSignOut, .picker), (.appsOpen, .picker), (.appsAttach, .picker),
                 (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.theme, .picker),
-                (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker):
+                (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker),
+                (.standalone, .picker):
                 return false
             default: return true
             }

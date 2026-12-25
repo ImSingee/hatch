@@ -48,14 +48,14 @@ use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindow
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DestroyWindow, GWL_EXSTYLE, GWL_STYLE, GetCursorPos,
     GetWindowLongPtrW, HCBT_SETFOCUS, IsChild, IsIconic, IsWindow, IsWindowVisible, LWA_ALPHA,
-    SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW,
-    SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW,
-    ShowWindow, WH_CBT, WINDOW_EX_STYLE, WM_CAPTURECHANGED, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_NCDESTROY, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERUP,
-    WM_POINTERUPDATE, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
-    WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED,
-    WindowFromPoint,
+    SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SendMessageW, SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW,
+    SetWindowPos, SetWindowsHookExW, ShowWindow, WH_CBT, WINDOW_EX_STYLE, WM_CAPTURECHANGED,
+    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP,
+    WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_POINTERCAPTURECHANGED,
+    WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
+    WM_SETCURSOR, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_CHILD, WS_CLIPCHILDREN,
+    WS_EX_LAYERED, WindowFromPoint,
 };
 use windows::core::{BOOL, IUnknown, Interface, Result as WinResult, w};
 
@@ -876,12 +876,15 @@ impl NativeComponent for Surface {
     }
 
     /// NSH's hit test ended here: the message it answers is the App's too.
-    fn hit(&self, _x: f32, _y: f32, _size: (f32, f32)) -> bool {
-        let shows = self.slot.shown.borrow().is_some();
-        if shows {
+    /// NSH asks about points beside the surface as well, which are those of
+    /// what stands there.
+    fn hit(&self, x: f32, y: f32, (width, height): (f32, f32)) -> bool {
+        let inside = x >= 0.0 && y >= 0.0 && x < width && y < height;
+        let takes = inside && self.slot.shown.borrow().is_some();
+        if takes {
             HIT.replace(Some(self.slot.clone()));
         }
-        shows
+        takes
     }
 
     /// The App gets the message itself ([`engine_proc`]).
@@ -916,6 +919,25 @@ impl NativeComponent for Surface {
 impl Drop for Surface {
     fn drop(&mut self) {
         self.unmount();
+        // Once NSH let go of the visuals it stacked the surface with.
+        on_main(Box::new(|| {
+            if slots().is_empty() {
+                recompose();
+            }
+        }));
+    }
+}
+
+/// Has the system show again what the platform UI draws. NSH drops the
+/// window's composition with its last surface, and when no App's own is left
+/// either, Windows Server 2022 shows the window blank, whatever it
+/// draws, until its frame changes.
+fn recompose() {
+    let Some(window) = main_hwnd() else { return };
+    let how = SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+    // SAFETY: a plain call on a window of this thread.
+    if let Err(error) = unsafe { SetWindowPos(window, None, 0, 0, 0, 0, how) } {
+        log::warn!("hatch: the window was not composed again: {error}");
     }
 }
 

@@ -74,7 +74,7 @@ const definitions: readonly CliCommandDefinition[] = [
     usage:
       'app standalone <id-or-slug> --ios-bundle-id <id> --out <dir> [--name <name>] [--icon <file>] [--origin <url>] [--force] [--json]',
     description:
-      "Changes nothing on the platform. Write the folder an iPhone app of its own for this App is built from: hatch-app.json (the instance, the App, the name and the bundle id; no secret) and icon.png. Building, signing and distributing it is yours, on a Mac with your own Apple account (docs/standalone-ios.md); the platform signs nothing. --ios-bundle-id is a reverse-DNS id of your own, not under app.hatch. --name is the name on the Home Screen (default: the App's). --icon is a square PNG, best 1024 px; without it the App's own icon is used, which is at most 256 px, and an App without an icon is refused. --origin is the address the app opens (default: the one this command uses; needed in an Agent Run that reaches the platform at an internal address); http:// is taken on localhost only and works only in a Debug build. Existing files are refused with output_exists (exit 6) unless --force replaces those two. Prints {config, files, iconSize, warnings, build}.",
+      "Changes nothing on the platform. Write the folder an iPhone app of its own for this App is built from: hatch-app.json (the instance, the App, the name and the bundle id; no secret) and icon.png. Building, signing and distributing it is yours, on a Mac with your own Apple account (docs/standalone-ios.md); the platform signs nothing. --ios-bundle-id is a reverse-DNS id of your own, not under app.hatch. --name is the name on the Home Screen (default: the App's). --icon is a square PNG, best 1024 px; without it the App's own icon is used, which is at most 256 px, and an App without an icon is refused. --origin is the address the app opens (default: the one this command uses; needed in an Agent Run that reaches the platform at an internal address); http:// is taken on localhost only and works only in a Debug build. Existing files are refused with output_exists (exit 6) unless --force replaces those two. Prints {config, files, iconSize, warnings, build}; build.ios is the command that prepares the iPhone app.",
   },
   {
     path: ['app', 'runtime-trust'],
@@ -168,6 +168,24 @@ const definitions: readonly CliCommandDefinition[] = [
     usage: 'app rename <id-or-slug> --slug <new-slug> [--json]',
     description:
       "Change the App's slug, the name in its /app/<slug> address (lowercase letters, digits and hyphens, starting with a letter or digit, at most 64 characters). Nothing is rebuilt, but the App's URLs change: links, pins and dashboard widgets follow the new slug, open desks re-read widget addresses, and an App window still open at the old address moves to the new one when it next reloads. The old slug keeps reaching the App until another App takes it; the App is addressed by its id or new slug from then on (the old slug exits 5 with NOT_FOUND here). Prints {id, slug, previousSlug, changed}; renaming to the current slug changes nothing (changed is false). A slug another App holds exits 6 with APP_SLUG_TAKEN; a malformed --slug exits 2 with invalid_arguments before any request.",
+  },
+  {
+    path: ['app', 'archive'],
+    usage: 'app archive <id-or-slug> [--json]',
+    description:
+      'Take an App out of use and keep everything it has: source, deployments, data, files, settings, pins and dashboard placements. Side effects: its backend is stopped at once; its page, RPC, webhooks, tasks, schedules, widgets and docs are off, and app kv and app data-table answer NOT_FOUND, until it is brought back with app unarchive. Deploying it or rolling it back also brings it back. A release of the App in progress finishes first, so --timeout defaults to 300s. Prints {id, slug, status, changed}; archiving an archived App changes nothing (changed is false), so it is safe to repeat.',
+  },
+  {
+    path: ['app', 'unarchive'],
+    usage: 'app unarchive <id-or-slug> [--json]',
+    description:
+      'Bring an archived App back at its current deployment, with its data and settings: status becomes deployed, or draft when it was never deployed. Its schedules run again. Its backend is not started by this: it starts with the next request, or with hatch app backend start (do that for a long-running backend). This is not a version restore; for that see app rollback. --timeout defaults to 300s. Prints {id, slug, status, changed}; for an App that is not archived nothing changes (changed is false).',
+  },
+  {
+    path: ['app', 'delete'],
+    usage: 'app delete <id-or-slug> --delete-all-data [--json]',
+    description:
+      "Permanently delete an App and everything that belongs to it. There is no undo and no backup, so --delete-all-data is required (--yes is not enough) and the command never asks; app archive takes an App out of use and keeps it all. Deleted with it: its source repository and history; every deployment, build and build log; its Data Tables, SQL database, KV values and stored files; its icon; its task runs and cron history; its AI model choices and usage records; its native grants, widgets and Live Activities; the notification routes and answer routes for this App and the App as a destination; its pins and dashboard widgets for every user; its links to Agent chats; the registration of iOS apps made only for this App. Kept: notifications it already sent (until they expire), Agent chats and their files, and local checkouts. Its slug is free again. A release in progress finishes first and dropping data can take a while, so --timeout defaults to 300s. The App is archived before anything is removed: if its Data Table database cannot be dropped the command fails, the App stays archived with its record, and the same command can be run again. After outcome_unknown (exit 7), run hatch app get <id>: NOT_FOUND (exit 5) means it was deleted. Prints the deleted App's {id, slug, name}.",
   },
   {
     path: ['git-credential'],
@@ -323,17 +341,23 @@ const definitions: readonly CliCommandDefinition[] = [
       "List the home-screen widget layouts the App's backend stored with @hatch/app/glance (widgets.update), one per widget id in id order, with the glance document devices draw (its layouts per size: small, medium, large; data; route) and updatedAt. Pages hold --limit widgets (default 50); pass the printed nextCursor as --cursor for the next page. Read-only. The App changes them itself; it needs the widget native capability declared and granted. The list is empty while the App is archived or that grant is not in effect; the layouts are kept and listed again once it is.",
   },
   {
+    path: ['app', 'glance', 'menu-bar'],
+    usage: 'app glance menu-bar <id-or-slug> [--json]',
+    description:
+      "Print the App's item in the macOS menu bar, which its backend stored with @hatch/app/glance (menuBar.update): the glance document signed-in Macs draw (layouts bar and menu; data; route) and updatedAt, when it last changed. An App has at most one. With --json, item is null when it has none: also while the App is archived or its menu-bar capability is not declared and granted; the item is kept and printed again once it is. Read-only: the App changes it itself. Whether a Mac hides an item is that Mac's own setting and is not shown.",
+  },
+  {
     path: ['app', 'glance', 'activities'],
     usage:
       'app glance activities <id-or-slug> [--state active|ended|all] [--limit <1-100>] [--cursor <next-cursor>] [--json]',
     description:
-      "List the App's Live Activities, newest first: id, the App's key, state (active or ended; iOS ends an activity 8 hours after it started, and it is then listed as ended), the current glance document, staleAt, relevance, dismissAt, startedAt, updatedAt, endedAt and pushAt (the time iOS orders its content by, which can be ahead of the clock; updatedAt is when it changed). --state defaults to active; all lists both. Pages hold --limit activities (default 50); pass the printed nextCursor as --cursor for the next page. Read-only.",
+      "List the App's Live Activities, newest first: id, the App's key, state (active or ended; iOS ends an activity 8 hours after it started, and it is then listed as ended; the platform deletes one about 3 days after its end), the current glance document, staleAt, relevance, dismissAt, startedAt, updatedAt, endedAt and pushAt (the time iOS orders its content by, which can be ahead of the clock; updatedAt is when it changed). --state defaults to active; all lists both. Pages hold --limit activities (default 50); pass the printed nextCursor as --cursor for the next page. Read-only.",
   },
   {
     path: ['app', 'glance', 'end'],
     usage: 'app glance end <id-or-slug> <activity-id> [--json]',
     description:
-      "End an active Live Activity of the App. Side effect: the end is pushed to the iOS devices that hold the activity's update token and are enabled and signed in (an accepted push does not mean the device showed it); its last content stays on the lock screen until iOS removes it, and the App can no longer update it. Needs no native grant, so activities can be ended after the grant is revoked. Prints the activity and where the push went (iOS devices addressed, sent, failed; Android is always unsupported). Refused with LIVE_ACTIVITY_ENDED when it has already ended, NOT_FOUND for an unknown id.",
+      "End an active Live Activity of the App. Side effect: the end is pushed to the iOS devices that hold the activity's update token and are enabled and signed in (an accepted push does not mean the device showed it); its last content stays on the lock screen until iOS removes it, and the App can no longer update it. Android phones get no push: the Hatch app there shows the end at its next read (every 30 seconds while it is in front, every 15 minutes at best while it is closed) and removes the notification 15 minutes after the end, or 8 hours after the activity started if that is sooner. Needs no native grant, so activities can be ended after the grant is revoked. Prints the activity and where the push went (iOS devices addressed, sent, failed; Android is always unsupported). Refused with LIVE_ACTIVITY_ENDED when it has already ended, NOT_FOUND for an unknown id.",
   },
   {
     path: ['app', 'kv', 'list'],
@@ -358,6 +382,19 @@ const definitions: readonly CliCommandDefinition[] = [
     description: 'Delete an App KV entry.',
   },
   {
+    path: ['app', 'cron', 'run'],
+    usage: 'app cron run <id-or-slug> <job> [--json]',
+    description:
+      "Run one job of the manifest's cron list now and wait for it (app get --json lists the jobs with their next run in ops.cron.jobs). These are the App's cron jobs, not task schedules; for tasks use app task run. Side effect: runs App code, starting the backend when it is stopped; the schedule is unchanged. Prints the recorded run: {id, job, trigger, ok, status, target, detail, durationMs, createdAt}, with detail the first 1000 characters of the answer. A run that did not answer with a 2xx status, or not at all, exits 6 with cron_run_failed and the run in error.details.run. An unknown job, or an archived App, answers NOT_FOUND (exit 5). The backend has 5 minutes to answer, so --timeout defaults to 360s; after outcome_unknown (exit 7) look at app cron runs before running it again.",
+  },
+  {
+    path: ['app', 'cron', 'runs'],
+    usage:
+      'app cron runs <id-or-slug> [--job <name>] [--limit <1-200>] [--cursor <run-id>] [--json]',
+    description:
+      'List scheduled and manual cron runs newest first, 50 per page by default; pass the printed nextCursor as --cursor for the next page (null on the last). Runs are kept for 30 days, also those of jobs the App no longer has. A run in progress is listed once it ends.',
+  },
+  {
     path: ['app', 'data-table', 'inspect'],
     usage: 'app data-table inspect <app-id> [--table <name>]',
     description: 'Inspect App Data Table metadata.',
@@ -380,6 +417,19 @@ const definitions: readonly CliCommandDefinition[] = [
       'app data-table sql <app-id> --file <path|-> [--statement-timeout-ms <ms>]',
     description:
       'Execute the App data operation with domain limits and complete results.',
+  },
+  {
+    path: ['app', 'data-table', 'delete-database'],
+    usage:
+      'app data-table delete-database <id-or-slug> --delete-table-data [--json]',
+    description:
+      "Permanently delete the Data Table database of an App that no longer uses it, and keep the App: every table and row in it. There is no undo and no backup. --delete-table-data is required (--yes is not enough) and the command never asks. It works only on a retained database: while the App's live version has capabilities.dataTable on, it is refused with CONFLICT (exit 6), so a running App never loses the database under it; deploy a version with the capability off first. Also refused while a deployment is in progress or when there is no such database. Afterwards an earlier version that needs the database can no longer be restored with app rollback (app get shows it as rollbackBlockedReason), and a later deployment that turns the capability on again starts with an empty database. The live version notices nothing: its access to Data Tables ended when the capability was turned off. So did that of the other app data-table commands, which answer NOT_FOUND (exit 5) from then on, also while the database is retained: the output of this command is the only look at what it held. To delete rows of tables in use, run app data-table mutate. If the drop fails the App keeps its record of the database and the command can be run again. A release in progress finishes first, so --timeout defaults to 300s. Prints {id, slug, database, contents: {sizeBytes, tables: [{name, sizeBytes}]}}: what was there; contents is null when the database was already gone or could not be read.",
+  },
+  {
+    path: ['app', 'db', 'delete'],
+    usage: 'app db delete <id-or-slug> --delete-sql-data [--json]',
+    description:
+      "Permanently delete the SQL database of an App that no longer uses it, and keep the App: every table and row in it. There is no undo and no backup. --delete-sql-data is required (--yes is not enough) and the command never asks. It works only on a retained database: while the App's live version has capabilities.database on, it is refused with CONFLICT (exit 6), so a running App never loses the database under it; deploy a version with the capability off first. Also refused while a deployment is in progress or when there is no such database (APP_DATABASE_NOT_PROVISIONED). Afterwards an earlier version that needs the database can no longer be restored with app rollback (app get shows it as rollbackBlockedReason), and a later deployment that turns the capability on again starts with an empty database. The live version notices nothing: its backend has had no DATABASE_URL since the capability was turned off; app db query then answers APP_DATABASE_NOT_PROVISIONED (exit 6). If the drop fails the App keeps its record of the database and the command can be run again. A release in progress finishes first, so --timeout defaults to 300s. Prints {id, slug, database, contents: {sizeBytes, tables: [{name, sizeBytes}]}}: what was there; contents is null when the database was already gone or could not be read.",
   },
   {
     path: ['app', 'db', 'query'],
@@ -1046,6 +1096,7 @@ export const commandGroups: Readonly<Record<string, string>> = {
   'app invoke': 'Call a deployed App backend or webhook.',
   'app backend': 'Inspect and control App backend processes.',
   'app task': 'List, run and inspect App tasks and their runs.',
+  'app cron': 'Run an App cron job now and read the run history.',
   'app deployments':
     'List, follow and cancel App deployments and read their logs.',
   'app docs':
@@ -1054,10 +1105,11 @@ export const commandGroups: Readonly<Record<string, string>> = {
   'app native':
     'List, grant and revoke the native capabilities an App declares.',
   'app glance':
-    "Inspect an App's widget layouts and Live Activities, and end an activity.",
+    "Inspect an App's widget layouts, menu bar item and Live Activities, and end an activity.",
   'app kv': 'Read and write App key-value data.',
-  'app data-table': 'Inspect and change App data tables.',
-  'app db': 'Query App databases.',
+  'app data-table':
+    'Inspect and change App data tables and delete a retained database.',
+  'app db': 'Query App databases and delete a retained one.',
   'app icon': 'Show, set or clear an App icon.',
   'app release-key':
     'Rotate or revoke the release key that signs native App packages.',

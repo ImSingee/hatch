@@ -256,7 +256,9 @@ export async function runStandalone(
     warnings.push(
       `${origin} is this computer: only a Debug build in the Simulator can open it. Supply --origin for a phone.`,
     );
-  const build = `HATCH_APP_CONFIG=${shellWord(out)} clients/ios/scripts/build.sh prepare`;
+  const build = {
+    ios: `HATCH_APP_CONFIG=${shellWord(out)} clients/ios/scripts/build.sh prepare`,
+  };
   if (flags.json) {
     process.stdout.write(
       `${JSON.stringify({ config, files, iconSize: size.width, warnings, build })}\n`,
@@ -265,6 +267,6 @@ export async function runStandalone(
   }
   for (const warning of warnings) process.stderr.write(`Warning: ${warning}\n`);
   process.stdout.write(
-    `Wrote ${files.config} and ${files.icon}\n${name} (${command.bundleId}) opens ${appName} (${app.id}, ${app.slug}) on ${origin}.\nIn a checkout of Hatch, on a Mac: ${build}\n`,
+    `Wrote ${files.config} and ${files.icon}\n${name} (${command.bundleId}) opens ${appName} (${app.id}, ${app.slug}) on ${origin}.\nIn a checkout of Hatch, on a Mac: ${build.ios}\n`,
   );
 }

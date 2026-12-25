@@ -38,23 +38,26 @@ read `deploy_app` calls before.
 
 The capabilities below never had an Agent Tool.
 
-| Capability       | CLI                                                                                                 | Public API / shared behavior                                                                                                                                                                                                                    |
-| ---------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| App docs         | app docs list / get / rpc                                                                           | AppService/ListAppDocs, GetAppDoc, GetAppRpcReference; current deployment's external docs, webhook/RPC endpoints, raw Markdown, and the RPC reference generated from its proto (the API section of the manage page)                             |
-| App icon         | app icon get / set / clear                                                                          | AppService/GetAppIcon, SetAppIcon (file bytes or candidate id), ClearAppIcon; validated and re-encoded                                                                                                                                          |
-| App slug         | app rename                                                                                          | AppService/RenameApp; the manage page's rename: validation, APP_SLUG_TAKEN, old slug reaches the App until another App takes it, `dashboards.updated` event                                                                                     |
-| Image models     | image-model list / add / update / remove                                                            | ImageService/ListImageModels, CreateImageModel, UpdateImageModel, DeleteImageModel; provider keys never exposed                                                                                                                                 |
-| Providers        | provider list / get / catalog / add / update / remove / test / fetch-models                         | ProviderService, CatalogService/ListCatalogProviders; presets, write-only API keys (`hasApiKey`), test prompt                                                                                                                                   |
-| Models           | model list / add / update / enable / disable / remove / set-kind                                    | ModelService; chat and image models, catalog link, chat metadata overrides and resets, kind like the Web field                                                                                                                                  |
-| Model catalog    | model catalog list / status / refresh / settings                                                    | CatalogService/ListCatalogModels, GetCatalogStatus, RefreshCatalog, UpdateCatalogSettings                                                                                                                                                       |
-| Image generation | image generate                                                                                      | ImageService/GenerateImages; 1 to 4 one-day candidates, optional subject/glyph tile composition, hourly cap                                                                                                                                     |
-| Themes           | theme get / set / reset (personal), list / create / update / delete / check (shared library)        | ThemeService/GetTheme, SetTheme, ResetTheme for the caller's own active theme, accent and dock labels; ListThemes, CreateTheme, UpdateTheme, DeleteTheme, ValidateTheme on the shared library (presets and custom themes); clients restyle live |
-| Personal pins    | pin list / add / update / remove / reorder                                                          | PinService; the caller's App pins (several per App), dashboard pinned flags, App pin and dashboard order                                                                                                                                        |
-| Dashboards       | dashboard list / get / create / update / delete, dashboard widget available / add / layout / remove | DashboardService; settings, auto-refresh, widget placement and per-breakpoint layout; `dashboards.updated` event                                                                                                                                |
-| Agent chats      | agent session list / rename / delete                                                                | AgentService/ListSessions (paged, with each chat's activity; `--app` takes an App id or current slug), RenameSession, DeleteSession; a Run cannot delete the chat it runs in                                                                    |
-| Preferences      | preferences get / set                                                                               | PreferenceService Agent, Desk and InterfacePreferences; queue/steer default, background time, UI language                                                                                                                                       |
-| Server info      | server info                                                                                         | ServerService/GetServerInfo; commit and commit time of the running server build, as on Settings → About                                                                                                                                         |
-| Platform UI      | server platform-ui                                                                                  | ServerService/GetPlatformUiPackage; the signed platform UI package the native hosts load (version, host contract, build, digest, release key), and the package itself with `--out`                                                              |
+| Capability            | CLI                                                                                                 | Public API / shared behavior                                                                                                                                                                                                                    |
+| --------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| App docs              | app docs list / get / rpc                                                                           | AppService/ListAppDocs, GetAppDoc, GetAppRpcReference; current deployment's external docs, webhook/RPC endpoints, raw Markdown, and the RPC reference generated from its proto (the API section of the manage page)                             |
+| App icon              | app icon get / set / clear                                                                          | AppService/GetAppIcon, SetAppIcon (file bytes or candidate id), ClearAppIcon; validated and re-encoded                                                                                                                                          |
+| App slug              | app rename                                                                                          | AppService/RenameApp; the manage page's rename: validation, APP_SLUG_TAKEN, old slug reaches the App until another App takes it, `dashboards.updated` event                                                                                     |
+| App archive, delete   | app archive / unarchive / delete                                                                    | AppService/ArchiveApp, UnarchiveApp, DeleteApp; the manage page's menu. Repeating an archive or unarchive changes nothing; delete needs `--delete-all-data`, archives first and stays repeatable when the Data Table database cannot be dropped |
+| App cron              | app cron run / runs                                                                                 | AppService/RunAppCronJob, ListAppCronRuns; the Operations panel's Run now and history, plus a job filter and paging                                                                                                                             |
+| App database deletion | app db delete / app data-table delete-database                                                      | AppService/DeleteAppSqlDatabase, DeleteAppDataTableDatabase; only a database the live version no longer uses; `--delete-sql-data` / `--delete-table-data`; prints what was there                                                                |
+| Image models          | image-model list / add / update / remove                                                            | ImageService/ListImageModels, CreateImageModel, UpdateImageModel, DeleteImageModel; provider keys never exposed                                                                                                                                 |
+| Providers             | provider list / get / catalog / add / update / remove / test / fetch-models                         | ProviderService, CatalogService/ListCatalogProviders; presets, write-only API keys (`hasApiKey`), test prompt                                                                                                                                   |
+| Models                | model list / add / update / enable / disable / remove / set-kind                                    | ModelService; chat and image models, catalog link, chat metadata overrides and resets, kind like the Web field                                                                                                                                  |
+| Model catalog         | model catalog list / status / refresh / settings                                                    | CatalogService/ListCatalogModels, GetCatalogStatus, RefreshCatalog, UpdateCatalogSettings                                                                                                                                                       |
+| Image generation      | image generate                                                                                      | ImageService/GenerateImages; 1 to 4 one-day candidates, optional subject/glyph tile composition, hourly cap                                                                                                                                     |
+| Themes                | theme get / set / reset (personal), list / create / update / delete / check (shared library)        | ThemeService/GetTheme, SetTheme, ResetTheme for the caller's own active theme, accent and dock labels; ListThemes, CreateTheme, UpdateTheme, DeleteTheme, ValidateTheme on the shared library (presets and custom themes); clients restyle live |
+| Personal pins         | pin list / add / update / remove / reorder                                                          | PinService; the caller's App pins (several per App), dashboard pinned flags, App pin and dashboard order                                                                                                                                        |
+| Dashboards            | dashboard list / get / create / update / delete, dashboard widget available / add / layout / remove | DashboardService; settings, auto-refresh, widget placement and per-breakpoint layout; `dashboards.updated` event                                                                                                                                |
+| Agent chats           | agent session list / rename / delete                                                                | AgentService/ListSessions (paged, with each chat's activity; `--app` takes an App id or current slug), RenameSession, DeleteSession; a Run cannot delete the chat it runs in                                                                    |
+| Preferences           | preferences get / set                                                                               | PreferenceService Agent, Desk and InterfacePreferences; queue/steer default, background time, UI language                                                                                                                                       |
+| Server info           | server info                                                                                         | ServerService/GetServerInfo; commit and commit time of the running server build, as on Settings → About                                                                                                                                         |
+| Platform UI           | server platform-ui                                                                                  | ServerService/GetPlatformUiPackage; the signed platform UI package the native hosts load (version, host contract, build, digest, release key), and the package itself with `--out`                                                              |
 
 `frontend` in `app get` reports how the live deployment's frontend runs:
 `runtime` is `web` (a React page) or `native` (NSH TSX in the platform's
@@ -195,12 +198,32 @@ screen to lay out:
   The App runs as when Apps opens it, and Apps stay reachable from the CLI
   with `app get` and their own commands.
 
+## Android widgets and Live Activities: device-bound exceptions
+
+What an App sends is on the instance, and the CLI covers it: `app glance
+widgets`, `app glance activities` and `app glance end`, with `app native
+grant` / `revoke` for who may send. Two choices exist only on the phone and
+have no CLI command:
+
+- Which App's widget a placed home-screen widget shows, chosen as it is
+  placed. The choice belongs to that launcher's widget and leaves with it.
+- Swiping an activity's notification away, which hides it on that phone and
+  does not end the activity.
+
 ## The desktop app's own updates: device-bound exception
 
 The desktop app (macOS and Windows) looks for a newer version of itself on the
 central server and replaces itself after the user agreed
 (`clients/desktop/README.md`, "Updates"). That is an installation on one
 computer: no instance knows it, so there is no RPC and no CLI command.
+
+## The application of one App: device-bound exception
+
+The macOS app makes an application of one App on the computer it runs on, with
+the App's name and icon, opens it and removes it (`hatch.host.standalone.*`,
+`docs/platform-ui-host.md`; `clients/desktop/README.md`, "The application of
+one App"). It is a bundle in that user's `~/Applications`, signed there for
+that Mac alone. No instance knows of it, so there is no RPC and no CLI command.
 
 ## Notification center: CLI only, no Agent Tool
 
@@ -635,18 +658,26 @@ revoking. The second gate of sensitive capabilities, each device user's
 consent, is kept on the device and changed only in the shell's settings: it is
 bound to the device, so it has no CLI command. No Agent Tool is added.
 
-## App widgets and Live Activities: CLI only, no Agent Tool
+## App widgets, menu bar item and Live Activities: CLI only, no Agent Tool
 
-`hatch app glance widgets|activities|end` calls `AppService/ListAppGlanceWidgets`,
+`hatch app glance widgets|menu-bar|activities|end` calls
+`AppService/ListAppGlanceWidgets`, `ListMenuBarItems`,
 `ListAppLiveActivities` and `EndAppLiveActivity`, which use the same
 `src/server/glance/service.ts` service as the App runtime endpoints under
 `/api/app/<id>/glance/` that the App's backend calls with
 `@hatch/app/glance`. There is no Web UI for them yet; the CLI is the whole
 operator surface: the stored widget layouts with their documents (while
-the App may use widgets), the Live
+the App may use widgets), the menu bar item with its document, the Live
 Activities with state, content and times, both lists paged, and ending one. Sessions,
 API keys and Run JWTs have the same authority, and ending needs no native
 grant. No Agent Tool is added.
+
+`ListMenuBarItems` without an App lists every App's item in one answer, for a
+Mac that draws them all; the CLI reads one App's, with every field, and
+`hatch app native list` tells when each was granted, which is their order.
+
+Whether a Mac hides an App's menu bar item is kept on that Mac and changed
+only there: it is bound to the device, so it has no RPC and no CLI command.
 
 Two operations are named exceptions, bound to the caller's native login
 session: `NotificationService/RegisterGlanceTokens` (the device's Live

@@ -24,6 +24,11 @@
 //! one that holds its session. A session that replaces a live one goes in
 //! the other, and the list switching to it commits the change: until then
 //! the session before stays whole, whenever the host stops.
+//!
+//! A session that a sign-out ended stays in its credential, listed as
+//! `unrevoked` and used by nothing, until the instance was asked to revoke
+//! it: a launch asks for a sign-out that stopped before that
+//! ([`InstanceStore::unrevoked`]).
 
 use crate::instance::{User, valid_token};
 use crate::origin::instance_origin;
@@ -117,12 +122,40 @@ struct Entry {
     /// Which of the origin's credentials holds it ([`credential`]).
     #[serde(default)]
     slot: u8,
+    /// Names the storage of this entry's Apps instead of `id`, once a
+    /// sign-out left something in the one before
+    /// ([`InstanceStore::renew_app_storage`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    apps: Option<String>,
+}
+
+/// A session that a sign-out ended on this device, before the instance was
+/// asked to revoke it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Unrevoked {
+    /// The credential that still holds it ([`credential`]).
+    credential: String,
+    /// Its fingerprint: the credential may hold another one since.
+    token_hash: String,
+}
+
+impl Unrevoked {
+    pub fn origin(&self) -> &str {
+        self.credential
+            .strip_suffix("|1")
+            .unwrap_or(&self.credential)
+    }
 }
 
 impl Entry {
     /// The credential that holds this entry's session.
     fn credential(&self) -> String {
         credential(&self.origin, self.slot)
+    }
+
+    /// The name of its Apps' storage.
+    fn apps(&self) -> &str {
+        self.apps.as_deref().unwrap_or(&self.id)
     }
 }
 
@@ -155,6 +188,9 @@ pub struct Forgotten {
     session: Option<Session>,
     /// Whether the list or the credential store took it.
     pub held: bool,
+    /// The session, while its credential waits for the instance to be asked:
+    /// for [`InstanceStore::finish_revoke`] once it was.
+    pub unrevoked: Option<Unrevoked>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -167,6 +203,9 @@ struct Saved {
     /// deleted from the credential store.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     unused: Vec<String>,
+    /// Sessions signed out of whose instance was not asked to revoke them yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unrevoked: Vec<Unrevoked>,
     /// Written from a list read with entries left out: the storage of
     /// those may still be in use, so no later start reads it as whole.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -239,9 +278,18 @@ fn read(text: &str) -> Read {
             renamed = true;
             new_id()
         };
+        // Never back to the storage under `id`, which it does not use.
+        let apps = entry.apps.as_ref().map(|apps| {
+            if is_id(apps) {
+                return apps.clone();
+            }
+            renamed = true;
+            new_id()
+        });
         saved.instances.push(Entry {
             id,
             origin,
+            apps,
             ..entry
         });
     }
@@ -252,6 +300,19 @@ fn read(text: &str) -> Read {
         .flatten()
         .filter_map(serde_json::Value::as_str)
         .filter_map(read_credential)
+        .collect();
+    saved.unrevoked = value
+        .get("unrevoked")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|item| serde_json::from_value::<Unrevoked>(item.clone()).ok())
+        .filter_map(|item| {
+            Some(Unrevoked {
+                credential: read_credential(&item.credential)?,
+                ..item
+            })
+        })
         .collect();
     saved.current = value
         .get("current")
@@ -321,6 +382,28 @@ impl SessionRead {
             origin: self.origin,
             name: self.name,
             got,
+        }
+    }
+}
+
+/// The read of a session still to be revoked ([`InstanceStore::unrevoked`]).
+pub struct UnrevokedRead {
+    credentials: Arc<dyn Credentials>,
+    unrevoked: Unrevoked,
+}
+
+impl UnrevokedRead {
+    /// Its token; `None` when it cannot be read, or another is there.
+    pub fn run(self) -> Option<String> {
+        let name = &self.unrevoked.credential;
+        match self.credentials.get(name) {
+            Ok(token) => {
+                token.filter(|t| valid_token(t) && fingerprint(t) == self.unrevoked.token_hash)
+            }
+            Err(error) => {
+                log::warn!("hatch: the session in {name} could not be read: {error}");
+                None
+            }
         }
     }
 }
@@ -446,6 +529,19 @@ impl InstanceStore {
         }
     }
 
+    /// Deletes every credential the list lists as unused, which may wait on
+    /// the credential store; whether none is left. A list with entries left
+    /// out deletes none ([`Self::startup`]) and cannot say.
+    pub fn delete_all_unused(&mut self) -> bool {
+        let deleted = Startup {
+            read: None,
+            ..self.startup()
+        }
+        .run();
+        self.finish_startup(deleted);
+        self.whole && self.saved.unused.is_empty()
+    }
+
     /// The read `origin`'s session needs from the credential store, if
     /// this run has not read it yet: run it without the store held, then
     /// [`Self::keep_session_read`].
@@ -480,6 +576,11 @@ impl InstanceStore {
             .any(|entry| entry.signed_in && entry.credential() == name)
     }
 
+    /// Whether `name` holds a session still to be revoked.
+    fn unrevoked_in(&self, name: &str) -> bool {
+        self.saved.unrevoked.iter().any(|u| u.credential == name)
+    }
+
     /// Whether the list was read whole, or there was none: only then does
     /// it name all the storage in use ([`Self::storage`]). A list that
     /// could not be read, or had an entry left out, names some of it.
@@ -493,20 +594,46 @@ impl InstanceStore {
         self.find(origin).map(|entry| entry.id.clone())
     }
 
-    /// Every saved instance's [`Self::storage`].
-    pub fn storages(&self) -> Vec<String> {
-        self.saved.instances.iter().map(|e| e.id.clone()).collect()
+    /// The name of the storage a saved instance's Apps have on this device:
+    /// [`Self::storage`], until a sign-out could not clear it.
+    pub fn app_storage(&self, origin: &str) -> Option<String> {
+        self.find(origin).map(|entry| entry.apps().to_owned())
     }
 
-    /// The [`Self::storage`] of every saved instance that is signed out,
+    /// Gives `origin`'s Apps new, empty storage: what a sign-out could not
+    /// move aside is met by no later sign-in, and a launch deletes it
+    /// ([`Self::left_app_storages`]; one renewed before, as named by no
+    /// entry). The instance's other storage stays: its trust store knows
+    /// what was revoked.
+    pub fn renew_app_storage(&mut self, origin: &str) {
+        let saved = self.changed(origin, |entry| entry.apps = Some(new_id()));
+        let _ = self.commit_anyway(saved);
+    }
+
+    /// The storage of Apps under an entry's own name, where the entry uses
+    /// another by now.
+    pub fn left_app_storages(&self) -> Vec<String> {
+        let renewed = self.saved.instances.iter().filter(|e| e.apps.is_some());
+        renewed.map(|e| e.id.clone()).collect()
+    }
+
+    /// Every saved instance's [`Self::storage`] and [`Self::app_storage`].
+    pub fn storages(&self) -> Vec<String> {
+        let entries = self.saved.instances.iter();
+        entries
+            .flat_map(|e| std::iter::once(e.id.clone()).chain(e.apps.clone()))
+            .collect()
+    }
+
+    /// The origin and [`Self::app_storage`] of every saved instance that is signed out,
     /// not signed in and not expired: what its Apps saved went with the
     /// sign-out (a session that expired keeps it for the next sign-in).
-    pub fn signed_out_storages(&self) -> Vec<String> {
+    pub fn signed_out_storages(&self) -> Vec<(String, String)> {
         self.saved
             .instances
             .iter()
             .filter(|e| !e.signed_in && !e.expired)
-            .map(|e| e.id.clone())
+            .map(|e| (e.origin.clone(), e.apps().to_owned()))
             .collect()
     }
 
@@ -646,6 +773,7 @@ impl InstanceStore {
                     signed_in: false,
                     token_hash: None,
                     slot: 0,
+                    apps: None,
                 },
             );
             self.commit(saved)?;
@@ -680,6 +808,7 @@ impl InstanceStore {
             return Ok(false);
         }
         let held = self.find(origin).map(Entry::credential);
+        let held = held.filter(|held| !self.unrevoked_in(held));
         let mut saved = self.saved.clone();
         saved.instances.retain(|entry| entry.origin != origin);
         if saved.current.as_deref() == Some(origin) {
@@ -760,8 +889,9 @@ impl InstanceStore {
         };
         let before = self.token(origin);
         // A live session stays in its credential until the list names the
-        // new one, in the other: replacing it changes nothing until then.
-        let slot = if entry.signed_in {
+        // new one, in the other: replacing it changes nothing until then. So
+        // does one its instance is still to be asked to revoke.
+        let slot = if entry.signed_in || self.unrevoked_in(&entry.credential()) {
             1 - entry.slot
         } else {
             entry.slot
@@ -786,6 +916,7 @@ impl InstanceStore {
             entry.slot = slot;
         });
         saved.unused.retain(|unused| unused != &name);
+        saved.unrevoked.retain(|u| u.credential != name);
         let replaced = (entry.signed_in && entry.slot != slot).then(|| entry.credential());
         if let Some(replaced) = &replaced {
             saved.unused(replaced);
@@ -812,7 +943,7 @@ impl InstanceStore {
     }
 
     /// Ends `origin`'s session at once, marked by `mark`; whether the list
-    /// or the credential store took it.
+    /// or the credential store took it. The credential is deleted.
     fn retire(&mut self, origin: &str, mark: impl FnOnce(&mut Entry)) -> bool {
         self.tokens.remove(origin);
         let Some(held) = self.find(origin).map(Entry::credential) else {
@@ -841,13 +972,33 @@ impl InstanceStore {
         true
     }
 
-    /// Forgets the session after a sign-out; the instance stays saved.
+    /// Forgets the session at a sign-out; the instance stays saved. Its
+    /// credential stays until [`Self::finish_revoke`], so that a launch can
+    /// revoke it if the host stops before that. It goes at once where the
+    /// list does not take the sign-out: a launch would find it signed in.
     pub fn forget(&mut self, origin: &str) -> Forgotten {
         let session = self.session(origin);
-        let held = self.retire(origin, |entry| {
+        let signed_out = |entry: &mut Entry| {
             entry.user = None;
             entry.expired = false;
+        };
+        let unrevoked = session.as_ref().and_then(|session| {
+            Some(Unrevoked {
+                credential: self.find(origin)?.credential(),
+                token_hash: fingerprint(&session.token),
+            })
         });
+        let listed = unrevoked.as_ref().is_some_and(|unrevoked| {
+            let mut saved = self.changed(origin, |entry| {
+                entry.signed_in = false;
+                entry.token_hash = None;
+                signed_out(entry);
+            });
+            saved.unrevoked.push(unrevoked.clone());
+            self.commit(saved).is_ok()
+        });
+        let held = listed || self.retire(origin, signed_out);
+        self.tokens.remove(origin);
         self.endings += 1;
         let entry = self.find(origin).map(|entry| entry.id.clone());
         if let Some(entry) = &entry {
@@ -859,7 +1010,39 @@ impl InstanceStore {
             ending: self.endings,
             session,
             held,
+            unrevoked: unrevoked.filter(|_| listed),
         }
+    }
+
+    /// The sessions whose instance is still to be asked to revoke them,
+    /// each with the read its token needs from the credential store: run it
+    /// without the store held (it may wait on the user), then ask the
+    /// instance, then [`Self::finish_revoke`]. None from a list not read
+    /// whole: an entry left out may name the credential.
+    pub fn unrevoked(&self) -> Vec<(Unrevoked, UnrevokedRead)> {
+        let listed = self.saved.unrevoked.iter().filter(|_| self.whole);
+        listed
+            .map(|unrevoked| {
+                let read = UnrevokedRead {
+                    credentials: self.credentials.clone(),
+                    unrevoked: unrevoked.clone(),
+                };
+                (unrevoked.clone(), read)
+            })
+            .collect()
+    }
+
+    /// The instance was asked to revoke the session, whatever it answered:
+    /// deletes its credential, unless a session since is in there.
+    pub fn finish_revoke(&mut self, unrevoked: &Unrevoked) {
+        if !self.saved.unrevoked.contains(unrevoked) {
+            return;
+        }
+        let mut saved = self.saved.clone();
+        saved.unrevoked.retain(|u| u != unrevoked);
+        saved.unused(&unrevoked.credential);
+        let _ = self.commit_anyway(saved);
+        self.delete_unused(&unrevoked.credential);
     }
 
     /// Puts back a session [`Self::forget`] ended that did not hold: the
@@ -1239,6 +1422,38 @@ pub(crate) mod tests {
         assert_eq!(next.session(b).unwrap().token, "t2");
         let text = std::fs::read_to_string(dir.path().join("instances.json")).unwrap();
         assert!(!text.contains("unused"), "{text}");
+    }
+
+    /// A sign-out stopped before its instance was asked to revoke the
+    /// session, and the user signed in again since: both sessions are whole,
+    /// and asking for the first takes nothing from the second.
+    #[test]
+    fn a_session_to_revoke_stays_beside_the_next_sign_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut saved = store(dir.path(), credentials.clone());
+        let a = "https://a.example.com";
+        saved.add(a).unwrap();
+        saved.sign_in(a, "t1", user("u1")).unwrap();
+        assert!(saved.forget(a).held);
+        // The host stops here; no launch reaches the instance either.
+        let mut saved = store(dir.path(), credentials.clone());
+        assert_eq!(saved.session(a), None);
+        saved.sign_in(a, "t2", user("u2")).unwrap();
+        let mut saved = store(dir.path(), credentials.clone());
+        let mut left = saved.unrevoked();
+        assert_eq!(left.len(), 1);
+        let (unrevoked, read) = left.pop().unwrap();
+        assert_eq!(unrevoked.origin(), a);
+        assert_eq!(read.run().as_deref(), Some("t1"));
+        saved.finish_revoke(&unrevoked);
+        assert!(saved.unrevoked().is_empty());
+        assert_eq!(saved.session(a).unwrap().token, "t2");
+        assert_eq!(credentials.0.lock().unwrap().len(), 1);
+        assert_eq!(
+            store(dir.path(), credentials).session(a).unwrap().token,
+            "t2"
+        );
     }
 
     #[test]

@@ -57,6 +57,10 @@ publish "$work/grant-probe" grant-probe
 cp -R "$native/fixtures/parts-probe" "$work/parts-probe"
 publish "$work/parts-probe" parts-probe
 
+# An App started for a tap on its widget.
+cp -R "$android/app/src/androidTest/fixtures/glance-action" "$work/glance-action"
+publish "$work/glance-action" glance-action
+
 # Pages made with the platform UI's own components.
 for page in first-frame a11y-tree; do
   (cd "$android/../.." && pnpm --silent exec tsx \

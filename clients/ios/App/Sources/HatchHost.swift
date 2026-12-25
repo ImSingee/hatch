@@ -274,7 +274,11 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
         ended(origin)
     }
 
-    func instanceHost(replaced origin: String) { ended(origin) }
+    func instanceHost(replaced origin: String) {
+        // The new session may not have been kept: nobody is signed in then.
+        forgetLanguage()
+        ended(origin)
+    }
 
     private func ended(_ origin: String) {
         shell?.sessionEnding(origin)

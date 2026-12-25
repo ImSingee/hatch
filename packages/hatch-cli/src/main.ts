@@ -13,6 +13,13 @@ import { parseNativeGrantsCommand, runNativeGrants } from './native-grants';
 import { parseGlanceCommand, runGlance } from './glance';
 import { parseDeploymentsCommand, runDeployments } from './deployments';
 import { parseDocsCommand, runDocs } from './docs';
+import { isArchiveOperation, parseArchiveCommand, runArchive } from './archive';
+import { parseCronCommand, runCron } from './cron';
+import {
+  isDeleteDatabase,
+  parseDeleteDatabaseCommand,
+  runDeleteDatabase,
+} from './delete-database';
 import { parseRenameCommand, runRename } from './rename';
 import { parseStandaloneCommand, runStandalone } from './standalone';
 import {
@@ -109,6 +116,13 @@ try {
     parseRenameCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'standalone')
     parseStandaloneCommand(args, offset);
+  if (!showHelp && name === 'app' && isArchiveOperation(operation))
+    parseArchiveCommand(args, offset);
+  if (!showHelp && name === 'app' && operation === 'cron')
+    parseCronCommand(args, offset);
+  const deleteDatabase =
+    name === 'app' && isDeleteDatabase(operation, args[offset + 2]);
+  if (!showHelp && deleteDatabase) parseDeleteDatabaseCommand(args, offset);
   if (
     !showHelp &&
     name === 'app' &&
@@ -172,6 +186,12 @@ try {
     await runRename(args, offset, controller.signal);
   else if (name === 'app' && operation === 'standalone')
     await runStandalone(args, offset, controller.signal);
+  else if (name === 'app' && isArchiveOperation(operation))
+    await runArchive(args, offset, controller.signal);
+  else if (name === 'app' && operation === 'cron')
+    await runCron(args, offset, controller.signal);
+  else if (deleteDatabase)
+    await runDeleteDatabase(args, offset, controller.signal);
   else if (
     name === 'image-model' ||
     name === 'image' ||

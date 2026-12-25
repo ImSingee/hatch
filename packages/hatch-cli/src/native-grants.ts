@@ -8,9 +8,9 @@ import {
   isNativeCapabilityId,
   normalizeNativeCapabilityParams,
 } from '../../hatch-manifest/src/native-capabilities.js';
-import { configPath, resolveCredential } from './config';
+import { configPath, type Profile, resolveCredential } from './config';
 import { type AppNativeGrantsView, platformClient } from './client';
-import { CliError, argumentsError } from './error';
+import { CliError, argumentsError, withDeadline } from './error';
 
 const ACTIONS = ['list', 'grant', 'revoke'] as const;
 type Action = (typeof ACTIONS)[number];
@@ -189,10 +189,16 @@ export async function runNativeGrants(
     configPath(process.env, command.config),
     command.profile,
   );
-  const deadline = AbortSignal.any([
-    signal,
-    AbortSignal.timeout(command.timeoutMs),
-  ]);
+  await withDeadline(signal, command.timeoutMs, (deadline) =>
+    requestNativeGrants(command, credential, deadline),
+  );
+}
+
+async function requestNativeGrants(
+  command: NativeGrantsCommand,
+  credential: Profile,
+  deadline: AbortSignal,
+) {
   const { native } = platformClient(
     credential,
     command.timeoutMs,

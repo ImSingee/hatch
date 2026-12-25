@@ -5,7 +5,9 @@
 
 use super::{win_apps, win_links, win_menu, win_notices, win_place};
 use crate::builtin;
+use crate::paths::Paths;
 use crate::shell::DesktopHost;
+use hatch_desktop_core::applications::Applications;
 use hatch_desktop_core::chunks;
 use hatch_desktop_core::ground::Ground;
 use hatch_desktop_core::host::{Agreed, EngineStart, Question, Role};
@@ -650,6 +652,10 @@ pub fn own_app() -> Result<StandaloneApp, String> {
 
 pub fn open_in_hatch(_link: &str) -> bool {
     false
+}
+
+pub fn applications(_paths: &Paths) -> Option<Arc<dyn Applications>> {
+    None
 }
 
 pub fn come_forward() {

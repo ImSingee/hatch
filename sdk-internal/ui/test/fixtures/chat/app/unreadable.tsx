@@ -16,6 +16,8 @@ const TEXTS: Record<string, string> = {
   definition: '[a]: https://example.com',
   deep: `${'>'.repeat(200)} deep`,
   fence: '```',
+  picture:
+    '<details><summary><img src="https://example.com/a.png"></summary></details>',
 };
 
 /** A reply is each text in turn, streaming until it is finished. */

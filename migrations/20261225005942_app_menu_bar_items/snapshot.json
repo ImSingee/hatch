@@ -1,0 +1,143 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "bca94a25-6123-411e-a050-46fe1a3946a4",
+  "prevIds": ["589546e6-e78e-4993-82e9-49478bbdfb1a"],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "app_menu_bar_items"],
+      "writes": [
+        "s|tbl|public.app_menu_bar_items",
+        "n|tbl|public.app_menu_bar_items",
+        "e|tbl|public.app_menu_bar_items",
+        "n|rel|public.app_menu_bar_items",
+        "n|type|public.app_menu_bar_items",
+        "n|rel|public.app_menu_bar_items_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "app_menu_bar_items"],
+      "writes": [
+        "s|fk|public.app_menu_bar_items.app_menu_bar_items_app_id_apps_id_fkey",
+        "n|fk|public.app_menu_bar_items.app_menu_bar_items_app_id_apps_id_fkey",
+        "e|fk|public.app_menu_bar_items.app_menu_bar_items_app_id_apps_id_fkey",
+        "n|con|public.app_menu_bar_items.app_menu_bar_items_app_id_apps_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.app_menu_bar_items",
+        "n|sch|public",
+        "n|tbl|public.apps",
+        "n|sch|public",
+        "n|col|public.app_menu_bar_items.app_id",
+        "n|col|public.apps.id",
+        "e|uniqueness|public.apps.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "app_menu_bar_items",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_menu_bar_items",
+        "name": "app_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_menu_bar_items",
+        "name": "document",
+        "type": "jsonb",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_menu_bar_items",
+        "name": "created_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_menu_bar_items",
+        "name": "updated_at",
+        "type": "timestamp(3) with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_menu_bar_items",
+        "name": "app_menu_bar_items_app_id_apps_id_fkey",
+        "nameExplicit": false,
+        "columns": ["app_id"],
+        "schemaTo": "public",
+        "tableTo": "apps",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "app_menu_bar_items",
+        "name": "app_menu_bar_items_pkey",
+        "columns": ["app_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

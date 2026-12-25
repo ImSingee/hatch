@@ -7,12 +7,12 @@ called "the Tauri app" below: copies of it may still be installed.
 
 ## Layout
 
-| Path          | What it is                                                                                                                                                                                                                                                |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `crates/core` | `hatch-desktop-core`, platform-neutral: instance origins, the instance list, device sign-in, the session check, and which engine runs with which calls (`host`).                                                                                          |
-| `app`         | `hatch-desktop`, a library and the binary that runs it: the built-in platform UI, the engines' channels, and the AppKit and Win32 layers (`src/platform`).                                                                                                |
-| `macos`       | How the macOS app starts: `shell` is `app` as the library `libhatch_desktop_shell.dylib`, `launcher` the small program that loads it (see "The application of one App").                                                                                  |
-| `scripts`     | `build-platform-ui.ts`, which compiles the built-in copy; `bundle-macos.sh`, `package-macos.sh` and `package-update-macos.sh`, which make the macOS app, its archives and its updates; `bundle-windows.ps1`, which makes the Windows app and its archive. |
+| Path          | What it is                                                                                                                                                                                                                                                                                          |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `crates/core` | `hatch-desktop-core`, platform-neutral: instance origins, the instance list, device sign-in, the session check, and which engine runs with which calls (`host`).                                                                                                                                    |
+| `app`         | `hatch-desktop`, a library and the binary that runs it: the built-in platform UI, the engines' channels, and the AppKit and Win32 layers (`src/platform`).                                                                                                                                          |
+| `macos`       | How the macOS app starts: `shell` is `app` as the library `libhatch_desktop_shell.dylib`, `launcher` the small program that loads it (see "The application of one App").                                                                                                                            |
+| `scripts`     | `build-platform-ui.ts`, which compiles the built-in copy; `bundle-macos.sh`, `package-macos.sh` and `package-update-macos.sh`, which make the macOS app, its archives and its updates; `bundle-windows.ps1` and `installer-windows.ps1`, which make the Windows app, its archive and its installer. |
 
 ## Building
 
@@ -56,10 +56,11 @@ On Windows `clients\desktop\scripts\bundle-windows.ps1` (`-Profile dev`) lays
 the app out in a directory of its own: the program and `hatch.json`, which
 names its id as the bundle does on macOS. The released app registers `hatch:`
 for the user at each start (`HKEY_CURRENT_USER\Software\Classes\hatch`), and a
-copy with a profile registers no scheme. Deleting the app leaves that key: take
-it away with `Remove-Item HKCU:\Software\Classes\hatch -Recurse`, or start the
-copy that shall have the links. For the debug build a script
-registers `hatch-next-dev:` (`-Remove` undoes it).
+copy with a profile registers no scheme. The uninstaller takes the key away;
+where the app was only unpacked, deleting it leaves the key: take it away with
+`Remove-Item HKCU:\Software\Classes\hatch -Recurse`, or start the copy that
+shall have the links. For the debug build a script registers `hatch-next-dev:`
+(`-Remove` undoes it).
 
 ```powershell
 clients\desktop\scripts\register-links-windows.ps1
@@ -81,10 +82,12 @@ HATCH_DESKTOP_SMOKE=1 cargo run -p hatch-desktop
 Each push to master uploads the app as artifacts of the "Desktop Host"
 workflow, kept 30 days, and so does a release, built from its tag:
 `Hatch-<version>-macos-aarch64.tar.gz` (Apple silicon),
-`Hatch-<version>-macos-x86_64.tar.gz` (Intel) and
-`Hatch-<version>-windows-x86_64.zip`. `clients/desktop/scripts/package-macos.sh`
-and `bundle-windows.ps1 -Release` make the same archives. No developer
-certificate signs them, so macOS and Windows warn before the first start.
+`Hatch-<version>-macos-x86_64.tar.gz` (Intel), and for Windows
+`Hatch-<version>-windows-x86_64-setup.exe`, the installer, and
+`Hatch-<version>-windows-x86_64.zip`, the archive an update downloads.
+`clients/desktop/scripts/package-macos.sh` and `bundle-windows.ps1 -Release`
+make the same archives. No developer certificate signs them, so macOS and
+Windows warn before the first start.
 
 They are told of the central server ("Announcements", "Updates") by the
 repository variables of the same names: `HATCH_CENTRAL_SERVER_URL`,
@@ -92,6 +95,31 @@ repository variables of the same names: `HATCH_CENTRAL_SERVER_URL`,
 `HATCH_RELEASE_CHANNEL`. All four are public values. Until they are set, the
 app has no announcements and no updates, and everyone who installed it
 installs the first one that has them by hand.
+
+### The Windows installer
+
+`installer-windows.ps1` makes it with [Inno Setup](https://jrsoftware.org) 6.7
+from the directory `bundle-windows.ps1` laid out
+(`-App "…\Hatch Next (dev)"` for a profile's, which installs beside the others):
+
+```powershell
+winget install JRSoftware.InnoSetup
+clients\desktop\scripts\bundle-windows.ps1 -Release
+clients\desktop\scripts\installer-windows.ps1
+```
+
+It installs for the user alone, without an administrator, in
+`%LOCALAPPDATA%\Programs\Hatch`, with an entry in the Start menu and one in
+Settings › Apps, and registers `hatch:`. A newer installer takes the place of
+the installed version, and asks the app to close if it runs. An update of the
+app itself leaves the uninstaller where it is, and the next start tells
+Windows the new version. The uninstaller closes the app too and takes away
+what the installer and the app registered. What Hatch saved ("What it keeps")
+stays, sessions included: sign out first to end those. `/VERYSILENT
+/SUPPRESSMSGBOXES` does either without a question.
+
+`test-installer-windows.ps1` checks all this on a computer that has no Hatch,
+as CI does.
 
 ## Running
 
@@ -112,13 +140,16 @@ What it keeps:
   in the same write until the credential store deletes it; each start tries
   again, but only from a list read whole: once a list is marked incomplete,
   its unused credentials stay until the instance is signed in to or removed
-  again.
+  again. The token of a sign-out is listed as `unrevoked` until the instance
+  was asked to revoke it: a start asks for a sign-out that stopped before.
 - The platform UI's storage beside it, under `ui/`: one directory per saved
   instance, named by its entry's random id (new each time the instance is
   saved, so an instance added again starts empty), and one for the picker.
   The instance's platform UI package and its trust store are kept the same
-  way, under `platform-ui/` and `trust/`. Removing an instance takes it off
-  the list first, then deletes its directories. A start whose list was read
+  way, under `platform-ui/` and `trust/`. What its Apps save has the same name
+  until a sign-out could not clear it: then the entry names new storage for
+  them (`apps`), and the next start deletes the old one.
+  Removing an instance takes it off the list first, then deletes its directories. A start whose list was read
   whole deletes any directory no entry names; one whose list could not be
   read deletes none, and deletes no credential. The next change to the list
   still writes over one it could not read, so the entries it held are lost
@@ -223,10 +254,11 @@ it is the right one.
 
 Downloads (`url.open` with `download`, and what a web App's page
 starts) are written under `downloads/` in the app's data, which each launch
-empties, and move to the user's Downloads folder once whole: numbered beside
+empties, and copied to the user's Downloads folder once whole: numbered beside
 a file of the same name, never over it, and marked as coming from the
-network. A failure shows on the window, once that is in view. On Windows a link
-answered with nothing (204) shows as one too: WebView2 does not tell it from a 404.
+network. The app only creates files in that folder, and neither lists it nor
+links into it, which macOS would ask the user about. A failure shows on the
+window, once that is in view. On Windows a link answered with nothing (204) shows as one too: WebView2 does not tell it from a 404.
 
 The signed-in instance's new notifications show in the system's while
 the app runs ("Notifications on the desktop" in `docs/platform-ui-host.md`).
@@ -245,7 +277,7 @@ sidebar's are in the window's own menu (its icon, or Alt+Space) with `Ctrl+1`
 to `Ctrl+4`, `Ctrl+,`, `Ctrl+N`, `Alt+Left` and `Ctrl+Shift+O`, and closing the
 window quits.
 
-Not yet: the capabilities of `hatch.native.*`, and an installer.
+Not yet: the capabilities of `hatch.native.*`.
 
 The title bar has the colour of the theme's `background` and goes dark or light
 with it, whatever the system is set to; so does a web App's
@@ -289,6 +321,41 @@ often its application is made, and no two share data. A bundle whose id does
 not fit what it names does not start, and neither does one with an id this app
 does not know. Everything under "What it keeps" uses that id: the data
 directory, the Keychain service, `host.lock` and the window's place.
+
+Hatch makes one from the App's details in the platform UI
+(`crates/core/src/applications.rs`, `app/src/platform/macos_applications.rs`,
+`macos_icon.rs`):
+
+- It writes the bundle from nothing: `Info.plist`, an icon file drawn from the
+  App's icon or its monogram, and the bytes of the launcher Hatch itself runs.
+  Then it signs the whole bundle ad hoc with the system's `codesign`, which
+  needs no developer tools, and moves it to `~/Applications` in one rename. No
+  file is copied with its attributes, so a quarantined Hatch makes
+  applications that are not.
+- macOS knows an ad hoc signed application by the digest of its contents:
+  Keychain access and the permission to notify hold for that digest. So the
+  bundle has no date and no version of Hatch in it, and making it again
+  changes nothing unless the App's name or icon did, it is damaged, its
+  launcher is for another processor than Hatch's, or `FORM` was raised.
+- Nothing lists the applications. One is found by its bundle id and
+  `HatchOwner`, in `~/Applications` and where LaunchServices knows it, so the
+  user may rename or move it. Hatch replaces and deletes only what passes that
+  check, and follows no link.
+- It is put together in a hidden directory beside its place
+  (`.hatch-making-*`), locked while Hatch works in it. One that a Hatch which
+  ended left behind is cleared the next time one is made, and an application
+  that was aside in it goes back to its place.
+- Only the application itself can read or delete its Keychain items. Before
+  Hatch replaces or removes it, it has it quit and starts its program with
+  `HATCH_DESKTOP_END_SESSION=1`: no window, no question of the system's; it
+  revokes the session, deletes the token and any an unfinished sign-in left,
+  and exits. Hatch starts no program with a quarantine mark so: that one was
+  downloaded, whatever its bundle id says. What its App saved on the
+  Mac stays for the next sign-in, unless the application is removed: then
+  Hatch deletes its data, WebKit storage, caches and preferences too.
+- An application put in the Trash by hand is no longer there for Hatch. Its
+  session and data stay, as those of any app do, and are used again if it is
+  made again; the session can be ended in the web's account settings.
 
 What differs from Hatch itself (`docs/platform-ui-host.md`, "The application
 of one App"):

@@ -600,8 +600,7 @@ the UI shows those widgets itself. A widget reports `widgets.started` when it fi
 (`@hatch/ui` does before it draws anything, on every surface), as NSH
 tells the host nothing when a module ran. Unlike the web player, where a
 widget shares its App's `Storage`, each placement keeps a `Storage` of its
-own: NSH holds a storage directory in memory and writes it back whole, so
-two engines on one directory would overwrite each other. The host is not
+own: what one saves, no other sees. The host is not
 told when a placement goes, so its `Storage` stays until the instance is
 removed, as an App's does. It answers a `native` App's `hatch.nav.open`
 with `apps.navigate`. It lists `push` (APNs, with the Notification Service
@@ -817,12 +816,16 @@ hands it on.
 Signing out keeps the order of "Signing out" below, and moves the Apps' data
 aside only once their engines stopped (a stopping NSH engine writes its
 storage back): when they have not within 10 seconds, the data stays for the
-next launch to move. The whole sign-out takes at most about 25 seconds, less
-than the UI waits: what the engines took shortens the up to 20 seconds the
-instance has to revoke the session. The list says the instance is signed out
+next launch to delete, and the instance's Apps get new storage, so no sign-in
+before that launch meets it. The whole sign-out takes at most about 25
+seconds, less than the UI waits: what the engines took shortens the up to 20
+seconds the instance has to revoke the session. The list says the instance is signed out
 before the Apps' data moves aside, so an app stopped on the way comes back
 signed out, and its launch moves aside and deletes what Apps saved for every
 instance signed out (one whose session expired keeps it for the next sign-in).
+The token stays in the credential store, used by nothing, until the instance
+was asked to revoke it: that launch asks for a sign-out that stopped before,
+once, and deletes the token whatever the answer.
 Removing an instance deletes its Apps' data, packages and caches.
 
 ##### Desk widgets (capability `widgets`)
@@ -1325,6 +1328,56 @@ sections, no list, no Desk.
 The host always runs its built-in UI there, never the instance's package,
 so no older UI meets `app`, `reload` or `settings` and none needs a gate.
 
+#### Making one: `hatch.host.standalone.*` (capability `standalone`)
+
+Hatch itself makes such an application, for a signed-in engine. The App's
+details show it: create, open, create again, remove. A host lists
+`standalone` only where it can make them (the macOS app, from a bundle with
+its library and in its own place), and an application of one App never does.
+
+```ts
+// hatch.host.standalone.get, create, open and remove all take:
+{
+  appId: string; // The App's id, never its slug.
+}
+// get
+{ made: boolean }
+// create
+{ made: true } | { error: { code: string; message: string } }
+// open
+{ opened: boolean }
+// remove
+{ signedOut: boolean } | { error: { code: string; message: string } }
+```
+
+- The App is one of the engine's own instance. The host reads its name, slug
+  and icon there (`GetApp`, the icon route) and takes nothing else from the
+  call. An App that would not open here is refused with the code `apps.open`
+  uses (`not_found`, `not_deployed`, `unsupported_runtime`,
+  `package_unavailable`).
+- `running`: the application is open and did not quit within ten seconds of
+  being asked. `not_writable`: the user may not write to the folder it goes
+  in. `not_signed`: the system did not sign it. `failed`: anything else. The UI
+  words each code itself; `message` is for logs.
+- A call the instance refuses with `unauthenticated` ends no session by
+  itself: the host asks `AuthService/GetStatus` first, and a session refused
+  there ends as any does.
+- `get`, `open` and `remove` need only the id, so the UI offers them for an
+  App that is gone too, or while the instance does not answer. Show in Hatch in
+  the application opens `/app/<id>/manage` for that: by the App's id, which
+  `GetApp` takes as it takes a slug.
+- `create` for an App that has an application puts it in the same place, with
+  the App's current name and icon. Where neither changed, nothing is damaged
+  and it is for this Mac's processor, the host leaves it as it is. Otherwise it first ends the
+  application's session, so the user signs in to it again.
+- `signedOut` is `false` when the application could not end its own session
+  (it does not start, say). It is deleted all the same, and the UI says where
+  that session is ended. An instance out of reach does not make it `false`:
+  the token is gone from the Mac, and the instance keeps the session until it
+  expires or the user ends it, as after signing out of Hatch offline.
+- These calls answer after the instance did, and after an application that
+  runs has quit: the UI waits two minutes for `create` and `remove`.
+
 #### Announcements: `hatch.host.announcements.changed`
 
 Capability `announcements`. The central server
@@ -1430,12 +1483,13 @@ signed out with leftovers that launch deletes: never signed in with them
 moved aside. The iOS and Android hosts save that a sign-out began before
 step 3, and their launch ends that sign-out; when they cannot save that,
 they move nothing aside. The desktop host's instance list says signed out
-before step 3, and its launch moves aside and deletes what Apps saved for
-every instance signed out.
+before step 3 and names the token still to revoke; its launch moves aside and
+deletes what Apps saved for every instance signed out, and revokes that token.
 What step 3 did not move (its rename failed, or the host could not save the
 sign-out's start) stays under that account, where only its next sign-in opens
-it, until a later sign-out moves it (on the desktop, until the next launch). A
-failure in the App clean-up never skips the revoke or the forget. The UI shows
+it, until a later sign-out moves it. The desktop's Apps start with new storage
+instead, and the next launch deletes the old one. A failure in the App
+clean-up never skips the revoke or the forget. The UI shows
 the signed-out screen on `session.changed`, not on the answer. A step the
 instance cannot take (offline) does not stop the host: it still forgets the
 token. `{ signedOut: false }` means the host did not sign out (the user
@@ -1476,7 +1530,8 @@ follows its device. The UI posts it once it reads the language after
 signing in, and each time the user picks another in Me. The UI has shown
 itself in that language already (`showLanguage`); the host may show its own
 screens (menus, sign-in) in it. The iOS and Android hosts show their dialogs
-and the title of the notices in it, keep it on the device, and give it to the
+and the title of the notices in it (Android also what it words itself on
+widgets and notifications), keep it on the device, and give it to the
 next engine in `hello`. The system's own prompts (iOS's reason for the
 camera) go by the device always. Signing out returns the UI to the
 device's language. It then posts `null` to a host that gives no `language` in
@@ -1786,7 +1841,10 @@ known only at run time; the host may narrow it to the signed-in origin.
 - The platform events (`GET /api/events`, server-sent events): a `resync`
   when the stream connects, then `notification.*` events by id. They keep
   the stream, the unread count and an open notification current, and the
-  UI connects again after a failure, waiting longer each time.
+  UI connects again after a failure, waiting longer each time. On
+  `apps.updated` (an App was archived, restored, deleted or renamed, or a
+  native capability granted or revoked) and `app.deployment.activated` it
+  reads the App list again.
 - The run routes under `/api/agent/*`, which the Web and Mobile apps also
   use: start a run, cancel it, answer a question, upload attachments, and
   follow the event stream (`GET /api/agent/runs/:id/events?after=<seq>`),
@@ -2532,12 +2590,13 @@ Not in this slice:
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
-  it but pages and commands, the iOS host (`clients/ios`) serves it all but camera capture
+  it but pages, commands and `standalone`, the iOS host (`clients/ios`) serves it all but camera capture
   and downloads, the Android host (`clients/android`) all but those
-  and push so far (neither lists `commands`, but for the iPhone app of one App), and the desktop host (`clients/desktop`) the
+  and push so far (neither lists `commands`, but for the iPhone app of one
+  App, nor makes applications of one App, `standalone`), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
-  widgets, links, downloads, notifications, pages of the instance and
-  the menu (the Expo app will not
+  widgets, links, downloads, notifications, pages of the instance,
+  the menu and, on macOS, applications of one App (the Expo app will not
   host the platform UI);
 - keeping each web widget's website data in its own view on Android
   (NSH's `incognito` does not there): the host clears WebView's default

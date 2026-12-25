@@ -6,7 +6,7 @@ import postgres from 'postgres';
  */
 import { db } from '~/db';
 import {
-  APP_DATABASE_NOT_PROVISIONED_ERROR,
+  appDatabaseNotProvisioned,
   withAppDatabaseLifecycle,
 } from './provision';
 
@@ -38,7 +38,7 @@ export async function queryAppDatabase(
     columns: { dbName: true },
   });
   if (!registered?.dbName) {
-    throw new Error(APP_DATABASE_NOT_PROVISIONED_ERROR);
+    throw appDatabaseNotProvisioned();
   }
 
   return withAppDatabaseLifecycle(id, async (database) => {

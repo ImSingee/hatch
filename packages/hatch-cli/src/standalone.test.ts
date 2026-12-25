@@ -126,6 +126,10 @@ describe('hatch app standalone', () => {
     // The icon is smaller than iOS shows it.
     expect(printed.iconSize).toBe(256);
     expect(printed.warnings).toHaveLength(1);
+    // One command for each kind of app the folder is for.
+    expect(printed.build).toEqual({
+      ios: expect.stringContaining('clients/ios/scripts/build.sh prepare'),
+    });
   });
 
   it('takes the name, the icon and the address it is given', async () => {

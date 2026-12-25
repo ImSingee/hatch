@@ -16,6 +16,7 @@
 import { and, eq } from 'drizzle-orm';
 import { db, schema } from '~/db';
 import { AppError } from '~server/errors';
+import { publishPlatformEvent } from '~server/platform-events';
 import {
   NATIVE_CAPABILITY_CATALOG_VERSION,
   NATIVE_CAPABILITY_IDS,
@@ -350,6 +351,7 @@ export async function grantNativeCapability(
       target: [schema.appNativeGrants.appId, schema.appNativeGrants.capability],
       set: { params: granted, grantedAt, grantedBy },
     });
+  publishPlatformEvent({ type: 'apps.updated' });
   return listNativeGrants(appId);
 }
 
@@ -364,13 +366,15 @@ export async function revokeNativeCapability(
     columns: { id: true },
   });
   if (!app) throw new AppError(`App "${appId}" not found.`, 404);
-  await db
+  const revoked = await db
     .delete(schema.appNativeGrants)
     .where(
       and(
         eq(schema.appNativeGrants.appId, appId),
         eq(schema.appNativeGrants.capability, id),
       ),
-    );
+    )
+    .returning({ capability: schema.appNativeGrants.capability });
+  if (revoked.length > 0) publishPlatformEvent({ type: 'apps.updated' });
   return listNativeGrants(appId);
 }

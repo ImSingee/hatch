@@ -21,6 +21,7 @@ pub use links::{Agreed, Question};
 pub use menu::MenuCommand;
 pub use updates::{Ending, UpdateItem};
 
+use crate::applications::Applications;
 use crate::apps::bridge::{MAX_REQUEST_ID, WidgetReport};
 use crate::apps::sessions::{Account, AccountEvents, AppSessions, Ended, Runner};
 use crate::apps::{
@@ -263,6 +264,8 @@ struct State {
     last_check: Option<Instant>,
     /// Tokens refused this run, so a refusal is acted on once.
     refused: Vec<String>,
+    /// Tokens the instance is being asked about.
+    asking: Vec<String>,
     /// The instance's package the engine runs (`None`: the built-in copy).
     running: Option<PackageInfo>,
     /// The engine whose package has not called `hello` yet.
@@ -307,6 +310,9 @@ pub struct Host<S: Shell> {
     packages: Option<UiPackages>,
     apps: OnceLock<HostApps>,
     downloads: OnceLock<Folders>,
+    /// The applications of one App, and the turn to change them.
+    applications: OnceLock<Arc<dyn Applications>>,
+    changing: Arc<Mutex<()>>,
     updates: OnceLock<Arc<Updates>>,
     announcements: OnceLock<Arc<crate::announcements::Source>>,
     /// The window came into view, or a dialog of the host ended: the next
@@ -371,6 +377,8 @@ impl<S: Shell> Host<S> {
             packages,
             apps: OnceLock::new(),
             downloads: OnceLock::new(),
+            applications: OnceLock::new(),
+            changing: Arc::default(),
             updates: OnceLock::new(),
             announcements: OnceLock::new(),
             settled: Notify::new(),
@@ -386,6 +394,7 @@ impl<S: Shell> Host<S> {
                 language: None,
                 last_check: None,
                 refused: Vec::new(),
+                asking: Vec::new(),
                 running: None,
                 watch: None,
                 listening: None,
@@ -457,14 +466,22 @@ impl<S: Shell> Host<S> {
             if let Some(apps) = self.apps.get() {
                 // A sign-out that stopped before it moved the Apps' data
                 // aside: the list says signed out, so it goes now.
-                for storage in state.store.signed_out_storages() {
+                for (origin, storage) in state.store.signed_out_storages() {
                     if let Err(why) = app_data::move_aside(&apps.data, &storage) {
                         log::warn!("hatch: {why}");
+                        state.store.renew_app_storage(&origin);
                     }
                 }
+                // What one that could not move it left behind.
+                let left = state.store.left_app_storages();
+                let left: Vec<_> = left.iter().map(|name| apps.data.join(name)).collect();
                 let data = apps.data.clone();
-                self.runtime
-                    .spawn_blocking(move || app_data::delete_forgotten(&data));
+                self.runtime.spawn_blocking(move || {
+                    for left in left {
+                        app_data::delete(&left);
+                    }
+                    app_data::delete_forgotten(&data);
+                });
             }
             // Only what the read found: asking again here would wait on
             // the user under the lock.
@@ -474,9 +491,30 @@ impl<S: Shell> Host<S> {
             }
         };
         self.start(role);
+        self.finish_sign_outs();
         self.open_early();
         self.follow_updates();
         self.follow_announcements();
+    }
+
+    /// Asks the instances to revoke the sessions of sign-outs that stopped
+    /// before they did, once each: whatever they answer, this device keeps
+    /// the session no longer.
+    fn finish_sign_outs(self: &Arc<Self>) {
+        for (unrevoked, read) in self.state().store.unrevoked() {
+            let host = self.clone();
+            self.runtime.spawn(async move {
+                // The read may wait on the user.
+                let token = host.runtime.spawn_blocking(move || read.run()).await;
+                if let Ok(Some(token)) = token {
+                    let origin = unrevoked.origin();
+                    if !host.instances.revoke(origin, &token, REVOKE_DEADLINE).await {
+                        log::warn!("hatch: {origin} did not revoke the session signed out of");
+                    }
+                }
+                host.state().store.finish_revoke(&unrevoked);
+            });
+        }
     }
 
     /// Stops the running engine and starts one for `role`.
@@ -876,6 +914,10 @@ impl<S: Shell> Host<S> {
                 self.widgets_post(engine, name, &data);
                 reply(Ok(Value::Null));
             }
+            (
+                STANDALONE_GET | STANDALONE_CREATE | STANDALONE_OPEN | STANDALONE_REMOVE,
+                Role::SignedIn { origin },
+            ) => self.application(name, origin, &data, reply),
             (SIGN_IN_BEGIN, _) => self.begin_sign_in(engine, data, reply),
             (SIGN_IN_CANCEL, _) => {
                 reply(Ok(Value::Null));
@@ -916,6 +958,9 @@ impl<S: Shell> Host<S> {
         }
         if matches!(role, Role::SignedIn { .. }) && self.downloads.get().is_some() {
             capabilities.push(DOWNLOADS_CAPABILITY);
+        }
+        if matches!(role, Role::SignedIn { .. }) && self.applications.get().is_some() {
+            capabilities.push(STANDALONE_CAPABILITY);
         }
         if self.announcements.get().is_some() {
             capabilities.push(ANNOUNCEMENTS_CAPABILITY);
@@ -962,7 +1007,7 @@ impl<S: Shell> Host<S> {
 
     // ---- sessions ----
 
-    /// The instance refused `data.token` (a post, or the foreground check).
+    /// A request of the UI was refused `data.token`.
     fn session_refused(self: &Arc<Self>, origin: &str, data: &Value) {
         let Some(token) = data.get("token").and_then(Value::as_str) else {
             return;
@@ -977,7 +1022,7 @@ impl<S: Shell> Host<S> {
         {
             return;
         }
-        self.expire(origin, token);
+        self.ask_session(origin, token);
     }
 
     /// `origin` refused `token`: that session ends, whichever instance shows.
@@ -1021,7 +1066,7 @@ impl<S: Shell> Host<S> {
     }
 
     /// Checks the signed-in session when the app comes back to the
-    /// foreground: a 401 ends it as a refused token does; no answer keeps it.
+    /// foreground.
     pub fn foreground(self: &Arc<Self>) {
         {
             let mut state = self.state();
@@ -1036,8 +1081,7 @@ impl<S: Shell> Host<S> {
     }
 
     /// Asks the running engine's instance whether its session lives, at
-    /// most once per [`FOREGROUND_CHECK_GAP`], and ends it if refused; the
-    /// check under way, if one started.
+    /// most once per [`FOREGROUND_CHECK_GAP`]; the check, if one started.
     fn check_session(self: &Arc<Self>) -> Option<tokio::task::JoinHandle<()>> {
         let session = {
             let mut state = self.state();
@@ -1053,14 +1097,34 @@ impl<S: Shell> Host<S> {
             state.last_check = Some(Instant::now());
             state.store.session(&origin)?
         };
-        let host = self.clone();
+        self.ask_session(&session.origin, &session.token)
+    }
+
+    /// Asks `origin` whether the session of `token` lives, and ends it if
+    /// refused. Only that answer ends one: a 401 to anything else may be an
+    /// App's backend's or a proxy's own, and only makes the host ask. The
+    /// check, if one started: a token is asked about once at a time.
+    fn ask_session(
+        self: &Arc<Self>,
+        origin: &str,
+        token: &str,
+    ) -> Option<tokio::task::JoinHandle<()>> {
+        {
+            let mut state = self.state();
+            let kept = state.store.session(origin);
+            if kept.is_none_or(|kept| kept.token != token)
+                || state.asking.iter().any(|asking| asking == token)
+            {
+                return None;
+            }
+            state.asking.push(token.to_owned());
+        }
+        let (host, origin, token) = (self.clone(), origin.to_owned(), token.to_owned());
         Some(self.runtime.spawn(async move {
-            let answer = host
-                .instances
-                .session_user(&session.origin, &session.token)
-                .await;
+            let answer = host.instances.session_user(&origin, &token).await;
+            host.state().asking.retain(|asking| *asking != token);
             if answer == Err(StatusError::Unauthorized) {
-                host.expire(&session.origin, &session.token);
+                host.expire(&origin, &token);
             }
         }))
     }
@@ -1110,9 +1174,10 @@ impl<S: Shell> Host<S> {
             let (token, forgotten, storage) = {
                 let mut state = host.state();
                 let token = state.store.session(&origin).map(|s| s.token);
-                let storage = state.store.storage(&origin);
+                let storage = state.store.app_storage(&origin);
                 (token, state.store.forget(&origin), storage)
             };
+            let unrevoked = forgotten.unrevoked.clone();
             let revoke = async |token: &Option<String>| match token {
                 Some(token) => {
                     let whole = host.state().sign_out_deadline;
@@ -1151,21 +1216,21 @@ impl<S: Shell> Host<S> {
             };
             // 3. What Apps saved for the instance (every account's) moves
             // aside in one rename. A failure here never skips the rest. An
-            // engine that has not stopped may still write there: the data
-            // stays, and the next launch moves it, as for a sign-out that
-            // stopped here.
+            // engine that has not stopped may still write there. What stays
+            // is met by no later sign-in, and the next launch deletes it.
             let aside = match (host.apps.get(), &storage) {
-                (Some(_), Some(_)) if !settled => {
-                    log::warn!("hatch: {origin}'s App data stays until the next launch");
-                    None
-                }
-                (Some(apps), Some(storage)) => match app_data::move_aside(&apps.data, storage) {
-                    Ok(aside) => aside,
-                    Err(why) => {
-                        log::warn!("hatch: {why}; the next launch moves it");
+                (Some(apps), Some(storage)) => {
+                    let moved = if settled {
+                        app_data::move_aside(&apps.data, storage)
+                    } else {
+                        Err(format!("the Apps of {origin} did not stop in time"))
+                    };
+                    moved.unwrap_or_else(|why| {
+                        log::warn!("hatch: {why}; the next launch deletes what they saved");
+                        host.state().store.renew_app_storage(&origin);
                         None
-                    }
-                },
+                    })
+                }
                 _ => None,
             };
             // 4. This device's push registration (none yet),
@@ -1180,6 +1245,9 @@ impl<S: Shell> Host<S> {
             }
             {
                 let mut state = host.state();
+                if let Some(unrevoked) = &unrevoked {
+                    state.store.finish_revoke(unrevoked);
+                }
                 if state.signing_out.as_ref() == Some(&origin) {
                     state.signing_out = None;
                 }
@@ -1278,8 +1346,9 @@ impl<S: Shell> Host<S> {
         }
         let session = state.store.session(origin)?;
         let storage = state.store.storage(origin)?;
+        let data = state.store.app_storage(origin)?;
         let cache = self.packages.as_ref()?.cache.clone();
-        let account_dir = app_data::account_dir(&apps.data, &storage, &session.user.id);
+        let account_dir = app_data::account_dir(&apps.data, &data, &session.user.id);
         let account = Account {
             origin: origin.to_owned(),
             token: session.token.clone(),
@@ -1554,7 +1623,7 @@ impl<S: Shell> Host<S> {
         // Gone from this device first, before any request: while the
         // instance takes its time, no picker can select it or sign in to
         // it, and adding it again starts afresh.
-        let (token, storage) = {
+        let (token, storage, app_storage) = {
             let mut state = self.state();
             if !state.store.contains(&origin) {
                 drop(state);
@@ -1568,6 +1637,7 @@ impl<S: Shell> Host<S> {
             }
             let token = state.store.any_token(&origin);
             let storage = state.store.storage(&origin);
+            let app_storage = state.store.app_storage(&origin);
             // The list decides: a failure leaves it saved, storage and all,
             // to be removed again.
             if let Err(failure) = state.store.remove(&origin) {
@@ -1580,7 +1650,7 @@ impl<S: Shell> Host<S> {
                 state.theme = None;
             }
             self.forget_notices(&mut state, &origin);
-            (token, storage)
+            (token, storage, app_storage)
         };
         self.stop_downloads(&origin);
         // Named by no entry now, and never again: an origin saved again
@@ -1593,7 +1663,8 @@ impl<S: Shell> Host<S> {
             // What its Apps saved and cached, and their packages; what
             // stays is deleted at the next start, named by no entry.
             if let Some(apps) = self.apps.get() {
-                let dirs = [&apps.data, &apps.packages].map(|root| root.join(&storage));
+                let mut dirs = vec![apps.data.join(&storage), apps.packages.join(&storage)];
+                dirs.extend(app_storage.map(|name| apps.data.join(name)));
                 self.runtime.spawn_blocking(move || {
                     for dir in dirs {
                         app_data::delete(&dir);
@@ -2032,11 +2103,10 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
         host.shell.send(self.engine, event, data);
     }
 
-    /// An App's call was refused with 401: the session ended, as when the
-    /// UI reports it.
+    /// A call for an App was refused with 401.
     fn unauthorized(&self) {
         if let Some(host) = self.host.upgrade() {
-            host.expire(&self.origin, &self.token);
+            host.ask_session(&self.origin, &self.token);
         }
     }
 }

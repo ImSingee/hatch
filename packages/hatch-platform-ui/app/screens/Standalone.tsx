@@ -342,7 +342,11 @@ export function Standalone(props: {
           <EmptyState
             icon={IconApps}
             title={t('standalone.goneTitle', { name: own.name })}
-            description={t('standalone.goneDescription')}
+            description={
+              platform.desktop
+                ? t('standalone.goneDescriptionDesktop')
+                : t('standalone.goneDescription')
+            }
           />
         );
     }

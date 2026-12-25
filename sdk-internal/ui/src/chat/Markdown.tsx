@@ -2,18 +2,22 @@ import { Text, View, cleanup, computed, effect, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { TextView } from 'nsh/base';
 import { If } from '../core/control';
+import { readableMarkdown } from '../markdown';
 
 type Block = ReturnType<typeof TextView.parse>['blocks'][number];
 
 /** Whether the block shows without words of its own: a rule, code, a
  * table, or a picture in a line of text. */
 function drawn(block: Block): boolean {
+  const pictured = (content: unknown) =>
+    JSON.stringify(content).includes('"type":"image"');
   switch (block.type) {
     case 'paragraph':
     case 'heading':
-      return JSON.stringify(block.content).includes('"type":"image"');
-    case 'blockquote':
+      return pictured(block.content);
     case 'details':
+      return pictured(block.summary) || block.children.some(drawn);
+    case 'blockquote':
       return block.children.some(drawn);
     case 'list':
       return block.items.some((item) => item.children.some(drawn));
@@ -32,7 +36,7 @@ export function markdownText(
   streaming = false,
 ): string | null {
   try {
-    const document = TextView.parse(markdown, { streaming });
+    const document = TextView.parse(readableMarkdown(markdown), { streaming });
     const text = TextView.plainText(document);
     return streaming ||
       text.trim() !== '' ||
@@ -102,7 +106,7 @@ export function ChatMarkdown(props: {
     >
       <TextView
         class={props.class}
-        markdown={readable() ? props.markdown : ''}
+        markdown={readable() ? readableMarkdown(props.markdown) : ''}
         options={{ streaming: props.streaming === true }}
         classes={{ root: props.root }}
         selectable={props.selectable}

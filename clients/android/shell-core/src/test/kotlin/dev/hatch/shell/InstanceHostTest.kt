@@ -292,6 +292,24 @@ class InstanceHostTest {
         assertEquals(Role.Picker, host.launchRole)
     }
 
+    /** What the last user chose goes with the session, whatever becomes of the sign-in that dropped it. */
+    @Test
+    fun saysThatASessionIsGoneThoughTheSignInThatDroppedItIsCancelled() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        storage.refusesTokens = true
+        val heard = mutableListOf<Boolean>()
+        delegate.onSignedOut = { heard += host.anySignedIn }
+        instance.onRevoke = { host.cancelSignIn() }
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        host.beginSignIn(origin)
+        host.settled()
+        assertEquals(1, delegate.ended.size, "the cancelled sign-in ends without a word")
+        assertEquals(listOf(false), heard)
+    }
+
     @Test
     fun aSessionTheInstanceRefusedSendsThePickerAndRemovalSignsOut() = runTest {
         val host = host()

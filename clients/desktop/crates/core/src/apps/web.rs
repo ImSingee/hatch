@@ -309,8 +309,8 @@ impl WebSurface {
                     "The view could not sign in.",
                 );
             }
-            let code = match status {
-                404 => OpenFailure::NOT_FOUND,
+            let code = match (&self.scope, status) {
+                (Scope::Pages, 404) => OpenFailure::NOT_FOUND,
                 _ => OpenFailure::PACKAGE_UNAVAILABLE,
             };
             OpenFailure::new(code, format!("The instance answered {status}."))
@@ -832,12 +832,19 @@ mod tests {
             assert_eq!(view.refused(true, 500), Some(failure));
             assert_eq!(view.refused(false, 500), None, "a frame inside the page");
             assert_eq!(view.refused(true, 200), None);
+            // It opened, so the instance has the App.
+            let missing = view.refused(true, 404).unwrap();
+            assert_eq!(missing.code, OpenFailure::PACKAGE_UNAVAILABLE);
             // Only once signed in is a 404 the page's own.
+            let page = WebSurface {
+                scope: Scope::Pages,
+                ..view
+            };
             let code = match signed_in {
                 true => OpenFailure::NOT_FOUND,
                 false => OpenFailure::PACKAGE_UNAVAILABLE,
             };
-            assert_eq!(view.refused(true, 404).unwrap().code, code);
+            assert_eq!(page.refused(true, 404).unwrap().code, code);
         }
         assert_eq!(LoadError::of("NSURLErrorDomain", -999), LoadError::Replaced);
         assert_eq!(LoadError::of("WebKitErrorDomain", 102), LoadError::Refused);

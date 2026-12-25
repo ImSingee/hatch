@@ -22,7 +22,6 @@ import { appIdForSlug, normalizedManifestFor } from './apps/access';
 import { type AppAccessOverview, appAccessOverview } from './apps/app-access';
 import {
   APP_DOC_ID_RE,
-  frontendRuntime,
   type NormalizedManifest,
   reservedShortcuts,
   type WebhookAuth,
@@ -132,11 +131,6 @@ export type AppDetail = {
   compatibility: AppCompatibility | null;
   /** Chords the live deployment handles itself; see `keyboard.reserve`. */
   reservedShortcuts: string[];
-  /**
-   * How the live deployment's frontend runs: `native` Apps run in NSH (the
-   * web player, or a native view in the macOS app). Null without one.
-   */
-  frontendRuntime: 'web' | 'native' | null;
   currentSourceCommit: string | null;
   dbName: string | null;
   createdAt: string;
@@ -189,9 +183,6 @@ export const getAppBySlug = createServerFn({ method: 'GET' })
         ? appCompatibility(deployment.compatibilityVersion)
         : null,
       reservedShortcuts: reservedShortcuts(
-        deployment?.manifestNormalized as NormalizedManifest | null,
-      ),
-      frontendRuntime: frontendRuntime(
         deployment?.manifestNormalized as NormalizedManifest | null,
       ),
       createdAt: row.createdAt.toISOString(),
@@ -438,7 +429,8 @@ export const deleteAppDatabaseFn = createServerFn({ method: 'POST' })
       .parse(input),
   )
   .handler(async ({ data }) => {
-    return deleteAppDatabase(data.id, data.dbName, data.appName);
+    await deleteAppDatabase(data.id, data);
+    return { ok: true };
   });
 
 export const deleteAppDataDatabaseFn = createServerFn({ method: 'POST' })
@@ -453,7 +445,8 @@ export const deleteAppDataDatabaseFn = createServerFn({ method: 'POST' })
       .parse(input),
   )
   .handler(async ({ data }) => {
-    return deleteAppDataDatabase(data.id, data.dbName, data.appName);
+    await deleteAppDataDatabase(data.id, data);
+    return { ok: true };
   });
 
 export const setAppSlugFn = createServerFn({ method: 'POST' })

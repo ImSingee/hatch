@@ -369,9 +369,17 @@ test('has a way to Settings wherever the App itself does not show', async () => 
     await app.press('label:Settings');
     await app.waitFor('text:Sign out');
   }
-  // A computer's application has a menu.
+  // A computer's application has a menu, and what it says names it.
+  const gone = 'It may have been deleted, or your account cannot open it.';
+  const phone = await start({
+    own: () => null,
+    phone: { permission: 'prompt' },
+  });
+  await phone.waitFor(`text:${gone}`);
   const mac = await start({ own: () => null });
-  await mac.waitFor('text:Seed swap isn’t on your instance');
+  await mac.waitFor(
+    `text:${gone} To remove this application, choose File › Show in Hatch.`,
+  );
   expect(mac.shows('text:Settings')).toBe(false);
 });
 
