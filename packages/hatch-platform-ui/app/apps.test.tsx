@@ -297,6 +297,27 @@ test('follows the host ending a session, and opens it again', async () => {
   expect(app.shows('label:Harvest log, Running')).toBe(false);
 });
 
+test('names WebView2 only where the Windows host shows no web at all', async () => {
+  for (const [platform, shown, text] of [
+    ['windows', [], /needs Microsoft Edge WebView2/],
+    // An App with a frontend this host does not know.
+    ['windows', ['apps.attach', 'pages'], /cannot show this kind of App/],
+    ['macos', [], /cannot show this kind of App/],
+  ] as const) {
+    const app = await openApps({
+      platform,
+      host: host(['apps.open', 'apps.close', 'url.open', ...shown], {
+        'hatch.host.apps.open': {
+          error: { code: 'unsupported_runtime', message: 'No.' },
+        },
+      }),
+    });
+    await app.press('text:Seed swap');
+    await app.waitFor('text:Could not open Seed swap');
+    expect(app.texts().filter((line) => text.test(line)).length).toBe(1);
+  }
+});
+
 test('says why the host could not open an App, and tries again', async () => {
   let refuse = true;
   const app = await openApps({
