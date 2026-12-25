@@ -26,9 +26,9 @@ class HostTextTest {
         for (field in R.string::class.java.fields.filter { it.name != "app_name" }) {
             val id = field.getInt(null)
             HostText.language = "en"
-            val english = HostText.get(device("zh-Hans-CN"), id, NAME)
+            val english = HostText.get(device("zh-Hans-CN"), id, NAME, NAME)
             HostText.language = "zh-CN"
-            val chinese = HostText.get(device("en-US"), id, NAME)
+            val chinese = HostText.get(device("en-US"), id, NAME, NAME)
             assertNotEquals(english, chinese, field.name)
             assertEquals(english.split(NAME).size, chinese.split(NAME).size, field.name)
         }
@@ -42,7 +42,7 @@ class HostTextTest {
     }
 
     private companion object {
-        /** What a text takes, where it takes something. */
+        /** What a text takes, once or twice, where it takes something. */
         const val NAME = "hatch.example"
     }
 }
