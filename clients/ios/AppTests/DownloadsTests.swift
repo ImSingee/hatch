@@ -226,6 +226,31 @@ final class DownloadsTests: XCTestCase {
         XCTAssertNotNil(picker)
     }
 
+    /// The last download fails while another file waits to be saved: UIKit
+    /// makes the save picker ready for a moment before it shows, and the
+    /// failure told meanwhile stands over it.
+    func testAFailureIsToldWhileTheSavePickerIsOnItsWay() async throws {
+        final class Page: DownloadPage { let isOnScreen = true }
+        let file = "/api/agent/attachments/at_1"
+        let instance = try await LoopbackInstance(
+            answering: "/", with: 200, body: "",
+            files: [file: ("200 OK\r\nContent-Disposition: attachment; filename=a.txt", "hello")])
+        defer { instance.close() }
+        let downloads = Self.downloads()
+        let other = try XCTUnwrap(downloads.expect(from: instance.origin, for: Page()) {})
+        XCTAssertTrue(downloads.fetch(URL(string: instance.origin + file)!, from: instance.origin, token: "token-1") {})
+        try await waitUntil { held(downloads) == ["a.txt": "hello"] }
+        downloads.end(other, why: "No room")
+        try await waitUntil { alert?.message == "No room" }
+        let failure = try XCTUnwrap(alert)
+        XCTAssertTrue(failure.presentingViewController is UIDocumentPickerViewController)
+        failure.dismiss(animated: false)
+        try await waitUntil { picker != nil }
+        // The failure does not come up a second time.
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertNotNil(picker)
+    }
+
     private static let page = "/app/notes/embed/"
     /// Saves `count` files the page makes, `0.txt` and on; WebKit takes the
     /// last of those asked for in one go only.

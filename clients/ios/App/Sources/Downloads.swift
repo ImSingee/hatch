@@ -339,16 +339,19 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
 
     /// Shows `controller` over what is on screen, once a dialog on its way
     /// in or out is there or gone, unless it is no longer `wanted` by then.
+    /// UIKit makes a save picker ready for a moment before it shows, and
+    /// drops without a word what else is to show meanwhile: so this asks
+    /// again until `controller` came up.
     private func present(_ controller: UIViewController, wanted: @escaping () -> Bool) {
-        guard wanted() else { return }
+        guard controller.presentingViewController == nil, wanted() else { return }
         let top = screen()
-        guard !top.isBeingDismissed, !top.isBeingPresented, top.viewIfLoaded?.window != nil else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-                self?.present(controller, wanted: wanted)
-            }
-            return
+        if !top.isBeingDismissed, !top.isBeingPresented, top.viewIfLoaded?.window != nil {
+            top.present(controller, animated: true)
+            if controller.presentingViewController != nil { return }
         }
-        top.present(controller, animated: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+            self?.present(controller, wanted: wanted)
+        }
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
