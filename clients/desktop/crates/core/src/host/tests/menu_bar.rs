@@ -282,18 +282,26 @@ fn a_connection_lost_leaves_the_items_and_says_so() {
     it.f.wait_until("the connection", |_| it.own_rows() == ["Open WATER"]);
     it.shows(&["6"]);
 
-    // The events come, and the items do not.
-    it.stub.route(LIST, Answer::json(503, json!({})));
+    // The events come, and the items do not: also when something refuses only
+    // the list, and the instance says that the session lives.
     let connections = |it: &Bars| {
         let requests = it.stub.requests();
         requests.iter().filter(|one| *one == EVENTS).count()
     };
-    let before = connections(&it);
-    it.event("menu-bar.updated");
-    it.f.wait_until("the row that says so", |_| {
-        it.own_rows() == ["Not connected", "Open WATER"]
-    });
-    assert_eq!(connections(&it), before);
+    let user = json!({ "session": { "user": { "id": "u1", "name": "A", "email": null } } });
+    it.stub.route(STATUS, Answer::json(200, user));
+    for status in [503, 401] {
+        it.list(&[item("water", "7")]);
+        it.event("menu-bar.updated");
+        it.f.wait_until("the items to be read", |_| it.own_rows() == ["Open WATER"]);
+        it.stub.route(LIST, Answer::json(status, json!({})));
+        let before = connections(&it);
+        it.event("menu-bar.updated");
+        it.f.wait_until("the row that says so", |_| {
+            it.own_rows() == ["Not connected", "Open WATER"]
+        });
+        assert_eq!(connections(&it), before);
+    }
 }
 
 #[test]
@@ -320,6 +328,7 @@ fn the_items_go_with_the_session() {
         it.shows(&["5"]);
         it
     };
+    let refusal = || Answer::json(401, json!({ "code": "unauthenticated" }));
     // At once: before the instance, or the engines, had their say.
     let it = shown();
     let gate = Gate::new();
@@ -333,11 +342,13 @@ fn the_items_go_with_the_session() {
     gate.open();
 
     let it = shown();
+    it.stub.route(STATUS, refusal());
     let refused = json!({ "origin": it.stub.origin(), "token": "t1" });
     it.call(SESSION_EXPIRED, refused);
-    assert!(it.bar().is_empty());
+    it.shows(&[]);
 
     let it = shown();
+    it.stub.route(STATUS, refusal());
     it.stub.route(LIST, Answer::json(401, json!({})));
     it.event("menu-bar.updated");
     it.shows(&[]);
