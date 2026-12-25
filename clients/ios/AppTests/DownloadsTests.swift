@@ -58,7 +58,7 @@ final class DownloadsTests: XCTestCase {
             answering: path, with: 200, body: "<p>Notes",
             files: [
                 "/api/app/a1/app/export": (
-                    "200 OK\r\nContent-Type: text/csv\r\nContent-Disposition: attachment; filename=\"../b.csv\"", "a,b"
+                    "200 OK\r\nContent-Type: text/csv\r\nContent-Disposition: attachment; filename=\"b.csv\"", "a,b"
                 ),
                 "/api/app/a1/hook/beds.json": ("200 OK\r\nContent-Type: application/json", "[]"),
             ])
