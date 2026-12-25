@@ -75,28 +75,6 @@ test('a window on the desk keeps its own close, with minimise shown but disabled
   await expect
     .element(screen.getByRole('link', { name: /^Close window/ }))
     .toBeVisible();
-  const bar = screen
-    .getByRole('heading', { name: 'Settings' })
-    .element().parentElement!;
-  expect(bar.hasAttribute('data-tauri-drag-region')).toBe(false);
-});
-
-test('a window in a native host leaves its frame to the host', async () => {
-  const screen = await renderWindow('host');
-  expect(
-    screen.container.querySelector('[aria-label^="Minimise window"]'),
-  ).toBeNull();
-  expect(
-    screen.container.querySelector('[aria-label^="Close window"]'),
-  ).toBeNull();
-  // The title bar moves the native window; its own controls stay usable.
-  const bar = screen
-    .getByRole('heading', { name: 'Settings' })
-    .element().parentElement!;
-  expect(bar.getAttribute('data-tauri-drag-region')).toBe('deep');
-  await expect
-    .element(screen.getByRole('button', { name: 'Save' }))
-    .toBeEnabled();
 });
 
 test('inside a Hatch client a window leads back to pages that show there only', async () => {

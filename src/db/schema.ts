@@ -1594,6 +1594,17 @@ export const notificationDestinations = snakeCase.table(
     platform: text().$type<'ios'>(),
     apnsToken: text(),
     apnsEnvironment: text().$type<NotificationApnsEnvironment>(),
+    /**
+     * The iOS app's bundle id, which is its APNs topic. Null for an app that
+     * did not send one: it is the app the instance's default APNs credential
+     * is for.
+     */
+    apnsTopic: text(),
+    /**
+     * A device that is an iOS app made for one App: it gets that App's
+     * notifications and Live Activities, without a route, and no others.
+     */
+    onlyAppId: text().references(() => apps.id, { onDelete: 'cascade' }),
     e2eKeyId: text(),
     e2eKeyCiphertext: text(),
     url: text(),
@@ -1650,6 +1661,46 @@ export const notificationDestinations = snakeCase.table(
           and "notification_destinations"."session_id" is null
           and "notification_destinations"."url" is null)
       )`,
+    ),
+    check(
+      'notification_destinations_only_app_check',
+      sql`"notification_destinations"."only_app_id" is null or "notification_destinations"."type" = 'device'`,
+    ),
+  ],
+);
+
+/**
+ * APNs signing keys for iOS apps other than the one the instance's default
+ * credential (built in, or `HATCH_APNS_*`) is for. A bundle id belongs to one
+ * Apple team, so the topic alone picks the key; Apple's keys can be limited
+ * to one environment, so a topic has at most one key for each.
+ */
+export const apnsCredentials = snakeCase.table(
+  'apns_credentials',
+  {
+    id: ulid().$defaultFn(genUlid).primaryKey(),
+    /** The app's bundle id, without a push-type suffix. */
+    topic: text().notNull(),
+    teamId: text().notNull(),
+    keyId: text().notNull(),
+    /** The .p8 key, encrypted; never returned. */
+    privateKeyCiphertext: text().notNull(),
+    /** The APNs environments the key signs for. */
+    production: boolean().notNull(),
+    sandbox: boolean().notNull(),
+    createdAt,
+    updatedAt,
+  },
+  (table) => [
+    uniqueIndex('apns_credentials_production_idx')
+      .on(table.topic)
+      .where(sql`"apns_credentials"."production"`),
+    uniqueIndex('apns_credentials_sandbox_idx')
+      .on(table.topic)
+      .where(sql`"apns_credentials"."sandbox"`),
+    check(
+      'apns_credentials_environment_check',
+      sql`"apns_credentials"."production" or "apns_credentials"."sandbox"`,
     ),
   ],
 );

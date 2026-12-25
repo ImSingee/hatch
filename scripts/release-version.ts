@@ -85,7 +85,12 @@ export const VERSION_FILES: VersionFile[] = [
     // The build is `--locked`, so its own packages follow.
     path: 'clients/desktop/Cargo.lock',
     rewrite: (source, { version }) =>
-      ['hatch-desktop', 'hatch-desktop-core'].reduce(
+      [
+        'hatch-desktop',
+        'hatch-desktop-core',
+        'hatch-desktop-shell',
+        'hatch-launcher',
+      ].reduce(
         (lock, name) =>
           replaceOnce(
             'clients/desktop/Cargo.lock',

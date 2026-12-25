@@ -1,6 +1,5 @@
 import {
   ActionIcon,
-  Alert,
   Badge,
   Box,
   Button,
@@ -17,7 +16,6 @@ import {
 import { modals } from '@mantine/modals';
 import { useSuspenseQuery } from '@tanstack/react-query';
 import {
-  IconAlertCircle,
   IconDotsVertical,
   IconKey,
   IconPencil,
@@ -28,10 +26,7 @@ import {
 import { useState, type FormEvent } from 'react';
 import { Trans } from 'react-i18next';
 import { useI18n } from '~i18n';
-import {
-  apnsStatusQueryOptions,
-  notificationDestinationsQueryOptions,
-} from '~queries/notifications';
+import { notificationDestinationsQueryOptions } from '~queries/notifications';
 import {
   createWebhookFn,
   deleteDestinationFn,
@@ -47,35 +42,21 @@ import { useNotificationMutation } from './use-notification-mutation';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
-function ApnsStatusLine() {
+/** A device this instance has no APNs key for, so every push to it fails. */
+function PushProblem({ destination }: { destination: DestinationView }) {
   const { t } = useI18n();
-  const { data } = useSuspenseQuery(apnsStatusQueryOptions);
-  if (data.error) {
-    return (
-      <Alert
-        color="red"
-        variant="light"
-        icon={<IconAlertCircle size={18} stroke={1.6} />}
-      >
-        {t('notifications.apns.misconfigured', { error: data.error })}
-      </Alert>
-    );
-  }
-  const environments =
-    data.production && data.sandbox
-      ? t('notifications.apns.environment.both')
-      : data.production
-        ? t('notifications.apns.environment.production')
-        : data.sandbox
-          ? t('notifications.apns.environment.sandbox')
-          : null;
+  const { device } = destination;
+  if (!device || device.pushCredential === 'ready') return null;
+  const topic = device.topic ?? '';
   return (
-    <Text size="sm" c="dimmed">
-      {environments === null
-        ? t('notifications.apns.none')
-        : data.source === 'builtin'
-          ? t('notifications.apns.builtin', { environments })
-          : t('notifications.apns.own', { environments })}
+    <Text size="xs" c="red.8">
+      {device.pushCredential === 'misconfigured'
+        ? t('notifications.destinations.apnsMisconfigured')
+        : device.pushCredential === 'no_credential'
+          ? t('notifications.destinations.noApnsKey', { topic })
+          : device.environment === 'sandbox'
+            ? t('notifications.destinations.noSandboxKey', { topic })
+            : t('notifications.destinations.noProductionKey', { topic })}
     </Text>
   );
 }
@@ -402,7 +383,6 @@ export function DestinationsSection() {
           </Button>
         }
       />
-      <ApnsStatusLine />
 
       {destinations.length === 0 ? (
         <Text size="sm" c="dimmed" py="md">
@@ -440,6 +420,14 @@ export function DestinationsSection() {
                         <Text size="xs" c="dimmed" truncate>
                           {describe(t, destination)}
                         </Text>
+                        {destination.device?.onlyApp ? (
+                          <Text size="xs" c="dimmed">
+                            {t('notifications.destinations.onlyApp', {
+                              app: destination.device.onlyApp.name,
+                            })}
+                          </Text>
+                        ) : null}
+                        <PushProblem destination={destination} />
                         {destination.lastError ? (
                           <Text size="xs" c="red.8">
                             {destination.lastError}

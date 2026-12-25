@@ -13,8 +13,10 @@ import {
   gt,
   inArray,
   isNotNull,
+  isNull,
   lt,
   ne,
+  or,
   sql,
 } from 'drizzle-orm';
 import { z } from 'zod';
@@ -22,6 +24,7 @@ import { db, schema } from '~/db';
 import type { JsonObject } from '~/db/schema';
 import { effectiveNativeGrants } from '~server/apps/native/grants';
 import { AppError } from '~server/errors';
+import { sameApnsApp } from '~server/notifications/apns/store';
 import {
   GLANCE_ACTIVITY_KEY,
   GLANCE_ACTIVITY_PUSH_BYTES,
@@ -390,44 +393,53 @@ function encodedPush(
 
 const clock = (deps: GlancePushDeps) => (deps.now ?? (() => new Date()))();
 
-/** Devices that can receive pushes now: enabled, signed in. */
-function liveDevice(now: Date) {
+/**
+ * Devices that can receive an App's pushes now: enabled, signed in, and not
+ * made for another App.
+ */
+function liveDevice(appId: string, now: Date) {
   const destinations = schema.notificationDestinations;
   return and(
     eq(destinations.type, 'device'),
     eq(destinations.enabled, true),
     gt(schema.session.expiresAt, now),
+    or(isNull(destinations.onlyAppId), eq(destinations.onlyAppId, appId)),
   );
 }
 
-async function pushToStartTargets(now: Date) {
+async function pushToStartTargets(appId: string, now: Date) {
   const tokens = schema.notificationGlanceTokens;
   const destinations = schema.notificationDestinations;
   return db
     .select({
       token: tokens.pushToStartToken,
       environment: destinations.apnsEnvironment,
+      topic: destinations.apnsTopic,
       destinationId: destinations.id,
     })
     .from(tokens)
     .innerJoin(destinations, eq(destinations.id, tokens.destinationId))
     .innerJoin(schema.session, eq(schema.session.id, destinations.sessionId))
-    .where(and(isNotNull(tokens.pushToStartToken), liveDevice(now)));
+    .where(and(isNotNull(tokens.pushToStartToken), liveDevice(appId, now)));
 }
 
-async function updateTargets(activityId: string, now: Date) {
+async function updateTargets(
+  { id, appId }: Pick<ActivityRow, 'id' | 'appId'>,
+  now: Date,
+) {
   const tokens = schema.appLiveActivityTokens;
   const destinations = schema.notificationDestinations;
   return db
     .select({
       token: tokens.token,
       environment: destinations.apnsEnvironment,
+      topic: destinations.apnsTopic,
       destinationId: destinations.id,
     })
     .from(tokens)
     .innerJoin(destinations, eq(destinations.id, tokens.destinationId))
     .innerJoin(schema.session, eq(schema.session.id, destinations.sessionId))
-    .where(and(eq(tokens.activityId, activityId), liveDevice(now)));
+    .where(and(eq(tokens.activityId, id), liveDevice(appId, now)));
 }
 
 /** A push target with the device it was registered for. */
@@ -437,6 +449,7 @@ function usable(
   rows: {
     token: string | null;
     environment: string | null;
+    topic: string | null;
     destinationId: string;
   }[],
 ): DeviceTarget[] {
@@ -447,6 +460,7 @@ function usable(
           {
             token: row.token,
             environment: row.environment,
+            topic: row.topic,
             destinationId: row.destinationId,
           },
         ]
@@ -481,13 +495,13 @@ async function fanOut(
 
 /**
  * Forget only the registration that was sent: the same token on the same
- * device, still in the same APNs environment (and for an update token, the
- * same activity). The token may have moved to another device, or the device
- * to another environment, while the push was out.
+ * device, still for the same app and APNs environment (and for an update
+ * token, the same activity). The token may have moved to another device, or
+ * the device to another app or environment, while the push was out.
  */
 async function forgetDeadToken(
   push: PushKind,
-  { token, environment, destinationId }: DeviceTarget,
+  { token, environment, topic, destinationId }: DeviceTarget,
 ): Promise<void> {
   const destinations = schema.notificationDestinations;
   const sameDevice = db
@@ -497,6 +511,7 @@ async function forgetDeadToken(
       and(
         eq(destinations.id, destinationId),
         eq(destinations.apnsEnvironment, environment),
+        sameApnsApp(topic),
       ),
     );
   if (push.kind === 'start') {
@@ -570,7 +585,7 @@ export async function startLiveActivity(
   }
   const body = encodedPush('start', pushState(row), now, request.alert);
   // Devices signed in when they are picked, not when the request began.
-  const targets = usable(await pushToStartTargets(clock(deps)));
+  const targets = usable(await pushToStartTargets(row.appId, clock(deps)));
   return {
     activity: activitySummary(row),
     delivery: await fanOut({ kind: 'start' }, targets, body, deps),
@@ -710,7 +725,7 @@ async function changeActivity(
     return { row: written, body: encoded };
   });
   // Devices signed in when they are picked, after the wait for the lock.
-  const targets = usable(await updateTargets(row.id, clock(deps)));
+  const targets = usable(await updateTargets(row, clock(deps)));
   return {
     activity: activitySummary(row),
     delivery: await fanOut(
@@ -1076,10 +1091,16 @@ export async function registerLiveActivityToken(
   // mean no catch-up either.
   const current = await db.query.notificationDestinations.findFirst({
     where: { id: destination.id },
-    columns: { enabled: true, apnsEnvironment: true },
+    columns: {
+      enabled: true,
+      apnsEnvironment: true,
+      apnsTopic: true,
+      onlyAppId: true,
+    },
   });
   const environment = current?.apnsEnvironment;
   if (!current?.enabled || !environment) return;
+  if (current.onlyAppId && current.onlyAppId !== activity.appId) return;
   const encoded = encodeLiveActivityPayload(
     liveActivityPayload(ended ? 'end' : 'update', pushState(activity), {
       now: pushTime(activity, now),
@@ -1088,7 +1109,14 @@ export async function registerLiveActivityToken(
   if (!encoded.fits) return;
   await fanOut(
     { kind: 'update', activityId },
-    [{ token: value, environment, destinationId: destination.id }],
+    [
+      {
+        token: value,
+        environment,
+        topic: current.apnsTopic,
+        destinationId: destination.id,
+      },
+    ],
     encoded.body,
     deps,
   );

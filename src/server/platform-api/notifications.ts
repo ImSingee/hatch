@@ -69,6 +69,13 @@ import {
   type ResponseRouteView,
 } from '~server/notifications/service';
 import {
+  createApnsCredential,
+  deleteApnsCredential,
+  listApnsCredentials,
+  replaceApnsCredential,
+} from '~server/notifications/apns/store';
+import { listPage } from '~server/list-page';
+import {
   respondToNotification,
   type NotificationResponseView,
 } from '~server/notifications/responses';
@@ -94,7 +101,12 @@ function destination(view: DestinationView) {
     ...view,
     lastError: none(view.lastError),
     device: view.device
-      ? { ...view.device, userName: none(view.device.userName) }
+      ? {
+          ...view.device,
+          userName: none(view.device.userName),
+          topic: none(view.device.topic),
+          onlyApp: none(view.device.onlyApp),
+        }
       : undefined,
     webhook: none(view.webhook),
     app: view.app ? { ...view.app, slug: none(view.app.slug) } : undefined,
@@ -560,6 +572,42 @@ export function registerNotificationApi(router: ConnectRouter) {
           error: none(status.error),
         };
       },
+      listApnsCredentials: async (input) => {
+        const view = await listApnsCredentials();
+        const page = listPage(view.credentials, input);
+        const fallback = view.defaultCredential;
+        return {
+          defaultCredential: {
+            ...fallback,
+            topic: none(fallback.topic),
+            teamId: none(fallback.teamId),
+            error: none(fallback.error),
+          },
+          credentials: page.items,
+          nextCursor: page.nextCursor,
+        };
+      },
+      createApnsCredential: async (input) => ({
+        credential: await createApnsCredential({
+          topic: input.topic,
+          teamId: input.teamId,
+          keyId: input.keyId,
+          privateKey: input.privateKey,
+          production: input.production,
+          sandbox: input.sandbox,
+        }),
+      }),
+      replaceApnsCredential: async (input) => ({
+        credential: await replaceApnsCredential({
+          id: input.id,
+          keyId: input.keyId,
+          privateKey: input.privateKey,
+          teamId: input.teamId,
+          production: input.production,
+          sandbox: input.sandbox,
+        }),
+      }),
+      deleteApnsCredential: (input) => deleteApnsCredential(input.id),
 
       listDestinations: async () => ({
         destinations: (await listDestinations()).map(destination),
@@ -603,6 +651,8 @@ export function registerNotificationApi(router: ConnectRouter) {
               apnsEnvironment: input.apnsEnvironment as
                 | 'sandbox'
                 | 'production',
+              apnsTopic: input.apnsTopic,
+              appId: input.appId,
               e2eKeyId: input.e2eKeyId,
               e2eKey: input.e2eKey,
             }),

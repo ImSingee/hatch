@@ -18,7 +18,6 @@ import appCss from '~styles.css?url';
 import { useI18n } from '~i18n';
 import { ThemeSync } from '~components/system/theme-sync';
 import { LocaleSync } from '~components/system/locale-sync';
-import { DESKTOP_HOST_BOOT_SCRIPT } from '~components/desktop-host/host';
 import {
   NATIVE_HOST_BOOT_SCRIPT,
   THEME_BOOT_SCRIPT,
@@ -98,9 +97,6 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <HeadContent />
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />
         <script dangerouslySetInnerHTML={{ __html: NATIVE_HOST_BOOT_SCRIPT }} />
-        <script
-          dangerouslySetInnerHTML={{ __html: DESKTOP_HOST_BOOT_SCRIPT }}
-        />
       </head>
       <body>
         <MantineProvider

@@ -99,7 +99,10 @@ await glance.liveActivities.end({ key: 'order-1042' });
 - **Live Activity content goes to Apple unencrypted.** Never put secrets or
   private details in one; use a widget or a notification for those.
 - Results say where the push went: `delivery.ios` counts devices, sent and
-  failed; Android has no Live Activities (`android: "unsupported"`).
+  failed; Android has no Live Activities (`android: "unsupported"`). A
+  device whose iOS app has no APNs key on the instance always counts as
+  failed; `hatch notification destination list` names those devices, and
+  the user adds the key (`hatch notification apns-credential add`).
 
 ## Buttons
 

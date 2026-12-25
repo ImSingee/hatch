@@ -9,6 +9,7 @@ import { Button } from '../input/Button';
 import { Checkbox, RadioRows } from '../input/Choice';
 import { TextField } from '../input/TextField';
 import { Card } from '../layout/Card';
+import { readableMarkdown } from '../markdown';
 import {
   askAnswers,
   askComplete,
@@ -157,7 +158,7 @@ function Prompt(props: { markdown: string }): JSX.Element {
       <Glyph icon={IconHelpCircle} size="md" color="primary-strong" />
       <TextView
         class="flex-1"
-        markdown={props.markdown}
+        markdown={readableMarkdown(props.markdown)}
         classes={{ root: PROMPT }}
       />
     </View>
@@ -176,7 +177,7 @@ function QuestionField(props: {
   const otherLabel = () => props.labels?.other ?? 'Other';
   // The radios' group is named by the question, read without its markup.
   const promptText = () =>
-    TextView.plainText(TextView.parse(props.question.prompt));
+    TextView.plainText(TextView.parse(readableMarkdown(props.question.prompt)));
   return (
     <View class="self-stretch gap-3">
       <Prompt markdown={props.question.prompt} />

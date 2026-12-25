@@ -295,7 +295,9 @@ struct HatchGlanceAttributes: ActivityAttributes {
 
 The platform starts, updates and ends activities with APNs pushes
 (`apns-push-type: liveactivity`, topic `<bundle id>.push-type.liveactivity`,
-priority 10):
+priority 10). The bundle id is the one the device registered with, and picks
+the key ([notifications.md](notifications.md#keys-for-other-ios-apps)); a
+device whose app has no key counts as failed:
 
 - **start** goes to each iOS device's push-to-start token, with
   `attributes-type: "HatchGlanceAttributes"`, the attributes, the document as
@@ -517,5 +519,6 @@ and its percentage in the device's locale.
 
 Every signed-in iOS device on the instance that registered a push-to-start
 token, and whose notification destination is enabled, receives an App's
-Live Activities: Apps on a Hatch instance belong to
+Live Activities, except an iOS app made for another App
+([notifications.md](notifications.md#an-ios-app-made-for-one-app)): Apps on a Hatch instance belong to
 everyone who uses it, and App backends do not know which user called them.
