@@ -119,6 +119,9 @@ class NativeAppRunner(
     /** The background task it runs. */
     private val task = OpenAppTask()
 
+    /** Whether the call this thread answers began while the App ran a task. */
+    private val inTask = ThreadLocal<Boolean>()
+
     init {
         val scope =
             AppScope.of(app.appId, app.deploymentId ?: "", app.rpcMethods, app.hasData, app.nativeGrants, app.name)
@@ -159,8 +162,11 @@ class NativeAppRunner(
                         started = true
                         report(WidgetReport.Started)
                     }
+                    // Its answer may come after the run ended.
+                    val fromTask = task.running
                     try {
                         pool.execute {
+                            inTask.set(fromTask)
                             // A call queued before the session ended is not made.
                             val answer = if (this.token == null) HostBridge.refuse("unavailable", "The App stopped.") else bridge.call(name, data)
                             reply.resolve(answer)
@@ -223,7 +229,7 @@ class NativeAppRunner(
 
         override fun unauthorized() {
             // Nobody may be there to sign in again; the next call outside a task says it too.
-            if (task.running) return
+            if (inTask.get() == true) return
             main.post { if (token != null) shell.unauthorized() }
         }
 

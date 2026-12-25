@@ -14,6 +14,8 @@ import dev.hatch.app.core.NativeCapabilityHandler
 import dev.hatch.app.core.PlatformException
 import java.io.File
 import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -43,14 +45,25 @@ class BackgroundTaskFiles(private val apps: File) {
     private fun file(account: DeviceAccount) =
         File(AppStorage.accountDirectory(File(apps, InstanceKeys.of(account.origin)), AppStorage.accountKey(account.user)), FILE)
 
-    /** By App id. A list that cannot be read is none: its Apps register again when they next start. */
-    fun read(account: DeviceAccount): Map<String, RegisteredTasks> =
-        runCatching {
-            (Json.parse(file(account).readText()) as Map<*, *>).entries.associate { (appId, value) ->
+    /**
+     * By App id. Throws an [IOException] when the lists are there and cannot
+     * be read now. Damaged ones never read again and count as none: their
+     * Apps register again when they next start.
+     */
+    fun read(account: DeviceAccount): Map<String, RegisteredTasks> {
+        val text =
+            try {
+                Files.readAllBytes(file(account).toPath()).decodeToString()
+            } catch (_: NoSuchFileException) {
+                return emptyMap()
+            }
+        return runCatching {
+            (Json.parse(text) as Map<*, *>).entries.associate { (appId, value) ->
                 val app = value as Map<*, *>
                 (appId as String) to RegisteredTasks(app["deploymentId"] as String, (app["tasks"] as List<*>).map { BackgroundTaskRecord.from(it)!! })
             }
         }.getOrDefault(emptyMap())
+    }
 
     fun write(account: DeviceAccount, lists: Map<String, RegisteredTasks>) {
         val file = file(account)
@@ -197,7 +210,8 @@ class BackgroundTaskHost(
     private suspend fun wake() =
         scheduling.withLock {
             try {
-                system.wake(BackgroundSchedule.wake(entries(), now()))
+                // Lists that cannot be read now may hold the next: what was asked for before stands.
+                system.wake(BackgroundSchedule.wake(entries(::load), now()))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -298,7 +312,10 @@ class BackgroundTaskHost(
                 BackgroundTaskResult.GONE -> return drop(run.account, run.key.appId)
             }
         val ended = now()
-        update(run.account, run.key) { it.finished(outcome, started, ended) }
+        update(run.account, run.key) {
+            // One the App took back and registered again meanwhile is another task, which has not run.
+            if (it.previous != null && it.startedAt == started) it.finished(outcome, started, ended) else it
+        }
     }
 
     // What ends them
@@ -358,13 +375,22 @@ class BackgroundTaskHost(
     // The lists
 
     /** Those of the accounts that are signed in. */
-    private suspend fun entries(): List<BackgroundSchedule.Entry> =
+    private suspend fun entries(read: suspend (DeviceAccount) -> Map<String, RegisteredTasks> = ::read): List<BackgroundSchedule.Entry> =
         origins().flatMap { origin ->
             val user = session(origin)?.second ?: return@flatMap emptyList()
             read(DeviceAccount(origin, user.id)).flatMap { (appId, app) -> app.tasks.map { BackgroundSchedule.Entry(origin, appId, it) } }
         }
 
-    private suspend fun read(account: DeviceAccount) = withContext(io) { files.read(account) }
+    private suspend fun load(account: DeviceAccount) = withContext(io) { files.read(account) }
+
+    /** None where they cannot be read now. */
+    private suspend fun read(account: DeviceAccount): Map<String, RegisteredTasks> =
+        try {
+            load(account)
+        } catch (error: IOException) {
+            failed(error)
+            emptyMap()
+        }
 
     /** Whether [change] was saved. [allowed] throws if it may not be made as its turn comes. */
     private suspend fun edit(
@@ -373,11 +399,12 @@ class BackgroundTaskHost(
         change: (Map<String, RegisteredTasks>) -> Map<String, RegisteredTasks>,
     ): Boolean =
         turn.withLock {
-            val before = read(account)
-            allowed()
-            val after = change(before)
-            if (after == before) return true
             try {
+                // Not what `read` makes of a failure: other Apps' tasks would go.
+                val before = load(account)
+                allowed()
+                val after = change(before)
+                if (after == before) return true
                 withContext(io) { files.write(account, after) }
                 true
             } catch (error: IOException) {

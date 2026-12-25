@@ -1,21 +1,39 @@
 package dev.hatch.client
 
 import android.database.sqlite.SQLiteDatabase
+import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.longbridge.nsh.NshView
+import dev.hatch.app.core.AppDescription
+import dev.hatch.app.core.BackgroundTasks
 import dev.hatch.app.core.HeadlessEngine
 import dev.hatch.app.core.HeadlessEngineLauncher
 import dev.hatch.app.core.HeadlessOutcome
 import dev.hatch.app.core.HeadlessRuns
+import dev.hatch.app.core.HttpRequest
+import dev.hatch.app.core.HttpResponse
+import dev.hatch.app.core.HttpTransport
+import dev.hatch.app.core.NativeConsentStore
+import dev.hatch.app.core.NativeGrants
+import dev.hatch.shell.BackgroundTaskCalls
 import dev.hatch.shell.BackgroundTaskRequest
+import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.await
 import dev.hatch.shell.headless
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Test
@@ -48,6 +66,64 @@ class BackgroundTaskTest {
         }
         val task = BackgroundTaskRequest("01kxwz1tcme5j71fbqz3jq63mk", "outbox", System.currentTimeMillis() + 25_000, 25_000)
         assertEquals(HeadlessOutcome.Answered(true), runBlocking { HeadlessRuns(launcher).await(task.headless(), task.limitMillis) })
+    }
+
+    /** Answers every request with 401, the first one only when told to. */
+    private class Refusing : HttpTransport {
+        val asked = AtomicInteger()
+        val answer = CountDownLatch(1)
+
+        override fun send(request: HttpRequest): HttpResponse {
+            if (asked.incrementAndGet() == 1) answer.await()
+            return HttpResponse(401, emptyMap(), """{"code":"unauthenticated"}""".toByteArray())
+        }
+
+        override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean) = throw IOException("offline")
+    }
+
+    /** A background run ends no session, also when the instance's 401 comes after the run's time is over; the App's next call does. */
+    @Test
+    fun aRefusalThatComesAfterTheRunsTimeEndsNoSession() = withFixture("task-probe") { pkg ->
+        val instance = Refusing()
+        // How many requests were made when a session ended.
+        val ended = LinkedBlockingQueue<Int>()
+        val ready = CountDownLatch(1)
+        val task = BackgroundTaskRequest("01kxwz1tcme5j71fbqz3jq63mk", "ask", System.currentTimeMillis() + 3_000, 3_000)
+        val described =
+            AppDescription(
+                task.appId, "task-probe", "Task probe", "native", pkg.build.toInt(), "d1",
+                mapOf("probe.v1.ProbeService" to setOf("Ask")), false, false, NativeGrants.parse(listOf(mapOf("capability" to BackgroundTasks.CAPABILITY))),
+            )
+        val shell = (app.applicationContext as HatchApplication).shell
+        val account = DeviceAccount("https://hatch.example.test", "nobody")
+        var runner: NativeAppRunner? = null
+        ActivityScenario.launch(EngineTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val device =
+                    NativeAppRunner.Device(
+                        emptySet(),
+                        { onScreen -> shell.questions.Run(account.origin, onScreen) },
+                        NativeConsentStore(File(app.cacheDir, "task-probe")),
+                        { emptyMap() },
+                        { open -> BackgroundTaskCalls(shell.tasks.host, shell.scope, account, "test", open) },
+                    )
+                val calls = NativeAppRunner.Shell({ null }, { ended += instance.asked.get() }, { null }, { _, _ -> }, {}, {}, device)
+                val started = NativeAppRunner(activity, pkg, described, "", null, account.origin, "test", instance, File(app.cacheDir, "task-probe"), app.cacheDir, calls)
+                runner = started
+                (started.view as NshView).handle("hatch.nav.setTitle") { _, reply -> reply.resolve(mapOf("ok" to true)).also { ready.countDown() } }
+                activity.setContentView(FrameLayout(activity).apply { addView(started.view) })
+            }
+            try {
+                assertTrue(ready.await(30, TimeUnit.SECONDS), "the App listens")
+                runBlocking(Dispatchers.Main) { runner!!.backgroundTask(task) }
+                assertEquals(1, instance.asked.get(), "its request is still open")
+                instance.answer.countDown()
+                assertEquals(2, ended.poll(30, TimeUnit.SECONDS), "by the App's own call after it")
+            } finally {
+                instance.answer.countDown()
+                scenario.onActivity { runner?.stop() }
+            }
+        }
     }
 
     private fun kept(): WorkInfo? = WorkManager.getInstance(app).getWorkInfosForUniqueWork("background-tasks").get().singleOrNull { !it.state.isFinished }

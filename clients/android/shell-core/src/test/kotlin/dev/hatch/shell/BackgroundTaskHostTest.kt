@@ -382,6 +382,51 @@ class BackgroundTaskHostTest {
     }
 
     @Test
+    fun `lists that cannot be read now are kept, and damaged ones are none`() = runTest {
+        val host = host()
+        host.register("mail", "sync" to 60)
+        val due = wakes.last()
+        val file = directory.walk().single(File::isFile)
+        file.setReadable(false)
+        assertEquals("internal", assertFailsWith<PlatformException> { host.register("notes", "outbox" to 60) }.code)
+        clock += HOUR
+        host.runDue(WINDOW)
+        assertEquals(emptyList(), ran)
+        assertEquals(due, wakes.last(), "the device still wakes the app for them")
+        assertTrue(failures.all { it is IOException } && failures.isNotEmpty())
+        file.setReadable(true)
+        host.runDue(WINDOW)
+        assertEquals(listOf("mail.sync"), ran)
+
+        file.writeText("{")
+        host.register("notes", "outbox" to 60)
+        assertEquals(listOf("notes"), listOf("mail", "notes").filter { host.of(it).isNotEmpty() })
+    }
+
+    @Test
+    fun `a task registered again during its run is another one, which has not run`() = runTest {
+        val host = host()
+        for (result in listOf(BackgroundTaskResult.DONE, BackgroundTaskResult.FAILED, BackgroundTaskResult.SKIPPED)) {
+            host.set(avery, "token-1", "notes", "d1", tasks())
+            host.register("notes", "outbox" to 60)
+            clock += HOUR
+            var again = 0L
+            runs["notes"] = {
+                host.set(avery, "token-1", "notes", "d1", tasks())
+                delay(1_000)
+                again = clock + currentTime
+                host.register("notes", "outbox" to 60)
+                delay(1_000)
+                result
+            }
+            host.runDue(WINDOW)
+            val status = host.of("notes")
+            assertEquals(Triple(again + HOUR, 0, null), Triple(status["dueAt"], status["failures"], status["lastRun"]), "$result")
+        }
+        assertEquals(3, ran.size)
+    }
+
+    @Test
     fun `status says why the device gives no time`() = runTest {
         val host = host()
         assertEquals(mapOf("available" to true, "reason" to null, "tasks" to emptyList<Any>()), host.status(avery, "token-1", "notes"))
