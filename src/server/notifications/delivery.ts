@@ -37,10 +37,10 @@ type DestinationUpdate = {
   /** Record or clear a configuration error shown in settings. */
   lastError?: string | null;
   /**
-   * Apply only while the destination still has this APNs token, so a token
-   * the phone replaced mid-delivery is never blamed for the old one.
+   * Apply only while the device still has this APNs token for this app, so a
+   * registration the phone replaced mid-delivery never blames the new one.
    */
-  ifApnsToken?: string;
+  ifApns?: { token: string; topic: string };
 };
 
 export type DeliveryOutcome =

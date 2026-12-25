@@ -71,7 +71,8 @@ services:
       # it at once. Defaults to 300.
       HATCH_APP_DRAIN_TIMEOUT_SECONDS: ${HATCH_APP_DRAIN_TIMEOUT_SECONDS:-300}
       # Optional: own APNs credentials for a self-built iOS app. Leave unset to
-      # use the built-in keys of the official app (docs/notifications.md).
+      # use the built-in keys of the official app (docs/notifications.md). Keys
+      # for further iOS apps are added in Settings → Notifications instead.
       HATCH_APNS_TEAM_ID: ${HATCH_APNS_TEAM_ID:-}
       HATCH_APNS_TOPIC: ${HATCH_APNS_TOPIC:-}
       HATCH_APNS_PRODUCTION_KEY_ID: ${HATCH_APNS_PRODUCTION_KEY_ID:-}
