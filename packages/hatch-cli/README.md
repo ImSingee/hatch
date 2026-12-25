@@ -554,7 +554,22 @@ hatch app data-table query <id> --file ./query.json --json
 hatch app data-table mutate <id> --file ./mutations.json --json
 hatch app data-table sql <id> --file ./query.sql --statement-timeout-ms 30000 --json
 hatch app db query <id> --file ./query.sql --json
+hatch app data-table delete-database <id-or-slug> --delete-table-data --json
+hatch app db delete <id-or-slug> --delete-sql-data --json
 ```
+
+`data-table delete-database` and `db delete` permanently delete a database the
+App no longer uses and keep the App. Each needs its own flag; without it, also
+with `--yes`, the command exits 2 before any request. While the live version
+has the capability on they answer `CONFLICT` (exit 6). Afterwards an earlier
+version that needs the database cannot be restored with `app rollback`, and
+turning the capability on again starts with an empty database. Without a SQL
+database `db query` and `db delete` answer `APP_DATABASE_NOT_PROVISIONED`
+(exit 6). The other `data-table` commands answer `NOT_FOUND` (exit 5) as soon
+as the capability is off, also while the database is retained. Output:
+`{id, slug, database, contents}`, where `contents` has the `sizeBytes` and the
+`tables` that were there, or is `null` when that could not be read.
+`--timeout` defaults to 300s.
 
 KV set reads raw UTF-8 (including empty strings and trailing whitespace), up to
 64 KiB. Omitting the secret option preserves an existing flag; `--no-secret`
@@ -614,6 +629,23 @@ and prints `canceled: false` with the final status for a finished run.
 App webhook and every task webhook accept, and prints `{ appId, secret }`
 once; callers using the previous secret are rejected from then on. It answers
 `CONFLICT` when the App has neither the App webhook nor a task webhook.
+
+## App cron jobs
+
+```sh
+hatch app cron run <id-or-slug> <job> --json
+hatch app cron runs <id-or-slug> --job <job> --limit 50 --cursor '<nextCursor>' --json
+```
+
+These are the jobs of the manifest's `cron` list; `app get --json` lists them
+with their next run in `ops.cron.jobs`. Task schedules belong to `app task`.
+`run` waits for the backend and prints the recorded run: `id`, `job`,
+`trigger` (`manual` or `scheduled`), `ok`, `status` (the HTTP status, `null`
+without an answer), `target`, `detail` (up to 1000 characters of the answer, or
+why there was none), `durationMs` and `createdAt`. A failed run exits 6 with
+`cron_run_failed` and carries the run in `error.details.run`. `--timeout`
+defaults to 360s; after `outcome_unknown` look at `runs` before running the job
+again. `runs` lists newest first and goes back 30 days.
 
 ## App backend runtime
 
@@ -988,8 +1020,10 @@ is never before the time of the answer; `updatedAt` is when it changed).
 at most 100). `app glance end` ends an active activity on every signed-in iOS
 device that holds its update token, and prints `{ activity, delivery }` with
 `delivery.ios` `{ devices, sent, failed }` and `delivery.android` `unsupported`
-(Android has no Live Activity). Ending needs no grant. Device tokens are never
-printed.
+(nothing is pushed to Android; its app shows the end when it next reads the
+App's activities, and removes the notification 15 minutes after it, or 8 hours
+after the activity started if that is sooner). Ending
+needs no grant. Device tokens are never printed.
 
 Errors: a missing App or activity id, a malformed activity id or cursor, an
 unknown `--state`, a `--limit` outside 1-100, `--state` outside `activities`

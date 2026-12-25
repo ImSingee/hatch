@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Only the system's own surfaces beside the platform UI follow the device's appearance. -->
+    <style name="Theme.Hatch.Widget" parent="android:Theme.Material.NoActionBar" />
+</resources>

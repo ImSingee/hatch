@@ -4,9 +4,9 @@
  * `@hatch/app/glance`; this is the operator's view.
  */
 import { parseArgs } from 'node:util';
-import { configPath, resolveCredential } from './config';
+import { configPath, type Profile, resolveCredential } from './config';
 import { type LiveActivityView, platformClient } from './client';
-import { CliError, argumentsError } from './error';
+import { CliError, argumentsError, withDeadline } from './error';
 
 const ACTIONS = ['widgets', 'activities', 'end'] as const;
 type Action = (typeof ACTIONS)[number];
@@ -197,10 +197,16 @@ export async function runGlance(
     configPath(process.env, command.config),
     command.profile,
   );
-  const deadline = AbortSignal.any([
-    signal,
-    AbortSignal.timeout(command.timeoutMs),
-  ]);
+  await withDeadline(signal, command.timeoutMs, (deadline) =>
+    requestGlance(command, credential, deadline),
+  );
+}
+
+async function requestGlance(
+  command: GlanceCommand,
+  credential: Profile,
+  deadline: AbortSignal,
+) {
   const { glance } = platformClient(
     credential,
     command.timeoutMs,
