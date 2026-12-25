@@ -57,6 +57,7 @@ import {
   editAfterComposition,
   takePaste,
   sendAfterComposition,
+  uploadHoldsSend,
 } from './rules';
 import type { Attachment, PastedFiles } from './rules';
 import { MentionList } from './MentionList';
@@ -84,6 +85,9 @@ export type ComposerLabels = {
   attach?: string;
   /** An attachment's remove button; default "Remove {name}". */
   remove?: (name: string) => string;
+  /** What a send says while an attachment uploads; default "An attachment
+   * is still uploading. Send again once it is ready." */
+  uploading?: string;
 };
 
 /** What `@` offers in a `Composer`, and the mentions its text holds. */
@@ -149,8 +153,9 @@ export type ComposerProps = {
   /** A message can be sent while the Agent answers (it waits its turn):
    * the stop and send buttons show side by side. */
   sendWhileRunning?: boolean;
-  /** Attachments of the message, shown above the text. A message waits
-   * while one uploads or has failed. */
+  /** Attachments of the message, shown above the text. No message goes
+   * while one uploads or has failed: a send during an upload says so until
+   * it is ready, and the user sends again. */
   attachments?: readonly Attachment[];
   /** Adds a remove button to each attachment: the App drops it from
    * `attachments`. */
@@ -480,6 +485,12 @@ export function Composer(props: ComposerProps): JSX.Element {
     disabled: props.disabled === true,
   });
   const ready = () => canSend(state()) && !mention.waiting();
+  /** The user sent during an upload: said until none runs any more. */
+  const refused = signal(false);
+  const uploading = computed(() => attachments().some(attachmentUploading));
+  effect(() => {
+    if (!uploading()) refused.set(false);
+  });
   // While running without queueing, the button stops; otherwise it sends.
   const showStop = () => running() && props.onStop !== undefined;
   const showSend = () => !running() || props.sendWhileRunning === true;
@@ -529,6 +540,10 @@ export function Composer(props: ComposerProps): JSX.Element {
   cleanup(() => afterComposition.cancel());
 
   const send = () => {
+    if (untracked(() => uploadHoldsSend(state()))) {
+      refused.set(true);
+      return;
+    }
     if (!untracked(ready)) return;
     if (!untracked(composing)) {
       deliver();
@@ -656,7 +671,9 @@ export function Composer(props: ComposerProps): JSX.Element {
           busy={sending()}
           // A message with nothing in it hides nothing: the button stays,
           // dimmed, so the composer keeps its shape.
-          disabled={!ready()}
+          disabled={!ready() && !uploadHoldsSend(state())}
+          // As dimmed during an upload, but a press says why.
+          dimmed={uploadHoldsSend(state())}
           onPress={send}
         />
       </If>
@@ -676,14 +693,24 @@ export function Composer(props: ComposerProps): JSX.Element {
   );
 
   const strip = (
-    <If when={attachments().length > 0}>
-      <AttachmentStrip
-        attachments={attachments()}
-        onRemove={props.onRemoveAttachment}
-        removeLabel={props.labels?.remove}
-        disabled={props.disabled}
-      />
-    </If>
+    <>
+      <If when={attachments().length > 0}>
+        <AttachmentStrip
+          attachments={attachments()}
+          onRemove={props.onRemoveAttachment}
+          removeLabel={props.labels?.remove}
+          disabled={props.disabled}
+        />
+      </If>
+      <If when={refused() && uploading()}>
+        <View class="self-stretch px-1" accessibilityLiveRegion="polite">
+          <Text class={`${CHIP_TEXT.detail} text-muted-foreground`}>
+            {props.labels?.uploading ??
+              'An attachment is still uploading. Send again once it is ready.'}
+          </Text>
+        </View>
+      </If>
+    </>
   );
 
   if (mobileLook) {
@@ -750,6 +777,8 @@ function RoundButton(props: {
   kind: 'send' | 'stop';
   busy?: boolean;
   disabled?: boolean;
+  /** Looks as when disabled, and still takes presses. */
+  dimmed?: boolean;
   onPress: () => void;
 }): JSX.Element {
   const color = (): GlyphColor =>
@@ -763,7 +792,7 @@ function RoundButton(props: {
       accessibilityLabel={props.busy ? `${props.label}, working` : props.label}
       // A finger's target stays 44 points around the smaller circle.
       hitSlop={mobileLook ? 6 : undefined}
-      class={`${ROUND} items-center justify-center rounded-full transition-opacity disabled:opacity-40 active:opacity-70 ${props.kind === 'send' ? 'bg-primary' : 'bg-foreground'} ${FOCUS_RING}`}
+      class={`${ROUND} items-center justify-center rounded-full transition-opacity disabled:opacity-40 active:opacity-70 ${props.dimmed ? 'opacity-40' : ''} ${props.kind === 'send' ? 'bg-primary' : 'bg-foreground'} ${FOCUS_RING}`}
     >
       <If
         when={props.busy === true}

@@ -755,6 +755,52 @@ test('counts photos and files together against the six a message takes', async (
   );
 });
 
+test('a send while a file still loads says so, and goes only when asked again', async () => {
+  const note =
+    "text:A photo or file is still loading. Send again once it's ready.";
+  const server = instance(
+    [quietChat()],
+    { r2: () => sse([{ seq: 1, event: { type: 'done' } }]) },
+    () => ({ body: { runId: 'r2', startedAt: at(6), userTurn: 2 } }),
+  );
+  let store = () => {};
+  const stored = new Promise<void>((resolve) => {
+    store = resolve;
+  });
+  const app = await open('./main.tsx', {
+    platform: 'windows',
+    width: 1100,
+    height: 760,
+    network: {
+      ...server.network,
+      [`PUT ${ORIGIN}/*`]: async () => {
+        await stored;
+        return { body: { attachment: { id: 'at_1', name: 'beds.txt' } } };
+      },
+    },
+    host: host(),
+  });
+  app.onPick(() => [
+    { name: 'beds.txt', type: 'text/plain', data: new Uint8Array([104, 105]) },
+  ]);
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  await app.press('label:Attach');
+  await app.press('text:Files');
+  await app.waitFor('text:beds.txt');
+  await app.type('label:Message', 'Plant these.');
+  await app.submit('label:Message');
+  await app.waitFor(note);
+  store();
+  await app.waitUntil(() => !app.shows(note));
+  await app.wait(50);
+  expect(app.value('label:Message')).toBe('Plant these.');
+  expect(runStarts(app)).toEqual([]);
+  await app.submit('label:Message');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  expect(runStarts(app)[0].attachmentIds).toEqual(['at_1']);
+});
+
 test('says a message is full of photos, not that the photo cannot go', async () => {
   // The largest photo a message takes; three fill it.
   const photo = new Uint8Array(6_000_000);

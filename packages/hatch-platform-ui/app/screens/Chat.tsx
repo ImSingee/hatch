@@ -417,6 +417,7 @@ export function Chat(props: {
           stop: t('chat.stop'),
           attach: t('chat.attach'),
           remove: (name) => t('chat.remove', { name }),
+          uploading: t('chat.uploading'),
         }}
       />
     </>
