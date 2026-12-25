@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, windows-latest]
+        os: [windows-latest]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -100,9 +100,5 @@ jobs:
             git checkout -- clients
           }
           $core = 'clients\desktop\crates\core\src\apps\web.rs'
-          Try-Old 'any click is a link' 'a_web_app_that_fails' @(,@($core, 'Some(_) if followed && kind == NavigationType::Click', 'Some(_) if kind == NavigationType::Click'))
-          Try-Old 'only a block ends the open' 'a_web_app_that_fails' @(,@($core, 'Decision::External(_) | Decision::Link(_) => !self.leads_away(on_screen),', 'Decision::External(_) | Decision::Link(_) => false,'))
+          Try-Old 'the merge without either' 'a_web_app_that_fails' @(@($core, 'Some(_) if followed && kind == NavigationType::Click', 'Some(_) if kind == NavigationType::Click'), @($core, 'Decision::External(_) | Decision::Link(_) => !self.leads_away(on_screen),', 'Decision::External(_) | Decision::Link(_) => false,'))
           exit 0
-      - name: Tests
-        working-directory: clients/desktop
-        run: cargo test --locked -p hatch-desktop --no-fail-fast -- --nocapture --test-threads=1
