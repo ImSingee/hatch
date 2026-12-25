@@ -220,9 +220,10 @@ export function Agent(props: {
       search += 1;
       reread.set('no');
       seeking.set(request.chatId);
+      // The Agent's own page, or a chat to start: the list, with no chat
+      // open over it. What is typed would go to that one.
+      if (request.chatId === null) show(null);
       if (request.create) void create();
-      // The Agent's own page: the list, with no chat open over it.
-      else if (request.chatId === null) show(null);
       props.onOpening?.();
     });
   });

@@ -3787,7 +3787,7 @@ test('shows the picture sent with a message, and opens an App the chat built', a
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   const chat = {
     ...quietChat(),
-    appIds: ['app2', 'gone'],
+    appIds: ['app2', 'app3', 'gone'],
     messages: [
       {
         role: 'user',
@@ -3796,7 +3796,13 @@ test('shows the picture sent with a message, and opens an App the chat built', a
       { role: 'assistant', content: [{ type: 'text', text: 'Swapped.' }] },
     ],
   };
-  const server = chatServer(chat, {}, { [LIST_APPS]: () => ({ body: APPS }) });
+  // One the chat worked on is archived: nothing to open.
+  const old = { id: 'app3', slug: 'old', name: 'Old plot', status: 'archived' };
+  const server = chatServer(
+    chat,
+    {},
+    { [LIST_APPS]: () => ({ body: { resources: [...APPS.resources, old] } }) },
+  );
   const app = await open('./main.tsx', {
     platform: 'macos',
     width: 1100,
@@ -3806,14 +3812,15 @@ test('shows the picture sent with a message, and opens an App the chat built', a
   });
   await app.press('text:Seed swap');
   await app.waitFor('label:Image');
-  await app.waitFor('text:Built in this chat');
-  expect(app.count('text:Built in this chat')).toBe(1);
+  await app.waitFor('text:Worked on in this chat');
+  expect(app.count('text:Worked on in this chat')).toBe(1);
   await app.press('text:Watering plan');
   await app.waitFor('text:Watering plan is not deployed yet');
 });
 
 test('starts a chat with the Agent from the Apps', async () => {
   const chats: Chat[] = [quietChat()];
+  let refuse = true;
   const server = instance(chats);
   const post = server.network?.[`POST ${ORIGIN}/*`] as (
     request: StubRequest,
@@ -3827,12 +3834,21 @@ test('starts a chat with the Agent from the Apps', async () => {
       ...server.network,
       [`POST ${ORIGIN}/*`]: (request: StubRequest) => {
         if (!request.url.endsWith('/CreateSession')) return post(request);
+        if (refuse) return { delay: 300, status: 503, body: {} };
         chats.unshift({ id: 'c2', title: '', updatedAt: at(9), messages: [] });
         return { body: { id: 'c2' } };
       },
     },
   });
-  await app.waitFor('text:Seed swap');
+  await app.press('text:Seed swap');
+  await app.waitFor('label:Message');
+  await app.press('label:Apps');
+  await app.press('label:New App');
+  // Never over the chat that was open: what is typed would go there.
+  await app.waitUntil(() => !app.shows('label:Message'));
+  await app.waitFor('text:Could not start a chat');
+  expect(app.shows('label:Message')).toBe(false);
+  refuse = false;
   await app.press('label:Apps');
   await app.press('label:New App');
   await app.waitFor('text:Ask the Agent');

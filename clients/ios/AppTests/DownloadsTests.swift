@@ -100,10 +100,11 @@ final class DownloadsTests: XCTestCase {
     /// give it up.
     func testAFileTheBackendIsSlowToAnswerShowsThatItIsOnItsWay() async throws {
         let path = "/app/notes/embed/"
-        let file = "/api/app/a1/app/export"
+        let (file, other) = ("/api/app/a1/app/export", "/api/app/a1/app/plan")
+        let csv = "200 OK\r\nContent-Type: text/csv\r\nContent-Disposition: attachment; filename="
         let instance = try await LoopbackInstance(
             answering: path, with: 200, body: "<p>Notes",
-            files: [file: ("200 OK\r\nContent-Type: text/csv\r\nContent-Disposition: attachment; filename=\"b.csv\"", "a,b")])
+            files: [file: ("\(csv)b.csv", "a,b"), other: ("\(csv)plan.csv", "c,d")])
         defer { instance.close() }
         let downloads = Self.downloads()
         let runner = try WebAppRunnerTests().runner(
@@ -135,6 +136,24 @@ final class DownloadsTests: XCTestCase {
         XCTAssertNil(Self.root.presentedViewController)
         XCTAssertEqual(held(downloads), [:])
         XCTAssertEqual(web.url?.path, "/app/notes/embed")
+
+        // One the page asks for instead takes its place, and still arrives.
+        try await ask()
+        instance.hold(other)
+        try await web.evaluateJavaScript("location.href = '\(other)'; true")
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertEqual(alert?.title, HostText.downloading.text())
+        instance.release()
+        try await waitUntil { picker != nil }
+        XCTAssertEqual(held(downloads), ["plan.csv": "c,d"])
+        try await close(XCTUnwrap(picker))
+
+        // The page gives the load up itself.
+        try await ask()
+        try await web.evaluateJavaScript("window.stop(); true")
+        try await waitUntil { Self.root.presentedViewController == nil }
+        XCTAssertNil(Self.root.presentedViewController)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: downloads.staging.path), [])
     }
 
     /// The session goes to the instance's file and to no other address, and

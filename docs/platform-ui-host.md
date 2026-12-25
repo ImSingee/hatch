@@ -901,13 +901,16 @@ The UI's rules, which the host can rely on:
 An App session (an App or a widget) may ask to open an App with
 `hatch.nav.open`; the host passes it on as the event `apps.navigate`
 `{ sessionId, slug, route }`. The UI opens the App in its Apps
-section at that route; an App that runs already is only shown, where it is
-(the contract has no call to move a running session to a route), and one
-that runs in a window of its own is opened again so the host brings that
-window to the front, as **Show again** does. A request for an App that is
-still opening is taken by that opening, at the route it was opened with:
-if the opening fails, **Try again** opens the App at its home. A pinned App
-and a notification's link to an App open the same way.
+section at that route. **An App that runs already** is only shown, where it
+is and with what the user typed, when the request names no route or the one
+its session was opened at; one that runs in a window of its own is then
+opened again so the host brings that window to the front, as **Show again**
+does. Another route closes the session and opens the App again there, as the
+contract has no call to move a running session to a route. The same holds
+for an App that is still opening. If an opening fails, **Try again** opens
+the App at its home. An App that is not in the list, or has nothing live in
+it, is looked for once more in a new one before the UI says so. A pinned
+App and a notification's link to an App open the same way.
 
 `web` widgets need no host support. The UI shows each in an NSH
 `WebView` of its own in the card, signed in with a handoff
@@ -1133,19 +1136,19 @@ names an instance; one that does, or that is not a path, is dropped.
 The UI shows these pages, by the same table as the Mobile app
 (`platformTarget` in `mobile/src/core/deep-link.ts`):
 
-| Path                                                         | Shows                                                                                                                                                                                        |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`, `/dashboard`, `/dashboards`                             | the Desk                                                                                                                                                                                     |
-| `/dashboard/<id>`                                            | the Desk on that dashboard (the one it opens on when the instance has no such one)                                                                                                           |
-| `/mobile/dashboard/<id>`                                     | the Desk on that dashboard (the phone's dashboard canvas; its other `/mobile` pages open nothing)                                                                                            |
-| `/apps`, `/app`                                              | Apps                                                                                                                                                                                         |
-| `/app/<slug>`, `/app/<slug>/embed`, with `#<route>`          | the App in Apps, at its route, as a pinned App opens: one that runs is shown where it is; on a host without Apps, its page offers Open in browser; a slug the instance does not list says so |
-| `/app/<slug>/manage`                                         | the App's details                                                                                                                                                                            |
-| `/agent`                                                     | the Agent                                                                                                                                                                                    |
-| `/agent/<chat id>`                                           | that chat, read on through the list until it shows, then the first page again for a chat made since; the list alone if none has it, and a chat the user picks or starts meanwhile stays      |
-| `/more`                                                      | Me (the Mobile app's own page for it)                                                                                                                                                        |
-| `/notifications`, `/notifications/log`                       | Notifications                                                                                                                                                                                |
-| `/notifications/log/<id>`, `/more/notification-history/<id>` | that notification's detail, as an opened push shows it                                                                                                                                       |
+| Path                                                         | Shows                                                                                                                                                                                           |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`, `/dashboard`, `/dashboards`                             | the Desk                                                                                                                                                                                        |
+| `/dashboard/<id>`                                            | the Desk on that dashboard (the one it opens on when the instance has no such one)                                                                                                              |
+| `/mobile/dashboard/<id>`                                     | the Desk on that dashboard (the phone's dashboard canvas; its other `/mobile` pages open nothing)                                                                                               |
+| `/apps`, `/app`                                              | Apps                                                                                                                                                                                            |
+| `/app/<slug>`, `/app/<slug>/embed`, with `#<route>`          | the App in Apps, at its route, as a pinned App opens: one that runs there is shown as it is; on a host without Apps, its page offers Open in browser; a slug the instance does not list says so |
+| `/app/<slug>/manage`                                         | the App's details                                                                                                                                                                               |
+| `/agent`                                                     | the Agent                                                                                                                                                                                       |
+| `/agent/<chat id>`                                           | that chat, read on through the list until it shows, then the first page again for a chat made since; the list alone if none has it, and a chat the user picks or starts meanwhile stays         |
+| `/more`                                                      | Me (the Mobile app's own page for it)                                                                                                                                                           |
+| `/notifications`, `/notifications/log`                       | Notifications                                                                                                                                                                                   |
+| `/notifications/log/<id>`, `/more/notification-history/<id>` | that notification's detail, as an opened push shows it                                                                                                                                          |
 
 Any other page of the instance (settings, an App's task runs) opens as a
 chat's link to it does: inside the app where the host shows pages
@@ -2037,9 +2040,8 @@ rows of widgets it no longer shows), page
 dots and a switcher between dashboards, a refresh of every widget and the
 dashboard's automatic refresh interval (the presets the Web offers), and
 the pinned Apps as icon tiles (`IconTileGrid`, as a phone's home screen
-lays out Apps), which open in the Apps section (at their route: one that
-runs already starts again there, or is shown where it is when the pin
-names no route), and whose menu (a right
+lays out Apps), which open in the Apps section (at their route; one that
+runs already, as `apps.navigate` says), and whose menu (a right
 click, or a held finger on touch screens) opens them, shows their
 details or unpins them; Apps can be added (the Apps offered to pin show once both the Apps and the pins are
 read, as only then is it known which are pinned). Making dashboards, adding and removing widgets and
@@ -2106,7 +2108,7 @@ section's entry shows the unread count. A notification opens its detail
 the section's settings (push, above) on a stack. A link to an App on the
 instance (`hatch://app/<slug>#route`, or its address on the instance) opens
 it in the Apps section at its route, as a pinned App does (one that runs
-already is shown where it is); on a host without Apps it opens the App's
+already at that route is shown as it is); on a host without Apps it opens the App's
 page on the instance. A link to a notification opens its detail. A `hatch:` link naming another instance opens that instance's web
 page with `url.open`: the platform UI signs in to one instance and cannot
 switch to another, where the phone app opens it in the app. Other links open
@@ -2607,6 +2609,13 @@ device's language in the picker and until `GetInterfacePreferences` answers
 after sign-in: it keeps no copy of the user's language itself. A user
 cannot go back to following the device once they picked a language, as
 on the Web: the instance has no call to clear it.
+
+The desktop host still ends a session on any 401 it meets, and asks
+`AuthService.GetStatus` nothing first ("Only the instance ends a session").
+
+A link to another page of a running App starts the App again, and what the
+user typed in it is lost. Moving inside the running App instead, as the Expo
+app did, needs a call of its own that every host serves.
 
 Not in this slice:
 

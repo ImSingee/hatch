@@ -281,7 +281,7 @@
       "request_env": "请求环境变量"
     },
     "problemDismiss": "关闭这条提示",
-    "builtHere": "由此对话创建"
+    "workedOnHere": "这个对话做过的 App"
   },
   "error": {
     "network": "实例没有响应。请检查网络后重试。",

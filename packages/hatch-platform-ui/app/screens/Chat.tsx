@@ -278,16 +278,18 @@ export function Chat(props: {
     if (kind === 'app') {
       const { appId } = item() as Extract<ChatItem, { kind: 'app' }>;
       return (
-        // None for an App that is gone since.
+        // None for an App that is gone or archived since.
         <Each
-          of={(mentionApps.apps() ?? []).filter((app) => app.id === appId)}
+          of={(mentionApps.apps() ?? []).filter(
+            (app) => app.id === appId && app.status !== 'archived',
+          )}
           key={(app) => app.id}
         >
           {(app) => (
             <List>
               <ListItem
                 title={app().name}
-                description={t('chat.builtHere')}
+                description={t('chat.workedOnHere')}
                 avatar={{
                   name: app().name,
                   src:
