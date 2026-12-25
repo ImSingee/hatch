@@ -42,9 +42,18 @@ pub struct Dialog {
     /// key that was meant for the page may agree. Cancel has the keyboard, and
     /// what is typed as the dialog comes ([`IgnoresTyping`]) goes nowhere.
     pub guards: bool,
-    /// What was typed (nothing without a field), or `None` when it was
-    /// dismissed. Not called once the dialog was taken down.
-    pub done: Box<dyn FnOnce(Option<String>)>,
+    /// Not called once the dialog was taken down.
+    pub done: Box<dyn FnOnce(Answer)>,
+}
+
+/// How a dialog ended.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// The user agreed, with what was typed (nothing without a field).
+    Agreed(String),
+    Refused,
+    /// It did not show.
+    Unseen,
 }
 
 struct Open {
@@ -105,7 +114,7 @@ fn run() {
     if open.window.get().is_some() {
         return;
     }
-    let mut agreed = false;
+    let mut answer = Answer::Unseen;
     // It may have been minimized since.
     if !open.taken_down.get() && takes_one() {
         let (template, _typing) = {
@@ -127,15 +136,18 @@ fn run() {
         if ended == -1 {
             let error = windows::core::Error::from_thread();
             log::error!("hatch: a page's dialog did not show: {error}");
+        } else if ended == IDOK.0 as isize {
+            answer = Answer::Agreed(open.typed.take());
+        } else {
+            answer = Answer::Refused;
         }
         open.window.set(None);
-        agreed = ended == IDOK.0 as isize;
     }
     // The window is free before the page goes on to its next dialog.
     OPEN.set(None);
     let dialog = open.dialog.take();
     if let Some(dialog) = dialog.filter(|_| !open.taken_down.get()) {
-        (dialog.done)(agreed.then(|| open.typed.take()));
+        (dialog.done)(answer);
     }
 }
 
@@ -148,13 +160,13 @@ struct IgnoresTyping(Option<HHOOK>);
 const AT_FIRST: Duration = Duration::from_millis(500);
 
 thread_local! {
-    /// When [`IgnoresTyping`] began.
-    static BEGAN: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// When the dialog that ignores typing came.
+    static CAME: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
 impl IgnoresTyping {
     fn new() -> Self {
-        BEGAN.set(Some(Instant::now()));
+        CAME.set(None);
         // SAFETY: a hook of this thread, with a procedure of this program,
         // taken away again as this goes.
         let hook =
@@ -182,7 +194,7 @@ unsafe extern "system" fn typed_key(code: i32, wparam: WPARAM, lparam: LPARAM) -
         && matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN)
         // The key was down before, or it is too soon.
         && (msg.lParam.0 & (1 << 30) != 0
-            || BEGAN.get().is_some_and(|began| began.elapsed() < AT_FIRST))
+            || CAME.get().is_none_or(|came| came.elapsed() < AT_FIRST))
     {
         return LRESULT(1);
     }
@@ -277,6 +289,7 @@ unsafe extern "system" fn dialog_proc(
             if let Some(dialog) = &*open.dialog.borrow() {
                 fill(hwnd, dialog);
             }
+            CAME.set(Some(Instant::now()));
             // The focus is where `fill` put it.
             0
         }

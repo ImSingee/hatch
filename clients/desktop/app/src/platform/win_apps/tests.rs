@@ -1,5 +1,7 @@
 use super::*;
-use crate::platform::win_bench::{self as bench, Desk, Said, key, mouse, on_ui, settle, until};
+use crate::platform::win_bench::{
+    self as bench, Desk, Said, key, mouse, on_ui, pump, settle, until,
+};
 use hatch_desktop_core::apps::bridge::{AppScope, Bridge, BridgeShell, WidgetReport};
 use hatch_desktop_core::apps::catalog::{self, NativeGrants};
 use serde_json::json;
@@ -261,6 +263,8 @@ fn the_keyboard_goes_into_an_app_and_out() {
 fn tabs_to(window: HWND) -> bool {
     (0..8).any(|_| {
         key(VK_TAB);
+        // An App that has no use for it gives it back a little later.
+        pump(200);
         focus() == window
     })
 }

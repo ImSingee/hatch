@@ -840,8 +840,9 @@ fn a_page_reads_the_clipboard_once_allowed() {
             waits
         });
         script(&app, READS);
-        assert!(!has_read(&app), "the page may not read");
+        until("the keys are pressed", || types.is_finished());
         assert!(types.join().unwrap(), "typing answers nothing");
+        assert!(!has_read(&app), "the page may not read");
         desk.click(160, 132);
         in_dialogs(vec![press(IDOK)]);
         script(&app, READS);
@@ -1010,7 +1011,7 @@ fn a_page_asks_the_user() {
             answer = told.try_recv().ok();
             answer.is_some()
         });
-        assert_eq!(answer, Some(None));
+        assert_eq!(answer, Some(Answer::Unseen));
         assert!(dialog().is_none());
         minimize(SW_RESTORE);
         desk.shows(400, 330, "#00ff00");

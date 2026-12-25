@@ -43,7 +43,9 @@ use windows::Win32::Graphics::DirectComposition::{
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::MapWindowPoints;
-use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -414,20 +416,6 @@ impl NativeApp {
         }
     }
 
-    /// Whether something in the App has the keyboard that its window has. NSH
-    /// tells no host, but it tells screen readers: where nothing has it, the
-    /// window itself does.
-    fn control_has_focus(&self) -> WinResult<bool> {
-        // SAFETY: COM calls on objects made here, about a window of this
-        // thread, which answers them itself.
-        unsafe {
-            let reader: IUIAutomation =
-                CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
-            let focused = reader.GetFocusedElement()?;
-            Ok(focused.CurrentNativeWindowHandle()? != self.hwnd())
-        }
-    }
-
     fn stop(&self) {
         self.view.stop();
         // SAFETY: the engine's window, on its thread.
@@ -584,7 +572,8 @@ impl Shown {
                 // The Tab that led here goes on to a control of the App's.
                 let tab = Some(WPARAM(VK_TAB.0.into()));
                 SendMessageW(app.hwnd(), WM_KEYDOWN, tab, None);
-                app.control_has_focus().unwrap_or(true)
+                give_back_unused(app.hwnd());
+                true
             },
             Shown::Web(app) => app.focus(direction),
         }
@@ -985,17 +974,11 @@ impl NativeComponent for Surface {
     }
 
     /// Tab or a click landed on the surface: the App's view takes the
-    /// keyboard. One with nothing to take it gives it back, and the next Tab
-    /// goes on from the surface.
+    /// keyboard.
     fn focus(&mut self, direction: FocusDirection) -> bool {
-        let Some(shown) = self.slot.shown() else {
-            return false;
-        };
-        let taken = shown.focus(direction);
-        if !taken {
-            shown.yield_focus(self.slot.engine);
-        }
-        taken
+        self.slot
+            .shown()
+            .is_some_and(|shown| shown.focus(direction))
     }
 
     fn blur(&mut self) {
@@ -1435,6 +1418,51 @@ fn leave_by_key(app: HWND) {
         slot.ctx.focus_previous();
     } else {
         slot.ctx.focus_next();
+    }
+}
+
+/// Gives the keyboard back to the platform UI when nothing in the App with
+/// window `app` took it, so that the next Tab goes on from the surface. NSH
+/// tells no host, but it tells screen readers: where no control has the
+/// keyboard, the window itself does. Asked from another thread, as Microsoft
+/// says to: this one may have to answer.
+fn give_back_unused(app: HWND) {
+    let app = app.0 as isize;
+    std::thread::spawn(move || {
+        // SAFETY: COM calls on objects this thread makes, which are gone before
+        // it leaves COM.
+        let unused = unsafe {
+            if CoInitializeEx(None, COINIT_MULTITHREADED).is_err() {
+                return;
+            }
+            let has = window_with_focus();
+            CoUninitialize();
+            has
+        };
+        match unused {
+            Ok(window) if window.0 as isize == app => on_main(Box::new(move || {
+                let app = HWND(app as *mut _);
+                // SAFETY: plain calls on windows of this thread.
+                if let Some(slot) = slot_of(app).filter(|_| unsafe { GetFocus() } == app) {
+                    let _ = unsafe { SetFocus(Some(slot.engine)) };
+                }
+            })),
+            Ok(_) => {}
+            Err(error) => log::warn!("hatch: Tab may end at an App: {error}"),
+        }
+    });
+}
+
+/// The window that is itself what has the keyboard; null where that is
+/// something in a window.
+///
+/// # Safety
+/// The thread is in COM.
+unsafe fn window_with_focus() -> WinResult<HWND> {
+    // SAFETY: COM calls on objects made here.
+    unsafe {
+        let reader: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+        reader.GetFocusedElement()?.CurrentNativeWindowHandle()
     }
 }
 
