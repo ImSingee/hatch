@@ -115,12 +115,17 @@ fn run() {
         return;
     }
     let mut answer = Answer::Unseen;
+    let guards = open.dialog.borrow().as_ref().is_some_and(|d| d.guards);
+    let typing = guards.then(IgnoresTyping::new).transpose();
+    if let Err(error) = &typing {
+        log::error!("hatch: a page's question does not show, as typing could answer it: {error}");
+    }
     // It may have been minimized since.
-    if !open.taken_down.get() && takes_one() {
-        let (template, _typing) = {
+    if !open.taken_down.get() && takes_one() && typing.is_ok() {
+        let template = {
             let dialog = open.dialog.borrow();
             let Some(dialog) = &*dialog else { return };
-            (template(dialog), dialog.guards.then(IgnoresTyping::new))
+            template(dialog)
         };
         // SAFETY: a modal dialog from a template that lives through the
         // call, with a pointer to `open`, which does too.
@@ -143,6 +148,7 @@ fn run() {
         }
         open.window.set(None);
     }
+    drop(typing);
     // The window is free before the page goes on to its next dialog.
     OPEN.set(None);
     let dialog = open.dialog.take();
@@ -154,7 +160,7 @@ fn run() {
 /// While it lives, the dialogs of this thread hear no key at first: Tab or an
 /// arrow would go to the other button and the next key press it. After that
 /// they hear a key's own press, not what holding it repeats.
-struct IgnoresTyping(Option<HHOOK>);
+struct IgnoresTyping(HHOOK);
 
 /// Long enough for the keys that were on their way.
 const AT_FIRST: Duration = Duration::from_millis(500);
@@ -165,25 +171,19 @@ thread_local! {
 }
 
 impl IgnoresTyping {
-    fn new() -> Self {
+    fn new() -> windows::core::Result<Self> {
         CAME.set(None);
         // SAFETY: a hook of this thread, with a procedure of this program,
         // taken away again as this goes.
-        let hook =
-            unsafe { SetWindowsHookExW(WH_MSGFILTER, Some(typed_key), None, GetCurrentThreadId()) };
-        if let Err(error) = &hook {
-            log::warn!("hatch: typing may answer a page's dialog: {error}");
-        }
-        Self(hook.ok())
+        unsafe { SetWindowsHookExW(WH_MSGFILTER, Some(typed_key), None, GetCurrentThreadId()) }
+            .map(Self)
     }
 }
 
 impl Drop for IgnoresTyping {
     fn drop(&mut self) {
-        if let Some(hook) = self.0 {
-            // SAFETY: undoes `new`.
-            let _ = unsafe { UnhookWindowsHookEx(hook) };
-        }
+        // SAFETY: undoes `new`.
+        let _ = unsafe { UnhookWindowsHookEx(self.0) };
     }
 }
 

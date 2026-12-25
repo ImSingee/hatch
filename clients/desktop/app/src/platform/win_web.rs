@@ -1559,7 +1559,10 @@ impl View {
     /// Nothing of a browser around the page; the web draws a page of the
     /// instance (`is_page`) alone.
     fn configure(&self, folder: &Path, is_page: bool) -> WinResult<()> {
-        self.follow_ground()?;
+        // One in the wrong colours is still the App.
+        if let Err(error) = self.follow_ground() {
+            log::warn!("hatch: a page does not follow the theme: {error}");
+        }
         // SAFETY: WebView2 calls on the live view.
         unsafe {
             self.controller.SetIsVisible(false)?;

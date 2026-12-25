@@ -237,7 +237,7 @@ jobs:
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'installer'
           clients\desktop\scripts\bundle-windows.ps1 -Release -Out $out
-          clients\desktop\scripts\test-installer-windows.ps1 -App (Join-Path $out 'Hatch') -Out $out
+          clients\desktop\scripts\test-installer-windows.ps1 -App (Join-Path $out 'Hatch') -Out $out -WithoutWebView
 
       # Laid out as an installed app, with a key made for this run: the app
       # itself says whether it would find its updates.
