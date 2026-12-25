@@ -1135,6 +1135,8 @@ export const commandGroups: Readonly<Record<string, string>> = {
     'Inspect and change App data tables and delete a retained database.',
   'app db': 'Query App databases and delete a retained one.',
   'app icon': 'Show, set or clear an App icon.',
+  'app shortcut': "The page an App's icon on a phone's home screen opens",
+  'app shortcut icon': 'The picture of that icon',
   'app release-key':
     'Rotate or revoke the release key that signs native App packages.',
   provider: 'Manage AI providers, their API keys and connection tests.',

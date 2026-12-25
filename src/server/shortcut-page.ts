@@ -67,7 +67,9 @@ p+p{margin-top:8px}
 `;
 
 /**
- * Runs in the page's head, so nothing shows before it decided.
+ * Runs in the page's head, so nothing shows before it decided. It leaves only
+ * once the page has loaded: leaving earlier ends the parsing, and without
+ * Hatch the page that stays would be empty.
  *
  * `navigator.standalone` exists in Safari and is true for a page opened from
  * its icon. Elsewhere the page knows its icon by `?home`: it puts the mark
@@ -95,7 +97,8 @@ if(!apple){
   document.addEventListener('visibilitychange',mark);
 }
 if(launched){
-  open();
+  root.classList.add('opening');
+  addEventListener('load',open);
   if(apple)document.addEventListener('visibilitychange',()=>{if(!document.hidden)open();});
 }
 document.addEventListener('DOMContentLoaded',()=>{
