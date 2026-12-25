@@ -320,6 +320,9 @@ final class InstanceHostTests: XCTestCase {
         XCTAssertEqual(outcome, "failed")
         // Both the new session and the one the failed write dropped.
         XCTAssertEqual(instance.revoked.suffix(2), ["token-unkept", "token-kept"])
+        // The app forgets what the user of the dropped session chose.
+        XCTAssertTrue(delegate.log.contains("replaced \(Self.origin)"))
+        XCTAssertFalse(host.anySignedIn)
         XCTAssertTrue(delegate.started.isEmpty)
         XCTAssertEqual(host.launchRole, .picker)
     }

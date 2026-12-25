@@ -639,6 +639,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     }
 
     func instanceHost(replaced origin: String) {
+        // The new session may not have been kept: nobody is signed in then.
+        forgetLanguage()
         pushRevisions[origin, default: 0] += 1
         pushStates[origin] = nil
         opens.drop(for: origin)
