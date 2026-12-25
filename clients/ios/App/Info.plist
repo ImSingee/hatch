@@ -60,6 +60,10 @@
 	<string>To take a photo or video you upload to a page of your Hatch instance or to an App.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>To record sound with a video you upload to a page of your Hatch instance or to an App.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
+	<key>NSSupportsLiveActivitiesFrequentUpdates</key>
+	<true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

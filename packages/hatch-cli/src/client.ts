@@ -746,6 +746,7 @@ function liveActivityView(value: AppLiveActivity | undefined) {
     startedAt: activity.startedAt,
     updatedAt: activity.updatedAt,
     endedAt: activity.endedAt ?? null,
+    pushAt: activity.pushAt || null,
   };
 }
 export type LiveActivityView = ReturnType<typeof liveActivityView>;

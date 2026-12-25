@@ -116,7 +116,7 @@ export function CommandPalette() {
  * app's sidebar) mount it with a trigger of their own and open it with
  * `spotlight.open()`.
  */
-export function SearchPalette() {
+function SearchPalette() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const apps = useQuery(appsQueryOptions);

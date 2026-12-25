@@ -163,6 +163,9 @@ pub struct Account {
     pub cache: PathBuf,
     /// `macos`, `windows`: what an App's page and engine are told.
     pub platform: String,
+    /// In the application of one App: it runs until the application ends,
+    /// on screen or not.
+    pub stays: bool,
 }
 
 /// What runs in one session at a time: an App, one Desk placement of one of
@@ -331,6 +334,10 @@ impl AppSessions {
         runner: Arc<dyn Runner>,
         events: Arc<dyn AccountEvents>,
     ) -> Arc<Self> {
+        let mut ledger = RunLedger::new(LIMIT);
+        if account.stays {
+            ledger.keep_off_screen();
+        }
         let sessions = Arc::new(Self {
             account,
             instances,
@@ -342,7 +349,7 @@ impl AppSessions {
                 running: HashMap::new(),
                 opening: HashMap::new(),
                 starts: 0,
-                ledger: RunLedger::new(LIMIT),
+                ledger,
                 visible: HashSet::new(),
                 next: 0,
             }),
@@ -364,6 +371,12 @@ impl AppSessions {
 
     fn is_ended(&self) -> bool {
         self.ended.load(Ordering::SeqCst)
+    }
+
+    /// When the next App off screen ends, if any is to.
+    #[cfg(test)]
+    pub fn next_end(&self) -> Option<Instant> {
+        self.state().ledger.stop_waiting(Instant::now()).1
     }
 
     /// The running sessions' ids.
@@ -1191,6 +1204,7 @@ mod tests {
                 storage: dir.path().join("data"),
                 cache: dir.path().join("cache"),
                 platform: "macos".into(),
+                stays: false,
             },
             Instances::new("HatchDesktopTest/0"),
             runtime.handle().clone(),

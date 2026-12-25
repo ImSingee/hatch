@@ -936,6 +936,182 @@ describe('devices', () => {
   });
 });
 
+describe('a device made for one App', () => {
+  const HATCH_TOKEN = 'ab'.repeat(32);
+  const APP_TOKEN = 'cd'.repeat(32);
+  const otherSource = { type: 'app' as const, appId: 'other', name: 'Other' };
+  const register = (session: string, apnsToken: string, appId?: string) =>
+    service.registerDevice({
+      sessionId: session,
+      userId: 'user-1',
+      name: `iPhone ${session}`,
+      platform: 'ios',
+      apnsToken,
+      apnsEnvironment: 'sandbox',
+      appId,
+      e2eKeyId: 'key-00001',
+      e2eKey: Buffer.alloc(32, 7).toString('base64url'),
+    });
+  const send = (source: Parameters<typeof ingestNotification>[0]['source']) =>
+    ingestNotification({ source, kind: KINDS[0], push: push() });
+  const deliveredTo = async (id: string) =>
+    (await service.getNotification(id)).deliveryList
+      .map((delivery) => delivery.destinationId)
+      .sort();
+
+  beforeEach(async () => {
+    await db.delete(schema.user);
+    await db.insert(schema.user).values({
+      id: 'user-1',
+      name: 'Owner',
+      email: 'owner@example.test',
+    });
+    await db.insert(schema.session).values(
+      ['hatch', 'made'].map((id) => ({
+        id,
+        token: id,
+        userId: 'user-1',
+        expiresAt: new Date(Date.now() + 3600_000),
+        updatedAt: new Date(),
+      })),
+    );
+    await seedApp('other', { kinds: KINDS }, 'other-secret');
+    adapters.device.mockClear();
+  });
+  afterEach(async () => {
+    await db.delete(schema.user);
+  });
+
+  it('gets its App without a route, and nothing else through old choices', async () => {
+    const everyone = await service.createGroup({
+      name: 'Phones',
+      autoAddDevices: true,
+    });
+    const hatch = await register('hatch', HATCH_TOKEN);
+    const made = await register('made', APP_TOKEN, SOURCE_APP);
+    expect(hatch.device?.onlyApp).toBeNull();
+    expect(made.device?.onlyApp).toEqual({
+      appId: SOURCE_APP,
+      slug: SOURCE_APP,
+      name: `App ${SOURCE_APP}`,
+    });
+    // It joins no group on its own; no route exists yet either.
+    expect(made.groupIds).toEqual([]);
+    expect(await deliveredTo((await send(appSource)).id)).toEqual([made.id]);
+    expect(await deliveredTo((await send(otherSource)).id)).toEqual([]);
+
+    const refusal = { status: 409, code: 'notifications.deviceOnlyOneApp' };
+    const route = {
+      sourceType: 'any' as const,
+      targetType: 'destination' as const,
+    };
+    const hatchRoute = await service.createRoute({
+      ...route,
+      targetId: hatch.id,
+    });
+    for (const refused of [
+      service.createRoute({ ...route, targetId: made.id }),
+      service.updateRoute({ id: hatchRoute.id, targetId: made.id }),
+      service.createGroup({ name: 'Mixed', destinationIds: [made.id] }),
+      service.updateGroup({ id: everyone.id, destinationIds: [made.id] }),
+      service.sendNotification({
+        to: { type: 'destination', id: made.id },
+        sender: service.AGENT_SENDER,
+        body: { kind: 'test', title: 'Hello' },
+      }),
+    ]) {
+      await expect(refused).rejects.toMatchObject(refusal);
+    }
+
+    // Groups and routes that name it all the same do not matter.
+    await db
+      .insert(schema.notificationGroupMembers)
+      .values({ groupId: everyone.id, destinationId: made.id });
+    await db.insert(schema.notificationRoutes).values([
+      { id: 'direct', sourceType: 'any', targetDestinationId: made.id },
+      { id: 'group', sourceType: 'any', targetGroupId: everyone.id },
+    ]);
+    expect(await deliveredTo((await send(otherSource)).id)).toEqual([hatch.id]);
+    expect(await deliveredTo((await send(appSource)).id)).toEqual(
+      [hatch.id, made.id].sort(),
+    );
+    const toGroup = await service.sendNotification({
+      to: { type: 'group', id: everyone.id },
+      sender: service.AGENT_SENDER,
+      body: { kind: 'test', title: 'Hello' },
+    });
+    expect(await deliveredTo(toGroup.id)).toEqual([hatch.id]);
+
+    // A test send may name it; switched off, it gets nothing.
+    const test = await service.sendTestNotification(made.id);
+    expect(await deliveredTo(test.id)).toEqual([made.id]);
+    await service.updateDestination({ id: made.id, enabled: false });
+    expect(await deliveredTo((await send(appSource)).id)).toEqual([hatch.id]);
+  });
+
+  it('starts over when its App changes, and ends with its App', async () => {
+    const group = await service.createGroup({
+      name: 'Phones',
+      autoAddDevices: true,
+    });
+    const first = await register('made', APP_TOKEN);
+    expect(first.groupIds).toEqual([group.id]);
+    await service.updateDestination({
+      id: first.id,
+      name: 'Kitchen',
+      enabled: false,
+    });
+    await service.createRoute({
+      sourceType: 'any',
+      targetType: 'destination',
+      targetId: first.id,
+    });
+
+    // Its groups and routes go; the name and the off switch stay.
+    const made = await register('made', APP_TOKEN, SOURCE_APP);
+    expect(made).toMatchObject({
+      name: 'Kitchen',
+      enabled: false,
+      groupIds: [],
+    });
+    expect(made.id).not.toBe(first.id);
+    expect(await service.listRoutes()).toEqual([]);
+    await service.updateDestination({ id: made.id, enabled: true });
+    expect((await register('made', APP_TOKEN, SOURCE_APP)).id).toBe(made.id);
+
+    // What the old App sent, or edits later, no longer reaches the device.
+    const { id } = await send(appSource);
+    await runAllDue();
+    expect(adapters.device).toHaveBeenCalledTimes(1);
+    const queued = await send(appSource);
+    await register('made', APP_TOKEN, 'other');
+    await service.updateNotificationAsMember({ id, title: 'Changed' });
+    await runAllDue();
+    expect(adapters.device).toHaveBeenCalledTimes(1);
+    expect(
+      (await service.getNotification(queued.id)).deliveryList,
+    ).toMatchObject([{ destinationId: null, status: 'failed' }]);
+
+    // Hatch itself again: a new device like any other.
+    const again = await register('made', APP_TOKEN);
+    expect(again).toMatchObject({ name: 'Kitchen', groupIds: [group.id] });
+    await register('made', APP_TOKEN, 'other');
+
+    // An archived App keeps its devices; a deleted one takes them along.
+    await db
+      .update(schema.apps)
+      .set({ status: 'archived' })
+      .where(eq(schema.apps.id, 'other'));
+    await register('made', APP_TOKEN, 'other');
+    await db.delete(schema.apps).where(eq(schema.apps.id, 'other'));
+    expect(await service.currentDevice('made')).toBeNull();
+    await expect(register('made', APP_TOKEN, 'other')).rejects.toMatchObject({
+      status: 404,
+      message: 'App not found.',
+    });
+  });
+});
+
 describe('App destinations', () => {
   it('appear when declared and survive a redeploy that drops the declaration', async () => {
     await seedApp('relay-app', { kinds: [] }, 'relay');
