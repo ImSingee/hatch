@@ -362,6 +362,27 @@ final class BackgroundTaskCenterTests: XCTestCase {
         XCTAssertEqual(set("b")["ok"] as? Bool, true, "a damaged one never reads again")
     }
 
+    /// One account's lists may hold the first task due: what the system was
+    /// asked for before stands, also for the other accounts.
+    func testTheSystemStillWakesTheAppForListsThatCannotBeReadNow() async throws {
+        signIn(two)
+        set("a")
+        set("b", every: 120, on: two)
+        let asked = system.wakes
+        let file = apps.accounts[one]!.directory.appendingPathComponent("background-tasks.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        center.schedule()
+        set("b", [], on: two)
+        XCTAssertEqual(system.wakes, asked, "nothing new is asked for, and nothing taken back")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        center.schedule()
+        XCTAssertEqual(system.wakes.last, Date(timeIntervalSince1970: Double(clock + 60 * minute) / 1000))
+        try Data("{".utf8).write(to: file)
+        center.schedule()
+        XCTAssertEqual(system.wakes.last, .some(nil), "a damaged one holds no task")
+    }
+
     /// Two engines of one App at once could send its outbox twice.
     func testAnAppTheUserOpensWaitsUntilItsTasksEngineStopped() async {
         set("a")

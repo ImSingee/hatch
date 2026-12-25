@@ -106,6 +106,8 @@ The rule is the same on every shell, and pure:
   is left out until the next time.
 - With a task due that was skipped, the system is asked for time 15 minutes
   after the last try.
+- While the lists of a signed-in account cannot be read, the client asks the
+  system for nothing new and takes nothing back. Damaged lists count as none.
 - A time ahead of the clock, which was set back since, says nothing: a task
   that started then is due, and one tried then was not.
 - After the user force-quits the client (on Android, force-stops it), the
