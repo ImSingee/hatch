@@ -8,9 +8,10 @@
 
     /// Draws a glance document where `family` is shown, with the fallbacks of
     /// `GlanceDocument.drawnLayout(for:)`, in the theme of the color scheme
-    /// it is drawn in. A tap outside the buttons opens `route` through
-    /// `routeURL` (nil: no link); a button runs `GlanceActionIntent` for
-    /// `appId` and `source`.
+    /// it is drawn in. A tap outside the buttons opens the document's route
+    /// (`""`, the App's home, when it names none) through `routeURL` (nil: no
+    /// link); a button runs `GlanceActionIntent` for `appId` and `source`, on
+    /// `instance` (the Hatch instance's origin, where the host knows it).
     ///
     /// A widget extension still gives the widget its background
     /// (`containerBackground(_:for:)`); the format has none.
@@ -19,26 +20,29 @@
         let family: GlanceFamily
         let appId: String
         let source: GlanceTapSource
+        let instance: String?
         let themes: GlanceThemes
         let routeURL: (String) -> URL?
         @Environment(\.colorScheme) private var colorScheme
 
         public init(
             document: GlanceDocument, family: GlanceFamily, appId: String, source: GlanceTapSource,
-            themes: GlanceThemes = .builtIn, routeURL: @escaping (String) -> URL? = { _ in nil }
+            instance: String? = nil, themes: GlanceThemes = .builtIn, routeURL: @escaping (String) -> URL? = { _ in nil }
         ) {
             self.document = document
             self.family = family
             self.appId = appId
             self.source = source
+            self.instance = instance
             self.themes = themes
             self.routeURL = routeURL
         }
 
         public var body: some View {
             let context = GlanceContext(
-                document: document, theme: themes.theme(dark: colorScheme == .dark), appId: appId, source: source)
-            let url = document.route.flatMap(routeURL)
+                document: document, theme: themes.theme(dark: colorScheme == .dark), appId: appId, source: source,
+                instance: instance)
+            let url = routeURL(document.route ?? "")
             Group {
                 if document.isSupported, let drawn = document.drawnLayout(for: family) {
                     switch drawn.family {
@@ -77,6 +81,7 @@
         let theme: GlanceTheme
         let appId: String
         let source: GlanceTapSource
+        let instance: String?
 
         func color(_ name: GlanceColor) -> Color { theme.color(name).color }
     }
@@ -353,22 +358,43 @@
     struct GlanceButtonView: View {
         let node: GlanceButton
         let context: GlanceContext
+        #if canImport(WidgetKit)
+            @Environment(\.widgetRenderingMode) private var renderingMode
+        #endif
 
         var body: some View {
             #if canImport(AppIntents)
-                Button(
-                    intent: GlanceActionIntent(appId: context.appId, actionId: node.action, source: context.source)
-                ) { label }
-                .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
-                // The capsule is filled with the color, opaque: its label is
-                // white or black, whichever reads at 4.5:1 or better on it.
-                .tint(fill.color)
-                .foregroundStyle(fill.label.color)
-                // Whatever of the label fits, VoiceOver reads all of it.
-                .accessibilityLabel(Text(node.label))
+                // Widgets and Live Activities run intents from iOS 17.
+                if #available(iOS 17.0, macOS 14.0, *) {
+                    Button(
+                        intent: GlanceActionIntent(
+                            appId: context.appId, actionId: node.action, source: context.source,
+                            instance: context.instance)
+                    ) { label }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+                    // The capsule is filled with the color, opaque: its label is
+                    // white or black, whichever reads at 4.5:1 or better on it.
+                    .tint(fill.color.opacity(keepsColors ? 1 : 0.25))
+                    .foregroundStyle(keepsColors ? fill.label.color : .white)
+                    // Whatever of the label fits, VoiceOver reads all of it.
+                    .accessibilityLabel(Text(node.label))
+                } else {
+                    label
+                }
             #else
                 label
+            #endif
+        }
+
+        /// False where iOS keeps only the opacity of what is drawn (the
+        /// Tinted and Clear Home Screens): a label on an opaque capsule
+        /// would be one blob with it.
+        private var keepsColors: Bool {
+            #if canImport(WidgetKit)
+                renderingMode == .fullColor
+            #else
+                true
             #endif
         }
 

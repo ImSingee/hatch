@@ -15,6 +15,7 @@ React Native or Expo in here: the Expo app reaches it through the thin module
 | `android/core`                | Kotlin (JVM): the same core.                                                                                                                                                                                                                             |
 | `android/runtime`             | Android library: the engine manager (NSH's `nsh.aar`, which Gradle takes only from `android/vendor/maven`).                                                                                                                                              |
 | `fixtures/grant-probe`        | The engine tests' fixture App.                                                                                                                                                                                                                           |
+| `fixtures/storage-probe`      | An App whose engines share one storage directory, run by the tests of `clients/ios`.                                                                                                                                                                     |
 | `fixtures/parts-probe`        | An App that uses every optional runtime part, run by the tests of both NSH clients (`clients/ios`, `clients/android`).                                                                                                                                   |
 
 ## What every engine gets

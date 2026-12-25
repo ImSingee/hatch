@@ -10,7 +10,7 @@ import PackageDescription
 
 let package = Package(
     name: "HatchGlance",
-    platforms: [.iOS(.v17), .macOS(.v14)],
+    platforms: [.iOS("16.4"), .macOS(.v13)],
     products: [
         .library(name: "HatchGlance", targets: ["HatchGlance"]),
         .library(name: "HatchGlanceUI", targets: ["HatchGlanceUI"]),

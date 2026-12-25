@@ -1,6 +1,6 @@
 /**
  * Whether a key press belongs to an input method's composition, such as the
- * Escape that cancels Pinyin being typed. WebKit (Safari, the macOS app)
+ * Escape that cancels Pinyin being typed. WebKit (Safari)
  * sends the key that ends or cancels a composition with `isComposing` false
  * and `keyCode` 229, so `isComposing` alone misses it.
  */

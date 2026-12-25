@@ -64,6 +64,11 @@ const definitions = {
     409,
     'The App has no live deployment.',
   ],
+  APP_DATABASE_NOT_PROVISIONED: [
+    Code.FailedPrecondition,
+    409,
+    'The App has no SQL database. Deploy a version with capabilities.database enabled first.',
+  ],
   APP_NOT_NATIVE: [
     Code.FailedPrecondition,
     409,
@@ -141,6 +146,7 @@ export type PublicErrorCode = keyof typeof definitions;
 const DOMAIN_CODES = {
   'app.slug.taken': 'APP_SLUG_TAKEN',
   'deployments.commitNotOnMaster': 'COMMIT_NOT_ON_MASTER',
+  'ops.database.notProvisioned': 'APP_DATABASE_NOT_PROVISIONED',
   'nativePackages.appNotDeployed': 'APP_NOT_DEPLOYED',
   'nativePackages.appNotNative': 'APP_NOT_NATIVE',
   'nativePackages.unavailable': 'APP_PACKAGE_UNAVAILABLE',

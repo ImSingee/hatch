@@ -3,6 +3,7 @@
 //! revoked sessions, and the switches between engines.
 
 use super::*;
+use crate::standalone::StandaloneApp;
 use crate::store::tests::ListLock;
 use crate::store::{Credentials, MemoryCredentials};
 use crate::test_server::{Gate, Reply as Answer, StubInstance};
@@ -10,6 +11,9 @@ use std::sync::mpsc;
 
 mod announcements;
 mod updates;
+
+/// What says whether a session lives.
+const STATUS: &str = "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus";
 
 #[derive(Default)]
 struct Recorded {
@@ -26,6 +30,9 @@ struct Recorded {
     notices: Vec<Notice>,
     withdrawn: Vec<Withdraw>,
     quit: bool,
+    /// The links an application of one App gave to Hatch.
+    handed: Vec<String>,
+    came_forward: bool,
     /// Dialogs the host asked for, with the answers they wait for.
     asked: Vec<(Question, Option<Agreed>)>,
 }
@@ -75,6 +82,14 @@ impl Shell for FakeShell {
     }
     fn withdraw(&self, which: Withdraw) {
         self.0.lock().unwrap().withdrawn.push(which);
+    }
+
+    fn open_in_hatch(&self, link: &str) -> bool {
+        self.0.lock().unwrap().handed.push(link.to_owned());
+        true
+    }
+    fn come_forward(&self) {
+        self.0.lock().unwrap().came_forward = true;
     }
 
     fn quit(&self) {
@@ -139,6 +154,15 @@ fn unlaunched_with(
     credentials: Arc<MemoryCredentials>,
     notifications: bool,
 ) -> Fixture {
+    unlaunched_of(None, saved, credentials, notifications)
+}
+
+fn unlaunched_of(
+    app: Option<StandaloneApp>,
+    saved: InstanceStore,
+    credentials: Arc<MemoryCredentials>,
+    notifications: bool,
+) -> Fixture {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()
@@ -156,6 +180,7 @@ fn unlaunched_with(
             platform: "test".into(),
             links: true,
             notifications,
+            app,
         },
         None,
     );
@@ -745,6 +770,7 @@ fn selecting_asks_the_credential_store_without_the_lock() {
             platform: "test".into(),
             links: true,
             notifications: false,
+            app: None,
         },
         None,
     );
@@ -822,6 +848,7 @@ fn a_selection_that_outlasts_its_picker_saves_nothing() {
             platform: "test".into(),
             links: true,
             notifications: false,
+            app: None,
         },
         None,
     );
@@ -884,6 +911,7 @@ fn launching_asks_the_credential_store_without_the_lock() {
             platform: "test".into(),
             links: true,
             notifications: false,
+            app: None,
         },
         None,
     );
@@ -961,6 +989,7 @@ fn launching_asks_the_credential_store_once() {
             platform: "test".into(),
             links: true,
             notifications: false,
+            app: None,
         },
         None,
     );
@@ -1011,34 +1040,44 @@ fn a_sign_in_page_elsewhere_is_refused() {
     assert_eq!(unknown["error"]["code"], "not_found");
 }
 
+/// What the UI says was refused only makes the host ask the instance, once
+/// for all that comes meanwhile.
 #[test]
-fn a_refused_token_ends_the_session_once() {
-    let signed = fixture_with(signed_in("https://a.example.com", "t1"));
+fn a_refused_token_ends_the_session_once_the_instance_says_so() {
+    let stub = StubInstance::start();
+    let origin = stub.origin();
+    let signed = fixture_with(signed_in(&origin, "t1"));
     let engine = signed.engine();
-    // Another token, or the same one for another origin, changes nothing.
-    signed
-        .call(
-            engine,
-            SESSION_EXPIRED,
-            json!({ "origin": "https://a.example.com", "token": "t0" }),
-        )
-        .unwrap();
-    signed
-        .call(
-            engine,
-            SESSION_EXPIRED,
-            json!({ "origin": "https://b.example.com", "token": "t1" }),
-        )
-        .unwrap();
-    assert_eq!(signed.engine(), engine);
+    let refused = |origin: &str, token: &str| {
+        let post = json!({ "origin": origin, "token": token });
+        signed.call(engine, SESSION_EXPIRED, post).unwrap();
+    };
+    let asked = || stub.requests().iter().filter(|r| *r == STATUS).count();
+    // Another token, or the same one for another origin, asks nothing.
+    refused(&origin, "t0");
+    refused("https://b.example.com", "t1");
+    // Not the instance's word: a proxy's page, a failing instance.
+    for answer in [
+        Answer::bytes(401, "text/html", b"<html>".to_vec()),
+        Answer::json(503, json!({ "code": "unauthenticated" })),
+    ] {
+        let before = asked();
+        let gate = Gate::new();
+        stub.route(STATUS, answer.gated(&gate));
+        refused(&origin, "t1");
+        gate.wait_reached();
+        refused(&origin, "t1");
+        gate.open();
+        signed.wait_until("the check to end", |f| f.host.state().asking.is_empty());
+        assert_eq!(asked(), before + 1);
+        assert_eq!(signed.engine(), engine);
+    }
+    assert_eq!(asked(), 2);
+    let refusal = Answer::json(401, json!({ "code": "unauthenticated" }));
+    stub.route(STATUS, refusal);
     // The UI writes the origin as the URL standard does.
-    signed
-        .call(
-            engine,
-            SESSION_EXPIRED,
-            json!({ "origin": "https://A.example.com", "token": "t1" }),
-        )
-        .unwrap();
+    refused(&origin.replace("http", "HTTP"), "t1");
+    signed.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
     let picker = signed.shell.last_start();
     assert_eq!(picker.role, Role::Picker);
     // The engine heard its session ended before it gave way.
@@ -1049,10 +1088,26 @@ fn a_refused_token_ends_the_session_once() {
     let list = signed.call(picker.id, INSTANCES_LIST, Value::Null).unwrap();
     assert_eq!(list["instances"][0]["expired"], true);
     assert_eq!(list["instances"][0]["user"], Value::Null);
-    assert_eq!(
-        signed.credentials.get("https://a.example.com").unwrap(),
-        None
-    );
+    assert_eq!(signed.credentials.get(&origin).unwrap(), None);
+}
+
+/// The user signed in again while the instance was asked about the old
+/// session: the new one stays.
+#[test]
+fn a_session_newer_than_the_one_refused_stays() {
+    let stub = StubInstance::start();
+    let origin = stub.origin();
+    let signed = fixture_with(signed_in(&origin, "t1"));
+    let gate = Gate::new();
+    let refusal = Answer::json(401, json!({ "code": "unauthenticated" }));
+    stub.route(STATUS, refusal.gated(&gate));
+    let check = signed.host.ask_session(&origin, "t1").expect("a check");
+    gate.wait_reached();
+    signed_in(&origin, "t2")(&mut signed.host.state().store);
+    gate.open();
+    signed.runtime.block_on(check).unwrap();
+    let kept = signed.host.state().store.session(&origin).unwrap();
+    assert_eq!(kept.token, "t2");
 }
 
 #[test]
@@ -1113,11 +1168,11 @@ fn a_session_signing_out_cannot_be_selected_again() {
         )
         .unwrap();
     assert_eq!(again["error"]["code"], "signed_out");
-    assert_eq!(signed.credentials.get(&origin).unwrap(), None);
     assert!(rx.try_recv().is_err(), "still revoking");
     gate.open();
     let answer = rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
     assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
+    assert_eq!(signed.credentials.get(&origin).unwrap(), None);
 }
 
 /// The switch `instances.select` promises has happened by the time it
@@ -1704,6 +1759,7 @@ mod packages {
                 platform: "test".into(),
                 links: true,
                 notifications: false,
+                app: None,
             },
             Some(UiPackages {
                 cache,
@@ -1965,6 +2021,15 @@ mod apps {
     /// The host signed in to `stub`'s instance as `u1`, running Apps, with
     /// its list in a directory of its own.
     fn with_apps(stub: StubInstance, credentials: Arc<dyn Credentials>) -> WithApps {
+        with_apps_of(None, stub, credentials)
+    }
+
+    /// The same in the application of the App `of`, its id and slug.
+    fn with_apps_of(
+        of: Option<(&str, &str)>,
+        stub: StubInstance,
+        credentials: Arc<dyn Credentials>,
+    ) -> WithApps {
         let origin = stub.origin();
         let dir = tempfile::tempdir().unwrap();
         let list = dir.path().join("list");
@@ -1974,7 +2039,13 @@ mod apps {
         saved.set_session(&origin, "t1", user("u1")).unwrap();
         saved.use_instance(&origin).unwrap();
         let storage = saved.storage(&origin).unwrap();
-        let (fixture, runner) = launch(saved, dir.path());
+        let app = of.map(|(id, slug)| StandaloneApp {
+            origin: origin.clone(),
+            id: id.into(),
+            slug: slug.into(),
+            name: "Notes".into(),
+        });
+        let (fixture, runner) = launch_of(app, saved, dir.path());
         WithApps {
             fixture,
             runner,
@@ -1989,6 +2060,14 @@ mod apps {
     }
 
     fn launch(saved: InstanceStore, root: &std::path::Path) -> (Fixture, Arc<FakeRunner>) {
+        launch_of(None, saved, root)
+    }
+
+    fn launch_of(
+        app: Option<StandaloneApp>,
+        saved: InstanceStore,
+        root: &std::path::Path,
+    ) -> (Fixture, Arc<FakeRunner>) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -2004,8 +2083,9 @@ mod apps {
                 name: "Hatch".into(),
                 version: "0.0.0".into(),
                 platform: "macos".into(),
-                links: false,
+                links: app.is_some(),
                 notifications: false,
+                app,
             },
             Some(UiPackages {
                 cache: Arc::new(packages(root)),
@@ -2111,6 +2191,53 @@ mod apps {
             )
             .unwrap_err();
         assert!(attached.contains("not handled"), "{attached}");
+    }
+
+    /// Hatch ends an App the user left off screen for a while. The only App
+    /// of an application stays: a covered or hidden window is no reason to
+    /// find it closed.
+    #[test]
+    fn the_app_of_an_application_stays_however_long_it_is_off_screen() {
+        for (of, ends) in [(None, true), (Some(("notes", "notes")), false)] {
+            let credentials = Arc::new(MemoryCredentials::default());
+            let w = with_apps_of(of, instance(), credentials);
+            let f = &w.fixture;
+            let session = open(f, f.engine())["sessionId"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            f.host.apps_visible(&HashSet::from([session]));
+            f.host.apps_visible(&HashSet::new());
+            let sessions = f.host.state().apps.clone().expect("the App's sessions").1;
+            assert_eq!(sessions.next_end().is_some(), ends);
+        }
+    }
+
+    /// The slug an application was made with may be another App's by now.
+    #[test]
+    fn an_application_opens_links_to_the_slug_its_app_has_now() {
+        let credentials = Arc::new(MemoryCredentials::default());
+        let w = with_apps_of(Some(("notes", "journal")), instance(), credentials);
+        let f = &w.fixture;
+        f.hello();
+        let handed = || std::mem::take(&mut f.shell.0.lock().unwrap().handed);
+        // Nobody has said yet that the App is `notes` now: the UI gets the
+        // link, and Hatch as soon as it is known to be another App's.
+        f.host.open_link("hatch://app/journal#/may");
+        assert_eq!(f.shell.sent(LINK_OPEN).len(), 1);
+        assert_eq!(handed(), [""; 0]);
+        open(f, f.engine());
+        let named: String = url::form_urlencoded::byte_serialize(w.origin.as_bytes()).collect();
+        let journal = format!("hatch://app/journal?instance={named}#/may");
+        assert_eq!(handed(), std::slice::from_ref(&journal));
+        open(f, f.engine());
+        assert_eq!(handed(), [""; 0]);
+
+        f.host.open_link("hatch://app/journal#/may");
+        assert_eq!(handed(), [journal]);
+        f.host.open_link("hatch://app/notes#/june");
+        assert_eq!(handed(), [""; 0]);
+        assert_eq!(f.shell.sent(LINK_OPEN).len(), 2);
     }
 
     /// `apps.open` for a page of the instance: one that shows in the app
@@ -2341,17 +2468,30 @@ mod apps {
         assert!(open(f, engine)["sessionId"].is_string());
     }
 
-    /// The instance refuses the session to an App: it ends for the whole
-    /// app, as when the UI reports it.
+    /// A call for an App is refused: the App's open fails, and the session
+    /// ends, for the whole app, only once the instance refuses that too.
     #[test]
-    fn a_session_refused_to_an_app_ends_for_the_instance() {
+    fn a_session_refused_to_an_app_ends_once_the_instance_says_so() {
         let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
         let f = &w.fixture;
         let engine = f.engine();
+        let refused = || Answer::json(401, json!({ "code": "unauthenticated" }));
         w.stub.route(
             "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
-            Answer::json(401, json!({ "code": "unauthenticated" })),
+            refused(),
         );
+        // The App hears of the refusal before the instance answered.
+        let gate = Gate::new();
+        let user = json!({ "session": { "user": { "id": "u1", "name": "Ada", "email": null } } });
+        w.stub.route(STATUS, Answer::json(200, user).gated(&gate));
+        assert!(open(f, engine)["error"].is_object());
+        gate.wait_reached();
+        gate.open();
+        f.wait_until("the check to end", |f| f.host.state().asking.is_empty());
+        assert_eq!(f.engine(), engine);
+        assert!(f.host.state().store.session(&w.origin).is_some());
+
+        w.stub.route(STATUS, refused());
         assert!(open(f, engine)["error"].is_object());
         f.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
         assert_eq!(f.shell.sent(SESSION_CHANGED), vec![(engine, Value::Null)]);
@@ -2447,7 +2587,120 @@ mod apps {
         assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
         assert!(saved.exists() && forgotten(&w).is_empty());
         let next = InstanceStore::load(Some(w.list.join("instances.json")), w.credentials.clone());
-        assert_eq!(next.signed_out_storages(), vec![w.storage.clone()]);
+        assert_eq!(next.left_app_storages(), vec![w.storage.clone()]);
+    }
+
+    /// What Apps saved stayed behind at a sign-out (their engines did not
+    /// stop in time), and the user signs in again before the next launch:
+    /// the Apps start with nothing of it, the next launch deletes it, and
+    /// what they saved since stays.
+    #[test]
+    fn data_a_sign_out_left_is_not_met_again_after_the_next_sign_in() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        sign_in_routes(&w.stub, 1);
+        w.stub.route(
+            "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus",
+            Answer::json(
+                200,
+                json!({ "session": { "user": { "id": "u1", "name": "Ada", "email": null } } }),
+            ),
+        );
+        let engine = f.engine();
+        open(f, engine)["sessionId"].as_str().unwrap();
+        let account = |f: &Fixture| {
+            let sessions = f.host.apps_of(f.engine()).unwrap();
+            sessions.account().storage.join("notes/saved")
+        };
+        let left = account(f);
+        save(&left);
+        let sessions = f.host.apps_of(engine).unwrap();
+        sessions.set_settle_deadline(Duration::from_millis(200));
+        w.runner
+            .hold
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let answer = f.call(engine, SESSION_SIGN_OUT, Value::Null).unwrap();
+        assert_eq!(answer, json!({ "signedOut": true }));
+        f.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+        w.runner
+            .hold
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+
+        f.call(f.engine(), SIGN_IN_BEGIN, json!({ "origin": w.origin }))
+            .unwrap();
+        f.wait_until("the signed-in engine", |f| {
+            matches!(f.shell.last_start().role, Role::SignedIn { .. })
+        });
+        open(f, f.engine())["sessionId"].as_str().unwrap();
+        // The engine that would not stop writes back what it saved.
+        save(&left);
+        let mine = account(f);
+        assert_ne!(mine, left, "the same user meets it again");
+        assert!(!mine.exists());
+        save(&mine);
+
+        let saved = InstanceStore::open(Some(w.list.join("instances.json")), w.credentials.clone());
+        let (next, _runner) = launch(saved, w.data.parent().unwrap().parent().unwrap());
+        next.wait_until("what the sign-out left is deleted", |_| !left.exists());
+        open(&next, next.engine())["sessionId"].as_str().unwrap();
+        assert_eq!(account(&next), mine);
+        assert!(mine.exists());
+    }
+
+    /// The app stopped while the instance took its time to revoke the
+    /// session: its launch revokes it, then deletes it, and only then is it
+    /// gone from the credential store. The instance shows signed out.
+    #[test]
+    fn a_launch_revokes_the_session_of_a_stopped_sign_out() {
+        for answers in [true, false] {
+            let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+            let gate = Gate::new();
+            w.stub.route(
+                "POST /api/auth/sign-out",
+                Answer::json(200, json!({})).gated(&gate),
+            );
+            let f = &w.fixture;
+            f.host
+                .call(f.engine(), SESSION_SIGN_OUT, Value::Null, Box::new(|_| {}));
+            gate.wait_reached();
+            // What a launch finds of an app that stopped here.
+            let list = w.data.parent().unwrap().join("stopped.json");
+            std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+            std::fs::copy(w.list.join("instances.json"), &list).unwrap();
+            let credentials = Arc::new(MemoryCredentials::default());
+            let kept = w.credentials.get(&w.origin).unwrap().expect("a session");
+            credentials.set(&w.origin, &kept).unwrap();
+            let revokes = || {
+                let requests = w.stub.requests();
+                let revokes = requests.iter().filter(|r| r.contains("/api/auth/sign-out"));
+                revokes.count()
+            };
+            let before = revokes();
+            let status = if answers { 200 } else { 503 };
+            w.stub
+                .route("POST /api/auth/sign-out", Answer::json(status, json!({})));
+
+            let saved = InstanceStore::open(Some(list.clone()), credentials.clone());
+            let (next, _runner) = launch(saved, w.data.parent().unwrap().parent().unwrap());
+            assert_eq!(next.shell.last_start().role, Role::Picker);
+            next.wait_until("the session is deleted", |_| {
+                credentials.get(&w.origin).unwrap().is_none()
+            });
+            assert_eq!(revokes(), before + 1, "told once, whatever it answers");
+            assert_eq!(
+                w.stub
+                    .header_of("POST /api/auth/sign-out", "authorization")
+                    .as_deref(),
+                Some("Bearer t1")
+            );
+            // Nothing is left to do at the launch after it.
+            drop(next);
+            let saved = InstanceStore::open(Some(list), credentials);
+            let (_next, _runner) = launch(saved, w.data.parent().unwrap().parent().unwrap());
+            std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(revokes(), before + 1);
+            gate.open();
+        }
     }
 
     /// Engines that do not stop and an instance that does not answer: the
@@ -3249,6 +3502,120 @@ fn signing_out_stops_the_downloads() {
     );
 }
 
+mod standalone {
+    //! The application of one App.
+
+    use super::*;
+
+    const ORIGIN: &str = "https://a.example.com";
+
+    pub(super) fn todo(origin: &str) -> StandaloneApp {
+        StandaloneApp {
+            origin: origin.into(),
+            id: "app1".into(),
+            slug: "todo".into(),
+            name: "Todo".into(),
+        }
+    }
+
+    fn launched(app: StandaloneApp, prepare: impl FnOnce(&mut InstanceStore)) -> Fixture {
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut saved = InstanceStore::load(None, credentials.clone());
+        prepare(&mut saved);
+        let fixture = unlaunched_of(Some(app), saved, credentials, false);
+        fixture.host.keep_to_the_app();
+        fixture.host.launch();
+        fixture
+    }
+
+    fn handed(f: &Fixture) -> Vec<String> {
+        std::mem::take(&mut f.shell.0.lock().unwrap().handed)
+    }
+
+    fn opened(f: &Fixture) -> Vec<Value> {
+        let sent = f.shell.sent(LINK_OPEN);
+        sent.into_iter()
+            .map(|(_, data)| data["path"].clone())
+            .collect()
+    }
+
+    #[test]
+    fn it_has_the_apps_instance_and_no_other() {
+        let f = launched(todo(ORIGIN), |_| {});
+        assert_eq!(f.shell.last_start().role, Role::Picker);
+        let engine = f.engine();
+        let hello = f.call(engine, HELLO, json!({})).unwrap();
+        assert_eq!(
+            hello["app"],
+            json!({ "origin": ORIGIN, "id": "app1", "slug": "todo", "name": "Todo" })
+        );
+        let list = f.call(engine, INSTANCES_LIST, Value::Null).unwrap();
+        assert_eq!(list["instances"].as_array().unwrap().len(), 1);
+        assert_eq!(list["instances"][0]["origin"], ORIGIN);
+        for name in [INSTANCES_ADD, INSTANCES_REMOVE, INSTANCES_SELECT] {
+            assert!(f.call(engine, name, json!({ "origin": ORIGIN })).is_err());
+        }
+
+        let f = launched(todo(ORIGIN), signed_in(ORIGIN, "t1"));
+        let hello = f.call(f.engine(), HELLO, json!({})).unwrap();
+        assert_eq!(hello["app"]["id"], "app1");
+        let capabilities = hello["capabilities"].as_array().unwrap();
+        assert!(!capabilities.contains(&json!("instances.choose")));
+        assert!(f.call(f.engine(), INSTANCES_CHOOSE, Value::Null).is_err());
+    }
+
+    #[test]
+    fn it_signs_in_and_comes_back_from_the_browser() {
+        let stub = StubInstance::start();
+        sign_in_routes(&stub, 1);
+        let f = launched(todo(&stub.origin()), |_| {});
+        let begun = json!({ "origin": stub.origin() });
+        f.call(f.engine(), SIGN_IN_BEGIN, begun).unwrap();
+        f.wait_until("the App's engine", |f| {
+            matches!(f.shell.last_start().role, Role::SignedIn { .. })
+        });
+        f.wait_until("its window", |f| f.shell.0.lock().unwrap().came_forward);
+    }
+
+    #[test]
+    fn links_to_anything_else_open_in_hatch() {
+        let f = launched(todo(ORIGIN), signed_in(ORIGIN, "t1"));
+        f.hello();
+        f.host.open_link("hatch://app/todo#/bed/2");
+        assert_eq!(opened(&f), ["/app/todo#/bed/2"]);
+        assert_eq!(handed(&f), [""; 0]);
+
+        for (link, expected) in [
+            (
+                "hatch://notifications/log/n1",
+                "hatch://notifications/log/n1?instance=https%3A%2F%2Fa.example.com",
+            ),
+            (
+                "hatch://app/other?instance=a.example.com#/x",
+                "hatch://app/other?instance=https%3A%2F%2Fa.example.com#/x",
+            ),
+            // An App of that slug on another instance.
+            (
+                "hatch://app/todo?instance=b.example.com",
+                "hatch://app/todo?instance=https%3A%2F%2Fb.example.com",
+            ),
+        ] {
+            f.host.open_link(link);
+            assert_eq!(handed(&f), [expected]);
+        }
+        // What brings an app to the front opens nothing.
+        f.host.open_link("hatch://");
+        assert_eq!(handed(&f), [""; 0]);
+        assert_eq!(opened(&f).len(), 1);
+
+        f.host.menu(MenuCommand::ShowInHatch);
+        assert_eq!(
+            handed(&f),
+            ["hatch://app/todo/manage?instance=https%3A%2F%2Fa.example.com"]
+        );
+    }
+}
+
 mod notifications {
     //! The instance's notifications as the system's.
 
@@ -3295,6 +3662,15 @@ mod notifications {
 
         fn saved(
             items: &[Value],
+            saved: InstanceStore,
+            credentials: Arc<MemoryCredentials>,
+        ) -> Self {
+            Self::of(|_| None, items, saved, credentials)
+        }
+
+        fn of(
+            app: impl FnOnce(&str) -> Option<StandaloneApp>,
+            items: &[Value],
             mut saved: InstanceStore,
             credentials: Arc<MemoryCredentials>,
         ) -> Self {
@@ -3310,7 +3686,8 @@ mod notifications {
                 .fed(&feed),
             );
             signed_in(&stub.origin(), "t1")(&mut saved);
-            let fixture = unlaunched_with(saved, credentials, true);
+            let app = app(&stub.origin());
+            let fixture = unlaunched_of(app, saved, credentials, true);
             fixture.host.state().settle = Duration::from_millis(50);
             let timeline = Self {
                 stub,
@@ -3417,6 +3794,28 @@ mod notifications {
             timeline.stub.header_of(EVENTS, "authorization").as_deref(),
             Some("Bearer t1")
         );
+    }
+
+    #[test]
+    fn the_application_of_an_app_shows_that_apps_alone() {
+        let credentials = Arc::new(MemoryCredentials::default());
+        let saved = InstanceStore::load(None, credentials.clone());
+        let app = |origin: &str| Some(super::standalone::todo(origin));
+        let timeline = Timeline::of(app, &[], saved, credentials);
+        let from = |id: &str, minute: u32, kind: &str, source: &str| {
+            let mut item = item(id, minute);
+            item["sourceType"] = kind.into();
+            item["sourceId"] = source.into();
+            item
+        };
+        timeline.list(&[
+            from("n1", 1, "app", "app2"),
+            from("n2", 2, "app", "app1"),
+            from("n3", 3, "user", "app1"),
+        ]);
+        timeline.after(|| timeline.event("created", "n3"));
+        let ids: Vec<String> = timeline.shown().into_iter().map(|(id, _)| id).collect();
+        assert_eq!(ids, ["n2"]);
     }
 
     #[test]
@@ -3724,13 +4123,27 @@ mod notifications {
         assert_eq!(timeline.shown(), [("n1".into(), false)]);
     }
 
+    /// The events are refused, as by a proxy, while the session lives: the
+    /// host goes on asking for them. A session that ended ends that too.
     #[test]
     fn a_refused_session_ends_the_following() {
         let timeline = Timeline::with(&[]);
-        timeline.stub.route(
-            EVENTS,
-            Answer::json(401, json!({ "code": "unauthenticated" })),
-        );
+        let refused = || Answer::json(401, json!({ "code": "unauthenticated" }));
+        let user = json!({ "session": { "user": { "id": "u1", "name": "A", "email": null } } });
+        timeline.stub.route(STATUS, Answer::json(200, user));
+        timeline.stub.route(EVENTS, refused());
+        timeline.feed.hang_up();
+        timeline.fixture.host.network_changed();
+        let times = |what: &str| {
+            let requests = timeline.stub.requests();
+            requests.iter().filter(|r| *r == what).count()
+        };
+        let before = times(EVENTS);
+        timeline.fixture.wait_until("another try", |_| {
+            times(STATUS) > 1 && times(EVENTS) > before
+        });
+        assert_ne!(timeline.fixture.shell.last_start().role, Role::Picker);
+        timeline.stub.route(STATUS, refused());
         timeline.feed.hang_up();
         timeline.fixture.host.network_changed();
         timeline

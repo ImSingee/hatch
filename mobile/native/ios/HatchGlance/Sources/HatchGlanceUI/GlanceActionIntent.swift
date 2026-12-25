@@ -38,14 +38,20 @@
         /// The widget id or the platform's activity id.
         @Parameter(title: "Source id")
         public var sourceId: String
+        /// The origin of the Hatch instance the App is on, where the button
+        /// knows it: a widget does (the user chose it), a Live Activity
+        /// started by a push does not.
+        @Parameter(title: "Instance")
+        public var instance: String?
 
         public init() {}
 
-        public init(appId: String, actionId: String, source: GlanceTapSource) {
+        public init(appId: String, actionId: String, source: GlanceTapSource, instance: String? = nil) {
             self.appId = appId
             self.actionId = actionId
             sourceKind = source.kind
             sourceId = source.id
+            self.instance = instance
         }
 
         public func perform() async throws -> some IntentResult {
@@ -53,7 +59,7 @@
                 GlanceActionCenter.log("Ignored a glance action with source kind \(sourceKind).")
                 return .result()
             }
-            await GlanceActionCenter.run(appId: appId, actionId: actionId, source: source)
+            await GlanceActionCenter.run(appId: appId, actionId: actionId, source: source, instance: instance)
             return .result()
         }
     }
@@ -64,8 +70,8 @@
     /// when the App has answered or timed out (`GlanceActionDispatcher` in
     /// `HatchAppCore`). Without a handler a tap is logged and dropped.
     public enum GlanceActionCenter {
-        public typealias Handler = @Sendable (_ appId: String, _ actionId: String, _ source: GlanceTapSource) async ->
-            Void
+        public typealias Handler = @Sendable (_ appId: String, _ actionId: String, _ source: GlanceTapSource, _ instance: String?)
+            async -> Void
 
         private static let box = HandlerBox()
 
@@ -74,12 +80,12 @@
             set { box.value = newValue }
         }
 
-        static func run(appId: String, actionId: String, source: GlanceTapSource) async {
+        static func run(appId: String, actionId: String, source: GlanceTapSource, instance: String?) async {
             guard let handler else {
                 log("No handler for the glance action \(actionId) of App \(appId); set GlanceActionCenter.handler at launch.")
                 return
             }
-            await handler(appId, actionId, source)
+            await handler(appId, actionId, source, instance)
         }
 
         static func log(_ message: String) {
@@ -111,6 +117,7 @@
     public struct HatchGlanceAppIntents: AppIntentsPackage {}
 
     #if os(iOS) && canImport(ActivityKit)
+        @available(iOS 17.0, *)
         extension GlanceActionIntent: LiveActivityIntent {}
 
         /// One attributes type serves every App's Live Activities; its state

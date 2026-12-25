@@ -42,7 +42,7 @@ thread_local! {
 }
 
 /// Has Windows open `hatch:` links with this program, for this user. At each
-/// start: the app has no installer, and may have been moved.
+/// start: the app may have been unpacked without its installer, or moved.
 pub(super) fn register() {
     let registered = std::env::current_exe()
         .map_err(|e| e.to_string())
@@ -73,10 +73,10 @@ pub fn launch_link() -> Option<String> {
 
 /// Has the copy that runs with `data` show its window and open `link`;
 /// `false` when none took it.
-pub fn hand_over(data: &Path, link: Option<&str>) -> bool {
+pub fn hand_over(data: &Path, link: &mut Option<String>) -> bool {
     let handed = Handed {
         data: data.to_string_lossy().into_owned(),
-        link: link.map(str::to_owned),
+        link: link.clone(),
     };
     let bytes = serde_json::to_vec(&handed).expect("two strings");
     let message = COPYDATASTRUCT {
@@ -225,7 +225,8 @@ mod tests {
             // SAFETY: a plain call on our own window.
             let _ = unsafe { ShowWindow(desk.window, SW_MINIMIZE) };
             let ask = |data: &'static Path, link: Option<&'static str>| {
-                let asking = std::thread::spawn(move || hand_over(data, link));
+                let asking =
+                    std::thread::spawn(move || hand_over(data, &mut link.map(str::to_owned)));
                 until("the answer comes", || asking.is_finished());
                 asking.join().unwrap()
             };

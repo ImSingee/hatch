@@ -144,7 +144,7 @@ pub trait AccountEvents: Send + Sync + 'static {
     fn closed(&self, session: &str, reason: Ended);
     /// The signed-in user's theme.
     fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>);
-    /// The instance refused the session.
+    /// A call was refused the session: it may have ended.
     fn unauthorized(&self);
     /// `session`'s App asked to open the App `slug` (`apps.navigate`).
     fn navigate(&self, session: &str, slug: &str, route: &str);
@@ -163,6 +163,9 @@ pub struct Account {
     pub cache: PathBuf,
     /// `macos`, `windows`: what an App's page and engine are told.
     pub platform: String,
+    /// In the application of one App: it runs until the application ends,
+    /// on screen or not.
+    pub stays: bool,
 }
 
 /// What runs in one session at a time: an App, one Desk placement of one of
@@ -331,6 +334,10 @@ impl AppSessions {
         runner: Arc<dyn Runner>,
         events: Arc<dyn AccountEvents>,
     ) -> Arc<Self> {
+        let mut ledger = RunLedger::new(LIMIT);
+        if account.stays {
+            ledger.keep_off_screen();
+        }
         let sessions = Arc::new(Self {
             account,
             instances,
@@ -342,7 +349,7 @@ impl AppSessions {
                 running: HashMap::new(),
                 opening: HashMap::new(),
                 starts: 0,
-                ledger: RunLedger::new(LIMIT),
+                ledger,
                 visible: HashSet::new(),
                 next: 0,
             }),
@@ -364,6 +371,12 @@ impl AppSessions {
 
     fn is_ended(&self) -> bool {
         self.ended.load(Ordering::SeqCst)
+    }
+
+    /// When the next App off screen ends, if any is to.
+    #[cfg(test)]
+    pub fn next_end(&self) -> Option<Instant> {
+        self.state().ledger.stop_waiting(Instant::now()).1
     }
 
     /// The running sessions' ids.
@@ -1191,6 +1204,7 @@ mod tests {
                 storage: dir.path().join("data"),
                 cache: dir.path().join("cache"),
                 platform: "macos".into(),
+                stays: false,
             },
             Instances::new("HatchDesktopTest/0"),
             runtime.handle().clone(),
@@ -1217,8 +1231,8 @@ mod tests {
         assert!(!fx.runtime.block_on(fx.sessions.settled()));
     }
 
-    /// An open the instance answers with 401 tells the host the session
-    /// ended, as an App's own call does; another failure does not.
+    /// An open answered with 401 is reported to the host, as an App's own
+    /// call is; another failure is not.
     #[test]
     fn a_session_refused_while_an_app_opens_is_reported() {
         for method in ["AppService/GetApp", "AuthService/CreateHandoff"] {
@@ -1237,8 +1251,8 @@ mod tests {
         }
     }
 
-    /// A running App's call the instance answers with 401 tells the host
-    /// the session ended; another failure does not.
+    /// A running App's call answered with 401 is reported to the host;
+    /// another failure is not.
     #[test]
     fn a_session_refused_to_a_running_app_is_reported() {
         let app = "01m8f6110hdf7rm7hbgrh239ae";
