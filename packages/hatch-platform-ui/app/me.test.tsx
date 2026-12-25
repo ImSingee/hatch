@@ -765,7 +765,7 @@ test('removes the application of an App that is gone', async () => {
     width: 1200,
     height: 900,
     network,
-    host: host([...ALL, 'standalone'], {
+    host: host([...ALL, 'links', 'standalone'], {
       'hatch.host.standalone.get': () => ({ made }),
       'hatch.host.standalone.remove': () => {
         made = false;
