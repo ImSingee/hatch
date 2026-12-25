@@ -119,12 +119,36 @@ final class WebAppRunnerTests: XCTestCase {
         }
     }
 
-    /// One the page asked for just before the App left comes up when the user
-    /// is elsewhere already.
+    /// The App leaves at the moment the picker comes up, and the runner sees
+    /// it in the same turn, as when the app stood still for a while: UIKit
+    /// then mostly drops WebKit's dismissal, not always.
+    func testAFilePickerStillComingUpGoesWithTheApp() async throws {
+        try await withPickingApp { app in
+            for _ in 1...5 {
+                let told = app.web.title
+                app.web.evaluateJavaScript("input.click()", completionHandler: nil)
+                let leaves = Task.detached {
+                    try await Task.sleep(nanoseconds: 200_000_000)
+                    await MainActor.run { app.surface.isHidden = true }
+                }
+                // The page's call, the App leaving and the runner's look at
+                // it wait for the app together.
+                Thread.sleep(forTimeInterval: 0.8)
+                try await leaves.value
+                try await waitUntil { app.web.title != told && !app.picks }
+                XCTAssertFalse(app.picks)
+                app.surface.isHidden = false
+                // The runner sees the App back.
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+    }
+
+    /// One the page asked for as the App left can come up when the user is
+    /// elsewhere already: here it asks once the runner has seen the App gone.
     func testAFilePickerThatComesAfterTheAppLeftGoesToo() async throws {
         try await withPickingApp { app in
             app.surface.isHidden = true
-            // The app has seen that it left.
             try await Task.sleep(nanoseconds: 1_000_000_000)
             try await app.pick()
             // Up only for a moment: the page says that it was.
@@ -134,15 +158,11 @@ final class WebAppRunnerTests: XCTestCase {
         }
     }
 
-    /// The App's surface goes at the moment the picker comes up, as when the
-    /// App ends: UIKit then mostly drops WebKit's dismissal, not always.
+    /// The same as the App's surface goes, or the App ends.
     func testAFilePickerStillComingUpGoesWithTheAppsSurface() async throws {
         try await withPickingApp { app in
             for _ in 1...3 {
-                try await app.pick()
-                let end = Date().addingTimeInterval(patience)
-                while !app.picks, Date() < end { await Task.yield() }
-                XCTAssertTrue(app.picks)
+                try await app.pickUntilItComesUp()
                 app.surface.removeFromSuperview()
                 try await waitUntil { !app.picks }
                 XCTAssertFalse(app.picks)
@@ -163,6 +183,14 @@ final class WebAppRunnerTests: XCTestCase {
 
         /// The user taps the page's file field.
         @MainActor func pick() async throws { try await web.evaluateJavaScript("input.click()") }
+
+        /// Back in the turn its picker is first there, not yet on show.
+        @MainActor func pickUntilItComesUp() async throws {
+            try await pick()
+            let end = Date().addingTimeInterval(patience)
+            while !picks, Date() < end { await Task.yield() }
+            XCTAssertTrue(picks)
+        }
     }
 
     private func withPickingApp(_ body: (PickingApp) async throws -> Void) async throws {
