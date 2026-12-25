@@ -360,7 +360,7 @@ export function backgroundTasks(
   const surface = host.params.surface;
   const started = surface === BACKGROUND_TASK;
   // A Desk widget's engine or a glance button's: neither runs tasks.
-  if (surface !== undefined && !started) return false;
+  if (!started && surface !== undefined && surface !== 'app') return false;
 
   const list = {
     tasks: Object.entries(tasks).map(([name, { everyMinutes }]) => ({

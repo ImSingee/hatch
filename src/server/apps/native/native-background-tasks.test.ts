@@ -109,27 +109,33 @@ describe('backgroundTasks', () => {
     }
   });
 
-  it('registers in an App that opens, which runs its due tasks itself', async () => {
-    const { sdk, named, listeners } = await start({}, ['background-task']);
-    const run = vi.fn<(run: object) => void>();
-    expect(sdk.backgroundTasks({ outbox: { everyMinutes: 60, run } })).toBe(
-      false,
-    );
-    await vi.waitFor(() =>
-      expect(named('set')).toMatchObject([{ args: list }]),
-    );
-    listeners.get('hatch.background-task')?.({
-      requestId: 'r2',
-      name: 'outbox',
-      deadline: 9,
-    });
-    await vi.waitFor(() =>
-      expect(named('done')).toMatchObject([
-        { args: { requestId: 'r2', ok: true } },
-      ]),
-    );
-    expect(run).toHaveBeenCalledWith({ name: 'outbox', deadline: 9 });
-  });
+  // The App's own surface is `app` or absent.
+  it.each([{}, { surface: 'app' }])(
+    'registers in an App that opens with %o, which runs its due tasks itself',
+    async (params) => {
+      const { sdk, named, listeners } = await start(params, [
+        'background-task',
+      ]);
+      const run = vi.fn<(run: object) => void>();
+      expect(sdk.backgroundTasks({ outbox: { everyMinutes: 60, run } })).toBe(
+        false,
+      );
+      await vi.waitFor(() =>
+        expect(named('set')).toMatchObject([{ args: list }]),
+      );
+      listeners.get('hatch.background-task')?.({
+        requestId: 'r2',
+        name: 'outbox',
+        deadline: 9,
+      });
+      await vi.waitFor(() =>
+        expect(named('done')).toMatchObject([
+          { args: { requestId: 'r2', ok: true } },
+        ]),
+      );
+      expect(run).toHaveBeenCalledWith({ name: 'outbox', deadline: 9 });
+    },
+  );
 
   it('asks nothing of a shell without the capability, a widget or a tap', async () => {
     for (const params of [
