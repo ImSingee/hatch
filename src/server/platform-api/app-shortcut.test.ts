@@ -145,6 +145,61 @@ async function served(path: string) {
   return { width, height, hasAlpha, corner: [r, g, b] };
 }
 
+const OPENS_TRACKER =
+  'opens hatch://app/tracker?instance=https%3A%2F%2Fhatch.example.test';
+
+/** The page's own script, as iOS runs it for a page opened from its icon. */
+async function launch(url: string, online = true) {
+  const script = /<script[^>]*>([\s\S]*)<\/script>/.exec(await text(url))![1];
+  const went: string[] = [];
+  const listeners: [string, () => void][] = [];
+  const timers = new Map<number, [() => void, number]>();
+  const addEventListener = (type: string, listener: () => void) =>
+    listeners.push([type, listener]);
+  runInNewContext(script, {
+    location: {
+      search: '',
+      get href() {
+        return url;
+      },
+      set href(link: string) {
+        went.push(`opens ${link}`);
+      },
+      reload: () => went.push('reloads'),
+    },
+    URLSearchParams,
+    AbortSignal,
+    setTimeout: (run: () => void, ms: number) => {
+      const id = timers.size + 1;
+      timers.set(id, [run, ms]);
+      return id;
+    },
+    clearTimeout: (id: number) => timers.delete(id),
+    navigator: { standalone: true, userAgent: 'iPhone', maxTouchPoints: 5 },
+    addEventListener,
+    fetch: async (address: string) => {
+      if (!online) throw new TypeError('Load failed');
+      return visit(address);
+    },
+    document: {
+      hidden: false,
+      documentElement: { classList: { add() {}, remove() {} } },
+      querySelectorAll: () => [],
+      addEventListener,
+    },
+  });
+  return {
+    went,
+    fire(type: string) {
+      for (const [name, listener] of listeners) if (name === type) listener();
+    },
+    /** What was set to run within `ms`. */
+    runTimers(ms: number) {
+      for (const [run, after] of timers.values()) if (after <= ms) run();
+    },
+  };
+}
+
 beforeEach(async () => {
   fixture.credential = CREDENTIALS.session;
   await db.delete(schema.apps);
@@ -210,60 +265,32 @@ describe('App home-screen page', () => {
     expect(page).not.toContain('app-tracker');
   });
 
+  it('goes to the App from its icon though the picture never arrives', async () => {
+    const page = await launch((await enable()).url);
+    page.fire('DOMContentLoaded');
+    page.runTimers(1000);
+    expect(page.went).toEqual([OPENS_TRACKER]);
+    page.fire('load');
+    expect(page.went).toHaveLength(1);
+  });
+
   // iOS shows the same page again for the next press, so what it was loaded
   // with may be old by then.
   it.each([
-    ['nothing changed', async () => {}, 'opens'],
+    ['nothing changed', async () => {}, OPENS_TRACKER],
     [
       'the App was renamed',
       () => db.update(schema.apps).set({ slug: 'habits' }),
       'reloads',
     ],
     ['the page was turned off', () => call('DisableAppShortcut'), 'reloads'],
-    ['the instance does not answer', null, 'opens'],
+    ['the instance does not answer', null, OPENS_TRACKER],
   ])('goes to the App again when %s', async (_case, change, expected) => {
-    const { url } = await enable();
-    const script = /<script[^>]*>([\s\S]*)<\/script>/.exec(await text(url))![1];
-    const shown: (() => void)[] = [];
-    const went: string[] = [];
-    const location = {
-      search: '',
-      set href(link: string) {
-        went.push(`opens ${link}`);
-      },
-      get href() {
-        return url;
-      },
-      reload: () => went.push('reloads'),
-    };
-    runInNewContext(script, {
-      location,
-      URLSearchParams,
-      AbortSignal,
-      setTimeout: () => 0,
-      clearTimeout: () => {},
-      navigator: { standalone: true },
-      addEventListener: () => {},
-      fetch: async (address: string) => {
-        if (!change) throw new TypeError('Load failed');
-        return visit(address);
-      },
-      document: {
-        hidden: false,
-        documentElement: { classList: { add() {}, remove() {} } },
-        addEventListener: (type: string, listener: () => void) => {
-          if (type === 'visibilitychange') shown.push(listener);
-        },
-      },
-    });
+    const page = await launch((await enable()).url, change !== null);
     await change?.();
-    for (const listener of shown) listener();
-    while (went.length === 0) await delay(5);
-    expect(went).toEqual([
-      expected === 'reloads'
-        ? 'reloads'
-        : 'opens hatch://app/tracker?instance=https%3A%2F%2Fhatch.example.test',
-    ]);
+    page.fire('visibilitychange');
+    while (page.went.length === 0) await delay(5);
+    expect(page.went).toEqual([expected]);
   });
 
   it('shows a name with markup as text, in the browser language', async () => {

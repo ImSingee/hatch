@@ -71,8 +71,8 @@ p+p{margin-top:8px}
 
 /**
  * Runs in the page's head, so nothing shows before it decided. It leaves only
- * once the page has loaded: leaving earlier ends the parsing, and without
- * Hatch the page that stays would be empty.
+ * once the page is there: leaving earlier ends the parsing, and without Hatch
+ * the page that stays would be empty. For the picture it waits a second.
  *
  * `navigator.standalone` exists in Safari and is true for a page opened from
  * its icon. Elsewhere the page knows its icon by `?home`: it puts the mark
@@ -111,7 +111,10 @@ if(!apple){
 }
 if(launched){
   root.classList.add('opening');
-  addEventListener('load',open);
+  let left=false;
+  const leave=()=>{if(!left){left=true;open();}};
+  addEventListener('load',leave);
+  document.addEventListener('DOMContentLoaded',()=>setTimeout(leave,1000));
   if(apple)document.addEventListener('visibilitychange',()=>{if(!document.hidden)again();});
 }
 document.addEventListener('DOMContentLoaded',()=>{
