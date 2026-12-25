@@ -420,6 +420,13 @@ export function DestinationsSection() {
                         <Text size="xs" c="dimmed" truncate>
                           {describe(t, destination)}
                         </Text>
+                        {destination.device?.onlyApp ? (
+                          <Text size="xs" c="dimmed">
+                            {t('notifications.destinations.onlyApp', {
+                              app: destination.device.onlyApp.name,
+                            })}
+                          </Text>
+                        ) : null}
                         <PushProblem destination={destination} />
                         {destination.lastError ? (
                           <Text size="xs" c="red.8">

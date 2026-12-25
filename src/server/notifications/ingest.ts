@@ -38,6 +38,8 @@ type RoutableDestination = {
   type: 'device' | 'webhook' | 'app';
   name: string;
   appId: string | null;
+  /** A device made for one App hears only from that App. */
+  onlyAppId: string | null;
 };
 
 type Targets = Map<
@@ -53,15 +55,39 @@ const routableColumns = {
   type: true,
   name: true,
   appId: true,
+  onlyAppId: true,
 } as const;
 
 /**
+ * Whether a destination may get this source's notifications. Checked for
+ * every send, whatever chose the destination: nothing else keeps other
+ * sources off a device made for one App.
+ */
+function accepts(
+  destination: RoutableDestination,
+  source: NotificationSource,
+): boolean {
+  if (destination.onlyAppId !== null) {
+    return source.type === 'app' && source.appId === destination.onlyAppId;
+  }
+  // The most direct feedback loop.
+  return !(
+    destination.type === 'app' &&
+    source.type === 'app' &&
+    destination.appId === source.appId
+  );
+}
+
+/**
  * The enabled destinations of an explicit target: the destination itself, or
- * every member of the group. Deliveries record no routes.
+ * every member of the group. Deliveries record no routes. A test send goes to
+ * whichever destination it names.
  */
 async function resolveTargetDestinations(
   tx: TX,
+  source: NotificationSource,
   target: NotificationTarget,
+  test: boolean,
 ): Promise<Targets> {
   const ids =
     target.type === 'destination'
@@ -80,17 +106,17 @@ async function resolveTargetDestinations(
     columns: routableColumns,
   });
   return new Map(
-    destinations.map((destination) => [
-      destination.id,
-      { destination, routeIds: [] },
-    ]),
+    destinations
+      .filter((destination) => test || accepts(destination, source))
+      .map((destination) => [destination.id, { destination, routeIds: [] }]),
   );
 }
 
 /**
  * Destinations for one notification, keyed by destination id with the route
  * ids that selected it. Disabled routes and destinations never match, and an
- * App never receives its own notifications (the most direct feedback loop).
+ * App never receives its own notifications. Devices made for the source App
+ * are always included, without a route.
  */
 export async function resolveRoutedDestinations(
   tx: TX,
@@ -100,6 +126,16 @@ export async function resolveRoutedDestinations(
   const result: Targets = new Map();
   // Platform and user notifications always name their recipient.
   if (source.type === 'platform' || source.type === 'user') return result;
+
+  if (source.type === 'app') {
+    const own = await tx.query.notificationDestinations.findMany({
+      where: { onlyAppId: source.appId, enabled: true },
+      columns: routableColumns,
+    });
+    for (const destination of own) {
+      result.set(destination.id, { destination, routeIds: [] });
+    }
+  }
 
   const routes = (
     await tx.query.notificationRoutes.findMany({
@@ -158,13 +194,7 @@ export async function resolveRoutedDestinations(
     columns: routableColumns,
   });
   for (const destination of destinations) {
-    if (
-      destination.type === 'app' &&
-      source.type === 'app' &&
-      destination.appId === source.appId
-    ) {
-      continue;
-    }
+    if (!accepts(destination, source)) continue;
     result.set(destination.id, {
       destination,
       routeIds: [...(routeIdsByDestination.get(destination.id) ?? [])].sort(),
@@ -195,12 +225,14 @@ async function findDuplicate(
 /**
  * Persist one notification and its deliveries. `target` replaces routing with
  * an explicit group or destination; platform and user sources require one.
+ * `test` lets a test send reach a device made for one App.
  */
 export async function ingestNotification(args: {
   source: NotificationSource;
   kind: NotificationKindDeclaration;
   push: NotificationPush;
   target?: NotificationTarget;
+  test?: boolean;
 }): Promise<IngestResult> {
   const { source, kind, push } = args;
   const askedBy =
@@ -250,7 +282,12 @@ export async function ingestNotification(args: {
     }
 
     const targets = args.target
-      ? await resolveTargetDestinations(tx, args.target)
+      ? await resolveTargetDestinations(
+          tx,
+          source,
+          args.target,
+          args.test === true,
+        )
       : await resolveRoutedDestinations(tx, source, kind.kind);
     if (targets.size > 0) {
       await tx.insert(schema.notificationDeliveries).values(

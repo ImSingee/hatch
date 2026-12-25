@@ -211,6 +211,9 @@ impl Changes {
 pub struct Reader<'a> {
     pub origin: &'a str,
     pub user: &'a str,
+    /// In the application of one App, its id: the notifications of
+    /// anything else show nothing there.
+    pub app: Option<&'a str>,
 }
 
 /// What was dealt with of one instance's timeline, so each notification
@@ -345,6 +348,9 @@ fn notice(item: &Value, position: Position, edit: bool, reader: &Reader) -> Opti
     let source_type = text("sourceType").unwrap_or_default();
     let source_id = text("sourceId");
     if priority <= -2 || (source_type == "user" && source_id == Some(reader.user)) {
+        return None;
+    }
+    if reader.app.is_some() && (source_type != "app" || source_id != reader.app) {
         return None;
     }
     let source = text("sourceName").unwrap_or("Hatch");
