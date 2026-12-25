@@ -106,11 +106,12 @@ public final class GlanceActionDispatcher: Sendable {
             timeout: timeout)
     }
 
-    public func run(_ request: GlanceActionRequest) async -> GlanceActionOutcome {
+    /// `untilStopped` as in `HeadlessRuns.run`.
+    public func run(_ request: GlanceActionRequest, untilStopped: Bool = false) async -> GlanceActionOutcome {
         let run = HeadlessRun(
             instance: request.instance, appId: request.appId, capability: request.source.capability,
             doneCall: request.doneCall, params: { request.engineParams(requestId: $0) })
-        switch await runs.run(run, timeout: timeout) {
+        switch await runs.run(run, timeout: timeout, untilStopped: untilStopped) {
         case .answered(true): return .ok
         case .timedOut: return .timedOut
         case .answered(false), .failed, .refused, .cancelled, .busy: return .failed
