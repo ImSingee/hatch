@@ -13,6 +13,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 90
     steps:
+      # The release scripts know lines by LF.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
