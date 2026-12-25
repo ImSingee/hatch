@@ -121,20 +121,98 @@ final class NativeConsentGateTests: XCTestCase {
         }
     }
 
-    func testCallsMadeWhileTheUserDecidesShareTheAnswer() async {
-        let prompt = SlowPrompt()
+    func testCallsMadeWhileTheUserDecidesShareTheAnswer() async throws {
+        for (given, expected) in [(NativeConsentAnswer.no, NativeConsentDecision.refused), (.unanswered, .notInFront)] {
+            let prompt = SlowPrompt()
+            let gate = NativeConsentGate(store: store(), prompt: prompt)
+            let calls = (0..<3).map { _ in
+                Task { await gate.decide(appId: "app1", appName: "Notes", capability: "alarm", params: [:]) }
+            }
+            while await prompt.asked == 0 { await Task.yield() }
+            try await Task.sleep(nanoseconds: 50_000_000)
+            // Each question asked meanwhile, so that none keeps the test waiting.
+            let answering = Task {
+                while !Task.isCancelled {
+                    await prompt.answer(given)
+                    await Task.yield()
+                }
+            }
+            for call in calls {
+                let decision = await call.value
+                XCTAssertEqual(decision, expected)
+            }
+            answering.cancel()
+            let asked = await prompt.asked
+            XCTAssertEqual(asked, 1)
+        }
+    }
+
+    /// A question that went away unanswered is not a no: the next call asks.
+    func testACallAfterAnUnansweredQuestionAsks() async {
+        let prompt = Prompt()
         let gate = NativeConsentGate(store: store(), prompt: prompt)
-        let calls = (0..<3).map { _ in
-            Task { await gate.decide(appId: "app1", appName: "Notes", capability: "alarm", params: [:]) }
+        for (answer, expected) in [(NativeConsentAnswer.unanswered, NativeConsentDecision.notInFront), (.yes, .allowed)] {
+            prompt.answer = answer
+            let decision = await gate.decide(appId: "app1", appName: "Notes", capability: "alarm", params: [:])
+            XCTAssertEqual(decision, expected)
         }
-        while await prompt.asked == 0 { await Task.yield() }
-        try? await Task.sleep(nanoseconds: 50_000_000)
-        await prompt.answer(.no)
-        for call in calls {
-            let decision = await call.value
-            XCTAssertEqual(decision, .refused)
-        }
-        let asked = await prompt.asked
-        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(prompt.asked.count, 2)
+    }
+
+    // The file
+
+    private func directory() -> URL {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("consent-\(UUID().uuidString)")
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        return directory
+    }
+
+    /// A file that is there and cannot be read now says nothing: not that
+    /// there is no consent, and nothing may be written over it.
+    func testConsentsThatCannotBeReadAreNotNone() throws {
+        let directory = directory()
+        let file = directory.appendingPathComponent(NativeConsentStore.fileName)
+        let store = NativeConsentStore(directory: directory)
+        XCTAssertEqual(try store.entries(), [])
+        try store.record(appId: "app1", capability: "alarm", scope: [:])
+        let before = try Data(contentsOf: file)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        XCTAssertThrowsError(try store.entries())
+        XCTAssertThrowsError(try store.record(appId: "app2", capability: "alarm", scope: [:]))
+        XCTAssertThrowsError(try store.revoke(appId: "app1", capability: "alarm"))
+        XCTAssertThrowsError(try store.revokeApp("app1"))
+        XCTAssertFalse(store.isConsented(appId: "app1", capability: "alarm", scope: [:]))
+        XCTAssertNil(store.stands(appId: "app1", capability: "alarm", scope: [:]))
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        XCTAssertEqual(try Data(contentsOf: file), before)
+        XCTAssertEqual(store.stands(appId: "app1", capability: "alarm", scope: [:]), true)
+        XCTAssertEqual(store.stands(appId: "app2", capability: "alarm", scope: [:]), false)
+    }
+
+    /// A damaged file does not say whether a consent ended either, but the
+    /// user's next yes starts it anew.
+    func testADamagedFileStartsAnewWithTheNextYes() throws {
+        let directory = directory()
+        let store = NativeConsentStore(directory: directory)
+        try store.record(appId: "app1", capability: "alarm", scope: [:])
+        try Data("{".utf8).write(to: directory.appendingPathComponent(NativeConsentStore.fileName))
+        XCTAssertThrowsError(try store.entries())
+        XCTAssertThrowsError(try store.revoke(appId: "app1", capability: "alarm"))
+        XCTAssertNil(store.stands(appId: "app1", capability: "alarm", scope: [:]))
+        try store.record(appId: "app2", capability: "alarm", scope: [:])
+        XCTAssertEqual(try store.entries().map(\.appId), ["app2"])
+    }
+
+    /// One that is gone needs no write, which might fail; and a time the
+    /// file does not say is not made up.
+    func testRevokingWhatIsGoneAndAConsentWithoutATime() throws {
+        let directory = directory()
+        let store = NativeConsentStore(directory: directory)
+        try store.revoke(appId: "app1", capability: "alarm")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try Data(#"{"app1":{"alarm":{"params":{}}}}"#.utf8)
+            .write(to: directory.appendingPathComponent(NativeConsentStore.fileName))
+        XCTAssertNil(try XCTUnwrap(store.entries().first).at)
     }
 }

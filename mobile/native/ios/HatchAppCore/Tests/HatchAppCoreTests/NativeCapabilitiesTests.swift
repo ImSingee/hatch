@@ -164,12 +164,12 @@ final class NativeCapabilitiesTests: XCTestCase {
         XCTAssertTrue(reopened.isConsented(appId: "a1", capability: "health", scope: ["types": ["steps"]]))
         XCTAssertFalse(reopened.isConsented(appId: "a1", capability: "health", scope: ["types": ["steps", "sleep"]]))
         try reopened.record(appId: "a1", capability: "health", scope: ["types": ["sleep"]])
-        XCTAssertEqual(reopened.entries().map(\.appId), ["a1", "a2"])
-        XCTAssertEqual(reopened.entries().first?.params, ["types": ["sleep", "steps"]])
+        XCTAssertEqual(try reopened.entries().map(\.appId), ["a1", "a2"])
+        XCTAssertEqual(try reopened.entries().first?.params, ["types": ["sleep", "steps"]])
 
         try reopened.revoke(appId: "a1", capability: "health")
         try reopened.revokeApp("a2")
-        XCTAssertTrue(reopened.entries().isEmpty)
+        XCTAssertTrue(try reopened.entries().isEmpty)
     }
 
     func testACorruptConsentFileIsNoConsent() throws {
