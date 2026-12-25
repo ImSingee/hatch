@@ -349,7 +349,7 @@ test('Escape that cancels an input method composition keeps the search palette o
   });
   await expect.element(search).toBeVisible();
 
-  // Chromium marks the key `isComposing`; WebKit (Safari, the macOS app)
+  // Chromium marks the key `isComposing`; WebKit (Safari)
   // sends it with `keyCode` 229 instead.
   for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
     search.element().dispatchEvent(

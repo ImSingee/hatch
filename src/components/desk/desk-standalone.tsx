@@ -23,12 +23,7 @@ export function DeskStandalone({
   const { locale } = useI18n();
   return (
     <DeskGround className={classes.root}>
-      <header
-        className={`${bar.bar} ${classes.bar}`}
-        // In the macOS app this bar sits under the traffic lights and moves
-        // the window (Tauri's drag script); inert in a browser.
-        data-tauri-drag-region="deep"
-      >
+      <header className={bar.bar}>
         <span className={`${bar.item} ${classes.brand}`}>
           <Brand size="xs" />
         </span>

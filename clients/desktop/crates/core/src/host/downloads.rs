@@ -85,11 +85,12 @@ impl<S: Shell> Host<S> {
     /// Saves downloads to `folders` from now on: set once, before
     /// [`Self::launch`]. What a run that stopped left under way is deleted.
     pub fn serve_downloads(&self, folders: Folders) {
-        if let Err(e) = std::fs::remove_dir_all(&folders.staging)
-            && e.kind() != std::io::ErrorKind::NotFound
-        {
-            log::warn!("hatch: unfinished downloads stay: {e}");
-        }
+        let stopped = downloads::stopped(&folders);
+        self.runtime.spawn_blocking(move || {
+            for copy in stopped {
+                let _ = std::fs::remove_file(copy);
+            }
+        });
         let _ = self.downloads.set(folders);
     }
 
@@ -123,9 +124,8 @@ impl<S: Shell> Host<S> {
     ) {
         let host = self.clone();
         self.runtime.spawn_blocking(move || {
-            // It can be stopped until the file has its name: a copy to
-            // another volume takes long, and so may the user whom the
-            // system asks whether the app may use the folder.
+            // It can be stopped until the file has its name: the copy into
+            // the folder may take long.
             let goes_on = || host.state().files.running.contains_key(&download.id);
             let name = name.map(|name| downloads::file_name(&name));
             let placed = ended.and_then(|()| {

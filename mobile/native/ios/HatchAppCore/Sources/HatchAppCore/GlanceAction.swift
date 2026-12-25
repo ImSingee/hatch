@@ -31,11 +31,15 @@ public struct GlanceActionRequest: Equatable, Sendable {
     public let appId: String
     public let actionId: String
     public let source: GlanceActionSource
+    /// The origin of the instance the App is on, for a host signed in to
+    /// more than one; nil on a host with one.
+    public let instance: String?
 
-    public init(appId: String, actionId: String, source: GlanceActionSource) {
+    public init(appId: String, actionId: String, source: GlanceActionSource, instance: String? = nil) {
         self.appId = appId
         self.actionId = actionId
         self.source = source
+        self.instance = instance
     }
 
     /// The host call the App answers with: `hatch.native.widget.actionDone`
@@ -104,7 +108,7 @@ public typealias HeadlessEngineFailure = @Sendable (_ code: String, _ message: S
 
 /// Starts an App's engine with no window: what each runtime supplies.
 public protocol HeadlessEngineLauncher: Sendable {
-    /// Starts `appId`'s live package with `params` added to its
+    /// Starts the live package of `appId` on `instance` (the request's) with `params` added to its
     /// `host.params`, its grant extended by the names of `handlers`, and
     /// `handlers` registered; returns once the engine runs. Throws when the
     /// App cannot start (no session, not native, a refused package) or no
@@ -119,8 +123,8 @@ public protocol HeadlessEngineLauncher: Sendable {
     /// is running ends only after it returns. So a run that ended never
     /// starts its App, and no run ends while its App is starting.
     func start(
-        appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
-        runApp: @escaping HeadlessAppStart, failed: @escaping HeadlessEngineFailure
+        instance: String?, appId: String, capability: String, params: [String: Any],
+        handlers: [String: HeadlessHostCall], runApp: @escaping HeadlessAppStart, failed: @escaping HeadlessEngineFailure
     ) async throws -> HeadlessEngineHandle
 }
 
@@ -218,7 +222,7 @@ public final class GlanceActionDispatcher: Sendable {
                 }
                 do {
                     let handle = try await launcher.start(
-                        appId: appId, capability: request.source.capability,
+                        instance: request.instance, appId: appId, capability: request.source.capability,
                         params: request.engineParams(requestId: requestId), handlers: [request.doneCall: done],
                         runApp: { start in waiter.runApp(start) }, failed: { _, _ in waiter.finish(.failed) })
                     if !engine.attach(handle) {

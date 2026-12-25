@@ -14,8 +14,8 @@ public struct EngineSetup: Equatable {
     /// `host.params`: the platform (`@hatch/ui` takes its look), the route
     /// the App opens at and the package's build number.
     public let params: [String: AnyHashable]
-    /// Where the App keeps `Storage` (per instance, account and App) and NSH
-    /// its caches.
+    /// Where the App keeps `Storage` (per instance, account and App: a glance
+    /// tap's engine shares it with the App on screen) and NSH its caches.
     public let storageDirectory: URL
     public let cacheDirectory: URL
 
@@ -29,8 +29,9 @@ public struct EngineSetup: Equatable {
         if let widget {
             params["surface"] = "widget:\(widget.widgetId)"
             params["units"] = ["w": widget.width, "h": widget.height] as [String: Int]
-            // NSH keeps `Storage` in memory and writes it back whole, so two
-            // engines never share one directory: each placement keeps its own.
+            // Engines that name one directory share its entries (NSH 0.11.0,
+            // `SharedStorageTests` of clients/ios). Placements are apart by
+            // the host contract: each keeps its own.
             storageDirectory = accountDirectory.appendingPathComponent(
                 "widget-storage/\(appId)/\(widget.placementId)", isDirectory: true)
         } else {
