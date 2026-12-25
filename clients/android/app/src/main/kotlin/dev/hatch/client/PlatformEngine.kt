@@ -236,6 +236,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                 unauthorized = { shell.appsUnauthorized(origin, token) },
                 openLink = { shell.openUrl(it) },
                 pickFiles = activity::pickFiles,
+                downloads = shell.downloads,
                 glancesChanged = { shell.glances.appCalled(origin) },
                 device = { slug ->
                     NativeAppRunner.Device(

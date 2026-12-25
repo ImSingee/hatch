@@ -3,7 +3,7 @@
  * bundle (`main.tsx`) runs with.
  */
 import { host, openUrl } from 'nsh';
-import { linkNotOpened } from '../core/errors';
+import { downloadNotStarted, linkNotOpened } from '../core/errors';
 import type { HostApi, LocalFile, PickSource } from './api';
 import {
   HOST_CALLS,
@@ -489,7 +489,7 @@ export async function connectHost(): Promise<HostApi> {
       can('url.open') && can('downloads')
         ? async (url) => {
             const { opened } = await open(url, 'download');
-            if (!opened) throw linkNotOpened();
+            if (!opened) throw downloadNotStarted();
           }
         : null,
     sources() {

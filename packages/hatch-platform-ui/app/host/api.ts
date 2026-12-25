@@ -197,9 +197,10 @@ export interface HostApi {
   sessionExpired(expired: SessionExpired): void;
   /** Opens a link outside the UI. */
   openUrl(url: string): Promise<void>;
-  /** Saves a file of the instance (its address there) to the user's
-   * Downloads folder. Settles as the download begins: the host itself
-   * says when one fails. `null` without `downloads`. */
+  /** Saves a file of the instance (its address there): to the user's
+   * Downloads folder, or on a phone where the user picks. Settles as the
+   * download begins: the host itself says when one fails. `null` without
+   * `downloads`. */
   readonly download: ((url: string) => Promise<void>) | null;
   /** The sources the attach button offers. */
   sources(): PickSource[];

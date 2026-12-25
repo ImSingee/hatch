@@ -9,8 +9,11 @@
 "couldNotStart" = "Hatch 无法启动，请重新安装。";
 "couldNotOpenTitle" = "无法打开 %@";
 "couldNotOpenMessage" = "%@\n\n你仍处于登录状态。请选择该实例重试，或更新 App。";
-"downloadQuestion" = "此处无法下载文件。要在浏览器中打开此页面吗？";
-"openInBrowser" = "在浏览器中打开";
+"downloading" = "正在下载…";
+"couldNotDownload" = "无法下载文件";
+"couldNotDownloadNamed" = "无法下载“%@”";
+"downloadRefused" = "实例返回了 %d。";
+"downloadsFull" = "同时下载的文件太多，请先保存或取消前面的文件。";
 "answerNotNeeded" = "无需再回答";
 "answerNotSent" = "回答未发送";
 "answerInApp" = "请打开通知进行回答。";

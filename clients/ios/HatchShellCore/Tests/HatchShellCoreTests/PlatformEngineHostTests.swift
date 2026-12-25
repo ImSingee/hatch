@@ -24,6 +24,13 @@ final class PlatformEngineHostTests: XCTestCase {
             opened.append((url, inApp))
             return true
         }
+        var downloads: [[String]] = []
+        /// Whether another download may start.
+        var takesDownloads = true
+        func download(_ url: URL, from origin: String, token: String) -> Bool {
+            downloads.append([url.absoluteString, origin, token])
+            return takesDownloads
+        }
         func showLicenses() -> Bool { true }
         func languageChanged(_ language: String?) { languages.append(language) }
         var language: String? { languages.last ?? nil }
@@ -167,8 +174,7 @@ final class PlatformEngineHostTests: XCTestCase {
             signedInHello["capabilities"] as? [String],
             [
                 "url.open", "apps.open", "apps.attach", "apps.close", "widgets", "push", "session.signOut", "theme",
-                "language", "licenses", "instances.choose", "links", "window",
-                "pages",
+                "language", "licenses", "instances.choose", "links", "window", "downloads", "pages",
             ])
         // Push is the signed-in instance's, and the switch a boolean.
         _ = try await signedIn.answer(.pushGet, nil)
@@ -494,6 +500,25 @@ final class PlatformEngineHostTests: XCTestCase {
         _ = try await engine.answer(.urlOpen, ["url": "https://example.test/", "mode": "inApp"])
         // In the app only for web pages.
         XCTAssertEqual(services.opened.suffix(2).map(\.1), [false, true])
+    }
+
+    /// The session goes with the instance's own files only.
+    func testDownloadsOnlyTheInstancesFilesWithTheSession() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        let file = "\(origin)/api/agent/attachments/at_1"
+        let answer = try await object(engine, .urlOpen, ["url": file, "mode": "download"])
+        XCTAssertEqual(answer["opened"] as? Bool, true)
+        for other in ["\(origin)/api/auth/get-session", "https://elsewhere.example/api/agent/attachments/at_1"] {
+            do {
+                _ = try await engine.answer(.urlOpen, ["url": other, "mode": "download"])
+                XCTFail(other)
+            } catch is PlatformEngineHost.Refusal {}
+        }
+        XCTAssertEqual(services.downloads, [[file, origin, "token-1"]])
+        services.takesDownloads = false
+        let full = try await object(engine, .urlOpen, ["url": file, "mode": "download"])
+        XCTAssertEqual(full["opened"] as? Bool, false)
+        XCTAssertTrue(services.opened.isEmpty)
     }
 
     func testTheGrantIsTheBuiltInOneNarrowedForTheRole() throws {

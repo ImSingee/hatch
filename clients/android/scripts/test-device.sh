@@ -6,8 +6,8 @@
 #
 #   clients/android/scripts/test-device.sh
 #
-# Builds the fixtures (app/src/androidTest/fixtures, and the parts and task
-# probes of mobile/native/fixtures) as signed packages with
+# Builds the fixtures (app/src/androidTest/fixtures, and the probes of
+# mobile/native/fixtures) as signed packages with
 # the SDK's own nsh (Android's engine refuses bytecode another NSH release
 # compiled) and a throwaway root key made here, into the test's assets. The
 # grant probe declares what the built-in platform UI declares, so it needs
@@ -54,7 +54,7 @@ node -e '
 ' "$builtin" "$work/grant-probe/nsh.json"
 publish "$work/grant-probe" grant-probe
 
-for probe in parts-probe task-probe; do
+for probe in parts-probe storage-probe task-probe; do
   cp -R "$native/fixtures/$probe" "$work/$probe"
   publish "$work/$probe" "$probe"
 done

@@ -67,7 +67,8 @@ public struct WebSurface: Sendable {
         case external(String)
         /// A `hatch:` link, which the app opens itself.
         case link(String)
-        /// A file the user asked a page for, which the view does not save.
+        /// A file the page saves: the host fetches it and the user picks
+        /// where it goes.
         case download
     }
 
@@ -76,6 +77,8 @@ public struct WebSurface: Sendable {
     }
 
     private static let handoffPrefix = "/api/auth/handoffs/"
+    /// Where an App serves files: its backend's routes, and its archive.
+    private static let filesPrefix = "/api/app/"
     /// Schemes a document resolves itself (`DOCUMENT_URL_SCHEMES` in
     /// `packages/hatch-platform-api/deep-link.ts`).
     static let documentSchemes: Set<String> = ["about", "blob", "data", "file", "javascript"]
@@ -136,6 +139,7 @@ public struct WebSurface: Sendable {
         if !signedIn {
             return own == WebHandoff.consumePath || (own != nil && value == completionUrl) ? .load : .block
         }
+        if mayBeFile(value) { return .load }
         // Followed links leave the view. Script navigation counts only once
         // the page is showing, so a page cannot send the person away while
         // it loads.
@@ -159,11 +163,77 @@ public struct WebSurface: Sendable {
             case .page: return .load
             case .screen(let link): return .link(link)
             case .signIn: return .expired
-            case .download: return .download
+            // Its answer says whether it is a file (`answer`).
+            case .download: return ready ? .load : .block
             case .refused: return .block
             case .elsewhere: return leave(value)
             }
         }
+    }
+
+    /// Whether an App's page may load `value` for a file: its answer says so
+    /// (`answer`), and never takes the page's place.
+    private func mayBeFile(_ value: String) -> Bool {
+        guard case .app = scope, ready, let own = ownPath(value) else { return false }
+        return own.hasPrefix(Self.filesPrefix)
+    }
+
+    /// A download the page starts (`<a download>`): a file the page made
+    /// (`blob:`, `data:`), or one of the instance's, whichever frame asks. A
+    /// link elsewhere leaves the app as any other: the browser downloads it.
+    /// Nothing downloads before the view's page showed.
+    public func decideDownload(_ value: String) -> Decision {
+        guard ready else { return .block }
+        let made = value.hasPrefix("blob:")
+        let url = made ? String(value.dropFirst(5)) : value
+        guard let own = ownPath(url) else {
+            // A sandboxed frame's own files have no origin.
+            return value.hasPrefix("data:") || value.hasPrefix("blob:null/") ? .download : leave(value)
+        }
+        // A hidden escape names no page.
+        if own.isEmpty || own.hasPrefix(Self.handoffPrefix) { return .block }
+        guard scope == .pages, !made else { return .download }
+        let place = InstancePages.place(value, origin: origin)
+        return place == .page || place == .download ? .download : .block
+    }
+
+    /// Whether the view loads a download of `value` as a page instead of
+    /// starting it: an App's webhook takes the session's cookie only with
+    /// `Sec-Fetch-Site: same-origin`, which WebKit sends for a load and
+    /// leaves out of a download.
+    public func loadsDownload(_ value: String) -> Bool {
+        guard mayBeFile(value), let own = ownPath(value) else { return false }
+        let parts = own.split(separator: "/", omittingEmptySubsequences: false)
+        return parts.count > 4 && parts[4] == "hook"
+    }
+
+    /// Whether the load of `value` in the view's own window can only bring a
+    /// file: `answer` lets nothing but the view's pages take their place.
+    public func awaitsFile(_ value: String) -> Bool {
+        ready && ownPath(value) != nil && !isOwnPage(value)
+    }
+
+    /// What becomes of the answer to a load the view allowed.
+    public enum Answer: Equatable, Sendable {
+        case show, save, drop
+    }
+
+    /// What becomes of the answer `value` gave, with its `disposition` and
+    /// `type`: a file is saved, as is what the view cannot show (`shows`) and
+    /// what the page asked to download (`asked`, see `loadsDownload`). The
+    /// view's page gives way to nothing else.
+    public func answer(
+        _ value: String, isTopFrame: Bool, status: Int, disposition: String?, type: String?, shows: Bool,
+        asked: Bool = false
+    ) -> Answer {
+        guard ready else { return .show }
+        if isTopFrame, awaitsFile(value) {
+            if status == 204 || status == 205 { return .drop }
+            // Its failure says why there is no file.
+            return status >= 400 || asked || DownloadFile.isFile(disposition: disposition, type: type) ? .save : .drop
+        }
+        let file = !shows || disposition.map(DownloadFile.isAttachment) ?? false
+        return file && status < 400 ? .save : .show
     }
 
     /// The view shows the document of `value` now (its load committed).
@@ -202,9 +272,9 @@ public struct WebSurface: Sendable {
     }
 
     /// A new window (`target="_blank"`, `window.open` on a tap): an App's
-    /// always opens outside the app, even its own pages. The view of the
-    /// instance's pages has no other window, and the system browser no
-    /// session: another page takes the place of this one (`load`).
+    /// always opens outside the app, even its own pages and its backend's.
+    /// The view of the instance's pages has no other window, and the system
+    /// browser no session: another page takes the place of this one (`load`).
     public func decideNewWindow(_ value: String) -> Decision {
         switch scope {
         case .app: return leave(value)
@@ -218,8 +288,8 @@ public struct WebSurface: Sendable {
     /// page when its session ended.
     public func decideLanded(_ value: String) -> Decision {
         guard signedIn, ownPath(value) != nil, value != completionUrl else { return .load }
-        let decision = decide(value)
-        return decision == .download ? .block : decision
+        if scope == .pages, InstancePages.place(value, origin: origin) == .download { return .block }
+        return decide(value)
     }
 
     /// Whether `value` is a page the view is for: the App's, or one of the
