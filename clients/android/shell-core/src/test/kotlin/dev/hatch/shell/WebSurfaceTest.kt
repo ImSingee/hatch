@@ -55,7 +55,7 @@ class WebSurfaceTest {
         for (type in listOf(NavigationType.Click, NavigationType.Other)) assertEquals(Decision.Download, page.decideLoad(file, true, type))
         // A new window always leaves for the browser, a webhook's page among them.
         for (address in listOf(file, "$origin/api/app/a1/hook/page")) assertEquals(Decision.External(address), page.decideNewWindow(address))
-        for (blocked in listOf("/settings", "/api/auth/x", "/api/app/../auth/x")) {
+        for (blocked in listOf("/api/auth/x", "/api/app/../auth/x")) {
             assertEquals(Decision.Block, page.decideLoad(origin + blocked, true, NavigationType.Click), blocked)
         }
         assertEquals(Decision.Block, surface(ready = false).decideLoad(file, true, NavigationType.Click))

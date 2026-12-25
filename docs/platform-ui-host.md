@@ -692,7 +692,9 @@ new window) opens in the app when it leads to a screen or a page of the
 instance ("Pages of the instance"), and nothing otherwise; the system never
 gets it. So does the plain address of such a page when the user follows it in
 place (`/settings`, `/agent/c1`): the App's view shows only the App. A page
-that sends itself there stays where it is.
+that sends itself there (`location.href`) stays where it is.
+WebKit reports a link that a script clicks as one the user clicked, so on
+iOS and macOS that opens the page too; it only shows it.
 It runs `native` widgets as the iOS host does: an engine of their own each,
 with a 32 MB heap, a `Storage` per placement, up to 12 at once apart from
 the Apps' limit (`too_many` past them, counting widgets still starting),
