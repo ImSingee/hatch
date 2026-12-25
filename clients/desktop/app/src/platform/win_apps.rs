@@ -750,11 +750,13 @@ pub(super) struct Slot {
 }
 
 impl Slot {
-    /// Puts the unseen window where the App is on screen.
-    fn stand_reader(&self) {
+    /// Puts the unseen window where the App is on screen. Whether it made
+    /// the window just now.
+    fn stand_reader(&self) -> bool {
         let shows = self.shown.borrow().is_some();
         let mut reader = self.reader.borrow_mut();
-        if shows && reader.is_none() {
+        let missing = reader.is_none();
+        if shows && missing {
             match Reader::new(self.engine) {
                 Ok(made) => *reader = Some(made),
                 Err(error) => log::error!("hatch: an App has no window here: {error}"),
@@ -768,6 +770,7 @@ impl Slot {
             (Some(reader), None) => reader.hide(),
             (None, _) => {}
         }
+        missing && reader.is_some()
     }
 
     fn shown(&self) -> Option<Shown> {
@@ -921,11 +924,14 @@ impl NativeComponent for Surface {
             log::warn!("hatch: an App's view was not placed: {error}");
         }
         // An App's window is in this one: shown after it, hidden before it.
-        if at.is_some() {
-            self.slot.stand_reader();
-        }
+        let late = at.is_some() && self.slot.stand_reader();
         if let Some(shown) = self.slot.shown() {
-            shown.place(&self.slot, at.as_ref());
+            if late {
+                // It could not enter before.
+                shown.enter(&self.slot);
+            } else {
+                shown.place(&self.slot, at.as_ref());
+            }
         }
         if at.is_none() {
             self.slot.stand_reader();

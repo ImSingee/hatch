@@ -46,7 +46,7 @@ foreach ($taken in $root, $data, $entry, $scheme, $sender, $shortcut) {
 
 $runtimes = "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application"
 if ($WithoutWebView) {
-  Get-ChildItem $runtimes -Recurse -Filter setup.exe | Select-Object -First 1 | ForEach-Object {
+  Get-ChildItem $runtimes -Recurse -Filter setup.exe -ErrorAction Ignore | Select-Object -First 1 | ForEach-Object {
     Start-Process $_.FullName -Wait -ArgumentList '--uninstall', '--msedgewebview', '--system-level', '--force-uninstall'
   }
   Check 'WebView2 is gone' (-not (Get-ChildItem $runtimes -Recurse -Filter msedgewebview2.exe -ErrorAction Ignore))
