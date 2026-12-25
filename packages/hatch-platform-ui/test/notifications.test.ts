@@ -296,7 +296,7 @@ describe('the section state', () => {
       },
       deleteNotification: async () => null,
       notificationReadState: async () => readState(1),
-      followNotificationEvents: async (options: {
+      followEvents: async (options: {
         signal: AbortSignal;
         onEvent: (event: NotificationEvent) => void;
       }) => {
@@ -753,7 +753,7 @@ describe('the section state', () => {
     const events: NotificationEvent[] = [];
     const notifications = state(
       {
-        followNotificationEvents: async (options: {
+        followEvents: async (options: {
           signal: AbortSignal;
           onEvent: (event: NotificationEvent) => void;
         }) => {

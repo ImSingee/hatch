@@ -1,11 +1,12 @@
-# Home-screen widgets and Live Activities
+# Home-screen widgets, Live Activities and the menu bar
 
 A native App can show a small layout outside its window: a home-screen
-widget (`widget` native capability) and a Live Activity on the iPhone lock
+widget (`widget` native capability), a Live Activity on the iPhone lock
 screen and Dynamic Island, or an ongoing notification on Android
-(`live-activity`). These are not Desk widgets
+(`live-activity`), and an item in the macOS menu bar (`menu-bar`,
+[below](#a-menu-bar-item)). These are not Desk widgets
 ([Widgets](frontend-widgets.md)): the App's **backend** sends a layout, the
-platform stores or pushes it, and the phone draws it without running the
+platform stores or pushes it, and the phone or Mac draws it without running the
 App. Declare the capability in `app.native` and get it granted
 ([Native capabilities](native-capabilities.md)); every call fails with
 `GLANCE_NOT_GRANTED` until it is.
@@ -131,10 +132,95 @@ when the App depends on it, and design for it:
   read well (`today`, `next-delivery`), and send each widget once before the
   user looks for it.
 
+## A menu bar item
+
+An App can have one item in the menu bar of every signed-in Mac. Send it
+whole each time something it shows changes: after a write, from a cron job,
+a task or a webhook. Sending the same one again costs nothing.
+
+```tsx
+/** @jsxImportSource @hatch/app/glance */
+import {
+  glance,
+  HStack,
+  Image,
+  Menu,
+  MenuDivider,
+  MenuItem,
+  Text,
+} from '@hatch/app/glance';
+
+const sendGlasses = (glasses: number, reminders: boolean) =>
+  glance.menuBar.update({
+    bar: (
+      <HStack>
+        <Image icon="droplet" />
+        <Text>{glasses}</Text>
+      </HStack>
+    ),
+    menu: (
+      <Menu>
+        <MenuItem>{glasses} of 8 glasses</MenuItem>
+        <MenuDivider />
+        <MenuItem icon="plus" action="add-glass">
+          Add a glass
+        </MenuItem>
+        <MenuItem checked={reminders} action="toggle-reminders">
+          Remind me
+        </MenuItem>
+        <MenuItem label="History">
+          <MenuItem route="/week">This week</MenuItem>
+          <MenuItem route="/month">This month</MenuItem>
+        </MenuItem>
+      </Menu>
+    ),
+  });
+
+/** Call this once the change is stored. It never throws. */
+export async function showGlasses(glasses: number, reminders: boolean) {
+  try {
+    await sendGlasses(glasses, reminders);
+  } catch (error) {
+    console.error('The menu bar item was not sent', error);
+  }
+}
+```
+
+In the handler that adds a glass, store it first, then
+`await showGlasses(...)`, then answer. Without the grant (before the user
+gives it, or after they take it back) `update` throws `GLANCE_NOT_GRANTED`:
+if that reached the user they would try again and add a second glass. So send
+the item only after the write is safe, and log its failure instead of
+returning it. The same goes for widgets and Live Activities sent from a
+handler. The next change sends an item that failed.
+
+- `bar` is one `Image`, one `Text`, or an `HStack` of an `Image` and then a
+  `Text`, without color, size, style or spacing: the menu bar decides how
+  its items look. Keep the text to a few characters; 24 are drawn.
+- A `MenuItem` has an `action` (runs the App without opening it, see
+  [Buttons](#buttons)), a `route` (opens the App there) or, with `label`, a
+  submenu. With none of them it is a line of text. `checked` draws a check
+  mark, `disabled` dims it. At most 50 rows, one level of submenus.
+- A row's text, a submenu's `label` included, may have 200 characters and is
+  drawn shorter, with an ellipsis. One that is longer, or cut in the middle
+  of an emoji, refuses the whole item: shorten what users write, such as a
+  task's title, with `[...title].slice(0, 100).join('')`.
+- Hatch adds its own rows below: open the App and hide the item. Do not add
+  them yourself. The input's `route` says where the first of them opens the
+  App.
+- **Every user of the instance sees the same item.** Never put one user's
+  private data in it.
+- An App without a backend has no item. Data that exists only on the Mac
+  cannot show there.
+- Nothing in it moves by itself: write "until 14:30", not a countdown.
+- It stays until `glance.menuBar.remove()`, also while the App is closed.
+  Each user can hide it on their own Mac, so never make it the only way to
+  do something.
+
 ## Buttons
 
-A `Button`'s tap runs the App on the device without opening it. In the
-frontend, handle it first thing at startup:
+A `Button`'s tap or a `MenuItem`'s `action` runs the App on the device
+without opening it. In the frontend, handle it first thing at startup:
 
 ```tsx
 import { onGlanceAction } from '@hatch/app/native';
@@ -148,8 +234,25 @@ if (
 }
 ```
 
+While the App is open the action may come to it there: `onGlanceAction` has
+then returned `false`, the App has rendered, and the handler runs beside the
+screen. So call it once, change state where the screen reads it, and do not
+rely on a fresh start. `source.kind` is `widget`, `activity` or `menu-bar`.
+
+An action reported as failed may still have taken effect: the handler of an
+open App runs on after its 25 s, and a request can reach the backend before
+its answer is lost. The user then chooses it again. Where doing it twice is
+wrong, send the state to set ("reminders on") rather than a change
+("toggle"): nothing else helps against a second press, which has a
+`requestId` of its own. `requestId` guards against one press whose request is
+sent twice, for example when your handler tries again after a lost answer:
+send it along, and let the backend ignore one it has seen.
+
 Keep what a tap changes in the backend: the App may be open at the same time,
-and if it writes back a `Storage` value it read earlier, the tap's is lost.
+and if it writes back a `Storage` value it read earlier, the tap's is lost. For
+the menu bar the backend then sends the new item, and `Storage` could not hold
+it at all: Hatch and an application made of the App alone each have their own.
+
 Await everything the handler does (storage writes included) before it
 returns: the tap ends when it returns, and the engine stops right after.
 A tap has 25 s; a repeated tap of the same App waits for the one before it
@@ -159,6 +262,6 @@ A tap on a locked device runs nothing until the user unlocks it, so a button
 never acts for whoever holds a locked phone. iOS asks to unlock, and so does
 Android 12 and later for a Live Activity; Android drops every other tap.
 
-Inspect what an App stored with `hatch app glance widgets <app>` and
-`hatch app glance activities <app>`; end an activity with
+Inspect what an App stored with `hatch app glance widgets <app>`,
+`hatch app glance menu-bar <app>` and `hatch app glance activities <app>`; end an activity with
 `hatch app glance end <app> <activity-id>`.

@@ -146,6 +146,12 @@ service AppService {
   // is archived or its `widget` grant is not in effect; the layouts are
   // kept and listed again once it is. Read-only.
   rpc ListAppGlanceWidgets(ListAppGlanceWidgetsRequest) returns (ListAppGlanceWidgetsResponse);
+  // The macOS menu bar items the Apps' backends stored (`@hatch/app/glance`),
+  // at most one per App: of every App whose `menu-bar` capability is in
+  // effect, the one granted first first, or of one App. An App without an
+  // item, archived or without that grant has none here; the item is kept
+  // and listed again once the grant is in effect. Read-only.
+  rpc ListMenuBarItems(ListMenuBarItemsRequest) returns (ListMenuBarItemsResponse);
   // The App's Live Activities, newest first. Activities iOS has ended (8
   // hours after they started) are listed as ended. Read-only.
   rpc ListAppLiveActivities(ListAppLiveActivitiesRequest) returns (ListAppLiveActivitiesResponse);
@@ -1591,6 +1597,29 @@ message ListAppGlanceWidgetsResponse {
   optional string next_cursor = 2;
   // The App's id, also when the request named it by slug.
   string app_id = 3;
+}
+
+// An App's item in the macOS menu bar (`docs/glance.md`).
+message AppMenuBarItem {
+  string app_id = 1;
+  string slug = 2;
+  string name = 3;
+  // The glance document hosts draw: its `bar` and `menu`.
+  google.protobuf.Struct document = 4;
+  // RFC 3339: when the document last changed.
+  string updated_at = 5;
+}
+
+message ListMenuBarItemsRequest {
+  // One App's id or slug; unset lists every App's.
+  optional string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message ListMenuBarItemsResponse {
+  repeated AppMenuBarItem items = 1;
 }
 
 message AppLiveActivity {

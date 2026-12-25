@@ -217,6 +217,14 @@ central server and replaces itself after the user agreed
 (`clients/desktop/README.md`, "Updates"). That is an installation on one
 computer: no instance knows it, so there is no RPC and no CLI command.
 
+## The application of one App: device-bound exception
+
+The macOS app makes an application of one App on the computer it runs on, with
+the App's name and icon, opens it and removes it (`hatch.host.standalone.*`,
+`docs/platform-ui-host.md`; `clients/desktop/README.md`, "The application of
+one App"). It is a bundle in that user's `~/Applications`, signed there for
+that Mac alone. No instance knows of it, so there is no RPC and no CLI command.
+
 ## Notification center: CLI only, no Agent Tool
 
 `hatch notification ...` (history, test/send/update/recall/delete/respond/retry, sources, APNs status and keys,
@@ -641,18 +649,26 @@ revoking. The second gate of sensitive capabilities, each device user's
 consent, is kept on the device and changed only in the shell's settings: it is
 bound to the device, so it has no CLI command. No Agent Tool is added.
 
-## App widgets and Live Activities: CLI only, no Agent Tool
+## App widgets, menu bar item and Live Activities: CLI only, no Agent Tool
 
-`hatch app glance widgets|activities|end` calls `AppService/ListAppGlanceWidgets`,
+`hatch app glance widgets|menu-bar|activities|end` calls
+`AppService/ListAppGlanceWidgets`, `ListMenuBarItems`,
 `ListAppLiveActivities` and `EndAppLiveActivity`, which use the same
 `src/server/glance/service.ts` service as the App runtime endpoints under
 `/api/app/<id>/glance/` that the App's backend calls with
 `@hatch/app/glance`. There is no Web UI for them yet; the CLI is the whole
 operator surface: the stored widget layouts with their documents (while
-the App may use widgets), the Live
+the App may use widgets), the menu bar item with its document, the Live
 Activities with state, content and times, both lists paged, and ending one. Sessions,
 API keys and Run JWTs have the same authority, and ending needs no native
 grant. No Agent Tool is added.
+
+`ListMenuBarItems` without an App lists every App's item in one answer, for a
+Mac that draws them all; the CLI reads one App's, with every field, and
+`hatch app native list` tells when each was granted, which is their order.
+
+Whether a Mac hides an App's menu bar item is kept on that Mac and changed
+only there: it is bound to the device, so it has no RPC and no CLI command.
 
 Two operations are named exceptions, bound to the caller's native login
 session: `NotificationService/RegisterGlanceTokens` (the device's Live

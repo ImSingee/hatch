@@ -34,6 +34,10 @@ import {
   signInAttemptId,
   readSignInEnded,
   readInstancesChoose,
+  readStandaloneCreate,
+  readStandaloneGet,
+  readStandaloneOpen,
+  readStandaloneRemove,
   readUrlOpen,
   readWidgetRefreshable,
   readWidgetRefreshed,
@@ -52,6 +56,7 @@ import type {
   SessionExpired,
   SignInBeginRequest,
   SignInCancelPost,
+  StandaloneRequest,
   UrlOpenRequest,
   WidgetsRefreshPost,
   WidgetsUnitsPost,
@@ -74,6 +79,10 @@ const SIGN_OUT_TIMEOUT_MS = 30_000;
 /** The picker's calls reach the instance first (a check, a sign-out, the
  * start of a sign-in) before they answer. */
 const INSTANCE_CALL_TIMEOUT_MS = 30_000;
+
+/** `standalone.create` and `remove` have the application quit and tell the
+ * instance first. */
+const STANDALONE_TIMEOUT_MS = 120_000;
 
 /** Listens for `event`, passing on the payloads `read` takes. */
 function listen<T>(
@@ -346,9 +355,46 @@ export async function connectHost(): Promise<HostApi> {
           listen(HOST_EVENTS.signInEnded, readSignInEnded, listener),
       }
     : null;
+  const application = (
+    name: string,
+    appId: string,
+    timeout = CALL_TIMEOUT_MS,
+  ): Promise<unknown> =>
+    host.call(name, { appId } satisfies StandaloneRequest, { timeout });
+  const standalone: HostApi['standalone'] = can('standalone')
+    ? {
+        async made(appId) {
+          const answer = await application(HOST_CALLS.standaloneGet, appId);
+          return readStandaloneGet(answer).made;
+        },
+        async create(appId) {
+          return readStandaloneCreate(
+            await application(
+              HOST_CALLS.standaloneCreate,
+              appId,
+              STANDALONE_TIMEOUT_MS,
+            ),
+          );
+        },
+        async open(appId) {
+          const answer = await application(HOST_CALLS.standaloneOpen, appId);
+          return readStandaloneOpen(answer).opened;
+        },
+        async remove(appId) {
+          return readStandaloneRemove(
+            await application(
+              HOST_CALLS.standaloneRemove,
+              appId,
+              STANDALONE_TIMEOUT_MS,
+            ),
+          );
+        },
+      }
+    : null;
   return {
     hello,
     apps,
+    standalone,
     widgets,
     push,
     links,

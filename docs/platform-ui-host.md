@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 13** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 14** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -218,7 +218,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 13 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 14 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1354,6 +1354,56 @@ sections, no list, no Desk.
 The host always runs its built-in UI there, never the instance's package,
 so no older UI meets `app` or `reload` and neither needs a gate.
 
+#### Making one: `hatch.host.standalone.*` (capability `standalone`)
+
+Hatch itself makes such an application, for a signed-in engine. The App's
+details show it: create, open, create again, remove. A host lists
+`standalone` only where it can make them (the macOS app, from a bundle with
+its library and in its own place), and an application of one App never does.
+
+```ts
+// hatch.host.standalone.get, create, open and remove all take:
+{
+  appId: string; // The App's id, never its slug.
+}
+// get
+{ made: boolean }
+// create
+{ made: true } | { error: { code: string; message: string } }
+// open
+{ opened: boolean }
+// remove
+{ signedOut: boolean } | { error: { code: string; message: string } }
+```
+
+- The App is one of the engine's own instance. The host reads its name, slug
+  and icon there (`GetApp`, the icon route) and takes nothing else from the
+  call. An App that would not open here is refused with the code `apps.open`
+  uses (`not_found`, `not_deployed`, `unsupported_runtime`,
+  `package_unavailable`).
+- `running`: the application is open and did not quit within ten seconds of
+  being asked. `not_writable`: the user may not write to the folder it goes
+  in. `not_signed`: the system did not sign it. `failed`: anything else. The UI
+  words each code itself; `message` is for logs.
+- A call the instance refuses with `unauthenticated` ends no session by
+  itself: the host asks `AuthService/GetStatus` first, and a session refused
+  there ends as any does.
+- `get`, `open` and `remove` need only the id, so the UI offers them for an
+  App that is gone too, or while the instance does not answer. Show in Hatch in
+  the application opens `/app/<id>/manage` for that: by the App's id, which
+  `GetApp` takes as it takes a slug.
+- `create` for an App that has an application puts it in the same place, with
+  the App's current name and icon. Where neither changed, nothing is damaged
+  and it is for this Mac's processor, the host leaves it as it is. Otherwise it first ends the
+  application's session, so the user signs in to it again.
+- `signedOut` is `false` when the application could not end its own session
+  (it does not start, say). It is deleted all the same, and the UI says where
+  that session is ended. An instance out of reach does not make it `false`:
+  the token is gone from the Mac, and the instance keeps the session until it
+  expires or the user ends it, as after signing out of Hatch offline.
+- These calls answer after the instance did, and after an application that
+  runs has quit: the UI waits two minutes for `create` and `remove`.
+
 #### Announcements: `hatch.host.announcements.changed`
 
 Capability `announcements`. The central server
@@ -1817,7 +1867,10 @@ known only at run time; the host may narrow it to the signed-in origin.
 - The platform events (`GET /api/events`, server-sent events): a `resync`
   when the stream connects, then `notification.*` events by id. They keep
   the stream, the unread count and an open notification current, and the
-  UI connects again after a failure, waiting longer each time.
+  UI connects again after a failure, waiting longer each time. On
+  `apps.updated` (an App was archived, restored, deleted or renamed, or a
+  native capability granted or revoked) and `app.deployment.activated` it
+  reads the App list again.
 - The run routes under `/api/agent/*`, which the Web and Mobile apps also
   use: start a run, cancel it, answer a question, upload attachments, and
   follow the event stream (`GET /api/agent/runs/:id/events?after=<seq>`),
@@ -2563,12 +2616,13 @@ Not in this slice:
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
-  it but pages and commands, the iOS host (`clients/ios`) serves it all but camera capture,
+  it but pages, commands and `standalone`, the iOS host (`clients/ios`) serves it all but camera capture,
   the Android host (`clients/android`) all but that
-  and push so far (neither has a menu for `commands`), and the desktop host (`clients/desktop`) the
+  and push so far (neither has a menu for `commands`, nor makes
+  applications of one App, `standalone`), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
-  widgets, links, downloads, notifications, pages of the instance and
-  the menu (the Expo app will not
+  widgets, links, downloads, notifications, pages of the instance,
+  the menu and, on macOS, applications of one App (the Expo app will not
   host the platform UI);
 - keeping each web widget's website data in its own view on Android
   (NSH's `incognito` does not there): the host clears WebView's default
