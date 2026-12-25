@@ -63,7 +63,12 @@ import { registerAppPackageApi } from './app-packages';
 import { getPlatformUiPackage } from './platform-ui-package';
 import { registerAppNativeGrantApi } from './app-native-grants';
 import { registerAppGlanceApi } from './app-glance';
-import { renameAppSlug, rollbackAppToVersion } from '~server/apps/manage';
+import {
+  deleteApp,
+  renameAppSlug,
+  rollbackAppToVersion,
+  setAppArchived,
+} from '~server/apps/manage';
 import {
   type AppBackendView,
   getAppBackend,
@@ -479,6 +484,28 @@ const apps = {
     } catch (error) {
       throw publicError(error);
     }
+  },
+  // The same domain service as the manage page's menu.
+  setArchived: async (input: { id: string }, archived: boolean) => {
+    const row = await find(input.id);
+    try {
+      return {
+        id: row.id,
+        slug: row.slug,
+        ...(await setAppArchived(row.id, archived)),
+      };
+    } catch (error) {
+      throw publicError(error);
+    }
+  },
+  delete: async (input: { id: string }) => {
+    const row = await find(input.id);
+    try {
+      await deleteApp(row.id);
+    } catch (error) {
+      throw publicError(error);
+    }
+    return { id: row.id, slug: row.slug, name: row.name };
   },
 };
 
@@ -1266,6 +1293,13 @@ export function registerPlatformApi(
   router.rpc(AppService.method.getApp, apps.get);
   router.rpc(AppService.method.rollbackApp, apps.rollback);
   router.rpc(AppService.method.renameApp, apps.rename);
+  router.rpc(AppService.method.archiveApp, (input) =>
+    apps.setArchived(input, true),
+  );
+  router.rpc(AppService.method.unarchiveApp, (input) =>
+    apps.setArchived(input, false),
+  );
+  router.rpc(AppService.method.deleteApp, apps.delete);
   registerAppDeploymentApi(router, deployBodyLimit);
   registerAppPackageApi(router);
   registerAppNativeGrantApi(router);

@@ -433,6 +433,21 @@ its id or current slug only, so an old slug answers `NOT_FOUND`, and an old
 slug is free for another App to take. See `hatch app rename` in the
 [CLI README](../packages/hatch-cli/README.md).
 
+### App archive and delete
+
+`AppService/ArchiveApp`, `UnarchiveApp` and `DeleteApp` take an App's `id` or
+current slug and run the same domain functions as the manage page
+(`src/server/apps/manage.ts`). All three wait for a release of that App in
+progress, so a client needs a generous deadline.
+
+`ArchiveApp` and `UnarchiveApp` answer `id`, `slug`, `status` and `changed`;
+an App already in the asked state keeps its status. `DeleteApp` cannot be
+undone and answers the deleted App's `id`, `slug` and `name`. It archives the
+App first, then drops its Data Table database; when that fails the call fails,
+the App stays archived and the call can be repeated. Notifications the App
+sent stay in the history under its name. An unknown or already deleted App
+answers `NOT_FOUND`.
+
 ## Errors and recovery
 
 Errors use the standard Connect envelope and canonical codes. Protovalidate
