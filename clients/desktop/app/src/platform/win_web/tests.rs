@@ -362,7 +362,8 @@ fn a_page_downloads_files() {
         pump(500);
         RELEASED.store(true, Ordering::SeqCst);
         holds("slow.csv", "halfhalf");
-        assert_eq!(saved(), before + 2);
+        // Its copy in the making goes after the file has its name.
+        until("nothing else is left", || saved() == before + 2);
     });
 }
 
