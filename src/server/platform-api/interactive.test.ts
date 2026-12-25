@@ -2525,6 +2525,10 @@ describe('notification center authority', () => {
     for (const apnsTopic of ['', 'a b', `${topic}.push-type.liveactivity`]) {
       expect((await registerApp({ apnsTopic })).status).toBe(400);
     }
+    // An app made for one App names it; an App that is gone is NOT_FOUND.
+    const noApp = await registerApp({ appId: 'no-such-app' });
+    expect(noApp.status).toBe(404);
+    expect(await errorCode(noApp)).toBe('NOT_FOUND');
     const p8 = () =>
       generateKeyPairSync('ec', { namedCurve: 'P-256' })
         .privateKey.export({ type: 'pkcs8', format: 'pem' })

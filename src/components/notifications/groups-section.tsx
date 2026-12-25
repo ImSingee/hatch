@@ -76,7 +76,13 @@ function GroupModal({
         .filter((destination) => destination.type === type)
         .map((destination) => ({
           value: destination.id,
-          label: destination.name,
+          label: destination.device?.onlyApp
+            ? t('notifications.destinations.onlyAppOption', {
+                name: destination.name,
+                app: destination.device.onlyApp.name,
+              })
+            : destination.name,
+          disabled: Boolean(destination.device?.onlyApp),
         })),
     }))
     .filter((group) => group.items.length > 0);

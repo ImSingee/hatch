@@ -357,5 +357,6 @@ and its percentage in the device's locale.
 
 Every signed-in iOS device on the instance that registered a push-to-start
 token, and whose notification destination is enabled, receives an App's
-Live Activities: Apps on a Hatch instance belong to
+Live Activities, except an iOS app made for another App
+([notifications.md](notifications.md#an-ios-app-made-for-one-app)): Apps on a Hatch instance belong to
 everyone who uses it, and App backends do not know which user called them.
