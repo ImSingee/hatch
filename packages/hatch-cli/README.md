@@ -1066,6 +1066,34 @@ and `--limit` or `--cursor` on `end` exit 2 with `invalid_arguments` before
 any request. An unknown App or activity exits 5 with `NOT_FOUND`;
 `LIVE_ACTIVITY_ENDED` (already ended) exits 6.
 
+## App on a phone's home screen
+
+```sh
+hatch app shortcut enable my-app --json
+hatch app shortcut get my-app
+hatch app shortcut icon set my-app --file icon.png
+hatch app shortcut icon set my-app --candidate <candidate-id>
+hatch app shortcut icon clear my-app
+hatch app shortcut rotate my-app
+hatch app shortcut disable my-app
+```
+
+`enable` turns on a page whose address is opened in Safari or Chrome on the
+phone and added to the home screen there; the icon then opens the App in
+Hatch. The phone must be able to reach the instance each time. The page shows
+the App's name and picture to anyone with the address and opens nothing
+without a sign-in, so `get` prints the address again. Enabling a page that is
+on keeps its address. **`rotate` and `disable` make icons already on a home
+screen stop working for good.** `icon set` takes exactly one of `--file` (as
+`app icon set`; `-` reads stdin) and `--candidate`, also while the page is
+off; without a picture of its own the icon shows the App's icon, or else the
+first letter of its name.
+
+`--json` prints `{app,enabled,url,iconSource,iconPath}`; `url` and `iconPath`
+are null while the page is off. `rotate` on a page that is off fails with
+`APP_SHORTCUT_OFF` (6); an unknown App or expired candidate with `NOT_FOUND`
+(5).
+
 ## App icons and image generation
 
 ```sh

@@ -48,6 +48,8 @@ import { Route as ApiNotificationsDeviceResponseRouteImport } from './routes/api
 import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc/$'
 import { Route as ApiThemeNativeRouteImport } from './routes/api/theme/native'
 import { Route as MobileDashboardDashboardIdRouteImport } from './routes/mobile/dashboard/$dashboardId'
+import { Route as STokenIndexRouteImport } from './routes/s/$token/index'
+import { Route as STokenIconDotpngRouteImport } from './routes/s/$token/icon[.]png'
 import { Route as AppAppAppSlugIndexRouteImport } from './routes/_app/app/$appSlug/index'
 import { Route as AppAppAppSlugManageRouteImport } from './routes/_app/app/$appSlug/manage'
 import { Route as AppNotificationsLogIndexRouteImport } from './routes/_app/notifications/log/index'
@@ -289,6 +291,16 @@ const MobileDashboardDashboardIdRoute =
     path: '/mobile/dashboard/$dashboardId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const STokenIndexRoute = STokenIndexRouteImport.update({
+  id: '/s/$token/',
+  path: '/s/$token/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const STokenIconDotpngRoute = STokenIconDotpngRouteImport.update({
+  id: '/s/$token/icon.png',
+  path: '/s/$token/icon.png',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppAppAppSlugIndexRoute = AppAppAppSlugIndexRouteImport.update({
   id: '/app/$appSlug/',
   path: '/app/$appSlug/',
@@ -560,11 +572,13 @@ export interface FileRoutesByFullPath {
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/theme/native': typeof ApiThemeNativeRoute
   '/mobile/dashboard/$dashboardId': typeof MobileDashboardDashboardIdRoute
+  '/s/$token/icon.png': typeof STokenIconDotpngRoute
   '/agent/': typeof AppAgentIndexRoute
   '/apps/': typeof AppAppsIndexRoute
   '/dashboard/': typeof AppDashboardIndexRoute
   '/notifications/': typeof AppNotificationsIndexRoute
   '/settings/': typeof AppSettingsIndexRoute
+  '/s/$token/': typeof STokenIndexRoute
   '/app/$appSlug/manage': typeof AppAppAppSlugManageRoute
   '/notifications/log/$notificationId': typeof AppNotificationsLogNotificationIdRoute
   '/api/agent/attachments/$attachmentId': typeof ApiAgentAttachmentsAttachmentIdRoute
@@ -639,11 +653,13 @@ export interface FileRoutesByTo {
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/theme/native': typeof ApiThemeNativeRoute
   '/mobile/dashboard/$dashboardId': typeof MobileDashboardDashboardIdRoute
+  '/s/$token/icon.png': typeof STokenIconDotpngRoute
   '/agent': typeof AppAgentIndexRoute
   '/apps': typeof AppAppsIndexRoute
   '/dashboard': typeof AppDashboardIndexRoute
   '/notifications': typeof AppNotificationsIndexRoute
   '/settings': typeof AppSettingsIndexRoute
+  '/s/$token': typeof STokenIndexRoute
   '/app/$appSlug/manage': typeof AppAppAppSlugManageRoute
   '/notifications/log/$notificationId': typeof AppNotificationsLogNotificationIdRoute
   '/api/agent/attachments/$attachmentId': typeof ApiAgentAttachmentsAttachmentIdRoute
@@ -724,11 +740,13 @@ export interface FileRoutesById {
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/theme/native': typeof ApiThemeNativeRoute
   '/mobile/dashboard/$dashboardId': typeof MobileDashboardDashboardIdRoute
+  '/s/$token/icon.png': typeof STokenIconDotpngRoute
   '/_app/agent/': typeof AppAgentIndexRoute
   '/_app/apps/': typeof AppAppsIndexRoute
   '/_app/dashboard/': typeof AppDashboardIndexRoute
   '/_app/notifications/': typeof AppNotificationsIndexRoute
   '/_app/settings/': typeof AppSettingsIndexRoute
+  '/s/$token/': typeof STokenIndexRoute
   '/_app/app/$appSlug/manage': typeof AppAppAppSlugManageRoute
   '/_app/notifications/log/$notificationId': typeof AppNotificationsLogNotificationIdRoute
   '/api/agent/attachments/$attachmentId': typeof ApiAgentAttachmentsAttachmentIdRoute
@@ -809,11 +827,13 @@ export interface FileRouteTypes {
     | '/api/rpc/$'
     | '/api/theme/native'
     | '/mobile/dashboard/$dashboardId'
+    | '/s/$token/icon.png'
     | '/agent/'
     | '/apps/'
     | '/dashboard/'
     | '/notifications/'
     | '/settings/'
+    | '/s/$token/'
     | '/app/$appSlug/manage'
     | '/notifications/log/$notificationId'
     | '/api/agent/attachments/$attachmentId'
@@ -888,11 +908,13 @@ export interface FileRouteTypes {
     | '/api/rpc/$'
     | '/api/theme/native'
     | '/mobile/dashboard/$dashboardId'
+    | '/s/$token/icon.png'
     | '/agent'
     | '/apps'
     | '/dashboard'
     | '/notifications'
     | '/settings'
+    | '/s/$token'
     | '/app/$appSlug/manage'
     | '/notifications/log/$notificationId'
     | '/api/agent/attachments/$attachmentId'
@@ -972,11 +994,13 @@ export interface FileRouteTypes {
     | '/api/rpc/$'
     | '/api/theme/native'
     | '/mobile/dashboard/$dashboardId'
+    | '/s/$token/icon.png'
     | '/_app/agent/'
     | '/_app/apps/'
     | '/_app/dashboard/'
     | '/_app/notifications/'
     | '/_app/settings/'
+    | '/s/$token/'
     | '/_app/app/$appSlug/manage'
     | '/_app/notifications/log/$notificationId'
     | '/api/agent/attachments/$attachmentId'
@@ -1039,6 +1063,8 @@ export interface RootRouteChildren {
   ApiRpcSplatRoute: typeof ApiRpcSplatRoute
   ApiThemeNativeRoute: typeof ApiThemeNativeRoute
   MobileDashboardDashboardIdRoute: typeof MobileDashboardDashboardIdRoute
+  STokenIconDotpngRoute: typeof STokenIconDotpngRoute
+  STokenIndexRoute: typeof STokenIndexRoute
   ApiAgentAttachmentsAttachmentIdRoute: typeof ApiAgentAttachmentsAttachmentIdRoute
   ApiAppAppIdDownloadRoute: typeof ApiAppAppIdDownloadRoute
   ApiAppAppIdIconRoute: typeof ApiAppAppIdIconRoute
@@ -1340,6 +1366,20 @@ declare module '@tanstack/react-router' {
       path: '/mobile/dashboard/$dashboardId'
       fullPath: '/mobile/dashboard/$dashboardId'
       preLoaderRoute: typeof MobileDashboardDashboardIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/s/$token/': {
+      id: '/s/$token/'
+      path: '/s/$token'
+      fullPath: '/s/$token/'
+      preLoaderRoute: typeof STokenIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/s/$token/icon.png': {
+      id: '/s/$token/icon.png'
+      path: '/s/$token/icon.png'
+      fullPath: '/s/$token/icon.png'
+      preLoaderRoute: typeof STokenIconDotpngRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/app/$appSlug/': {
@@ -1852,6 +1892,8 @@ const rootRouteChildren: RootRouteChildren = {
   ApiRpcSplatRoute: ApiRpcSplatRoute,
   ApiThemeNativeRoute: ApiThemeNativeRoute,
   MobileDashboardDashboardIdRoute: MobileDashboardDashboardIdRoute,
+  STokenIconDotpngRoute: STokenIconDotpngRoute,
+  STokenIndexRoute: STokenIndexRoute,
   ApiAgentAttachmentsAttachmentIdRoute: ApiAgentAttachmentsAttachmentIdRoute,
   ApiAppAppIdDownloadRoute: ApiAppAppIdDownloadRoute,
   ApiAppAppIdIconRoute: ApiAppAppIdIconRoute,

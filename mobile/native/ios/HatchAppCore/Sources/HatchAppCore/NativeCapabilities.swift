@@ -18,7 +18,6 @@ public enum NativeCapabilities {
         "media",
         "fullscreen",
         "widget",
-        "shortcut",
         "device-http",
         "siri",
         "alarm",
