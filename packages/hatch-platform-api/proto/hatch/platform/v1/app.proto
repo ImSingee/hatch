@@ -39,6 +39,18 @@ service AppService {
   // to the current slug changes nothing (`changed` is false). A slug another
   // App holds fails with APP_SLUG_TAKEN.
   rpc RenameApp(RenameAppRequest) returns (RenameAppResponse);
+  // Take the App out of use and keep everything it has: its backend stops,
+  // its schedules, pages, webhooks, tasks and widgets are off. Waits for a
+  // release in progress. `changed` is false when it was archived already.
+  rpc ArchiveApp(ArchiveAppRequest) returns (ArchiveAppResponse);
+  // Bring an archived App back at its current deployment. `changed` is false
+  // when it was not archived.
+  rpc UnarchiveApp(UnarchiveAppRequest) returns (UnarchiveAppResponse);
+  // Permanently delete the App with its source, deployments, databases and
+  // stored files. Cannot be undone. The App is archived first; when its Data
+  // Table database cannot be dropped the call fails, the App stays archived
+  // and the call can be repeated.
+  rpc DeleteApp(DeleteAppRequest) returns (DeleteAppResponse);
   rpc QueryAppKv(QueryAppKvRequest) returns (QueryAppKvResponse);
   rpc QueryAppDataTable(QueryAppDataTableRequest) returns (QueryAppDataTableResponse);
   rpc QueryAppDb(QueryAppDbRequest) returns (QueryAppDbResponse);
@@ -414,6 +426,54 @@ message RenameAppResponse {
   // The slug before this request; equal to `slug` when nothing changed.
   string previous_slug = 3;
   bool changed = 4;
+}
+
+message ArchiveAppRequest {
+  // The App's id or current slug.
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message ArchiveAppResponse {
+  string id = 1;
+  string slug = 2;
+  // archived
+  string status = 3;
+  bool changed = 4;
+}
+
+message UnarchiveAppRequest {
+  // The App's id or current slug.
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message UnarchiveAppResponse {
+  string id = 1;
+  string slug = 2;
+  // deployed, or draft for an App that has no deployment; the current status
+  // when nothing changed.
+  string status = 3;
+  bool changed = 4;
+}
+
+message DeleteAppRequest {
+  // The App's id or current slug.
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+// The App that was deleted.
+message DeleteAppResponse {
+  string id = 1;
+  string slug = 2;
+  string name = 3;
 }
 
 // Action-specific JSON data is validated by the shared domain contracts.

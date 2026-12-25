@@ -918,3 +918,13 @@ then
 `git restore --source=<sourceTag> --staged --worktree .`. Review and commit the
 restored tree on master, then deploy it as a new release. Do not detach or rewind
 master; the new commit must preserve the fast-forward deploy contract.
+
+## Archive and delete
+
+`hatch app archive <id> --json` takes an App out of use and keeps everything;
+`hatch app unarchive <id> --json` brings it back. When the user no longer
+wants an App, offer archiving first. Run `hatch app delete <id>
+--delete-all-data --json` only when the user asked to delete that App: it
+removes the source, every deployment, the databases and stored files, and
+nothing can bring them back. `hatch help app delete` lists what goes and what
+stays.
