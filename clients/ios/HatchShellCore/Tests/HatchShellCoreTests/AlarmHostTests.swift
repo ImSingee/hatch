@@ -73,6 +73,7 @@ final class AlarmHostTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        try? lock(directories.account(avery).deletingLastPathComponent(), 0o700)
         for account in ["u1", "u2"] { try? lock(DeviceAccount(origin: origin, user: account), 0o700) }
         try? FileManager.default.removeItem(at: directories.support)
     }
@@ -124,8 +125,10 @@ final class AlarmHostTests: XCTestCase {
     }
 
     /// `mode` for the account's directory: 0o500 lets nothing be written.
-    private func lock(_ account: DeviceAccount, _ mode: Int) throws {
-        try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: directories.account(account).path)
+    private func lock(_ account: DeviceAccount, _ mode: Int) throws { try lock(directories.account(account), mode) }
+
+    private func lock(_ directory: URL, _ mode: Int) throws {
+        try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: directory.path)
     }
 
     private func readable(_ yes: Bool) throws {
@@ -332,10 +335,14 @@ final class AlarmHostTests: XCTestCase {
         try await set(host, at("egg", 61))
         XCTAssertEqual(system.titles(), ["Notes: egg", "Notes: tea"])
         // Nor where the device does not say which accounts it has.
-        try lock(avery, 0)
-        await self.host().settle()
+        let accounts = directories.account(avery).deletingLastPathComponent()
+        try lock(accounts, 0o300)
+        let blind = self.host()
+        await blind.settle()
+        let unknown = await code { try await self.set(blind, self.at("rice", 60)) }
+        try lock(accounts, 0o700)
+        XCTAssertEqual(unknown, "internal")
         XCTAssertEqual(system.titles(), ["Notes: egg", "Notes: tea"])
-        try lock(avery, 0o700)
         // The same user signs in again: only the other accounts' go.
         try readable(false)
         await self.host().signedOut(origin, except: "u1")
