@@ -96,6 +96,8 @@ final class PushDevice: PushPlatform {
             ? "production" : "sandbox"
     }
 
+    var bundleId: String { Bundle.main.bundleIdentifier ?? "" }
+
     func deviceName() -> String { UIDevice.current.name }
 
     func permission() async -> PushPermission {
