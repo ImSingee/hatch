@@ -16,9 +16,11 @@ public protocol GlanceTapApps: AnyObject {
 /// The glance taps at work, by the instance they run on. Taps of one App run
 /// one after the other, each in the App's own engine while the App is open,
 /// and in one with no window otherwise: an App changes its data in one
-/// engine at a time. A tap runs with the session it was made under: when
-/// that ends, the taps end with it, also those still waiting for their turn,
-/// which would otherwise run with the session that follows.
+/// engine at a time. An open App's handler cannot be stopped, so one that
+/// ran out of time may still run when the next tap comes. A tap runs with
+/// the session it was made under: when that ends, the taps end with it, also
+/// those still waiting for their turn, which would otherwise run with the
+/// session that follows.
 @MainActor
 public final class GlanceTaps {
     /// How long an App the user opens waits for a tap that runs with no
@@ -141,8 +143,10 @@ public final class GlanceTaps {
         }
     }
 
+    /// Returns once the engine stopped: the App the user opens, or the next
+    /// tap, starts after it.
     private func runWindowless(_ tap: GlanceActionRequest, _ key: String) async -> GlanceActionOutcome {
-        let task = Task { [dispatcher] in await dispatcher.run(tap) }
+        let task = Task { [dispatcher] in await dispatcher.run(tap, untilStopped: true) }
         windowless[key] = task
         defer { windowless[key] = nil }
         return await withTaskCancellationHandler {

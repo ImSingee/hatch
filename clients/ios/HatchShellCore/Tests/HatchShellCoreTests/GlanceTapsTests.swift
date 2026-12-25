@@ -8,10 +8,23 @@ import XCTest
 final class GlanceTapsTests: XCTestCase {
     /// Engines with no window, whose Apps never answer.
     private final class Launcher: HeadlessEngineLauncher, @unchecked Sendable {
-        final class Engine: HeadlessEngineHandle { func stop() async {} }
+        final class Engine: HeadlessEngineHandle, @unchecked Sendable {
+            private let launcher: Launcher
+            init(_ launcher: Launcher) { self.launcher = launcher }
+            func stop() async { launcher.lock.withLock { launcher._stops += 1 } }
+        }
         private let lock = NSLock()
         private var _started: [String] = []
+        private var _stops = 0
+        private var _handsOver = true
         var started: [String] { lock.withLock { _started } }
+        var stops: Int { lock.withLock { _stops } }
+        /// While false, an App that started keeps its engine from being
+        /// handed over.
+        var handsOver: Bool {
+            get { lock.withLock { _handsOver } }
+            set { lock.withLock { _handsOver = newValue } }
+        }
 
         func start(
             instance: String?, appId: String, capability: String, params: [String: Any],
@@ -19,7 +32,9 @@ final class GlanceTapsTests: XCTestCase {
             failed: @escaping HeadlessEngineFailure
         ) async throws -> HeadlessEngineHandle {
             _ = runApp { lock.withLock { _started.append(instance ?? "") } }
-            return Engine()
+            // A run that ends does not cut this short.
+            await Task.detached { while !self.handsOver { try? await Task.sleep(nanoseconds: 2_000_000) } }.value
+            return Engine(self)
         }
     }
 
@@ -227,6 +242,26 @@ final class GlanceTapsTests: XCTestCase {
         let outcome = await second.value
         XCTAssertEqual(outcome, .ok)
         XCTAssertEqual(launcher.started.count, 1)
+    }
+
+    /// A tap may end while its engine is still being handed over: the App
+    /// the user opens starts only once that engine stopped.
+    func testAnAppTheUserOpensWaitsForTheEngineOfItsTapToStop() async throws {
+        launcher.handsOver = false
+        let taps = taps()
+        let tap = tap(taps)
+        try await until { launcher.started.count == 1 }
+        let opens = Task {
+            await taps.userOpens("one", appId: "app1")
+            return launcher.stops
+        }
+        // Well past the wait after which the tap ends.
+        try await Task.sleep(nanoseconds: 200_000_000)
+        launcher.handsOver = true
+        let stops = await opens.value
+        XCTAssertEqual(stops, 1, "the App started beside the tap's engine")
+        let ended = await tap.value
+        XCTAssertEqual(ended, .failed)
     }
 
     func testTheOpenAppsAnswerNeedsARequestAndAFlag() async throws {

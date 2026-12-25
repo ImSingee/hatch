@@ -240,10 +240,10 @@ screen. So call it once, change state where the screen reads it, and do not
 rely on a fresh start. `source.kind` is `widget`, `activity` or `menu-bar`.
 
 An action reported as failed may still have taken effect: the handler of an
-open App runs on after its 25 s, and a request can reach the backend before
-its answer is lost. The user then chooses it again. Where doing it twice is
-wrong, send the state to set ("reminders on") rather than a change
-("toggle"): nothing else helps against a second press, which has a
+open App runs on after its 25 s, also beside the next tap's, and a request can
+reach the backend before its answer is lost. The user then chooses it again.
+Where doing it twice is wrong, send the state to set ("reminders on") rather
+than a change ("toggle"): nothing else helps against a second press, which has a
 `requestId` of its own. `requestId` guards against one press whose request is
 sent twice, for example when your handler tries again after a lost answer:
 send it along, and let the backend ignore one it has seen.
