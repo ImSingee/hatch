@@ -973,6 +973,37 @@ test('keeps a reply unread while the Apps section shows', async () => {
   await app.waitUntil(() => seen() === at(9));
 });
 
+test('keeps a reply unread under an App that fills the screen', async () => {
+  const chat = quietChat();
+  const server = instance([chat]);
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.waitFor('text:Seed swap');
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  const seen = () => JSON.parse(app.storage()[READ_KEY]).seen[chat.id];
+  expect(seen()).toBe(at(5));
+  await app.host.send('hatch.host.covered', { covered: true });
+  const lists = () =>
+    app.requests().filter((request) => request.url.endsWith('/ListSessions'))
+      .length;
+  const before = lists();
+  chat.updatedAt = at(9);
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => lists() > before);
+  await app.wait(100);
+  expect(seen()).toBe(at(5));
+  // The App leaves: the open chat shows what it has.
+  await app.host.send('hatch.host.covered', { covered: false });
+  await app.waitUntil(() => seen() === at(9));
+});
+
 test('reads a change another device made again after the read failed', async () => {
   const chat = quietChat();
   const server = instance([chat]);

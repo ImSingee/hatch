@@ -151,14 +151,17 @@ async function present() {
 - Call `enter()` as the user presses something. It fails with `needs_touch`
   more than five seconds after their last touch, or when they left full
   screen and touched nothing since: never go back in from `onChange`. It
-  fails with `not_in_front` while the App is not on screen or has a dialog
-  open, and with `failed` when the system does not make the change.
+  fails with `not_in_front` while the App is not on screen or a dialog of the
+  system is open, on a phone any dialog (close the App's own first), and with
+  `failed` when the system does not make the change.
 - The user leaves by going back on a phone and with Esc on a Mac, and the App
   hears neither: with a dialog of its own open, too, the first Esc leaves full
   screen. The shell also leaves by itself, for example when a phone's client
   goes to the background or asks the user something. Take the state from `onChange`, never from what the App
   asked for.
-- Still show a way out in the App.
+- Still show a way out in the App. Put "back" or "pause" on a button the user
+  sees, or on a key other than Esc: on a Mac Esc never reaches the App while it
+  is full screen.
 - `Page` keeps its content clear of a camera at the top. Nothing keeps clear
   of one at the side, as on a phone turned sideways, and a component in
   `app/custom/` has to keep clear by itself.

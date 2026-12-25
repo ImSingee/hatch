@@ -525,8 +525,8 @@ pub(super) fn session_at(view: &NSView) -> Option<String> {
 /// The native session whose engine drew `panel`, a popover or a menu over
 /// the main window. NSH names no owner. Its panels lay out in their root
 /// view's coordinates, so where those begin tells: an App's do where the
-/// App does. One that fills the window begins where the platform UI does,
-/// and is taken for the owner of both's.
+/// App does. An App that fills the window begins where the platform UI does:
+/// then a panel of either counts as the App's.
 pub(super) fn session_of(panel: &NSWindow) -> Option<String> {
     if panel.class().name() != c"NshPopupPanel" {
         return None;

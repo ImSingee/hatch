@@ -686,6 +686,10 @@ and the system's bars. The way out belongs to the shell, not to the App.
 | `hatch.native.fullscreen.exit`  | Leaves it; no error when the App is not in it    |
 | `hatch.fullscreen` `{ active }` | The App entered or left it, whoever ended it     |
 
+On every shell the event with `active: true` comes before the answer of
+`enter`, so an App that waited for the answer finds its state right. `enter`
+called again while the App is full screen answers without an event.
+
 `@hatch/app/native/fullscreen` wraps them (`enter`, `exit`, `onChange`).
 `enter` is refused with:
 
@@ -697,7 +701,9 @@ and the system's bars. The way out belongs to the shell, not to the App.
   but the App may not enter in the five seconds after its full screen ended.
   Every shell that offers it runs the cases of
   `mobile/native/fixtures/fullscreen/enter.json`.
-- `not_in_front`: the App is not on screen, or a dialog is over it.
+- `not_in_front`: the App is not on screen, or a dialog is over it: one of the
+  system's or the shell's, and on a phone any dialog, the App's own too. On a
+  Mac a dialog of `@hatch/ui` is part of the App's view and stays with it.
 - `failed`: the system did not make the change, or full screen ended before it
   was complete.
 
@@ -713,9 +719,21 @@ the page the App was opened on goes away, or, on a phone, the client goes to
 the background, the device locks or the shell asks the user something (a
 consent, for example). It does not come back by itself.
 
+On a desktop the platform UI under the App may lay itself out for the new
+width, and make the App's surface anew under another view id. So a session
+whose surface goes away keeps the full screen for one second; attached to
+another one by then, it stays, and lands in the one that is there as it leaves.
+
 In Hatch for Mac the App fills the window, which becomes full screen the
 system's way, with its animation and in a space of its own. Hatch for Windows
 does not offer it yet.
+
+- A touch is a press or a key in the App's view or in a popover or menu of its
+  own. A release counts where its press did, and a shortcut the menu bar
+  takes and Esc do not count. A popover of the platform UI's is not the App's,
+  except where the App has the whole window (the application of one App): NSH
+  does not say whose a popover is, and the host tells by where the App's view
+  begins.
 
 - Esc leaves it, before the App, its dialogs and its menus hear of it, whether
   or not the App answers. The input method takes Esc first while it has text
@@ -725,7 +743,11 @@ does not offer it yet.
   menu, a `hatch:` link, a menu bar action that opens an App.
 - It does not end as the user goes to another app or space.
 - On each entry the host names the App and says how to leave, for three
-  seconds and to a screen reader.
+  seconds and to a screen reader. The words are in a window of their own, over
+  the App's popovers and menus, and take no press.
+- The window ignores what it is asked while AppKit says that a change of it
+  ended, so the host asks for the next change a turn later. One that cannot
+  leave full screen as the user closes it closes all the same.
 - The platform UI's views are hidden meanwhile, from the pointer, the
   keyboard and screen readers too. A dialog the host shows because of
   something the user did is over the App; one nobody asked for (an update) waits.

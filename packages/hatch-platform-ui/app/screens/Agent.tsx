@@ -112,9 +112,11 @@ export function Agent(props: {
     });
   };
 
+  /** Whether the user sees the section: no App fills the screen over it. */
+  const watched = () => shown() && !ctx.host.covered();
   /** The open chat is read up to its latest change, while it shows. */
   const markOpenSeen = () => {
-    if (!untracked(shown)) return;
+    if (!untracked(watched)) return;
     const open = untracked(selected);
     const row = list().sessions.find((session) => session.id === open);
     if (row) saveRead(markSeen(read(), row.id, row.updatedAt));
@@ -174,7 +176,7 @@ export function Agent(props: {
   cleanup(() => clearInterval(timer));
   // Back to the Agent: what the open chat shows now is seen.
   effect(() => {
-    if (shown()) untracked(markOpenSeen);
+    if (watched()) untracked(markOpenSeen);
   });
 
   /** The chat a link asked for, while the list is read on to find it. Past

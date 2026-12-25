@@ -1419,8 +1419,9 @@ UI is not asked, has no call for it, and stays laid out under the App.
   capability: a host without full screen never sends it, and until it does
   nothing covers the UI.
 - While it is covered nobody sees the UI, though it is on screen and active as
-  far as NSH tells it (`lifecycle()`). So the UI marks no notification as read,
-  and the Desk's widgets stop as they do in the background.
+  far as NSH tells it (`lifecycle()`). So the UI marks no notification and no
+  Agent reply as read, and the Desk's widgets stop as they do in the
+  background.
 - A new engine starts uncovered. A host whose UI is replaced or stops while an
   App covers it ends full screen first.
 - **A UI older than minor 19** would mark what arrives under the App as read,

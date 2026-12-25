@@ -23,9 +23,10 @@ export const fullscreen = {
    * whose `code` says why: `needs_touch` (they did not touch the App in the
    * last five seconds, or not since they last left its full screen; while a
    * screen reader runs, only: it ended less than five seconds ago),
-   * `not_in_front` (the App is not on screen, or a dialog is over it) or
-   * `failed` (the system did not make the change, or full screen ended
-   * before it was complete).
+   * `not_in_front` (the App is not on screen, or a dialog of the system is
+   * over it, on a phone any dialog) or `failed` (the system did not make the
+   * change, or full screen ended before it was complete). `onChange` hears of
+   * it first.
    */
   async enter(): Promise<void> {
     await native.call(FULLSCREEN, 'enter');
