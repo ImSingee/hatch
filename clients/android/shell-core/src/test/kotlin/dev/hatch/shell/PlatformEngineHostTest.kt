@@ -3,6 +3,8 @@ package dev.hatch.shell
 import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpResponse
 import dev.hatch.app.core.Json
+import dev.hatch.app.core.NativeConsentEntry
+import java.time.Instant
 import java.util.IdentityHashMap
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -49,6 +51,15 @@ class PlatformEngineHostTest {
         }
 
         override fun showLicenses() = true
+
+        val consents = mutableMapOf<DeviceAccount, List<NativeConsentEntry>>()
+
+        override suspend fun consents(account: DeviceAccount) = consents[account].orEmpty()
+
+        override suspend fun withdraw(account: DeviceAccount, appId: String, capability: String): Boolean {
+            consents[account] = consents(account).filterNot { it.appId == appId && it.capability == capability }
+            return true
+        }
 
         override fun languageChanged(language: String?) {
             languages.add(language)
@@ -273,7 +284,7 @@ class PlatformEngineHostTest {
         assertFailsWith<PlatformEngineHost.Refusal> { signedIn.answer(HostCall.InstancesList, null) }
         assertEquals(listOf("url.open", "language", "licenses", "instances", "window"), picker.obj(HostCall.Hello)["capabilities"])
         assertEquals(
-            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "language", "licenses", "instances.choose", "links", "window", "pages"),
+            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "language", "licenses", "consents", "instances.choose", "links", "window", "pages"),
             signedIn.obj(HostCall.Hello)["capabilities"],
         )
         assertEquals("android", picker.obj(HostCall.Hello)["host"].obj()["platform"])
@@ -284,6 +295,34 @@ class PlatformEngineHostTest {
         assertEquals("unimplemented", opened["code"])
         assertNotNull(opened["message"] as? String)
         assertNull(opened["error"])
+    }
+
+    /** The account is the engine's own session, whatever the UI names. */
+    @Test
+    fun listsAndWithdrawsTheConsentsOfItsOwnAccountOnly() = runTest {
+        setUp()
+        val own = DeviceAccount(origin, "u1")
+        val other = DeviceAccount(origin, "u2")
+        val consent = NativeConsentEntry("notes", "alarm", emptyMap(), Instant.parse("2026-12-25T08:00:00Z"))
+        services.consents[own] = listOf(consent, consent.copy(appId = "tea", at = null))
+        services.consents[other] = listOf(consent)
+        val engine = engine(Role.SignedIn(origin))
+        engine.start()
+        assertEquals(
+            listOf(
+                mapOf("appId" to "notes", "capability" to "alarm", "at" to "2026-12-25T08:00:00Z"),
+                mapOf("appId" to "tea", "capability" to "alarm", "at" to null),
+            ),
+            engine.obj(HostCall.ConsentsList)["consents"],
+        )
+        val request = mapOf("appId" to "notes", "capability" to "alarm", "user" to "u2")
+        assertEquals(mapOf("withdrawn" to true), engine.answer(HostCall.ConsentsWithdraw, request))
+        assertEquals(listOf("tea"), services.consents[own]?.map { it.appId })
+        assertEquals(listOf(consent), services.consents[other])
+        assertFailsWith<PlatformEngineHost.Refusal> { engine.answer(HostCall.ConsentsWithdraw, mapOf("appId" to "tea")) }
+        val picker = engine(Role.Picker)
+        picker.start()
+        assertFailsWith<PlatformEngineHost.Refusal> { picker.answer(HostCall.ConsentsList, null) }
     }
 
     @Test

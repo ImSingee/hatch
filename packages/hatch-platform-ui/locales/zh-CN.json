@@ -607,6 +607,22 @@
       "dark": "深色",
       "custom": "自定义",
       "invalid": "需要在网页上修复"
+    },
+    "permissions": {
+      "title": "App 权限",
+      "description": "你允许 App 在此设备上使用的功能。其他设备各自单独记录。",
+      "alarm": "闹钟",
+      "allowed": "%{permission} · 允许于 %{date}",
+      "unknownApp": "未知 App",
+      "withdraw": "撤回",
+      "withdrawTitle": "撤回“%{app}”的“%{permission}”权限？",
+      "withdrawAlarm": "它在此设备上设置的闹钟会全部移除，包括正在响的。它可以再次请求你允许。",
+      "withdrawOther": "它凭此权限在此设备上保存的内容会被移除。它可以再次请求你允许。",
+      "withdrawFailed": "无法撤回权限",
+      "readFailed": "无法加载权限",
+      "namesFailed": "无法加载 App 名称",
+      "emptyTitle": "还没有允许任何权限",
+      "emptyDescription": "App 首次使用闹钟等敏感功能前，会先在此设备上询问你。"
     }
   },
   "appDetails": {

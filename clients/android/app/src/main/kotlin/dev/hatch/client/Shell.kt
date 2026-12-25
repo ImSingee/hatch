@@ -19,6 +19,7 @@ import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.PlatformUiGrant
 import dev.hatch.app.core.StrictJson
 import dev.hatch.app.core.UrlConnectionTransport
+import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.WaitingAlert
 import dev.hatch.shell.WidgetWebDataOwner
 import dev.hatch.shell.AnnouncementClient
@@ -105,6 +106,13 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                     scope,
                 )
             }
+
+    /** The Apps' home-screen widgets and Live Activities, of every instance. */
+    val glances = Glances(app, this)
+
+    /** The Apps' alarms, of every instance, and what the device's user lets the Apps use. */
+    val alarms = Alarms(app, this)
+    val questions = ConsentQuestions(this)
     private val localNetwork = LocalNetwork()
     private val main = Handler(Looper.getMainLooper())
 
@@ -185,21 +193,19 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 private var launched = false
 
                 override fun onStart(owner: LifecycleOwner) {
+                    glances.setForeground(true)
+                    alarms.inFront()
                     announcements?.setActive(true)
                     if (launched) enteredForeground() else launched = true
                 }
 
                 override fun onStop(owner: LifecycleOwner) {
                     announcements?.setActive(false)
+                    glances.setForeground(false)
                     engine?.appActive(false)
                 }
             }
         )
-        // What web Apps of an earlier launch left, once the first screen is up (WebView starts on this thread).
-        Looper.myQueue().addIdleHandler {
-            scope.launch { WebProfiles.ready(app) }
-            false
-        }
         // What web widgets of an account no longer signed in kept (an offline sign-out's cookie among it).
         scope.launch { widgetData.sweep(::signedInUser) }
         // A sign-out the app stopped in: the instance shows signed out until this ends it.
@@ -216,11 +222,32 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     // Screens
 
+    /** What web Apps of an earlier launch left is deleted once, after the first screen is up. */
+    private var webProfilesSwept = false
+
+    /**
+     * WebView starts on this thread: not in a process that only draws a
+     * widget or runs a tap, which has no screen.
+     */
+    private fun sweepWebProfiles() {
+        if (webProfilesSwept) return
+        webProfilesSwept = true
+        Looper.myQueue().addIdleHandler {
+            scope.launch { WebProfiles.ready(app) }
+            false
+        }
+    }
+
+    /** The screen, while there is one that can show something over it. */
+    val shownScreen: ShellActivity?
+        get() = screen?.takeUnless { it.isFinishing }
+
     /** An activity is on screen: it runs the engine the shell is on (at launch: the last instance, else the picker). */
     fun attach(activity: ShellActivity) {
         screen?.let { detach(it) }
         screen = activity
         localNetwork.attach(activity)
+        sweepWebProfiles()
         // A session that ended while no screen was there sends the picker.
         val kept = role?.takeIf { it !is Role.SignedIn || instances.session(it.origin) != null }
         start(pending ?: kept ?: instances.launchRole)
@@ -234,6 +261,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         if (screen !== activity) return
         stopEngine(keepSignIn = true)
         localNetwork.detach(activity)
+        // A question over this screen went with it.
+        glances.ask.answered(seen = false)
         screen = null
     }
 
@@ -303,6 +332,18 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         }
     }
 
+    /**
+     * To [origin], from its widget that asks to sign in again: the picker,
+     * which lists it, or its platform UI if it was signed in to since.
+     */
+    fun signIn(origin: String) {
+        if (instances.session(origin) != null) {
+            if (shownInstance != origin) instances.select(origin)
+        } else if ((pending ?: role) != Role.Picker) {
+            startEngine(Role.Picker)
+        }
+    }
+
     private fun switchTo(origin: String, open: HostOpen) {
         opens.put(open, origin)
         if (shownInstance == origin) return deliverOpen()
@@ -354,7 +395,12 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     /** An App's call was refused the session's [token]: the session ended, and the picker starts. */
     fun appsUnauthorized(origin: String, token: String) {
         if ((engine?.role as? Role.SignedIn)?.origin != origin) return
-        if (instances.expire(origin, token)) startEngine(Role.Picker)
+        sessionRefused(origin, token)
+    }
+
+    /** The instance refused the session's [token]: it ended, and the picker replaces an engine that showed it. */
+    fun sessionRefused(origin: String, token: String) {
+        if (instances.expire(origin, token) && (engine?.role as? Role.SignedIn)?.origin == origin) startEngine(Role.Picker)
     }
 
     /** The instance's one trust store. */
@@ -384,6 +430,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         }
         val screen = screen ?: return
         if (role !is Role.SignedIn) return run(role, screen, PlatformUiChoice.BuiltIn)
+        glances.syncSoon()
+        // Another account's alarms on this instance end with this one's sign-in.
+        signedInUser(role.origin)?.let { user -> scope.launch { alarms.host.signedOut(role.origin, except = user) } }
         scope.launch {
             if (localNetwork.mayAsk) localNetwork.allow(role.origin)
             if (start != starts || this@Shell.screen !== screen) return@launch
@@ -539,6 +588,15 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     override suspend fun willSignOut(origin: String, token: String?) {
         opens.drop(origin)
+        // Here too: [appsSignedOut] does not run where the start of the sign-out could not be saved.
+        glances.headless.stop(origin)
+        alarms.host.signedOut(origin)
+        try {
+            glances.host.signedOut(origin)
+        } catch (error: IOException) {
+            // It shows nothing any more; the file is another account's to replace, and goes with the instance.
+            Log.e(TAG, "some of what the widgets of an instance showed is still on the device", error)
+        }
         // While the session still works: the instance drops this device's registration.
         if (token == null) return
         try {
@@ -553,10 +611,12 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     override fun expired(origin: String) {
         opens.drop(origin)
+        glances.expired(origin)
     }
 
     override suspend fun removed(origin: String) {
         // A check or App load under way is given up first, so nothing writes the files back.
+        glances.headless.stop(origin)
         packages?.remove(origin)
         appPackages.remove(origin)?.remove()
         trusts.remove(origin)?.remove()
@@ -592,6 +652,11 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         return true
     }
 
+    override suspend fun consents(account: DeviceAccount) = alarms.standing.consents(account)
+
+    override suspend fun withdraw(account: DeviceAccount, appId: String, capability: String) =
+        alarms.standing.withdraw(account, appId, capability)
+
     override fun languageChanged(language: String?) {
         HostText.language = language
     }
@@ -601,6 +666,10 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     }
 
     override suspend fun appsSignedOut(origin: String) {
+        // An App running for a widget's tap ends like those on screen.
+        glances.headless.stop(origin)
+        // While their record is where they look for it.
+        alarms.host.signedOut(origin)
         val apps = BuiltInPlatformUi.apps(app, origin)
         // One rename while the session is still kept; the deletion, which can take long, comes after.
         val moved =

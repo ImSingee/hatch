@@ -10,6 +10,8 @@ import dev.hatch.app.core.PackageRefusedException
 import dev.hatch.app.core.PlatformUiPackageInfo
 import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.RunLedger
+import dev.hatch.shell.AlarmHost
+import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.AppSessions
 import dev.hatch.shell.EngineEvents
 import dev.hatch.shell.HostEvent
@@ -74,6 +76,9 @@ object BuiltInPlatformUi {
     /** The instance's own files beside the saved list: its trust store (`InstanceTrust`, in `trust/`), shared with its Apps. */
     fun instanceFiles(context: Context, origin: String) = File(context.filesDir, "instances/${InstanceKeys.of(origin)}")
 
+    /** What the home-screen widgets and Live Activities of every instance show (`GlanceFiles`), one directory per instance. */
+    fun glances(context: Context) = File(context.filesDir, "glances")
+
     /** Every directory kept for an instance, which go with it. */
     fun directories(context: Context, origin: String) =
         listOf(
@@ -83,6 +88,7 @@ object BuiltInPlatformUi {
             apps(context, origin),
             appsCache(context, origin),
             instanceFiles(context, origin),
+            File(glances(context), InstanceKeys.of(origin)),
         )
 
     /**
@@ -214,6 +220,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
         val origin = (role as? Role.SignedIn)?.origin ?: return
         val (token, user) = shell.instances.session(origin) ?: return
         val apps = BuiltInPlatformUi.apps(activity, origin)
+        val account = DeviceAccount(origin, user.id)
         val launcher =
             AppLauncher(
                 activity,
@@ -227,6 +234,16 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                 unauthorized = { shell.appsUnauthorized(origin, token) },
                 openLink = { shell.openUrl(it) },
                 pickFiles = activity::pickFiles,
+                glancesChanged = { shell.glances.appCalled(origin) },
+                device = { slug ->
+                    NativeAppRunner.Device(
+                        Alarms.offered(activity),
+                        { onScreen -> shell.questions.Run(origin, onScreen) },
+                        shell.alarms.consents(account),
+                        { onScreen -> mapOf(AlarmHost.CAPABILITY to shell.alarms.calls(account, slug, onScreen)) },
+                    )
+                },
+                described = { shell.alarms.standing.learned(account, it) },
             )
         val sessions =
             AppSessions(

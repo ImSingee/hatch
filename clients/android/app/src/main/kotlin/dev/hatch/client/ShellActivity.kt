@@ -17,6 +17,8 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 
 /**
  * The app's one screen: the engine the shell runs, edge to edge (the
@@ -33,6 +35,39 @@ class ShellActivity : ComponentActivity() {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             shell.localNetworkAnswered(granted)
         }
+
+    /**
+     * Android 13's notification permission, asked once a Live Activity is
+     * there to show (`Glances`). Its answer is empty when the system closed
+     * the question unanswered, as when the app is opened by its icon again.
+     */
+    private val notifications =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answer ->
+            shell.glances.ask.answered(seen = answer.isNotEmpty())
+            if (answer[Glances.NOTIFICATIONS] == true) shell.glances.syncSoon()
+        }
+
+    fun requestNotifications() {
+        notifications.launch(arrayOf(Glances.NOTIFICATIONS))
+    }
+
+    /** Who waits for the answer to the same question, asked as an App sets an alarm. */
+    private var asking: CompletableDeferred<Unit>? = null
+    private val alarmNotifications =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            asking?.complete(Unit)
+            asking = null
+            if (granted) shell.glances.syncSoon()
+        }
+
+    /** Asks for the notification permission, and returns once the question is gone, answered or not. */
+    suspend fun askForNotifications() {
+        val answer = asking ?: CompletableDeferred<Unit>().also {
+            asking = it
+            alarmNotifications.launch(Glances.NOTIFICATIONS)
+        }
+        answer.await()
+    }
 
     /** Who waits for the files of the system's picker. */
     private var picking: ((List<Uri>?) -> Unit)? = null
@@ -116,10 +151,17 @@ class ShellActivity : ComponentActivity() {
         intent.dataString?.let(shell::openUrl)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // On a later turn: the screen counts as resumed then.
+        shell.scope.launch { shell.glances.ask.inFront() }
+    }
+
     override fun onDestroy() {
         // Before the window lets go of the views: the engine's view leaves its parent here, not inside the
         // parent's own detach.
         shell.detach(this)
+        asking?.complete(Unit)
         super.onDestroy()
     }
 

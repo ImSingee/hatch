@@ -152,7 +152,8 @@ export type LiveActivityView = {
 
 /**
  * Where a push went: iOS devices addressed, accepted by APNs and refused.
- * Android has no Live Activity, and the platform no FCM.
+ * Nothing is pushed to Android (the platform has no FCM): its app reads the
+ * activities itself.
  */
 export type GlanceDelivery = {
   ios: { devices: number; sent: number; failed: number };

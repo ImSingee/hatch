@@ -607,6 +607,22 @@
       "dark": "Dark",
       "custom": "Custom",
       "invalid": "Needs fixing on the web"
+    },
+    "permissions": {
+      "title": "App permissions",
+      "description": "What you allowed Apps to use on this device. Your other devices keep their own.",
+      "alarm": "Alarms",
+      "allowed": "%{permission} · allowed on %{date}",
+      "unknownApp": "Unknown App",
+      "withdraw": "Withdraw",
+      "withdrawTitle": "Withdraw “%{permission}” from %{app}?",
+      "withdrawAlarm": "The alarms it set on this device are removed, including any that is ringing now. It can ask you again.",
+      "withdrawOther": "What it kept on this device with this permission is removed. It can ask you again.",
+      "withdrawFailed": "Could not withdraw the permission",
+      "readFailed": "Could not load the permissions",
+      "namesFailed": "Could not load the Apps' names",
+      "emptyTitle": "Nothing allowed yet",
+      "emptyDescription": "An App asks you before it first uses something sensitive on this device, such as alarms."
     }
   },
   "appDetails": {

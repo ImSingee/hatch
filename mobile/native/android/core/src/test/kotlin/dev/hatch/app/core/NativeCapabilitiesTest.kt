@@ -3,7 +3,6 @@ package dev.hatch.app.core
 import java.io.File
 import java.nio.file.Files
 import java.time.Instant
-import java.util.concurrent.CompletableFuture
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -22,6 +21,9 @@ class NativeCapabilitiesTest {
 
     private class Recorder(override val methods: Set<String>) : NativeCapabilityHandler {
         val calls = mutableListOf<Pair<String, Map<*, *>>>()
+
+        /** Consent has tests of its own (`NativeConsentGateTest`). */
+        override val withoutConsent = methods
 
         override fun call(method: String, args: Map<*, *>, scope: AppScope): Map<String, Any?> {
             calls.add(method to args)
@@ -256,36 +258,5 @@ class NativeConsentTest {
         }
         store.record("a1", "alarm", emptyMap())
         assertTrue(store.isConsented("a1", "alarm", emptyMap()))
-    }
-
-    @Test
-    fun theGateAsksOnceAndKeepsOnlyAYes() {
-        val asked = mutableListOf<Triple<String, String, Map<String, List<String>>>>()
-        var answer = false
-        val gate =
-            NativeConsentGate(store) { appName, capability, scope ->
-                asked.add(Triple(appName, capability, scope))
-                CompletableFuture.completedFuture(answer)
-            }
-        val camera = mapOf("capture" to listOf("camera"))
-
-        assertTrue(gate.allow("a1", "Notes", "widget", emptyMap()).get())
-        assertTrue(gate.allow("a1", "Notes", "media", emptyMap()).get())
-        assertTrue(asked.isEmpty())
-
-        assertFalse(gate.allow("a1", "Notes", "media", camera).get())
-        assertFalse(gate.allow("a1", "Notes", "media", camera).get())
-        assertEquals(2, asked.size)
-        assertEquals(Triple("Notes", "media", camera), asked.last())
-
-        answer = true
-        assertTrue(gate.allow("a1", "Notes", "media", camera + ("kind" to listOf("video"))).get())
-        assertEquals(3, asked.size)
-        assertTrue(gate.allow("a1", "Notes", "media", camera).get())
-        assertEquals(3, asked.size)
-
-        val failing = NativeConsentGate(store) { _, _, _ -> CompletableFuture.failedFuture(IllegalStateException("gone")) }
-        assertFalse(failing.allow("a1", "Notes", "alarm", emptyMap()).get())
-        assertFalse(store.isConsented("a1", "alarm", emptyMap()))
     }
 }

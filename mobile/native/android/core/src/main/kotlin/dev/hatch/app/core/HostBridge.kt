@@ -72,6 +72,8 @@ private constructor(
     val rpcMethods: Map<String, Set<String>>,
     val hasData: Boolean,
     val nativeGrants: NativeGrants,
+    /** What the platform calls the App: for what the shell says of it. */
+    val appName: String,
 ) {
     fun withDeployment(deploymentId: String) = copy(deploymentId = deploymentId)
 
@@ -83,8 +85,9 @@ private constructor(
             rpcMethods: Map<String, Set<String>>,
             hasData: Boolean,
             nativeGrants: NativeGrants = NativeGrants.NONE,
+            appName: String = "",
         ): AppScope? =
-            if (isAppId(appId)) AppScope(appId, deploymentId, rpcMethods, hasData, nativeGrants) else null
+            if (isAppId(appId)) AppScope(appId, deploymentId, rpcMethods, hasData, nativeGrants, appName) else null
 
         fun isAppId(value: String): Boolean =
             value.isNotEmpty() &&
@@ -121,7 +124,8 @@ interface BridgeShell {
  *
  * A native capability's call (`hatch.native.<id>.<method>`) reaches its
  * handler only when the App holds the capability and this shell offers it
- * (`offered`: only catalog ids count).
+ * (`offered`: only catalog ids count), and one that uses the sensitive part
+ * of a sensitive capability only with the device user's consent.
  */
 class HostBridge(
     val origin: String,
@@ -133,6 +137,8 @@ class HostBridge(
     offered: Set<String> = NativeCapabilities.offered,
     /** Each offered capability's calls, by id. */
     private val capabilityHandlers: Map<String, NativeCapabilityHandler> = emptyMap(),
+    /** The device user's say over sensitive capabilities, for this run of the App; without one they are refused. */
+    private val consent: NativeConsentGate? = null,
 ) {
     /** Native capabilities this shell implements. */
     val offered: Set<String> = offered.filter(NativeCapabilities::isCatalogId).toSet()
@@ -270,6 +276,18 @@ class HostBridge(
             return refuse("ERR_FEATURE_UNAVAILABLE_ON_PLATFORM", "$id is not available in this app.")
         }
         if (method !in handler.methods) return refuse("unimplemented", "$name is not a host function.")
+        if (method !in handler.withoutConsent) {
+            val params = scope.nativeGrants.params(id).orEmpty()
+            val decision =
+                if (NativeConsent.scope(id, params) == null) NativeConsentDecision.ALLOWED
+                else consent?.decide(scope.appId, scope.appName, id, params) ?: NativeConsentDecision.REFUSED
+            when (decision) {
+                NativeConsentDecision.ALLOWED -> Unit
+                NativeConsentDecision.REFUSED -> return refuse("not_consented", "The user of this device did not allow $id for this App.")
+                NativeConsentDecision.NOT_IN_FRONT ->
+                    return refuse("not_in_front", "The user of this device has to allow $id first, and is asked only while the App is on screen.")
+            }
+        }
         return handler.call(method, input, scope)
     }
 

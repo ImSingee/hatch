@@ -721,6 +721,8 @@ Read only the reference relevant to the requested capability:
   a native App declares in `app.native` (background work, widgets, media,
   health data, alarms, Siri and more), granting them with `hatch app native`,
   `native.supports(id)`, and the device consent sensitive ones need.
+- [Alarms](references/alarms.md): alarms a native App rings on the phone,
+  with the App closed and the phone silent.
 - [Home-screen widgets and Live Activities](references/glance.md): layouts
   a native App's backend sends with `@hatch/app/glance` (TSX with the
   `@jsxImportSource @hatch/app/glance` pragma), pushed to phones, and taps

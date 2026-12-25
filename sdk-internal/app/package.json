@@ -59,6 +59,10 @@
       "types": "./dist/native-rpc.d.ts",
       "default": "./dist/native-rpc.js"
     },
+    "./native/alarm": {
+      "types": "./dist/native-alarm.d.ts",
+      "default": "./dist/native-alarm.js"
+    },
     "./widget": {
       "types": "./dist/widget.d.ts",
       "default": "./dist/widget.js"

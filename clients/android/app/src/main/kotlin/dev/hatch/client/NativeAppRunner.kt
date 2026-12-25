@@ -15,6 +15,10 @@ import dev.hatch.app.core.EngineSetup
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostEvents
 import dev.hatch.app.core.HttpTransport
+import dev.hatch.app.core.NativeCapabilityHandler
+import dev.hatch.app.core.NativeConsentGate
+import dev.hatch.app.core.NativeConsentPrompt
+import dev.hatch.app.core.NativeConsentStore
 import dev.hatch.app.core.WidgetSurface
 import dev.hatch.shell.HostContract
 import dev.hatch.shell.WidgetReport
@@ -68,6 +72,18 @@ class NativeAppRunner(
         val navigate: (slug: String, route: String) -> Unit,
         /** What a widget engine said; on the main thread. */
         val report: (WidgetReport) -> Unit,
+        /** The App's backend answered a call of an App that may show glances: it may have changed one. Off the main thread. */
+        val glancesChanged: () -> Unit,
+        /** The capabilities the device answers itself, and its user's say over the sensitive ones. */
+        val device: Device,
+    )
+
+    /** What one run of an App may use of the device. */
+    class Device(
+        val offered: Set<String>,
+        val questions: (onScreen: () -> Boolean) -> ConsentQuestions.Run,
+        val consents: NativeConsentStore,
+        val handlers: (onScreen: () -> Boolean) -> Map<String, NativeCapabilityHandler>,
     )
 
     private val engine = NshView(activity)
@@ -81,6 +97,9 @@ class NativeAppRunner(
 
     /** `hatch.data.events` long polls, apart: they never hold up the App's other calls. */
     private val polls = hostCallExecutor(threads = 8, queued = 8)
+
+    /** Capability calls, apart too: one may wait for the user's answer. */
+    private val capabilities = hostCallExecutor(threads = 4, queued = 64)
     private val build = pkg.build.toInt()
 
     /** The credential the bridge sends; emptied when the session ends, so a late call sends none. */
@@ -88,11 +107,26 @@ class NativeAppRunner(
 
     private val bridge: HostBridge
 
+    /** What it asks the user; a Desk widget's engine asks nothing. */
+    private val questions = if (widget == null) shell.device.questions(::asksOnScreen) else null
+
     init {
         val scope =
-            AppScope.of(app.appId, app.deploymentId ?: "", app.rpcMethods, app.hasData, app.nativeGrants)
+            AppScope.of(app.appId, app.deploymentId ?: "", app.rpcMethods, app.hasData, app.nativeGrants, app.name)
                 ?: throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "Not an App id.")
-        bridge = HostBridge(origin, scope, { this.token }, transport, Bridge())
+        val shown = Glances.offered(activity)
+        bridge =
+            HostBridge(
+                origin,
+                scope,
+                { this.token },
+                transport,
+                Bridge(),
+                offered = shown + shell.device.offered,
+                capabilityHandlers = shell.device.handlers(::asksOnScreen),
+                consent = NativeConsentGate(shell.device.consents, questions ?: NativeConsentPrompt.NEVER),
+            )
+        val glances = shown.any(app.nativeGrants::holds)
         try {
             engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget))
             val appId = app.appId
@@ -103,7 +137,12 @@ class NativeAppRunner(
             // hook for that), and the UI stops waiting for it.
             var started = widget == null
             for (name in bridge.hostCalls) {
-                val pool = if (name == "hatch.data.events") polls else calls
+                val pool =
+                    when {
+                        name == "hatch.data.events" -> polls
+                        name.startsWith(HostBridge.NATIVE_PREFIX) && name != "hatch.native.supports" -> capabilities
+                        else -> calls
+                    }
                 engine.handle(name) { data, reply ->
                     if (name == "hatch.theme.get" && !started) {
                         started = true
@@ -116,6 +155,7 @@ class NativeAppRunner(
                                 if (this.token == null) HostBridge.refuse("unavailable", "The App stopped.")
                                 else bridge.call(name, data)
                             )
+                            if (glances && name == "hatch.rpc" && this.token != null) shell.glancesChanged()
                         }
                     } catch (_: RejectedExecutionException) {
                         reply.resolve(HostBridge.refuse("resource_exhausted", "Too many requests are waiting."))
@@ -129,6 +169,9 @@ class NativeAppRunner(
             throw error
         }
     }
+
+    /** Whether the user looks at the App itself, so that something it does may ask them. Main thread. */
+    private fun asksOnScreen(): Boolean = widget == null && token != null && engine.isOnScreen
 
     /** What a widget posts: whether it refreshes, and a refresh it finished. */
     private fun handleWidgetPosts() {
@@ -182,12 +225,14 @@ class NativeAppRunner(
     override fun stop() {
         if (token == null) return
         token = null
+        questions?.end()
         release(engine)
         // The engine closes the package it runs.
         engine.destroy()
         // Calls queued already are answered `unavailable`; the threads end with them.
         calls.shutdown()
         polls.shutdown()
+        capabilities.shutdown()
     }
 
     override fun theme(theme: Any) {

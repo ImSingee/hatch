@@ -1,7 +1,8 @@
 # Glance layouts: widgets and Live Activities
 
 A native App can show a small layout outside its own window: a home-screen
-widget and a Live Activity (the lock screen and the Dynamic Island). The App
+widget and a Live Activity (the lock screen and the Dynamic Island; on
+Android an ongoing notification). The App
 describes the layout as a **glance document**, a small JSON view tree that
 every shell draws with its own interpreter, without running the App. The App
 needs the `widget` or `live-activity` native capability, declared in
@@ -195,7 +196,9 @@ SDK): `GLANCE_NOT_GRANTED` (403), `GLANCE_INVALID_REQUEST` and
   (`route: null` clears it), `staleAt` and `relevance`; `end` may set
   `dismissAt`.
 - Each call that pushes answers with `delivery`: iOS devices addressed,
-  pushes APNs accepted and pushes that failed, and `android: "unsupported"`.
+  pushes APNs accepted and pushes that failed, and `android: "unsupported"`:
+  nothing is pushed to Android, whose app reads the activities itself
+  ([Android](#android)).
 - iOS ends an activity 8 hours after it started; the platform then lists it
   as ended and its key is free again.
 
@@ -236,8 +239,11 @@ widget's tap came from, where `source` is
   [background task](background-tasks.md#the-users-session) does run there,
   once the device was unlocked since it started, because nobody at the phone
   picks when. For a tap, iOS asks to unlock first (the intent's
-  `authenticationPolicy` is `.requiresAuthentication`), and Android drops a
-  tap while the device is locked.
+  `authenticationPolicy` is `.requiresAuthentication`), and so does Android
+  12 and later for an activity's notification; Android drops any other tap
+  while the device is locked. Android sends the tap it asked to unlock for
+  moments before the device counts as unlocked, so the client waits up to
+  3 seconds for that.
 - Android checks the lock again just before the App starts, because a tap
   that began on an unlocked device can wait for its package while the
   device locks. A tap whose App would start on a locked device fails as
@@ -252,7 +258,11 @@ widget's tap came from, where `source` is
   heap), those of background tasks included. A tap ends its App's own
   background task instead of waiting for it. A tap waits for its turn within its 25 s; one that times out or is
   given up while it waits, for its turn or for another load of its App's
-  package, starts nothing and gives its turn back at once.
+  package, starts nothing and gives its turn back at once. The Android
+  client takes turns the same way (`GlanceTaps` in `shell-core`), and counts
+  the 25 s from when Glance hands the tap over: it does not say when the
+  button was tapped. On the devices where it does so in a worker (vivo below
+  API 35, see below) that can be late, so an old tap may still run there.
 - Ending a tap on Android (it timed out, was given up, or the user signed
   out) also ends its package load's requests, so a stalled download is cut
   off at once, and a request waits to connect only until the tap's 25 s
@@ -270,14 +280,23 @@ widget's tap came from, where `source` is
   those still waiting for their turn, and so does any other end of the
   session: a tap never runs with the session that follows. A shell that is signed in to one
   instance at a time (the Expo app) ends them on a switch too; the iOS
-  client stays signed in to all of its instances, so a switch ends none.
+  client stays signed in to all of its instances, so a switch ends none. On
+  Android too a tap runs on for its own instance after a switch.
+- On Android a tap runs only for the account whose glance was tapped: if that
+  account's session ended or another account signed in while the tap waited,
+  its App does not start.
 
 On iOS the tap is a `LiveActivityIntent` (`GlanceActionIntent`), compiled
 into the app and its widget extension, so iOS runs it in the app process,
-launching it in the background when needed. On Android it is a Glance
-`ActionCallback`, which runs in the app process: in Glance's broadcast
+launching it in the background when needed. On Android a widget's tap is a
+Glance `ActionCallback`, which runs in the app process: in Glance's broadcast
 receiver, or on some devices (vivo below API 35) in a WorkManager worker
-that may start late. The router, the request
+that may start late. An activity's tap is a broadcast to the app from its
+notification's button. The Android client starts the App from neither:
+both enqueue a WorkManager job of the app's own (`GlanceTapWorker`,
+expedited from Android 12 on), which keeps the process running until the App
+answered, also when the tap had to start the process. A tap runs its App at
+most once: a job the system stopped half way is not run again. The router, the request
 and the timeout are host-independent (`GlanceAction` in `HatchAppCore` and
 the Kotlin core); each runtime supplies the headless engine.
 
@@ -491,16 +510,86 @@ runs nothing: the shell asks the instance again before it starts the App.
 
 ## Android
 
-Android draws widgets with Jetpack Glance in the app process. On API 26-30
+The native Android client (`clients/android`) offers `widget` (where the
+device has app widgets) and `live-activity`. The Expo app offers neither.
+
+**Fetched, never pushed.** The platform has no push to Android, so the client
+reads what to show with the public RPCs: `ListApps`, `ListNativeGrants`,
+`ListAppGlanceWidgets`, `ListAppLiveActivities` and the user's theme. It
+does so for every instance the user is signed in to (`GlanceHost` in
+`shell-core`):
+
+- while the app is in front: at once when it comes to the front, then every
+  30 seconds (every 5 minutes while no widget is placed and no App may
+  start activities);
+- about a second after an App that holds either capability called its
+  backend, and right after a tap;
+- when a widget is placed, and after a restart of a device that has one;
+- while the app is closed: every 15 minutes, the shortest period Android
+  allows (WorkManager), and only with a network. The system runs it later
+  while the device sleeps or saves battery, and for an app the user rarely
+  opens.
+
+So with the app closed, a widget and an activity's notification show what
+they showed at the last read, and an activity the App's backend starts,
+updates or ends meanwhile appears, changes or goes away only at the next one.
+`alert` is not shown: a new activity's notification sounds instead. An
+activity's own end (8 hours, or its `dismissAt`) needs no read: the system
+takes the notification down on time. A `dismissAt` counts up to 12 hours
+after the activity's start (8 hours, and the 4 that iOS shows an ended one
+for), which is also how far back ended ones are read. One ended without it
+shows what it ended with for 15 minutes after its end, but never past the 8
+hours, so that the App's last update is seen; one that began and ended
+between two reads is shown without a sound.
+
+**Widgets.** The launcher offers one "App widget". Placing it opens a screen
+that lists the widgets of the user's Apps by App and widget id (and by the
+App's slug where two Apps share a name), and its settings change the choice.
+A widget appears there once its App has sent it. It draws the layout for its
+size with Jetpack Glance in the app process from the copy on the device, so
+drawing asks nobody. Its card and its texts are both in the user's Hatch
+theme: the device's dark mode and Material You colors change neither, so it
+stays readable. Resizing it picks another family: narrower than 250 dp is
+`small`, wider is `medium`, and `large` from 250 dp of height. On API 26-30
 Glance cannot round a view's corners or tint a progress bar, so a button is a
-filled rectangle there and a progress bar has the system's colors; API 31
-and later draw both as on iOS. Android has no Live
-Activity: the closest system surface is a promoted `ProgressStyle`
-notification, and the platform has no FCM to reach Android devices, so the
-platform's Live Activity calls report Android as `unsupported`, and the
-Kotlin core says so (`GlanceLiveActivities.supported`). The Android
-headless launcher (`AppEngineManager` in the runtime) has no automated test;
-the tap router it plugs into does.
+filled rectangle there and a progress bar has the system's colors; API 31 and
+later draw both as on iOS.
+
+**Live Activities.** An activity is an ongoing notification. Android 16 and
+later may promote it (the chip in the status bar, the top of the lock
+screen), if the user and the device allow it; earlier versions show it as a
+plain ongoing notification. A notification has fixed parts, so the `lock`
+layout is not drawn but read (`GlanceNotice`): the most prominent text is
+the title, the other texts and labels are one line of text, the first
+progress or gauge is the progress bar, the first icon is the notification's,
+and the first three buttons are its actions. The first text of
+`compactTrailing`, `compactLeading` or `minimal` is the chip's. After
+`staleAt` it says that it is out of date, from the next read on. The app asks
+for Android 13's notification permission once, when there is an activity to
+show and the app is in front; a question the system closed before the user
+answered is asked again. Without the permission no activity is shown. The user can
+swipe an activity away (Android 14 and later allow it for ongoing
+notifications), and it does not come back.
+
+**Clearing.** What an App sent is on the device only while the App may show
+it:
+
+| What happens                                            | Widgets                                                  | Notifications | Kept on the device              |
+| ------------------------------------------------------- | -------------------------------------------------------- | ------------- | ------------------------------- |
+| The grant is revoked, or the App is archived or deleted | say the App can't show widgets; come back with the grant | gone          | which App and widget was chosen |
+| The session ends (expired, or revoked on the instance)  | say to sign in again; come back for the same account     | gone          | which App and widget was chosen |
+| The user signs out, or removes the instance             | ask to choose a widget                                   | gone          | nothing                         |
+
+Signing out and removing an instance clear at once. A grant revoked or an App
+archived elsewhere clears at the next read, like any other change; the
+platform refuses its taps from the moment it happened. An instance that does
+not answer changes nothing, and neither does a proxy in front of it: only the
+instance's own error code in the answer's body counts, not a bare HTTP 404 or 401. A grant that was read counts even when what the App sent cannot be read:
+a revoked capability clears then too, and the other keeps what it showed. Android lets no app take its widgets off the home screen, so the cleared
+ones stay there, with the text above.
+
+The runtime of the Expo app has a headless launcher of its own
+(`AppEngineManager`), which nothing uses.
 
 Glance drops a container's children past its tenth, and shares a row's or
 column's free room equally among the children that spread along it (it has
@@ -522,3 +611,5 @@ token, and whose notification destination is enabled, receives an App's
 Live Activities, except an iOS app made for another App
 ([notifications.md](notifications.md#an-ios-app-made-for-one-app)): Apps on a Hatch instance belong to
 everyone who uses it, and App backends do not know which user called them.
+So does every Android device signed in with the native client, as it reads
+them (above).

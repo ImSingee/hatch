@@ -2,7 +2,8 @@
 
 A native App can show a small layout outside its window: a home-screen
 widget (`widget` native capability) and a Live Activity on the iPhone lock
-screen and Dynamic Island (`live-activity`). These are not Desk widgets
+screen and Dynamic Island, or an ongoing notification on Android
+(`live-activity`). These are not Desk widgets
 ([Widgets](frontend-widgets.md)): the App's **backend** sends a layout, the
 platform stores or pushes it, and the phone draws it without running the
 App. Declare the capability in `app.native` and get it granted
@@ -66,19 +67,19 @@ export const deliveryLock = (
 ```ts
 await glance.widgets.update('orders', {
   layouts: { small: deliveryLock },
-  data: { title: 'Order #1042', eta: '12 min', progress: 0.4 },
+  data: { title: 'Order #1042', eta: '18:40', progress: 0.4 },
   route: '/orders/1042',
 });
 
 await glance.liveActivities.start({
   key: 'order-1042',
   layouts: { lock: deliveryLock },
-  data: { title: 'Order #1042', eta: '12 min', progress: 0.4 },
+  data: { title: 'Order #1042', eta: '18:40', progress: 0.4 },
   alert: { title: 'Order #1042', body: 'Your order is on its way.' },
 });
 await glance.liveActivities.update({
   key: 'order-1042',
-  data: { title: 'Order #1042', eta: '3 min', progress: 0.9 },
+  data: { title: 'Order #1042', eta: '18:35', progress: 0.9 },
 });
 await glance.liveActivities.end({ key: 'order-1042' });
 ```
@@ -99,10 +100,36 @@ await glance.liveActivities.end({ key: 'order-1042' });
 - **Live Activity content goes to Apple unencrypted.** Never put secrets or
   private details in one; use a widget or a notification for those.
 - Results say where the push went: `delivery.ios` counts devices, sent and
-  failed; Android has no Live Activities (`android: "unsupported"`). A
-  device whose iOS app has no APNs key on the instance always counts as
-  failed; `hatch notification destination list` names those devices, and
-  the user adds the key (`hatch notification apns-credential add`).
+  failed. Nothing is pushed to Android (`android: "unsupported"`), whose app
+  reads the App's widgets and activities itself. A device whose iOS app
+  has no APNs key on the instance always counts as failed;
+  `hatch notification destination list` names those devices, and the user
+  adds the key (`hatch notification apns-credential add`).
+
+## On Android
+
+The Android app fetches: when it comes to the front and every 30 seconds
+while it stays there, right after the App called its backend from that phone
+or a button was tapped there, and otherwise every 15 minutes at best, later
+while the phone sleeps. Tell the user so
+when the App depends on it, and design for it:
+
+- Do not count on an Android phone showing a change the backend made on its
+  own within minutes. Nothing the backend can send reaches it sooner:
+  notifications are not pushed to Android phones either. For something
+  urgent, tell the user to use another way (an iPhone, the desktop app, a
+  message to a notification destination).
+- Show times that stay true ("Arrives 18:40"), not ones that age ("12 min").
+- A Live Activity is a notification with fixed parts, so its `lock` layout
+  is read, not drawn: the largest text is the title, the other texts one
+  line, the first `Progress` or `Gauge` the bar, the first icon and up to
+  three buttons. Give `lock` one clear title and short texts, and a
+  `compactTrailing` text for the status bar's chip. `alert` is not shown.
+  After `end` it shows its last content for 15 minutes, or until `dismissAt`.
+- Widgets are drawn as laid out. The user adds Hatch's "App widget" to the
+  home screen and picks the App's widget by its id, so give widgets ids that
+  read well (`today`, `next-delivery`), and send each widget once before the
+  user looks for it.
 
 ## Buttons
 
@@ -121,14 +148,16 @@ if (
 }
 ```
 
+Keep what a tap changes in the backend: the App may be open at the same time,
+and if it writes back a `Storage` value it read earlier, the tap's is lost.
 Await everything the handler does (storage writes included) before it
 returns: the tap ends when it returns, and the engine stops right after.
-A tap has 25 s; on iOS a repeated tap of the same App waits for the one
-before it within that time.
+A tap has 25 s; a repeated tap of the same App waits for the one before it
+within that time.
 
-A tap on a locked device runs nothing until the user unlocks it (iOS asks
-to unlock; Android drops the tap), so a button never acts for whoever holds
-a locked phone.
+A tap on a locked device runs nothing until the user unlocks it, so a button
+never acts for whoever holds a locked phone. iOS asks to unlock, and so does
+Android 12 and later for a Live Activity; Android drops every other tap.
 
 Inspect what an App stored with `hatch app glance widgets <app>` and
 `hatch app glance activities <app>`; end an activity with
