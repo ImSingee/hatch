@@ -215,6 +215,12 @@ fn shows(app: &WebApp) {
     until("the App shows", || app.placed());
 }
 
+/// Nothing was handed out of the App since the last look.
+#[track_caller]
+fn nothing_left() {
+    assert_eq!(LEFT.take(), Vec::<String>::new());
+}
+
 /// Runs `script` in the page; what it gave, as JSON.
 fn run_script(app: &WebApp, script: &str) -> Rc<RefCell<Option<String>>> {
     let given = Rc::new(RefCell::new(None));
@@ -479,7 +485,7 @@ fn a_web_app_stays_on_its_page() {
             );
         }
         pump(500);
-        assert!(LEFT.take().is_empty());
+        nothing_left();
         shows(&app);
         let asked = |path: &str| instance.asked(path);
         let stays = |app: &WebApp| {
@@ -523,7 +529,7 @@ fn a_web_app_stays_on_its_page() {
             );
         }
         stays(&app);
-        assert!(LEFT.take().is_empty());
+        nothing_left();
         let taken = Scheme::new("web");
         script(&app, &format!("location.href='{}:plants';0", taken.0));
         until("the other app opens", || {
@@ -531,16 +537,30 @@ fn a_web_app_stays_on_its_page() {
         });
         assert_eq!(LEFT.take(), [format!("{}:plants", taken.0)]);
         stays(&app);
-        // Another page of the instance, and one that may be a file: that one is
-        // asked for as a file, once, which no host saves here.
+        // Another page of the instance opens in Hatch, once. The page sends
+        // itself there, but WebView2 calls that a click, as for seconds after
+        // one: see below.
         script(&app, "location.href='/apps';0");
+        until("the page opens", || LEFT.with_borrow(|l| !l.is_empty()));
         stays(&app);
+        assert_eq!(LEFT.take(), ["hatch:apps"]);
+        // With no click for that long, it stays.
+        script(
+            &app,
+            "setTimeout(()=>{window.went=true;location.href='/apps'},6000);0",
+        );
+        pump(6500);
+        nothing_left();
+        assert_eq!(script(&app, "window.went"), "true");
+        stays(&app);
+        // One that may be a file is asked for as a file, once, which no host
+        // saves here.
         script(&app, "location.href='/api/app/plants/report';0");
         stays(&app);
         assert_eq!((asked("/apps"), asked("/api/app/")), (0, 1));
         // What a script run from here does counts as the user's, as after a
         // click: a window it opens is, a frame's own address is not.
-        assert!(LEFT.take().is_empty());
+        nothing_left();
         for (kind, to) in [
             ("iframe", "src=url"),
             ("iframe", "src=url+'#part'"),
@@ -557,7 +577,7 @@ fn a_web_app_stays_on_its_page() {
                 ),
             );
             stays(&app);
-            assert!(LEFT.take().is_empty());
+            nothing_left();
         }
         assert_eq!(asked("/leaves"), 2);
         // Frames that go to one address at once.
@@ -568,7 +588,7 @@ fn a_web_app_stays_on_its_page() {
             ),
         );
         stays(&app);
-        assert!(LEFT.take().is_empty());
+        nothing_left();
         assert!(other.heard.lock().unwrap().is_empty());
         script(&app, &format!("open('{out}/b');0"));
         until("the window opens outside", || {
@@ -676,7 +696,7 @@ fn a_page_of_the_instance_moves_between_pages() {
         script(&app, "open('/executions');0");
         at(&app, "/executions");
         assert_eq!(instance.asked("/executions"), 1);
-        assert!(LEFT.take().is_empty());
+        nothing_left();
         script(&app, "history.pushState(0,'','/app/plants#/a');0");
         until("the link opens", || LEFT.with_borrow(|l| !l.is_empty()));
         assert_eq!(LEFT.take(), ["hatch:app/plants#/a"]);

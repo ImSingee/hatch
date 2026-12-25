@@ -696,7 +696,9 @@ gets it. So does the plain address of such a page when the user follows it in
 place (`/settings`, `/agent/c1`): the App's view shows only the App. A page
 that sends itself there (`location.href`) stays where it is.
 WebKit reports a link that a script clicks as one the user clicked, so on
-iOS and macOS that opens the page too; it only shows it.
+iOS and macOS that opens the page too; it only shows it. WebView2 says the
+same of anything the page loads within seconds of a click, so on Windows a page
+that sends itself there by then opens it in Hatch as well.
 No host follows any of these links, or takes an address to the browser, from a
 view the user does not see: only a script can have asked, and it would pull
 them out of what they do. Such a link is dropped, not kept. "Does not see" is
