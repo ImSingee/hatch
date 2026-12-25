@@ -25,8 +25,11 @@ final class PlatformEngineHostTests: XCTestCase {
             return true
         }
         var downloads: [[String]] = []
-        func download(_ url: URL, from origin: String, token: String) {
+        /// Whether another download may start.
+        var takesDownloads = true
+        func download(_ url: URL, from origin: String, token: String) -> Bool {
             downloads.append([url.absoluteString, origin, token])
+            return takesDownloads
         }
         func showLicenses() -> Bool { true }
         func languageChanged(_ language: String?) { languages.append(language) }
@@ -185,6 +188,11 @@ final class PlatformEngineHostTests: XCTestCase {
             .notificationsDeleted, ["notificationIds": ["n1", 7], "origin": "https://other.example.test"])
         XCTAssertEqual(
             services.pushCalls, ["get \(origin)", "set \(origin) true", "settings", "deleted n1 \(origin)"])
+        // A post names a hundred at most: the rest is dropped.
+        let many = (0..<101).map { "m\($0)" }
+        _ = try await signedIn.answer(.notificationsDeleted, ["notificationIds": many])
+        XCTAssertEqual(
+            services.pushCalls.last, "deleted \(many.dropLast().sorted().joined(separator: ",")) \(origin)")
         do {
             _ = try await signedIn.answer(.pushSet, ["enabled": 1])
             XCTFail("push.set took a number")
@@ -548,6 +556,9 @@ final class PlatformEngineHostTests: XCTestCase {
             } catch is PlatformEngineHost.Refusal {}
         }
         XCTAssertEqual(services.downloads, [[file, origin, "token-1"]])
+        services.takesDownloads = false
+        let full = try await object(engine, .urlOpen, ["url": file, "mode": "download"])
+        XCTAssertEqual(full["opened"] as? Bool, false)
         XCTAssertTrue(services.opened.isEmpty)
     }
 

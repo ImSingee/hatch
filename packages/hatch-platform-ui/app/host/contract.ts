@@ -14,7 +14,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 14;
+export const HOST_CONTRACT_MINOR = 16;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -234,8 +234,20 @@ export type HelloResponse = {
   capabilities: HostCapability[];
   /** The language the user picked, as `language.changed` said last: shown
    * until the UI read it from the instance, and by the picker. `null`: the
-   * device's. Absent: the host keeps none (before minor 12). */
+   * device's. Absent: the host keeps none (before minor 13). */
   language?: string | null;
+  /** In the application of one App: that App, the only one the host runs
+   * there. */
+  app?: StandaloneApp;
+};
+
+/** The App an application is made of: its instance's origin and its id
+ * there, and its slug and name when the application was made. */
+export type StandaloneApp = {
+  origin: string;
+  id: string;
+  slug: string;
+  name: string;
 };
 
 /** The signed-in user, for display. */
@@ -460,6 +472,9 @@ export type PushSetResponse =
   | PushState
   | { error: { code: PushErrorCode; message: string } };
 
+/** How many notifications one `notifications.deleted` names at most. */
+export const MAX_DELETED_NOTIFICATIONS = 100;
+
 /** `notifications.deleted`'s payload. */
 export type NotificationsDeletedPost = { notificationIds: string[] };
 
@@ -639,6 +654,19 @@ function invalid(what: string): HostContractError {
   );
 }
 
+function readStandaloneApp(value: unknown): StandaloneApp {
+  const origin = record(value) ? instanceOrigin(value.origin) : null;
+  if (
+    !record(value) ||
+    !origin ||
+    !text(value.id, 191) ||
+    !text(value.slug, 191) ||
+    !text(value.name, 1024)
+  )
+    throw invalid('App of its own');
+  return { origin, id: value.id, slug: value.slug, name: value.name };
+}
+
 /** Reads `hello`'s answer; throws `incompatible` when the host serves no
  * range including this UI's major. */
 export function readHello(value: unknown): HelloResponse {
@@ -674,6 +702,7 @@ export function readHello(value: unknown): HelloResponse {
     ...(language === undefined
       ? {}
       : { language: text(language, 35) ? language : null }),
+    ...(value.app === undefined ? {} : { app: readStandaloneApp(value.app) }),
   };
 }
 
@@ -894,8 +923,9 @@ export function readLinkOpen(value: unknown): LinkOpenEvent {
 
 /** What `command` asks: `back`, what the back button of the page on
  * screen does; `openInBrowser`, that page in the browser; `toggleSidebar`,
- * what the sidebar's button does. */
-export type HostCommand = 'back' | 'openInBrowser' | 'toggleSidebar';
+ * what the sidebar's button does; `reload`, in the application of one App,
+ * closes the App and opens it in its newest version. */
+export type HostCommand = 'back' | 'openInBrowser' | 'toggleSidebar' | 'reload';
 
 /** `command`'s payload. */
 export type CommandEvent = { command: HostCommand };
@@ -904,6 +934,7 @@ const COMMANDS: readonly HostCommand[] = [
   'back',
   'openInBrowser',
   'toggleSidebar',
+  'reload',
 ];
 
 /** Reads `command`'s payload; `null`: a command this UI does not

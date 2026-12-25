@@ -272,13 +272,12 @@ public struct WebSurface: Sendable {
     }
 
     /// A new window (`target="_blank"`, `window.open` on a tap): an App's
-    /// always opens outside the app, even its own pages, but a file its
-    /// backend may answer, which the browser has no session for. The view of the
-    /// instance's pages has no other window, and the system browser no
-    /// session: another page takes the place of this one (`load`).
+    /// always opens outside the app, even its own pages and its backend's.
+    /// The view of the instance's pages has no other window, and the system
+    /// browser no session: another page takes the place of this one (`load`).
     public func decideNewWindow(_ value: String) -> Decision {
         switch scope {
-        case .app: return signedIn && mayBeFile(value) ? .load : leave(value)
+        case .app: return leave(value)
         case .pages: return signedIn ? decide(value) : .block
         }
     }

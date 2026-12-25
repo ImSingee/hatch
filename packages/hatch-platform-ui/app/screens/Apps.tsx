@@ -93,7 +93,7 @@ export type AppActions = {
    * closed, then opened. One the host could not close runs as before. */
   reload: (app: AppSummary, route?: string) => Promise<void>;
   showAgain: (app: AppSummary) => void;
-  inBrowser: (app: AppSummary) => void;
+  inBrowser: (app: Pick<AppSummary, 'slug'>) => void;
 };
 
 /** What there is to show of an App, as `<kind>:<what it is about>`: the App
@@ -279,7 +279,10 @@ export function Detail(props: {
 
 /** What the screens do with an App, on `state`: Apps, and the App beside
  * the sections. */
-export function appActions(ctx: Ctx, state: AppsState): AppActions {
+export function appActions(
+  ctx: Pick<Ctx, 'host' | 'instance'>,
+  state: AppsState,
+): AppActions {
   const close = (app: AppSummary) =>
     state.close(app).then(
       () => true,

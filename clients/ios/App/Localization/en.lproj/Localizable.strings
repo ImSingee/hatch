@@ -13,6 +13,7 @@
 "couldNotDownload" = "Couldn't download the file";
 "couldNotDownloadNamed" = "Couldn't download “%@”";
 "downloadRefused" = "The instance answered %d.";
+"downloadsFull" = "Too many files are on their way. Save or cancel those first.";
 "answerNotNeeded" = "Answer not needed";
 "answerNotSent" = "Answer not sent";
 "answerInApp" = "Open the notification to answer it.";

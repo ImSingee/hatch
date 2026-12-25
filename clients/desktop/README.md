@@ -10,7 +10,8 @@ called "the Tauri app" below: copies of it may still be installed.
 | Path          | What it is                                                                                                                                                                                                                                                |
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `crates/core` | `hatch-desktop-core`, platform-neutral: instance origins, the instance list, device sign-in, the session check, and which engine runs with which calls (`host`).                                                                                          |
-| `app`         | `hatch-desktop`, the binary: the built-in platform UI, the engines' channels, and the AppKit and Win32 layers (`src/platform`).                                                                                                                           |
+| `app`         | `hatch-desktop`, a library and the binary that runs it: the built-in platform UI, the engines' channels, and the AppKit and Win32 layers (`src/platform`).                                                                                                |
+| `macos`       | How the macOS app starts: `shell` is `app` as the library `libhatch_desktop_shell.dylib`, `launcher` the small program that loads it (see "The application of one App").                                                                                  |
 | `scripts`     | `build-platform-ui.ts`, which compiles the built-in copy; `bundle-macos.sh`, `package-macos.sh` and `package-update-macos.sh`, which make the macOS app, its archives and its updates; `bundle-windows.ps1`, which makes the Windows app and its archive. |
 
 ## Building
@@ -130,8 +131,10 @@ What it keeps:
   and none of its files are changed.
 - Where the window was: `window.json` on Windows; macOS keeps it in the app's
   defaults.
-- `host.lock`: one process holds a copy's data at a time, and a second one
-  started on the same data says so and quits.
+- `host.lock`: one process holds a copy's data at a time. A second one
+  started on the same data has it show its window and open the link the start
+  was for, and quits; when it gives no answer for 10 seconds, the second one
+  says that it runs.
 - Session tokens in the Keychain (macOS) or the Credential Manager
   (Windows), under the service `app.hatch.desktop.credentials` (a profile:
   `app.hatch.desktop.next.<profile>.credentials`). An instance origin has
@@ -212,7 +215,11 @@ follows, and those the system hands the app. A link for another instance the
 device is signed in to asks before it switches; one for an instance without
 a session says so. Windows hands a link to a new process, which passes it to
 the copy that runs with the same data and ends; a second start without a link
-only brings that window to the front.
+only brings that window to the front. macOS hands links to the app that runs;
+a second process started anyway (`open -n`, a copy of the bundle) does as on
+Windows. It reaches the copy with its data through a message port named after
+that directory (`platform/macos_links.rs`), so of two profiles of one bundle
+it is the right one.
 
 Downloads (`url.open` with `download`, and what a web App's page
 starts) are written under `downloads/` in the app's data, which each launch
@@ -243,6 +250,60 @@ Not yet: the capabilities of `hatch.native.*`, and an installer.
 The title bar has the colour of the theme's `background` and goes dark or light
 with it, whatever the system is set to; so does a web App's
 `prefers-color-scheme` on macOS. Windows 10 cannot colour it, only darken it.
+
+## The application of one App
+
+On macOS one App of an instance can run as an application of its own: its
+name, icon and Dock tile, its own process, data, sign-in and notifications,
+and that App in the whole window. Windows builds the same code but runs no
+such application.
+
+Its bundle holds no copy of Hatch. Its program is the launcher
+(`macos/launcher`), which finds the installed Hatch, loads
+`Contents/Frameworks/libhatch_desktop_shell.dylib` from it and calls
+`hatch_desktop_main_1`. Hatch.app starts the same way, from its own bundle.
+So the process is the application's for the system (its bundle id, Keychain
+access, notification settings), an update of Hatch reaches it at its next
+start, and its own files, and with them its signature, never change.
+`hatch_desktop_main_1` stays for good: applications made earlier call it. A
+start that needs more takes a new symbol beside it.
+
+The launcher looks for Hatch where Hatch said it is at its last start (its
+path in `app-path`, then the bookmark in `app-bookmark`, which follows a move,
+both in Hatch's data), then asks LaunchServices for its bundle id. It takes
+only an app that has that id and the library, and never one in the Trash. When
+there is none, or it cannot be loaded (another processor, a library without
+the symbol), it says what to do, in English or Chinese; nothing else of it
+shows. A run nobody watches (`HATCH_DESKTOP_SMOKE` and the like) only prints.
+
+An application that runs while Hatch is updated goes on with the version it
+started with until it quits, and its next start loads the new one. The update
+neither waits for it nor ends it: `nsh-updater` swaps the bundle's `Contents`
+by a rename, so the library the application has mapped stays as it is.
+
+`Info.plist` names the App: `HatchOwner` (the bundle id of the Hatch it was
+made by), `HatchOrigin`, `HatchAppId`, `HatchAppSlug` and `HatchAppName`. The
+bundle id is `<owner>.app.<20 hex digits>`, from the SHA-256 of the origin and
+the App's id (`crates/core/src/standalone.rs`), so one App has one id however
+often its application is made, and no two share data. A bundle whose id does
+not fit what it names does not start, and neither does one with an id this app
+does not know. Everything under "What it keeps" uses that id: the data
+directory, the Keychain service, `host.lock` and the window's place.
+
+What differs from Hatch itself (`docs/platform-ui-host.md`, "The application
+of one App"):
+
+- It is signed in to the App's instance alone, with a session of its own,
+  and always runs the built-in platform UI.
+- It opens no other App, page or widget. A link to anything else, and Show in
+  Hatch in its File menu, open Hatch. A link names an App by its slug, which
+  is the one the App has now once the UI opened it, and the one in the bundle
+  before that.
+- Its App runs until it quits. In Hatch one ends after the user's background
+  minutes off screen.
+- It shows the notifications this App sends, and no others.
+- It registers no link scheme, shows no announcements and updates nothing:
+  Hatch does.
 
 ## Announcements
 

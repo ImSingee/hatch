@@ -81,7 +81,7 @@ final class NativeAppRunner: ShownRunner {
     /// Starts `package` (`app`'s live deployment) at `route`, or as the
     /// Desk widget `widget`, whose reports go to `report`.
     init(
-        package: NshPackage, app: AppDescription, route: String, widget: WidgetSurface? = nil, origin: URL,
+        package: NshPackage, running: RunningPackage, app: AppDescription, route: String, widget: WidgetSurface? = nil, origin: URL,
         token: String, transport: HTTPTransport, accountDirectory: URL, cacheRoot: URL, shell: Shell,
         report: @escaping @MainActor (WidgetReport) -> Void = { _ in }
     ) throws {
@@ -89,7 +89,7 @@ final class NativeAppRunner: ShownRunner {
         self.token = box
         self.widget = widget
         build = Int(package.info.build)
-        self.package = RunningPackage(appId: app.appId, build: Int(package.info.build))
+        self.package = running
         guard
             let scope = AppScope(
                 appId: app.appId, deploymentId: app.deploymentId ?? "", rpcMethods: app.rpcMethods,

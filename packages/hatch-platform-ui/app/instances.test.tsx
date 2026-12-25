@@ -207,7 +207,7 @@ test('says why a sign-in did not get the user in, and gives up one they leave', 
   const outcomes: [string, string][] = [
     ['denied', 'Sign-in declined'],
     ['expired', 'Sign-in expired'],
-    ['too_new', 'Update the app'],
+    ['too_new', 'Update Hatch'],
     ['too_old', 'Update the instance'],
     // An outcome to come is a failure.
     ['passkey_required', 'Could not sign in'],

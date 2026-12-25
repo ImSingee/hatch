@@ -32,6 +32,8 @@ export type AppSummary = {
   iconPath: string | null;
   /** Whether a deployment is live: only then is there anything to open. */
   live: boolean;
+  /** The live deployment's version; `null` without one. */
+  version: number | null;
   /** How the live deployment's frontend runs; `null` without one, and in
    * `ListApps`' entries, which leave it out (`GetApp` has it). */
   runtime: AppRuntime | null;
@@ -89,6 +91,8 @@ function readApp(value: unknown): AppSummary | null {
     updatedAt: string(value.updatedAt) ?? '',
     iconPath: iconPath && ICON_PATH.test(iconPath) ? iconPath : null,
     live: typeof view.currentVersion === 'number',
+    version:
+      typeof view.currentVersion === 'number' ? view.currentVersion : null,
     runtime:
       frontend.runtime === 'native' || frontend.runtime === 'web'
         ? frontend.runtime
@@ -184,6 +188,9 @@ export function openRequest(
 
 /** The App's address in a browser, where the host runs no Apps: the
  * instance's own App page, which signs in on its own. */
-export function appPageUrl(origin: string, app: AppSummary): string {
+export function appPageUrl(
+  origin: string,
+  app: Pick<AppSummary, 'slug'>,
+): string {
   return `${origin}/app/${encodeURIComponent(app.slug)}/`;
 }

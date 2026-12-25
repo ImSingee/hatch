@@ -16,7 +16,7 @@ public protocol ShellServices: AnyObject {
     func open(_ url: URL, inApp: Bool) async -> Bool
     /// Fetches a file of `origin` with the session's `token`, and lets the
     /// user pick where it is saved; it says itself when that fails.
-    func download(_ url: URL, from origin: String, token: String)
+    func download(_ url: URL, from origin: String, token: String) -> Bool
     /// Shows the open source notices of what the app bundles.
     func showLicenses() -> Bool
     /// The user's language as the instance stores it, nil to follow the
@@ -60,6 +60,8 @@ public final class PlatformEngineHost {
         .instances, .instancesChoose, .links, .window, .downloads, .pages,
     ]
 
+    /// How many notifications one `notifications.deleted` names at most.
+    private static let mostDeleted = 100
     /// Calls this host does not serve yet: no engine gets them, whatever
     /// its role, and `hello` lists no capability for them.
     public static let notServed: Set<HostContract.Call> = [.cameraCapture]
@@ -254,7 +256,8 @@ public final class PlatformEngineHost {
         case .pushOpenSettings:
             return ["opened": await services?.pushOpenSettings() ?? false]
         case .notificationsDeleted:
-            let ids = (input["notificationIds"] as? [Any])?.compactMap { $0 as? String } ?? []
+            let ids = (input["notificationIds"] as? [Any])?.compactMap { $0 as? String }
+                .prefix(Self.mostDeleted) ?? []
             if let origin, !ids.isEmpty { services?.notificationsDeleted(Set(ids), from: origin) }
             return nil
         case .cameraCapture:
@@ -311,8 +314,7 @@ public final class PlatformEngineHost {
             guard let origin, let session = instances.session(for: origin),
                 let file = DownloadFile.address(input["url"] as? String ?? "", origin: origin)
             else { throw Refusal(message: "This is not a file of the instance.") }
-            services?.download(file, from: origin, token: session.token)
-            return true
+            return services?.download(file, from: origin, token: session.token) ?? false
         }
         guard let text = input["url"] as? String, text.utf8.count <= 8192, let url = URL(string: text),
             let scheme = url.scheme?.lowercased(), ["https", "http", "mailto", "tel"].contains(scheme)

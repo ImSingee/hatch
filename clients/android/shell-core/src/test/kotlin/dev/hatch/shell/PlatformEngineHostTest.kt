@@ -50,8 +50,12 @@ class PlatformEngineHostTest {
 
         val downloads = mutableListOf<List<String>>()
 
-        override fun download(url: String, origin: String, token: String) {
+        /** Whether another download may start. */
+        var takesDownloads = true
+
+        override fun download(url: String, origin: String, token: String): Boolean {
             downloads.add(listOf(url, origin, token))
+            return takesDownloads
         }
 
         override fun showLicenses() = true
@@ -619,6 +623,8 @@ class PlatformEngineHostTest {
             }
         }
         assertEquals(listOf(file, origin), services.downloads.single().take(2))
+        services.takesDownloads = false
+        assertEquals(false, engine.obj(HostCall.UrlOpen, mapOf("url" to file, "mode" to "download"))["opened"])
         assertEquals(emptyList(), services.opened)
     }
 

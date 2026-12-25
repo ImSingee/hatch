@@ -1288,15 +1288,25 @@ test('deletes a notification from its detail after asking, and unmarks it', asyn
   await app.waitUntil(() => !app.shows('text:Pick the beans?'));
   // The one left unread is marked, and counted, alone.
   await app.waitFor('text:1 unread below');
-  // The host hears of it once, and of one deleted elsewhere, for the pushes
-  // the device still shows.
+  // The host hears of it once, and of those deleted elsewhere, for the pushes
+  // the device still shows: one the stream names, and one it missed, which
+  // the list read next no longer has.
   await deleteElsewhere(app, server, 'n2');
+  server.items = server.items.filter((item) => item.id !== 'n1');
+  server.events.push(
+    JSON.stringify({ type: 'notification.updated', notificationId: 'n4' }),
+  );
+  await app.wait(40_000);
   expect(
     app.host
       .posts()
       .filter((post) => post.name === 'hatch.host.notifications.deleted')
       .map((post) => post.data),
-  ).toEqual([{ notificationIds: ['n3'] }, { notificationIds: ['n2'] }]);
+  ).toEqual([
+    { notificationIds: ['n3'] },
+    { notificationIds: ['n2'] },
+    { notificationIds: ['n1'] },
+  ]);
 });
 
 test('offers no Delete on a detail deleted elsewhere', async () => {

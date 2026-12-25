@@ -191,14 +191,14 @@ class WebSurface(
 
     /**
      * A new window (`target="_blank"`, `window.open` on a tap): an App's
-     * always opens outside the app, even its own pages, but a file its
-     * backend may answer, which the browser has no session for. The view of the
-     * instance's pages has no other window, and the system browser no
-     * session: another page takes the place of this one ([Decision.Load]).
+     * always opens outside the app, even its own pages and its backend's.
+     * The view of the instance's pages has no other window, and the system
+     * browser no session: another page takes the place of this one
+     * ([Decision.Load]).
      */
     fun decideNewWindow(value: String): Decision =
         when {
-            scope is Scope.App -> if (decide(value) == Decision.Download) Decision.Download else leave(value)
+            scope is Scope.App -> leave(value)
             signedIn -> decide(value)
             else -> Decision.Block
         }

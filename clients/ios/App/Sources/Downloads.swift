@@ -3,6 +3,13 @@ import OSLog
 import UIKit
 import WebKit
 
+/// The page that starts a download. One it starts while the user does not
+/// see it runs, but waits to be shown until they do, or goes with the page.
+@MainActor
+protocol DownloadPage: AnyObject {
+    var isOnScreen: Bool { get }
+}
+
 /// The files the user downloads (`docs/platform-ui-host.md`, "Downloads"):
 /// the instance's, which this fetches itself with the session, and those a
 /// web App or a page starts, which WebKit fetches. Each is written to a
@@ -12,21 +19,29 @@ import WebKit
 @MainActor
 final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
     nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "downloads")
-    /// How many files may be on their way at once: a page cannot fill the
-    /// device.
+    /// How many files of one page, or of the UI, may be on their way at once:
+    /// none can fill the device.
     private static let most = 20
     /// How long a download runs before it shows.
     nonisolated static let quiet: UInt64 = 700_000_000
+    /// How often it looks what is on screen, while something waits for that.
+    nonisolated private static let interval: UInt64 = 300_000_000
 
     /// One download, under way or waiting for the user to save it.
-    fileprivate final class Item {
+    @MainActor fileprivate final class Item {
         let origin: String
+        /// Started it, if one did.
+        weak var page: DownloadPage?
+        /// The page has not been on screen since.
+        var hidden: Bool
         /// Holds the file alone, so it keeps its own name.
         let directory: URL
         var file: URL?
         var stop: () -> Void = {}
-        init(origin: String, directory: URL) {
+        init(origin: String, page: DownloadPage?, directory: URL) {
             self.origin = origin
+            self.page = page
+            hidden = page?.isOnScreen == false
             self.directory = directory
         }
     }
@@ -42,6 +57,13 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
     /// The files the system's picker saves now.
     private var saving: (picker: UIDocumentPickerViewController, items: [Item])?
     private var progress: UIAlertController?
+    /// What to tell of the downloads a page started while hidden: one failure
+    /// each, once it shows.
+    private var untold: [ObjectIdentifier: (page: DownloadPage, name: String?, why: String)] = [:]
+    /// The user was told that no more downloads start, and none did since.
+    private var saidFull = false
+    /// Another look at what is on screen is on its way.
+    private var looking = false
 
     /// `screen` is what a dialog shows over.
     init(staging: URL, screen: @escaping () -> UIViewController) {
@@ -67,8 +89,9 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
 
     /// Fetches `url`, a file of `origin` (`DownloadFile.address`), with the
     /// session's `token`; `refused` runs when the instance took it no more.
-    func fetch(_ url: URL, from origin: String, token: String, refused: @escaping () -> Void) {
-        guard let item = begin(origin) else { return }
+    /// False when it does not start: too many are under way.
+    func fetch(_ url: URL, from origin: String, token: String, refused: @escaping () -> Void) -> Bool {
+        guard let item = begin(origin, for: nil) else { return false }
         var request = URLRequest(url: url)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         let task = session.downloadTask(with: request)
@@ -83,6 +106,7 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
             }
         }
         task.resume()
+        return true
     }
 
     // MARK: - What a page downloads
@@ -91,10 +115,10 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
     /// until the instance answers.
     struct Awaited { fileprivate let item: Item }
 
-    /// Shows the load of a file from `origin` as a download that runs; `stop`
-    /// ends the load. Nil when no more may run: the answer decides then.
-    func expect(from origin: String, stop: @escaping () -> Void) -> Awaited? {
-        guard let item = begin(origin) else { return nil }
+    /// Shows `page`'s load of a file from `origin` as a download that runs;
+    /// `stop` ends the load. Nil when no more may run: the answer decides then.
+    func expect(from origin: String, for page: DownloadPage, stop: @escaping () -> Void) -> Awaited? {
+        guard let item = begin(origin, for: page) else { return nil }
         item.stop = stop
         return Awaited(item: item)
     }
@@ -109,18 +133,22 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
         settle()
     }
 
-    /// Takes over what WebKit downloads for a page of `origin`: the file it
+    /// Takes over what WebKit downloads for `page`, of `origin`: the file it
     /// waited for (`awaited`), unless the user gave that up.
-    func take(_ download: WKDownload, from origin: String, awaited: Awaited? = nil) {
+    func take(_ download: WKDownload, from origin: String, for page: DownloadPage, awaited: Awaited? = nil) {
         if let awaited, !running.contains(where: { $0 === awaited.item }) { return download.cancel() }
-        guard let item = awaited?.item ?? begin(origin) else { return download.cancel() }
-        item.stop = { download.cancel() }
+        guard let item = awaited?.item ?? begin(origin, for: page) else { return download.cancel() }
+        // WebKit says nothing more of one that was canceled.
+        item.stop = { [weak self] in
+            _ = self?.ended(download)
+            download.cancel()
+        }
         web[ObjectIdentifier(download)] = item
         download.delegate = self
         kept[ObjectIdentifier(download)] = download
     }
     /// WebKit holds a download no longer than its view.
-    private var kept: [ObjectIdentifier: WKDownload] = [:]
+    private(set) var kept: [ObjectIdentifier: WKDownload] = [:]
 
     private func ended(_ download: WKDownload) -> Item? {
         kept[ObjectIdentifier(download)] = nil
@@ -155,8 +183,12 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
 
     // MARK: - Under way
 
-    private func begin(_ origin: String) -> Item? {
-        let held = running.count + ready.count + (saving?.items.count ?? 0)
+    private func begin(_ origin: String, for page: DownloadPage?) -> Item? {
+        let held = (running + ready + (saving?.items ?? [])).filter { $0.page === page }.count
+        if held >= Self.most, let page, !saidFull {
+            saidFull = true
+            tell(page, hidden: !page.isOnScreen, nil, HostText.downloadsFull.text())
+        }
         let directory = staging.appendingPathComponent(UUID().uuidString, isDirectory: true)
         guard held < Self.most,
             (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil
@@ -164,8 +196,10 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
             Self.log.error("a download did not start: \(held) held")
             return nil
         }
-        let item = Item(origin: origin, directory: directory)
+        saidFull = false
+        let item = Item(origin: origin, page: page, directory: directory)
         running.append(item)
+        lookLater()
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: Self.quiet)
             if let self, self.running.contains(where: { $0 === item }) { self.showProgress() }
@@ -184,6 +218,14 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
         Self.log.notice("a download failed: \(why, privacy: .public)")
         discard([item])
         settle()
+        tell(item.page, hidden: item.hidden, name, why)
+    }
+
+    private func tell(_ page: DownloadPage?, hidden: Bool, _ name: String?, _ why: String) {
+        if hidden, let page {
+            untold[ObjectIdentifier(page)] = untold[ObjectIdentifier(page)] ?? (page, name, why)
+            return lookLater()
+        }
         let alert = UIAlertController(
             title: name.map { HostText.couldNotDownloadNamed.text($0) } ?? HostText.couldNotDownload.text(),
             message: why, preferredStyle: .alert)
@@ -199,11 +241,26 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
         let theirs = { (item: Item) in item.origin == origin }
         if let saving, saving.items.contains(where: theirs) {
             self.saving = nil
-            saving.picker.dismiss(animated: false)
-            discard(saving.items)
+            // With whatever stands above it.
+            saving.picker.presentingViewController?.dismiss(animated: false)
+            discard(saving.items.filter(theirs))
+            // Those of another instance are asked for again.
+            ready = saving.items.filter { !theirs($0) } + ready
         }
         discard((running + ready).filter(theirs))
         settle()
+    }
+
+    /// What `page` started while hidden is not shown any more: it is gone.
+    func left(_ page: DownloadPage) {
+        untold[ObjectIdentifier(page)] = nil
+        discard((running + ready).filter { $0.page === page && $0.hidden })
+    }
+
+    /// The user wants none of these: what else their pages have waiting to be
+    /// saved goes too.
+    private func dropWaiting(with items: [Item]) {
+        discard(ready.filter { other in other.page != nil && items.contains { $0.page === other.page } })
     }
 
     private func discard(_ items: [Item]) {
@@ -220,30 +277,60 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
     /// Shows what comes next: nothing while a download runs but that it
     /// does, then one picker for all that came.
     private func settle() {
-        guard running.isEmpty else { return }
+        look()
+        guard running.allSatisfy(\.hidden) else { return }
         if let progress {
+            // What stands above it is the user's to answer, and UIKit would
+            // take that away in its place.
+            guard progress.presentedViewController == nil else { return lookLater() }
             self.progress = nil
             guard progress.presentingViewController == nil else {
                 return progress.dismiss(animated: true) { [weak self] in self?.settle() }
             }
         }
-        guard saving == nil, !ready.isEmpty else { return }
-        let items = ready
-        ready = []
+        let items = ready.filter { !$0.hidden }
+        guard saving == nil, !items.isEmpty else { return }
+        ready.removeAll { !$0.hidden }
         let picker = UIDocumentPickerViewController(forExporting: items.compactMap(\.file), asCopy: true)
         picker.delegate = self
         saving = (picker, items)
         present(picker) { [weak self] in self?.saving?.picker === picker }
     }
 
+    /// Looks which pages show now: nothing tells when one does.
+    private func look() {
+        for item in running + ready where item.hidden && item.page?.isOnScreen != false { item.hidden = false }
+        for (id, waiting) in untold where waiting.page.isOnScreen {
+            untold[id] = nil
+            tell(waiting.page, hidden: false, waiting.name, waiting.why)
+        }
+    }
+
+    private func lookLater() {
+        let hidden = !untold.isEmpty || (running + ready).contains(where: \.hidden)
+        guard !looking, hidden || progress?.presentedViewController != nil else { return }
+        looking = true
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.interval)
+            guard let self else { return }
+            self.looking = false
+            let shown = self.running.filter(\.hidden)
+            self.settle()
+            if shown.contains(where: { !$0.hidden }) { self.showProgress() }
+            self.lookLater()
+        }
+    }
+
     private func showProgress() {
-        guard progress == nil, saving == nil else { return }
+        guard progress == nil, saving == nil, running.contains(where: { !$0.hidden }) else { return }
         let alert = UIAlertController(title: HostText.downloading.text(), message: nil, preferredStyle: .alert)
         alert.addAction(
             UIAlertAction(title: HostText.cancel.text(), style: .cancel) { [weak self] _ in
                 guard let self else { return }
                 self.progress = nil
-                self.discard(self.running)
+                let stopped = self.running.filter { !$0.hidden }
+                self.discard(stopped)
+                self.dropWaiting(with: stopped)
                 DispatchQueue.main.async { self.settle() }
             })
         progress = alert
@@ -269,6 +356,7 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        if let saving, saving.picker === controller { dropWaiting(with: saving.items) }
         saved(controller)
     }
 

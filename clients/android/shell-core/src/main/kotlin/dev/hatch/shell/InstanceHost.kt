@@ -50,6 +50,9 @@ interface InstanceHostDelegate {
      */
     suspend fun willSignOut(origin: String, token: String?)
 
+    /** The session is gone after a sign-out, whether or not an engine runs. */
+    fun signedOut(origin: String) {}
+
     /** The instance refused the session: what waited for it (a link) goes with it. */
     fun expired(origin: String) {}
 
@@ -338,6 +341,7 @@ class InstanceHost(
         entry.expired = false
         entry.signingOut = false
         persist()
+        delegate?.signedOut(origin)
     }
 
     // The picker's calls

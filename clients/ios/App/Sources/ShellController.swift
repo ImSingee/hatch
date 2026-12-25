@@ -633,6 +633,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     }
 
     func instanceHost(signInEnded attemptId: String, outcome: String) {
+        // One that failed may have dropped the session it was to replace.
+        forgetLanguage()
         engine?.host.signInEnded(attemptId, outcome: outcome)
     }
 
@@ -706,7 +708,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         return await UIApplication.shared.open(url)
     }
 
-    func download(_ url: URL, from origin: String, token: String) {
+    func download(_ url: URL, from origin: String, token: String) -> Bool {
         downloads.fetch(url, from: origin, token: token) { [weak self] in self?.refused(origin, token: token) }
     }
 

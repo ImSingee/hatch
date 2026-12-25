@@ -30,6 +30,7 @@ export type UiErrorCode =
   | 'level_unavailable'
   /** No app on the device opened a link. */
   | 'link_not_opened'
+  | 'download_not_started'
   /** The instance answered with a redirect, which a request never follows:
    * it would carry the token to another address. */
   | 'redirect_blocked'
@@ -102,6 +103,10 @@ export function isCancelled(error: unknown): boolean {
 
 export function linkNotOpened(): UiError {
   return new UiError('link_not_opened', 'No app opened the link.');
+}
+
+export function downloadNotStarted(): UiError {
+  return new UiError('download_not_started', 'The host began no download.');
 }
 
 export function abortError(): UiError {

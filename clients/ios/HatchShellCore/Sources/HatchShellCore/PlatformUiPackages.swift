@@ -218,7 +218,7 @@ public final class PlatformUiPackages {
     }
 
     /// The file's size and SHA-256, read in parts.
-    private nonisolated static func digest(of url: URL) -> (size: Int, sha256: String, fileNumber: UInt64)? {
+    nonisolated static func digest(of url: URL) -> (size: Int, sha256: String, fileNumber: UInt64)? {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? handle.close() }
         // The file the handle reads, even if the path names another one by

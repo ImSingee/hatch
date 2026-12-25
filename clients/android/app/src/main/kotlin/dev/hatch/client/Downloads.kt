@@ -16,6 +16,7 @@ import java.util.UUID
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -51,16 +52,34 @@ class Downloads(
         fun saveFile(name: String, type: String): Boolean
     }
 
+    /**
+     * The page that starts a download. One it starts while the user does not
+     * see it runs, but waits to be shown until they do, or goes with the page.
+     */
+    interface Page {
+        val isOnScreen: Boolean
+    }
+
     /** Why a file did not come; [status] is what the instance answered, if it did. */
     class Failure(val name: String?, val status: Int?) : IOException("status $status")
 
-    private class Item(val origin: String, val directory: File) {
+    /** [page] started it, if one did; [hidden] while that page has not been on screen since. */
+    private class Item(val origin: String, val page: Page?, val directory: File, var hidden: Boolean) {
         lateinit var file: File
         var job: Job? = null
     }
 
     private val running = mutableListOf<Item>()
     private val ready = mutableListOf<Item>()
+
+    /** What to tell of the downloads a page started while hidden: one failure each, once it shows. */
+    private val untold = mutableMapOf<Page, Pair<String?, String>>()
+
+    /** The user was told that no more downloads start, and none did since. */
+    private var saidFull = false
+
+    /** Another look at whether the hidden pages show is on its way. */
+    private var looking = false
 
     /** The file the user picks a place for now. */
     private var saving: Item? = null
@@ -78,17 +97,24 @@ class Downloads(
 
     /**
      * Runs [fetch], which writes a file of [origin] into the directory it is
-     * given and answers it, or null when there is nothing to save.
+     * given and answers it, or null when there is nothing to save. [page]
+     * started it, if one did. False when too many are under way already,
+     * which a page's user is told here.
      */
-    fun start(origin: String, refused: () -> Unit = {}, fetch: suspend (File) -> File?) {
-        if (running.size + ready.size + (if (saving == null) 0 else 1) >= MOST) {
+    fun start(origin: String, page: Page? = null, refused: () -> Unit = {}, fetch: suspend (File) -> File?): Boolean {
+        val hidden = page?.isOnScreen == false
+        if ((running + ready + listOfNotNull(saving)).count { it.page === page } >= MOST) {
             Log.w(TAG, "a download did not start: too many are under way")
-            return
+            if (page != null && !saidFull) tell(page, hidden, null, text(R.string.download_too_many))
+            saidFull = true
+            return false
         }
-        val item = Item(origin, File(directory, UUID.randomUUID().toString()))
+        saidFull = false
+        val item = Item(origin, page, File(directory, UUID.randomUUID().toString()), hidden)
         running += item
         item.job =
-            scope.launch {
+            // Under way at once: one cancelled before it began would never end.
+            scope.launch(start = CoroutineStart.UNDISPATCHED) {
                 var file: File? = null
                 try {
                     withContext(Dispatchers.IO) { item.directory.mkdirs() }
@@ -98,7 +124,9 @@ class Downloads(
                 } catch (error: Exception) {
                     Log.w(TAG, "a download failed: $error")
                     val failure = error as? Failure
-                    failed(
+                    tell(
+                        page,
+                        item.hidden,
                         failure?.name,
                         failure?.status?.let { text(R.string.download_refused, it) } ?: text(R.string.download_lost),
                     )
@@ -120,6 +148,49 @@ class Downloads(
                 slow = true
                 showProgress()
             }
+        }
+        lookLater()
+        return true
+    }
+
+    private fun tell(page: Page?, hidden: Boolean, name: String?, why: String) {
+        if (page == null || !hidden) return failed(name, why)
+        untold.putIfAbsent(page, name to why)
+        lookLater()
+    }
+
+    /** What [page] started while hidden is not shown any more: it is gone. */
+    fun left(page: Page) {
+        untold -= page
+        for (item in running.filter { it.page === page && it.hidden }) item.job?.cancel()
+        drop(ready.filter { it.page === page && it.hidden })
+    }
+
+    private fun drop(items: List<Item>) {
+        ready -= items.toSet()
+        items.forEach(::discard)
+    }
+
+    /** The user wants no file of [page] now: those that wait to be saved go. */
+    private fun dropWaiting(page: Page?) {
+        if (page != null) drop(ready.filter { it.page === page })
+    }
+
+    /** Looks which pages show now: nothing tells when one does. */
+    private fun look() {
+        for (item in running + ready) if (item.hidden && item.page?.isOnScreen != false) item.hidden = false
+        for (page in untold.keys.filter { it.isOnScreen }) untold.remove(page)?.let { (name, why) -> failed(name, why) }
+    }
+
+    private fun lookLater() {
+        if (looking || (untold.isEmpty() && (running + ready).none { it.hidden })) return
+        looking = true
+        scope.launch {
+            delay(LOOK_MILLIS)
+            looking = false
+            settle()
+            showProgress()
+            lookLater()
         }
     }
 
@@ -158,12 +229,9 @@ class Downloads(
     /** Stops what is on its way from [origin]: the user left it. */
     fun stopAll(origin: String) {
         for (item in running.filter { it.origin == origin }) item.job?.cancel()
-        for (item in ready.filter { it.origin == origin }) {
-            ready -= item
-            discard(item)
-        }
+        drop(ready.filter { it.origin == origin })
         saving?.takeIf { it.origin == origin }?.let {
-            // The system's picker stays; what it makes is deleted ([picked]).
+            // The system's picker stays; the user hears that the file is gone ([picked]).
             saving = null
             discard(it)
         }
@@ -189,13 +257,15 @@ class Downloads(
 
     /** Shows what comes next. */
     private fun settle() {
-        if (running.isEmpty()) {
+        look()
+        if (running.none { !it.hidden }) {
             slow = false
             detached()
         }
         val screen = screen()?.takeIf { it.canShow } ?: return
         if (saving != null) return
-        val item = ready.removeFirstOrNull() ?: return
+        val item = ready.firstOrNull { !it.hidden } ?: return
+        ready -= item
         saving = item
         // An ending the system does not know keeps the name as it is.
         val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(item.file.extension.lowercase()) ?: "application/octet-stream"
@@ -210,38 +280,57 @@ class Downloads(
         val item = saving
         saving = null
         if (uri == null) {
-            item?.let(::discard)
+            item?.let {
+                discard(it)
+                dropWaiting(it.page)
+            }
             return settle()
         }
         scope.launch {
-            val copied = item != null && withContext(Dispatchers.IO) { copy(item.file, uri) }
-            if (!copied) withContext(Dispatchers.IO) { delete(uri) }
-            if (item != null) {
-                if (!copied) failed(item.file.name, text(R.string.download_not_saved))
-                discard(item)
-            }
+            val why = withContext(Dispatchers.IO) { save(item?.file, uri) }
+            if (why != null) failed(item?.file?.name, text(why))
+            item?.let(::discard)
             settle()
         }
     }
 
-    private fun copy(file: File, uri: Uri): Boolean =
-        try {
-            val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("no stream")
-            out.use { file.inputStream().use { input -> input.copyTo(it) } }
-            true
-        } catch (error: Exception) {
-            // A provider may throw anything.
-            Log.w(TAG, "a download could not be saved: $error")
-            false
+    /**
+     * Writes [file] into the document [uri] the user picked, and answers why
+     * not. It is gone when the app ended, or the user signed out, before they
+     * picked. The document may be a file of theirs to write over: only one
+     * that held nothing is taken away again.
+     */
+    private fun save(file: File?, uri: Uri): Int? {
+        val empty = isEmpty(uri)
+        val why =
+            if (file?.isFile != true) {
+                R.string.download_gone
+            } else {
+                try {
+                    file.inputStream().use { input ->
+                        val out = context.contentResolver.openOutputStream(uri, "wt") ?: throw IOException("no stream")
+                        out.use { input.copyTo(it) }
+                    }
+                    return null
+                } catch (error: Exception) {
+                    // A provider may throw anything.
+                    Log.w(TAG, "a download could not be saved: $error")
+                    R.string.download_not_saved
+                }
+            }
+        if (empty) {
+            runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                .onFailure { Log.w(TAG, "an empty file stays: $it") }
         }
-
-    /** The empty file the picker made goes. */
-    private fun delete(uri: Uri) {
-        runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }.onFailure { Log.w(TAG, "an empty file stays: $it") }
+        return why
     }
 
+    /** Whether the document is known to hold nothing, as one the picker just made. */
+    private fun isEmpty(uri: Uri): Boolean =
+        runCatching { context.contentResolver.openInputStream(uri)?.use { it.read() < 0 } }.getOrNull() ?: false
+
     private fun showProgress() {
-        if (!slow || running.isEmpty() || progress != null) return
+        if (!slow || running.none { !it.hidden } || progress != null) return
         val activity = screen()?.takeIf { it.canShow }?.activity ?: return
         progress =
             AlertDialog.Builder(activity)
@@ -249,7 +338,10 @@ class Downloads(
                 .setCancelable(false)
                 .setNegativeButton(HostText.get(activity, R.string.cancel)) { _, _ ->
                     progress = null
-                    for (item in running.toList()) item.job?.cancel()
+                    for (item in running.filter { !it.hidden }) {
+                        item.job?.cancel()
+                        dropWaiting(item.page)
+                    }
                 }
                 .show()
     }
@@ -260,11 +352,14 @@ class Downloads(
         /** What a file is called until it is whole. */
         const val PARTIAL = "partial"
 
-        /** How many files may be on their way at once: a page cannot fill the device. */
+        /** How many files of one page, or of the UI, may be on their way at once: none can fill the device. */
         private const val MOST = 20
 
         /** How long a download runs before it shows. */
         private const val QUIET_MILLIS = 700L
+
+        /** How often the hidden pages are looked at. */
+        private const val LOOK_MILLIS = 500L
 
         /** No download runs longer; the user stops one before. */
         private const val LIMIT_MILLIS = 24 * 60 * 60 * 1000L

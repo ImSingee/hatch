@@ -96,6 +96,15 @@ pub const SIGNED_IN_HANDLED: [&str; 17] = [
     WIDGETS_REFRESH,
 ];
 
+/// The calls refused in an application of one App, whose instance is the
+/// App's.
+pub const NOT_STANDALONE: [&str; 4] = [
+    INSTANCES_ADD,
+    INSTANCES_REMOVE,
+    INSTANCES_SELECT,
+    INSTANCES_CHOOSE,
+];
+
 /// The optional capabilities (`hello`'s `capabilities`) of the picker engine.
 pub const PICKER_CAPABILITIES: [&str; 2] = ["url.open", "instances"];
 

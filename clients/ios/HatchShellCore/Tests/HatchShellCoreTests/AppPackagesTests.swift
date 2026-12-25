@@ -240,8 +240,7 @@ final class AppPackagesTests: XCTestCase {
     /// newer build was accepted since; one whose file is gone cannot be
     /// checked, which counts as revoked.
     func testTellsWhetherARunningBuildIsRevoked() async throws {
-        _ = try await open()
-        let running = RunningPackage(appId: "a1", build: 1)
+        let running = try await packages.open("a1", source.app, source: source).running
         var revoked = await packages.revoked(running)
         XCTAssertFalse(revoked)
         let kept = root.appendingPathComponent("apps/a1/1.nshpkg")
@@ -259,12 +258,27 @@ final class AppPackagesTests: XCTestCase {
         XCTAssertTrue(revoked)
     }
 
+    /// The instance signs a build again after its key was revoked, and an open
+    /// downloads it: what runs is still the revoked one, though the file of
+    /// its build number passes now.
+    func testABuildSignedAgainDoesNotClearTheOneThatRuns() async throws {
+        let running = try await packages.open("a1", source.app, source: source).running
+        XCTAssertEqual(running.build, 1)
+        source.trust.revoke("k1")
+        source.package.key = "k2"
+        let again = try await packages.open("a1", source.app, source: source).running
+        XCTAssertEqual(again.build, running.build)
+        var revoked = await packages.revoked(running)
+        XCTAssertTrue(revoked)
+        revoked = await packages.revoked(again)
+        XCTAssertFalse(revoked)
+    }
+
     /// A list the store took but could not save still ends what runs on a
     /// key it revokes: the check is given the list itself.
     func testARevocationTheStoreCouldNotSaveStillCounts() async throws {
         source.trust.revoke("k9")
-        _ = try await open()
-        let running = RunningPackage(appId: "a1", build: 1)
+        let running = try await packages.open("a1", source.app, source: source).running
         let state = root.appendingPathComponent("instance/trust/nsh-trust.json")
         try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: state.path)
         var given: String?
@@ -283,8 +297,7 @@ final class AppPackagesTests: XCTestCase {
     /// A root the instance dropped is not trusted again from the file kept
     /// before, when the new roots could not be kept.
     func testARootTheInstanceDroppedIsNotTrustedAgainWhenItCouldNotBeKept() async throws {
-        _ = try await open()
-        let running = RunningPackage(appId: "a1", build: 1)
+        let running = try await packages.open("a1", source.app, source: source).running
         let state = root.appendingPathComponent("instance/trust").path
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: state)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: state) }
