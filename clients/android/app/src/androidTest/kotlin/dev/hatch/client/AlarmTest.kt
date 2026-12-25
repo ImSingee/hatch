@@ -195,6 +195,32 @@ class AlarmTest {
         assertTrue(!ringing.exists())
     }
 
+    /** What rings is written as soon as that can be: a process started later neither forgets one nor rings one that was stopped. */
+    @Test
+    fun whatRingsIsWrittenOnceItCanBe() {
+        // In the way of the next write.
+        val partial = File(ringing.path + ".partial")
+        fun written() = if (ringing.exists()) (Json.parse(ringing.readText()) as List<*>).map { Alarms.decode(it as String)!!.key } else emptyList()
+        try {
+            assertTrue(partial.mkdir())
+            ring(tea)
+            assertEquals(emptyList(), written())
+            onMain { assertTrue(!app.shell.alarms.remembers(tea.first.account)) }
+            partial.delete()
+            eventually("it is written") { written() == listOf(tea.first) }
+            onMain { assertTrue(app.shell.alarms.remembers(tea.first.account)) }
+            ring(wake)
+
+            assertTrue(partial.mkdir())
+            stop(tea)
+            assertEquals(listOf(tea.first, wake.first), written())
+            partial.delete()
+            eventually("the stopped one is gone") { written() == listOf(wake.first) }
+        } finally {
+            partial.delete()
+        }
+    }
+
     private companion object {
         const val OTHER = 77
     }

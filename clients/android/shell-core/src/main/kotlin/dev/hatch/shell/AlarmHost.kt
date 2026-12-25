@@ -67,8 +67,10 @@ interface AlarmSystem {
     /** [asking]: the system's question may show, over the App that sets one. */
     suspend fun ready(asking: Boolean): AlarmReadiness
 
-    /** Rings it. False when a process started later would not know of it, since that could not be written. */
-    fun ring(key: AlarmKey, alarm: KeptAlarm): Boolean
+    fun ring(key: AlarmKey, alarm: KeptAlarm)
+
+    /** Whether a process started later would know of all of [account] that ring now; writes it down where that failed before. */
+    fun remembers(account: DeviceAccount): Boolean
 
     /** Nothing could ring it at [at]: the user is told, without a sound. */
     fun missed(key: AlarmKey, alarm: KeptAlarm, at: Long)
@@ -328,8 +330,9 @@ class AlarmHost(
     }
 
     private suspend fun dropNow(gone: (AlarmKey) -> Boolean) {
-        // Also one that rang for the last time, and is kept no more.
+        // Also one that rang for the last time, and is kept no more, but maybe in a file not written since.
         system.shown().filter(gone).forEach(system::silence)
+        writeUnwritten()
         for ((account, kept) in books.toMap()) {
             val (dropped, left) = kept.partition { gone(it.key(account)) }
             dropped.forEach { system.cancel(it.key(account)) }
@@ -357,8 +360,19 @@ class AlarmHost(
         turn.withLock { settleAll() }
     }
 
-    private suspend fun settleAll() {
+    /** Writes what could not be written before; false when some of it still cannot. */
+    suspend fun catchUp(): Boolean {
+        loaded()
+        if (unwritten.isNotEmpty()) turn.withLock { writeUnwritten() }
+        return unwritten.isEmpty()
+    }
+
+    private suspend fun writeUnwritten() {
         for (account in unwritten.toList()) keep(account, books[account].orEmpty())
+    }
+
+    private suspend fun settleAll() {
+        writeUnwritten()
         for (account in books.keys.toList()) settle(account) { true }
     }
 
@@ -368,27 +382,18 @@ class AlarmHost(
         if (user != null && user != account.user) return
         val kept = books[account].orEmpty()
         val set = mutableListOf<KeptAlarm>()
-        var handedOver = true
         val next =
             kept.mapNotNull { alarm ->
                 if (!which(alarm)) return@mapNotNull alarm
                 val settled = alarm.record.settle(now(), zone())
                 val key = alarm.key(account)
                 // Before anything is written, which may fail: an alarm is late rather than lost.
-                if (settled.rings && !system.ring(key, alarm)) handedOver = false
+                if (settled.rings) system.ring(key, alarm)
                 settled.missed?.let { system.missed(key, alarm, it) }
                 if (settled.keeps == null) system.cancel(key)
                 settled.keeps?.let { alarm.copy(record = it) }?.also(set::add)
             }
-        if (next != kept) {
-            if (handedOver) {
-                keep(account, next)
-            } else {
-                // The file is the only record of one that rings: it goes on saying so, should the process end.
-                unwritten += account
-                adopt(account, next)
-            }
-        }
+        if (next != kept) keep(account, next)
         // Denied, or no room: it stays kept, and is set once the system lets it.
         for (alarm in set) system.set(alarm.key(account), alarm.record.next)
     }
@@ -412,6 +417,8 @@ class AlarmHost(
     }
 
     private suspend fun write(account: DeviceAccount, alarms: List<KeptAlarm>) {
+        // Until then the file is the only record of it, and goes on saying that it is due.
+        if (!system.remembers(account)) throw IOException("What rings could not be written.")
         withContext(io) { files.write(AlarmFiles.Book(account, alarms)) }
         unwritten -= account
     }

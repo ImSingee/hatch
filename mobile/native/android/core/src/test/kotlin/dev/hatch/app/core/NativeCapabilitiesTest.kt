@@ -1,10 +1,12 @@
 package dev.hatch.app.core
 
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -205,12 +207,22 @@ class NativeConsentTest {
 
     @Test
     fun aFileThatCannotBeReadIsNoConsentAndSaysSo() {
-        assertTrue(store.isReadable())
+        assertEquals(emptyList(), store.entries())
         store.record("a1", "alarm", emptyMap())
-        assertTrue(store.isReadable())
-        File(directory, NativeConsentStore.FILE_NAME).writeText("")
+        val file = File(directory, NativeConsentStore.FILE_NAME)
+        assertTrue(file.setReadable(false))
         assertFalse(store.isConsented("a1", "alarm", emptyMap()))
-        assertFalse(store.isReadable())
+        assertFailsWith<IOException> { store.entries() }
+        assertFailsWith<IOException> { store.revoke("a1", "alarm") }
+        // It would replace what the others may use.
+        assertFailsWith<IOException> { store.record("a2", "alarm", emptyMap()) }
+        file.setReadable(true)
+        assertEquals(listOf("a1"), store.entries().map { it.appId })
+
+        file.writeText("")
+        assertFalse(store.isConsented("a1", "alarm", emptyMap()))
+        assertFailsWith<IOException> { store.entries() }
+        assertFailsWith<IOException> { store.revoke("a1", "alarm") }
     }
 
     @Test
@@ -264,7 +276,6 @@ class NativeConsentTest {
         ) {
             File(directory, NativeConsentStore.FILE_NAME).writeText(text)
             assertFalse(store.isConsented("a1", "alarm", emptyMap()), text)
-            assertEquals(emptyList(), store.entries(), text)
         }
         store.record("a1", "alarm", emptyMap())
         assertTrue(store.isConsented("a1", "alarm", emptyMap()))

@@ -5,6 +5,7 @@ import java.nio.file.Files
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -86,11 +87,18 @@ class NativeConsentGateTest {
             val questions = LinkedBlockingQueue<CompletableFuture<NativeConsentAnswer>>()
             val gate = NativeConsentGate(store) { _, _, _, answer -> questions.put(answer) }
             val threads = mutableListOf<Thread>()
-            val calls = List(3) { CompletableFuture.supplyAsync({ gate.decide("app1", "Notes", "alarm", emptyMap()) }, { threads += Thread(it).apply { start() } }) }
+            // Daemons, ended by the answer also where this fails: none keeps the tests from ending.
+            val calls =
+                List(3) {
+                    CompletableFuture.supplyAsync({ gate.decide("app1", "Notes", "alarm", emptyMap()) }, { threads += thread(isDaemon = true) { it.run() } })
+                }
             val question = assertNotNull(questions.poll(5, TimeUnit.SECONDS))
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
-            while (threads.any { it.state != Thread.State.WAITING }) check(System.nanoTime() < deadline) { "a call does not wait" }
-            question.complete(given)
+            try {
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                while (threads.any { it.state != Thread.State.WAITING }) check(System.nanoTime() < deadline) { "a call does not wait" }
+            } finally {
+                question.complete(given)
+            }
             assertEquals(List(3) { expected }, calls.map { it.get(5, TimeUnit.SECONDS) })
             assertEquals(0, questions.size)
         }

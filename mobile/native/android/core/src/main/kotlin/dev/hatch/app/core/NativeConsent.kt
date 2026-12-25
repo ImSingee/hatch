@@ -4,6 +4,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 import java.nio.file.StandardCopyOption
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
@@ -44,8 +45,10 @@ data class NativeConsentEntry(
  * instance and account), so signing out deletes them and another account
  * is asked again; consent belongs to the device user of that account:
  * `{ "<appId>": { "<capability>": { "params": {...}, "at":
- * "<ISO 8601>" } } }`. A file that does not parse reads as no consent;
- * every write replaces the file whole (a temporary file, then a rename).
+ * "<ISO 8601>" } } }`. While the file cannot be read or does not parse,
+ * nothing may be used, but nothing says either that a consent ended, for
+ * which what an App keeps on the device goes; every write replaces the
+ * file whole (a temporary file, then a rename).
  */
 class NativeConsentStore(directory: File, private val now: () -> Instant = Instant::now) {
     companion object {
@@ -68,10 +71,16 @@ class NativeConsentStore(directory: File, private val now: () -> Instant = Insta
     private val file = File(directory, FILE_NAME)
     private val lock = Any()
 
-    /** App id -> capability -> entry (`params`, `at`). */
-    private fun read(): MutableMap<String, MutableMap<String, Map<*, *>>> {
+    /** App id -> capability -> entry (`params`, `at`); null where the file does not parse. Throws [IOException] when it cannot be read. */
+    private fun read(): MutableMap<String, MutableMap<String, Map<*, *>>>? {
         val out = linkedMapOf<String, MutableMap<String, Map<*, *>>>()
-        val document = runCatching { Json.parse(file.readText()) as? Map<*, *> }.getOrNull() ?: return out
+        val text =
+            try {
+                Files.readAllBytes(file.toPath()).decodeToString()
+            } catch (_: NoSuchFileException) {
+                return out
+            }
+        val document = runCatching { Json.parse(text) as? Map<*, *> }.getOrNull() ?: return null
         for ((appId, value) in document) {
             if (appId !is String) continue
             val capabilities = value as? Map<*, *> ?: continue
@@ -107,23 +116,22 @@ class NativeConsentStore(directory: File, private val now: () -> Instant = Insta
         }
     }
 
-    /**
-     * False when there is a file, but not one that says who consented: nothing may be used then, but nothing says
-     * either that a consent ended, for which what an App keeps on the device goes.
-     */
-    fun isReadable(): Boolean =
-        synchronized(lock) { !file.exists() || runCatching { Json.parse(file.readText()) is Map<*, *> }.getOrDefault(false) }
+    private fun known() = read() ?: throw IOException("The consents are damaged.")
 
-    fun isConsented(appId: String, capability: String, scope: Map<String, List<String>>): Boolean =
+    fun isConsented(appId: String, capability: String, scope: Map<String, List<String>>): Boolean = stands(appId, capability, scope) == true
+
+    /** Whether the consent stands; null when the file does not say. */
+    fun stands(appId: String, capability: String, scope: Map<String, List<String>>): Boolean? =
         synchronized(lock) {
-            val entry = read()[appId]?.get(capability) ?: return false
+            val document = runCatching { read() }.getOrNull() ?: return null
+            val entry = document[appId]?.get(capability) ?: return false
             NativeConsent.covers(params(entry["params"]), scope)
         }
 
-    /** Adds `scope` to what the App's consent to `capability` covers. */
+    /** Adds `scope` to what the App's consent to `capability` covers. A damaged file starts anew; throws [IOException] when it cannot be read or written. */
     fun record(appId: String, capability: String, scope: Map<String, List<String>>) {
         synchronized(lock) {
-            val document = read()
+            val document = read() ?: linkedMapOf()
             val merged = params(document[appId]?.get(capability)?.get("params")).toMutableMap()
             for ((name, values) in scope) merged[name] = (merged[name].orEmpty() + values).distinct().sorted()
             document.getOrPut(appId) { linkedMapOf() }[capability] = mapOf("params" to merged, "at" to now().toString())
@@ -134,8 +142,7 @@ class NativeConsentStore(directory: File, private val now: () -> Instant = Insta
     /** Throws [IOException] when it may still stand: it could not be written, or the file not be read. */
     fun revoke(appId: String, capability: String) {
         synchronized(lock) {
-            if (!isReadable()) throw IOException("The consents cannot be read.")
-            val document = read()
+            val document = known()
             val capabilities = document[appId] ?: return
             if (capabilities.remove(capability) == null) return
             if (capabilities.isEmpty()) document.remove(appId)
@@ -145,15 +152,15 @@ class NativeConsentStore(directory: File, private val now: () -> Instant = Insta
 
     fun revokeApp(appId: String) {
         synchronized(lock) {
-            val document = read()
+            val document = known()
             if (document.remove(appId) != null) write(document)
         }
     }
 
-    /** Every consent, for the shell's settings, by App and capability. */
+    /** Every consent, for the shell's settings, by App and capability. Throws [IOException] when the file does not say: that is not none. */
     fun entries(): List<NativeConsentEntry> =
         synchronized(lock) {
-            read()
+            known()
                 .flatMap { (appId, capabilities) ->
                     capabilities.map { (capability, entry) ->
                         NativeConsentEntry(

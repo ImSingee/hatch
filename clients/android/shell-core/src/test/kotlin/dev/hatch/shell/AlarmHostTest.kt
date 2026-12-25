@@ -52,11 +52,12 @@ class AlarmHostTest {
             return AlarmReadiness(state)
         }
 
-        override fun ring(key: AlarmKey, alarm: KeptAlarm): Boolean {
+        override fun ring(key: AlarmKey, alarm: KeptAlarm) {
             rang += "${alarm.appName}: ${alarm.record.alarm.title}"
             up += key
-            return writes
         }
+
+        override fun remembers(account: DeviceAccount) = writes || up.none { it.account == account }
 
         override fun missed(key: AlarmKey, alarm: KeptAlarm, at: Long) {
             missed += "${alarm.record.alarm.id} $at"
@@ -378,10 +379,32 @@ class AlarmHostTest {
         host.fired(key("tea"))
         assertEquals(listOf("Notes: tea"), system.rang)
         assertFalse(host.any)
+        // Nor is it let go of by what is written next, while that is still so.
+        host.settle()
+        assertEquals("internal", code { host.set(at("wake", 60)) })
         // The process ended as it rang.
         system.up.clear()
+        val next = host()
+        next.loaded()
+        assertEquals(listOf("Notes: tea", "Notes: tea"), system.rang)
+
+        system.writes = true
+        next.settle()
         host().loaded()
         assertEquals(listOf("Notes: tea", "Notes: tea"), system.rang)
+    }
+
+    @Test
+    fun `one that rings and cannot be told of keeps no other from going`() = runTest {
+        val host = host()
+        host.set(at("tea", 5))
+        time += 5 * MINUTE
+        system.writes = false
+        host.fired(key("tea"))
+        host.signedOut(ORIGIN)
+        assertEquals(emptySet(), system.shown())
+        host().loaded()
+        assertEquals(listOf("Notes: tea"), system.rang)
     }
 
     @Test

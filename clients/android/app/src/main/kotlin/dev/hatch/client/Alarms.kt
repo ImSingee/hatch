@@ -85,6 +85,9 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
     var notice = NOTICES.first()
         private set
 
+    /** Whether [rung] says what rings. */
+    private var written = true
+
     /** When each of them stops by itself, as `SystemClock.elapsedRealtime`. */
     private val ends = mutableMapOf<AlarmKey, Long>()
     private var watching: Job? = null
@@ -102,7 +105,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
             AlarmFiles(apps),
             shell.scope,
             shell.instances::session,
-            { account, appId -> if (consents(account).isReadable()) consented(account, appId) else null },
+            { account, appId -> consents(account).stands(appId, AlarmHost.CAPABILITY, emptyMap()) },
             this,
             signingOut = { it in shell.instances.interruptedSignOuts },
             failed = { Log.e(TAG, "what the device keeps of the alarms is not up to date", it) },
@@ -243,26 +246,27 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         )
     }
 
-    override fun ring(key: AlarmKey, alarm: KeptAlarm): Boolean {
+    override fun ring(key: AlarmKey, alarm: KeptAlarm) {
         channels()
         val now = System.currentTimeMillis()
         // Nobody could stop it, or tell what sounds.
         if (!mayShow()) {
             missed(key, alarm, now)
-            return true
+            return
         }
         // Late rather than twice: the one that said it was missed goes.
         manager.cancel(tag(key), ID_MISSED)
         val before = notice
         notice = NOTICES.first { it != before }
-        val written = rings(ringing.value.filterNot { it.key == key } + Shown(key, alarm, now))
+        rings(ringing.value.filterNot { it.key == key } + Shown(key, alarm, now))
         ends[key] = SystemClock.elapsedRealtime() + AlarmRecord.LATE_MILLIS
         show()
         // Where it is the service's, that lets go of it.
         manager.cancel(before)
         sounds()
-        return written
     }
+
+    override fun remembers(account: DeviceAccount): Boolean = written || ringing.value.none { it.key.account == account } || keepRinging()
 
     /** What rang as the process ended goes on, for what is left of its time. */
     private fun goOn() {
@@ -298,12 +302,20 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         awake?.acquire(AlarmRecord.LATE_MILLIS + LEEWAY)
         // It starts the sound itself: Android hears an app in the background only with its service.
         if (!AlarmService.start(app)) sound.start()
-        if (watching?.isActive == true) return
+        watch()
+    }
+
+    /** Ends each when its time is up, and writes what could not be written: one that was stopped would ring again in a process started later. */
+    private fun watch() {
+        // It may be waiting for the longer time.
+        watching?.cancel()
         watching =
             shell.scope.launch {
-                while (ringing.value.isNotEmpty()) {
-                    delay(CHECK_MILLIS)
+                while (true) {
+                    delay(if (ringing.value.isEmpty()) RETRY_MILLIS else CHECK_MILLIS)
                     expire()
+                    val caughtUp = (written || keepRinging()) && host.catchUp()
+                    if (caughtUp && ringing.value.isEmpty()) break
                 }
             }
     }
@@ -314,28 +326,29 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
 
     private fun over(key: AlarmKey) = ends[key]?.let { SystemClock.elapsedRealtime() >= it } == true
 
-    /** False when a process started later would not know it. */
-    private fun rings(all: List<Shown>): Boolean {
+    private fun rings(all: List<Shown>) {
         mutableRinging.value = all
         ends.keys.retainAll(all.map { it.key }.toSet())
-        val written = keepRinging(all)
+        if (!keepRinging()) watch()
         if (all.isEmpty()) {
             sounding = false
             sound.stop()
             awake?.release()
         }
-        return written
     }
 
     /** At once: the host's own record lets go of one that rings right after. With none left the file goes, for which a full disk has room. */
-    private fun keepRinging(all: List<Shown>): Boolean =
+    private fun keepRinging(): Boolean {
+        val all = ringing.value
         try {
             if (all.isNotEmpty()) AlarmFiles.replace(rung, Json.stringify(all.map(::encode))) else if (rung.exists() && !rung.delete()) throw IOException("Could not delete $rung.")
-            true
+            written = true
         } catch (error: IOException) {
             Log.e(TAG, "a process started later would not know what rings", error)
-            false
+            written = false
         }
+        return written
+    }
 
     private fun keptRinging(): List<Shown> =
         runCatching { (Json.parse(rung.readText()) as List<*>).mapNotNull { decode(it as String) } }.getOrDefault(emptyList())
@@ -473,6 +486,9 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         /** What rings, in [Context.getNoBackupFilesDir]. */
         const val RINGING_FILE = "ringing.json"
         private const val CHECK_MILLIS = 1_000L
+
+        /** With nothing left to ring. */
+        private const val RETRY_MILLIS = 30_000L
         private const val LEEWAY = 60_000L
 
         /** The sensitive capabilities this device offers Apps. */
