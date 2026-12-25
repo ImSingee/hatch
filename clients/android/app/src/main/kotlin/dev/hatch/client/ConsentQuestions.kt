@@ -1,24 +1,32 @@
 package dev.hatch.client
 
 import android.app.AlertDialog
+import android.content.DialogInterface
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import androidx.lifecycle.Lifecycle
 import dev.hatch.app.core.NativeConsentAnswer
 import dev.hatch.app.core.NativeConsentPrompt
 import dev.hatch.shell.AlarmHost
 import dev.hatch.shell.InstanceOrigin
+import dev.hatch.shell.SteadyFocus
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
 
 /**
  * Asks the device's user whether an App may use a sensitive capability
  * (`docs/app-native-runtime.md`, "Device consent"): in the host's own
- * dialog, which names the App, over the App they look at, one at a time.
+ * dialog, which names the App, over the App they look at, one at a time. It
+ * goes unanswered with the App, and takes an answer only once the user had
+ * it before them for a moment ([SteadyFocus]): the App says when it appears,
+ * and could cover it.
  * On the main thread, but for [Run.ask].
  */
 class ConsentQuestions(private val shell: Shell) {
-    private class Question(val run: Run, val dialog: AlertDialog, val answer: CompletableFuture<NativeConsentAnswer>)
+    private class Question(val run: Run, val dialog: AlertDialog, val answer: CompletableFuture<NativeConsentAnswer>) {
+        val focus = SteadyFocus(SystemClock::uptimeMillis)
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private var open: Question? = null
@@ -40,12 +48,20 @@ class ConsentQuestions(private val shell: Shell) {
         /** The App ended: its question goes unanswered, before anything else happens to what the device keeps of it. */
         fun end() {
             ended = true
+            left()
+        }
+
+        /** The App is not on screen any more. */
+        fun left() {
             open?.takeIf { it.run === this }?.let {
                 // First: a tap on the dialog the system still delivers changes nothing any more.
                 it.answer.complete(NativeConsentAnswer.UNANSWERED)
                 it.dialog.dismiss()
             }
         }
+
+        val stays: Boolean
+            get() = !ended && onScreen()
     }
 
     private fun show(run: Run, origin: String, appName: String, capability: String, answer: CompletableFuture<NativeConsentAnswer>): Boolean {
@@ -70,10 +86,34 @@ class ConsentQuestions(private val shell: Shell) {
             open = null
             answer.complete(NativeConsentAnswer.UNANSWERED)
         }
-        open = Question(run, dialog, answer)
+        val question = Question(run, dialog, answer)
+        open = question
         dialog.show()
-        // No tap counts while another app draws over it.
-        dialog.window?.decorView?.filterTouchesWhenObscured = true
+        dialog.window?.decorView?.let {
+            // No tap counts while another app draws over it.
+            it.filterTouchesWhenObscured = true
+            it.viewTreeObserver.addOnWindowFocusChangeListener { focused ->
+                question.focus.changed(focused)
+                arm(question)
+            }
+        }
+        watch(question)
         return true
+    }
+
+    /** Lets the user answer once they can have seen the question, and closes it as the App leaves the screen. */
+    private fun watch(question: Question) {
+        if (open !== question) return
+        if (!question.run.stays) return question.run.left()
+        arm(question)
+        main.postDelayed({ watch(question) }, CHECK_MILLIS)
+    }
+
+    private fun arm(question: Question) {
+        for (button in listOf(DialogInterface.BUTTON_NEGATIVE, DialogInterface.BUTTON_POSITIVE)) question.dialog.getButton(button)?.isEnabled = question.focus.steady
+    }
+
+    private companion object {
+        const val CHECK_MILLIS = 100L
     }
 }

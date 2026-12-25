@@ -33,6 +33,7 @@ import dev.hatch.shell.GlanceTaps
 import dev.hatch.shell.InstanceGlanceSource
 import dev.hatch.shell.LatestSetting
 import dev.hatch.shell.NotificationAsk
+import dev.hatch.shell.WantedByAny
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -177,15 +178,13 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
     /** Whether the periodic work is there. */
     private val scheduled = LatestSetting(shell.scope) { withContext(Dispatchers.Default) { GlanceRefreshWorker.schedule(app, it) } }
 
-    private var needed = false
+    /** Neither says no for the other, which may still be reading what it keeps. */
+    private val refresh = WantedByAny(setOf(GLANCES, ALARMS), scheduled::set)
 
-    override fun refreshNeeded(needed: Boolean) {
-        this.needed = needed
-        schedule()
-    }
+    override fun refreshNeeded(needed: Boolean) = refresh.say(GLANCES, needed)
 
     /** The same work learns whether the Apps with alarms may still have them. */
-    fun schedule() = scheduled.set(needed || shell.alarms.host.any)
+    fun refreshForAlarms(needed: Boolean) = refresh.say(ALARMS, needed)
 
     // The notification permission
 
@@ -215,6 +214,8 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
         get() = device.asked
 
     companion object {
+        private const val GLANCES = "glances"
+        private const val ALARMS = "alarms"
         const val NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
         private const val ASKED = "asked-for-notifications"
         private const val TAG = "HatchGlances"

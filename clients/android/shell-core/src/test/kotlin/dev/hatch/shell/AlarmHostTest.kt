@@ -74,6 +74,7 @@ class AlarmHostTest {
     private var consent = true
     private var time = 1_798_192_800_000 // 2026-12-25 10:00 UTC
     private val any = mutableListOf<Boolean>()
+    private val failures = mutableListOf<Exception>()
     private val avery = DeviceAccount(ORIGIN, "u1")
     private val notes = AppScope.of("notes", "dep1", emptyMap(), false, NativeGrants.NONE, "Notes")!!
 
@@ -94,6 +95,7 @@ class AlarmHostTest {
             zone = { ZoneId.of("UTC") },
             // Apart, so that a change waits for its write as on a device.
             io = StandardTestDispatcher(testScheduler),
+            failed = { failures += it },
             anyChanged = { any += it },
         )
 
@@ -166,6 +168,57 @@ class AlarmHostTest {
         host.remove(avery, "notes", "tea")
         assertEquals(emptySet(), system.up)
         assertEquals("invalid_argument", code { host.set(Alarm("past", "Past", time, null, emptyList())) })
+    }
+
+    @Test
+    fun `a repeating alarm minutes late rings, also when an earlier one was missed`() = runTest {
+        val first = host().set(Alarm("wake", "Wake", null, "07:00", (1..7).toList())).next
+        time = first + 24 * 60 * MINUTE + 5 * MINUTE
+        val host = host()
+        host.loaded()
+        assertEquals(listOf("Notes: Wake"), system.rang)
+        assertEquals(listOf("wake $first"), system.missed)
+        assertEquals(first + 48 * 60 * MINUTE, host.list(avery, "notes").single().next)
+    }
+
+    @Test
+    fun `a removal that is not written fails, and the alarm stays as the next start finds it`() = runTest {
+        val host = host()
+        host.set(at("tea", 5))
+        host.set(at("egg", 9))
+        val directory = apps.walk().single { it.name == "alarms.json" }.parentFile
+        assertTrue(directory.setWritable(false))
+        // It rings: that ends, whatever becomes of the rest.
+        system.up += key("tea")
+        assertEquals("internal", code { host.remove(avery, "notes", "tea") })
+        assertEquals(emptySet(), system.up)
+        directory.setWritable(true)
+        assertEquals(listOf("tea", "egg"), host.list(avery, "notes").map { it.alarm.id })
+        assertEquals(setOf(key("tea"), key("egg")), system.set.keys)
+        host.remove(avery, "notes", "tea")
+        assertEquals(setOf(key("egg")), system.set.keys)
+    }
+
+    @Test
+    fun `alarms whose consent ended while they could not be written are gone at the next start`() = runTest {
+        host().set(at("tea", 5))
+        system.up += key("tea")
+        consent = false
+        val host = host()
+        host.loaded()
+        assertEquals(emptyMap(), system.set)
+        assertEquals(emptySet(), system.up)
+        assertFalse(host.any)
+        consent = true
+        assertFalse(host().also { it.loaded() }.any)
+    }
+
+    @Test
+    fun `a record that cannot be read is said to be lost`() = runTest {
+        host().set(at("tea", 5))
+        apps.walk().single { it.name == "alarms.json" }.writeText("")
+        assertFalse(host().also { it.loaded() }.any)
+        assertEquals(1, failures.size)
     }
 
     @Test

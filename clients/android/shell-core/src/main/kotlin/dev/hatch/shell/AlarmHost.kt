@@ -9,6 +9,7 @@ import dev.hatch.app.core.Json
 import dev.hatch.app.core.NativeCapabilityHandler
 import dev.hatch.app.core.PlatformException
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.time.ZoneId
 import kotlin.coroutines.CoroutineContext
@@ -88,14 +89,19 @@ class AlarmFiles(private val apps: File) {
     private fun file(account: DeviceAccount) =
         File(AppStorage.accountDirectory(File(apps, InstanceKeys.of(account.origin)), AppStorage.accountKey(account.user)), FILE)
 
-    /** Of every instance and account; not what a sign-out moved aside. */
-    fun readAll(): List<Book> =
+    /** Of every instance and account; not what a sign-out moved aside. One that cannot be read is [failed], and left out. */
+    fun readAll(failed: (Exception) -> Unit): List<Book> =
         apps.listFiles(File::isDirectory).orEmpty()
             .flatMap { File(it, "accounts").listFiles(File::isDirectory).orEmpty().toList() }
             .mapNotNull { directory ->
-                val file = File(directory, FILE)
-                // A file under another account's or instance's name is nobody's.
-                runCatching { read(Json.parse(file.readText()) as Map<*, *>) }.getOrNull()?.takeIf { file(it.account) == file }
+                val file = File(directory, FILE).takeIf(File::exists) ?: return@mapNotNull null
+                try {
+                    // A file under another account's or instance's name is nobody's.
+                    read(Json.parse(file.readText()) as Map<*, *>).takeIf { file(it.account) == file }
+                } catch (error: Exception) {
+                    failed(IOException("The alarms in $file cannot be read.", error))
+                    null
+                }
             }
 
     private fun read(map: Map<*, *>): Book =
@@ -121,7 +127,7 @@ class AlarmFiles(private val apps: File) {
         val parent = file.parentFile!!
         if (!parent.isDirectory && !parent.mkdirs()) throw IOException("Could not make the account's directory.")
         val partial = File(parent, "$FILE.partial")
-        partial.writeText(
+        val text =
             Json.stringify(
                 mapOf(
                     "origin" to book.account.origin,
@@ -129,7 +135,11 @@ class AlarmFiles(private val apps: File) {
                     "alarms" to book.alarms.map { mapOf("app" to it.appId, "appName" to it.appName, "slug" to it.slug, "record" to it.record.json()) },
                 )
             )
-        )
+        FileOutputStream(partial).use {
+            it.write(text.toByteArray())
+            // The only record of them: the name must not reach the disk before what is in it.
+            it.fd.sync()
+        }
         if (!partial.renameTo(file)) throw IOException("Could not keep the account's alarms.")
     }
 
@@ -174,11 +184,20 @@ class AlarmHost(
     private val loading: Deferred<Unit> =
         scope.async {
             turn.withLock {
-                for (book in withContext(io) { files.readAll() }) books[book.account] = book.alarms
+                for (book in withContext(io) { files.readAll(failed) }) books[book.account] = book.alarms
+                dropWithoutConsent()
                 settleAll()
                 anyChanged(any)
             }
         }
+
+    /** The consent ended, and the alarms could not be written then, or the process ended first. */
+    private suspend fun dropWithoutConsent() {
+        val held = books.flatMap { (account, alarms) -> alarms.map { it.key(account) } } + system.shown()
+        val apps = held.map { it.account to it.appId }.toSet()
+        val without = withContext(io) { apps.filterNot { (account, app) -> consented(account, app) } }.toSet()
+        if (without.isNotEmpty()) dropNow { it.account to it.appId in without }
+    }
 
     /** Returns once what the device kept is read, and what came due meanwhile rang. */
     suspend fun loaded() = loading.await()
@@ -247,10 +266,23 @@ class AlarmHost(
         return books[account].orEmpty().filter { it.appId == appId }.map { it.record }.sortedBy { it.next }
     }
 
-    /** Removes the alarm, also one that rings now. */
+    /** Removes the alarm, also one that rings now. Throws [PlatformException] when it stays, since that could not be written. */
     suspend fun remove(account: DeviceAccount, appId: String, id: String) {
         val key = AlarmKey(account, appId, id)
-        drop { it == key }
+        loaded()
+        turn.withLock {
+            if (key in system.shown()) system.silence(key)
+            val kept = books[account].orEmpty()
+            val left = kept.filterNot { it.key(account) == key }
+            if (left.size == kept.size) return
+            try {
+                save(account, left)
+            } catch (error: IOException) {
+                failed(error)
+                throw PlatformException("internal", message = "The device could not remove the alarm.")
+            }
+            system.cancel(key)
+        }
     }
 
     suspend fun ready(): AlarmReadiness = system.ready(asking = false)
@@ -279,14 +311,16 @@ class AlarmHost(
 
     private suspend fun drop(gone: (AlarmKey) -> Boolean) {
         loaded()
-        turn.withLock {
-            // Also one that rang for the last time, and is kept no more.
-            system.shown().filter(gone).forEach(system::silence)
-            for ((account, kept) in books.toMap()) {
-                val (dropped, left) = kept.partition { gone(it.key(account)) }
-                dropped.forEach { system.cancel(it.key(account)) }
-                if (dropped.isNotEmpty()) keep(account, left)
-            }
+        turn.withLock { dropNow(gone) }
+    }
+
+    private suspend fun dropNow(gone: (AlarmKey) -> Boolean) {
+        // Also one that rang for the last time, and is kept no more.
+        system.shown().filter(gone).forEach(system::silence)
+        for ((account, kept) in books.toMap()) {
+            val (dropped, left) = kept.partition { gone(it.key(account)) }
+            dropped.forEach { system.cancel(it.key(account)) }
+            if (dropped.isNotEmpty()) keep(account, left)
         }
     }
 
