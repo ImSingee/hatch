@@ -24,17 +24,34 @@ import { View, host, safeArea, untracked } from 'nsh';
 
 type Step = 'first' | 'pushed' | 'strip' | 'gone';
 
+/** How long a step stays after its last height, for a second one to come. */
+const QUIET = 1500;
+
 const stack = createNavStack<{ name: string }>([{ name: 'first' }]);
 const step = signal<Step>('first');
 const strip = () => step() === 'strip';
 
-setTimeout(() => {
-  step.set('pushed');
-  stack.push({ name: 'pushed' });
-}, 1500);
-setTimeout(() => step.set('strip'), 3500);
-setTimeout(() => step.set('gone'), 5000);
-setTimeout(() => host.post('test.done', { top: safeArea().top }), 6500);
+/** What follows each step. */
+const next: Record<Step, () => void> = {
+  first: () => {
+    step.set('pushed');
+    stack.push({ name: 'pushed' });
+  },
+  pushed: () => step.set('strip'),
+  strip: () => step.set('gone'),
+  gone: () => host.post('test.done', { top: safeArea().top }),
+};
+
+// A step ends once it was laid out and then kept its height: a slow machine
+// takes seconds to show a page. One that is never laid out stays, and the
+// test's own time limit ends it.
+let quiet: ReturnType<typeof setTimeout> | undefined;
+const heard = (height: number) => {
+  const at = untracked(step);
+  host.post('test.layout', { page: at, height });
+  clearTimeout(quiet);
+  quiet = setTimeout(next[at], QUIET);
+};
 
 mount(() => {
   const pane = currentPane();
@@ -58,10 +75,7 @@ mount(() => {
                   onLayout={(event) => {
                     // The page on top only.
                     if (route !== untracked(stack.routes).at(-1)) return;
-                    host.post('test.layout', {
-                      page: untracked(step),
-                      height: Math.round(event.bounds.size.height),
-                    });
+                    heard(Math.round(event.bounds.size.height));
                   }}
                 >
                   <Text>{route.name}</Text>
