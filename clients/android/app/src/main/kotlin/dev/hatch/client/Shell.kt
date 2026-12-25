@@ -19,6 +19,7 @@ import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.PlatformUiGrant
 import dev.hatch.app.core.StrictJson
 import dev.hatch.app.core.UrlConnectionTransport
+import dev.hatch.shell.AppEngine
 import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.WaitingAlert
 import dev.hatch.shell.WidgetWebDataOwner
@@ -48,7 +49,6 @@ import dev.hatch.shell.RefreshSchedule
 import dev.hatch.shell.Role
 import dev.hatch.shell.ShellServices
 import dev.hatch.shell.SystemClock
-import dev.hatch.shell.TaskEngine
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -397,9 +397,15 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             }
         }
 
-    /** Where a background task of the App runs now. */
-    fun taskEngine(origin: String, appId: String): TaskEngine =
-        engine?.takeIf { (it.role as? Role.SignedIn)?.origin == origin }?.taskEngine(appId) ?: TaskEngine.Own
+    /** What runs the App now. */
+    fun appEngine(origin: String, appId: String): AppEngine = engineOf(origin)?.appEngine(appId) ?: AppEngine.None
+
+    /** Returns once the App that starts now runs or failed to. */
+    suspend fun appStarted(origin: String, appId: String) {
+        engineOf(origin)?.appStarted(appId)
+    }
+
+    private fun engineOf(origin: String) = engine?.takeIf { (it.role as? Role.SignedIn)?.origin == origin }
 
     /** An App's call was refused the session's [token]: the session ended, and the picker starts. */
     fun appsUnauthorized(origin: String, token: String) {

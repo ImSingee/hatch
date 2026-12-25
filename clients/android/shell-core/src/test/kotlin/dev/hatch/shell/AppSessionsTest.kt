@@ -11,10 +11,16 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 
@@ -153,22 +159,38 @@ class AppSessionsTest {
 
     /** Only one engine of an App runs: a background task goes to the open one. */
     @Test
-    fun aBackgroundTaskRunsInTheOpenApp() = runTest {
+    fun whatRunsAnApp() = runTest {
         val sessions = sessions()
-        assertEquals(TaskEngine.Own, sessions.taskEngine("a1"))
+        assertEquals(AppEngine.None, sessions.engine("a1"))
         launcher.gate = CompletableDeferred()
-        val open = backgroundScope.async { sessions.open(AppOpenRequest("a1")) }
+        // Its caller hears of its end after whoever else waits for it.
+        val late =
+            object : CoroutineDispatcher() {
+                override fun dispatch(context: CoroutineContext, block: Runnable) {
+                    backgroundScope.launch { delay(100).also { block.run() } }
+                }
+            }
+        val open = backgroundScope.async(late) { sessions.open(AppOpenRequest("a1")) }
+        advanceTimeBy(101)
+        assertEquals(AppEngine.Starting, sessions.engine("a1"))
+        // Whoever waits for the App may give up before it runs, and the App goes on.
+        val impatient = backgroundScope.async { sessions.started("a1") }
+        val patient = backgroundScope.async { sessions.started("a1").let { sessions.engine("a1") } }
         runCurrent()
-        assertEquals(TaskEngine.Busy, sessions.taskEngine("a1"))
+        impatient.cancel()
+        runCurrent()
+        assertEquals(AppEngine.Starting, sessions.engine("a1"))
         launcher.gate!!.complete(Unit)
+        val found = patient.await()
+        assertEquals(AppEngine.Open(launcher.runners[0]), found)
         open.await()
-        assertEquals(TaskEngine.Open(launcher.runners[0]), sessions.taskEngine("a1"))
-        // A Desk widget's engine runs no tasks.
+        assertEquals(AppEngine.Open(launcher.runners[0]), sessions.engine("a1"))
+        // A Desk widget's engine is not the App's.
         assertNotNull(id(sessions.open(widget("a2", "p1"))))
-        assertEquals(TaskEngine.Own, sessions.taskEngine("a2"))
+        assertEquals(AppEngine.None, sessions.engine("a2"))
         // Its background minutes passed while nothing looked: it is not open any more.
         clock += 24 * 3_600_000
-        assertEquals(TaskEngine.Own, sessions.taskEngine("a1"))
+        assertEquals(AppEngine.None, sessions.engine("a1"))
         assertTrue(launcher.runners[0].stopped)
     }
 

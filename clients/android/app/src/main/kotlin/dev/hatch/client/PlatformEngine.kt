@@ -12,6 +12,7 @@ import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.RunLedger
 import dev.hatch.shell.AlarmHost
 import dev.hatch.shell.DeviceAccount
+import dev.hatch.shell.AppEngine
 import dev.hatch.shell.AppSessions
 import dev.hatch.shell.EngineEvents
 import dev.hatch.shell.HostEvent
@@ -24,7 +25,6 @@ import dev.hatch.shell.PlatformGrant
 import dev.hatch.shell.PlatformUiChoice
 import dev.hatch.shell.Role
 import dev.hatch.shell.StartWatch
-import dev.hatch.shell.TaskEngine
 import dev.hatch.shell.WindowFolds
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
@@ -245,7 +245,10 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                         { task -> shell.tasks.calls(account, token, task) },
                     )
                 },
-                opens = { shell.tasks.host.userOpens(origin, it) },
+                opens = {
+                    shell.tasks.host.userOpens(origin, it)
+                    shell.glances.taps.userOpens(origin, it)
+                },
                 described = {
                     shell.alarms.standing.learned(account, it)
                     shell.tasks.host.described(account, it)
@@ -269,8 +272,13 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
         readBackgroundMinutes()
     }
 
-    /** Where a background task of the App runs, while this engine has the Apps. */
-    fun taskEngine(appId: String): TaskEngine? = apps?.taskEngine(appId)
+    /** What runs the App now, while this engine has the Apps. */
+    fun appEngine(appId: String): AppEngine? = apps?.engine(appId)
+
+    /** Returns once the App that starts now runs or failed to. */
+    suspend fun appStarted(appId: String) {
+        apps?.started(appId)
+    }
 
     /** The Apps' limit for the window now: a tablet's from 600 dp on its shorter side. */
     private fun appLimit() =

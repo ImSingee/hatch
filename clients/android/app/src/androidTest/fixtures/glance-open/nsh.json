@@ -1,0 +1,13 @@
+{
+  "name": "Glance open",
+  "id": "dev.hatch.test.glance-open",
+  "version": "1.0.0",
+  "build": 1,
+  "capabilities": {
+    "host": [
+      "hatch.nav.setTitle",
+      "hatch.native.widget.actionDone",
+      "hatch.native.live-activity.actionDone"
+    ]
+  }
+}
