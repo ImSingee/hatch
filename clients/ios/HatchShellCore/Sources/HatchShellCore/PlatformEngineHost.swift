@@ -16,8 +16,11 @@ public protocol ShellServices: AnyObject {
     func open(_ url: URL, inApp: Bool) async -> Bool
     /// Shows the open source notices of what the app bundles.
     func showLicenses() -> Bool
-    /// The user's language as the instance stores it, nil to follow the device.
+    /// The user's language as the instance stores it, nil to follow the
+    /// device: kept for the engines after this one (`language`).
     func languageChanged(_ language: String?)
+    /// The language `languageChanged` gave last, for `hello`.
+    var language: String? { get }
     /// The running engine's theme was read: whether it is a dark one.
     func themeRead(isDark: Bool)
     /// The account signed out of `origin` and its App sessions ended: what
@@ -151,7 +154,7 @@ public final class PlatformEngineHost {
             events?.helloReceived(contractMajor: (contract?["major"] as? NSNumber)?.intValue)
             return HostContract.hello(
                 role: role, implemented: announcements ? Self.implemented.union([.announcements]) : Self.implemented,
-                hostName: "Hatch", hostVersion: hostVersion)
+                hostName: "Hatch", hostVersion: hostVersion, language: services?.language)
         case .sessionGet:
             return origin.map { instances.sessionAnswer(for: $0) } ?? NSNull()
         case .sessionExpired:

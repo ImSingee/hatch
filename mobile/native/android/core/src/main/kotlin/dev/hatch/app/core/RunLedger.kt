@@ -166,8 +166,7 @@ data class EngineSetup(
                 params =
                     if (widget == null) params
                     else params + mapOf("surface" to "widget:${widget.widgetId}", "units" to mapOf("w" to widget.width, "h" to widget.height)),
-                // NSH keeps `Storage` in memory and writes it back whole, so two
-                // engines never share one directory: each placement keeps its own.
+                // Placements are apart by the host contract: each keeps its own.
                 storageDirectory =
                     if (widget == null) File(accountDirectory, "storage/$appId")
                     else File(accountDirectory, "widget-storage/$appId/${widget.placementId}"),

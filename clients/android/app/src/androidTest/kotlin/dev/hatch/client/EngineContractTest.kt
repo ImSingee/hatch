@@ -160,7 +160,8 @@ class EngineContractTest {
     @Test
     fun aPackageNeedingEveryRuntimePartRuns() {
         val ran = CountDownLatch(1)
-        runFixture("parts-probe", """{"host":["hatch.theme.get"]}""", ran) { view ->
+        runFixture("parts-probe", """{"host":["hatch.theme.get","hatch.data.events"]}""", ran) { view ->
+            view.handle("hatch.data.events") { _, reply -> reply.resolve(mapOf("ok" to true, "events" to emptyList<Any>())) }
             view.handle("hatch.theme.get") { _, reply ->
                 reply.resolve(mapOf("ok" to true))
                 ran.countDown()

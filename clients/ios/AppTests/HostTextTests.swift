@@ -21,4 +21,13 @@ final class HostTextTests: XCTestCase {
         }
         XCTAssertEqual(HostText.openOnTitle.text("hatch.example"), "在 hatch.example 上打开？")
     }
+
+    /// The next launch starts in the language, and by the device again once
+    /// the user signed out.
+    func testTheLanguageOutlivesTheApp() {
+        HostText.language = "zh-CN"
+        XCTAssertEqual(HostText.keptLanguage, "zh-CN")
+        HostText.language = nil
+        XCTAssertNil(HostText.keptLanguage)
+    }
 }

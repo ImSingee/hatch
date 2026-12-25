@@ -75,6 +75,8 @@ function openErrorText(code: string, hostApps: AppsState['hostApps']): string {
         : t('apps.error.unsupportedRuntime');
     case 'package_unavailable':
       return t('apps.error.packageUnavailable');
+    case 'page_refused':
+      return t('apps.error.pageRefused');
     case 'untrusted_package':
       return t('apps.error.untrustedPackage');
     case 'incompatible_package':
