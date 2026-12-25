@@ -1395,6 +1395,10 @@ impl WebApp {
     /// page: one that reads as it gets the keyboard, which it does as the
     /// question closes, would ask without end.
     ///
+    /// What they allow is kept in the profile, which is this view's alone and
+    /// goes with it: without a kept permission, a page reads an empty text
+    /// from 5 seconds after the user's last click or key in it.
+    ///
     /// WebView2's own prompt leaves the page without the keyboard, and a page
     /// without it may not read the clipboard, allowed or not.
     fn asks_for_clipboard(
@@ -1402,10 +1406,10 @@ impl WebApp {
         args: ICoreWebView2PermissionRequestedEventArgs,
     ) -> WinResult<()> {
         // SAFETY: WebView2 calls on the event's live arguments.
-        let (url, waits) = unsafe {
-            args.cast::<ICoreWebView2PermissionRequestedEventArgs3>()?
-                .SetSavesInProfile(false)?;
-            (text(|out| args.Uri(out))?, args.GetDeferral()?)
+        let (url, saves, waits) = unsafe {
+            let saves = args.cast::<ICoreWebView2PermissionRequestedEventArgs3>()?;
+            saves.SetSavesInProfile(false)?;
+            (text(|out| args.Uri(out))?, saves, args.GetDeferral()?)
         };
         // Of a frame, WebView2 tells the origin.
         let can = self.may_show() && self.surface.borrow().may_ask(&url, true);
@@ -1421,7 +1425,13 @@ impl WebApp {
             }
             // SAFETY: WebView2 calls on the event's arguments, which its
             // deferral keeps, and completed once.
-            if let Err(error) = unsafe { args.SetState(state).and(waits.Complete()) } {
+            let told = unsafe {
+                saves
+                    .SetSavesInProfile(agreed)
+                    .and(args.SetState(state))
+                    .and(waits.Complete())
+            };
+            if let Err(error) = told {
                 log::warn!("hatch: a page did not hear whether it may read: {error}");
             }
         });
