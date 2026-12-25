@@ -33,7 +33,7 @@ function Start-App {
   $running = Start-Process $program -PassThru
   Await 'its window shows' { $running.Refresh(); $running.HasExited -or $running.MainWindowHandle -ne 0 } | Out-Host
   if ($running.HasExited) { throw "the app ended with $($running.ExitCode)" }
-  Await 'it registered its notifications' { Test-Path $sender } | Out-Host
+  Await 'it registered its notifications' { (Get-ItemProperty $sender -ErrorAction Ignore).CustomActivator } | Out-Host
   $running
 }
 
