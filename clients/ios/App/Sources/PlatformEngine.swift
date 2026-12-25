@@ -100,19 +100,24 @@ final class PlatformEngine: EngineEvents {
                 if let minutes = await launcher.backgroundMinutes() { apps?.setBackgroundMinutes(minutes) }
             }
         }
-        let center = NotificationCenter.default
+        observeFront { [weak apps] active in
+            apps?.setAppActive(active)
+            if active { _ = readMinutes() }
+        }
+        _ = readMinutes()
+    }
+
+    /// Calls `changed` when the app comes to the front (true) or leaves it,
+    /// until the engine stops.
+    private func observeFront(_ changed: @escaping @MainActor (Bool) -> Void) {
         for (name, active) in [
             (UIApplication.didEnterBackgroundNotification, false), (UIApplication.willEnterForegroundNotification, true),
         ] {
             observers.append(
-                center.addObserver(forName: name, object: nil, queue: .main) { [weak apps] _ in
-                    MainActor.assumeIsolated {
-                        apps?.setAppActive(active)
-                        if active { _ = readMinutes() }
-                    }
+                NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                    MainActor.assumeIsolated { changed(active) }
                 })
         }
-        _ = readMinutes()
     }
 
     var role: HostContract.Role { host.role }
@@ -153,10 +158,14 @@ final class PlatformEngine: EngineEvents {
             }
             running = info
             Self.log.notice("running the instance's platform UI \(info.version, privacy: .public)")
-            watch = StartWatch(major: HostContract.major) {
+            let watch = StartWatch(
+                major: HostContract.major, inFront: UIApplication.shared.applicationState != .background
+            ) {
                 Self.log.error("the instance's platform UI did not start; running the built-in copy")
                 failedStart()
             }
+            self.watch = watch
+            observeFront { [weak watch] in watch?.setInFront($0) }
             view.run(package)
         }
     }
