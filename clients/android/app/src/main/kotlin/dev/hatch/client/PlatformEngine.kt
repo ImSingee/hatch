@@ -10,6 +10,8 @@ import dev.hatch.app.core.PackageRefusedException
 import dev.hatch.app.core.PlatformUiPackageInfo
 import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.RunLedger
+import dev.hatch.shell.AlarmHost
+import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.AppSessions
 import dev.hatch.shell.EngineEvents
 import dev.hatch.shell.HostEvent
@@ -219,6 +221,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
         val origin = (role as? Role.SignedIn)?.origin ?: return
         val (token, user) = shell.instances.session(origin) ?: return
         val apps = BuiltInPlatformUi.apps(activity, origin)
+        val account = DeviceAccount(origin, user.id)
         val launcher =
             AppLauncher(
                 activity,
@@ -234,6 +237,15 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                 pickFiles = activity::pickFiles,
                 downloads = shell.downloads,
                 glancesChanged = { shell.glances.appCalled(origin) },
+                device = { slug ->
+                    NativeAppRunner.Device(
+                        Alarms.offered(activity),
+                        { onScreen -> shell.questions.Run(origin, onScreen) },
+                        shell.alarms.consents(account),
+                        { onScreen -> mapOf(AlarmHost.CAPABILITY to shell.alarms.calls(account, slug, onScreen)) },
+                    )
+                },
+                described = { shell.alarms.standing.learned(account, it) },
             )
         val sessions =
             AppSessions(

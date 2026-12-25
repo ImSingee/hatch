@@ -21,3 +21,8 @@ dependencies {
     testImplementation 'org.json:json:20231013'
     testImplementation 'org.jetbrains.kotlin:kotlin-test-junit'
 }
+
+// The cases every shell's core runs: a change of them runs the tests again.
+tasks.named('test') {
+    inputs.dir('../../fixtures').withPropertyName('sharedCases').withPathSensitivity(PathSensitivity.RELATIVE)
+}

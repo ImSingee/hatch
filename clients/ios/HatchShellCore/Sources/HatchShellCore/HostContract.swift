@@ -28,6 +28,8 @@ public enum HostContract {
         case themeChanged = "hatch.host.theme.changed"
         case languageChanged = "hatch.host.language.changed"
         case licensesShow = "hatch.host.licenses.show"
+        case consentsList = "hatch.host.consents.list"
+        case consentsWithdraw = "hatch.host.consents.withdraw"
         case instancesChoose = "hatch.host.instances.choose"
         case instancesList = "hatch.host.instances.list"
         case instancesAdd = "hatch.host.instances.add"
@@ -74,6 +76,7 @@ public enum HostContract {
             case .themeChanged: return .theme
             case .languageChanged: return .language
             case .licensesShow: return .licenses
+            case .consentsList, .consentsWithdraw: return .consents
             case .instancesChoose: return .instancesChoose
             case .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove: return .standalone
             case .instancesList, .instancesAdd, .instancesRemove, .instancesSelect, .signInBegin, .signInCancel:
@@ -117,6 +120,9 @@ public enum HostContract {
         case theme
         case language
         case licenses
+        /// What the device's user allowed the Apps. This host asks for nothing
+        /// yet.
+        case consents
         case instances
         case instancesChoose = "instances.choose"
         /// The host sends `hatch.host.link.open` for a `hatch:` link.
@@ -162,7 +168,7 @@ public enum HostContract {
                 (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.notificationsDeleted, .picker),
                 (.theme, .picker),
                 (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker),
-                (.commands, .picker), (.standalone, .picker):
+                (.commands, .picker), (.consents, .picker), (.standalone, .picker):
                 return false
             default: return true
             }

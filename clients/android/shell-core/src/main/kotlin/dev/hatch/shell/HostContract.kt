@@ -54,6 +54,7 @@ object HostContract {
         setOf(
             Capability.InstancesChoose,
             Capability.SessionSignOut,
+            Capability.Consents,
             Capability.AppsOpen,
             Capability.AppsAttach,
             Capability.AppsClose,
@@ -93,6 +94,8 @@ enum class Capability(val wire: String) {
     Theme("theme"),
     Language("language"),
     Licenses("licenses"),
+    /** 1.17: what the device's user allowed the Apps ([NativeStanding]). */
+    Consents("consents"),
     Instances("instances"),
     InstancesChoose("instances.choose"),
     /** The host sends `hatch.host.link.open` for a `hatch:` link. */
@@ -135,6 +138,8 @@ enum class HostCall(val wire: String, val capability: Capability?) {
     ThemeChanged("hatch.host.theme.changed", Capability.Theme),
     LanguageChanged("hatch.host.language.changed", Capability.Language),
     LicensesShow("hatch.host.licenses.show", Capability.Licenses),
+    ConsentsList("hatch.host.consents.list", Capability.Consents),
+    ConsentsWithdraw("hatch.host.consents.withdraw", Capability.Consents),
     InstancesChoose("hatch.host.instances.choose", Capability.InstancesChoose),
     InstancesList("hatch.host.instances.list", Capability.Instances),
     InstancesAdd("hatch.host.instances.add", Capability.Instances),

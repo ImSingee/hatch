@@ -527,6 +527,76 @@ test('signs out through the host once the user confirms', async () => {
   );
 });
 
+test('shows what Apps were allowed here, and takes it back', async () => {
+  const { network } = instance();
+  const older = await openMe({ network, host: host() });
+  expect(older.shows('text:App permissions')).toBe(false);
+
+  let readable = true;
+  let consents = [
+    { appId: 'a2', capability: 'alarm', at: '2026-12-20T09:00:00.000Z' },
+    // An App the instance no longer lists, and what a newer host may ask.
+    { appId: 'gone', capability: 'telepathy', at: null },
+  ];
+  const app = await openMe({
+    network,
+    host: host([...ALL, 'consents'], {
+      'hatch.host.consents.list': () => {
+        if (!readable) throw new Error('They cannot be read.');
+        return { consents };
+      },
+      'hatch.host.consents.withdraw': (data: { appId: string }) => {
+        // The host could not write the last one.
+        if (data.appId === 'gone') return { withdrawn: false };
+        consents = consents.filter((entry) => entry.appId !== data.appId);
+        return { withdrawn: true };
+      },
+    }),
+  });
+  await app.press('text:App permissions');
+  await app.waitFor('text:Seed swap');
+  await app.waitFor('text:Alarms · allowed on Dec 20, 2026');
+  await app.waitFor('text:Unknown App');
+  await app.waitFor('text:telepathy');
+
+  await app.press('label:Withdraw >> nth=0');
+  await app.waitFor('text:Withdraw “Alarms” from Seed swap?');
+  await app.press('label:Cancel');
+  await app.waitUntil(
+    () => !app.shows('text:Withdraw “Alarms” from Seed swap?'),
+  );
+  expect(calls(app, 'consents.withdraw')).toHaveLength(0);
+
+  await app.press('label:Withdraw >> nth=0');
+  await app.waitFor('text:Withdraw “Alarms” from Seed swap?');
+  // The dialog's button, over the rows'.
+  await app.press('label:Withdraw >> nth=0');
+  await app.waitUntil(() => !app.shows('text:Seed swap'));
+  expect(calls(app, 'consents.withdraw')[0].data).toEqual({
+    appId: 'a2',
+    capability: 'alarm',
+  });
+
+  await app.press('label:Withdraw');
+  await app.waitFor('text:Withdraw “telepathy” from Unknown App?');
+  await app.press('label:Withdraw >> nth=0');
+  await app.waitFor('text:Could not withdraw the permission');
+  expect(app.shows('text:Unknown App')).toBe(true);
+
+  // Read again as the user comes back; what was read before may be old.
+  readable = false;
+  await app.press('label:Desk');
+  await app.press('label:Me');
+  await app.waitFor('text:Could not load the permissions');
+  expect(app.shows('text:Unknown App')).toBe(true);
+  // Allowed or ended meanwhile.
+  readable = true;
+  consents = [];
+  await app.press('label:Try again');
+  await app.waitFor('text:Nothing allowed yet');
+  expect(app.shows('text:Could not load the permissions')).toBe(false);
+});
+
 test('leaves for the instance picker where the host has one', async () => {
   const { network } = instance();
   const older = await openMe({ network, host: host() });

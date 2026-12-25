@@ -1,5 +1,7 @@
 package dev.hatch.shell
 
+import dev.hatch.app.core.NativeConsentEntry
+import java.io.IOException
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -25,6 +27,12 @@ interface ShellServices {
 
     /** Shows the open source notices of what the app bundles. */
     fun showLicenses(): Boolean
+
+    /** What the account's user allows its Apps on this device. */
+    suspend fun consents(account: DeviceAccount): List<NativeConsentEntry>
+
+    /** Takes one of those back, with what the App kept by it; false when that could not be written. */
+    suspend fun withdraw(account: DeviceAccount, appId: String, capability: String): Boolean
 
     /** The user's language as the instance stores it, null to follow the device: kept for the engines after this one ([language]). */
     fun languageChanged(language: String?)
@@ -178,6 +186,19 @@ class PlatformEngineHost(
                 null
             }
             HostCall.LicensesShow -> mapOf("opened" to services.showLicenses())
+            HostCall.ConsentsList ->
+                mapOf(
+                    "consents" to
+                        try {
+                            services.consents(account())
+                        } catch (error: IOException) {
+                            throw Refusal(error.message ?: "The consents cannot be read.")
+                        }.map {
+                            mapOf("appId" to it.appId, "capability" to it.capability, "at" to it.at?.toString())
+                        }
+                )
+            HostCall.ConsentsWithdraw ->
+                mapOf("withdrawn" to services.withdraw(account(), text(input, "appId"), text(input, "capability")))
             HostCall.InstancesChoose -> {
                 instances.delegate?.startEngine(Role.Picker)
                 mapOf("opened" to true)
@@ -249,6 +270,13 @@ class PlatformEngineHost(
     private fun push(): PushProvider = services.push ?: throw Refusal("Push is not available in this app.")
 
     private fun signedIn(): String = origin ?: throw Refusal("No session.")
+
+    /** Whose Apps this engine shows: never what the UI says. */
+    private fun account(): DeviceAccount {
+        val origin = signedIn()
+        val (_, user) = instances.session(origin) ?: throw Refusal("No session.")
+        return DeviceAccount(origin, user.id)
+    }
 
     private val folds = WindowFolds.Reporter()
 
@@ -432,6 +460,7 @@ class PlatformEngineHost(
                 Capability.Theme,
                 Capability.Language,
                 Capability.Licenses,
+                Capability.Consents,
                 Capability.Instances,
                 Capability.InstancesChoose,
                 Capability.Links,
