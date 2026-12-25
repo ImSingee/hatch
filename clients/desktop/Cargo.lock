@@ -1596,6 +1596,7 @@ dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
  "getrandom 0.3.4",
+ "libc",
  "log",
  "nsh-engine",
  "nsh-package",
@@ -1608,6 +1609,17 @@ dependencies = [
  "tokio",
  "url",
 ]
+
+[[package]]
+name = "hatch-desktop-shell"
+version = "0.2.0"
+dependencies = [
+ "hatch-desktop",
+]
+
+[[package]]
+name = "hatch-launcher"
+version = "0.2.0"
 
 [[package]]
 name = "hex-simd"

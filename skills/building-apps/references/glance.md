@@ -57,7 +57,9 @@ export const deliveryLock = (
   the layouts with the new data. Keep layouts small: 64 nodes per layout, depth
   8, 200 characters of text, 32 data keys.
 - Widgets: a layout per size, `small`, `medium`, `large` (a missing size
-  shows the first of these that exists). Live Activities: `lock` (required),
+  shows the first of these that exists). A Lock Screen widget is made from
+  the smallest layout: its first icon, first texts and first `Progress` or
+  `Gauge`, so put what matters first there. Live Activities: `lock` (required),
   `compactLeading`, `compactTrailing`, `minimal`, `expanded`.
 
 ## Sending them
@@ -82,7 +84,14 @@ await glance.liveActivities.update({
 await glance.liveActivities.end({ key: 'order-1042' });
 ```
 
-- A widget's document is stored; phones draw it when the widget reloads.
+- `route` is the App route a tap outside a button opens; without it the App
+  opens at its home. An App that is already open only comes to the front,
+  where the user left it.
+- A widget's document is stored; an iPhone draws the new one about a second
+  after this App, open on it, called its backend, when the user brings Hatch
+  to the front, after a tap on one of its buttons, and otherwise when iOS
+  reloads the widget (asked for every 15 minutes, granted when iOS likes). For something the
+  user must see at once, use a Live Activity or a notification.
 - A Live Activity starts on every signed-in iPhone whose notifications are
   on and that has given a push-to-start token. `update` and `end` replace
   only the parts they give. The whole push must fit 4096 bytes; a larger

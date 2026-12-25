@@ -1600,6 +1600,11 @@ export const notificationDestinations = snakeCase.table(
      * is for.
      */
     apnsTopic: text(),
+    /**
+     * A device that is an iOS app made for one App: it gets that App's
+     * notifications and Live Activities, without a route, and no others.
+     */
+    onlyAppId: text().references(() => apps.id, { onDelete: 'cascade' }),
     e2eKeyId: text(),
     e2eKeyCiphertext: text(),
     url: text(),
@@ -1656,6 +1661,10 @@ export const notificationDestinations = snakeCase.table(
           and "notification_destinations"."session_id" is null
           and "notification_destinations"."url" is null)
       )`,
+    ),
+    check(
+      'notification_destinations_only_app_check',
+      sql`"notification_destinations"."only_app_id" is null or "notification_destinations"."type" = 'device'`,
     ),
   ],
 );

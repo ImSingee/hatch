@@ -109,6 +109,57 @@
             XCTAssertFalse(pixels(image).contains { !$0.near(Pixel(r: 255, g: 255, b: 255, a: 255)) })
         }
 
+        #if canImport(WidgetKit)
+            /// The Tinted and Clear Home Screens keep only the opacity of what
+            /// a widget draws, and give it one color.
+            func testAButtonsLabelReadsByItsOpacityAlone() throws {
+                let document = try JSONDecoder().decode(
+                    GlanceDocument.self,
+                    from: Data(
+                        #"{"v":1,"layouts":{"small":{"type":"button","label":"WWWWWW","action":"add"}}}"#.utf8))
+                let view = GlanceView(document: document, family: .small, appId: "app1", source: .widget(id: "w"))
+                    .frame(width: 170, height: 170)
+                    .environment(\.widgetRenderingMode, .accented)
+                let renderer = ImageRenderer(content: view)
+                renderer.scale = 2
+                let image = try XCTUnwrap(renderer.cgImage)
+                keep(image, "button-accented")
+                let drawn = pixels(image)
+                let label = drawn.filter { $0.a > 220 }.count
+                let capsule = drawn.filter { (20...110).contains($0.a) }.count
+                XCTAssertGreaterThan(label, 200)
+                XCTAssertGreaterThan(capsule, label, "the capsule is see-through behind the label")
+            }
+        #endif
+
+        /// Where the user hides widgets on a locked device, two states of
+        /// one widget look the same.
+        func testAHiddenWidgetTellsNothing() throws {
+            func draw(_ value: Double, _ icon: String, _ color: String, hidden: Bool) throws -> [Pixel] {
+                let node = """
+                    {"type":"stack","axis":"v","children":[
+                    {"type":"image","icon":"\(icon)","color":"\(color)"},
+                    {"type":"progress","value":\(value),"label":"\(value)","color":"\(color)"},
+                    {"type":"gauge","value":\(value),"label":"\(value)","color":"\(color)"},
+                    {"type":"button","label":"\(icon)","action":"a","color":"\(color)"}]}
+                    """
+                let document = try JSONDecoder().decode(
+                    GlanceDocument.self, from: Data(#"{"v":1,"layouts":{"small":\#(node)}}"#.utf8))
+                let view = GlanceView(document: document, family: .small, appId: "app1", source: .widget(id: "w"))
+                    .glancePrivate { Text("Hidden") }
+                    .frame(width: 170, height: 170)
+                    .environment(\.redactionReasons, hidden ? .privacy : [])
+                let image = try XCTUnwrap(ImageRenderer(content: view).cgImage)
+                keep(image, "private-\(icon)-\(hidden ? "hidden" : "shown")")
+                return pixels(image)
+            }
+            XCTAssertNotEqual(
+                try draw(0.2, "droplet", "blue", hidden: false), try draw(0.9, "check", "red", hidden: false))
+            let hidden = try draw(0.2, "droplet", "blue", hidden: true)
+            XCTAssertEqual(hidden, try draw(0.9, "check", "red", hidden: true))
+            XCTAssertTrue(hidden.contains { $0.a > 0 }, "the note")
+        }
+
         func testAnIconDrawsItsOutline() throws {
             let view = GlanceIconView(icon: "circle-check", size: 28).foregroundStyle(Color.black)
                 .frame(width: 28, height: 28).background(Color.white)
