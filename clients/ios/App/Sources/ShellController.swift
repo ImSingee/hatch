@@ -112,6 +112,11 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         schedule?.recheck()
     }
 
+    /// Asks the user what an App may do on this device.
+    private lazy var questions = ConsentQuestions(
+        presenter: { [weak self] in self.flatMap { $0.view.window == nil ? nil : $0.topmost } },
+        instances: { [host] in host.instances.origins.count })
+
     /// What starts the App sessions of `origin`'s engine, with the session
     /// it starts with.
     private func launcher(for role: HostContract.Role) -> AppLauncher? {
@@ -122,7 +127,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
             openLink: { [weak self] url in self?.openURL(url) ?? false },
             offered: { [host] in host.glance.offered },
             glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks,
-            taps: host.taps)
+            taps: host.taps, questions: questions)
     }
 
     @available(*, unavailable)
@@ -423,7 +428,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     }
 
     /// The instance as the picker names it: host and port.
-    private static func name(_ origin: String) -> String {
+    static func name(_ origin: String) -> String {
         origin.components(separatedBy: "://").last ?? origin
     }
 

@@ -1,0 +1,151 @@
+import HatchAppCore
+import UIKit
+
+/// Asks the device's user whether an App may use a sensitive capability
+/// (`docs/app-native-runtime.md`, "Device consent"): in the host's own
+/// dialog, which names the App, over the App they look at, one at a time.
+/// Allow counts only once the dialog was in front for a while without a
+/// break (`NativeConsentSight`); until then it is off.
+@MainActor
+final class ConsentQuestions {
+    /// The questions of one run of an App of `origin`.
+    @MainActor
+    final class Run: NativeConsentPrompt {
+        private weak var questions: ConsentQuestions?
+        let origin: String
+        /// Whether the user looks at the App; set once it runs.
+        var onScreen: () -> Bool = { false }
+        fileprivate var ended = false
+
+        fileprivate init(_ questions: ConsentQuestions, origin: String) {
+            self.questions = questions
+            self.origin = origin
+        }
+
+        func ask(
+            appName: String, capability: String, scope: [String: [String]], keep: @escaping @Sendable () -> Void
+        ) async -> NativeConsentAnswer {
+            guard !ended, let questions else { return .unanswered }
+            return await questions.ask(self, appName: appName, capability: capability, keep: keep)
+        }
+
+        /// The App ended: its question goes unanswered, before anything
+        /// else happens to what the device keeps of it.
+        func end() {
+            ended = true
+            questions?.close(self)
+        }
+    }
+
+    private struct Question {
+        let run: Run
+        let alert: UIAlertController
+        let allow: UIAlertAction
+        let answer: CheckedContinuation<NativeConsentAnswer, Never>
+    }
+
+    /// Where dialogs go now, nil when none can show.
+    private let presenter: () -> UIViewController?
+    /// How many instances are kept: with more than one the dialog names the
+    /// App's.
+    private let instances: () -> Int
+    private var open: Question?
+    private var looks: Timer?
+    private var sight = NativeConsentSight()
+
+    init(presenter: @escaping () -> UIViewController?, instances: @escaping () -> Int) {
+        self.presenter = presenter
+        self.instances = instances
+    }
+
+    func run(_ origin: String) -> Run { Run(self, origin: origin) }
+
+    private func ask(_ run: Run, appName: String, capability: String, keep: @escaping @Sendable () -> Void) async
+        -> NativeConsentAnswer
+    {
+        guard open == nil, UIApplication.shared.applicationState == .active, run.onScreen(),
+            let words = Self.words[capability], let presenter = presenter(), !(presenter is UIAlertController)
+        else { return .unanswered }
+        var message = words.message.text()
+        if instances() > 1 {
+            message += "\n\n" + HostText.consentInstance.text(appName, ShellController.name(run.origin))
+        }
+        let alert = UIAlertController(title: words.title.text(appName), message: message, preferredStyle: .alert)
+        return await withCheckedContinuation { answer in
+            alert.addAction(
+                UIAlertAction(title: HostText.consentNo.text(), style: .cancel) { [weak self] _ in
+                    self?.finish(alert, .no)
+                })
+            let allow = UIAlertAction(title: HostText.consentYes.text(), style: .default) { [weak self] _ in
+                self?.finish(alert, .yes, keep)
+            }
+            allow.isEnabled = false
+            alert.addAction(allow)
+            open = Question(run: run, alert: alert, allow: allow, answer: answer)
+            sight = NativeConsentSight()
+            // Also while the user scrolls or holds something.
+            let looks = Timer(timeInterval: NativeConsentSight.every, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.look() }
+            }
+            RunLoop.main.add(looks, forMode: .common)
+            self.looks = looks
+            presenter.present(alert, animated: true)
+        }
+    }
+
+    private static let words: [String: (title: HostText, message: HostText)] = [
+        Alarm.capability: (.consentAlarmTitle, .consentAlarm)
+    ]
+
+    private func look() {
+        guard let open else { return }
+        let alert = open.alert
+        // The user left the App, or something took the dialog away.
+        guard open.run.onScreen(), UIApplication.shared.applicationState != .background,
+            alert.presentingViewController != nil, !alert.isBeingDismissed
+        else { return close(open.run) }
+        open.allow.isEnabled = sight.look(inFront: Self.isInFront(alert), now: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// Whether a tap anywhere on the dialog reaches it: nothing is presented
+    /// over it, and no window lies above it there.
+    static func isInFront(_ alert: UIAlertController) -> Bool {
+        guard UIApplication.shared.applicationState == .active, !alert.isBeingPresented,
+            alert.presentedViewController == nil, let window = alert.view.window, let scene = window.windowScene
+        else { return false }
+        let box = alert.view.convert(alert.view.bounds, to: window)
+        let inner = box.insetBy(dx: box.width / 8, dy: box.height / 8)
+        let points = [
+            CGPoint(x: box.midX, y: box.midY),
+            CGPoint(x: inner.minX, y: inner.minY), CGPoint(x: inner.maxX, y: inner.minY),
+            CGPoint(x: inner.minX, y: inner.maxY), CGPoint(x: inner.maxX, y: inner.maxY),
+        ]
+        // Back to front, as UIKit lists them for one level.
+        let windows = scene.windows.filter { !$0.isHidden && $0.alpha > 0.01 }.enumerated()
+            .sorted { ($0.element.windowLevel.rawValue, $0.offset) < ($1.element.windowLevel.rawValue, $1.offset) }
+            .map(\.element)
+        return points.allSatisfy { point in
+            for candidate in windows.reversed() {
+                guard let hit = candidate.hitTest(candidate.convert(point, from: window), with: nil) else { continue }
+                return hit.isDescendant(of: alert.view)
+            }
+            return false
+        }
+    }
+
+    private func finish(_ alert: UIAlertController, _ answer: NativeConsentAnswer, _ keep: () -> Void = {}) {
+        // Not the one closed meanwhile, whose buttons may still be tapped.
+        guard let open, open.alert === alert else { return }
+        self.open = nil
+        looks?.invalidate()
+        looks = nil
+        if answer == .yes { keep() }
+        open.answer.resume(returning: answer)
+    }
+
+    private func close(_ run: Run) {
+        guard let open, open.run === run else { return }
+        finish(open.alert, .unanswered)
+        open.alert.presentingViewController?.dismiss(animated: false)
+    }
+}

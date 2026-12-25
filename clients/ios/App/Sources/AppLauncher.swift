@@ -29,6 +29,7 @@ final class AppLauncher: AppSessionLauncher {
     private let glanceActed: (String) -> Void
     private let tasks: BackgroundTaskCenter
     private let taps: GlanceTaps
+    private let questions: ConsentQuestions
     weak var sessions: AppSessions?
 
     struct Source: AppPackageSource {
@@ -46,10 +47,12 @@ final class AppLauncher: AppSessionLauncher {
     init(
         apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
         openLink: @escaping (URL) -> Bool, offered: @escaping () -> Set<String>,
-        glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, taps: GlanceTaps
+        glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, taps: GlanceTaps,
+        questions: ConsentQuestions
     ) {
         self.taps = taps
         self.tasks = tasks
+        self.questions = questions
         self.offered = offered
         self.glanceActed = glanceActed
         self.openLink = openLink
@@ -152,7 +155,8 @@ final class AppLauncher: AppSessionLauncher {
                 package: package, running: opened.running, app: opened.app, route: route, widget: widget, instance: origin,
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
                 offered: offered(), shell: shell, report: events.widget,
-                acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil)
+                acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
+                questions: widget == nil ? questions.run(origin) : nil)
         } catch let failure as AppOpenFailure {
             throw failure
         } catch {

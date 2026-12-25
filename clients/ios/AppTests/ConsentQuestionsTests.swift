@@ -1,0 +1,96 @@
+import HatchAppCore
+import XCTest
+
+@testable import Hatch
+
+/// The host's question to the device's user, as a dialog in a window.
+@MainActor
+final class ConsentQuestionsTests: XCTestCase {
+    private var window: UIWindow!
+    private var questions: ConsentQuestions!
+    private var run: ConsentQuestions.Run!
+    private var onScreen = true
+    private var answer: NativeConsentAnswer?
+
+    override func setUp() async throws {
+        try await waitUntil { UIApplication.shared.applicationState == .active }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        window = UIWindow(windowScene: scene)
+        window.windowLevel = .normal + 1
+        window.rootViewController = UIViewController()
+        window.makeKeyAndVisible()
+        questions = ConsentQuestions(
+            presenter: { [unowned self] in top(window.rootViewController!) }, instances: { 2 })
+        run = questions.run("https://hatch.example.test")
+        run.onScreen = { [unowned self] in onScreen }
+    }
+
+    override func tearDown() async throws {
+        run.end()
+        window.isHidden = true
+        window = nil
+    }
+
+    private func top(_ controller: UIViewController) -> UIViewController {
+        controller.presentedViewController.map(top) ?? controller
+    }
+
+    private var alert: UIAlertController? { window.rootViewController?.presentedViewController as? UIAlertController }
+    private var allowed: Bool { alert?.actions.last?.isEnabled == true }
+
+    private func ask() async throws {
+        Task {
+            answer = await run.ask(appName: "Notes", capability: "alarm", scope: [:], keep: {})
+        }
+        try await waitUntil { alert != nil }
+    }
+
+    /// The App shows a dialog of its own just as the user reaches for Allow,
+    /// or lies in a window above it: each time the user has to see the
+    /// question again for a while first.
+    func testAllowWaitsUntilTheQuestionWasInFrontForAWhile() async throws {
+        try await ask()
+        XCTAssertEqual(alert?.title?.contains("Notes"), true)
+        XCTAssertEqual(alert?.message?.contains("hatch.example.test"), true)
+        XCTAssertFalse(allowed)
+        var shown = ProcessInfo.processInfo.systemUptime
+        try await waitUntil { allowed }
+        XCTAssertTrue(allowed)
+        XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - shown, NativeConsentSight.needed)
+
+        alert?.present(UIAlertController(title: "Over it", message: nil, preferredStyle: .alert), animated: false)
+        try await waitUntil { !allowed }
+        XCTAssertFalse(allowed)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertFalse(allowed, "as long as it is covered")
+        alert?.dismiss(animated: false)
+        shown = ProcessInfo.processInfo.systemUptime
+        try await waitUntil { allowed }
+        XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - shown, NativeConsentSight.needed)
+
+        let over = UIWindow(windowScene: window.windowScene!)
+        over.windowLevel = .alert + 1
+        over.rootViewController = UIViewController()
+        over.isHidden = false
+        try await waitUntil { !allowed }
+        XCTAssertFalse(allowed)
+        over.isHidden = true
+        try await waitUntil { allowed }
+        XCTAssertTrue(allowed)
+        XCTAssertNil(answer)
+    }
+
+    func testTheQuestionClosesUnansweredWhenItsAppLeavesTheScreen() async throws {
+        try await ask()
+        onScreen = false
+        try await waitUntil { answer != nil && alert == nil }
+        XCTAssertEqual(answer, .unanswered)
+        XCTAssertNil(alert)
+        onScreen = true
+        answer = nil
+        try await ask()
+        run.end()
+        try await waitUntil { answer != nil && alert == nil }
+        XCTAssertEqual(answer, .unanswered)
+    }
+}

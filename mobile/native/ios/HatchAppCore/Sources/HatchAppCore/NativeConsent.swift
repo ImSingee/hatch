@@ -163,6 +163,35 @@ public protocol NativeConsentPrompt: Sendable {
     ) async -> NativeConsentAnswer
 }
 
+/// Whether the user has had the question before them long enough to mean
+/// their answer. The App picks when the question appears and may put a dialog
+/// of its own over it, so that a tap meant for the App would land on Allow.
+/// The shell looks again and again; Allow counts only once every look for
+/// `needed` seconds found the question in front.
+public struct NativeConsentSight: Sendable {
+    public static let needed: TimeInterval = 1
+    /// How often the shell looks. After `gap` without a look nobody knows
+    /// what was in front meanwhile.
+    public static let every: TimeInterval = 0.1
+    static let gap: TimeInterval = 0.5
+
+    private var since: TimeInterval?
+    private var last: TimeInterval = 0
+
+    public init() {}
+
+    /// A look at `now`, on a clock that only goes forward: whether Allow
+    /// counts.
+    public mutating func look(inFront: Bool, now: TimeInterval) -> Bool {
+        if !inFront || now - last > Self.gap { since = nil }
+        last = now
+        guard inFront else { return false }
+        let since = since ?? now
+        self.since = since
+        return now - since >= Self.needed
+    }
+}
+
 /// For an engine nobody looks at (a task, a tap, a widget): it only uses
 /// what the user agreed to before.
 public struct NeverAsks: NativeConsentPrompt {

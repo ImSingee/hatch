@@ -88,6 +88,23 @@ final class NativeConsentGateTests: XCTestCase {
         XCTAssertEqual(handler.calls, 0)
     }
 
+    func testAllowCountsOnlyAfterTheQuestionWasInFrontWithoutABreak() {
+        /// When Allow first counts, of looks eight times a second, `skipped` left out.
+        func allowed(coveredAt covered: Set<Int> = [], skipped: Range<Int> = 0..<0) -> [Int] {
+            var sight = NativeConsentSight()
+            return (0..<40).filter { step in
+                !skipped.contains(step) && sight.look(inFront: !covered.contains(step), now: 100 + Double(step) / 8)
+            }
+        }
+        XCTAssertEqual(allowed(), Array(8..<40))
+        XCTAssertEqual(allowed(coveredAt: [7]), Array(16..<40), "from anew")
+        XCTAssertEqual(allowed(coveredAt: [15]), Array(8..<15) + Array(24..<40), "also once it counted")
+        XCTAssertEqual(allowed(coveredAt: Set(0..<40)), [])
+        // The app stood still: what was in front then, nobody saw.
+        XCTAssertEqual(allowed(skipped: 5..<15), Array(23..<40))
+        XCTAssertEqual(allowed(skipped: 5..<7), Array(8..<40), "a late look is none")
+    }
+
     /// Answers when the test says so.
     private actor SlowPrompt: NativeConsentPrompt {
         private(set) var asked = 0
