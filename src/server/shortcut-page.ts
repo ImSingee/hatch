@@ -1,8 +1,9 @@
 /**
  * Server-only: `/s/<token>`, the page a phone's home screen holds for an App
- * (`src/server/apps/shortcut.ts`), and its picture. Both answer without a
- * session. It is not part of the Web UI: that one needs a session, and its
- * web manifest would name the icon after Hatch.
+ * (`src/server/apps/shortcut.ts`), its picture, and what Chrome on Android
+ * reads to add it. All answer without a session. It is not part of the Web UI:
+ * that one needs a session, and its web manifest would name the icon after
+ * Hatch.
  *
  * Opened from its icon, the page goes to the App in Hatch by itself. Opened
  * in a browser tab it says how to add it, because browsers ask before a page
@@ -20,7 +21,7 @@ import {
   shortcutIconPath,
 } from '~server/apps/shortcut';
 
-const TOKEN_PATH = /^\/s\/([^/]+)(\/icon\.png)?\/?$/;
+const TOKEN_PATH = /^\/s\/([^/]+)(?:\/(icon\.png|manifest\.json))?\/?$/;
 
 /** Every answer: a page that is off or renewed must stop at once. */
 const HEADERS = {
@@ -56,6 +57,15 @@ const appleHead = (request: Request) =>
     ? '<meta name="apple-mobile-web-app-capable" content="yes">'
     : '';
 
+/**
+ * Only Android gets the manifest: Safari reads one too, and with `browser` as
+ * its `display` the icon might open in a tab there.
+ */
+const androidHead = (request: Request, token: string) =>
+  /Android/.test(request.headers.get('user-agent') ?? '')
+    ? `<link rel="manifest" href="/s/${escapeHtml(token)}/manifest.json">`
+    : '';
+
 /** Catalog texts, escaped for HTML. */
 function texts(locale: Locale) {
   const catalog = resources[locale].translation;
@@ -86,14 +96,13 @@ p+p{margin-top:8px}
  * the page that stays would be empty. For the picture it waits a second.
  *
  * `navigator.standalone` exists in Safari and is true for a page opened from
- * its icon. On Android the page knows its icon by `?home`: it puts the mark
- * into its own address while it is on screen, so the browser saves it with
- * the icon, and takes it out when it is left, so no open tab has the icon's
- * address (Chrome would show that tab again and ask before leaving it).
+ * its icon. On Android the manifest gives the icon an address of its own,
+ * marked `?home`, and the page takes the mark out of its tab at once. Chrome
+ * looks for a tab with the icon's address before it opens one: it shows an open
+ * one and asks before leaving it, and after Android ended Chrome it loads the
+ * old one again, where a jump without a press does not count as the icon's.
  *
- * A marked address can also be reloaded or copied. A reload is no press on the
- * icon, and a page that is still there after the jump shows the steps below
- * its buttons, so no address hides them for good.
+ * A page that is still there after the jump shows the steps below its buttons.
  *
  * iOS keeps a page opened from an icon in memory and shows it again for the
  * next press, so there it goes to the App each time it is shown. The App may
@@ -105,7 +114,9 @@ const SCRIPT = `
 const root=document.documentElement;
 const apple=typeof navigator.standalone==='boolean';
 const android=/Android/.test(navigator.userAgent);
-const launched=apple?navigator.standalone:android&&new URLSearchParams(location.search).has('home')&&performance.getEntriesByType('navigation')[0]?.type!=='reload';
+const marked=android&&new URLSearchParams(location.search).has('home');
+if(marked)history.replaceState(null,'',location.pathname);
+const launched=apple?navigator.standalone:marked;
 let timer;
 const open=()=>{
   clearTimeout(timer);
@@ -120,11 +131,6 @@ const again=()=>{
     else open();
   },open);
 };
-if(android){
-  const mark=()=>history.replaceState(null,'',document.hidden?location.pathname:'?home');
-  mark();
-  document.addEventListener('visibilitychange',mark);
-}
 if(launched){
   root.classList.add('opening');
   let left=false;
@@ -201,6 +207,7 @@ async function page(token: string, request: Request): Promise<Response> {
     locale,
     `<title>${name}</title>` +
       appleHead(request) +
+      androidHead(request, token) +
       `<meta name="apple-mobile-web-app-title" content="${name}">` +
       `<link rel="apple-touch-icon" href="${icon}">` +
       `<link rel="icon" type="image/png" href="${icon}">` +
@@ -216,8 +223,29 @@ async function page(token: string, request: Request): Promise<Response> {
       `style-src 'nonce-${nonce}'`,
       `img-src ${origin}`,
       "connect-src 'self'",
+      "manifest-src 'self'",
     ],
     { status: 200, headers: { [LINK_HEADER]: link } },
+  );
+}
+
+/**
+ * What Chrome on Android saves with the icon. `browser` keeps it a shortcut
+ * that opens a tab: Chrome installs any other `display` as a web app, and asks
+ * before each jump. Addresses are paths, so they fit the address of the
+ * instance the page was opened under.
+ */
+async function manifest(token: string): Promise<Response> {
+  const app = await findShortcut(token);
+  if (!app) return new Response('Not found', { status: 404, headers: HEADERS });
+  return new Response(
+    JSON.stringify({
+      name: app.name,
+      start_url: `/s/${token}?home`,
+      display: 'browser',
+      icons: [{ src: shortcutIconPath(app), sizes: 'any', type: 'image/png' }],
+    }),
+    { headers: { ...HEADERS, 'content-type': 'application/manifest+json' } },
   );
 }
 
@@ -236,7 +264,7 @@ async function icon(token: string): Promise<Response> {
   });
 }
 
-/** `GET /s/<token>` and `GET /s/<token>/icon.png` */
+/** `GET /s/<token>`, with `/icon.png` and `/manifest.json` below it. */
 export async function handleShortcutRequest({
   request,
 }: {
@@ -244,5 +272,7 @@ export async function handleShortcutRequest({
 }): Promise<Response> {
   const match = TOKEN_PATH.exec(new URL(request.url).pathname);
   const token = match?.[1] ?? '';
-  return match?.[2] ? icon(token) : page(token, request);
+  if (match?.[2] === 'icon.png') return icon(token);
+  if (match?.[2] === 'manifest.json') return manifest(token);
+  return page(token, request);
 }

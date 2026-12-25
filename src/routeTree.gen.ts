@@ -50,6 +50,7 @@ import { Route as ApiThemeNativeRouteImport } from './routes/api/theme/native'
 import { Route as MobileDashboardDashboardIdRouteImport } from './routes/mobile/dashboard/$dashboardId'
 import { Route as STokenIndexRouteImport } from './routes/s/$token/index'
 import { Route as STokenIconDotpngRouteImport } from './routes/s/$token/icon[.]png'
+import { Route as STokenManifestDotjsonRouteImport } from './routes/s/$token/manifest[.]json'
 import { Route as AppAppAppSlugIndexRouteImport } from './routes/_app/app/$appSlug/index'
 import { Route as AppAppAppSlugManageRouteImport } from './routes/_app/app/$appSlug/manage'
 import { Route as AppNotificationsLogIndexRouteImport } from './routes/_app/notifications/log/index'
@@ -299,6 +300,11 @@ const STokenIndexRoute = STokenIndexRouteImport.update({
 const STokenIconDotpngRoute = STokenIconDotpngRouteImport.update({
   id: '/s/$token/icon.png',
   path: '/s/$token/icon.png',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const STokenManifestDotjsonRoute = STokenManifestDotjsonRouteImport.update({
+  id: '/s/$token/manifest.json',
+  path: '/s/$token/manifest.json',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppAppAppSlugIndexRoute = AppAppAppSlugIndexRouteImport.update({
@@ -573,6 +579,7 @@ export interface FileRoutesByFullPath {
   '/api/theme/native': typeof ApiThemeNativeRoute
   '/mobile/dashboard/$dashboardId': typeof MobileDashboardDashboardIdRoute
   '/s/$token/icon.png': typeof STokenIconDotpngRoute
+  '/s/$token/manifest.json': typeof STokenManifestDotjsonRoute
   '/agent/': typeof AppAgentIndexRoute
   '/apps/': typeof AppAppsIndexRoute
   '/dashboard/': typeof AppDashboardIndexRoute
@@ -654,6 +661,7 @@ export interface FileRoutesByTo {
   '/api/theme/native': typeof ApiThemeNativeRoute
   '/mobile/dashboard/$dashboardId': typeof MobileDashboardDashboardIdRoute
   '/s/$token/icon.png': typeof STokenIconDotpngRoute
+  '/s/$token/manifest.json': typeof STokenManifestDotjsonRoute
   '/agent': typeof AppAgentIndexRoute
   '/apps': typeof AppAppsIndexRoute
   '/dashboard': typeof AppDashboardIndexRoute
@@ -741,6 +749,7 @@ export interface FileRoutesById {
   '/api/theme/native': typeof ApiThemeNativeRoute
   '/mobile/dashboard/$dashboardId': typeof MobileDashboardDashboardIdRoute
   '/s/$token/icon.png': typeof STokenIconDotpngRoute
+  '/s/$token/manifest.json': typeof STokenManifestDotjsonRoute
   '/_app/agent/': typeof AppAgentIndexRoute
   '/_app/apps/': typeof AppAppsIndexRoute
   '/_app/dashboard/': typeof AppDashboardIndexRoute
@@ -828,6 +837,7 @@ export interface FileRouteTypes {
     | '/api/theme/native'
     | '/mobile/dashboard/$dashboardId'
     | '/s/$token/icon.png'
+    | '/s/$token/manifest.json'
     | '/agent/'
     | '/apps/'
     | '/dashboard/'
@@ -909,6 +919,7 @@ export interface FileRouteTypes {
     | '/api/theme/native'
     | '/mobile/dashboard/$dashboardId'
     | '/s/$token/icon.png'
+    | '/s/$token/manifest.json'
     | '/agent'
     | '/apps'
     | '/dashboard'
@@ -995,6 +1006,7 @@ export interface FileRouteTypes {
     | '/api/theme/native'
     | '/mobile/dashboard/$dashboardId'
     | '/s/$token/icon.png'
+    | '/s/$token/manifest.json'
     | '/_app/agent/'
     | '/_app/apps/'
     | '/_app/dashboard/'
@@ -1064,6 +1076,7 @@ export interface RootRouteChildren {
   ApiThemeNativeRoute: typeof ApiThemeNativeRoute
   MobileDashboardDashboardIdRoute: typeof MobileDashboardDashboardIdRoute
   STokenIconDotpngRoute: typeof STokenIconDotpngRoute
+  STokenManifestDotjsonRoute: typeof STokenManifestDotjsonRoute
   STokenIndexRoute: typeof STokenIndexRoute
   ApiAgentAttachmentsAttachmentIdRoute: typeof ApiAgentAttachmentsAttachmentIdRoute
   ApiAppAppIdDownloadRoute: typeof ApiAppAppIdDownloadRoute
@@ -1380,6 +1393,13 @@ declare module '@tanstack/react-router' {
       path: '/s/$token/icon.png'
       fullPath: '/s/$token/icon.png'
       preLoaderRoute: typeof STokenIconDotpngRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/s/$token/manifest.json': {
+      id: '/s/$token/manifest.json'
+      path: '/s/$token/manifest.json'
+      fullPath: '/s/$token/manifest.json'
+      preLoaderRoute: typeof STokenManifestDotjsonRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/app/$appSlug/': {
@@ -1893,6 +1913,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiThemeNativeRoute: ApiThemeNativeRoute,
   MobileDashboardDashboardIdRoute: MobileDashboardDashboardIdRoute,
   STokenIconDotpngRoute: STokenIconDotpngRoute,
+  STokenManifestDotjsonRoute: STokenManifestDotjsonRoute,
   STokenIndexRoute: STokenIndexRoute,
   ApiAgentAttachmentsAttachmentIdRoute: ApiAgentAttachmentsAttachmentIdRoute,
   ApiAppAppIdDownloadRoute: ApiAppAppIdDownloadRoute,
