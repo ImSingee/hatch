@@ -5,10 +5,30 @@ use nsh_platform_macos::objc2::MainThreadMarker;
 
 const CHECK: &str = "HATCH_TEST_ON_MAIN_THREAD";
 type Check = (&'static str, fn(MainThreadMarker));
-const CHECKS: [Check; 3] = [
+const CHECKS: [Check; 8] = [
     (
         "an app is full screen",
         super::macos_fullscreen::tests::an_app_is_full_screen,
+    ),
+    (
+        "the window follows a change of mind",
+        super::macos_fullscreen::tests::the_window_follows_a_change_of_mind,
+    ),
+    (
+        "the app keeps its place",
+        super::macos_fullscreen::tests::the_app_keeps_its_place,
+    ),
+    (
+        "a touch is the app's own",
+        super::macos_fullscreen::tests::a_touch_is_the_apps_own,
+    ),
+    (
+        "the note is over what the app shows",
+        super::macos_fullscreen::tests::the_note_is_over_what_the_app_shows,
+    ),
+    (
+        "a text field keeps the keyboard",
+        super::macos_fullscreen::tests::a_text_field_keeps_the_keyboard,
     ),
     (
         "a page leaves for a screen",

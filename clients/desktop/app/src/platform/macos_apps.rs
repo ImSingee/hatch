@@ -9,7 +9,7 @@ use super::{macos_downloads, macos_fullscreen};
 use crate::shell::DesktopHost;
 use block2::{Block, RcBlock};
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
-use hatch_desktop_core::apps::fullscreen::Entered;
+use hatch_desktop_core::apps::fullscreen::{Entered, PLACE};
 use hatch_desktop_core::apps::sessions::{Ended, Leaves, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::{
     Decision, LoadError, Loaded, NavigationType, Question, Scope, WebSurface, dialog_text,
@@ -41,6 +41,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
+use std::time::Instant;
 
 // WebKit, for the web Apps' views (NSH loads it only for its own).
 #[link(name = "WebKit", kind = "framework")]
@@ -124,6 +125,9 @@ struct Apps {
 
 thread_local! {
     static APPS: RefCell<Apps> = RefCell::default();
+    /// The App that is full screen and has no place in the platform UI, and
+    /// since when.
+    static LOST: RefCell<Option<(String, Instant)>> = const { RefCell::new(None) };
 }
 
 /// The app quits: every session stops now, on the main thread.
@@ -518,6 +522,40 @@ pub(super) fn session_at(view: &NSView) -> Option<String> {
     })
 }
 
+/// The native session whose engine drew `panel`, a popover or a menu over
+/// the main window. NSH names no owner. Its panels lay out in their root
+/// view's coordinates, so where those begin tells: an App's do where the
+/// App does. One that fills the window begins where the platform UI does,
+/// and is taken for the owner of both's.
+pub(super) fn session_of(panel: &NSWindow) -> Option<String> {
+    if panel.class().name() != c"NshPopupPanel" {
+        return None;
+    }
+    // The platform UI shows nothing meanwhile.
+    if let Some((session, _)) = macos_fullscreen::covering() {
+        return Some(session);
+    }
+    let begins = |view: &NSView| {
+        let at = view.convertPoint_toView(NSPoint::ZERO, None);
+        Some(view.window()?.convertPointToScreen(at))
+    };
+    let at = begins(&*panel.contentView()?)?;
+    let near = |one: NSPoint| (one.x - at.x).abs() < 1.0 && (one.y - at.y).abs() < 1.0;
+    APPS.with_borrow(|apps| {
+        let mut sessions = apps.sessions.iter();
+        let (session, _) = sessions.find(|(_, shown)| {
+            let view = shown.view();
+            matches!(shown, Shown::Native { .. })
+                && on_show(&view).is_some()
+                && view
+                    .subviews()
+                    .firstObject()
+                    .is_some_and(|root| begins(&root).is_some_and(near))
+        })?;
+        Some(session.clone())
+    })
+}
+
 /// The surface that shows `session`, or is to.
 fn surface_of(session: &str) -> Option<(String, Option<Retained<NSView>>)> {
     APPS.with_borrow(|apps| {
@@ -551,15 +589,37 @@ pub(super) fn covered(covered: bool) {
     report_visible();
 }
 
-/// Ends full screen once the platform UI no longer has a place for the App
-/// under it: it went to another screen, or closed it.
+/// Ends full screen once the platform UI has had no place for the App under
+/// it for [`PLACE`]: it went to another screen, or closed it. One that lays
+/// itself out for the new width may make the App's surface anew, and says
+/// only then which App it is for.
 fn uncover_left() {
-    let Some((session, _)) = macos_fullscreen::covering() else {
+    let covering = macos_fullscreen::covering().map(|(session, _)| session);
+    let lost = covering.filter(|session| !has_place(session));
+    let since = LOST
+        .take()
+        .filter(|(session, _)| Some(session) == lost.as_ref());
+    let Some(session) = lost else { return };
+    let Some((_, since)) = since else {
+        LOST.set(Some((session, Instant::now())));
+        std::thread::spawn(|| {
+            std::thread::sleep(PLACE);
+            on_main(|_| uncover_left());
+        });
         return;
     };
+    if since.elapsed() < PLACE {
+        LOST.set(Some((session, since)));
+        return;
+    }
+    macos_fullscreen::leave(|_| true);
+}
+
+/// Whether the platform UI has a place for `session`, which covers it.
+fn has_place(session: &str) -> bool {
     let base = super::macos::window().and_then(|window| window.contentView());
-    let surface = surface_of(&session).and_then(|(_, surface)| surface);
-    let has_place = surface.zip(base).is_some_and(|(surface, base)| {
+    let surface = surface_of(session).and_then(|(_, surface)| surface);
+    surface.zip(base).is_some_and(|(surface, base)| {
         // The UI's outermost view is hidden for this App.
         let mut view = surface;
         let size = view.bounds().size;
@@ -576,10 +636,7 @@ fn uncover_left() {
             }
             view = over;
         }
-    });
-    if !has_place {
-        macos_fullscreen::leave(|_| true);
-    }
+    })
 }
 
 /// Takes away the dialogs of web Apps that left the UI's screen while they
@@ -1428,8 +1485,14 @@ pub(super) mod tests {
         watch_visibility();
     }
 
-    pub fn place(id: &str) -> Option<Retained<NSView>> {
-        APPS.with_borrow(|apps| apps.surfaces.get(id).cloned())
+    /// The surface that shows `session`.
+    pub fn place_of(session: &str) -> Option<Retained<NSView>> {
+        surface_of(session)?.1
+    }
+
+    /// Its id, once it is there.
+    pub fn surface_id(session: &str) -> Option<String> {
+        surface_of(session).map(|(id, _)| id)
     }
 
     /// An instance: the handoff, its pages, and `/hop`, which it answers
