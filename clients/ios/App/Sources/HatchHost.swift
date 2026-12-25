@@ -221,7 +221,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
                     return ["ok": true]
                 }
             ])
-        let outcome = await runs.run(run, timeout: request.limit, waits: false)
+        let outcome = await runs.run(run, timeout: request.limit, waits: false, untilStopped: true)
         return BackgroundTaskResult(outcome, accepted: accepted.value)
     }
 
@@ -234,7 +234,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
     func behindFailure(_ origin: String, appId: String, within seconds: TimeInterval) async -> BackgroundTaskResult? {
         guard let apps = apps(origin) else { return .unreachable }
         let client = PlatformClient(origin: apps.url, credential: { apps.token }, transport: transport)
-        return await BackgroundTaskResult.behindFailure(of: appId) {
+        return await BackgroundTaskResult.behindFailure(of: appId, within: seconds) {
             try await client.describeApp(appId, timeout: seconds)
         }
     }

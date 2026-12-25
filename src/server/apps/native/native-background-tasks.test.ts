@@ -114,6 +114,31 @@ describe('backgroundTasks', () => {
     }
   });
 
+  // The device still has the task then, and must not count it as run.
+  it('reports a task it lost as failed while the device keeps the old list', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const lost = { requestId: 'r1', name: 'lost', deadline: 5 };
+    const outbox = { everyMinutes: 60, run: () => undefined };
+    const refuse = ({ name }: Call) =>
+      name.endsWith('.set') ? { ok: false, code: 'internal' } : { ok: true };
+    const own = await start(
+      { surface: 'background-task', backgroundTask: lost },
+      [],
+      refuse,
+    );
+    own.sdk.backgroundTasks({ outbox });
+    const opened = await start({}, ['background-task'], refuse);
+    opened.sdk.backgroundTasks({ outbox });
+    opened.listeners.get('hatch.background-task')?.(lost);
+    for (const { named } of [own, opened]) {
+      await vi.waitFor(() =>
+        expect(named('done')).toMatchObject([
+          { args: { requestId: 'r1', ok: false } },
+        ]),
+      );
+    }
+  });
+
   // The App's own surface is `app` or absent.
   it.each([{}, { surface: 'app' }])(
     'registers in an App that opens with %o, which runs its due tasks itself',

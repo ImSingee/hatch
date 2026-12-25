@@ -471,7 +471,10 @@ public struct PlatformUiTimeout: Error {}
 
 /// `body`, or `PlatformUiTimeout` once `sleep` waited `seconds`.
 func within<T: Sendable>(
-    _ seconds: TimeInterval, _ sleep: @escaping @Sendable (TimeInterval) async throws -> Void,
+    _ seconds: TimeInterval,
+    _ sleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
+        try await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000))
+    },
     _ body: @escaping @Sendable () async throws -> T
 ) async throws -> T {
     try await withThrowingTaskGroup(of: T.self) { group in

@@ -19,15 +19,21 @@ final class AppPackagesTests: XCTestCase {
         /// Holds the next answer with the trust material, read before.
         var trustGate: Gate?
         var calls: [String] = []
+        /// How long each description may take.
+        var timeouts: [TimeInterval] = []
+        /// Deployed anew while the package downloads.
+        var deployedMeanwhile: String?
+        var grants = NativeGrants.parse(nil)
 
         var app: AppDescription {
             AppDescription(
                 appId: appId, slug: "notes", name: "Notes", runtime: "native", packageBuild: Int(package.build),
-                deploymentId: deployment, rpcMethods: [:], hasData: false)
+                deploymentId: deployment, rpcMethods: [:], hasData: false, nativeGrants: grants)
         }
 
         func describe(_ appId: String, timeout: TimeInterval) async throws -> AppDescription {
             calls.append("describe")
+            timeouts.append(timeout)
             return app
         }
 
@@ -44,6 +50,7 @@ final class AppPackagesTests: XCTestCase {
             calls.append("download")
             try await gate?.wait()
             if let downloadError { throw downloadError }
+            if let deployedMeanwhile { deployment = deployedMeanwhile }
             try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
             try package.bytes.write(to: file)
             return AppPackageInfo(
@@ -203,6 +210,15 @@ final class AppPackagesTests: XCTestCase {
         }
         source.package.id = "dev.hatch.app.a1"
         _ = try await open()
+    }
+
+    /// One of them comes from within the load, for an App deployed anew
+    /// meanwhile.
+    func testEveryDescriptionOfATasksAppHasTheTasksTime() async throws {
+        source.grants = NativeGrants.parse([["capability": BackgroundTasks.capability, "params": [String: Any]()]])
+        source.deployedMeanwhile = "d9"
+        _ = try await packages.openHeadless("a1", capability: BackgroundTasks.capability, source: source)
+        XCTAssertEqual(source.timeouts, [6, 6, 6])
     }
 
     func testNamesTheNshAppIdAsTheInstanceSigns() {
