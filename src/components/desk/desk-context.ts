@@ -15,13 +15,11 @@ export function useInsideDeskShell() {
 
 /**
  * How a `DeskWindow` is framed. `desk`: a window floating on the desk.
- * `host`: the page fills a native window that brings its own frame (the macOS
- * app's sidebar layout), so it drops its radius, shadow, minimise and close,
- * and its title bar moves the native window. `page`: the page alone inside a
- * Hatch client, whose own back button leaves it (`PageShell`): like `host`,
- * and its back arrow leads only to pages that show there too.
+ * `page`: the page alone inside a Hatch client, whose own back button leaves
+ * it (`PageShell`). It drops its radius, shadow, minimise and close, and its
+ * back arrow leads only to pages that show there too.
  */
-export type WindowFrame = 'desk' | 'host' | 'page';
+export type WindowFrame = 'desk' | 'page';
 
 const WindowFrameContext = createContext<WindowFrame>('desk');
 
@@ -34,7 +32,7 @@ export function useWindowFrame() {
 /**
  * Whether the open window fills the whole screen, with the menu bar hidden
  * until the pointer reaches the top edge. Only the desk shell provides it;
- * elsewhere (standalone pages, the macOS app) windows cannot maximize.
+ * elsewhere (standalone pages) windows cannot maximize.
  */
 export type WindowMaximize = { maximized: boolean; toggle: () => void };
 

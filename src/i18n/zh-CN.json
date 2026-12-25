@@ -205,18 +205,8 @@
   "library.pinToDock": "固定到 Dock",
   "library.continueWithAgent": "继续用 Agent 修改",
   "desktop.skipToContent": "跳到内容",
-  "desktop.sidebar": "侧栏",
-  "desktop.search": "搜索",
   "desktop.primary": "主导航",
-  "desktop.appsHeading": "App",
-  "desktop.pinnedApps": "已固定的 App",
-  "desktop.pinHint": "在“全部 App”里固定 App",
-  "desktop.accountFallback": "账户",
   "desktop.runnerOffline": "Runner 离线",
-  "desktop.runnerAttention": "Runner 需要处理",
-  "desktop.runnersOnline_one": "{{count}} 个 Runner 在线",
-  "desktop.runnersOnline_other": "{{count}} 个 Runner 在线",
-  "desktop.runnerStatus": "Agent Runner 状态",
   "api.stream": "流式",
   "api.methods_one": "{{count}} 个方法",
   "api.methods_other": "{{count}} 个方法",
@@ -2352,8 +2342,5 @@
   "notifications.versions.openEdited_other": "已修改 {{count}} 次 · 查看历史",
   "notifications.versions.openRecalled": "查看原通知",
   "notifications.versions.sectionTitle": "版本历史",
-  "notifications.versions.loadFailed": "无法加载历史版本。",
-  "desktop.nativeApp.failed": "这个 App 无法启动：{{message}}",
-  "desktop.nativeApp.runtimeOutdated": "这个 App 需要更新版本的 Hatch 应用（NSH 运行时 {{needs}}，当前是 {{runtime}}）。请更新 Hatch 后再打开。",
-  "desktop.pinApp": "固定到侧栏"
+  "notifications.versions.loadFailed": "无法加载历史版本。"
 }

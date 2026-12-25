@@ -34,7 +34,8 @@ final class RuntimePartsTests: XCTestCase {
                 appId: "parts-probe", slug: "parts-probe", name: "Parts probe", runtime: "native",
                 packageBuild: Int(package.build), deploymentId: "d1", rpcMethods: [:], hasData: false),
             route: "", origin: XCTUnwrap(URL(string: "https://hatch.example.test")), token: "test",
-            transport: NoNetwork(), accountDirectory: directory, cacheRoot: directory, shell: shell)
+            transport: NoNetwork(), accountDirectory: directory, cacheRoot: directory, offered: [],
+            shell: shell)
         defer { runner.stop() }
         var failure: String?
         runner.engine.onError = {

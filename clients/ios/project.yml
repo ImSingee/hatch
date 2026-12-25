@@ -12,6 +12,8 @@ packages:
     path: HatchShellCore
   HatchAppRuntime:
     path: ../../mobile/native/ios/HatchAppRuntime
+  HatchGlance:
+    path: ../../mobile/native/ios/HatchGlance
 settings:
   base:
     MARKETING_VERSION: 0.1.0
@@ -56,7 +58,10 @@ targets:
     dependencies:
       - package: HatchShellCore
       - package: HatchAppRuntime
+      - package: HatchGlance
+        product: HatchGlanceUI
       - target: NotificationService
+      - target: Widgets
     settings:
       base:
         PRODUCT_NAME: Hatch
@@ -109,6 +114,43 @@ targets:
           PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile.NotificationService
         Debug:
           PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile.next.dev.NotificationService
+  # The Apps' widgets and Live Activities (docs/glance.md). SwiftUI and the
+  # glance packages only: no NSH and no JavaScript, whose memory a widget
+  # extension does not have. iOS 17: its buttons run intents.
+  Widgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: '17.0'
+    sources:
+      - path: Widgets
+        excludes:
+          - Info.plist
+          - '*.entitlements'
+    dependencies:
+      - package: HatchShellCore
+        product: HatchGlanceStore
+      - package: HatchGlance
+        product: HatchGlanceUI
+      - sdk: WidgetKit.framework
+      - sdk: SwiftUI.framework
+    settings:
+      base:
+        PRODUCT_NAME: HatchWidgets
+        TARGETED_DEVICE_FAMILY: '1,2'
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Widgets/Info.plist
+        INFOPLIST_PREPROCESS: YES
+        CODE_SIGN_ENTITLEMENTS: Widgets/HatchWidgets.entitlements
+      configs:
+        Release:
+          PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile.Widgets
+          HATCH_DISPLAY_NAME: Hatch
+          HATCH_URL_SCHEME: hatch
+        Debug:
+          PRODUCT_BUNDLE_IDENTIFIER: app.hatch.mobile.next.dev.Widgets
+          HATCH_DISPLAY_NAME: Hatch Dev
+          HATCH_URL_SCHEME: hatch-next-dev
+          INFOPLIST_PREPROCESSOR_DEFINITIONS: HATCH_LOCAL_NETWORKING=1
   # Tests that need the app itself: they run inside it, on the engine it
   # links. The rest is tested in HatchShellCore, without a Simulator.
   HatchTests:

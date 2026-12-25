@@ -14,6 +14,7 @@ use crate::apps::{OpenFailure, is_app_id};
 use crate::contract::{STANDALONE_CREATE, STANDALONE_GET, STANDALONE_OPEN};
 use crate::links::{self, Link};
 use crate::standalone::StandaloneApp;
+use crate::store::Session;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -91,12 +92,20 @@ impl<S: Shell> Host<S> {
             STANDALONE_CREATE => {
                 let host = self.clone();
                 self.runtime.spawn(async move {
-                    let (app, icon) = match host.material(&origin, &id).await {
+                    let signed_in = Role::SignedIn {
+                        origin: origin.clone(),
+                    };
+                    let Some(session) = host.session_of(&signed_in) else {
+                        return reply(Ok(OpenFailure::signed_out().answer()));
+                    };
+                    let (app, icon) = match host.material(&session, &id).await {
                         Ok(material) => material,
                         Err(why) => {
                             log::warn!("hatch: no application of App {id}: {why}");
-                            if why.session_refused {
-                                host.confirm_session(&origin).await;
+                            if why.session_refused
+                                && let Some(check) = host.ask_session(&origin, &session.token)
+                            {
+                                let _ = check.await;
                             }
                             return reply(Ok(why.answer()));
                         }
@@ -126,21 +135,15 @@ impl<S: Shell> Host<S> {
     /// now: only an App that opens in this host gets one.
     async fn material(
         &self,
-        origin: &str,
+        session: &Session,
         id: &str,
     ) -> Result<(StandaloneApp, Option<Vec<u8>>), OpenFailure> {
-        let role = Role::SignedIn {
-            origin: origin.to_owned(),
-        };
-        let token = match self.session_of(&role) {
-            Some(session) => session.token,
-            None => return Err(OpenFailure::signed_out()),
-        };
-        let found = describe(&self.instances, origin, &token, id)
+        let Session { origin, token, .. } = session;
+        let found = describe(&self.instances, origin, token, id)
             .await
             .and_then(|found| found.runtime().map(|_| found))?;
         let app = StandaloneApp {
-            origin: origin.to_owned(),
+            origin: origin.clone(),
             id: found.app_id,
             name: match found.name.trim() {
                 "" => found.slug.clone(),
@@ -155,7 +158,7 @@ impl<S: Shell> Host<S> {
             None => None,
             // Its monogram instead would be another application to the
             // system, which asks the user to sign in again.
-            Some(path) => match self.instances.app_icon(origin, &token, path).await {
+            Some(path) => match self.instances.app_icon(origin, token, path).await {
                 Ok(icon) => Some(icon),
                 Err(why) => {
                     let message = format!("The App's icon could not be read: {why}.");
