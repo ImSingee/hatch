@@ -20,3 +20,4 @@
 "consentInstance" = "%@ is an App on %@.";
 "consentYes" = "Allow";
 "consentNo" = "Don't Allow";
+"alarmStop" = "Stop";

@@ -60,6 +60,8 @@
 		<true/>
 	</dict>
 #endif
+	<key>NSAlarmKitUsageDescription</key>
+	<string>To ring the alarms you allow an App to set.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>To take a photo or video you upload to a page of your Hatch instance or to an App.</string>
 	<key>NSLocalNetworkUsageDescription</key>

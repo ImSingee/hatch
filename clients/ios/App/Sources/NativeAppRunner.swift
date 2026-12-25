@@ -95,14 +95,14 @@ final class NativeAppRunner: ShownRunner {
     /// call to the backend of an App with a glance capability: the call may
     /// have written a widget or a Live Activity. `tasks` keeps the App's
     /// background tasks, `questions` ask the user for this App; a widget has
-    /// neither.
+    /// neither. `alarms` answers for them, where the system has them.
     init(
         package: NshPackage, running: RunningPackage, app: AppDescription, route: String,
         widget: WidgetSurface? = nil, instance: String, origin: URL, token: String, transport: HTTPTransport,
         accountDirectory: URL, cacheRoot: URL, offered: Set<String>, consents: NativeConsentStore, shell: Shell,
         report: @escaping @MainActor (WidgetReport) -> Void = { _ in },
         acted: @escaping @MainActor () -> Void = {}, tasks: BackgroundTaskCenter? = nil,
-        questions: ConsentQuestions.Run? = nil
+        questions: ConsentQuestions.Run? = nil, alarms: AlarmCalls? = nil
     ) throws {
         let box = TokenBox(token)
         let task = OpenAppTask()
@@ -120,6 +120,7 @@ final class NativeAppRunner: ShownRunner {
         var handlers: [String: any NativeCapabilityHandler] = tasks.map {
             [BackgroundTasks.capability: BackgroundTaskCalls(center: $0, origin: instance, token: token, open: task)]
         } ?? [:]
+        if let alarms { handlers[Alarm.capability] = alarms }
         let taps = OpenAppTaps()
         self.taps = taps
         let glance = widget == nil ? offered.intersection([GlanceCenter.widget, GlanceCenter.liveActivity]) : []

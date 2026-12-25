@@ -20,3 +20,4 @@
 "consentInstance" = "“%@”是 %@ 上的 App。";
 "consentYes" = "允许";
 "consentNo" = "不允许";
+"alarmStop" = "停止";

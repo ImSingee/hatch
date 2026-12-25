@@ -26,7 +26,7 @@ public protocol ShellServices: AnyObject {
     func themeRead(isDark: Bool)
     /// The account signed out of `origin` and its App sessions ended: what
     /// its Apps saved on this device goes.
-    func appsSignedOut(_ origin: String)
+    func appsSignedOut(_ origin: String) async
     /// `push.get` for `origin`: `{ enabled, permission }`.
     func pushState(_ origin: String) async -> [String: Any]
     /// `push.set` for `origin`: the new state, or `{ error }`.
@@ -313,7 +313,7 @@ public final class PlatformEngineHost {
         await instances.signOut(origin: origin) { [self] moveAside in
             // Ended already if the engine stopped meanwhile.
             apps?.endAll(reason: AppSessions.Reason.signedOut)
-            if moveAside { services?.appsSignedOut(origin) }
+            if moveAside { await services?.appsSignedOut(origin) }
         }
         guard running else { return ["signedOut": true] }
         events?.send(HostContract.Event.sessionChanged.rawValue, NSNull())

@@ -127,7 +127,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
             openLink: { [weak self] url in self?.openURL(url) ?? false },
             offered: { [host] in host.glance.offered },
             glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks,
-            taps: host.taps, questions: questions, consents: host.consents(apps.account),
+            taps: host.taps, questions: questions, consents: host.consents(apps.account), alarms: host.alarms,
             described: { [host] in await host.standing.learned(apps.account, $0) })
     }
 
@@ -564,7 +564,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         return true
     }
 
-    func appsSignedOut(_ origin: String) { host.appsSignedOut(origin) }
+    func appsSignedOut(_ origin: String) async { await host.appsSignedOut(origin) }
 
     func consents(_ account: DeviceAccount) throws -> [NativeConsentEntry] { try host.standing.consents(account) }
 

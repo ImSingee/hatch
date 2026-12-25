@@ -31,6 +31,9 @@ final class AppLauncher: AppSessionLauncher {
     private let taps: GlanceTaps
     private let questions: ConsentQuestions
     private let consents: NativeConsentStore
+    /// The Apps' alarms, where the system has them.
+    private let alarms: AlarmHost?
+    private let account: DeviceAccount
     /// The App as the instance described it, as it opens.
     private let described: (AppDescription) async -> Void
     weak var sessions: AppSessions?
@@ -51,13 +54,15 @@ final class AppLauncher: AppSessionLauncher {
         apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
         openLink: @escaping (URL) -> Bool, offered: @escaping () -> Set<String>,
         glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, taps: GlanceTaps,
-        questions: ConsentQuestions, consents: NativeConsentStore,
+        questions: ConsentQuestions, consents: NativeConsentStore, alarms: AlarmHost?,
         described: @escaping (AppDescription) async -> Void
     ) {
         self.taps = taps
         self.tasks = tasks
         self.questions = questions
         self.consents = consents
+        self.alarms = alarms
+        account = apps.account
         self.described = described
         self.offered = offered
         self.glanceActed = glanceActed
@@ -157,13 +162,19 @@ final class AppLauncher: AppSessionLauncher {
             unauthorized: { [weak self] in self?.unauthorized() },
             describe: { try? await client.describeApp(appId) },
             navigate: events.navigate)
+        // A Desk widget sets alarms by what the user allowed before: nobody
+        // is asked for it.
+        let questions = widget == nil ? questions.run(origin) : nil
+        let alarms = alarms.map {
+            AlarmCalls(host: $0, account: account, slug: opened.app.slug) { questions?.onScreen() ?? false }
+        }
         do {
             return try NativeAppRunner(
                 package: package, running: opened.running, app: opened.app, route: route, widget: widget, instance: origin,
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
                 offered: offered(), consents: consents, shell: shell, report: events.widget,
                 acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
-                questions: widget == nil ? questions.run(origin) : nil)
+                questions: questions, alarms: alarms)
         } catch let failure as AppOpenFailure {
             throw failure
         } catch {

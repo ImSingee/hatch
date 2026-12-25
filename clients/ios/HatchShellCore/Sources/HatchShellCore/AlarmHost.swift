@@ -36,7 +36,7 @@ public protocol AlarmSystem: AnyObject {
     func held() throws -> [UUID: AlarmPhase]
     /// Has the system ring `alarm` as its record says, as `id`, which it
     /// never had. Called only once `ready` says that it rings.
-    func set(_ id: UUID, _ alarm: KeptAlarm) async -> AlarmOutcome
+    func set(_ id: UUID, _ alarm: KeptAlarm, of account: DeviceAccount) async -> AlarmOutcome
     /// The system forgets the alarm, also one that rings now.
     func cancel(_ id: UUID)
     /// Ends the ringing alone: a repeating one goes on.
@@ -190,7 +190,7 @@ public final class AlarmHost {
             shell.failed(error)
             throw unkept
         }
-        let outcome = await system.set(new.system, new)
+        let outcome = await system.set(new.system, new, of: account)
         guard outcome == .set else {
             // The one before it, if any, is still set.
             keep(kept, of: account)
@@ -252,6 +252,9 @@ public final class AlarmHost {
     public func ready() async -> AlarmReadiness { await system.ready(asking: false) }
 
     func isConsented(_ account: DeviceAccount, _ appId: String) -> Bool { shell.consented(account, appId) == true }
+
+    /// Whether any App has alarms; nil until that is known.
+    public var any: Bool? { books.isEmpty ? (unread?.isEmpty == true ? false : nil) : true }
 
     /// The Apps of `account` with alarms.
     public func apps(_ account: DeviceAccount) async -> Set<String> {
@@ -367,7 +370,7 @@ public final class AlarmHost {
         } catch {
             return shell.failed(error)
         }
-        guard await system.set(new.system, new) == .set else { return keep(kept, of: account) }
+        guard await system.set(new.system, new, of: account) == .set else { return keep(kept, of: account) }
         forgetReplaced(new, of: account)
     }
 

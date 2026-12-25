@@ -26,7 +26,7 @@ final class AlarmHostTests: XCTestCase {
             if silent { throw URLError(.unknown) }
             return alarms.mapValues(\.phase)
         }
-        func set(_ id: UUID, _ alarm: KeptAlarm) async -> AlarmOutcome {
+        func set(_ id: UUID, _ alarm: KeptAlarm, of account: DeviceAccount) async -> AlarmOutcome {
             if !state.rings { askedByItself = true }
             given.append(id)
             try? await setting?.wait()

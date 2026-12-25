@@ -12,6 +12,7 @@ enum HostText: String, CaseIterable {
     case answerNotNeeded, answerNotSent, answerInApp
     case noticesTitle
     case consentAlarmTitle, consentAlarm, consentInstance, consentYes, consentNo
+    case alarmStop
 
     private static let languageKey = "hatch.language"
 
