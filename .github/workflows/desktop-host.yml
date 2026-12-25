@@ -135,15 +135,23 @@ jobs:
 
       # The window opens on the runner's desktop session; the host exits 0
       # once the platform UI asked for hello and the instances, 1 after 60 s.
+      # On macOS from its bundle, whose launcher loads the app's library.
       - name: Smoke run
         working-directory: clients/desktop
         shell: bash
         env:
           HATCH_DESKTOP_SMOKE: '1'
           HATCH_DESKTOP_LOG: info
-        run: ./target/debug/hatch-desktop
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then
+            scripts/bundle-macos.sh --profile smoke --out "$RUNNER_TEMP/smoke"
+            "$RUNNER_TEMP/smoke/Hatch Next (smoke).app/Contents/MacOS/hatch-desktop"
+          else
+            ./target/debug/hatch-desktop
+          fi
 
-      # The x86_64 app starts here too, under Rosetta: nothing else runs it.
+      # Both apps start here, the x86_64 one under Rosetta: nothing else runs
+      # what is uploaded.
       - name: Package the app (macOS)
         if: github.event_name != 'pull_request' && runner.os == 'macOS'
         env:
@@ -154,12 +162,16 @@ jobs:
         run: |
           rustup target add x86_64-apple-darwin
           clients/desktop/scripts/package-macos.sh --out "$RUNNER_TEMP/package"
-          mkdir "$RUNNER_TEMP/x86_64"
-          tar -xzf "$RUNNER_TEMP"/package/Hatch-*-macos-x86_64.tar.gz -C "$RUNNER_TEMP/x86_64"
-          app="$RUNNER_TEMP/x86_64/Hatch.app"
-          codesign --verify --strict "$app"
-          test "$(lipo -archs "$app/Contents/MacOS/hatch-desktop")" = x86_64
-          HATCH_DESKTOP_SMOKE=1 "$app/Contents/MacOS/hatch-desktop"
+          for arch in aarch64 x86_64; do
+            mkdir "$RUNNER_TEMP/$arch"
+            tar -xzf "$RUNNER_TEMP"/package/Hatch-*-macos-$arch.tar.gz -C "$RUNNER_TEMP/$arch"
+            app="$RUNNER_TEMP/$arch/Hatch.app"
+            codesign --verify --strict "$app"
+            for file in MacOS/hatch-desktop Frameworks/libhatch_desktop_shell.dylib; do
+              test "$(lipo -archs "$app/Contents/$file")" = "${arch/aarch64/arm64}"
+            done
+            HATCH_DESKTOP_SMOKE=1 "$app/Contents/MacOS/hatch-desktop"
+          done
 
       - name: Package the app (Windows)
         if: github.event_name != 'pull_request' && runner.os == 'Windows'
@@ -241,6 +253,7 @@ jobs:
           plutil -lint "$app/Contents/Info.plist"
           codesign --verify --strict "$app"
           test -f "$app/Contents/Resources/Hatch.icns"
+          HATCH_DESKTOP_SMOKE=1 "$app/Contents/MacOS/hatch-desktop"
           # The released identity, which only its links tell from a profile's.
           clients/desktop/scripts/bundle-macos.sh --out "$RUNNER_TEMP/released"
           test "$(plutil -extract CFBundleURLTypes.0.CFBundleURLSchemes.0 raw \

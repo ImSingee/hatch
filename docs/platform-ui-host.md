@@ -27,7 +27,7 @@ validators are in `app/host/contract.ts`; keep the two in step.
 | `app/dev.tsx`               | The dev harness: the same screens with a mock host (`app/dev/`) that keeps instances and signs in to them as a host does.                                          |
 | `app/host/`                 | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                                                                 |
 | `app/core/`                 | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.                                                   |
-| `app/screens/`              | `Root` (host and sign-in state, the sections), `Instances` (the picker), `Desk`, `Agent`, `Chat`, `Apps`, `AppDetails`, `Notifications`, `Me`.                     |
+| `app/screens/`              | `Root` (host and sign-in state, the sections), `Instances` (the picker), `Desk`, `Agent`, `Chat`, `Apps`, `AppDetails`, `Notifications`, `Me`, `Standalone`.       |
 | `locales/`                  | `en.json` (source) and `zh-CN.json`, loaded with `nsh/i18n`.                                                                                                       |
 | `scripts/prepare.ts`        | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored).                                     |
 | `scripts/dev-sign-in.ts`    | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                                                            |
@@ -121,6 +121,9 @@ Tests:
   the instance's (a session approved during a cancel, a cancel during the
   contract check or while the sign-in starts, the seed after the last
   removal), as `test/apps-state.test.ts` does for Apps.
+- `nsh test app/standalone.test.tsx` plays the application of one App: the
+  sign-in to its instance, the App opened by itself, links, a reload, the
+  offer of a newer version, and an App that is archived, gone or out of reach.
 - `nsh test app/announcements.test.tsx` plays a host with `announcements`: the strip above
   the picker and above a signed-in engine's sections, the sheet with every
   announcement in the user's language, scrolled to its last link, every kind
@@ -159,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 11** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 12** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -214,7 +217,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 11 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 12 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -224,6 +227,8 @@ Answer:
   contract: { min: number; max: number }; // integers, 1 <= min <= max
   host: { name: string; version: string; platform: string };
   capabilities: string[]; // optional calls, without the `hatch.host.` prefix
+  // Only in the application of one App (see "The application of one App").
+  app?: { origin: string; id: string; slug: string; name: string };
 }
 ```
 
@@ -1239,6 +1244,7 @@ hello:
 | `back`          | does what the back button on screen does: leaves the App or the page of the instance that shows, else the pushed screen; nothing where there is none, or under a dialog                                                    |
 | `openInBrowser` | opens the web's page for what shows with `url.open`, mode `browser`: the dashboard, the chat, the App, its management for its details, the notification, else the section's own page. The browser asks for its own sign-in |
 | `toggleSidebar` | hides or shows the sidebar, where the look has one that hides (macOS); nothing under a dialog, or a page over the sections                                                                                                 |
+| `reload`        | closes the App and opens it again, in its newest version. Only in the application of one App, whose UI knows no `back` or `toggleSidebar`                                                                                  |
 
 The UI ignores a command it does not know: a later minor may add one. The
 event has no answer, so the menu cannot tell whether there was a page to go
@@ -1247,6 +1253,36 @@ back from.
 Where the user went inside a page of the instance only the host
 knows: with one on screen it opens the address its view is at itself, in
 place of `openInBrowser`, and the page stays open.
+
+#### The application of one App: `hello`'s `app`
+
+The macOS app can run one App as an application of its own
+(`clients/desktop/README.md`, "The application of one App"): `hello` then
+carries `app`, the App it is made of. `origin` and `id` name it for good;
+`slug` and `name` are those it had when the application was made. The UI
+shows that App in the whole window and nothing else of the instance: no
+sections, no list, no Desk.
+
+- **Signed out** (`instances`), it shows the sign-in to `origin` in place of
+  the picker. The host refuses `instances.add`, `instances.remove`,
+  `instances.select` and `instances.choose`.
+- **Signed in**, it opens the App by itself with `apps.open` once the
+  instance lists it with a live deployment, and says so when the App is
+  archived, was deleted, or the instance cannot be reached. The host refuses
+  `apps.open` for any other App, and lists neither `pages` nor `widgets`.
+- **Links** (`link.open`) and `apps.navigate` name only this App: the host
+  hands every other address of the instance to Hatch itself. It learns the
+  App's slug from the first `apps.open`. A link before that may have the slug
+  in `app`, which another App may have taken since a rename: the UI opens a
+  link's route only when its slug is the one the instance lists for the App,
+  and the host then hands the link to Hatch.
+- **Off screen** the App keeps running: the host ends it for no background
+  minutes.
+- **A newer version** of the App than the one that runs is offered, not
+  forced: the user reloads.
+
+The host always runs its built-in UI there, never the instance's package,
+so no older UI meets `app` or `reload` and neither needs a gate.
 
 #### Announcements: `hatch.host.announcements.changed`
 
