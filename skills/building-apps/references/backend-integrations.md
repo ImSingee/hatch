@@ -238,8 +238,10 @@ async function receivePhoto(request: Request): Promise<Response> {
   and rename it at the end, as above; then no half a file passes for a whole
   one.
 - A backend that is stopped midway (a deploy, a restart) cannot remove its
-  `.part` file. At startup delete those older than two hours: no upload takes
-  that long, and a newer one may belong to the instance being replaced.
+  `.part` file. Before each upload delete those older than two hours: no upload
+  takes that long, and a newer one may still be written, also by the instance
+  being replaced. Doing it at startup alone would miss a file that is still
+  new then.
 - The signature covers method and path, **not the body or its headers**. The
   sender is an authenticated user of the platform, or the App named by
   `upload.appId` when `upload.via` is `'app'`. Check the content yourself before
