@@ -1,0 +1,101 @@
+name: Windows acceptance build
+on:
+  push:
+    branches: [claude/s10n-win-acceptance-build]
+permissions:
+  contents: read
+env:
+  NSH_VERSION: '0.11.0'
+  NSH_WINDOWS_X86_64_SHA256: 3872f4cb9644823488c3324f5f98fb683cda577813d0f3163d3d110a228822f6
+  CARGO_TERM_COLOR: always
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install NSH (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $base = "https://github.com/longbridge/nsh/releases/download/v$env:NSH_VERSION"
+          $zip = Join-Path $env:RUNNER_TEMP 'nsh.zip'
+          Invoke-WebRequest -Uri "$base/nsh-windows-x86_64.zip" -OutFile $zip
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          if ($hash -ne $env:NSH_WINDOWS_X86_64_SHA256) { throw "nsh-windows-x86_64.zip: SHA-256 $hash" }
+          $dir = Join-Path $env:RUNNER_TEMP 'nsh-cli'
+          Expand-Archive -Path $zip -DestinationPath $dir
+          $bin = (Get-ChildItem -Path $dir -Recurse -Filter 'nsh.exe' | Select-Object -First 1).FullName
+          if (-not $bin) { throw 'nsh.exe is not in the archive' }
+          & $bin --version
+          "HATCH_DESKTOP_NSH_BIN=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      # Pull requests restore master's cache but do not save their own.
+      # Restored before the platform UI is built into target/: a restore
+      # cleans what it did not cache there.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: clients/desktop -> target
+          save-if: ${{ github.event_name == 'push' }}
+
+      - name: Build the built-in platform UI
+        run: pnpm desktop:platform-ui
+
+      # Two versions that trust one key made for this run, and the signed
+      # manifest of the newer. The secret half stays on this machine.
+      - name: Two versions and an update
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = 'http://127.0.0.1:61720'
+          $key = Join-Path $env:RUNNER_TEMP 'update'
+          & $env:HATCH_DESKTOP_NSH_BIN keygen $key
+          $public = (Get-Content "$key.pub" -Raw).Trim()
+          $env:HATCH_CENTRAL_SERVER_URL = $url
+          $env:HATCH_UPDATE_PUBLIC_KEY = $public
+          $out = Join-Path $env:RUNNER_TEMP 'package'
+          foreach ($version in '0.2.0', '0.2.1') {
+            pnpm release:set-version $version
+            if ($LASTEXITCODE -ne 0) { throw 'no version set' }
+            $dir = Join-Path $out $version
+            clients\desktop\scripts\bundle-windows.ps1 -Release -Out $dir
+            clients\desktop\scripts\installer-windows.ps1 -App (Join-Path $dir 'Hatch')
+            Remove-Item (Join-Path $dir 'Hatch') -Recurse
+          }
+          $entry = Join-Path $env:RUNNER_TEMP 'entry'
+          New-Item -ItemType Directory $entry | Out-Null
+          New-Item (Join-Path $entry 'App.tsx') | Out-Null
+          $about = @{ id = 'app.hatch.desktop'; name = 'Hatch'; version = '0.2.1'; updater = @{ url = "$url/v1/updates/desktop/latest.json"; publicKey = $public } }
+          [IO.File]::WriteAllText((Join-Path $entry 'nsh.json'), ($about | ConvertTo-Json -Depth 5 -Compress))
+          $feed = Join-Path $out 'feed\v1\updates\desktop'
+          New-Item -ItemType Directory $feed -Force | Out-Null
+          $archive = Join-Path $feed 'Hatch-0.2.1-windows-x86_64.zip'
+          Copy-Item (Join-Path $out '0.2.1\Hatch-0.2.1-windows-x86_64.zip') $archive
+          & $env:HATCH_DESKTOP_NSH_BIN update-manifest --entry $entry --key "$key.secret" -o $feed $archive
+          if ($LASTEXITCODE -ne 0) { throw 'no manifest' }
+          Remove-Item "$key.secret"
+          Get-ChildItem $out -Recurse -File | ForEach-Object { '{0} {1} {2}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash, $_.Length, $_.FullName }
+          Get-Content (Join-Path $feed 'latest.json')
+      - uses: actions/upload-artifact@v7
+        with:
+          name: hatch-windows-acceptance
+          path: ${{ runner.temp }}/package
+          if-no-files-found: error
+          retention-days: 30
