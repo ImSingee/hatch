@@ -1702,7 +1702,10 @@ known only at run time; the host may narrow it to the signed-in origin.
 - The platform events (`GET /api/events`, server-sent events): a `resync`
   when the stream connects, then `notification.*` events by id. They keep
   the stream, the unread count and an open notification current, and the
-  UI connects again after a failure, waiting longer each time.
+  UI connects again after a failure, waiting longer each time. On
+  `apps.updated` (an App was archived, restored, deleted or renamed, or a
+  native capability granted or revoked) and `app.deployment.activated` it
+  reads the App list again.
 - The run routes under `/api/agent/*`, which the Web and Mobile apps also
   use: start a run, cancel it, answer a question, upload attachments, and
   follow the event stream (`GET /api/agent/runs/:id/events?after=<seq>`),

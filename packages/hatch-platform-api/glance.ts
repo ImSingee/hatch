@@ -1,9 +1,9 @@
 /**
  * Glance layouts: the small view trees an App shows outside its own window,
- * in a home-screen widget and in a Live Activity (lock screen and Dynamic
- * Island). Types, the fixed vocabularies, limits and the validator shared by
- * the platform (which checks every tree an App sends), the App SDK (which
- * builds trees from TSX) and the tests that keep the shells' interpreters
+ * in a home-screen widget, in a Live Activity (lock screen and Dynamic
+ * Island) and in the macOS menu bar. Types, the fixed vocabularies, limits
+ * and the validator shared by the platform (which checks every tree an App
+ * sends), the App SDK (which builds trees from TSX) and the tests that keep the shells' interpreters
  * (`mobile/native/ios/HatchGlance`, `mobile/native/android/glance`) in step.
  * No dependencies.
  *
@@ -24,6 +24,14 @@
  */
 
 export const GLANCE_VERSION = 1;
+
+/** The native capabilities whose content an App's backend sends. */
+export const GLANCE_CAPABILITIES = [
+  'widget',
+  'live-activity',
+  'menu-bar',
+] as const;
+export type GlanceCapability = (typeof GLANCE_CAPABILITIES)[number];
 
 /** Home-screen widget sizes. */
 export const GLANCE_WIDGET_FAMILIES = ['small', 'medium', 'large'] as const;
@@ -49,6 +57,9 @@ export type GlanceFamily = (typeof GLANCE_FAMILIES)[number];
 
 /** Where a document is shown: it decides which families it may carry. */
 export type GlanceSurface = 'widget' | 'live-activity';
+
+/** A menu bar item's parts: `bar` (required) and the `menu` a click opens. */
+export const GLANCE_MENU_BAR_FAMILIES = ['bar', 'menu'] as const;
 
 /**
  * Colors: the theme's roles and its hues (`packages/hatch-design-tokens`).
@@ -303,6 +314,54 @@ export type GlanceDocument = {
   route?: string;
 };
 
+/**
+ * A row of a menu bar item's menu. It does one thing: run the App for
+ * `action`, open the App at `route`, or open a submenu (`children`). With
+ * none of them it is a line of text.
+ */
+export type GlanceMenuItem = {
+  type: 'menu-item';
+  label: string;
+  icon?: GlanceIcon;
+  /** The id the App's handler receives; the App does not open. */
+  action?: string;
+  /** The App route it opens. */
+  route?: string;
+  /** Its submenu, which has none itself. */
+  children?: GlanceMenuEntry[];
+  /** Draws a check mark. */
+  checked?: boolean;
+  /** Dimmed, and cannot be chosen. */
+  disabled?: boolean;
+};
+
+export type GlanceMenuDivider = { type: 'menu-divider' };
+export type GlanceMenuEntry = GlanceMenuItem | GlanceMenuDivider;
+export type GlanceMenu = { type: 'menu'; children: GlanceMenuEntry[] };
+/** The nodes only a menu bar item's `menu` has. */
+export type GlanceMenuNode = GlanceMenu | GlanceMenuEntry;
+
+/** What the menu bar itself shows: an icon, a text, or an icon and a text. */
+export type GlanceMenuBarLabel =
+  | GlanceMenuBarIcon
+  | GlanceMenuBarText
+  | {
+      type: 'stack';
+      axis: 'h';
+      children: [GlanceMenuBarIcon, GlanceMenuBarText];
+    };
+type GlanceMenuBarIcon = Pick<GlanceImage, 'type' | 'icon'>;
+type GlanceMenuBarText = Pick<GlanceText, 'type' | 'text' | 'bind'>;
+
+/** An App's item in the macOS menu bar: the same document, its own parts. */
+export type GlanceMenuBarDocument = {
+  v: typeof GLANCE_VERSION;
+  layouts: { bar: GlanceMenuBarLabel; menu?: GlanceMenu };
+  data?: Record<string, GlanceValue>;
+  /** The App route the host's own "open" row opens. */
+  route?: string;
+};
+
 /** Limits the platform enforces on every document. */
 export const GLANCE_LIMITS = {
   /** Nodes in one layout. */
@@ -319,8 +378,12 @@ export const GLANCE_LIMITS = {
   dataKeys: 32,
   /** Characters of `route`. */
   routeLength: 512,
-  /** UTF-8 bytes of a widget document as JSON. */
+  /** UTF-8 bytes of a widget or menu bar document as JSON. */
   widgetBytes: 16 * 1024,
+  /** Characters of a menu bar item's text a host draws. */
+  menuBarTextLength: 24,
+  /** Rows of a menu, its dividers and submenus included. */
+  menuRows: 50,
 } as const;
 
 /**
@@ -340,8 +403,8 @@ export const GLANCE_ACTIVITY_KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 
 export type GlanceIssue = { path: string; message: string };
 
-export type GlanceValidation =
-  | { ok: true; document: GlanceDocument }
+export type GlanceValidation<T = GlanceDocument> =
+  | { ok: true; document: T }
   | { ok: false; issues: GlanceIssue[] };
 
 const NODE_FIELDS: Record<GlanceNodeType, readonly string[]> = {
@@ -451,6 +514,28 @@ class Checker {
     }
   }
 
+  actionField(node: Record<string, unknown>, path: string) {
+    if (
+      typeof node.action !== 'string' ||
+      !GLANCE_ACTION_ID.test(node.action)
+    ) {
+      this.fail(
+        `${path}.action`,
+        'must be an action id (lowercase letters, digits, ., _ or -; at most 64)',
+      );
+    }
+  }
+
+  /** An icon a node may go without. */
+  iconField(node: Record<string, unknown>, path: string) {
+    if (node.icon !== undefined && !oneOf(GLANCE_ICONS, node.icon)) {
+      this.fail(
+        `${path}.icon`,
+        'must be one of the glance icons (GLANCE_ICONS)',
+      );
+    }
+  }
+
   node(value: unknown, path: string, depth: number): void {
     if (!isRecord(value)) {
       this.fail(path, 'must be a node object');
@@ -555,21 +640,8 @@ class Checker {
         break;
       case 'button':
         this.stringField(value, path, 'label', GLANCE_LIMITS.labelLength, true);
-        if (
-          typeof value.action !== 'string' ||
-          !GLANCE_ACTION_ID.test(value.action)
-        ) {
-          this.fail(
-            `${path}.action`,
-            'must be an action id (lowercase letters, digits, ., _ or -; at most 64)',
-          );
-        }
-        if (value.icon !== undefined && !oneOf(GLANCE_ICONS, value.icon)) {
-          this.fail(
-            `${path}.icon`,
-            'must be one of the glance icons (GLANCE_ICONS)',
-          );
-        }
+        this.actionField(value, path);
+        this.iconField(value, path);
         break;
     }
   }
@@ -664,15 +736,29 @@ function unstorableString(value: unknown, path: string): string | null {
   return null;
 }
 
+/** An App route, such as `/today`. */
+function checkRoute(checker: Checker, route: unknown, path: string) {
+  if (
+    typeof route !== 'string' ||
+    route.length > GLANCE_LIMITS.routeLength ||
+    !route.startsWith('/')
+  ) {
+    checker.fail(
+      path,
+      `must be an App route starting with / (at most ${GLANCE_LIMITS.routeLength} characters)`,
+    );
+  }
+}
+
 /**
- * Check a glance document for `surface`: its shape, vocabularies and
- * limits. Returns the document as sent (it is already normalized: the
- * validator adds nothing) or the problems, each with a JSON path.
+ * Check what every document has, with `checkLayouts` for its layouts and
+ * `maxBytes` for its size as JSON.
  */
-export function validateGlanceDocument(
+function checkDocument<T>(
   value: unknown,
-  surface: GlanceSurface,
-): GlanceValidation {
+  checkLayouts: (checker: Checker, layouts: Record<string, unknown>) => void,
+  maxBytes: number | null,
+): GlanceValidation<T> {
   const checker = new Checker();
   if (!isRecord(value)) {
     return {
@@ -687,55 +773,13 @@ export function validateGlanceDocument(
   }
   if (value.v !== GLANCE_VERSION)
     checker.fail('v', `must be ${GLANCE_VERSION}`);
-  const families: readonly string[] =
-    surface === 'widget' ? GLANCE_WIDGET_FAMILIES : GLANCE_ACTIVITY_FAMILIES;
-  const layouts = value.layouts;
-  if (!isRecord(layouts)) {
+  if (!isRecord(value.layouts)) {
     checker.fail('layouts', 'must be an object of family to layout');
   } else {
-    const names = Object.keys(layouts);
-    if (names.length === 0)
-      checker.fail('layouts', 'needs at least one layout');
-    if (surface === 'live-activity' && !Object.hasOwn(layouts, 'lock')) {
-      checker.fail('layouts.lock', 'is required for a Live Activity');
-    }
-    for (const family of names) {
-      if (!families.includes(family)) {
-        checker.fail(
-          `layouts.${family}`,
-          `is not a ${surface === 'widget' ? 'widget' : 'Live Activity'} family; use: ${families.join(', ')}`,
-        );
-        continue;
-      }
-      const before = checker.nodes;
-      checker.node(layouts[family], `layouts.${family}`, 1);
-      if (checker.nodes - before > GLANCE_LIMITS.nodesPerLayout) {
-        checker.fail(
-          `layouts.${family}`,
-          `has more than ${GLANCE_LIMITS.nodesPerLayout} nodes`,
-        );
-      }
-    }
-    if (checker.nodes > GLANCE_LIMITS.nodes) {
-      checker.fail(
-        'layouts',
-        `have more than ${GLANCE_LIMITS.nodes} nodes in all`,
-      );
-    }
+    checkLayouts(checker, value.layouts);
   }
   if (value.data !== undefined) checkData(checker, value.data, 'data');
-  if (value.route !== undefined) {
-    if (
-      typeof value.route !== 'string' ||
-      value.route.length > GLANCE_LIMITS.routeLength ||
-      !value.route.startsWith('/')
-    ) {
-      checker.fail(
-        'route',
-        `must be an App route starting with / (at most ${GLANCE_LIMITS.routeLength} characters)`,
-      );
-    }
-  }
+  if (value.route !== undefined) checkRoute(checker, value.route, 'route');
   // PostgreSQL's jsonb refuses U+0000 and unpaired surrogates: refuse them
   // here, where the App learns which value, not as a failed write. Only in
   // a document whose shape passed: its depth is bounded then, while a
@@ -750,17 +794,226 @@ export function validateGlanceDocument(
   }
   if (
     checker.issues.length === 0 &&
-    surface === 'widget' &&
-    glanceUtf8Bytes(JSON.stringify(value)) > GLANCE_LIMITS.widgetBytes
+    maxBytes !== null &&
+    glanceUtf8Bytes(JSON.stringify(value)) > maxBytes
   ) {
-    checker.fail(
-      '$',
-      `is larger than ${GLANCE_LIMITS.widgetBytes} bytes as JSON`,
-    );
+    checker.fail('$', `is larger than ${maxBytes} bytes as JSON`);
   }
   return checker.issues.length
     ? { ok: false, issues: checker.issues }
-    : { ok: true, document: value as GlanceDocument };
+    : { ok: true, document: value as T };
+}
+
+/**
+ * Check a glance document for `surface`: its shape, vocabularies and
+ * limits. Returns the document as sent (it is already normalized: the
+ * validator adds nothing) or the problems, each with a JSON path.
+ */
+export function validateGlanceDocument(
+  value: unknown,
+  surface: GlanceSurface,
+): GlanceValidation {
+  const families: readonly string[] =
+    surface === 'widget' ? GLANCE_WIDGET_FAMILIES : GLANCE_ACTIVITY_FAMILIES;
+  return checkDocument(
+    value,
+    (checker, layouts) => {
+      const names = Object.keys(layouts);
+      if (names.length === 0)
+        checker.fail('layouts', 'needs at least one layout');
+      if (surface === 'live-activity' && !Object.hasOwn(layouts, 'lock')) {
+        checker.fail('layouts.lock', 'is required for a Live Activity');
+      }
+      for (const family of names) {
+        if (!families.includes(family)) {
+          checker.fail(
+            `layouts.${family}`,
+            `is not a ${surface === 'widget' ? 'widget' : 'Live Activity'} family; use: ${families.join(', ')}`,
+          );
+          continue;
+        }
+        const before = checker.nodes;
+        checker.node(layouts[family], `layouts.${family}`, 1);
+        if (checker.nodes - before > GLANCE_LIMITS.nodesPerLayout) {
+          checker.fail(
+            `layouts.${family}`,
+            `has more than ${GLANCE_LIMITS.nodesPerLayout} nodes`,
+          );
+        }
+      }
+      if (checker.nodes > GLANCE_LIMITS.nodes) {
+        checker.fail(
+          'layouts',
+          `have more than ${GLANCE_LIMITS.nodes} nodes in all`,
+        );
+      }
+    },
+    surface === 'widget' ? GLANCE_LIMITS.widgetBytes : null,
+  );
+}
+
+/**
+ * Fields a menu bar label takes: the menu bar decides its colors, its size
+ * and its spacing, so every other field is refused rather than ignored.
+ */
+const MENU_BAR_LABEL_FIELDS: Record<string, readonly string[]> = {
+  text: ['type', 'text', 'bind'],
+  image: ['type', 'icon'],
+  stack: ['type', 'axis', 'children'],
+};
+
+function checkMenuBarLabel(checker: Checker, value: unknown, path: string) {
+  const shape = () =>
+    checker.fail(
+      path,
+      'must be an icon (image), a text, or an h stack of an icon and then a text',
+    );
+  const part = (node: unknown, at: string) => {
+    checker.node(node, at, 1);
+    if (!isRecord(node)) return;
+    const fields = MENU_BAR_LABEL_FIELDS[String(node.type)] ?? [];
+    for (const key of Object.keys(node)) {
+      if (
+        !fields.includes(key) &&
+        NODE_FIELDS[node.type as GlanceNodeType]?.includes(key)
+      )
+        checker.fail(
+          `${at}.${key}`,
+          'cannot be set: the menu bar decides how its items look',
+        );
+    }
+  };
+  if (!isRecord(value)) {
+    shape();
+  } else if (value.type === 'image' || value.type === 'text') {
+    part(value, path);
+  } else if (
+    value.type === 'stack' &&
+    value.axis === 'h' &&
+    Array.isArray(value.children) &&
+    value.children.length === 2 &&
+    (value.children[0] as { type?: unknown } | null)?.type === 'image' &&
+    (value.children[1] as { type?: unknown } | null)?.type === 'text'
+  ) {
+    for (const key of Object.keys(value)) {
+      if (!MENU_BAR_LABEL_FIELDS.stack.includes(key))
+        checker.fail(
+          `${path}.${key}`,
+          'cannot be set: the menu bar decides how its items look',
+        );
+    }
+    value.children.forEach((child, index) =>
+      part(child, `${path}.children[${index}]`),
+    );
+  } else {
+    shape();
+  }
+}
+
+const MENU_ITEM_FIELDS = [
+  'type',
+  'label',
+  'icon',
+  'action',
+  'route',
+  'children',
+  'checked',
+  'disabled',
+];
+
+/** The rows of a menu, or of an item's submenu (`inItem`). */
+function checkMenuRows(
+  checker: Checker,
+  rows: unknown,
+  path: string,
+  inItem = false,
+) {
+  if (!Array.isArray(rows)) {
+    checker.fail(path, 'must be an array of menu items and dividers');
+    return;
+  }
+  if (rows.length === 0) checker.fail(path, 'needs at least one menu item');
+  rows.forEach((row, index) => {
+    const at = `${path}[${index}]`;
+    checker.nodes += 1;
+    if (!isRecord(row)) {
+      checker.fail(at, 'must be a menu item or a divider');
+      return;
+    }
+    if (row.type === 'menu-divider') {
+      for (const key of Object.keys(row)) {
+        if (key !== 'type')
+          checker.fail(`${at}.${key}`, 'is not a field of menu-divider');
+      }
+      return;
+    }
+    if (row.type !== 'menu-item') {
+      checker.fail(`${at}.type`, 'must be one of: menu-item, menu-divider');
+      return;
+    }
+    for (const key of Object.keys(row)) {
+      if (!MENU_ITEM_FIELDS.includes(key))
+        checker.fail(`${at}.${key}`, 'is not a field of menu-item');
+    }
+    checker.stringField(row, at, 'label', GLANCE_LIMITS.labelLength, true);
+    checker.iconField(row, at);
+    for (const field of ['checked', 'disabled']) {
+      if (row[field] !== undefined && typeof row[field] !== 'boolean')
+        checker.fail(`${at}.${field}`, 'must be a boolean');
+    }
+    const does = ['action', 'route', 'children'].filter(
+      (field) => row[field] !== undefined,
+    );
+    if (does.length > 1)
+      checker.fail(at, `has ${does.join(' and ')}: an item does one thing`);
+    if (row.action !== undefined) checker.actionField(row, at);
+    if (row.route !== undefined) checkRoute(checker, row.route, `${at}.route`);
+    if (row.children === undefined) return;
+    if (inItem) checker.fail(`${at}.children`, 'a submenu has no submenus');
+    else checkMenuRows(checker, row.children, `${at}.children`, true);
+  });
+}
+
+/**
+ * Check the document of an App's menu bar item: as
+ * `validateGlanceDocument`, with the parts `bar` and `menu`.
+ */
+export function validateGlanceMenuBar(
+  value: unknown,
+): GlanceValidation<GlanceMenuBarDocument> {
+  return checkDocument(
+    value,
+    (checker, layouts) => {
+      for (const part of Object.keys(layouts)) {
+        if (!oneOf(GLANCE_MENU_BAR_FAMILIES, part))
+          checker.fail(
+            `layouts.${part}`,
+            `is not a part of a menu bar item; use: ${GLANCE_MENU_BAR_FAMILIES.join(', ')}`,
+          );
+      }
+      if (layouts.bar === undefined)
+        checker.fail('layouts.bar', 'is required for a menu bar item');
+      else checkMenuBarLabel(checker, layouts.bar, 'layouts.bar');
+      const menu = layouts.menu;
+      if (menu === undefined) return;
+      if (!isRecord(menu) || menu.type !== 'menu') {
+        checker.fail('layouts.menu', 'must be a menu');
+        return;
+      }
+      for (const key of Object.keys(menu)) {
+        if (key !== 'type' && key !== 'children')
+          checker.fail(`layouts.menu.${key}`, 'is not a field of menu');
+      }
+      const before = checker.nodes;
+      checkMenuRows(checker, menu.children, 'layouts.menu.children');
+      if (checker.nodes - before > GLANCE_LIMITS.menuRows)
+        checker.fail(
+          'layouts.menu',
+          `has more than ${GLANCE_LIMITS.menuRows} rows`,
+        );
+    },
+    GLANCE_LIMITS.widgetBytes,
+  );
 }
 
 /** The issues as one line each, for error messages. */

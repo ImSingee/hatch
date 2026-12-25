@@ -265,6 +265,7 @@ async function setAppArchivedInner(
       : 'draft';
 
   await db.update(schema.apps).set({ status }).where(eq(schema.apps.id, id));
+  publishPlatformEvent({ type: 'apps.updated' });
 
   if (archived) {
     killApp(id);
@@ -366,6 +367,7 @@ export async function renameAppSlug(
   // page lives under it: an open desk re-reads them, or its widgets would
   // restart at the old address, which no longer resolves.
   publishPlatformEvent({ type: 'dashboards.updated' });
+  publishPlatformEvent({ type: 'apps.updated' });
   return { slug, previousSlug };
 }
 
@@ -697,6 +699,9 @@ async function deleteAppInner(id: string): Promise<{ ok: true }> {
     .update(schema.apps)
     .set({ status: 'archived' })
     .where(eq(schema.apps.id, id));
+  // Said now too: cleaning up the databases may take long or fail, and the
+  // App is out of use meanwhile.
+  publishPlatformEvent({ type: 'apps.updated' });
   killApp(id);
   if (hasManagedData) {
     await closeDataRealtime(id);
@@ -719,6 +724,7 @@ async function deleteAppInner(id: string): Promise<{ ok: true }> {
   }
   // Cascades to deployments, dashboard widgets, and sidebar items.
   await db.delete(schema.apps).where(eq(schema.apps.id, id));
+  publishPlatformEvent({ type: 'apps.updated' });
   await Promise.all([
     fs.rm(appSrcDir(id), { recursive: true, force: true }),
     fs.rm(appBuildDir(id), { recursive: true, force: true }),

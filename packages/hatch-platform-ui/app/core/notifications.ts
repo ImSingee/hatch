@@ -531,6 +531,22 @@ const NOTIFICATION_EVENTS = [
   'notification.delivery.updated',
 ] as const;
 
+/** Whether one event's data from `/api/events` says the Apps changed: one
+ * was archived, restored, deleted, renamed or deployed, or what it may do
+ * changed. */
+export function saysAppsChanged(data: string): boolean {
+  let value: unknown;
+  try {
+    value = JSON.parse(data);
+  } catch {
+    return false;
+  }
+  return (
+    record(value) &&
+    (value.type === 'apps.updated' || value.type === 'app.deployment.activated')
+  );
+}
+
 /** One event's data from `/api/events`; `null` for events of other
  * areas. */
 export function readNotificationEvent(data: string): NotificationEvent | null {

@@ -34,7 +34,16 @@ export type PlatformEvent =
    * A dashboard, its settings or its widgets changed; clients re-read it.
    * Without an id, every dashboard may have changed.
    */
-  | { type: 'dashboards.updated'; dashboardId?: string };
+  | { type: 'dashboards.updated'; dashboardId?: string }
+  /**
+   * The Apps changed without a new deployment: one was archived, restored,
+   * deleted or renamed, or a native capability was granted or revoked.
+   * Clients re-read what they show of the App list, and hosts what they show
+   * for each App.
+   */
+  | { type: 'apps.updated' }
+  /** An App's backend stored or removed its menu bar item. */
+  | { type: 'menu-bar.updated'; appId: string };
 
 export type PlatformEventSubscriber = (event: PlatformEvent) => void;
 

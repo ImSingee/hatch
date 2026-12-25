@@ -170,6 +170,31 @@ async function openApps(options: OpenOptions): Promise<App> {
   return app;
 }
 
+test('reads the Apps again when the instance says they changed', async () => {
+  let listed: readonly unknown[] = APPS;
+  let changed = false;
+  const app = await openApps({
+    host: host(['apps.open']),
+    network: {
+      [`GET ${ORIGIN}/api/events`]: (): StubResponse => {
+        const event = changed ? { type: 'apps.updated' } : { type: 'other' };
+        changed = false;
+        return {
+          headers: { 'content-type': 'text/event-stream' },
+          body: `event: platform\ndata: ${JSON.stringify(event)}\n\n`,
+        };
+      },
+      ...(network(undefined, () => listed) as object),
+    },
+  });
+  expect(app.shows('text:Harvest log')).toBe(true);
+  // Deleted elsewhere: gone well before the list's own next read.
+  listed = [APPS[0]];
+  changed = true;
+  await app.waitUntil(() => !app.shows('text:Harvest log'));
+  expect(app.shows('text:Seed swap')).toBe(true);
+});
+
 test('opens an App in the host view, shows it running, and closes it', async () => {
   let sessions = 0;
   const app = await openApps({

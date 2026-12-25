@@ -1,19 +1,20 @@
 // @ts-self-types="./glance.d.ts"
 /**
- * `@hatch/app/glance`: home-screen widgets and Live Activities of a native
- * App, from its backend. Write layouts with the components in a `.tsx` file
- * that starts with the JSX pragma `@jsxImportSource @hatch/app/glance` (in a
- * block comment), then send them with `glance.widgets` and
- * `glance.liveActivities`. The App needs the `widget` or `live-activity`
- * native capability, declared and granted. Uses the platform-injected
- * `HATCH_GLANCE_URL` and `HATCH_SIGNING_SECRET` unless overridden.
+ * `@hatch/app/glance`: home-screen widgets, Live Activities and the macOS
+ * menu bar item of a native App, from its backend. Write layouts with the
+ * components in a `.tsx` file that starts with the JSX pragma
+ * `@jsxImportSource @hatch/app/glance` (in a block comment), then send them
+ * with `glance.widgets`, `glance.liveActivities` and `glance.menuBar`. The
+ * App needs the `widget`, `live-activity` or `menu-bar` native capability,
+ * declared and granted. Uses the platform-injected `HATCH_GLANCE_URL` and
+ * `HATCH_SIGNING_SECRET` unless overridden.
  */
 import type {
   GlanceActivityFamily,
-  GlanceNode,
   GlanceValue,
   GlanceWidgetFamily,
 } from '../../../packages/hatch-platform-api/glance.js';
+import type { GlanceElement } from './glance-jsx.js';
 import { hmacHeaders, runtimeEnv } from './signing.js';
 
 export {
@@ -22,6 +23,9 @@ export {
   Gauge,
   HStack,
   Image,
+  Menu,
+  MenuDivider,
+  MenuItem,
   Progress,
   Spacer,
   Stack,
@@ -35,6 +39,7 @@ export type {
   GlanceAlign,
   GlanceChild,
   GlanceColor,
+  GlanceElement,
   GlanceIcon,
   GlanceIconSize,
   GlanceNode,
@@ -42,6 +47,8 @@ export type {
   GlanceTextStyle,
   GlanceWeight,
   ImageProps,
+  MenuItemProps,
+  MenuProps,
   ProgressProps,
   SpacerProps,
   StackProps,
@@ -61,7 +68,7 @@ export type GlanceWidgetInput = {
    * One layout per widget size: `small`, `medium`, `large`. A size the
    * document lacks shows the first of these it has.
    */
-  layouts: Partial<Record<GlanceWidgetFamily, GlanceNode>>;
+  layouts: Partial<Record<GlanceWidgetFamily, GlanceElement>>;
   data?: GlanceData;
   /** The App route a tap outside the buttons opens, such as `/today`. */
   route?: string;
@@ -75,10 +82,10 @@ export type GlanceWidget = {
 
 /** The Live Activity's lock screen, banner and Dynamic Island layouts. */
 export type GlanceActivityLayouts = Partial<
-  Record<GlanceActivityFamily, GlanceNode>
+  Record<GlanceActivityFamily, GlanceElement>
 > & {
   /** The lock screen and the banner; also the island held open, unless `expanded` is given. */
-  lock: GlanceNode;
+  lock: GlanceElement;
 };
 
 export type GlanceActivityAlert = {
@@ -157,6 +164,25 @@ export type GlanceActivityResult = {
   delivery: GlanceDelivery;
 };
 
+export type GlanceMenuBarInput = {
+  /**
+   * What the menu bar shows: an `<Image>`, a `<Text>`, or an `<HStack>` of
+   * an `<Image>` and then a `<Text>`. Set no color, size or style: the menu
+   * bar decides how its items look. Macs draw 24 characters of the text.
+   */
+  bar: GlanceElement;
+  /** The `<Menu>` a click opens, above the rows Hatch adds itself. */
+  menu?: GlanceElement;
+  data?: GlanceData;
+  /** The App route Hatch's own row that opens the App opens. */
+  route?: string;
+};
+
+export type GlanceMenuBarItem = {
+  /** When the item last changed; sending the same one again leaves it. */
+  updatedAt: string;
+};
+
 export class GlanceError extends Error {
   readonly status: number;
   /** The platform's stable code, such as `GLANCE_NOT_GRANTED`. */
@@ -185,7 +211,7 @@ async function post<T>(
   const secret = options.signingSecret ?? runtimeEnv('HATCH_SIGNING_SECRET');
   if (!base || !secret) {
     throw new GlanceError(
-      'Glance is unavailable: declare the widget or live-activity native capability and a backend.',
+      'Glance is unavailable: declare the widget, live-activity or menu-bar native capability and a backend.',
       0,
     );
   }
@@ -238,6 +264,27 @@ export const glance = {
       options: GlanceRequestOptions = {},
     ): Promise<{ removed: boolean }> {
       return post('/widgets/remove', { id }, options);
+    },
+  },
+  menuBar: {
+    /**
+     * Show the App's item in the menu bar of every signed-in Mac, or replace
+     * it; send it whole each time. One App has one item, the same for every
+     * user, and it stays until `remove`, also while the App is not open.
+     */
+    update(
+      { bar, menu, data, route }: GlanceMenuBarInput,
+      options: GlanceRequestOptions = {},
+    ): Promise<{ item: GlanceMenuBarItem }> {
+      return post(
+        '/menu-bar/update',
+        { layouts: { bar, menu }, data, route },
+        options,
+      );
+    },
+    /** Take the App's item out of the menu bar. */
+    remove(options: GlanceRequestOptions = {}): Promise<{ removed: boolean }> {
+      return post('/menu-bar/remove', {}, options);
     },
   },
   liveActivities: {

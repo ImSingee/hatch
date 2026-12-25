@@ -316,6 +316,12 @@ const definitions: readonly CliCommandDefinition[] = [
       "List the home-screen widget layouts the App's backend stored with @hatch/app/glance (widgets.update), one per widget id in id order, with the glance document devices draw (its layouts per size: small, medium, large; data; route) and updatedAt. Pages hold --limit widgets (default 50); pass the printed nextCursor as --cursor for the next page. Read-only. The App changes them itself; it needs the widget native capability declared and granted. The list is empty while the App is archived or that grant is not in effect; the layouts are kept and listed again once it is.",
   },
   {
+    path: ['app', 'glance', 'menu-bar'],
+    usage: 'app glance menu-bar <id-or-slug> [--json]',
+    description:
+      "Print the App's item in the macOS menu bar, which its backend stored with @hatch/app/glance (menuBar.update): the glance document signed-in Macs draw (layouts bar and menu; data; route) and updatedAt, when it last changed. An App has at most one. With --json, item is null when it has none: also while the App is archived or its menu-bar capability is not declared and granted; the item is kept and printed again once it is. Read-only: the App changes it itself. Whether a Mac hides an item is that Mac's own setting and is not shown.",
+  },
+  {
     path: ['app', 'glance', 'activities'],
     usage:
       'app glance activities <id-or-slug> [--state active|ended|all] [--limit <1-100>] [--cursor <next-cursor>] [--json]',
@@ -1046,7 +1052,7 @@ export const commandGroups: Readonly<Record<string, string>> = {
   'app native':
     'List, grant and revoke the native capabilities an App declares.',
   'app glance':
-    "Inspect an App's widget layouts and Live Activities, and end an activity.",
+    "Inspect an App's widget layouts, menu bar item and Live Activities, and end an activity.",
   'app kv': 'Read and write App key-value data.',
   'app data-table': 'Inspect and change App data tables.',
   'app db': 'Query App databases.',

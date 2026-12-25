@@ -1,14 +1,14 @@
 /**
- * An App's glance surfaces: the widget layouts its backend stored and its
- * Live Activities, and ending one. The App's backend changes them with
- * `@hatch/app/glance`; this is the operator's view.
+ * An App's glance surfaces: the widget layouts and the menu bar item its
+ * backend stored and its Live Activities, and ending one. The App's backend
+ * changes them with `@hatch/app/glance`; this is the operator's view.
  */
 import { parseArgs } from 'node:util';
 import { configPath, resolveCredential } from './config';
 import { type LiveActivityView, platformClient } from './client';
 import { CliError, argumentsError } from './error';
 
-const ACTIONS = ['widgets', 'activities', 'end'] as const;
+const ACTIONS = ['widgets', 'menu-bar', 'activities', 'end'] as const;
 type Action = (typeof ACTIONS)[number];
 const STATES = ['active', 'ended', 'all'] as const;
 
@@ -44,7 +44,7 @@ export function parseGlanceCommand(
   const action = args[offset + 2] as Action | undefined;
   if (!action || !ACTIONS.includes(action))
     throw invalid(
-      'Use hatch app glance widgets, activities or end. See hatch help app glance.',
+      'Use hatch app glance widgets, menu-bar, activities or end. See hatch help app glance.',
     );
   let parsed;
   try {
@@ -76,7 +76,10 @@ export function parseGlanceCommand(
     );
   if (action !== 'activities' && v.state !== undefined)
     throw invalid('--state applies only to app glance activities.');
-  if (action === 'end' && (v.limit !== undefined || v.cursor !== undefined))
+  if (
+    (action === 'end' || action === 'menu-bar') &&
+    (v.limit !== undefined || v.cursor !== undefined)
+  )
     throw invalid(
       '--limit and --cursor apply only to app glance widgets and activities.',
     );
@@ -161,6 +164,77 @@ export function glanceWidgetsText(view: {
   return lines.join('\n');
 }
 
+type MenuRow = Partial<{
+  type: string;
+  label: string;
+  icon: string;
+  action: string;
+  route: string;
+  children: MenuRow[];
+  checked: boolean;
+  disabled: boolean;
+}>;
+
+function menuRows(rows: readonly MenuRow[], indent: string): string[] {
+  return rows.flatMap((row) => {
+    if (row.type === 'menu-divider') return [`${indent}---`];
+    const parts = [`${indent}${row.checked ? '[x] ' : ''}${row.label}`];
+    if (row.icon) parts.push(`icon ${row.icon}`);
+    if (row.action) parts.push(`action ${row.action}`);
+    if (row.route) parts.push(`route ${row.route}`);
+    if (row.disabled) parts.push('disabled');
+    return [
+      parts.join('  '),
+      ...(row.children ? menuRows(row.children, `${indent}  `) : []),
+    ];
+  });
+}
+
+export function menuBarItemText(
+  id: string,
+  view: {
+    item: {
+      appId: string;
+      slug: string;
+      name: string;
+      document: unknown;
+      updatedAt: string;
+    } | null;
+  },
+): string {
+  const { item } = view;
+  if (!item)
+    return `${id}: no menu bar item (the App's backend stores it with @hatch/app/glance; it is listed while the menu-bar capability is declared and granted).`;
+  const document = item.document as {
+    layouts?: {
+      bar?: {
+        icon?: string;
+        text?: string;
+        bind?: string;
+        children?: object[];
+      };
+      menu?: { children?: MenuRow[] };
+    };
+    data?: Record<string, unknown>;
+    route?: string;
+  } | null;
+  const bar = document?.layouts?.bar;
+  const shown = ((bar?.children ?? [bar]) as (typeof bar)[]).flatMap((part) => {
+    if (part?.icon) return [`icon ${part.icon}`];
+    const value = part?.bind ? document?.data?.[part.bind] : undefined;
+    const text = value ?? part?.text;
+    return text === undefined ? [] : [`text ${JSON.stringify(String(text))}`];
+  });
+  return [
+    `${item.name} (${item.slug}, ${item.appId})  updated ${item.updatedAt}`,
+    `bar: ${shown.join('  ')}`,
+    ...(document?.route ? [`route: ${document.route}`] : []),
+    ...(document?.layouts?.menu?.children
+      ? ['menu:', ...menuRows(document.layouts.menu.children, '  ')]
+      : []),
+  ].join('\n');
+}
+
 export function liveActivitiesText(view: {
   activities: LiveActivityView[];
   nextCursor: string | null;
@@ -215,6 +289,9 @@ export async function runGlance(
       cursor: command.cursor,
     });
     [json, text] = [view, glanceWidgetsText(view)];
+  } else if (command.action === 'menu-bar') {
+    const view = await glance.menuBar({ id: command.id });
+    [json, text] = [view, menuBarItemText(command.id, view)];
   } else if (command.action === 'activities') {
     const view = await glance.activities({
       id: command.id,
