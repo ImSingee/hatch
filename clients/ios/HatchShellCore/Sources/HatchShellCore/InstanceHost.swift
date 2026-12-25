@@ -183,6 +183,14 @@ public final class InstanceHost {
         return (token, user)
     }
 
+    /// The saved instances that are signed in, by the saved list alone: one
+    /// whose token cannot be read now is one of them.
+    public var signedInOrigins: [String] {
+        saved.instances.filter {
+            $0.user != nil && !$0.expired && $0.signingOut != true && signOuts[$0.origin] == nil
+        }.map(\.origin)
+    }
+
     /// Whether a saved instance is signed in: what the last user chose (the
     /// language of the picker) is kept as long.
     public var anySignedIn: Bool { saved.instances.contains { session(for: $0.origin) != nil } }

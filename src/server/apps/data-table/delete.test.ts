@@ -19,6 +19,9 @@ const mocks = vi.hoisted(() => ({
   updateValues: vi.fn<(values: Partial<AppState>) => void>(),
 }));
 
+vi.mock('../database-contents', () => ({
+  readDatabaseContents: async () => null,
+}));
 vi.mock('drizzle-orm', () => ({ eq: () => ({}) }));
 vi.mock('~/db', () => ({
   schema: { apps: { id: 'id' } },
@@ -89,8 +92,15 @@ beforeEach(() => {
 describe('deleteAppDataDatabase', () => {
   it('drains readers and drops resources before clearing retained state', async () => {
     await expect(
-      deleteAppDataDatabase('example', 'hatch_data_example', 'Example App'),
-    ).resolves.toEqual({ ok: true });
+      deleteAppDataDatabase('example', {
+        dbName: 'hatch_data_example',
+        appName: 'Example App',
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      dbName: 'hatch_data_example',
+      contents: null,
+    });
 
     expect(mocks.events).toEqual([
       'deploy-lock',
@@ -118,7 +128,10 @@ describe('deleteAppDataDatabase', () => {
     mocks.dropDatabase.mockRejectedValueOnce(failure);
 
     await expect(
-      deleteAppDataDatabase('example', 'hatch_data_example', 'Example App'),
+      deleteAppDataDatabase('example', {
+        dbName: 'hatch_data_example',
+        appName: 'Example App',
+      }),
     ).rejects.toBe(failure);
 
     expect(mocks.updateValues).not.toHaveBeenCalled();
@@ -134,8 +147,15 @@ describe('deleteAppDataDatabase', () => {
     mocks.app.dataDbPasswordCiphertext = null;
 
     await expect(
-      deleteAppDataDatabase('example', 'hatch_data_example', 'Example App'),
-    ).resolves.toEqual({ ok: true });
+      deleteAppDataDatabase('example', {
+        dbName: 'hatch_data_example',
+        appName: 'Example App',
+      }),
+    ).resolves.toEqual({
+      ok: true,
+      dbName: 'hatch_data_example',
+      contents: null,
+    });
 
     expect(mocks.events).toEqual([
       'deploy-lock',
@@ -167,7 +187,10 @@ describe('deleteAppDataDatabase', () => {
     Object.assign(mocks.app as AppState, change);
 
     await expect(
-      deleteAppDataDatabase('example', 'hatch_data_example', 'Example App'),
+      deleteAppDataDatabase('example', {
+        dbName: 'hatch_data_example',
+        appName: 'Example App',
+      }),
     ).rejects.toThrow(message);
 
     expect(mocks.closeRealtime).not.toHaveBeenCalled();
@@ -178,7 +201,10 @@ describe('deleteAppDataDatabase', () => {
 
   it('requires an exact, case-sensitive database name confirmation', async () => {
     await expect(
-      deleteAppDataDatabase('example', 'HATCH_DATA_EXAMPLE', 'Example App'),
+      deleteAppDataDatabase('example', {
+        dbName: 'HATCH_DATA_EXAMPLE',
+        appName: 'Example App',
+      }),
     ).rejects.toThrow('confirmation does not match');
 
     expect(mocks.closeRealtime).not.toHaveBeenCalled();
@@ -186,7 +212,10 @@ describe('deleteAppDataDatabase', () => {
   });
   it('rejects a stale or incorrect App name before deleting resources', async () => {
     await expect(
-      deleteAppDataDatabase('example', 'hatch_data_example', 'example app'),
+      deleteAppDataDatabase('example', {
+        dbName: 'hatch_data_example',
+        appName: 'example app',
+      }),
     ).rejects.toThrow('App name confirmation does not match');
     expect(mocks.dropDatabase).not.toHaveBeenCalled();
     expect(mocks.updateValues).not.toHaveBeenCalled();

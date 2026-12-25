@@ -244,6 +244,10 @@ class InstanceHost(
     val launchRole: Role
         get() = current?.takeIf { session(it) != null }?.let { Role.SignedIn(it) } ?: Role.Picker
 
+    /** The saved instances, the one used last first. */
+    val origins: List<String>
+        get() = instances.map { it.origin }
+
     /** The instance's session: its token and user, while it has one. */
     fun session(origin: String): Pair<String, HostUser>? {
         if (origin in signingOutOf) return null

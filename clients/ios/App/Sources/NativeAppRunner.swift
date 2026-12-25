@@ -79,11 +79,16 @@ final class NativeAppRunner: ShownRunner {
     }
 
     /// Starts `package` (`app`'s live deployment) at `route`, or as the
-    /// Desk widget `widget`, whose reports go to `report`.
+    /// Desk widget `widget`, whose reports go to `report`. `offered` are
+    /// the native capabilities this device has. `acted` runs after each
+    /// call to the backend of an App with a glance capability: the call may
+    /// have written a widget or a Live Activity.
     init(
-        package: NshPackage, running: RunningPackage, app: AppDescription, route: String, widget: WidgetSurface? = nil, origin: URL,
-        token: String, transport: HTTPTransport, accountDirectory: URL, cacheRoot: URL, shell: Shell,
-        report: @escaping @MainActor (WidgetReport) -> Void = { _ in }
+        package: NshPackage, running: RunningPackage, app: AppDescription, route: String,
+        widget: WidgetSurface? = nil, origin: URL, token: String, transport: HTTPTransport, accountDirectory: URL,
+        cacheRoot: URL, offered: Set<String>, shell: Shell,
+        report: @escaping @MainActor (WidgetReport) -> Void = { _ in },
+        acted: @escaping @MainActor () -> Void = {}
     ) throws {
         let box = TokenBox(token)
         self.token = box
@@ -95,7 +100,9 @@ final class NativeAppRunner: ShownRunner {
                 appId: app.appId, deploymentId: app.deploymentId ?? "", rpcMethods: app.rpcMethods,
                 hasData: app.hasData, nativeGrants: app.nativeGrants)
         else { throw AppOpenFailure(AppOpenFailure.notFound, "Not an App id.") }
-        bridge = HostBridge(origin: origin, scope: scope, credential: { box.value }, transport: transport, shell: shell)
+        bridge = HostBridge(
+            origin: origin, scope: scope, credential: { box.value }, transport: transport, shell: shell,
+            offered: offered)
         shell.runner = self
         let setup = EngineSetup(
             platform: "ios", route: route, packageBuild: build, appId: app.appId, accountDirectory: accountDirectory,
@@ -111,6 +118,7 @@ final class NativeAppRunner: ShownRunner {
         // surface: a widget's first read says its module ran (NSH has no
         // hook for that), and the UI stops waiting for it.
         var started = widget == nil
+        let glances = [GlanceCenter.widget, GlanceCenter.liveActivity].contains(where: app.nativeGrants.holds)
         for name in bridge.hostCalls {
             if name == "hatch.theme.get" {
                 engine.handle(name) { [weak box] data in
@@ -119,6 +127,12 @@ final class NativeAppRunner: ShownRunner {
                         report(.started)
                     }
                     return await bridge.call(name, data)
+                }
+            } else if name == "hatch.rpc", glances {
+                engine.handle(name) { [weak box] data in
+                    let answer = await bridge.call(name, data)
+                    if box?.value != nil { acted() }
+                    return answer
                 }
             } else if name == "hatch.data.events" {
                 engine.handle(name) { [weak self] data in

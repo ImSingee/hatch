@@ -73,6 +73,8 @@ class NativeAppRunner(
         val navigate: (slug: String, route: String) -> Unit,
         /** What a widget engine said; on the main thread. */
         val report: (WidgetReport) -> Unit,
+        /** The App's backend answered a call of an App that may show glances: it may have changed one. Off the main thread. */
+        val glancesChanged: () -> Unit,
     )
 
     private val engine = NshView(activity)
@@ -107,7 +109,8 @@ class NativeAppRunner(
                 override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean) =
                     changes.lines(request, deadlineMillis, line)
             }
-        bridge = HostBridge(origin, scope, { this.token }, http, Bridge())
+        bridge = HostBridge(origin, scope, { this.token }, http, Bridge(), offered = Glances.offered(activity))
+        val glances = bridge.offered.any(app.nativeGrants::holds)
         try {
             engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget))
             val appId = app.appId
@@ -131,6 +134,7 @@ class NativeAppRunner(
                                 if (this.token == null) HostBridge.refuse("unavailable", "The App stopped.")
                                 else bridge.call(name, data)
                             )
+                            if (glances && name == "hatch.rpc" && this.token != null) shell.glancesChanged()
                         }
                     } catch (_: RejectedExecutionException) {
                         reply.resolve(HostBridge.refuse("resource_exhausted", "Too many requests are waiting."))

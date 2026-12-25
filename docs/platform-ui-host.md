@@ -598,8 +598,7 @@ the UI shows those widgets itself. A widget reports `widgets.started` when it fi
 (`@hatch/ui` does before it draws anything, on every surface), as NSH
 tells the host nothing when a module ran. Unlike the web player, where a
 widget shares its App's `Storage`, each placement keeps a `Storage` of its
-own: NSH holds a storage directory in memory and writes it back whole, so
-two engines on one directory would overwrite each other. The host is not
+own: what one saves, no other sees. The host is not
 told when a placement goes, so its `Storage` stays until the instance is
 removed, as an App's does. It answers a `native` App's `hatch.nav.open`
 with `apps.navigate`. It lists `push` (APNs, with the Notification Service
@@ -1464,7 +1463,8 @@ follows its device. The UI posts it once it reads the language after
 signing in, and each time the user picks another in Me. The UI has shown
 itself in that language already (`showLanguage`); the host may show its own
 screens (menus, sign-in) in it. The iOS and Android hosts show their dialogs
-and the title of the notices in it, keep it on the device, and give it to the
+and the title of the notices in it (Android also what it words itself on
+widgets and notifications), keep it on the device, and give it to the
 next engine in `hello`. The system's own prompts (iOS's reason for the
 camera) go by the device always. Signing out returns the UI to the
 device's language. It then posts `null` to a host that gives no `language` in

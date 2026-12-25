@@ -23,6 +23,10 @@ final class AppLauncher: AppSessionLauncher {
     private let unauthorized: () -> Void
     /// Opens a `hatch:` link in the app; false for any other URL.
     private let openLink: (URL) -> Bool
+    /// The native capabilities this device has now.
+    private let offered: () -> Set<String>
+    /// An App that holds `widget` or `live-activity` called its backend.
+    private let glanceActed: (String) -> Void
     weak var sessions: AppSessions?
 
     struct Source: AppPackageSource {
@@ -36,19 +40,21 @@ final class AppLauncher: AppSessionLauncher {
 
     /// `unauthorized` runs when the instance refused the session's token.
     init(
-        origin: String, url: URL, token: String, transport: HTTPTransport, packages: AppPackages,
-        accountDirectory: URL, cacheRoot: URL, unauthorized: @escaping () -> Void,
-        openLink: @escaping (URL) -> Bool
+        apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
+        openLink: @escaping (URL) -> Bool, offered: @escaping () -> Set<String>,
+        glanceActed: @escaping (String) -> Void
     ) {
+        self.offered = offered
+        self.glanceActed = glanceActed
         self.openLink = openLink
-        self.origin = origin
-        self.url = url
-        self.token = token
+        origin = apps.origin
+        url = apps.url
+        token = apps.token
         self.transport = transport
-        client = PlatformClient(origin: url, credential: { token }, transport: transport)
-        self.packages = packages
-        self.accountDirectory = accountDirectory
-        self.cacheRoot = cacheRoot
+        client = PlatformClient(origin: apps.url, credential: { apps.token }, transport: transport)
+        packages = apps.packages
+        accountDirectory = apps.accountDirectory
+        cacheRoot = apps.cacheRoot
         self.unauthorized = unauthorized
     }
 
@@ -131,9 +137,10 @@ final class AppLauncher: AppSessionLauncher {
             navigate: events.navigate)
         do {
             return try NativeAppRunner(
-                package: package, running: opened.running, app: opened.app, route: route, widget: widget, origin: url, token: token,
-                transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot, shell: shell,
-                report: events.widget)
+                package: package, running: opened.running, app: opened.app, route: route, widget: widget, origin: url,
+                token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
+                offered: offered(), shell: shell, report: events.widget,
+                acted: { [weak self] in self?.glanceActed(appId) })
         } catch let failure as AppOpenFailure {
             throw failure
         } catch {
