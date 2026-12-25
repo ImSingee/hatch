@@ -144,9 +144,9 @@ the fold.
 The web view keeps a web App on its own pages: other pages of the instance
 are blocked and other sites open in the browser. (A page of the instance,
 which the platform UI opens in a view of the same kind, may move between the
-instance's pages and takes files from the system's picker:
-`docs/platform-ui-host.md`, "Pages of the instance".) A web App cannot choose or
-download files yet.
+instance's pages: `docs/platform-ui-host.md`, "Pages of the instance".) A web
+App and such a page take files from the system's picker, and save what they
+download where the user picks ("Downloads" in the same document).
 
 ## Widgets and Live Activities
 
@@ -290,7 +290,7 @@ Release that way, since it holds no key.
 - Signing out of the Expo app: users sign out in the Expo app before they
   uninstall it, since this app cannot revoke the Expo app's sessions (see
   above). Tell them so when the Release goes out.
-- Camera capture, and choosing or downloading files in a web App.
+- Camera capture in a web App.
 - The real devices below.
 
 The client has run on emulators only (Android 17, arm64: a phone, and a

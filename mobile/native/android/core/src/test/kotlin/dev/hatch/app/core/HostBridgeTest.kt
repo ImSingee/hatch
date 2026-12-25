@@ -32,6 +32,7 @@ class RecordingShell : BridgeShell {
     val titles = mutableListOf<String?>()
     val routes = mutableListOf<String>()
     val opened = mutableListOf<String>()
+    var opens = OpenAppResult.Opened
     var unauthorizedCount = 0
     var staleCount = 0
     var theme: String? = null
@@ -46,9 +47,9 @@ class RecordingShell : BridgeShell {
         routes.add(route)
     }
 
-    override fun openApp(slug: String, route: String): Boolean {
+    override fun openApp(slug: String, route: String): OpenAppResult {
         opened.add(slug)
-        return true
+        return opens
     }
 
     override fun unauthorized() {
@@ -240,6 +241,10 @@ class HostBridgeTest {
             refused(bridge.call("hatch.nav.open", mapOf("slug" to slug)), "invalid_argument")
         }
         assertEquals(listOf("notes"), shell.opened)
+        for ((result, code) in mapOf(OpenAppResult.NotInFront to "not_in_front", OpenAppResult.Unavailable to "unavailable")) {
+            shell.opens = result
+            refused(bridge.call("hatch.nav.open", mapOf("slug" to "notes")), code)
+        }
     }
 
     @Test
@@ -350,6 +355,27 @@ class PlatformClientTest {
         val error = assertFailsWith<PlatformException> { PlatformClient.readPackage(body, SumHasher()) }
         assertEquals("failed_precondition", error.code)
         assertEquals("APP_NOT_NATIVE", error.publicCode)
+    }
+
+    /** A reverse proxy's 401 or 404 says neither that the session ended nor that the App is gone; the platform names both. */
+    @Test
+    fun onlyThePlatformsOwnCodeSaysSignedOutOrGone() {
+        val transport = FakeTransport()
+        for ((status, body, code) in
+            listOf(
+                Triple(401, "Unauthorized", "unavailable"),
+                Triple(404, "<html></html>", "unavailable"),
+                Triple(401, """{"code":"unauthenticated"}""", "unauthenticated"),
+                Triple(404, """{"code":"not_found"}""", "not_found"),
+                Triple(403, "", "permission_denied"),
+            )) {
+            transport.answer = { HttpResponse(status, body = body.toByteArray()) }
+            val failure =
+                assertFailsWith<PlatformException> {
+                    PlatformClient("https://hatch.example.test", { "t" }, transport).describeApp("app1")
+                }
+            assertEquals(code, failure.code, "$status $body")
+        }
     }
 
     @Test

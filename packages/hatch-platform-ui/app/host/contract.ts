@@ -45,6 +45,8 @@ export const HOST_CALLS = {
   pushSet: 'hatch.host.push.set',
   /** Shows the system's notification settings for the app. */
   pushOpenSettings: 'hatch.host.push.openSettings',
+  /** A post: notifications the instance no longer has. */
+  notificationsDeleted: 'hatch.host.notifications.deleted',
   /** Signs out: the host ends every App session, forgets the
    * session and sends `session.changed` with `null`. */
   sessionSignOut: 'hatch.host.session.signOut',
@@ -163,6 +165,9 @@ export type HostCapability =
    * `push.get`, `push.set` and `push.openSettings` and sends
    * `push.changed` and `push.opened`. */
   | 'push'
+  /** 1.14: the host takes back the pushes it shows of deleted
+   * notifications (`notifications.deleted`). */
+  | 'notifications.deleted'
   /** The host signs out when the user asks here
    * (`session.signOut`). */
   | 'session.signOut'
@@ -191,7 +196,8 @@ export type HostCapability =
    * surface (`window.changed`). */
   | 'window'
   /** 1.8: `url.open` takes the mode `download`: the host saves a file of
-   * the instance to the user's Downloads folder, with the session. */
+   * the instance with the session: to the user's Downloads folder, or on
+   * a phone where the user picks. */
   | 'downloads'
   /** The host gets announcements from the central server and sends
    * `announcements.changed`. Every engine lists it, the picker too. */
@@ -215,6 +221,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'widgets',
   'camera.capture',
   'push',
+  'notifications.deleted',
   'session.signOut',
   'theme',
   'language',
@@ -511,6 +518,12 @@ export type PushErrorCode =
 export type PushSetResponse =
   | PushState
   | { error: { code: PushErrorCode; message: string } };
+
+/** How many notifications one `notifications.deleted` names at most. */
+export const MAX_DELETED_NOTIFICATIONS = 100;
+
+/** `notifications.deleted`'s payload. */
+export type NotificationsDeletedPost = { notificationIds: string[] };
 
 /** `session.signOut`'s answer: whether the host signed out here
  * (whether or not the instance could be told), or why it could not. */

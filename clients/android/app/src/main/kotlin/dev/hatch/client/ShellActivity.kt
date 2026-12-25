@@ -17,6 +17,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 
@@ -24,7 +25,7 @@ import kotlinx.coroutines.launch
  * The app's one screen: the engine the shell runs, edge to edge (the
  * platform UI keeps clear of the system bars itself).
  */
-class ShellActivity : ComponentActivity() {
+class ShellActivity : ComponentActivity(), Downloads.Screen {
     private val shell: Shell
         get() = (application as HatchApplication).shell
 
@@ -78,6 +79,36 @@ class ShellActivity : ComponentActivity() {
             answer(result.data?.takeIf { result.resultCode == RESULT_OK }?.let(::pickedFiles))
         }
 
+    private val saver =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            shell.downloads.picked(result.data?.data?.takeIf { result.resultCode == RESULT_OK })
+        }
+
+    override val activity
+        get() = this
+
+    override val canShow: Boolean
+        get() = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+
+    override fun saveFile(name: String, type: String): Boolean =
+        try {
+            saver.launch(
+                Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(type)
+                    .putExtra(Intent.EXTRA_TITLE, name)
+            )
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        // Resumed by then, and the picker's answer is in.
+        window.decorView.post { shell.downloads.resumed() }
+    }
+
     /**
      * Shows the system's picker for [intent] and answers the files the user
      * picked, null for none. False, with no answer, when one shows already or
@@ -103,7 +134,7 @@ class ShellActivity : ComponentActivity() {
     private fun pickedFiles(data: Intent): List<Uri>? {
         val clip = data.clipData
         val files = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } else listOfNotNull(data.data)
-        return files.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }.ifEmpty { null }
+        return files.filter { it.isAnotherApps(this) }.ifEmpty { null }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

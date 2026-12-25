@@ -96,6 +96,17 @@ private constructor(
     }
 }
 
+/** What `hatch.nav.open` came to. */
+enum class OpenAppResult {
+    Opened,
+
+    /** The user does not see the App that asked. */
+    NotInFront,
+
+    /** No shell is showing the App, or its session ended. */
+    Unavailable,
+}
+
 /** The shell side of the bridge: what the App's calls change outside it. */
 interface BridgeShell {
     /** The NSH theme (JSON text) `hatch.theme.get` answers with; null keeps the App's own. */
@@ -105,8 +116,8 @@ interface BridgeShell {
 
     fun setRoute(route: String)
 
-    /** Opens another App by slug; false when the shell cannot. */
-    fun openApp(slug: String, route: String): Boolean
+    /** Opens another App by slug. */
+    fun openApp(slug: String, route: String): OpenAppResult
 
     /** The instance refused the credential (401). */
     fun unauthorized()
@@ -232,10 +243,12 @@ class HostBridge(
                 val route = input["route"] ?: ""
                 if (slug !is String || !SLUG.matches(slug) || route !is String || route.length > MAX_ROUTE_LENGTH) {
                     refuse("invalid_argument", "hatch.nav.open needs { slug, route? }.")
-                } else if (shell?.openApp(slug, route) == true) {
-                    mapOf("ok" to true)
                 } else {
-                    refuse("unavailable", "No shell is showing this App.")
+                    when (shell?.openApp(slug, route) ?: OpenAppResult.Unavailable) {
+                        OpenAppResult.Opened -> mapOf("ok" to true)
+                        OpenAppResult.NotInFront -> refuse("not_in_front", "The App is not on screen.")
+                        OpenAppResult.Unavailable -> refuse("unavailable", "No shell is showing this App.")
+                    }
                 }
             }
             "hatch.native.supports" -> supports()

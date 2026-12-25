@@ -143,7 +143,7 @@ class PlatformUiPackagesTest {
     @Test
     fun anInstanceWithoutAPackageDropsTheCacheAndLeavesTheEngineRunning() = runTest {
         val packages = packages()
-        for (error in listOf(UNAVAILABLE, PlatformException("unimplemented", message = "older"), notFound())) {
+        for (error in listOf(UNAVAILABLE, PlatformException("unimplemented", message = "older"), notFound("""{"code":"not_found"}"""))) {
             source.serve(FakePackage(build = 1))
             packages.refresh(ORIGIN, source, running = null)
             val running = packages.running()
@@ -630,7 +630,9 @@ class PlatformUiPackagesTest {
         assertTrue(PlatformUiPackages.isDefinite(UNAVAILABLE))
         assertTrue(PlatformUiPackages.isDefinite(PlatformException("unimplemented", message = "older")))
         // An instance older than the procedure answers 404, which the client reads as not_found.
-        assertTrue(PlatformUiPackages.isDefinite(notFound()))
+        assertTrue(PlatformUiPackages.isDefinite(notFound("""{"code":"not_found","message":"Resource not found."}""")))
+        // A 404 without the platform's code is somebody else's, a reverse proxy's.
+        assertFalse(PlatformUiPackages.isDefinite(notFound("Not Found")))
         assertFalse(PlatformUiPackages.isDefinite(PlatformException("aborted", "PLATFORM_UI_CHANGED", "changed")))
         assertFalse(PlatformUiPackages.isDefinite(PlatformException("unavailable", message = "busy")))
     }
@@ -650,11 +652,11 @@ class PlatformUiPackagesTest {
         const val GRANT = """{"host":["hatch.host.hello"]}"""
         val UNAVAILABLE = PlatformException("failed_precondition", "PLATFORM_UI_UNAVAILABLE", "none")
 
-        /** What the client makes of an instance that answers the procedure with a 404. */
-        fun notFound(): PlatformException {
+        /** What the client makes of a 404 to the procedure, with [body]. */
+        fun notFound(body: String): PlatformException {
             val transport =
                 object : HttpTransport {
-                    override fun send(request: HttpRequest) = HttpResponse(404, body = "Not Found".toByteArray())
+                    override fun send(request: HttpRequest) = HttpResponse(404, body = body.toByteArray())
 
                     override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean) = error("not streamed")
                 }

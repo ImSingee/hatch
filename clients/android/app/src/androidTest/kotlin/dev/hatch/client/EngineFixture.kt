@@ -40,7 +40,10 @@ internal fun runFixture(name: String, grant: String, finished: CountDownLatch, h
 }
 
 /** Opens the signed fixture package [name] for [use], which gives it to an engine. */
-internal fun withFixture(name: String, use: (NshPackage) -> Unit) {
+internal fun withFixture(name: String, use: (NshPackage) -> Unit) = withFixtures(name, 1) { use(it.single()) }
+
+/** Like [withFixture], opened [count] times: an opened package runs once. */
+internal fun withFixtures(name: String, count: Int, use: (List<NshPackage>) -> Unit) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val fixtures = instrumentation.context.assets
     val directory = File(instrumentation.targetContext.cacheDir, "engine-fixture").apply { deleteRecursively(); mkdirs() }
@@ -49,6 +52,6 @@ internal fun withFixture(name: String, use: (NshPackage) -> Unit) {
     val root = fixtures.open("root.pub").use { String(it.readBytes()).trim() }
     NshTrust(File(directory, "trust")).use { trust ->
         assertTrue(trust.addRoot(root), "the test root is accepted")
-        use(trust.openPackage(file))
+        use(List(count) { trust.openPackage(file) })
     }
 }

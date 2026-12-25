@@ -106,6 +106,20 @@ final class InstanceHostTests: XCTestCase {
         return (attempt, delegate.ended.last!.1)
     }
 
+    func testCarriesInstancesOverSignedOutAfterItsOwn() async throws {
+        let first = host()
+        _ = await first.add(Self.origin)
+        XCTAssertTrue(
+            first.carryOver([Self.origin, "https://old.example.test", "http://127.0.0.1:3000", "https://old.example.test/x"]))
+        // Kept for the next launch, with nobody signed in.
+        let next = host()
+        XCTAssertEqual(next.origins, [Self.origin, "https://old.example.test"])
+        let carried = try XCTUnwrap((next.list()["instances"] as? [[String: Any]])?.last)
+        XCTAssertTrue(carried["user"] is NSNull)
+        XCTAssertEqual(carried["expired"] as? Bool, false)
+        guard case .picker = next.launchRole else { return XCTFail("a session came along") }
+    }
+
     func testAddsOnlyAnAddressWhoseAnonymousStatusIsRefused() async throws {
         let host = host()
         // Not an instance address, or plain HTTP where the token would cross
@@ -374,6 +388,26 @@ final class InstanceHostTests: XCTestCase {
         XCTAssertTrue(host.anySignedIn)
         await host.signOut(origin: Self.origin)
         XCTAssertFalse(host.anySignedIn)
+    }
+
+    /// An App a widget's tap runs without a window may be refused by its own
+    /// backend: only the instance's word counts, and only of this session.
+    func testOnlyTheInstanceConfirmsARefusal() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        var confirmed = await host.confirmsRefusal(origin: Self.origin, token: "token-1")
+        XCTAssertFalse(confirmed)
+        instance.statusFor["token-1"] = HTTPResponse(status: 401, body: Data("<html>Sign in to the proxy</html>".utf8))
+        confirmed = await host.confirmsRefusal(origin: Self.origin, token: "token-1")
+        XCTAssertFalse(confirmed)
+        for token in ["token-0", "token-1"] { instance.statusFor[token] = json(401, ["code": "unauthenticated"]) }
+        confirmed = await host.confirmsRefusal(origin: Self.origin, token: "token-0")
+        XCTAssertFalse(confirmed)
+        confirmed = await host.confirmsRefusal(origin: Self.origin, token: "token-1")
+        XCTAssertTrue(confirmed)
+        XCTAssertNotNil(host.session(for: Self.origin))
     }
 
     func testASessionTheInstanceRefusedSendsThePickerAndRemovalSignsOut() async throws {

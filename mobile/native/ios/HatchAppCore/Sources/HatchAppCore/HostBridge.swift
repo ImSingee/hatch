@@ -37,6 +37,15 @@ public struct AppScope: Sendable, Equatable {
     }
 }
 
+/// What `hatch.nav.open` came to.
+public enum OpenAppResult: Sendable {
+    case opened
+    /// The user does not see the App that asked.
+    case notInFront
+    /// No shell is showing the App, or its session ended.
+    case unavailable
+}
+
 /// The shell side of the bridge: what the App's calls change outside it.
 public protocol BridgeShell: AnyObject, Sendable {
     /// The NSH theme (JSON text) `hatch.theme.get` answers with; nil keeps
@@ -44,8 +53,8 @@ public protocol BridgeShell: AnyObject, Sendable {
     func themeJSON() async -> String?
     func setTitle(_ title: String?) async
     func setRoute(_ route: String) async
-    /// Opens another App by slug; false when the shell cannot.
-    func openApp(slug: String, route: String) async -> Bool
+    /// Opens another App by slug.
+    func openApp(slug: String, route: String) async -> OpenAppResult
     /// The instance refused the credential (401).
     func unauthorized() async
     /// The Data API says this deployment is no longer live (409).
@@ -190,8 +199,11 @@ public final class HostBridge: @unchecked Sendable {
             guard let slug = input["slug"] as? String, Self.isSlug(slug), let route = route as? String,
                 route.count <= Self.maxRouteLength
             else { return Self.refuse("invalid_argument", "hatch.nav.open needs { slug, route? }.") }
-            return await shell?.openApp(slug: slug, route: route) == true
-                ? ["ok": true] : Self.refuse("unavailable", "No shell is showing this App.")
+            switch await shell?.openApp(slug: slug, route: route) ?? .unavailable {
+            case .opened: return ["ok": true]
+            case .notInFront: return Self.refuse("not_in_front", "The App is not on screen.")
+            case .unavailable: return Self.refuse("unavailable", "No shell is showing this App.")
+            }
         case "hatch.native.supports":
             return supports()
         default:

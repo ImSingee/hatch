@@ -6,7 +6,7 @@
 #
 #   clients/android/scripts/test-device.sh
 #
-# Builds the fixtures (app/src/androidTest/fixtures, and the parts probe of
+# Builds the fixtures (app/src/androidTest/fixtures, and the probes of
 # mobile/native/fixtures) as signed packages with
 # the SDK's own nsh (Android's engine refuses bytecode another NSH release
 # compiled) and a throwaway root key made here, into the test's assets. The
@@ -30,12 +30,14 @@ export NSH_CACHE="$work/cache"
 "$nsh" keygen "$work/keys/root" > /dev/null
 release="$("$nsh" keygen "$work/keys/release" | sed -n 's/^key \([0-9a-f]*\):.*/\1/p')"
 "$nsh" certify --root "$work/keys/root.secret" --key "$work/keys/release.pub" \
-  --apps 'dev.hatch.test.*' --days 1 --out "$work/keys/release.cert" > /dev/null
+  --apps 'dev.hatch.test.*' --apps dev.hatch.app.leaf --days 1 --out "$work/keys/release.cert" > /dev/null
 cp "$work/keys/root.pub" "$assets/root.pub"
 
-publish() { # <fixture directory> <package name>
-  (cd "$1" && "$nsh" publish --key "$work/keys/release.secret" --cert "$work/keys/release.cert" \
-    --source-map none --out "$assets/$2.nshpkg" .)
+publish() { # <fixture directory> <package name> [nsh publish options]
+  from="$1" name="$2"
+  shift 2
+  (cd "$from" && "$nsh" publish --key "$work/keys/release.secret" --cert "$work/keys/release.cert" \
+    --source-map none --out "$assets/$name.nshpkg" "$@" .)
 }
 
 # The grant probe, declaring the built-in platform UI's capabilities.
@@ -54,12 +56,19 @@ node -e '
 ' "$builtin" "$work/grant-probe/nsh.json"
 publish "$work/grant-probe" grant-probe
 
-cp -R "$native/fixtures/parts-probe" "$work/parts-probe"
-publish "$work/parts-probe" parts-probe
+for probe in parts-probe storage-probe; do
+  cp -R "$native/fixtures/$probe" "$work/$probe"
+  publish "$work/$probe" "$probe"
+done
 
 # An App started for a tap on its widget.
 cp -R "$android/app/src/androidTest/fixtures/glance-action" "$work/glance-action"
 publish "$work/glance-action" glance-action
+
+# An App (id `leaf`) at two builds.
+cp -R "$android/app/src/androidTest/fixtures/late-asset" "$work/late-asset"
+publish "$work/late-asset" leaf-1 --build 1
+publish "$work/late-asset" leaf-2 --build 2
 
 # Pages made with the platform UI's own components.
 for page in first-frame a11y-tree; do
@@ -70,8 +79,7 @@ done
 
 # The trust store's verdicts: a newer build of the same package, and a
 # revocation list from the root that revokes the release key.
-(cd "$work/parts-probe" && "$nsh" publish --key "$work/keys/release.secret" --cert "$work/keys/release.cert" \
-  --source-map none --build 2 --out "$assets/parts-probe-2.nshpkg" .)
+publish "$work/parts-probe" parts-probe-2 --build 2
 "$nsh" revoke --root "$work/keys/root.secret" --key "$release" --sequence 1 \
   --out "$assets/revocations.json" > /dev/null
 

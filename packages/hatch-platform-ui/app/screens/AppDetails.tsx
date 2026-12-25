@@ -173,6 +173,7 @@ export function AppDetails(props: {
     <Page
       title={app()?.name ?? t('appDetails.title')}
       width="narrow"
+      onRefresh={load}
       actions={
         <IconButton
           icon={IconRefresh}

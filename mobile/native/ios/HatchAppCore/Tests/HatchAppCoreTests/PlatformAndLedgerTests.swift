@@ -76,6 +76,27 @@ final class PlatformClientTests: XCTestCase {
         }
     }
 
+    /// A reverse proxy's 401 or 404 says neither that the session ended nor
+    /// that the App is gone; the platform names both.
+    func testOnlyThePlatformsOwnCodeSaysSignedOutOrGone() async {
+        let transport = FakeTransport()
+        let client = PlatformClient(
+            origin: URL(string: "https://hatch.example.test")!, credential: { "t" }, transport: transport)
+        for (status, body, code) in [
+            (401, "Unauthorized", "unavailable"), (404, "<html></html>", "unavailable"),
+            (401, #"{"code":"unauthenticated"}"#, "unauthenticated"), (404, #"{"code":"not_found"}"#, "not_found"),
+            (403, "", "permission_denied"),
+        ] {
+            transport.answer = { _ in HTTPResponse(status: status, body: Data(body.utf8)) }
+            do {
+                _ = try await client.describeApp("app1")
+                XCTFail("\(status) described an App")
+            } catch {
+                XCTAssertEqual((error as? PlatformError)?.code, code, "\(status) \(body)")
+            }
+        }
+    }
+
     func testDescribesAnAppFromItsView() async throws {
         let transport = FakeTransport()
         transport.answer = { _ in

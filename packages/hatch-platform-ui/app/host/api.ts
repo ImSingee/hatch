@@ -197,9 +197,10 @@ export interface HostApi {
   sessionExpired(expired: SessionExpired): void;
   /** Opens a link outside the UI. */
   openUrl(url: string): Promise<void>;
-  /** Saves a file of the instance (its address there) to the user's
-   * Downloads folder. Settles as the download begins: the host itself
-   * says when one fails. `null` without `downloads`. */
+  /** Saves a file of the instance (its address there): to the user's
+   * Downloads folder, or on a phone where the user picks. Settles as the
+   * download begins: the host itself says when one fails. `null` without
+   * `downloads`. */
   readonly download: ((url: string) => Promise<void>) | null;
   /** The sources the attach button offers. */
   sources(): PickSource[];
@@ -234,6 +235,12 @@ export interface HostApi {
   /** Tells the host the user's theme changed on the instance;
    * `null` where the host applies no theme of the user's (no `theme`). */
   readonly themeChanged: (() => void) | null;
+  /** Tells the host of notifications the instance no longer has, whose
+   * pushes it takes off the screen; `null` without
+   * `notifications.deleted`. */
+  readonly notificationsDeleted:
+    | ((notificationIds: readonly string[]) => void)
+    | null;
   /** Hands the host the user's language; `null` without
    * `language`. */
   readonly languageChanged: ((language: string | null) => void) | null;

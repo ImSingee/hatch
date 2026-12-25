@@ -49,6 +49,7 @@ class AppLauncher(
     private val openLink: (String) -> Unit,
     /** Asks the user for files with the system's picker ([ShellActivity.pickFiles]). */
     private val pickFiles: (Intent, (List<Uri>?) -> Unit) -> Boolean,
+    private val downloads: Downloads,
     /** An App may have changed what its widgets or Live Activities show; off the main thread. */
     private val glancesChanged: () -> Unit,
     /** What the App at a slug may use of the device. */
@@ -183,7 +184,7 @@ class AppLauncher(
                 answer["completionUrl"] as? String ?: "",
             ) ?: throw AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The sign-in handoff is invalid or expired.")
         currentCoroutineContext().ensureActive()
-        val runner = WebAppRunner(activity, origin, handoff, scope, page, end, { WebAppRunner.openOutside(activity, it) }, openLink, pickFiles)
+        val runner = WebAppRunner(activity, origin, handoff, scope, page, end, { WebAppRunner.openOutside(activity, it) }, openLink, pickFiles, downloads)
         try {
             runner.start()
         } catch (error: Throwable) {

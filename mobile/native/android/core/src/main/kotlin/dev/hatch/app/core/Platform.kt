@@ -450,6 +450,11 @@ class PlatformClient(
         /** Its stream: the bytes in base64, and the frames around them. */
         const val MAX_PACKAGE_STREAM = MAX_PACKAGE / 3 * 4 + 1024 * 1024
 
+        /**
+         * The platform names every refusal of its own. A 401 or 404 without a
+         * code is somebody else's (a reverse proxy's): it says neither that
+         * the session ended nor that the resource is gone.
+         */
         fun error(body: Map<*, *>?, status: Int): PlatformException {
             val error = body?.get("error") as? Map<*, *> ?: body ?: emptyMap<String, Any?>()
             val publicCode =
@@ -457,7 +462,8 @@ class PlatformClient(
                     ?.firstNotNullOfOrNull { ((it as? Map<*, *>)?.get("debug") as? Map<*, *>)?.get("code") as? String }
             val code = error["code"] as? String
             return PlatformException(
-                code ?: HostBridge.codeForStatus(status),
+                code
+                    ?: if (status == 401 || status == 404) "unavailable" else HostBridge.codeForStatus(status),
                 publicCode,
                 error["message"] as? String ?: "HTTP $status",
                 guessed = code == null,

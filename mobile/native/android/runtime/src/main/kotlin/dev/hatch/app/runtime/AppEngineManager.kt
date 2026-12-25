@@ -30,6 +30,7 @@ import dev.hatch.app.core.HttpCancellation
 import dev.hatch.app.core.InstanceKey
 import dev.hatch.app.core.Json
 import dev.hatch.app.core.NativeGrants
+import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.PackageHasher
 import dev.hatch.app.core.PackageLoad
 import dev.hatch.app.core.PackageRefusedException
@@ -826,7 +827,7 @@ object AppEngineManager {
 
         override fun setRoute(route: String) {}
 
-        override fun openApp(slug: String, route: String): Boolean = false
+        override fun openApp(slug: String, route: String) = OpenAppResult.Unavailable
 
         override fun unauthorized() = unauthorized(session)
 
@@ -991,14 +992,16 @@ object AppEngineManager {
             }
         }
 
-        override fun openApp(slug: String, route: String): Boolean {
-            val engine = engine ?: return false
+        override fun openApp(slug: String, route: String): OpenAppResult {
+            val engine = engine ?: return OpenAppResult.Unavailable
             // Only a request from the engine still running reaches the host app,
             // and the App hears whether it did: a request given up on never
             // reaches it later.
             val ask = { current() === engine && delegate?.openApp(slug, route, engine.session.origin) == true }
-            if (Looper.myLooper() == Looper.getMainLooper()) return ask()
-            return HandOff.ask(main::post, OPEN_APP_WAIT_MILLIS, ask)
+            val opened =
+                if (Looper.myLooper() == Looper.getMainLooper()) ask()
+                else HandOff.ask(main::post, OPEN_APP_WAIT_MILLIS, ask)
+            return if (opened) OpenAppResult.Opened else OpenAppResult.Unavailable
         }
 
         override fun unauthorized() {

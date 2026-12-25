@@ -63,10 +63,12 @@ const CREDENTIALS: Record<string, PublicApiContext> = {
   } as PublicApiContext,
 };
 
-async function rename(body: unknown) {
+const rename = (body: unknown) => call('RenameApp', body);
+
+async function call(method: string, body: unknown) {
   const response = await handlePlatformApiRequest(
     new Request(
-      'https://hatch.example.test/api/rpc/hatch.platform.v1.AppService/RenameApp',
+      `https://hatch.example.test/api/rpc/hatch.platform.v1.AppService/${method}`,
       {
         method: 'POST',
         headers: {
@@ -152,6 +154,23 @@ describe('RenameApp', () => {
     await rename({ id: 'ledger', slug: 'books' });
     expect((await rename({ id: 'tracker', slug: 'ledger' })).status).toBe(200);
     await expect(appIdForSlug('ledger')).resolves.toBe('app-tracker');
+  });
+
+  it('lets GetApp find an App by an old slug only when asked by address', async () => {
+    const get = (body: unknown) => call('GetApp', body);
+    await rename({ id: 'tracker', slug: 'habits' });
+    expect((await get({ id: 'tracker' })).status).toBe(404);
+    for (const id of ['tracker', 'habits', 'app-tracker'])
+      expect(await get({ id, byAddress: true })).toMatchObject({
+        status: 200,
+        data: { resource: { id: 'app-tracker', slug: 'habits' } },
+      });
+    expect((await get({ id: 'missing', byAddress: true })).status).toBe(404);
+    // Whoever holds the slug now wins.
+    await rename({ id: 'ledger', slug: 'tracker' });
+    expect((await get({ id: 'tracker', byAddress: true })).data).toMatchObject({
+      resource: { id: 'app-ledger' },
+    });
   });
 
   it('addresses Apps by id or current slug only, never an old slug', async () => {
