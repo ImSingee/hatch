@@ -163,6 +163,8 @@ class AppSessionsTest {
         launcher.gate!!.complete(Unit)
         open.await()
         assertEquals(TaskEngine.Open(launcher.runners[0]), sessions.taskEngine("a1"))
+        // A Desk widget's engine runs no tasks.
+        assertNotNull(id(sessions.open(widget("a2", "p1"))))
         assertEquals(TaskEngine.Own, sessions.taskEngine("a2"))
         // Its background minutes passed while nothing looked: it is not open any more.
         clock += 24 * 3_600_000
