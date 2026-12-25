@@ -131,7 +131,7 @@ final class AppLauncher: AppSessionLauncher {
             navigate: events.navigate)
         do {
             return try NativeAppRunner(
-                package: package, app: opened.app, route: route, widget: widget, origin: url, token: token,
+                package: package, running: opened.running, app: opened.app, route: route, widget: widget, origin: url, token: token,
                 transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot, shell: shell,
                 report: events.widget)
         } catch let failure as AppOpenFailure {

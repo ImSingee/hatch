@@ -124,8 +124,8 @@ final class AppSessionsTests: XCTestCase {
         let revoked = id(await sessions.open(AppOpenRequest(appId: "a1")))
         _ = await sessions.open(AppOpenRequest(appId: "a2"))
         _ = await sessions.open(AppOpenRequest(appId: "web"))
-        launcher.runners[0].package = RunningPackage(appId: "a1", build: 1)
-        launcher.runners[1].package = RunningPackage(appId: "a2", build: 4)
+        launcher.runners[0].package = RunningPackage(appId: "a1", build: 1, sha256: "s1")
+        launcher.runners[1].package = RunningPackage(appId: "a2", build: 4, sha256: "s2")
         var asked: [RunningPackage] = []
         await sessions.endRevoked { package in
             asked.append(package)

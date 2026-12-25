@@ -41,7 +41,7 @@
       "starting": "Starting",
       "failed": "This widget could not start.",
       "startTimeout": "This widget took too long to start.",
-      "tooMany": "Too many widgets for this device. Remove one to see this.",
+      "tooMany": "Too many widgets for this device. Remove one on the Web Desk to see this.",
       "unsupported": "This device cannot show this widget.",
       "crashed": "This widget stopped unexpectedly.",
       "stopped": "This widget stopped.",

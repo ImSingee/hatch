@@ -215,8 +215,12 @@ interface AppSessionRunner {
     fun widgetRefresh(requestId: String) {}
 }
 
-/** A native App's package as a session runs it: its file in the cache ([AppPackages]) is checked again when a key is revoked. */
-data class RunningPackage(val appId: String, val build: Int)
+/**
+ * A native App's package as a session runs it: its file in the cache
+ * ([AppPackages]) is checked again when a key is revoked, if it is still the
+ * one of [sha256] (the instance may sign a build again).
+ */
+data class RunningPackage(val appId: String, val build: Int, val sha256: String)
 
 /** What a widget engine said, for the `widgets.*` events. */
 sealed class WidgetReport {

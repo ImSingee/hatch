@@ -118,8 +118,8 @@ class AppSessionsTest {
         val revoked = id(sessions.open(AppOpenRequest("a1")))
         sessions.open(AppOpenRequest("a2"))
         sessions.open(AppOpenRequest("web"))
-        launcher.runners[0].runningPackage = RunningPackage("a1", 1)
-        launcher.runners[1].runningPackage = RunningPackage("a2", 4)
+        launcher.runners[0].runningPackage = RunningPackage("a1", 1, "s1")
+        launcher.runners[1].runningPackage = RunningPackage("a2", 4, "s2")
         val asked = mutableListOf<String>()
         sessions.endRevoked {
             asked += it.appId

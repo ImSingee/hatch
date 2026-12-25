@@ -49,6 +49,7 @@ fun NshView.apply(setup: EngineSetup) {
 class NativeAppRunner(
     activity: Activity,
     pkg: NshPackage,
+    override val runningPackage: RunningPackage,
     app: AppDescription,
     route: String,
     /** Set for a Desk widget's engine. */
@@ -91,7 +92,6 @@ class NativeAppRunner(
     @Volatile private var token: String? = token
 
     private val bridge: HostBridge
-    override val runningPackage = RunningPackage(app.appId, build)
 
     /** Ends the `hatch.data.events` waits under way. */
     private val waits = HttpCancellation()

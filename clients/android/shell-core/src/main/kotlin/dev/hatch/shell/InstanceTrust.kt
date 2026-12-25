@@ -59,9 +59,9 @@ class InstanceTrust(
     private val scratch: File,
     private val io: CoroutineContext = Dispatchers.IO,
     /**
-     * An [apply] revoked more than the store did (a newer list, or a root the
-     * instance dropped), or failed and may have: the Apps that run from the
-     * store are checked again. Given the list, if there was one.
+     * An [apply] revokes more than the store did (a newer list, or a root the
+     * instance dropped), whether or not it could keep that: the Apps that run
+     * from the store are checked again. Given the list, if there was one.
      */
     private val revoking: (String?) -> Unit = {},
     private val makeStore: (File) -> PackageStore,
@@ -86,6 +86,10 @@ class InstanceTrust(
     private val stateDirectory = File(directory, "trust")
     private val rootsFile = File(stateDirectory, "roots.json")
     private val stateFile = File(stateDirectory, "nsh-trust.json")
+    private val sequenceFile = File(stateDirectory, "revocations-sequence")
+
+    /** The sequence of the last revocation list applied ([TrustRefresh]). */
+    private fun appliedSequence(): Int = runCatching { sequenceFile.readText().trim().toInt() }.getOrDefault(0)
 
     /**
      * The roots of the last material applied, kept here as well as in
@@ -121,47 +125,42 @@ class InstanceTrust(
 
     /**
      * Brings the store up to the instance's material: its roots, and its
-     * revocation list when it is newer than the one applied. True when the
-     * store now refuses more than it did: a newer list, or a root dropped.
-     * The host calls it from [refresh], which keeps an older answer from
-     * coming last.
+     * revocation list when it is newer than the one applied. The host calls
+     * it from [refresh], which keeps an older answer from coming last.
+     * [revokes] runs, as [revoking] does, when the material revokes more than
+     * the store did, also when the apply fails after.
      */
-    suspend fun apply(material: RuntimeTrust): Boolean {
-        var revoked = true
+    suspend fun apply(material: RuntimeTrust, revokes: () -> Unit = {}) {
+        var more = false
         try {
-            revoked = take(material)
-            return revoked
-        } catch (gone: Removed) {
-            revoked = false
-            throw gone
-        } finally {
-            if (revoked) revoking(material.revocations)
-        }
-    }
-
-    private suspend fun take(material: RuntimeTrust): Boolean =
-        turn {
-            // NSH keeps every root a store was given until it closes: a root
-            // the instance dropped goes with a store opened afresh.
-            val dropped = !material.roots.containsAll(roots())
-            if (dropped) replace(null)
-            // From here on these are the roots, kept or not: a root the
-            // instance dropped is not trusted again from the file.
-            if (material.initialized) appliedRoots = material.roots
-            val revoked =
-                TrustRefresh(File(stateDirectory, "revocations-sequence"), stateFile)
+            turn {
+                val dropped = !material.roots.containsAll(roots())
+                more = dropped || (material.revocations != null && material.revocationSequence > appliedSequence())
+                // NSH keeps every root a store was given until it closes: a root
+                // the instance dropped goes with a store opened afresh.
+                if (dropped) replace(null)
+                // From here on these are the roots, kept or not: a root the
+                // instance dropped is not trusted again from the file.
+                if (material.initialized) appliedRoots = material.roots
+                TrustRefresh(sequenceFile, stateFile)
                     .refresh(
                         current(),
                         material,
                         reopen = { makeStore(stateDirectory).also { replace(it) } },
                         fresh = { ThrowawayStore(scratch, makeStore) },
                     )
-            stateDirectory.mkdirs()
-            val partial = File(stateDirectory, "roots.json.partial")
-            partial.writeText(Json.stringify(material.roots))
-            check(partial.renameTo(rootsFile)) { "Could not keep the instance's roots." }
-            dropped || revoked
+                stateDirectory.mkdirs()
+                val partial = File(stateDirectory, "roots.json.partial")
+                partial.writeText(Json.stringify(material.roots))
+                check(partial.renameTo(rootsFile)) { "Could not keep the instance's roots." }
+            }
+        } finally {
+            if (more) {
+                revoking(material.revocations)
+                revokes()
+            }
         }
+    }
 
     /**
      * Opens [file] in the store, which records its build as accepted. Throws

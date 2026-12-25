@@ -201,14 +201,17 @@ extension AppSessionRunner {
 }
 
 /// A native App's package as a session runs it: its file in the cache
-/// (`AppPackages`) is checked again when a key is revoked.
+/// (`AppPackages`) is checked again when a key is revoked, if it is still the
+/// one of `sha256` (the instance may sign a build again).
 public struct RunningPackage: Equatable, Sendable {
     public let appId: String
     public let build: Int
+    public let sha256: String
 
-    public init(appId: String, build: Int) {
+    public init(appId: String, build: Int, sha256: String) {
         self.appId = appId
         self.build = build
+        self.sha256 = sha256
     }
 }
 
