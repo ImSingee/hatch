@@ -13,6 +13,7 @@ import java.io.IOException
 import java.nio.file.Files
 import java.time.ZoneId
 import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -21,6 +22,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.launch
@@ -427,9 +429,15 @@ class AlarmHostTest {
     private val live = AppDescription("notes", "memo", "Memo", "native", 1, "dep1", emptyMap(), false, false, NativeGrants(listOf(NativeGrant("alarm"))))
     private val store by lazy { NativeConsentStore(File(apps, "consents")) }
 
-    private fun TestScope.standing(host: AlarmHost, describe: suspend () -> AppDescription, refused: () -> Unit = {}) =
+    private fun TestScope.standing(
+        host: AlarmHost,
+        describe: suspend () -> AppDescription,
+        io: CoroutineContext = coroutineContext[ContinuationInterceptor]!!,
+        refused: () -> Unit = {},
+        reading: () -> Unit = {},
+    ) =
         NativeStanding(
-            { store },
+            { reading(); store },
             { session },
             { _, _, _ -> describe() },
             { host.loaded(); host.apps(it) },
@@ -437,7 +445,7 @@ class AlarmHostTest {
             { account, app -> host.renamed(account, app.appId, app.name, app.slug) },
             { _, _ -> refused() },
             setOf("alarm"),
-            coroutineContext[ContinuationInterceptor]!!,
+            io,
         )
 
     @Test
@@ -489,6 +497,21 @@ class AlarmHostTest {
             directory.setWritable(true)
         }
         assertEquals(listOf("tea"), standing.consents(avery).map { it.appId })
+    }
+
+    @Test
+    fun `a withdrawal takes the alarms with it, also as whoever asked for it goes`() = runTest {
+        val host = host()
+        store.record("notes", "alarm", emptyMap())
+        host.set(at("tea", 5))
+        lateinit var asking: Job
+        // The App's session ends as its consent is written.
+        val standing = standing(host, { live }, StandardTestDispatcher(testScheduler)) { asking.cancel() }
+        asking = launch { standing.learned(avery, live.copy(nativeGrants = NativeGrants.NONE)) }
+        asking.join()
+        assertFalse(store.isConsented("notes", "alarm", emptyMap()))
+        assertFalse(host.any)
+        assertTrue(system.set.isEmpty())
     }
 
     @Test
