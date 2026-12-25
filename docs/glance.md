@@ -68,9 +68,10 @@ the hues `red`, `orange`, `amber`, `green`, `teal`, `blue`, `violet`,
 `pink`. Icons are a fixed subset of `@hatch/ui`'s Tabler outline icons.
 
 Limits (the platform refuses a document beyond them): 64 nodes per layout,
-200 in all, depth 8, 200 characters of text or data string, 64 of a label,
-32 data keys, a widget document of 16 KiB as JSON, and a Live Activity push
-of 4096 bytes (the whole APNs payload, checked before sending).
+200 in all, depth 8, 200 characters of text, menu item label or data string,
+64 of any other label, 32 data keys, a widget document of 16 KiB as JSON, and
+a Live Activity push of 4096 bytes (the whole APNs payload, checked before
+sending).
 
 ### How interpreters draw it
 
@@ -246,10 +247,11 @@ await glance.menuBar.remove();
   only against the theme's surfaces. Hosts draw 24 characters.
 - **`layouts.menu`**: `{ "type": "menu", "children": [...] }` of `menu-item`
   and `menu-divider`, which only a menu has. A `menu-item` has a `label`
-  (required), `icon`, `checked` and `disabled`, and one of `action` (an
-  action id), `route` (an App route) and `children` (a submenu, one level
-  deep). With none of the three it is a line of text. At most 50 rows,
-  dividers and submenus included.
+  (required, up to 200 characters, since it may show what a user wrote;
+  hosts draw it shorter, with an ellipsis), `icon`, `checked` and
+  `disabled`, and one of `action` (an action id), `route` (an App route) and
+  `children` (a submenu, one level deep). With none of the three it is a
+  line of text. At most 50 rows, dividers and submenus included.
 - The document's `route` is what the host's own row that opens the App opens.
   `v`, `data` and the 16 KiB limit are as for a widget.
 - The host adds its own rows below the App's: open the App, hide the item,

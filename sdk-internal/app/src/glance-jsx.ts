@@ -237,9 +237,12 @@ export function Menu({ children }: MenuProps): GlanceElement {
 }
 
 export type MenuItemProps = {
-  /** The item's text; its submenu's items when `label` names it. */
+  /**
+   * The item's text, at most 200 characters, which Hatch draws shorter; its
+   * submenu's items when `label` names it.
+   */
   children?: GlanceChild;
-  /** The item's text when it opens a submenu. */
+  /** The item's text when it opens a submenu, as long as any item's. */
   label?: string;
   icon?: GlanceIcon;
   /**

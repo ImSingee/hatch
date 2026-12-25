@@ -519,12 +519,14 @@ async function rollbackAppInner(
   // advisory lock deploy holds for its version→tag→record step, so a concurrent
   // deploy on another process blocks until we finish (and vice versa).
   let previousDeploymentId = app.currentDeploymentId ?? null;
+  let wasArchived = false;
   const performCutover = () =>
     db.transaction(async (tx) => {
       await appDeployLock.acquire(tx, id);
       const current = await tx.query.apps.findFirst({
         where: { id },
         columns: {
+          status: true,
           currentDeploymentId: true,
           dbName: true,
           dataDbName: true,
@@ -535,6 +537,7 @@ async function rollbackAppInner(
       const blocked = deploymentRollbackBlockedCode(current, manifest);
       if (blocked) throw rollbackBlockedError(deployment.version, blocked);
       previousDeploymentId = current.currentDeploymentId ?? null;
+      wasArchived = current.status === 'archived';
       const live = appBuildDir(id);
       await fs.rm(live, { recursive: true, force: true });
       await fs.mkdir(live, { recursive: true });
@@ -596,6 +599,8 @@ async function rollbackAppInner(
       deploymentRevision: deployment.id,
     });
   }
+  // The rollback restored it, also when it kept the deployment.
+  if (wasArchived) publishPlatformEvent({ type: 'apps.updated' });
 
   // Retire instances of the replaced build (they finish the requests they
   // hold), then re-apply the keep-alive contract for the *restored* manifest:

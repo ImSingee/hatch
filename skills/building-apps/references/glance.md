@@ -114,7 +114,7 @@ import {
   Text,
 } from '@hatch/app/glance';
 
-export const showGlasses = (glasses: number, reminders: boolean) =>
+const sendGlasses = (glasses: number, reminders: boolean) =>
   glance.menuBar.update({
     bar: (
       <HStack>
@@ -139,7 +139,24 @@ export const showGlasses = (glasses: number, reminders: boolean) =>
       </Menu>
     ),
   });
+
+/** Call this once the change is stored. It never throws. */
+export async function showGlasses(glasses: number, reminders: boolean) {
+  try {
+    await sendGlasses(glasses, reminders);
+  } catch (error) {
+    console.error('The menu bar item was not sent', error);
+  }
+}
 ```
+
+In the handler that adds a glass, store it first, then
+`await showGlasses(...)`, then answer. Without the grant (before the user
+gives it, or after they take it back) `update` throws `GLANCE_NOT_GRANTED`:
+if that reached the user they would try again and add a second glass. So send
+the item only after the write is safe, and log its failure instead of
+returning it. The same goes for widgets and Live Activities sent from a
+handler. The next change sends an item that failed.
 
 - `bar` is one `Image`, one `Text`, or an `HStack` of an `Image` and then a
   `Text`, without color, size, style or spacing: the menu bar decides how
@@ -148,6 +165,10 @@ export const showGlasses = (glasses: number, reminders: boolean) =>
   [Buttons](#buttons)), a `route` (opens the App there) or, with `label`, a
   submenu. With none of them it is a line of text. `checked` draws a check
   mark, `disabled` dims it. At most 50 rows, one level of submenus.
+- A row's text, a submenu's `label` included, may have 200 characters and is
+  drawn shorter, with an ellipsis. One that is longer, or cut in the middle
+  of an emoji, refuses the whole item: shorten what users write, such as a
+  task's title, with `[...title].slice(0, 100).join('')`.
 - Hatch adds its own rows below: open the App and hide the item. Do not add
   them yourself. The input's `route` says where the first of them opens the
   App.
@@ -186,8 +207,10 @@ An action reported as failed may still have taken effect: the handler of an
 open App runs on after its 25 s, and a request can reach the backend before
 its answer is lost. The user then chooses it again. Where doing it twice is
 wrong, send the state to set ("reminders on") rather than a change
-("toggle"), or send `requestId` and let the backend ignore one it has seen;
-a second press has a `requestId` of its own.
+("toggle"): nothing else helps against a second press, which has a
+`requestId` of its own. `requestId` guards against one press whose request is
+sent twice, for example when your handler tries again after a lost answer:
+send it along, and let the backend ignore one it has seen.
 
 An action from the menu bar changes its state through the backend, which then
 sends the new item. Storage on the device is the wrong place: Hatch and an

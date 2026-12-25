@@ -115,7 +115,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 export type NotificationsState = ReturnType<typeof createNotifications>;
 
 /** `onAppsChanged` hears from the same event stream that the instance's
- * Apps changed. */
+ * Apps may have changed. */
 export function createNotifications(
   ctx: Ctx,
   via: AnswerVia,

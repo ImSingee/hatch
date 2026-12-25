@@ -370,7 +370,7 @@ export const GLANCE_LIMITS = {
   nodes: 200,
   /** Nesting of one layout (its root is depth 1). */
   depth: 8,
-  /** Characters of a `text` or a data string. */
+  /** Characters of a `text`, a menu item's label or a data string. */
   textLength: 200,
   /** Characters of a label (button, progress, gauge). */
   labelLength: 64,
@@ -955,7 +955,8 @@ function checkMenuRows(
       if (!MENU_ITEM_FIELDS.includes(key))
         checker.fail(`${at}.${key}`, 'is not a field of menu-item');
     }
-    checker.stringField(row, at, 'label', GLANCE_LIMITS.labelLength, true);
+    // It may show what a user wrote; hosts draw a long one shorter.
+    checker.stringField(row, at, 'label', GLANCE_LIMITS.textLength, true);
     checker.iconField(row, at);
     for (const field of ['checked', 'disabled']) {
       if (row[field] !== undefined && typeof row[field] !== 'boolean')
