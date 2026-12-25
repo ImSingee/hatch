@@ -248,7 +248,9 @@ receives `(appId, actionId, source)`, where `source` is
   given up while it waits, for its turn or for another load of its App's
   package, starts nothing and gives its turn back at once. The Android
   client takes turns the same way (`GlanceTaps` in `shell-core`), and counts
-  the 25 s from when the button was tapped.
+  the 25 s from when Glance hands the tap over: it does not say when the
+  button was tapped. On the devices where it does so in a worker (vivo below
+  API 35, see below) that can be late, so an old tap may still run there.
 - Ending a tap on Android (it timed out, was given up, or the user signed
   out) also ends its package load's requests, so a stalled download is cut
   off at once, and a request waits to connect only until the tap's 25 s

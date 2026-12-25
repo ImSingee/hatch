@@ -142,7 +142,7 @@ class GlanceHost(
     /** Counts what is read, to tell which of two answers is the later one. */
     private var clock = 0
 
-    /** One choice at a time: a widget moves between instances in several steps. */
+    /** One choice or removal at a time: a widget moves between instances in several steps. */
     private val placing = Mutex()
     private val mutableViews = MutableStateFlow<Map<Int, GlanceWidgetView>>(emptyMap())
     private val loading: Deferred<Unit> =
@@ -263,11 +263,13 @@ class GlanceHost(
     /** The user took these widgets off the home screen. */
     suspend fun remove(ids: Set<Int>) {
         loaded()
-        for ((origin, line) in lines.toMap()) {
-            val state = line.state ?: continue
-            if (state.placements.keys.none { it in ids }) continue
-            change(origin) { it.without(ids) }
-            save(origin)
+        placing.withLock {
+            for ((origin, line) in lines.toMap()) {
+                val state = line.state ?: continue
+                if (state.placements.keys.none { it in ids }) continue
+                change(origin) { it.without(ids) }
+                save(origin)
+            }
         }
     }
 

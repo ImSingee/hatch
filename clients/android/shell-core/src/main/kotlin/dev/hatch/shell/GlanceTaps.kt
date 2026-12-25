@@ -16,8 +16,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * Taps on the glances' buttons take turns: one engine per App at a time, so
  * a repeated tap waits for the one before it, and two in all (each has a
- * heap of its own). A tap has 25 seconds from when it was made, its wait
- * included. On one thread.
+ * heap of its own). A tap has 25 seconds from when it reached the client,
+ * its wait here included. Glance does not say when the button was tapped,
+ * and where it hands a tap over through a worker of its own (vivo below
+ * API 35) that can be late. On one thread.
  */
 class GlanceTaps(
     /** Runs the App for the tap, until it answered or the call is cancelled. */
@@ -27,7 +29,10 @@ class GlanceTaps(
     private val turns = mutableMapOf<String, Mutex>()
     private val engines = Semaphore(ENGINES)
 
-    /** Runs [request], made on a glance of [origin] that [account] was shown, at [tappedAt] (milliseconds since the epoch). */
+    /**
+     * Runs [request], made on a glance of [origin] that [account] was shown,
+     * which reached the client at [tappedAt] (milliseconds since the epoch).
+     */
     suspend fun run(origin: String, account: String, request: GlanceActionRequest, tappedAt: Long): GlanceActionResult {
         val left = tappedAt + GlanceActionDispatcher.TIMEOUT_MILLIS - now()
         // Too old to be what the user still wants, or the clock was set back since.

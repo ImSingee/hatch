@@ -11,10 +11,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -540,6 +542,17 @@ class GlanceHostTest {
         listOf(async { host.place(7, first) }, async { host.place(7, second) }).forEach { assertTrue(it.await()) }
         assertEquals(1, kept().split("\"placements\":[{").size - 1)
         assertEquals(third, host.placement(7)?.first)
+    }
+
+    @Test
+    fun `a widget taken off while a choice for it is placed does not come back`() = runTest {
+        widgetApp()
+        val host = host(ORIGIN, OTHER, io = StandardTestDispatcher(testScheduler))
+        host.placeFirst()
+        val choice = host.choices(listOf(OTHER)).single().choices.first()
+        listOf(async { host.place(7, choice) }, async { host.remove(setOf(7)) }).awaitAll()
+        assertNull(host.placement(7))
+        assertFalse("\"placements\":[{" in kept())
     }
 
     @Test
