@@ -1016,9 +1016,8 @@ mod tests {
         build(&contents, &key, &certificate).unwrap()
     }
 
-    /// The shells' pages tell a person to update the app when a package needs
-    /// a newer runtime by reading this refusal (`runtimeOutdated` in
-    /// `src/components/desktop-host/native-apps.ts` and
+    /// The mobile app tells a person to update it when a package needs a newer
+    /// runtime by reading this refusal (`runtimeOutdated` in
     /// `mobile/src/core/runtime-outdated.ts`): its wording must not change
     /// unnoticed with an NSH upgrade.
     #[test]

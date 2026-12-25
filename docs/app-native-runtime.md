@@ -696,7 +696,7 @@ then use only that port (`sdk-internal/app/src/native-surface.ts`):
 
 The Desk's native widget cards use the same channel
 (`src/components/dashboard/native-widget-frame.ts`): each card's frame loads
-`/app/<slug>/embed/?surface=widget:<id>` , sends `init` with the card's units
+`/app/<slug>/embed/?surface=widget:<id>`, sends `init` with the card's units
 and `widget-units` when they change, offers a refresh only after
 `widget-refreshable { supported: true }` and shows it running until the
 matching `widget-refreshed`. A card loads its frame only while it is on screen
