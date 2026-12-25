@@ -189,6 +189,8 @@ export function Standalone(props: {
   /** The host's `session.expired`, once per token. */
   expired: (token: string) => void;
   showIn: (language: Language | null) => void;
+  /** The language shown already, when the host kept one. */
+  kept: Language | null | undefined;
 }) {
   const { host, app: own } = props;
   const instance = new Instance({
@@ -198,7 +200,7 @@ export function Standalone(props: {
   });
   cleanup(() => instance.dispose());
   const ctx = { host, instance };
-  const language = createLanguage(ctx, props.showIn);
+  const language = createLanguage(ctx, props.showIn, props.kept);
   void language.load();
   cleanup(language.dispose);
 

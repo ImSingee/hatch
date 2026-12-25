@@ -62,8 +62,9 @@ public final class InstanceTrust {
     /// An `apply` asked the store to revoke something (a newer revocation
     /// list, or a root the instance dropped), whether or not it got to keep
     /// it: what runs from the store is checked again
-    /// (`docs/platform-ui-host.md`, "Revocation").
-    public var revoking: (@MainActor () -> Void)?
+    /// (`docs/platform-ui-host.md`, "Revocation"). Given the instance's
+    /// list, if there was one, for that check (`probe`).
+    public var revoking: (@MainActor (String?) -> Void)?
 
     /// `makeStore` opens a store kept in the directory it is given.
     public init(directory: URL, makeStore: @escaping (URL) throws -> PackageStore) {
@@ -82,9 +83,14 @@ public final class InstanceTrust {
             .flatMap { Int($0.trimmingCharacters(in: .whitespacesAndNewlines)) } ?? 0
     }
 
+    /// The roots of the last material applied, kept here as well as in
+    /// `rootsFile`: keeping them there may fail after the store took them.
+    private var appliedRoots: [String]?
+
     /// The roots of the last material applied.
     public var savedRoots: [String] {
-        (try? Data(contentsOf: rootsFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String] } ?? []
+        if let appliedRoots { return appliedRoots }
+        return (try? Data(contentsOf: rootsFile)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String] } ?? []
     }
 
     /// Asks the instance for its material (`fetch`) and hands it to `use`,
@@ -139,13 +145,16 @@ public final class InstanceTrust {
     /// it from `refresh`, which keeps an older answer from coming last.
     public func apply(_ material: RuntimeTrust) async throws {
         var revokes = false
-        defer { if revokes { revoking?() } }
+        defer { if revokes { revoking?(material.revocations) } }
         try await turn {
             let dropsRoot = !Set(savedRoots).isSubset(of: material.roots)
             revokes = dropsRoot || (material.revocations != nil && material.revocationSequence > appliedSequence)
             // NSH keeps every root a store was given until it closes: a root
             // the instance dropped goes with a store opened afresh.
             if dropsRoot { store = nil }
+            // From here on these are the roots, kept or not: a root the
+            // instance dropped is not trusted again from the file.
+            if material.initialized { appliedRoots = material.roots }
             let refresh = TrustRefresh(
                 marker: sequenceFile,
                 state: stateDirectory.appendingPathComponent("nsh-trust.json"))
@@ -188,8 +197,13 @@ public final class InstanceTrust {
     /// same verdict as `open`, and nothing recorded. Without
     /// `acceptedBuilds` the copy keeps the revocations but not the builds
     /// accepted, so a package that runs is not refused because a newer
-    /// build was accepted after it started.
-    public func probe(_ file: URL, acceptedBuilds: Bool = true) async throws -> OpenedPackage {
+    /// build was accepted after it started. A `revocations` list (the
+    /// instance's, signed) is given to the copy too: the store may have
+    /// taken a list it could not save, and the copy starts from what it
+    /// saved.
+    public func probe(_ file: URL, acceptedBuilds: Bool = true, revocations: String? = nil) async throws
+        -> OpenedPackage
+    {
         try await turn {
             try Self.readable(file)
             let roots = savedRoots
@@ -209,6 +223,8 @@ public final class InstanceTrust {
             }
             let probe = try makeStore(copy)
             for root in roots { try probe.addRoot(root) }
+            // Refused when the copy holds it, or a newer one, already.
+            if let revocations { try? probe.updateRevocations(revocations) }
             return try await probe.openPackage(at: file)
         }
     }

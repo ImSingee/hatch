@@ -48,6 +48,7 @@ import {
   readAnswer,
   readCurrentDevice,
   readNotificationDetail,
+  changesTheme,
   readNotificationEvent,
   saysAppsChanged,
   readNotificationPage,
@@ -1156,12 +1157,14 @@ export class Instance {
   /**
    * Follows the platform events (`/api/events`) over one connection,
    * passing on the Notifications section's (first a `resync`, then each
-   * change) and saying when the Apps may have changed: a `resync` too. It
-   * ends when the connection does; the caller reconnects.
+   * change), those that may change the user's theme, and saying when the Apps
+   * may have changed: a `resync` too. It ends when the connection does; the
+   * caller reconnects.
    */
   async followEvents(options: {
     signal?: AbortSignal;
     onEvent: (event: NotificationEvent) => void;
+    onThemeChanged?: () => void;
     onAppsChanged?: () => void;
   }): Promise<void> {
     const response = await this.request(
@@ -1183,6 +1186,7 @@ export class Instance {
       onData: (data) => {
         const event = readNotificationEvent(data);
         if (event) options.onEvent(event);
+        if (changesTheme(data)) options.onThemeChanged?.();
         if (saysAppsChanged(data)) options.onAppsChanged?.();
       },
     });
