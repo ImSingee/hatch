@@ -163,6 +163,24 @@ const definitions: readonly CliCommandDefinition[] = [
       "Change the App's slug, the name in its /app/<slug> address (lowercase letters, digits and hyphens, starting with a letter or digit, at most 64 characters). Nothing is rebuilt, but the App's URLs change: links, pins and dashboard widgets follow the new slug, open desks re-read widget addresses, and an App window still open at the old address moves to the new one when it next reloads. The old slug keeps reaching the App until another App takes it; the App is addressed by its id or new slug from then on (the old slug exits 5 with NOT_FOUND here). Prints {id, slug, previousSlug, changed}; renaming to the current slug changes nothing (changed is false). A slug another App holds exits 6 with APP_SLUG_TAKEN; a malformed --slug exits 2 with invalid_arguments before any request.",
   },
   {
+    path: ['app', 'archive'],
+    usage: 'app archive <id-or-slug> [--json]',
+    description:
+      'Take an App out of use and keep everything it has: source, deployments, data, files, settings, pins and dashboard placements. Side effects: its backend is stopped at once; its page, RPC, webhooks, tasks, schedules, widgets and docs are off, and app kv and app data-table answer NOT_FOUND, until it is brought back with app unarchive. Deploying it or rolling it back also brings it back. A release of the App in progress finishes first, so --timeout defaults to 300s. Prints {id, slug, status, changed}; archiving an archived App changes nothing (changed is false), so it is safe to repeat.',
+  },
+  {
+    path: ['app', 'unarchive'],
+    usage: 'app unarchive <id-or-slug> [--json]',
+    description:
+      'Bring an archived App back at its current deployment, with its data and settings: status becomes deployed, or draft when it was never deployed. Its schedules run again. Its backend is not started by this: it starts with the next request, or with hatch app backend start (do that for a long-running backend). This is not a version restore; for that see app rollback. --timeout defaults to 300s. Prints {id, slug, status, changed}; for an App that is not archived nothing changes (changed is false).',
+  },
+  {
+    path: ['app', 'delete'],
+    usage: 'app delete <id-or-slug> --delete-all-data [--json]',
+    description:
+      "Permanently delete an App and everything that belongs to it. There is no undo and no backup, so --delete-all-data is required (--yes is not enough) and the command never asks; app archive takes an App out of use and keeps it all. Deleted with it: its source repository and history; every deployment, build and build log; its Data Tables, SQL database, KV values and stored files; its icon; its task runs and cron history; its AI model choices and usage records; its native grants, widgets and Live Activities; the notification routes and answer routes for this App and the App as a destination; its pins and dashboard widgets for every user; its links to Agent chats; the registration of iOS apps made only for this App. Kept: notifications it already sent (until they expire), Agent chats and their files, and local checkouts. Its slug is free again. A release in progress finishes first and dropping data can take a while, so --timeout defaults to 300s. The App is archived before anything is removed: if its Data Table database cannot be dropped the command fails, the App stays archived with its record, and the same command can be run again. After outcome_unknown (exit 7), run hatch app get <id>: NOT_FOUND (exit 5) means it was deleted. Prints the deleted App's {id, slug, name}.",
+  },
+  {
     path: ['git-credential'],
     usage: 'git-credential <get|store|erase>',
     description:
@@ -320,7 +338,7 @@ const definitions: readonly CliCommandDefinition[] = [
     usage:
       'app glance activities <id-or-slug> [--state active|ended|all] [--limit <1-100>] [--cursor <next-cursor>] [--json]',
     description:
-      "List the App's Live Activities, newest first: id, the App's key, state (active or ended; iOS ends an activity 8 hours after it started, and it is then listed as ended), the current glance document, staleAt, relevance, dismissAt, startedAt, updatedAt and endedAt. --state defaults to active; all lists both. Pages hold --limit activities (default 50); pass the printed nextCursor as --cursor for the next page. Read-only.",
+      "List the App's Live Activities, newest first: id, the App's key, state (active or ended; iOS ends an activity 8 hours after it started, and it is then listed as ended; the platform deletes one about 3 days after its end), the current glance document, staleAt, relevance, dismissAt, startedAt, updatedAt and endedAt. --state defaults to active; all lists both. Pages hold --limit activities (default 50); pass the printed nextCursor as --cursor for the next page. Read-only.",
   },
   {
     path: ['app', 'glance', 'end'],

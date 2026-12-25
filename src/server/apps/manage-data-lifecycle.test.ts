@@ -936,6 +936,7 @@ describe('App Data lifecycle recovery', () => {
 
     await expect(setAppArchived(APP_ID, true)).resolves.toEqual({
       status: 'archived',
+      changed: true,
     });
 
     expect(mocks.events).toEqual([
