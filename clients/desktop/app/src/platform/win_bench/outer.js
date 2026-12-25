@@ -46,7 +46,7 @@ mount(() => {
     insert(pane, [
       bar,
       ...views().map((viewId) =>
-        component(Surface, { viewId, style: { flex: 1 } }),
+        component(Surface, { viewId, style: { flex: 1 }, focusable: true }),
       ),
     ]);
     return pane;

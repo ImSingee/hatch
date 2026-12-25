@@ -12,10 +12,17 @@ enum HostText: String, CaseIterable {
     case answerNotNeeded, answerNotSent, answerInApp
     case noticesTitle
 
-    /// The language the running platform UI shows
+    private static let languageKey = "hatch.language"
+
+    /// The language the user picked, as the platform UI said last
     /// (`hatch.host.language.changed`); nil goes by the device, as the UI
-    /// does then.
-    @MainActor static var language: String?
+    /// does then. Kept for the next engine and the next launch, which show
+    /// it before the instance answers (`hello`).
+    @MainActor static var language = keptLanguage {
+        didSet { UserDefaults.standard.set(language, forKey: languageKey) }
+    }
+
+    static var keptLanguage: String? { UserDefaults.standard.string(forKey: languageKey) }
 
     @MainActor func text(_ arguments: CVarArg...) -> String {
         let format = Self.bundle(for: Self.language).localizedString(forKey: rawValue, value: nil, table: nil)

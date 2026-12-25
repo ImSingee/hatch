@@ -180,7 +180,16 @@ fn reason(why: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> String {
         | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_SERVER_DOWN => {
             "The network connection was lost.".into()
         }
-        other => format!("It ended early (reason {}).", other.0),
+        COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_CONTENT_LENGTH_MISMATCH => {
+            "The connection ended before the whole file came.".into()
+        }
+        other => {
+            log::warn!(
+                "hatch: a download ended early: WebView2's reason {}",
+                other.0
+            );
+            "It ended before the whole file came.".into()
+        }
     }
 }
 

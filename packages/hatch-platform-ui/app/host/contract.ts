@@ -245,6 +245,10 @@ export type HelloResponse = {
   host: { name: string; version: string; platform: string };
   /** The optional calls it answers; names it does not know are dropped. */
   capabilities: HostCapability[];
+  /** The language the user picked, as `language.changed` said last: shown
+   * until the UI read it from the instance, and by the picker. `null`: the
+   * device's. Absent: the host keeps none (before minor 13). */
+  language?: string | null;
   /** In the application of one App: that App, the only one the host runs
    * there. */
   app?: StandaloneApp;
@@ -355,6 +359,9 @@ export type AppsOpenErrorCode =
   | 'incompatible_package'
   /** The host runs as many App sessions as it allows. */
   | 'too_many'
+  /** A web App or a page was led to one the host may not show, such as the
+   * sign-in page of a proxy in front of the instance. */
+  | 'page_refused'
   | (string & {});
 
 export type AppsOpenResponse =
@@ -728,6 +735,7 @@ export function readHello(value: unknown): HelloResponse {
   const { name, version, platform } = value.host;
   if (!text(name, 200) || !text(version, 200) || !text(platform, 50))
     throw invalid('host description');
+  const language = value.language;
   if (!Array.isArray(value.capabilities)) throw invalid('capability list');
   if (
     HOST_CONTRACT_MAJOR < (min as number) ||
@@ -743,6 +751,9 @@ export function readHello(value: unknown): HelloResponse {
     capabilities: CAPABILITIES.filter((capability) =>
       (value.capabilities as unknown[]).includes(capability),
     ),
+    ...(language === undefined
+      ? {}
+      : { language: text(language, 35) ? language : null }),
     ...(value.app === undefined ? {} : { app: readStandaloneApp(value.app) }),
   };
 }

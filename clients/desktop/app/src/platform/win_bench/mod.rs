@@ -19,7 +19,14 @@ use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC,
     SRCCOPY, SelectObject,
 };
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+};
 use windows::Win32::System::Ole::OleInitialize;
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_NamePropertyId,
+};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
@@ -155,7 +162,11 @@ impl Said {
 }
 
 fn bundle(code: &str, id: &str) -> Bundle {
-    let may = serde_json::json!({ "host": ["said"] });
+    may_call(&["said"], code, id)
+}
+
+fn may_call(calls: &[&str], code: &str, id: &str) -> Bundle {
+    let may = serde_json::json!({ "host": calls });
     let may = nsh_core::access::Capabilities::from_json(&may).unwrap();
     let mut bundle = Bundle::source(code.to_owned()).with_app_id(Some(id));
     bundle.policy.declared = Some(may.clone());
@@ -172,6 +183,30 @@ pub fn app(id: &str) -> (AppOptions, HostChannel, Bundle, Said) {
         ..AppOptions::default()
     };
     (options, said.channel(), bundle(INNER, id), said)
+}
+
+/// The options, channel and code of a widget built with `@hatch/ui`
+/// (`scripts/build-test-widget.ts`).
+pub fn widget() -> (AppOptions, HostChannel, Bundle) {
+    const ID: &str = "dev.hatch.test.widget";
+    let built = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../target/test-widget/bundle.js"
+    );
+    let code = std::fs::read_to_string(built)
+        .unwrap_or_else(|e| panic!("run scripts/build-test-widget.ts first: {built}: {e}"));
+    let channel = HostChannel::new();
+    let params = serde_json::json!({ "surface": "widget:beds", "units": { "w": 4, "h": 3 } });
+    channel.set_params(params.as_object().unwrap().clone());
+    let calls = ["hatch.widget.refreshable", "hatch.widget.refreshed"];
+    for call in calls {
+        channel.handle(call, |call| call.resolve(serde_json::json!({ "ok": true })));
+    }
+    let options = AppOptions {
+        app_id: ID.into(),
+        ..AppOptions::default()
+    };
+    (options, channel, may_call(&calls, &code, ID))
 }
 
 /// The main window with the platform UI in it, in front of everything.
@@ -226,11 +261,47 @@ impl Desk {
         )
         .unwrap();
         win_apps::register_surface(&ui);
+        win::set_engine(Some(ui.clone()));
         win::fit(window, ui.hwnd());
         ui.load(bundle(OUTER, "com.example.outer").into());
         // SAFETY: a window of this thread.
         let _ = unsafe { ShowWindow(ui.hwnd(), SW_SHOW) };
         ui
+    }
+
+    /// Whether a screen reader finds something called `name` in the window.
+    pub fn reads_out(&self, name: &'static str) -> bool {
+        let window = self.window.0 as isize;
+        let (tx, rx) = channel();
+        // Asked from another thread, as another program would.
+        std::thread::spawn(move || {
+            let find = || {
+                // SAFETY: COM calls on objects this thread made.
+                unsafe {
+                    let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                    let reader: IUIAutomation =
+                        CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+                    let named =
+                        reader.CreatePropertyCondition(UIA_NamePropertyId, &VARIANT::from(name))?;
+                    reader
+                        .ElementFromHandle(HWND(window as *mut _))?
+                        .FindFirst(TreeScope_Descendants, &named)
+                }
+            };
+            let end = Instant::now() + Duration::from_secs(5);
+            let mut found = find();
+            while found.is_err() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(100));
+                found = find();
+            }
+            let _ = tx.send(found.is_ok());
+        });
+        let mut found = None;
+        until("the window is searched", || {
+            found = rx.try_recv().ok();
+            found.is_some()
+        });
+        found.unwrap()
     }
 
     /// Another engine takes the window, as when the user signs in again.
@@ -318,7 +389,6 @@ impl Desk {
         unsafe {
             SetWindowPos(self.window, None, 0, 0, width, height, Default::default()).unwrap();
         }
-        win::fit(self.window, self.ui.hwnd());
         pump(200);
     }
 
@@ -360,6 +430,7 @@ impl Drop for Desk {
         let _ = unsafe { DestroyWindow(self.ui.hwnd()) };
         // What was queued for this window runs while it is there.
         pump(50);
+        win::set_engine(None);
         win::set_main(None);
     }
 }
@@ -396,20 +467,26 @@ pub fn chord(held: VIRTUAL_KEY, key: VIRTUAL_KEY) {
 
 fn keys(strokes: &[(VIRTUAL_KEY, KEYBD_EVENT_FLAGS)]) {
     for (key, flags) in strokes {
-        let input = INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: *key,
-                    dwFlags: *flags,
-                    ..Default::default()
-                },
-            },
-        };
-        // SAFETY: input for the test's own desktop.
-        unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
+        stroke(*key, *flags);
     }
     pump(200);
+}
+
+/// One half of a key's press, from any thread. The first half again repeats
+/// the key, as holding it does.
+pub fn stroke(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) {
+    let input = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: key,
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    };
+    // SAFETY: input for the test's own desktop.
+    unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
 }
 
 pub fn exists(window: HWND) -> bool {

@@ -13,6 +13,7 @@ class HatchApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        HostText.start(this)
         shell = Shell(this)
     }
 }

@@ -201,7 +201,7 @@ describe.skipIf(!nsh)('with NSH', () => {
     const root = fixture('widget', { widgets: true });
     expect(run(['check', 'app/__hatch_entry.tsx'], root)).toMatch(/^ok\n/);
     const output = run(['test', 'app/widget.test.tsx'], root);
-    expect(output).toMatch(/^ok\n[\s\S]*6 passed/);
+    expect(output).toMatch(/^ok\n[\s\S]*7 passed/);
     // The generated entry renders after NSH took in the theme's tokens.
     expect(output).not.toMatch(/unknown class/);
   }, 240_000);
@@ -216,7 +216,7 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it('sends from the composer only outside a composition, swipes and pages rows, and fills a page that does not scroll', () => {
     expect(run(['test', 'app/chat.test.tsx'], fixture('chat'))).toMatch(
-      /^ok\n[\s\S]*47 passed/,
+      /^ok\n[\s\S]*48 passed/,
     );
   }, 240_000);
 

@@ -242,6 +242,31 @@ describe('native capability grants', () => {
     expect(await shellGrants()).toEqual([]);
   });
 
+  it('reads an App whose stored declaration and grant name a dropped capability', async () => {
+    await deployment(
+      'd2',
+      nativeManifest([
+        { id: 'shortcut', params: {} },
+        { id: 'widget', params: {} },
+      ]),
+    );
+    await makeLive('d2');
+    await db.insert(schema.appNativeGrants).values(
+      ['shortcut', 'widget'].map((capability) => ({
+        appId: 'app-tracker',
+        capability,
+        params: {},
+        grantedBy: 'agent',
+      })),
+    );
+    expect(await shellGrants()).toEqual([
+      expect.objectContaining({ capability: 'widget' }),
+    ]);
+    expect((await capabilities()).map((entry) => entry.capability)).toEqual([
+      'widget',
+    ]);
+  });
+
   it('gives shells the granted, declared capabilities and params only', async () => {
     await call('GrantNativeCapability', {
       id: 'tracker',

@@ -125,20 +125,13 @@ class PlatformUiPackages(
      * opening it says more.
      */
     private fun intact(pkg: File, info: PlatformUiPackageInfo): Boolean {
-        val digest = MessageDigest.getInstance("SHA-256")
-        try {
-            pkg.inputStream().use { input ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    digest.update(buffer, 0, read)
-                }
+        val sha256 =
+            try {
+                sha256(pkg)
+            } catch (unreadable: IOException) {
+                return true
             }
-        } catch (unreadable: IOException) {
-            return true
-        }
-        if (digest.digest().joinToString("") { "%02x".format(it) } == info.sha256) return true
+        if (sha256 == info.sha256) return true
         pkg.delete()
         return false
     }
@@ -512,6 +505,20 @@ class PlatformUiPackages(
             error.code == "unimplemented" || error.code == "not_found" || error.publicCode == "PLATFORM_UI_UNAVAILABLE"
 
         private fun isDigest(text: String) = text.length == 64 && text.all { it in '0'..'9' || it in 'a'..'f' }
+
+        /** The SHA-256 of [file], in hex, read in parts. */
+        fun sha256(file: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
 
         private fun readOrNull(file: File): ByteArray? =
             try {

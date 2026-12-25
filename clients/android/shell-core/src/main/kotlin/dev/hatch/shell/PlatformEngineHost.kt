@@ -31,8 +31,11 @@ interface ShellServices {
     /** Takes one of those back, with what the App kept by it; false when that could not be written. */
     suspend fun withdraw(account: DeviceAccount, appId: String, capability: String): Boolean
 
-    /** The user's language as the instance stores it, null to follow the device. */
+    /** The user's language as the instance stores it, null to follow the device: kept for the engines after this one ([language]). */
     fun languageChanged(language: String?)
+
+    /** The language [languageChanged] gave last, for `hello`. */
+    val language: String?
 
     /** The running engine's theme was read: whether it is a dark one. */
     fun themeRead(isDark: Boolean)
@@ -159,7 +162,7 @@ class PlatformEngineHost(
                 // NSH keeps the event until the UI listens.
                 events.send(HostEvent.WindowChanged.wire, folds.hello())
                 announcements?.let { events.send(HostEvent.AnnouncementsChanged.wire, it.hello()) }
-                HostContract.hello(role, implemented, "Hatch", hostVersion)
+                HostContract.hello(role, implemented, "Hatch", hostVersion, services.language)
             }
             HostCall.SessionGet -> origin?.let { instances.sessionAnswer(it) }
             HostCall.SessionExpired -> {

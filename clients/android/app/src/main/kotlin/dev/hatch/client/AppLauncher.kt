@@ -139,7 +139,7 @@ class AppLauncher(
                 device = device(opened.app.slug),
             )
         return try {
-            NativeAppRunner(activity, pkg, opened.app, route, widget, origin, token, transport, accountDirectory, cacheRoot, shell)
+            NativeAppRunner(activity, pkg, opened.running, opened.app, route, widget, origin, token, transport, accountDirectory, cacheRoot, shell)
         } catch (failure: AppOpenFailure) {
             pkg.close()
             throw failure

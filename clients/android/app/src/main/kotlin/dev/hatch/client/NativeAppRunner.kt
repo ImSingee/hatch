@@ -14,13 +14,17 @@ import dev.hatch.app.core.BridgeShell
 import dev.hatch.app.core.EngineSetup
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostEvents
+import dev.hatch.app.core.HttpCancellation
+import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpTransport
 import dev.hatch.app.core.NativeCapabilityHandler
 import dev.hatch.app.core.NativeConsentGate
 import dev.hatch.app.core.NativeConsentPrompt
 import dev.hatch.app.core.NativeConsentStore
 import dev.hatch.app.core.WidgetSurface
+import dev.hatch.app.core.cancelledBy
 import dev.hatch.shell.HostContract
+import dev.hatch.shell.RunningPackage
 import dev.hatch.shell.WidgetReport
 import dev.hatch.shell.WidgetUnits
 import dev.hatch.shell.hostCallExecutor
@@ -49,6 +53,7 @@ fun NshView.apply(setup: EngineSetup) {
 class NativeAppRunner(
     activity: Activity,
     pkg: NshPackage,
+    override val runningPackage: RunningPackage,
     app: AppDescription,
     route: String,
     /** Set for a Desk widget's engine. */
@@ -110,17 +115,27 @@ class NativeAppRunner(
     /** What it asks the user; a Desk widget's engine asks nothing. */
     private val questions = if (widget == null) shell.device.questions(::asksOnScreen) else null
 
+    /** Ends the `hatch.data.events` waits under way. */
+    private val waits = HttpCancellation()
+
     init {
         val scope =
             AppScope.of(app.appId, app.deploymentId ?: "", app.rpcMethods, app.hasData, app.nativeGrants, app.name)
                 ?: throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "Not an App id.")
+        val changes = transport.cancelledBy(waits)
+        val http =
+            object : HttpTransport by transport {
+                // Only `hatch.data.events` reads lines: it waits, up to half a minute.
+                override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean) =
+                    changes.lines(request, deadlineMillis, line)
+            }
         val shown = Glances.offered(activity)
         bridge =
             HostBridge(
                 origin,
                 scope,
                 { this.token },
-                transport,
+                http,
                 Bridge(),
                 offered = shown + shell.device.offered,
                 capabilityHandlers = shell.device.handlers(::asksOnScreen),
@@ -222,10 +237,16 @@ class NativeAppRunner(
         }
     }
 
+    /**
+     * A call under way finishes, though its answer reaches no one: the user
+     * may have closed the App right after they saved in it. Waits for changes
+     * end.
+     */
     override fun stop() {
         if (token == null) return
         token = null
         questions?.end()
+        waits.cancel()
         release(engine)
         // The engine closes the package it runs.
         engine.destroy()
