@@ -44,7 +44,8 @@ export type AlarmStatus = {
   /**
    * Why it is `limited` (`no-full-screen`: the screen may stay dark,
    * `no-sound`, `do-not-disturb`) or `denied` (`notifications-off`,
-   * `exact-alarms-off`). More may come.
+   * `exact-alarms-off`, `alarms-off`: the user does not let Hatch set
+   * alarms). More may come.
    */
   reasons: string[];
 };

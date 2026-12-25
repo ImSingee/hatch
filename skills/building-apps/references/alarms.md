@@ -3,8 +3,8 @@
 Read this reference when the user wants a native App to wake them, or to
 ring at a time or when a timer ends.
 
-An alarm rings aloud on the phone until the user stops it, also while the
-App and Hatch are closed, the phone is silent or it has no network. For
+An alarm rings aloud on the phone until the user stops it (an Android phone
+gives up after 10 minutes), also while the App and Hatch are closed, the phone is silent or it has no network. For
 anything the user may read later, send a
 [notification](backend-integrations.md#notifications) instead: it reaches every device and needs
 no permission on the phone.
