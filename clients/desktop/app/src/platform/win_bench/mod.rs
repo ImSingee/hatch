@@ -477,7 +477,8 @@ pub fn file_source() -> std::process::Child {
             [void]$files.Add((Get-Command powershell).Source)
             $data = New-Object Windows.Forms.DataObject
             $data.SetFileDropList($files)
-            [void]$form.DoDragDrop($data, 'Copy')
+            Write-Host 'PROBE drag begins'
+            Write-Host ('PROBE drag ended ' + $form.DoDragDrop($data, 'Copy'))
             $form.Close()
         })
         [void]$form.ShowDialog()";

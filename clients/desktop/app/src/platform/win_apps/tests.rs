@@ -666,3 +666,188 @@ fn the_runner_starts_shows_and_stops_both_kinds() {
         desk.shows(600, 330, "#ffffff");
     });
 }
+
+/// Trial only: where a drag from another program goes.
+#[test]
+fn zz_drop() {
+    use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+    fn class(hwnd: HWND) -> String {
+        let mut name = [0u16; 64];
+        // SAFETY: a plain query.
+        let length = unsafe { GetClassNameW(hwnd, &mut name) } as usize;
+        format!("{:?} {}", hwnd.0, String::from_utf16_lossy(&name[..length]))
+    }
+    let under = || {
+        let mut at = POINT::default();
+        // SAFETY: plain queries.
+        let own = class(unsafe {
+            GetCursorPos(&mut at).unwrap();
+            WindowFromPoint(at)
+        });
+        let (tx, rx) = channel();
+        std::thread::spawn(move || tx.send(class(unsafe { WindowFromPoint(at) })).unwrap());
+        let mut other = None;
+        until("the other thread looks", || {
+            other = rx.try_recv().ok();
+            other.is_some()
+        });
+        format!("{},{}: own {own}; other {}", at.x, at.y, other.unwrap())
+    };
+    on_ui(move || {
+        let desk = Desk::new();
+        let (app, said) = start("a");
+        attach("a", "v1");
+        desk.shows(400, 330, "#0000ff");
+        println!(
+            "PROBE engine {} app {}",
+            class(desk.ui.hwnd()),
+            class(app.hwnd())
+        );
+        desk.point_at(400, 330);
+        forget(&app, &said);
+        println!("PROBE over the App {}", under());
+        app.channel.send("top", json!(400)).unwrap();
+        bench::pump(1500);
+        println!("PROBE moved: {} {:?}", desk.color(400, 330), said.take());
+        desk.point_at(401, 331);
+        println!("PROBE nudged: {:?}", said.take());
+        app.channel.send("top", json!(0)).unwrap();
+        bench::pump(1500);
+        println!("PROBE back: {} {:?}", desk.color(400, 330), said.take());
+        for (what, x, y) in [("header", 400, 30), ("app", 400, 330)] {
+            let mut source = bench::file_source();
+            desk.shows(900, 100, "#ff00ff");
+            desk.point_at(900, 100);
+            println!("PROBE {what} at the source {}", under());
+            mouse(MOUSEEVENTF_LEFTDOWN, 0);
+            bench::pump(500);
+            for step in [880, 850, 700, 500, 410, x] {
+                desk.point_at(step, y);
+            }
+            println!(
+                "PROBE {what} dragging: ended {:?} {}",
+                source.try_wait().unwrap(),
+                under()
+            );
+            bench::pump(500);
+            mouse(MOUSEEVENTF_LEFTUP, 0);
+            let ended = bench::wait(std::time::Duration::from_secs(20), || {
+                source.try_wait().unwrap().is_some()
+            });
+            bench::pump(500);
+            println!(
+                "PROBE {what} dropped: ended {ended} ui {:?} app {:?}",
+                desk.said.take(),
+                said.take()
+            );
+            if !ended {
+                source.kill().unwrap();
+            }
+        }
+    });
+}
+
+/// Trial only: what tells whether something in an App has the keyboard, and
+/// which window is under the mouse for others.
+#[test]
+fn zz_probe() {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, TreeScope_Subtree, UIA_HasKeyboardFocusPropertyId,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+    fn class(hwnd: HWND) -> String {
+        let mut name = [0u16; 64];
+        // SAFETY: a plain query.
+        let length = unsafe { GetClassNameW(hwnd, &mut name) } as usize;
+        format!("{:?} {}", hwnd.0, String::from_utf16_lossy(&name[..length]))
+    }
+    on_ui(|| {
+        let desk = Desk::new();
+        let (app, said) = start("a");
+        attach("a", "v1");
+        desk.shows(400, 330, "#0000ff");
+        println!("engine {}", class(desk.ui.hwnd()));
+        println!("app {}", class(app.hwnd()));
+        // SAFETY: plain calls on windows of this thread.
+        let reader = unsafe { GetParent(app.hwnd()).unwrap() };
+        println!("reader {}", class(reader));
+        let exstyle = unsafe { GetWindowLongPtrW(reader, GWL_EXSTYLE) };
+        for (through, alpha) in [(true, 0), (false, 0), (false, 1)] {
+            let style = match through {
+                true => exstyle,
+                false => exstyle & !(0x20),
+            };
+            // SAFETY: as above.
+            unsafe {
+                SetWindowLongPtrW(reader, GWL_EXSTYLE, style);
+                SetLayeredWindowAttributes(reader, COLORREF(0), alpha, LWA_ALPHA).unwrap();
+            }
+            desk.point_at(400, 330);
+            bench::pump(300);
+            let mut at = POINT::default();
+            unsafe { GetCursorPos(&mut at).unwrap() };
+            let own = class(unsafe { WindowFromPoint(at) });
+            let (tx, rx) = channel();
+            std::thread::spawn(move || {
+                let found = unsafe { WindowFromPoint(at) };
+                tx.send(class(found)).unwrap();
+            });
+            let mut other = None;
+            until("the other thread looks", || {
+                other = rx.try_recv().ok();
+                other.is_some()
+            });
+            forget(&app, &said);
+            desk.click(400, 330);
+            bench::pump(300);
+            println!(
+                "through {through} alpha {alpha}: own {own}; other {}; color {}; click {:?}",
+                other.unwrap(),
+                desk.color(400, 330),
+                said.take()
+            );
+        }
+        for focusable in [true, false] {
+            app.channel.send("focusable", json!(focusable)).unwrap();
+            forget(&app, &said);
+            unsafe {
+                let _ = SetFocus(Some(desk.ui.hwnd()));
+                let _ = SetFocus(Some(app.hwnd()));
+            }
+            key(VK_TAB);
+            for _ in 0..2 {
+                let begins = std::time::Instant::now();
+                // SAFETY: COM calls on this thread.
+                unsafe {
+                    let uia: IUIAutomation =
+                        CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
+                    let made = begins.elapsed();
+                    let focused = uia.GetFocusedElement().map(|e| {
+                        (
+                            e.CurrentName().map(|n| n.to_string()),
+                            e.CurrentNativeWindowHandle().map(|w| w.0),
+                            e.CurrentClassName().map(|n| n.to_string()),
+                        )
+                    });
+                    let got = begins.elapsed();
+                    let has = uia
+                        .CreatePropertyCondition(
+                            UIA_HasKeyboardFocusPropertyId,
+                            &VARIANT::from(true),
+                        )
+                        .unwrap();
+                    let found = uia
+                        .ElementFromHandle(app.hwnd())
+                        .and_then(|e| e.FindFirst(TreeScope_Subtree, &has))
+                        .and_then(|e| e.CurrentName().map(|n| n.to_string()));
+                    println!(
+                        "focusable {focusable}: {focused:?} (made {made:?}, got {got:?}); found {found:?} in {:?}",
+                        begins.elapsed()
+                    );
+                }
+            }
+        }
+    });
+}

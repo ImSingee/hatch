@@ -1,7 +1,7 @@
 name: Fixes 2 trial
 on:
   push:
-    branches: [claude/s10n-review-trial-fix]
+    branches: [claude/s10n-review-diag, claude/s10n-review-diag-m]
 permissions:
   contents: read
 env:
@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, windows-2022]
+        os: [windows-latest]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -78,4 +78,4 @@ jobs:
           Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application" | Select-Object Name
       - name: Tests
         working-directory: clients/desktop
-        run: cargo test --locked -p hatch-desktop --no-fail-fast -- --nocapture --test-threads=1
+        run: cargo test --locked -p hatch-desktop --lib -- --nocapture --test-threads=1 zz_
