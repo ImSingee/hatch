@@ -9,10 +9,11 @@
 //! dialogs included. So a surface shows a session as a DirectComposition
 //! visual, which NSH stacks in the order it draws: what the UI draws later
 //! is above the App. The visual of a native App is its window's content;
-//! the window itself is cloaked, which leaves it alive, painting and with
-//! the keyboard, but the system no longer gives it the mouse. The engine's
-//! window does ([`engine_proc`]): NSH hears each message first, and one
-//! whose hit test ended at a surface goes on to the App there.
+//! the window itself is in one nobody sees ([`Reader`]), which leaves it
+//! alive, painting and with the keyboard, but the system no longer gives it
+//! the mouse. The engine's window does ([`engine_proc`]): NSH hears each
+//! message first, and one whose hit test ended at a surface goes on to the
+//! App there.
 
 use super::win::appearance;
 use super::win_access::Reader;
@@ -40,9 +41,7 @@ use windows::Win32::Graphics::DirectComposition::{
     IDCompositionDesktopDevice, IDCompositionRectangleClip, IDCompositionVisual2,
     IDCompositionVisual3,
 };
-use windows::Win32::Graphics::Dwm::{
-    DWMWA_CLOAK, DWMWA_CLOAKED, DwmGetWindowAttribute, DwmSetWindowAttribute,
-};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::MapWindowPoints;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -56,13 +55,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     SWP_SHOWWINDOW, SendMessageW, SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW,
     SetWindowPos, SetWindowsHookExW, ShowWindow, WH_CBT, WINDOW_EX_STYLE, WM_CAPTURECHANGED,
-    WM_GETOBJECT, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK,
-    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY,
+    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN,
+    WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY,
     WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDBLCLK,
     WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP,
     WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED, WindowFromPoint, XBUTTON1,
 };
-use windows::core::{BOOL, IUnknown, Interface, Result as WinResult, w};
+use windows::core::{IUnknown, Interface, Result as WinResult, w};
 
 /// The runner the host's App sessions use on this machine. A machine
 /// without the WebView2 runtime runs native Apps only.
@@ -393,7 +392,7 @@ impl NativeApp {
         .map_err(|e| format!("the App's view was not made: {e}"))?;
         view.set_appearance(appearance());
         let app = Self { view, channel };
-        if let Err(error) = cloak(app.hwnd()) {
+        if let Err(error) = layer(app.hwnd()) {
             app.stop();
             return Err(format!("the App's window was not set up: {error}"));
         }
@@ -427,22 +426,15 @@ impl NativeApp {
     }
 }
 
-/// Makes `hwnd` a window whose content is only seen through a visual:
-/// layered, as DirectComposition asks of a window it reads, and cloaked. A
-/// layered child window needs the app's manifest (`app.manifest`).
-fn cloak(hwnd: HWND) -> WinResult<()> {
-    let on = BOOL(1);
+/// Makes `hwnd` a window a visual can show: layered, as DirectComposition
+/// asks of a window it reads. A layered child window needs the app's manifest
+/// (`app.manifest`).
+fn layer(hwnd: HWND) -> WinResult<()> {
     // SAFETY: plain calls on a window of this thread.
     unsafe {
         let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as isize);
         SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
-        DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_CLOAK,
-            (&raw const on).cast(),
-            size_of::<BOOL>() as u32,
-        )?;
         SetWindowSubclass(hwnd, Some(app_proc), SUBCLASS, 0).ok()
     }
 }
@@ -480,8 +472,11 @@ impl Shown {
     fn enter(&self, slot: &Rc<Slot>) {
         match self {
             Shown::Native(app) => {
+                let Some(reader) = slot.reader.borrow().as_ref().map(Reader::hwnd) else {
+                    return;
+                };
                 // SAFETY: two windows of this thread.
-                if let Err(error) = unsafe { SetParent(app.hwnd(), Some(slot.engine)) } {
+                if let Err(error) = unsafe { SetParent(app.hwnd(), Some(reader)) } {
                     log::error!("hatch: an App's window did not join the platform UI's: {error}");
                 }
             }
@@ -542,15 +537,14 @@ impl Shown {
             let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
             return;
         };
-        let origin = origin(at);
         // SAFETY: plain calls on a window of this thread.
         unsafe {
             let hidden = !IsWindowVisible(hwnd).as_bool();
             let _ = SetWindowPos(
                 hwnd,
                 None,
-                origin.x,
-                origin.y,
+                0,
+                0,
                 at.size.0,
                 at.size.1,
                 SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW,
@@ -748,25 +742,23 @@ pub(super) struct Slot {
 }
 
 impl Slot {
-    /// Puts the window that screen readers ask where the App is on screen.
+    /// Puts the unseen window where the App is on screen.
     fn stand_reader(&self) {
-        let at = self.at.get().filter(|_| self.shown.borrow().is_some());
+        let shows = self.shown.borrow().is_some();
         let mut reader = self.reader.borrow_mut();
-        let Some(at) = at else {
-            if let Some(reader) = &*reader {
-                reader.hide();
-            }
-            return;
-        };
-        if reader.is_none() {
+        if shows && reader.is_none() {
             match Reader::new(self.engine) {
                 Ok(made) => *reader = Some(made),
-                Err(error) => log::warn!("hatch: screen readers do not see an App: {error}"),
+                Err(error) => log::error!("hatch: an App has no window here: {error}"),
             }
         }
-        if let Some(reader) = &*reader {
-            let corner = origin(&at);
-            reader.place((corner.x, corner.y), at.size);
+        match (&*reader, self.at.get().filter(|_| shows)) {
+            (Some(reader), Some(at)) => {
+                let corner = origin(&at);
+                reader.place((corner.x, corner.y), at.size);
+            }
+            (Some(reader), None) => reader.hide(),
+            (None, _) => {}
         }
     }
 
@@ -789,10 +781,10 @@ impl Slot {
                 visuals.clear();
             }
         }
+        self.stand_reader();
         if let Some(new) = new {
             new.enter(self);
         }
-        self.stand_reader();
     }
 
     /// Whether the user can see it: drawn, in a window that is open, not
@@ -824,10 +816,8 @@ pub(super) fn read(reader: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<LRESU
         own.as_ref().filter(|own| own.is(reader)).map(|_| ())
     };
     match slots().into_iter().find(|s| asked(s).is_some())?.shown()? {
-        // SAFETY: a window of this thread.
-        Shown::Native(app) => {
-            Some(unsafe { SendMessageW(app.hwnd(), WM_GETOBJECT, Some(wparam), Some(lparam)) })
-        }
+        // Its own window is in there.
+        Shown::Native(_) => None,
         Shown::Web(app) => app.read(reader, wparam, lparam),
     }
 }
@@ -922,10 +912,16 @@ impl NativeComponent for Surface {
         {
             log::warn!("hatch: an App's view was not placed: {error}");
         }
+        // An App's window is in this one: shown after it, hidden before it.
+        if at.is_some() {
+            self.slot.stand_reader();
+        }
         if let Some(shown) = self.slot.shown() {
             shown.place(&self.slot, at.as_ref());
         }
-        self.slot.stand_reader();
+        if at.is_none() {
+            self.slot.stand_reader();
+        }
         if before.is_some() != at.is_some() {
             on_main(Box::new(report_visible));
         }
@@ -1357,8 +1353,8 @@ fn mouse_over(app: Option<Shown>) {
 /// began there) keeps following it.
 fn mouse_left_engine(engine: HWND) {
     let mut at = POINT::default();
-    // SAFETY: plain queries with a local out value. A cloaked window is still
-    // found at its place.
+    // SAFETY: plain queries with a local out value. A window that lets the
+    // mouse through is not found.
     let there = unsafe {
         let _ = GetCursorPos(&mut at);
         let under = WindowFromPoint(at);
@@ -1396,7 +1392,7 @@ fn slot_of(app: HWND) -> Option<Rc<Slot>> {
         .find(|slot| matches!(slot.shown(), Some(Shown::Native(native)) if native.hwnd() == app))
 }
 
-/// A native App's window. The mouse is never over a cloaked window, so the
+/// A native App's window. The mouse is never over an unseen window, so the
 /// system tells it at once that the mouse left: only what the engine's
 /// window says counts.
 unsafe extern "system" fn app_proc(
@@ -1427,7 +1423,7 @@ unsafe extern "system" fn app_proc(
             }
         }
         WM_NCDESTROY => {
-            // SAFETY: undoes `cloak` as the window goes.
+            // SAFETY: undoes `layer` as the window goes.
             let _ = unsafe { RemoveWindowSubclass(hwnd, Some(app_proc), SUBCLASS) };
         }
         _ => {}

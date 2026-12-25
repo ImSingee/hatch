@@ -1,8 +1,9 @@
-//! What screen readers and other assistive apps read of an App. Its view is
-//! drawn as a visual of the platform UI's window, where the system's
-//! accessibility tree does not see it: a native App's own window is cloaked,
-//! and a web App has none. So each surface has a window in its place that
-//! nobody sees and no mouse reaches, which answers for the App.
+//! The unseen window that stands in the place of each surface. An App is
+//! drawn as a visual of the platform UI's window, where neither the system
+//! nor a screen reader finds a window of its own. So a native App's window is
+//! in this one, whose opacity of 0 is its children's too, and for a web App,
+//! which has no window, this one answers what screen readers ask. The mouse
+//! goes through it.
 
 use std::sync::OnceLock;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
@@ -11,11 +12,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, HTTRANSPARENT, IsWindow, LWA_ALPHA,
     RegisterClassW, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SWP_SHOWWINDOW,
     SetLayeredWindowAttributes, SetWindowPos, ShowWindow, WM_GETOBJECT, WM_NCHITTEST, WNDCLASSW,
-    WS_CHILD, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
+    WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT,
 };
 use windows::core::{Result as WinResult, w};
 
-/// The window that answers for the App in one surface.
+/// The window in one surface's place.
 pub struct Reader(HWND);
 
 impl Reader {
@@ -38,7 +39,7 @@ impl Reader {
                 WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
                 w!("HatchAppReader"),
                 w!(""),
-                WS_CHILD,
+                WS_CHILD | WS_CLIPCHILDREN,
                 0,
                 0,
                 0,
@@ -52,6 +53,10 @@ impl Reader {
             SetLayeredWindowAttributes(hwnd, COLORREF(0), 0, LWA_ALPHA)?;
             Ok(reader)
         }
+    }
+
+    pub fn hwnd(&self) -> HWND {
+        self.0
     }
 
     pub fn is(&self, hwnd: HWND) -> bool {
