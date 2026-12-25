@@ -71,7 +71,7 @@ class AlarmHostTest {
     private val apps: File = Files.createTempDirectory("alarms").toFile()
     private val system = System()
     private var session: Pair<String, HostUser>? = "token-1" to HostUser("u1", "Avery", null)
-    private var consent = true
+    private var consent: Boolean? = true
     private var time = 1_798_192_800_000 // 2026-12-25 10:00 UTC
     private val any = mutableListOf<Boolean>()
     private val failures = mutableListOf<Exception>()
@@ -197,6 +197,18 @@ class AlarmHostTest {
         assertEquals(setOf(key("tea"), key("egg")), system.set.keys)
         host.remove(avery, "notes", "tea")
         assertEquals(setOf(key("egg")), system.set.keys)
+    }
+
+    @Test
+    fun `a consent that cannot be read ends no alarm`() = runTest {
+        val first = host()
+        first.set(at("tea", 60))
+        consent = null
+        system.set.clear()
+        val next = host()
+        next.loaded()
+        assertEquals(setOf(key("tea")), system.set.keys)
+        assertEquals("not_consented", code { next.set(at("rice", 60)) })
     }
 
     @Test

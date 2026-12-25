@@ -58,8 +58,9 @@ class AlarmService : Service() {
         shown = id
         try {
             ServiceCompat.startForeground(this, id, alarms.notification(alarm), ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
-        } catch (error: IllegalStateException) {
-            // The system started it anew and no longer lets it: it sounds as long as the process stays.
+        } catch (error: RuntimeException) {
+            // The system started it anew and no longer lets it, or took the exact alarms away, which its type is for:
+            // it sounds as long as the process stays, which would end here at each start.
             Log.w(TAG, "an alarm rings without its service", error)
         }
     }

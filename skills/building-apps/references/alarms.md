@@ -81,9 +81,9 @@ close the App and open it again if they change their mind.
 `alarms.status()` never asks. Show a hint when `system` is `denied` or
 `limited`, or when `consent` is false while the App counts on alarms. Among
 the reasons for `limited`, `do-not-disturb` means that an alarm would not
-ring at all while the phone stays in total silence. The user can take the
-consent back in Hatch (Me, "App permissions"), which removes the App's alarms
-from that phone.
+ring at all while the phone stays in total silence, or in Do Not Disturb
+without alarms. The user can take the consent back in Hatch (Me, "App
+permissions"), which removes the App's alarms from that phone.
 
 Only the App itself, on screen, can ask. A Desk widget may set alarms once
 the user allowed them in the App; before that `set` fails with
@@ -100,5 +100,6 @@ Tell the user of these where the App is meant to wake them:
   nobody unlocked it since. Alarms due before the first unlock do not ring.
 - Hatch was force-stopped in the phone's settings, or by a battery saver, and
   not opened since.
-- The user turned off notifications for Hatch, or turned on total silence.
+- The user turned off notifications for Hatch, or turned on Do Not Disturb without
+  alarms.
 - The user signed out of Hatch, or the App lost its grant.

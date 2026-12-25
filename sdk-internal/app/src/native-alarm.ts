@@ -45,7 +45,8 @@ export type AlarmStatus = {
   /**
    * Why it is `limited` (`no-full-screen`: the screen may stay dark;
    * `no-sound`: the volume for alarms is 0; `do-not-disturb`: the phone is in
-   * total silence, and an alarm due before that ends does not ring) or
+   * total silence, or in Do Not Disturb without alarms, and one due before
+   * that ends does not ring) or
    * `denied` (`notifications-off`,
    * `exact-alarms-off`, `alarms-off`: the user does not let Hatch set
    * alarms). More may come.

@@ -96,7 +96,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
             AlarmFiles(apps),
             shell.scope,
             shell.instances::session,
-            ::consented,
+            { account, appId -> if (consents(account).isReadable()) consented(account, appId) else null },
             this,
             failed = { Log.e(TAG, "what the device keeps of the alarms is not up to date", it) },
             anyChanged = shell.glances::refreshForAlarms,
@@ -200,10 +200,20 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
                         (Build.VERSION.SDK_INT >= 34 && notifications?.canUseFullScreenIntent() == false)
                 },
                 "no-sound".takeIf { app.getSystemService(AudioManager::class.java)?.getStreamVolume(AudioManager.STREAM_ALARM) == 0 },
-                "do-not-disturb".takeIf { notifications?.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE },
+                "do-not-disturb".takeIf { disturbsNobody() },
             )
         return AlarmReadiness(if (limited.isEmpty()) AlarmReadiness.State.READY else AlarmReadiness.State.LIMITED, limited)
     }
+
+    /** Do Not Disturb is on, and lets no alarm through: total silence, or the user's own choice of what may sound. */
+    private fun disturbsNobody(): Boolean =
+        when (notifications?.currentInterruptionFilter) {
+            NotificationManager.INTERRUPTION_FILTER_NONE -> true
+            NotificationManager.INTERRUPTION_FILTER_PRIORITY ->
+                Build.VERSION.SDK_INT >= 30 &&
+                    notifications.consolidatedNotificationPolicy.priorityCategories and NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS == 0
+            else -> false
+        }
 
     /** What the user lets the alarms' own channel do. */
     private fun importance() = manager.getNotificationChannelCompat(RINGING)?.importance ?: NotificationManagerCompat.IMPORTANCE_NONE
