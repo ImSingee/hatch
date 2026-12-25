@@ -92,7 +92,8 @@ class AlarmTest {
             ring(tea)
             eventually("it sounds") { sounds() }
             ring(wake)
-            eventually("both show") { shown(tea) != null && shown(wake) != null }
+            // The newest, alone: the system folds two into a group, which hides how to stop them.
+            eventually("the newest shows") { shown(wake) != null && shown(tea) == null }
             Thread.sleep(1_000)
             stop(first)
             Thread.sleep(2_000)
@@ -102,6 +103,18 @@ class AlarmTest {
             stop(second)
             eventually("it is quiet") { !sounds() && shown(second) == null }
         }
+    }
+
+    /** Only a notification that is new lights the screen of a locked phone. */
+    @Test
+    fun eachRingIsANewNotification() {
+        fun id() = system.activeNotifications.single { it.notification.channelId == "alarms" }.id
+        ring(tea)
+        eventually("it shows") { shown(tea) != null }
+        val first = id()
+        ring(tea)
+        eventually("only the new one shows") { system.activeNotifications.count { it.notification.channelId == "alarms" } == 1 && id() != first }
+        assertTrue(sounds())
     }
 
     @Test
@@ -118,7 +131,7 @@ class AlarmTest {
     /** A process that starts after the one that rang finds it, and says it was missed where its time is up. */
     @Test
     fun oneNobodyStoppedWasMissed() {
-        val shown = Alarms.Shown(tea.first, tea.second, now - AlarmRecord.LATE_MILLIS, 1_000)
+        val shown = Alarms.Shown(tea.first, tea.second, now - AlarmRecord.LATE_MILLIS)
         assertEquals(shown, Alarms.decode(Alarms.encode(shown)))
         app.getSharedPreferences("alarms", Context.MODE_PRIVATE).edit().putString("ringing", Json.stringify(listOf(Alarms.encode(shown)))).commit()
         val consents = app.shell.alarms.consents(tea.first.account)

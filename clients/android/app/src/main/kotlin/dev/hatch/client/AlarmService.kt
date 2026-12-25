@@ -15,8 +15,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Runs as long as an alarm rings, so that the system leaves the process and
- * its sound alone. It shows the notification of one of those that ring as
- * its own, and takes another's as that one stops. Android lets it start in
+ * its sound alone. The notification of what rings is its own. Android lets it start in
  * the background for an exact alarm, and gives an app that may set those the
  * type `systemExempted`.
  */
@@ -26,7 +25,7 @@ class AlarmService : Service() {
     private var watching: Job? = null
     private var last = 0
 
-    /** The id of the notification that is the service's own. */
+    /** The id of the notification it shows as its own. */
     private var shown: Int? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -34,33 +33,29 @@ class AlarmService : Service() {
     /** Also after the system ended the process, with no [intent]. */
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         last = startId
-        // Each start owes the system a notification at once, also where all stopped meanwhile. It takes the
-        // one shown before away, unless that is shown again.
-        val one = held(alarms.ringing.value)
-        show(one?.notice ?: Alarms.NO_NOTICE, one)
-        shown = one?.notice
+        // Each start owes the system a notification at once, also where all stopped meanwhile.
+        show(alarms.ringing.value.lastOrNull())
         hold(alarms.ringing.value)
         if (watching == null) watching = scope.launch { alarms.ringing.collect(::hold) }
         return START_STICKY
     }
 
-    private fun held(ringing: List<Alarms.Shown>) = ringing.find { it.notice == shown } ?: ringing.lastOrNull()
-
     private fun hold(ringing: List<Alarms.Shown>) {
-        val one = held(ringing)
-        if (one == null) {
-            shown = null
+        val newest = ringing.lastOrNull()
+        if (newest == null) {
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             // Not if another alarm started it since.
             stopSelfResult(last)
             return
         }
-        if (one.notice != shown) show(one.notice, one)
-        shown = one.notice
+        // Takes the one before away; [Alarms] itself changes what one says.
+        if (shown != alarms.notice) show(newest)
         alarms.sound.start()
     }
 
-    private fun show(id: Int, alarm: Alarms.Shown?) {
+    private fun show(alarm: Alarms.Shown?) {
+        val id = if (alarm == null) Alarms.NO_NOTICE else alarms.notice
+        shown = id
         try {
             ServiceCompat.startForeground(this, id, alarms.notification(alarm), ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
         } catch (error: IllegalStateException) {
