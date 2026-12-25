@@ -280,7 +280,7 @@
       "request_env": "Request environment values"
     },
     "problemDismiss": "Dismiss the message",
-    "builtHere": "Built in this chat"
+    "workedOnHere": "Worked on in this chat"
   },
   "error": {
     "network": "The instance did not answer. Check the connection and try again.",

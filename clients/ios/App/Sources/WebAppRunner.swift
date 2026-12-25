@@ -36,6 +36,8 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private var askedDownload: String?
     /// The file the view's own load waits for, until the instance answers.
     private var awaited: Downloads.Awaited?
+    /// The load `awaited` belongs to, once it began.
+    private var awaitedLoad: WKNavigation?
     /// The page's `alert`, `confirm` or `prompt` on show, and how it ends
     /// unanswered.
     private var dialog: (alert: UIAlertController, cancel: () -> Void)?
@@ -224,6 +226,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private func endAwaited(why: String? = nil) {
         if let awaited { downloads.end(awaited, why: why) }
         awaited = nil
+        awaitedLoad = nil
     }
 
     func webView(
@@ -274,8 +277,12 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
         let awaited = navigationResponse.isForMainFrame ? awaited : nil
-        if awaited != nil { self.awaited = nil }
+        if awaited != nil { (self.awaited, awaitedLoad) = (nil, nil) }
         downloads.take(download, from: policy.origin, for: self, awaited: awaited)
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if awaited != nil { awaitedLoad = navigation }
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -304,17 +311,20 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        failed(error)
+        failed(navigation, error)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        failed(error)
+        failed(navigation, error)
     }
 
-    private func failed(_ error: Error) {
+    private func failed(_ navigation: WKNavigation?, _ error: Error) {
         let error = error as NSError
         switch WebSurface.LoadError(domain: error.domain, code: error.code) {
-        case .replaced: break
+        case .replaced:
+            // Not by a newer load, which would have ended the wait or begun
+            // its own: the page gave the load up (`window.stop()`).
+            if let awaitedLoad, awaitedLoad === navigation { endAwaited() }
         case .refused: refusedStart()
         case .failed:
             endAwaited(why: error.localizedDescription)

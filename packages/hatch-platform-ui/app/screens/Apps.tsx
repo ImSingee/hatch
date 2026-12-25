@@ -32,7 +32,7 @@ import {
   signal,
 } from '@hatch/ui';
 import type { BadgeProps, ListItemProps } from '@hatch/ui';
-import { sessionOf } from '../core/app-sessions';
+import { elsewhere, sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
 import { appPageUrl, shownApps, targetApp } from '../core/apps';
 import type { AppSummary, AppTarget } from '../core/apps';
@@ -297,11 +297,15 @@ export function appActions(
     open: (app) => state.open(app),
     close,
     reload: async (app, route = '') => {
-      const read = state.refresh();
-      if (!(await close(app))) return;
-      await read;
-      const live = untracked(state.apps).find((one) => one.id === app.id);
-      state.open(live ?? app, route);
+      const closed = close(app);
+      // At once, so the App shows as opening. It waits for the close, and
+      // gives way when the host could not close the App.
+      state.open(app, route, async () => {
+        await state.refresh();
+        const live = untracked(state.apps).find((one) => one.id === app.id);
+        return { app: live ?? app, route };
+      });
+      await closed;
     },
     showAgain: (app) => {
       state
@@ -488,18 +492,22 @@ function AppList(props: {
   cleanup(() => {
     gone = true;
   });
-  const openWanted = (wanted: AppTarget): boolean => {
+  /** Whether the App asked for shows now. One that is not in the list, or
+   * not live in it, does only once the list was `read` for it: it may have
+   * been deployed since. */
+  const openWanted = (wanted: AppTarget, read: boolean): boolean => {
     const app = targetApp([...untracked(apps), ...untracked(departed)], wanted);
-    if (!app) return false;
+    if (!app || !(app.live || read)) return false;
     // A search that leaves it out would hide it.
     query.set('');
     selected.set(app.id);
     // The contract has no call to move a session to a route, so an App that
-    // runs starts again on the page a link names. Asked for no page, one
-    // that runs in a window of its own comes to the front, as Show again
-    // brings it, and one that runs here is shown where it is.
+    // runs starts again on another page than it was opened at. Asked for
+    // that page, or for none, one that runs in a window of its own comes to
+    // the front, as Show again brings it, and one that runs here is shown
+    // where it is, with what the user typed.
     const now = sessionOf(untracked(sessions), app.id);
-    if (now?.kind === 'running' && wanted.route !== '')
+    if (elsewhere(untracked(sessions), app.id, wanted.route))
       void actions.reload(app, wanted.route);
     else if (
       now?.kind === 'running' &&
@@ -513,14 +521,14 @@ function AppList(props: {
     const wanted = props.request();
     if (!wanted || wanted.at === handled || loading()) return;
     handled = wanted.at;
-    if (untracked(() => openWanted(wanted))) return;
+    if (untracked(() => openWanted(wanted, false))) return;
     // Deployed or renamed since the list was read: once more, unless
     // something else is asked for or picked meanwhile.
     const before = untracked(selected);
     void refresh().then(() => {
       if (gone || untracked(props.request)?.at !== wanted.at) return;
       if (untracked(selected) !== before) return;
-      if (openWanted(wanted)) return;
+      if (openWanted(wanted, true)) return;
       Toast.error(
         t('apps.openFailedTitle', { name: wanted.slug }),
         t('apps.error.notFound'),

@@ -360,6 +360,12 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual(delegate.started.last, .signedIn(origin: origin))
     }
 
+    /// Lets what a report started go on until `done`, or for as long as it
+    /// could take.
+    private func yields(until done: () -> Bool) async {
+        for _ in 0..<500 where !done() { await Task.yield() }
+    }
+
     func testARefusedTokenEndsTheSessionOnlyWhenItIsTheSavedOne() async throws {
         let engine = engine(.signedIn(origin: origin))
         instance.statusFor["token-1"] = json(401, ["code": "unauthenticated"])
@@ -370,7 +376,7 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual(transport.paths(), [])
         // The origin as the UI writes it, spelled differently.
         _ = try await engine.answer(.sessionExpired, ["origin": "HTTPS://Hatch.Example.test:443", "token": "token-1"])
-        await engine.checkSession()
+        await yields { !self.delegate.started.isEmpty }
         XCTAssertEqual(delegate.started, [.picker])
         XCTAssertTrue(instances.sessionAnswer(for: origin) is NSNull)
         let listed = (instances.list()["instances"] as? [[String: Any]])?.first
@@ -391,14 +397,15 @@ final class PlatformEngineHostTests: XCTestCase {
             instance.statusFor["token-1"] = answer
             let before = transport.requests.count
             for _ in 0..<3 { engine.refused(token: "token-1") }
-            await engine.checkSession()
+            await yields { self.transport.requests.count > before }
+            await yields { false }
             XCTAssertEqual(transport.requests.count, before + 1)
             XCTAssertEqual(delegate.started, [])
             XCTAssertNotNil(instances.session(for: origin))
         }
         instance.statusFor["token-1"] = json(401, ["code": "unauthenticated"])
         engine.refused(token: "token-1")
-        await engine.checkSession()
+        await yields { !self.delegate.started.isEmpty }
         XCTAssertEqual(delegate.started, [.picker])
         XCTAssertNil(instances.session(for: origin))
     }

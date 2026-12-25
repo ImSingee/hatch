@@ -1250,6 +1250,65 @@ test('starts a running App again on the page a link names, and from its menu', a
   expect(calls(app, 'apps.open')[2].data).toMatchObject({ route: '' });
 });
 
+test('keeps a running App as it is when a link names the page it was opened at', async () => {
+  let sessions = 0;
+  let listDelay = 0;
+  const app = await openApps({
+    network: network(undefined, undefined, () => listDelay),
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'links'], {
+      'hatch.host.apps.open': () => ({
+        sessionId: `s${++sessions}`,
+        presentation: 'embedded',
+      }),
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': null,
+    }),
+  });
+  const link = (page: string) =>
+    app.host.send('hatch.host.link.open', { path: `/app/seed-swap#${page}` });
+  await link('/beds/3');
+  await app.waitUntil(() => attached(app, 's1').length === 1);
+  await app.press('label:Agent');
+  await link('/beds/3');
+  await app.wait(300);
+  expect(calls(app, 'apps.close')).toEqual([]);
+  expect(calls(app, 'apps.open')).toHaveLength(1);
+  // Another page starts it again: it says so while the list is read, and a
+  // page asked for meanwhile is the one that opens.
+  listDelay = 600;
+  await link('/beds/4');
+  await app.waitFor('text:Opening Seed swap');
+  expect(app.shows('text:Seed swap is closed')).toBe(false);
+  await link('/beds/5');
+  await app.waitUntil(() => calls(app, 'apps.open').length === 2);
+  expect(calls(app, 'apps.open')[1].data).toMatchObject({ route: '/beds/5' });
+  expect(calls(app, 'apps.close')).toHaveLength(1);
+  await app.wait(800);
+  expect(calls(app, 'apps.open')).toHaveLength(2);
+});
+
+test('opens an App that was deployed since the list was read', async () => {
+  let listed: readonly unknown[] = [
+    APPS[0],
+    { ...APPS[1], status: 'building', view: { currentVersion: null } },
+  ];
+  const app = await openApps({
+    network: network(undefined, () => listed),
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'links'], {
+      'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': null,
+    }),
+  });
+  listed = APPS;
+  await app.host.send('hatch.host.link.open', { path: '/app/harvest-log#/3' });
+  await app.waitUntil(() => attached(app, 's1').length === 1);
+  expect(calls(app, 'apps.open')[0].data).toMatchObject({
+    appId: 'a2',
+    route: '/3',
+  });
+});
+
 test('shows an App reloaded from the list on a phone', async () => {
   let sessions = 0;
   const app = await open('./main.tsx', {

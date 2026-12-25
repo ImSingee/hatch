@@ -472,7 +472,7 @@ class PlatformEngineHostTest {
         assertEquals(emptyList(), http.paths())
         // The origin as the UI writes it, spelled differently.
         engine.answer(HostCall.SessionExpired, mapOf("origin" to "HTTPS://Hatch.Example.test:443", "token" to "token-1"))
-        engine.checkSession()
+        testScheduler.advanceUntilIdle()
         assertEquals(listOf<Role>(Role.Picker), delegate.started)
         assertNull(instances.sessionAnswer(origin))
         assertEquals(true, (instances.list()["instances"] as List<*>).first().obj()["expired"])
@@ -498,7 +498,6 @@ class PlatformEngineHostTest {
             instance.statusFor["token-1"] = answer
             val before = http.requests.size
             repeat(3) { engine.refused("token-1") }
-            engine.checkSession()
             testScheduler.advanceUntilIdle()
             assertEquals(before + 1, http.requests.size)
             assertEquals(emptyList(), delegate.started)
@@ -506,7 +505,7 @@ class PlatformEngineHostTest {
         }
         instance.statusFor["token-1"] = json(401, mapOf("code" to "unauthenticated"))
         engine.refused("token-1")
-        engine.checkSession()
+        testScheduler.advanceUntilIdle()
         assertEquals(listOf<Role>(Role.Picker), delegate.started)
         assertNull(instances.session(origin))
     }
