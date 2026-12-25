@@ -79,6 +79,8 @@ export type Upload = {
   failed:
     | 'too_large'
     | 'limit'
+    /** The message's photos together. */
+    | 'full'
     | 'photo'
     | 'folder'
     | 'remote'
@@ -897,11 +899,9 @@ export function createChat(
             : total,
         0,
       );
-      if (
-        data.length > MAX_PHOTO_CHARS ||
-        others + data.length > MAX_PHOTOS_CHARS
-      )
-        setUpload(id, { failed: 'photo' });
+      if (data.length > MAX_PHOTO_CHARS) setUpload(id, { failed: 'photo' });
+      else if (others + data.length > MAX_PHOTOS_CHARS)
+        setUpload(id, { failed: 'full' });
       else
         setUpload(id, {
           progress: 1,

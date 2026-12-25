@@ -755,6 +755,35 @@ test('counts photos and files together against the six a message takes', async (
   );
 });
 
+test('says a message is full of photos, not that the photo cannot go', async () => {
+  // The largest photo a message takes; three fill it.
+  const photo = new Uint8Array(6_000_000);
+  photo.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  const server = instance([quietChat()]);
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  app.onPick(() =>
+    Array.from({ length: 4 }, (_, index) => ({
+      name: `leaf-${index}.png`,
+      type: 'image/png',
+      data: photo,
+    })),
+  );
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  await app.press('label:Attach');
+  await app.press('text:Photos');
+  await app.waitFor(
+    "text:No room left: this message's photos are too large together",
+  );
+  expect(app.shows("text:Can't send this photo")).toBe(false);
+});
+
 test('opens a chat it created even when the list read after it fails', async () => {
   const chats: Chat[] = [quietChat()];
   const server = instance(chats);

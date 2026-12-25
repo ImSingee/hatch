@@ -687,9 +687,12 @@ follows the page's own CSP. `alert`, `confirm` and `prompt` show only
 while the view is on screen and on the App's own page, and are answered
 as cancelled otherwise; one on show is answered as cancelled when the
 App leaves the screen. A page's permission and location requests are
-denied. A `hatch:` link the page follows (in place or to a new window)
-opens in the app when the platform UI has a screen for it, as on iOS, and
-nothing otherwise; the system never gets it.
+denied. As on every host, a `hatch:` link the page follows (in place or to a
+new window) opens in the app when it leads to a screen or a page of the
+instance ("Pages of the instance"), and nothing otherwise; the system never
+gets it. So does the plain address of such a page when the user follows it in
+place (`/settings`, `/agent/c1`): the App's view shows only the App. A page
+that sends itself there stays where it is.
 It runs `native` widgets as the iOS host does: an engine of their own each,
 with a 32 MB heap, a `Storage` per placement, up to 12 at once apart from
 the Apps' limit (`too_many` past them, counting widgets still starting),
@@ -958,7 +961,8 @@ APNs key ([notifications.md](notifications.md#keys-for-other-ios-apps)). The UI
 shows the switch, the system's
 answer and this device's name on the instance; which notifications reach
 the device is set with routes on the web. Without the capability, the
-Notifications settings say that push is not available in this app.
+Notifications settings say that push is not available in this app, or, on a
+computer, that its notifications show while the app runs.
 
 `push.get` (request `null`) and the `push.changed` event answer:
 

@@ -224,9 +224,23 @@ impl WebSurface {
             // takes the page's place.
             Some(own) if self.ready && serves_files(&own) => Decision::Load,
             Some(own) if own == "/login" => Decision::Expired,
+            Some(_) if kind == NavigationType::Click => self.instance_link(value),
             Some(_) => Decision::Block,
             None if followed => self.leave(value),
             None => Decision::Block,
+        }
+    }
+
+    /// The link that opens another page of the instance, for one the user
+    /// follows in an App: its own view shows only the App. A page that sends
+    /// itself there stays.
+    fn instance_link(&self, value: &str) -> Decision {
+        match pages::place(value, &self.origin) {
+            Place::Screen(link) => self.leave(&link),
+            Place::Page => Url::parse(value).map_or(Decision::Block, |url| {
+                self.leave(&format!("hatch:{}", &url[url::Position::BeforePath..]))
+            }),
+            _ => Decision::Block,
         }
     }
 
@@ -396,10 +410,11 @@ impl WebSurface {
             return Decision::Block;
         }
         match self.external_url(value) {
-            // A page the app has no screen for stays closed: the system's
-            // browser may have no session there.
+            // One to what is no page stays closed: the UI opens nothing.
             Some(url) if links::is_link(&url) => {
-                match links::parse(value).is_some_and(|link| links::has_screen(&link.path)) {
+                match links::parse(value).is_some_and(|link| {
+                    links::has_screen(&link.path) || pages::opens(&link.path, &self.origin)
+                }) {
                     true => Decision::Link(value.to_owned()),
                     false => Decision::Block,
                 }
@@ -720,7 +735,7 @@ mod tests {
         assert_eq!(answer(204, false, false), Loaded::Drop);
         // A frame inside the page shows what it loads.
         assert_eq!(page.answer(&file, false, 200, false, true), Loaded::Show);
-        for blocked in ["/settings", "/api/auth/x", "/api/app/../auth/x"] {
+        for blocked in ["/api/auth/x", "/api/app/../auth/x"] {
             let url = format!("{ORIGIN}{blocked}");
             assert_eq!(load(&page, &url), Decision::Block, "{blocked}");
         }
@@ -980,17 +995,30 @@ mod tests {
             "http://hatch.example:8080/api/auth/handoffs/consume".into(),
             "https://user:pw@docs.example/".into(),
             "javascript:alert(1)".into(),
-            "hatch://open/app/notes".into(),
+            format!("{ORIGIN}/api/rpc"),
+            format!("{ORIGIN}/settings?t={TICKET}"),
         ] {
             assert_eq!(click(&kept), Decision::Block, "{kept}");
         }
-        // A `hatch:` link opens in the app, where it has a screen for it.
-        assert_eq!(
-            click("hatch://agent/c1"),
-            Decision::Link("hatch://agent/c1".into())
-        );
+        // A `hatch:` link to a page opens in the app, and so does the page's
+        // own address; one that sends itself there stays.
+        for link in ["hatch://agent/c1", "hatch://settings/members?tab=2"] {
+            assert_eq!(click(link), Decision::Link(link.into()));
+        }
+        for (page, link) in [
+            ("/app/reading#/books/7", "hatch:app/reading#/books/7"),
+            ("/agent/c1", "hatch:agent/c1"),
+            (
+                "/settings/members?tab=2#top",
+                "hatch:/settings/members?tab=2#top",
+            ),
+        ] {
+            let page = format!("{ORIGIN}{page}");
+            assert_eq!(click(&page), Decision::Link(link.into()), "{page}");
+            assert_eq!(top(&after, &page), Decision::Block, "{page}");
+        }
         for kept in [
-            "hatch://settings",
+            "hatch://mobile/settings",
             "hatch://api/x",
             // Never to the system, however the scheme is written.
             " hatch://agent",

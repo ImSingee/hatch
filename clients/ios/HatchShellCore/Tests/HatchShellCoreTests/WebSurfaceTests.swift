@@ -88,8 +88,18 @@ final class WebSurfaceTests: XCTestCase {
         }
         XCTAssertEqual(app.decideLoad("\(origin)/app/notes/embed/a/../b", isTopFrame: true, type: .click), .load)
         XCTAssertEqual(app.decideLoad("\(origin)/app/notes/embed/%2e%2e/%2e%2e/%2e%2e/login", isTopFrame: true, type: .click), .expired)
-        for page in ["\(origin)/app/reading#/books/7", "\(origin)/agent/s1", "\(origin)/api/rpc", "\(origin)/dashboard"] {
-            XCTAssertEqual(app.decideLoad(page, isTopFrame: true, type: .click), .block, page)
+        // Another page of the instance opens in the app when the user follows
+        // its link; a page that sends itself there stays.
+        for (page, link) in [
+            "/app/reading#/books/7": "hatch:app/reading#/books/7", "/agent/s1": "hatch:agent/s1", "/dashboard": "hatch:dashboard",
+            "/settings/members?tab=2#top": "hatch:/settings/members?tab=2#top",
+        ] {
+            XCTAssertEqual(app.decideLoad(origin + page, isTopFrame: true, type: .click), .link(link), page)
+            XCTAssertEqual(app.decideLoad(origin + page, isTopFrame: true, type: .other), .block, page)
+            XCTAssertEqual(surface(signedIn: false).decideLoad(origin + page, isTopFrame: true, type: .click), .block, page)
+        }
+        for page in ["/api/rpc", "/cli/login", "/settings?t=\(Self.ticket)"] {
+            XCTAssertEqual(app.decideLoad(origin + page, isTopFrame: true, type: .click), .block, page)
         }
         XCTAssertEqual(app.decideLoad("\(origin)/login", isTopFrame: true, type: .click), .expired)
         // The page's own routing.
@@ -211,7 +221,7 @@ final class WebSurfaceTests: XCTestCase {
         // A frame inside the page shows what it loads.
         XCTAssertEqual(
             page.answer(file, isTopFrame: false, status: 200, disposition: nil, type: "text/csv", shows: true), .show)
-        for blocked in ["/settings", "/api/auth/x", "/api/app/../auth/x"] {
+        for blocked in ["/api/auth/x", "/api/app/../auth/x"] {
             XCTAssertEqual(page.decideLoad(Self.origin + blocked, isTopFrame: true, type: .click), .block, blocked)
         }
         XCTAssertEqual(surface(ready: false).decideLoad(file, isTopFrame: true, type: .click), .block)
@@ -247,17 +257,19 @@ final class WebSurfaceTests: XCTestCase {
 
     func testOpensHatchLinksInTheApp() {
         let app = surface()
-        for link in ["hatch://app/reading?instance=other.example#/books", "HATCH://agent/s1"] {
+        for link in [
+            "hatch://app/reading?instance=other.example#/books", "HATCH://agent/s1", "hatch://settings/members?tab=2",
+        ] {
             XCTAssertEqual(app.decideNewWindow(link), .link(link))
             XCTAssertEqual(app.decideLoad(link, isTopFrame: true, type: .click), .link(link))
             XCTAssertEqual(surface(signedIn: false).decideLoad(link, isTopFrame: true, type: .click), .block)
             // Not while the page loads, as for any address leaving the view.
             XCTAssertEqual(surface(ready: false).decideLoad(link, isTopFrame: true, type: .other), .block)
         }
-        // Never one that carries the sign-in ticket, nor one to a page the
-        // app has no screen for, which the system browser could not show.
+        // Never one that carries the sign-in ticket, nor one to what is no
+        // page.
         XCTAssertEqual(app.decideNewWindow("hatch://agent/\(Self.ticket)"), .block)
-        for link in ["hatch://settings", "hatch://app/reading/other?instance=other.example", "hatch://api/rpc"] {
+        for link in ["hatch://mobile/settings", "hatch://app/reading/other?instance=other.example", "hatch://api/rpc"] {
             XCTAssertEqual(app.decideNewWindow(link), .block, link)
             XCTAssertEqual(app.decideLoad(link, isTopFrame: true, type: .click), .block, link)
         }

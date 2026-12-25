@@ -122,6 +122,7 @@ class WebSurface(
         if (!signedIn) {
             return if (own == WebHandoff.CONSUME_PATH || (own != null && value == completionUrl)) Decision.Load else Decision.Block
         }
+        if (type == NavigationType.Click) instanceLink(value)?.let { return it }
         // Followed links leave the view. Script navigation counts only once
         // the page is showing, so a page cannot send the person away while it loads.
         val followed = type == NavigationType.Click || (type == NavigationType.Other && ready)
@@ -133,6 +134,23 @@ class WebSurface(
 
     /** Whether [value] would run an App in a frame of a page's view. */
     fun runsApp(value: String): Boolean = scope == Scope.Pages && InstancePages.isAppContent(value, origin)
+
+    /**
+     * The link that opens another page of the instance, for one the user
+     * follows in an App: its own view shows only the App. A page that sends
+     * itself there stays.
+     */
+    private fun instanceLink(value: String): Decision? {
+        if (scope !is Scope.App || isOwnPage(value)) return null
+        return when (val place = InstancePages.place(value, origin)) {
+            is InstancePages.Place.Screen -> leave(place.link)
+            InstancePages.Place.Page -> {
+                val path = value.indexOfAny(charArrayOf('/', '?', '#'), value.indexOf("://") + 3)
+                if (path < 0) null else leave("hatch:" + value.substring(path))
+            }
+            else -> null
+        }
+    }
 
     /** Where an address in the view's own window leads, once signed in. */
     private fun decide(value: String): Decision {
@@ -243,9 +261,10 @@ class WebSurface(
         // The link grammar decides what a link is (java.net.URI refuses `hatch:` and `hatch://app/x##y`);
         // like any address leaving the view, it never carries the handoff ticket.
         if (carriesTicket(value)) return Decision.Block
-        // A page the app has no screen for stays where it is: the system browser has no session there.
+        // One to what is no page stays where it is: the UI opens nothing.
         val link = HatchLinks.parse(value, allowLoopbackHttp = origin.startsWith("http://")) ?: return Decision.Block
-        return if (HatchLinks.hasScreen(link.path)) Decision.Link(value) else Decision.Block
+        val opens = HatchLinks.hasScreen(link.path) || InstancePages.opens(link.path, origin)
+        return if (opens) Decision.Link(value) else Decision.Block
     }
 
     /** Whether [value] carries the handoff ticket, however its ASCII is escaped (one it cannot read does). */

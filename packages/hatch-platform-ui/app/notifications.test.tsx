@@ -1983,9 +1983,22 @@ test('reads push settings again on Try again after the host failed', async () =>
 });
 
 test('says push is not available where the host has none', async () => {
-  const app = await openNotifications(instance());
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    network: instance().network,
+    host: host(),
+    clock: {},
+  });
+  await app.press('label:Notifications');
   await app.press('label:Notification settings');
   await app.waitFor("text:Push isn't available here");
+});
+
+test('says on a computer that notifications show while the app runs', async () => {
+  const app = await openNotifications(instance());
+  await app.press('label:Notification settings');
+  await app.waitFor('text:Notifications show while Hatch runs');
+  expect(app.shows("text:Push isn't available here")).toBe(false);
 });
 
 test('answers as the phone app, with the unread count on its tab', async () => {

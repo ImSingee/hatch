@@ -146,8 +146,22 @@ class WebSurfaceTest {
         assertEquals(Decision.Load, app.decideLoad("$origin/app/notes/embed/a/../b", true, NavigationType.Click))
         assertEquals(Decision.Load, app.decideLoad("$origin/app//notes/./embed/x", true, NavigationType.Click))
         assertEquals(Decision.Expired, app.decideLoad("$origin/app/notes/embed/%2e%2e/%2e%2e/%2e%2e/login", true, NavigationType.Click))
-        for (page in listOf("$origin/app/reading#/books/7", "$origin/agent/s1", "$origin/api/rpc", "$origin/dashboard")) {
-            assertEquals(Decision.Block, app.decideLoad(page, true, NavigationType.Click), page)
+        // Another page of the instance opens in the app when the user follows
+        // its link; a page that sends itself there stays.
+        val pages =
+            mapOf(
+                "/app/reading#/books/7" to "hatch:app/reading#/books/7",
+                "/agent/s1" to "hatch:agent/s1",
+                "/dashboard" to "hatch:dashboard",
+                "/settings/members?tab=2#top" to "hatch:/settings/members?tab=2#top",
+            )
+        for ((page, link) in pages) {
+            assertEquals(Decision.Link(link), app.decideLoad(origin + page, true, NavigationType.Click), page)
+            assertEquals(Decision.Block, app.decideLoad(origin + page, true, NavigationType.Other), page)
+            assertEquals(Decision.Block, surface(signedIn = false).decideLoad(origin + page, true, NavigationType.Click), page)
+        }
+        for (page in listOf("/api/rpc", "/cli/login", "/settings?t=$ticket")) {
+            assertEquals(Decision.Block, app.decideLoad(origin + page, true, NavigationType.Click), page)
         }
         assertEquals(Decision.Expired, app.decideLoad("$origin/login", true, NavigationType.Click))
         // Another origin, or one with credentials, is not the instance.
@@ -165,7 +179,7 @@ class WebSurfaceTest {
     fun opensHatchLinksInTheApp() {
         val app = surface()
         // The link grammar decides, not java.net.URI's: these are links (the shared vectors) it refuses.
-        val links = listOf("hatch://app/reading?instance=other.example#/books", "HATCH://agent/s1", "hatch://app/demo##section", "hatch:", "hatch://")
+        val links = listOf("hatch://app/reading?instance=other.example#/books", "HATCH://agent/s1", "hatch://settings/members?tab=2", "hatch://app/demo##section", "hatch:", "hatch://")
         for (link in links) {
             assertEquals(Decision.Link(link), app.decideNewWindow(link))
             assertEquals(Decision.Link(link), app.decideLoad(link, true, NavigationType.Click))
@@ -177,7 +191,7 @@ class WebSurfaceTest {
         // app has no screen for, which the system browser could not show.
         assertEquals(Decision.Block, app.decideNewWindow("hatch://agent/$ticket"))
         assertEquals(Decision.Block, app.decideNewWindow("hatch://app/demo##$ticket"))
-        for (link in listOf("hatch://settings", "hatch://app/reading/other?instance=other.example", "hatch://api/rpc")) {
+        for (link in listOf("hatch://mobile/settings", "hatch://app/reading/other?instance=other.example", "hatch://api/rpc")) {
             assertEquals(Decision.Block, app.decideNewWindow(link), link)
             assertEquals(Decision.Block, app.decideLoad(link, true, NavigationType.Click), link)
         }

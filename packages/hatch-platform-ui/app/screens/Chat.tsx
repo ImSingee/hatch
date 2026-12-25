@@ -82,6 +82,7 @@ function fileSize(size: number): string {
 const UPLOAD_FAILURE: Record<NonNullable<Upload['failed']>, () => string> = {
   too_large: () => t('chat.tooLarge'),
   limit: () => t('chat.attachLimit'),
+  full: () => t('chat.photosFull'),
   photo: () => t('chat.photoUnusable'),
   folder: () => t('chat.folder'),
   remote: () => t('chat.remote'),
