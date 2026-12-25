@@ -56,26 +56,20 @@ started for, so it sets none.
 
 `status` answers `system`:
 
-| `system`  | Means                                              | `reasons`                                                                                                                 |
-| --------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `ready`   | It rings                                           |                                                                                                                           |
-| `limited` | It rings, but not as the user expects              | `no-full-screen` (the screen may stay dark), `no-sound` (volume or sound off), `do-not-disturb` (total silence is on now) |
-| `unasked` | The system asks the user as the first alarm is set |                                                                                                                           |
-| `denied`  | It would not ring, and `set` is refused            | `notifications-off`, `exact-alarms-off`                                                                                   |
+| `system`  | Means                                              | `reasons`                                                                                                                              |
+| --------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `ready`   | It rings                                           |                                                                                                                                        |
+| `limited` | It rings, but not as the user expects              | `no-full-screen` (the screen may stay dark), `no-sound` (volume or sound off), `do-not-disturb` (total silence is on now)              |
+| `unasked` | The system asks the user as the first alarm is set |                                                                                                                                        |
+| `denied`  | It would not ring, and `set` is refused            | `notifications-off`, `exact-alarms-off`, `alarms-off` (the system has a permission for alarms, and the user does not give it to Hatch) |
 
 ## What becomes of a kept alarm
 
 The client's record is the truth. It is `alarms.json` in the signed-in
-account's directory, written before the system is told. A client looks at a
-kept alarm as it is due, when it starts, after the phone restarted, and when
-the clock, the zone or a permission changed:
-
-- Due by up to 10 minutes: it rings. Later than that: it was missed, which a
-  silent notification says. A repeating one goes on either way.
-- An alarm at a time of day moves with the zone; one at a moment does not.
-- One the system calls for that is not in the record does not ring.
-
-It rings for 10 minutes at most, then it was missed.
+account's directory, written before the system is told. An alarm that rang
+for the last time leaves it; a repeating one goes on. An alarm at a time of
+day moves with the zone; one at a moment does not. How long one rings, and
+what becomes of one that is late, is each system's own.
 
 | Event                                                        | Its alarms                                                                                                                                                                                         |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -95,6 +89,15 @@ that of a notification, repeated by the system (`FLAG_INSISTENT`) with the
 alarm usage, so it needs no process of ours and sounds with the ringer off.
 Its full-screen intent shows `AlarmActivity` over the lock screen; on a phone
 in use it is a heads-up notification.
+
+The client itself rings an alarm. It looks at a kept one as it is due, when
+the client starts, after the phone restarted, and when the clock, the zone or
+a permission changed:
+
+- Due by up to 10 minutes: it rings. Later than that: it was missed, which a
+  silent notification says. A repeating one goes on either way.
+- One the system calls for that is not in the record does not ring.
+- It rings for 10 minutes at most, then it was missed.
 
 | Android      | Exact alarms                                                                                                                 | Notifications                      | Full screen                                           |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------- |
