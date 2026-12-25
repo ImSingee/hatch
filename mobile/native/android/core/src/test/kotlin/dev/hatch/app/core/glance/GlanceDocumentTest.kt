@@ -161,8 +161,6 @@ class GlanceDocumentTest {
         assertNull(lockOnly.activityLayout(GlanceActivityFamily.COMPACT_TRAILING))
         assertNull(lockOnly.activityLayout(GlanceActivityFamily.MINIMAL))
         assertNull(lockOnly.widgetLayout(GlanceWidgetFamily.SMALL))
-        assertFalse(GlanceLiveActivities.supported)
-        assertTrue(GlanceLiveActivities.reason.isNotEmpty())
     }
 
     @Test

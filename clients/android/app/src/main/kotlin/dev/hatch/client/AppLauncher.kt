@@ -50,6 +50,8 @@ class AppLauncher(
     /** Asks the user for files with the system's picker ([ShellActivity.pickFiles]). */
     private val pickFiles: (Intent, (List<Uri>?) -> Unit) -> Boolean,
     private val downloads: Downloads,
+    /** An App may have changed what its widgets or Live Activities show; off the main thread. */
+    private val glancesChanged: () -> Unit,
 ) : AppSessionLauncher {
     private val source = InstanceAppSource(origin, token, transport, network)
 
@@ -126,6 +128,7 @@ class AppLauncher(
                 describe = { runCatching { runBlocking { source.describe(appId) } }.getOrNull() },
                 navigate = events.navigate,
                 report = events.widget,
+                glancesChanged = glancesChanged,
             )
         return try {
             NativeAppRunner(activity, pkg, opened.running, opened.app, route, widget, origin, token, transport, accountDirectory, cacheRoot, shell)

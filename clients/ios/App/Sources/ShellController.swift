@@ -1,4 +1,3 @@
-import CryptoKit
 import HatchAppCore
 import HatchShellCore
 import NativeShell
@@ -11,13 +10,13 @@ import UIKit
 /// instance picker or for one signed-in instance. Switching stops the engine
 /// and starts the right one ("One instance per engine").
 @MainActor
-final class ShellController: UIViewController, InstanceHostDelegate, ShellServices, PushOpening {
+final class ShellController: UIViewController, ShellServices, PushOpening {
     nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "shell")
     private static let foldLog = Logger(subsystem: "app.hatch.mobile", category: "window")
 
-    private let transport = URLSessionTransport()
-    private let client: InstanceClient
-    private let instances: InstanceHost
+    private let host: HatchHost
+    private var transport: HTTPTransport { host.transport }
+    private var instances: InstanceHost { host.instances }
     private var engine: PlatformEngine?
     /// The role asked for last: a start waits until the call that asked has
     /// its answer, and only the newest one runs.
@@ -34,18 +33,13 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     /// The central server's announcements, for every engine; nil in a build
     /// without one.
     private var announcements: AnnouncementFeed?
-    /// Where each instance's files are kept.
-    private let directories: InstanceDirectories
-    private var packages: PlatformUiPackages?
-    private var trusts: [String: InstanceTrust] = [:]
-    /// Each instance's native App packages, opened in its one trust store.
-    private var appPackages: [String: AppPackages] = [:]
+    private var directories: InstanceDirectories { host.directories }
+    private var packages: PlatformUiPackages? { host.packages }
     /// When the running instance's engine checks its package and trust.
     private var schedule: RefreshSchedule?
     private let network = NWPathMonitor()
     private var online = true
-    private let pushDevice = PushDevice()
-    private lazy var push = PushRegistrar(platform: pushDevice)
+    private var push: PushRegistrar { host.push }
     /// What `push.get` or `push.set` answered last per instance: a change
     /// made in the system settings meanwhile goes as `push.changed`.
     private var pushStates: [String: [String: Any]] = [:]
@@ -64,58 +58,14 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     private lazy var downloads = Downloads(
         staging: FileManager.default.temporaryDirectory.appendingPathComponent("Downloads", isDirectory: true),
         screen: { [unowned self] in topmost })
-    #if DEBUG
-        private static let loopbackHTTP = true
-    #else
-        private static let loopbackHTTP = false
-    #endif
 
-    init() {
-        client = InstanceClient(transport: transport)
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        directories = InstanceDirectories(support: support, caches: caches)
-        instances = InstanceHost(
-            storage: KeychainStorage(directory: support.appendingPathComponent("Instances", isDirectory: true)),
-            client: client, allowLoopbackHTTP: Self.loopbackHTTP)
+    init(host: HatchHost) {
+        self.host = host
         super.init(nibName: nil, bundle: nil)
-        instances.delegate = self
         // What a run that stopped was downloading goes.
         _ = downloads
-        announcements = makeAnnouncements(support)
-        // What a sign-out moved aside and did not delete (the app stopped
-        // first, or the deletion failed): only those, so it runs beside the
-        // first screen.
-        let directories = directories
-        Task.detached(priority: .utility) {
-            let files = FileManager.default
-            let instances = (try? files.contentsOfDirectory(atPath: directories.instancesRoot.path)) ?? []
-            for name in instances { AppStorage.deleteForgotten(directories.instancesRoot.appendingPathComponent(name)) }
-            let apps = directories.caches.appendingPathComponent("Apps", isDirectory: true)
-            for name in (try? files.contentsOfDirectory(atPath: apps.path)) ?? [] {
-                Self.deleteForgottenCaches(apps.appendingPathComponent(name, isDirectory: true))
-            }
-        }
-        // A sign-out the app stopped in: its instance has no session (the
-        // picker shows it signed out), and it ends now.
-        for origin in instances.interruptedSignOuts {
-            Task { [weak self] in
-                await self?.instances.signOut(origin: origin) { moveAside in
-                    if moveAside { self?.appsSignedOut(origin) }
-                }
-            }
-        }
-        if let grant = BuiltInPlatformUI.grant.flatMap({ try? StrictJSON.read($0) }),
-            let hostGrant = try? PlatformUiGrant(reading: grant)
-        {
-            let directories = directories
-            packages = PlatformUiPackages(
-                directory: { directories.platformUiPackages($0) },
-                trust: { [unowned self] in self.trust(for: $0) }, hostGrant: hostGrant,
-                hostMajors: HostContract.major...HostContract.major, hostBuild: BuiltInPlatformUI.digest)
-        } else {
-            Self.log.error("the built-in grant is unreadable: instances' packages are not used")
-        }
+        host.shell = self
+        announcements = makeAnnouncements()
         network.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
             DispatchQueue.main.async { self?.networkChanged(online: online) }
@@ -125,13 +75,13 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
 
     /// The feed of the central server this build names, if any. Its record
     /// is the app's, not an instance's: removing one keeps it.
-    private func makeAnnouncements(_ support: URL) -> AnnouncementFeed? {
+    private func makeAnnouncements() -> AnnouncementFeed? {
         func setting(_ key: String) -> String { Bundle.main.infoDictionary?[key] as? String ?? "" }
         guard
             let server = CentralServer(
                 url: setting("HatchCentralServerUrl"),
                 keys: setting("HatchCentralServerKeys").split(separator: " ").map(String.init),
-                allowLoopbackHTTP: Self.loopbackHTTP)
+                allowLoopbackHTTP: HatchHost.loopbackHTTP)
         else { return nil }
         let feed = AnnouncementFeed(
             server: server,
@@ -139,7 +89,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
                 name: "ios", version: setting("CFBundleShortVersionString"), build: setting("CFBundleVersion"),
                 channel: setting("HatchReleaseChannel"), osVersion: UIDevice.current.systemVersion),
             transport: transport,
-            store: FileAnnouncementStore(file: support.appendingPathComponent("Announcements/record.json")))
+            store: FileAnnouncementStore(file: directories.support.appendingPathComponent("Announcements/record.json")))
         feed.onChange = { [weak self] payload in
             self?.engine?.send(HostContract.Event.announcementsChanged.rawValue, payload)
         }
@@ -147,66 +97,37 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         return feed
     }
 
-    /// The instance's one trust store, shared by everything started for it.
-    private func trust(for origin: String) -> InstanceTrust {
-        if let trust = trusts[origin] { return trust }
-        let trust = InstanceTrust(
-            directory: directories.instance(origin), makeStore: { try NshStore(directory: $0) })
-        // An App's open can apply a revocation of the platform UI package
-        // that runs: the store on this device is asked at once (the instance
-        // may not answer now), and the instance's check runs at once too.
-        trust.revoking = { [weak self] revocations in
-            guard let self, let engine = self.engine, case .signedIn(origin) = engine.role else { return }
-            if let apps = engine.apps {
-                let packages = self.appPackages(for: origin)
-                Task { await apps.endRevoked { await packages.revoked($0, revocations: revocations) } }
+    /// An App's open can apply a revocation: the Apps that run a refused
+    /// package end. For the platform UI package that runs, the store on this
+    /// device is asked at once (the instance may not answer now), and the
+    /// instance's check runs at once too.
+    func trustRevoked(_ origin: String, revocations: String?, app: @escaping (RunningPackage) async -> Bool) {
+        guard let engine, case .signedIn(origin) = engine.role else { return }
+        if let apps = engine.apps { Task { await apps.endRevoked(app) } }
+        if let packages, let running = engine.running {
+            Task { [weak self, weak engine] in
+                // A sign-out under way (it ends the engine itself) or ended
+                // meanwhile: nothing to restart.
+                guard await packages.revokedHere(origin, running: running, revocations: revocations),
+                    let self, let engine, self.engine === engine, self.instances.session(for: origin) != nil
+                else { return }
+                Self.log.notice("platform UI package revoked on this device")
+                self.start(engine.role)
             }
-            if let packages = self.packages, let running = engine.running {
-                Task { [weak self, weak engine] in
-                    // A sign-out under way (it ends the engine itself) or
-                    // ended meanwhile: nothing to restart.
-                    guard await packages.revokedHere(origin, running: running, revocations: revocations),
-                        let self, let engine, self.engine === engine,
-                        self.instances.session(for: origin) != nil
-                    else { return }
-                    Self.log.notice("platform UI package revoked on this device")
-                    self.start(engine.role)
-                }
-            }
-            self.schedule?.recheck()
         }
-        trusts[origin] = trust
-        return trust
-    }
-
-    private func appPackages(for origin: String) -> AppPackages {
-        if let packages = appPackages[origin] { return packages }
-        let packages = AppPackages(
-            directory: directories.apps(origin).appendingPathComponent("packages", isDirectory: true),
-            trust: trust(for: origin))
-        appPackages[origin] = packages
-        return packages
+        schedule?.recheck()
     }
 
     /// What starts the App sessions of `origin`'s engine, with the session
     /// it starts with.
     private func launcher(for role: HostContract.Role) -> AppLauncher? {
-        guard case .signedIn(let origin) = role, let url = URL(string: origin),
-            let session = instances.session(for: origin)
-        else { return nil }
-        let token = session.token
-        // Each account keeps its own App storage, and NSH its own caches
-        // (images an App loaded with the account's session).
-        let account = SHA256.hash(data: Data(session.user.id.utf8)).map { String(format: "%02x", $0) }.joined()
+        guard case .signedIn(let origin) = role, let apps = host.apps(origin) else { return nil }
         return AppLauncher(
-            origin: origin, url: url, token: token, transport: transport, packages: appPackages(for: origin),
-            accountDirectory: AppStorage.accountDirectory(directories.instance(origin), accountKey: account),
-            cacheRoot: directories.apps(origin).appendingPathComponent("engine/\(account)", isDirectory: true),
-            unauthorized: { [weak self] in
-                guard let self, self.instances.expire(origin: origin, token: token) else { return }
-                self.instanceHost(start: .picker)
-            },
-            openLink: { [weak self] url in self?.openURL(url) ?? false }, downloads: downloads)
+            apps: apps, transport: transport,
+            unauthorized: { [host] in host.expire(origin, token: apps.token) },
+            openLink: { [weak self] url in self?.openURL(url) ?? false }, downloads: downloads,
+            offered: { [host] in host.glance.offered },
+            glanceActed: { [host] appId in host.glance.appActed(origin, appId) })
     }
 
     @available(*, unavailable)
@@ -253,8 +174,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         if starts == 0 {
             start(instances.launchRole)
             announcements?.setActive(true)
-            refreshPush(token: nil)
-            PushTokens.shared.changed = { [weak self] token in self?.refreshPush(token: token) }
+            host.appeared()
         }
     }
 
@@ -285,19 +205,13 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         starts += 1
         let start = starts
         stopEngine()
-        if role == .picker { forgetLanguage() }
+        if role == .picker { host.forgetLanguage() }
         guard case .signedIn(let origin) = role, let packages else { return run(role, .builtIn) }
         Task {
             let choice = await packages.choose(origin)
             guard start == starts else { return }
             run(role, choice)
         }
-    }
-
-    /// The language the last user chose is kept while someone is signed in
-    /// to a saved instance; the next user's screens follow the device.
-    private func forgetLanguage() {
-        if !instances.anySignedIn { HostText.language = nil }
     }
 
     private func stopEngine() {
@@ -323,7 +237,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
 
     private func run(_ role: HostContract.Role, _ choice: PlatformUiChoice) {
         let next = PlatformEngine(
-            role: role, instances: instances, client: client, services: self, directories: directories,
+            role: role, instances: instances, client: host.client, services: self, directories: directories,
             launcher: launcher(for: role), announcements: announcements != nil)
         next.view.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(next.view, aboveSubview: folds)
@@ -411,6 +325,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
 
     func enteredForeground() {
         announcements?.setActive(true)
+        host.enteredForeground()
         schedule?.now()
         guard let engine else { return }
         let host = engine.host!
@@ -424,7 +339,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     /// The instance the app shows: the one started last (its engine may
     /// still be starting), or before the first start the one it starts
     /// with.
-    private var shownInstance: String? {
+    var shownInstance: String? {
         let role = pending ?? started ?? instances.launchRole
         if case .signedIn(let origin) = role { return origin }
         return nil
@@ -444,7 +359,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             }
         #endif
         guard HatchLinks.isLink(text) else { return false }
-        guard let link = HatchLinks.parse(text, allowLoopbackHTTP: Self.loopbackHTTP) else {
+        guard let link = HatchLinks.parse(text, allowLoopbackHTTP: HatchHost.loopbackHTTP) else {
             Self.log.notice("ignored a link this app cannot open")
             return true
         }
@@ -520,22 +435,6 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
 
     // MARK: - Push
 
-    private func pushAccount(_ origin: String, token: String) -> PushAccount? {
-        guard let url = URL(string: origin) else { return nil }
-        return PlatformPushAccount(origin: url, token: token, transport: transport)
-    }
-
-    /// Sends this device's token again to every instance it gets pushes
-    /// from (a launch, or a new token).
-    private func refreshPush(token: String?) {
-        for origin in instances.origins {
-            guard let session = instances.session(for: origin), pushDevice.record(for: origin) != nil,
-                let account = pushAccount(origin, token: session.token)
-            else { continue }
-            Task { await push.refresh(origin, account: account, token: token) }
-        }
-    }
-
     /// The user may have turned notifications off or on in the system
     /// settings while away.
     private func pushMayHaveChanged(_ engine: PlatformEngine) async {
@@ -559,7 +458,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     }
 
     func pushSet(_ origin: String, enabled: Bool) async -> [String: Any] {
-        guard let session = instances.session(for: origin), let account = pushAccount(origin, token: session.token)
+        guard let session = instances.session(for: origin), let account = host.pushAccount(origin, token: session.token)
         else { return PushSetResult.failed(code: "unavailable", message: "Not signed in.").answer }
         if enabled, closingSessions.contains(session.token) {
             return PushSetResult.failed(code: "registration_failed", message: "This session is signing out.").answer
@@ -592,9 +491,9 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         return await UIApplication.shared.open(url)
     }
 
-    // MARK: - InstanceHostDelegate
+    // MARK: - What the host tells the screen
 
-    func instanceHost(start role: HostContract.Role) {
+    func startSoon(_ role: HostContract.Role) {
         // After the call that asked has its answer, and on a later turn, so
         // the engine that asked receives it before it stops.
         pending = role
@@ -607,68 +506,22 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         }
     }
 
-    func instanceHost(signInEnded attemptId: String, outcome: String) {
-        // One that failed may have dropped the session it was to replace.
-        forgetLanguage()
+    func signInEnded(_ attemptId: String, outcome: String) {
         engine?.host.signInEnded(attemptId, outcome: outcome)
     }
 
-    func instanceHost(willSignOut origin: String, token: String?) async {
+    /// The instance's session is ending (`token`, while it still works), has
+    /// ended or was replaced.
+    func sessionEnding(_ origin: String, token: String? = nil) {
         downloads.stopAll(from: origin)
         if let token { closingSessions.insert(token) }
         pushRevisions[origin, default: 0] += 1
-        // While the session still works: the instance turns the device off.
-        await push.disable(origin, account: token.flatMap { pushAccount(origin, token: $0) })
+        forgetSession(origin)
+    }
+
+    func forgetSession(_ origin: String) {
         pushStates[origin] = nil
         opens.drop(for: origin)
-        PushController.shared.removeDelivered(for: origin)
-    }
-
-    func instanceHost(signedOut origin: String) {
-        forgetLanguage()
-        let instance = directories.instance(origin)
-        let apps = directories.apps(origin)
-        Task.detached(priority: .utility) {
-            if !AppStorage.deleteForgotten(instance) {
-                Self.log.error("some of what Apps saved for a signed-out account is left until the next launch")
-            }
-            Self.deleteForgottenCaches(apps)
-        }
-    }
-
-    func instanceHost(expired origin: String) {
-        downloads.stopAll(from: origin)
-        forgetLanguage()
-        pushStates[origin] = nil
-        opens.drop(for: origin)
-        PushController.shared.removeDelivered(for: origin)
-        Task { await push.disable(origin, account: nil) }
-    }
-
-    func instanceHost(replaced origin: String) {
-        downloads.stopAll(from: origin)
-        pushRevisions[origin, default: 0] += 1
-        pushStates[origin] = nil
-        opens.drop(for: origin)
-        PushController.shared.removeDelivered(for: origin)
-        Task { await push.disable(origin, account: nil) }
-    }
-
-    func instanceHost(removed origin: String) async {
-        await push.disable(origin, account: nil)
-        // Its engine stopped already; a check it began stops at its next
-        // step, and the store is removed once no caller uses it. Then
-        // nothing writes there again, and the files go now.
-        await packages?.remove(origin)
-        if let apps = appPackages[origin] {
-            await apps.remove()
-            if appPackages[origin] === apps { appPackages[origin] = nil }
-        }
-        if let trust = trusts[origin] {
-            await trust.remove()
-            if trusts[origin] === trust { trusts[origin] = nil }
-        }
-        for directory in directories.all(origin) { try? FileManager.default.removeItem(at: directory) }
     }
 
     // MARK: - ShellServices
@@ -685,8 +538,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
 
     func download(_ url: URL, from origin: String, token: String) -> Bool {
         downloads.fetch(url, from: origin, token: token) { [weak self] in
-            guard let self, self.instances.expire(origin: origin, token: token) else { return }
-            self.instanceHost(start: .picker)
+            self?.host.expire(origin, token: token)
         }
     }
 
@@ -708,35 +560,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         return true
     }
 
-    /// Moves what every account's Apps saved for the instance, and NSH's
-    /// caches for them, out of reach in a rename each: the UI waits for the
-    /// sign-out, so the deletion comes after it (`instanceHost(signedOut:)`).
-    func appsSignedOut(_ origin: String) {
-        // Each account has its own storage, so another account never finds
-        // it even if this fails.
-        if !AppStorage.moveAside(directories.instance(origin)) {
-            Self.log.error("could not move aside what Apps saved for a signed-out account")
-        }
-        let engine = directories.apps(origin).appendingPathComponent("engine", isDirectory: true)
-        if FileManager.default.fileExists(atPath: engine.path) {
-            let aside = directories.apps(origin).appendingPathComponent(
-                "\(Self.forgottenCaches)\(UUID().uuidString)", isDirectory: true)
-            if (try? FileManager.default.moveItem(at: engine, to: aside)) == nil {
-                try? FileManager.default.removeItem(at: engine)
-            }
-        }
-    }
-
-    nonisolated private static let forgottenCaches = "engine-forgotten-"
-
-    /// Deletes the App caches sign-outs moved aside in `appsDirectory`.
-    nonisolated private static func deleteForgottenCaches(_ appsDirectory: URL) {
-        let files = FileManager.default
-        for name in (try? files.contentsOfDirectory(atPath: appsDirectory.path)) ?? []
-        where name.hasPrefix(forgottenCaches) {
-            try? files.removeItem(at: appsDirectory.appendingPathComponent(name))
-        }
-    }
+    func appsSignedOut(_ origin: String) { host.appsSignedOut(origin) }
 
     var language: String? { HostText.language }
 

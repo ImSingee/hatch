@@ -5,6 +5,8 @@ import android.content.SharedPreferences
 import android.content.res.Configuration
 import androidx.annotation.StringRes
 import java.util.Locale
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /** The words the app shows itself, outside the platform UI: its dialogs and the notices' title. */
 object HostText {
@@ -15,10 +17,13 @@ object HostText {
     /** Reads the language kept; before anything shows text. */
     fun start(context: Context) {
         preferences = context.getSharedPreferences("hatch.text", Context.MODE_PRIVATE)
-        kept = preferences.getString(LANGUAGE, null)
+        kept.value = preferences.getString(LANGUAGE, null)
     }
 
-    @Volatile private var kept: String? = null
+    private val kept = MutableStateFlow<String?>(null)
+
+    /** [language], for what stays up as it changes (a widget). */
+    val languages: StateFlow<String?> = kept
 
     /**
      * The language the user picked, as the platform UI said last
@@ -27,9 +32,9 @@ object HostText {
      * before the instance answers (`hello`).
      */
     var language: String?
-        get() = kept
+        get() = kept.value
         set(value) {
-            kept = value
+            kept.value = value
             preferences.edit().putString(LANGUAGE, value).apply()
         }
 

@@ -1,0 +1,15 @@
+{
+  "cli": { "version": "28.5.0", "appVersionSource": "remote" },
+  "build": {
+    "production": { "distribution": "store" }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6830081962",
+        "appleTeamId": "SM96W8VVK9",
+        "groups": ["Singee Internal"]
+      }
+    }
+  }
+}
