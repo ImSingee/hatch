@@ -102,13 +102,77 @@ final class WebAppRunnerTests: XCTestCase {
     /// by a link or a notification also while a file picker is up. The page
     /// is told, and its next picker opens.
     func testAFilePickerGoesWithTheAppAndTheNextOneOpens() async throws {
+        try await withPickingApp { app in
+            try await app.pick()
+            try await waitUntil { app.picks }
+            XCTAssertTrue(app.picks)
+            app.surface.isHidden = true
+            try await waitUntil { !app.picks }
+            XCTAssertFalse(app.picks)
+            let cancelled = try await app.web.evaluateJavaScript("cancelled") as? Int
+            XCTAssertEqual(cancelled, 1)
+
+            app.surface.isHidden = false
+            try await app.pick()
+            try await waitUntil { app.picks }
+            XCTAssertTrue(app.picks)
+        }
+    }
+
+    /// One the page asked for just before the App left comes up when the user
+    /// is elsewhere already.
+    func testAFilePickerThatComesAfterTheAppLeftGoesToo() async throws {
+        try await withPickingApp { app in
+            app.surface.isHidden = true
+            // The app has seen that it left.
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            try await app.pick()
+            // Up only for a moment: the page says that it was.
+            try await waitUntil { app.web.title == "1" && !app.picks }
+            XCTAssertEqual(app.web.title, "1")
+            XCTAssertFalse(app.picks)
+        }
+    }
+
+    /// The App's surface goes at the moment the picker comes up, as when the
+    /// App ends: UIKit then mostly drops WebKit's dismissal, not always.
+    func testAFilePickerStillComingUpGoesWithTheAppsSurface() async throws {
+        try await withPickingApp { app in
+            for _ in 1...3 {
+                try await app.pick()
+                let end = Date().addingTimeInterval(patience)
+                while !app.picks, Date() < end { await Task.yield() }
+                XCTAssertTrue(app.picks)
+                app.surface.removeFromSuperview()
+                try await waitUntil { !app.picks }
+                XCTAssertFalse(app.picks)
+                app.window.addSubview(app.surface)
+            }
+        }
+    }
+
+    /// An App whose page can ask for a file, on a surface as the UI's.
+    private struct PickingApp {
+        let web: WKWebView
+        let window: UIWindow
+        let surface: UIView
+
+        @MainActor var picks: Bool {
+            window.rootViewController?.presentedViewController is UIDocumentPickerViewController
+        }
+
+        /// The user taps the page's file field.
+        @MainActor func pick() async throws { try await web.evaluateJavaScript("input.click()") }
+    }
+
+    private func withPickingApp(_ body: (PickingApp) async throws -> Void) async throws {
         let path = "/app/notes"
         let instance = try await LoopbackInstance(
             answering: path, with: 200,
             body: """
-                <input type=file accept=application/pdf><script>
+                <title>0</title><input type=file accept=application/pdf><script>
                 let cancelled = 0; const input = document.querySelector('input');
-                input.addEventListener('cancel', () => { cancelled += 1 })
+                input.addEventListener('cancel', () => { document.title = cancelled += 1 })
                 </script>
                 """)
         defer { instance.close() }
@@ -121,21 +185,7 @@ final class WebAppRunnerTests: XCTestCase {
         window.addSubview(surface)
         defer { surface.removeFromSuperview() }
         surface.addSubview(web)
-        func picks() -> Bool { window.rootViewController?.presentedViewController is UIDocumentPickerViewController }
-
-        try await web.evaluateJavaScript("input.click()")
-        try await waitUntil { picks() }
-        XCTAssertTrue(picks())
-        surface.isHidden = true
-        try await waitUntil { !picks() }
-        XCTAssertFalse(picks())
-        let cancelled = try await web.evaluateJavaScript("cancelled") as? Int
-        XCTAssertEqual(cancelled, 1)
-
-        surface.isHidden = false
-        try await web.evaluateJavaScript("input.click()")
-        try await waitUntil { picks() }
-        XCTAssertTrue(picks())
+        try await body(PickingApp(web: web, window: window, surface: surface))
     }
 
     /// The code the open fails with when the instance answers `path` with
