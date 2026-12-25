@@ -397,6 +397,15 @@ device- or browser-bound operation, so there is no CLI exception.
 `WorkspaceService.SetDashboardAutoRefresh` stays for the mobile client and
 calls the same service.
 
+## Device background tasks: device-bound exception
+
+The tasks a native App registers with `backgroundTasks`, when they are due
+and how their last runs went are kept on the phone that runs them
+(`docs/background-tasks.md`). The instance never hears of them, so there is no
+RPC and no command; the App itself shows them with `backgroundTaskStatus`.
+Whether an App may use them at all is its `background-task` grant:
+`hatch app native list / grant / revoke`.
+
 ## Providers, models and the model catalog: CLI only, no Agent Tool
 
 `hatch provider ...`, `hatch model ...` and `hatch model catalog ...` call

@@ -1,0 +1,117 @@
+# Background tasks on the device
+
+Read this reference when a native App (`app.runtime: 'native'`) should do
+something on the user's phone while it is not open.
+
+## Is a device task the right tool?
+
+Usually not. Work that can run on the server belongs in an App task (cron or
+manual), which runs on time, on every day, with a history. Use a device task
+only for what lives on the device:
+
+- **Sending what was saved offline**: the user wrote something without a
+  network, and it should go out before they open the App again.
+- **Fetching ahead**, so the next open shows fresh data at once.
+
+A phone runs a device task when it likes: often hours late, not at all in Low
+Power Mode, after the user turned background refresh off, or on a phone where
+the App was never opened. So never promise a time, and always do the same
+work when the App opens. For something the user must hear about, send a
+notification from the backend.
+
+Hatch's native iOS app offers `background-task`; other shells do not yet.
+Whether iOS runs tasks as often as you hope is not proven, so tell the user it
+is best effort.
+
+## Declaring and registering
+
+Declare `background-task` in `app.native` and have it granted
+([Native capabilities](native-capabilities.md)). The tasks themselves are
+code: call `backgroundTasks` once, first thing in the entry module.
+
+```tsx
+import { backgroundTasks } from '@hatch/app/native';
+import { mount } from '@hatch/ui';
+import { App } from './app';
+import { sendOutbox } from './outbox';
+
+if (
+  !backgroundTasks({
+    outbox: { everyMinutes: 60, run: ({ deadline }) => sendOutbox(deadline) },
+  })
+) {
+  mount(() => <App />);
+}
+```
+
+- It returns `true` in an engine the phone started for a task: render
+  nothing then. An App that also uses `onGlanceAction` checks both.
+- The object is the App's whole list. A task left out of it is gone.
+- `everyMinutes` is the least time between runs, 15 to 10080. Names have
+  letters, digits, `-` and `_`; at most 8 tasks.
+- If the App is open when a task is due, `run` is called in the open App, so
+  it must not touch the screen's state in a way that surprises the user.
+- A task has the App's backend, Data Tables and `Storage`, and no other
+  native capability.
+- `run` has up to 25 s and must end before `deadline`. Await everything,
+  `Storage` writes included: the engine stops right after. Throw to report a
+  failure; after 3 in a row the task runs less often.
+
+## An outbox that sends nothing twice
+
+The phone can stop a run at any moment, also after a request left and before
+the App noted it. The next run then sends that item again. Give each item an
+id when the user makes it, and have the backend ignore an id it knows:
+
+```ts
+// app/outbox.ts
+import { Storage } from 'nsh';
+import { notes } from './api'; // a Connect client on createAppTransport()
+
+type Item = { id: string; text: string };
+const prefix = 'outbox/';
+
+/** One entry per item: two writers never replace each other's list. */
+export async function queue(text: string) {
+  const item: Item = { id: crypto.randomUUID(), text };
+  await Storage.setItem(prefix + item.id, JSON.stringify(item));
+}
+
+/** Also call it when the App opens. */
+export async function sendOutbox(deadline = Infinity) {
+  for (const key of await Storage.keys()) {
+    if (!key.startsWith(prefix)) continue;
+    // Leave time for the answer; the rest goes next time.
+    if (Date.now() > deadline - 5_000) return;
+    const saved = await Storage.getItem(key);
+    if (!saved) continue;
+    const item = JSON.parse(saved) as Item;
+    await notes.addNote({ id: item.id, text: item.text });
+    await Storage.removeItem(key);
+  }
+}
+```
+
+```ts
+// backend: the item's id is the primary key
+await db.insert(notes).values({ id, text }).onConflictDoNothing();
+```
+
+- Keep one `Storage` entry per item. A list in one entry that is read, held
+  while a request runs and written back loses what was added meanwhile.
+- Remove an item only after the backend answered.
+
+## Telling the user
+
+`backgroundTaskStatus()` says whether tasks run here and how the last ones
+went:
+
+```ts
+const { available, reason, tasks } = await backgroundTaskStatus();
+```
+
+When `available` is false, say so instead of promising: `refresh-off` (the
+user can turn Background App Refresh on for Hatch in the phone's settings),
+`restricted`, `low-power`, or `unsupported` (another shell, or no grant). Each
+task has `dueAt`, `failures` and `lastRun` (`done`, `failed` or `timedOut`).
+This history is on that phone only; no CLI command reads it.

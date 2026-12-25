@@ -1,0 +1,127 @@
+# Device background tasks
+
+The native capability `background-task` lets a `native` App run code on the
+user's device while the App is not open: send what was saved offline, or
+fetch what the next open needs. How an App uses it is in
+`skills/building-apps/references/background-tasks.md`; this page is the
+contract between `@hatch/app/native` and the shells.
+
+Work that belongs on the server is an App task, which runs on time and keeps
+a history (`skills/building-apps/references/tasks.md`). A device task has
+neither: the system decides when it runs, and whether.
+
+| Part                                      | What it does                                                            |
+| ----------------------------------------- | ----------------------------------------------------------------------- |
+| `backgroundTasks`, `backgroundTaskStatus` | The App's side, in `sdk-internal/app/src/native.ts`                     |
+| `mobile/native/fixtures/background-tasks` | The rule for when tasks run, as cases every shell's core is tested with |
+| `BackgroundTasks.swift` (`HatchAppCore`)  | That rule in Swift, the records and what `set` accepts                  |
+| `BackgroundTaskCenter` (`HatchShellCore`) | The iOS client: keeps the lists, runs what is due, clears               |
+| `App/Sources/BackgroundRefresh.swift`     | `BGAppRefreshTask` behind it                                            |
+
+The iOS client offers it. The Android client, the desktop app, the web
+player and the Expo app in `mobile/` do not yet.
+
+**On iOS it is built, not proven.** iOS never starts a background refresh on
+a Simulator, so that iOS wakes the app at all, how often, on a locked device
+and for the full 30 seconds has to be seen on an iPhone first.
+
+## Contract
+
+The App registers at run time; the manifest names only the capability, and
+the platform's grant decides. A device where the App was never opened runs
+none of its tasks. Host calls, each `hatch.native.background-task.<method>`:
+
+| Method    | Arguments                         | Answer (`ok: true`)                                                                |
+| --------- | --------------------------------- | ---------------------------------------------------------------------------------- |
+| `set`     | `{ tasks: [{ name, triggers }] }` | `{}`. The App's whole list, which replaces the one before.                         |
+| `status`  | `{}`                              | `{ available, reason, tasks: [{ name, everyMinutes, dueAt, failures, lastRun }] }` |
+| `started` | `{ requestId }`                   | `{}`. The App took the request.                                                    |
+| `done`    | `{ requestId, ok }`               | `{}`. The run ends.                                                                |
+
+- A name is 1 to 64 letters, digits, `-` or `_`; an App has at most 8 tasks.
+- `triggers` holds `{ kind, … }`. The one kind today is
+  `{ kind: "interval", everyMinutes }`, 15 to 10080 whole minutes. A shell
+  ignores a kind it does not know and leaves out a task with no other, so a
+  push or health trigger can be added without a new call.
+- `reason` says why the device runs none now: `refresh-off` (the user turned
+  background refresh off for Hatch), `restricted` (they may not turn it on)
+  or `low-power`; null otherwise. The shell shows no screen of its own.
+- Times are Unix milliseconds. `lastRun` is `{ startedAt, endedAt, outcome }`
+  with `done`, `failed` or `timedOut`, or null.
+
+A run is `{ requestId, name, deadline }`. It reaches the App in one of two
+ways, and `backgroundTasks` answers both:
+
+- **The App does not run.** The shell starts an engine with no window, as
+  for a glance tap ([glance.md](glance.md#taps)), with `host.params.surface`
+  `"background-task"` and the request in `host.params.backgroundTask`. That
+  engine is granted the base calls and `background-task`, and no other
+  capability the App holds.
+- **The App runs**, on screen or off. The shell sends its engine the event
+  `hatch.background-task` with the request. An App that does not call
+  `started` within 2 s is skipped.
+
+**Only one engine of an App runs.** Engines that name one `Storage`
+directory share its entries, so neither loses a write; but an App that reads
+a list, waits for the network and writes the list back in two engines at
+once loses an entry or sends one twice. So a task never starts beside an
+open App or one that is opening, and an App the user opens, or whose glance
+button they tap, waits until its task's engine is stopped.
+
+## When tasks run
+
+The rule is the same on every shell, and pure:
+`mobile/native/fixtures/background-tasks/schedule.json` holds its cases.
+
+- A task is due an interval after its last run began, or after it was
+  registered. `set` keeps the times of a name that stays.
+- After 3 failures in a row each further one doubles the interval, up to a
+  day (or the App's own interval, if longer). A new deployment starts again
+  with no failures.
+- While the system gives time, the task that waited longest runs, among all
+  signed-in instances and Apps, one at a time and each once. It gets 25 s, or
+  what is left if that is less; nothing starts with under 10 s left. An
+  instance that does not answer is left out until the next time.
+- A run is saved as a failure before its App starts, so an App that takes the
+  client down is not run again at once. How the run ended replaces that.
+
+What a run came to:
+
+- `ok: true` clears the failures.
+- `ok: false`, an error the App did not catch, or no answer in time counts as
+  a failure, if the instance answers a check right after.
+- **Skipped** leaves the task due and its failures as they were: no network,
+  an instance that does not answer or refuses the session, a package that
+  took all the time, the system taking its time back, the user opening the
+  App, no free engine.
+- The App's list is dropped when the App is archived, deleted (said by the
+  platform, not by a proxy), no longer native, without the grant, when its
+  package is refused (a revoked signing key), or when its engine ran and
+  never took the request.
+
+## The user's session
+
+Lists are kept per instance and account beside what Apps save, on the device
+only: signing out deletes both, and tasks of an account that is not signed in
+do not run. A run uses the account's session and
+reaches what the App reaches when it is open. A 401 in a run ends no
+session, also not when an open App runs the task: nobody is there to sign in
+again, and a captive portal answers so too.
+
+Tasks run on a locked device, once it was unlocked since it started. Taps do
+not (`docs/glance.md`): that rule keeps whoever holds a locked phone from
+acting as its user, and nobody at the phone picks when a task runs. Devices
+do most of this work while they are locked.
+
+## The iOS client
+
+iOS gives an app one pending `BGAppRefreshTask`
+(`<bundle id>.background-tasks` in `Info.plist`, with the `fetch` background
+mode) and up to 30 s for it. The client asks for one whenever it goes to the
+background and at the start and end of each, no sooner than the first task is
+due, and for none without tasks. When iOS takes the time back, the run is
+saved as skipped before the client calls the work complete.
+
+A Simulator never starts one. A Debug build launched there with
+`HATCH_RUN_BACKGROUND_TASKS=1` runs what is due whenever it goes to the
+background; what it runs is what iOS would, and only the launch differs.

@@ -33,7 +33,8 @@ final class RuntimePartsTests: XCTestCase {
             app: AppDescription(
                 appId: "parts-probe", slug: "parts-probe", name: "Parts probe", runtime: "native",
                 packageBuild: Int(package.build), deploymentId: "d1", rpcMethods: [:], hasData: false),
-            route: "", origin: XCTUnwrap(URL(string: "https://hatch.example.test")), token: "test",
+            route: "", instance: "https://hatch.example.test",
+            origin: XCTUnwrap(URL(string: "https://hatch.example.test")), token: "test",
             transport: NoNetwork(), accountDirectory: directory, cacheRoot: directory, offered: [],
             shell: shell)
         defer { runner.stop() }

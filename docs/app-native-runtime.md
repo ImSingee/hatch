@@ -554,14 +554,18 @@ so a shell without widgets never refuses a call from an App session.
   `{ theme }`, `hatch.nav` `{ route }`, `hatch.visibility` `{ visible }`,
   `hatch.update` `{}`, and on a widget surface `hatch.widget.units`
   `{ w, h }` (the widget's grid footprint changed) and
-  `hatch.widget.refresh` `{ requestId }` (the user refreshed it). NSH keeps an event (up to 256) until the App
+  `hatch.widget.refresh` `{ requestId }` (the user refreshed it). An App
+  that holds `background-task` also gets `hatch.background-task`
+  ([background-tasks.md](background-tasks.md#contract)). NSH keeps an event (up to 256) until the App
   registers a listener for it, so one the shell sends while the App starts
   (an update notice, say) is delivered when the App subscribes; a navigation
   that arrives before the App starts becomes its start route instead.
 - Start parameters (`host.params`): `{ route, platform?, deviceOS?,
   packageBuild?, surface?, units? }`. `surface` is `app` (or absent) for the App, or
   `widget:<id>` for one of its native widgets, which `@hatch/ui`'s `mount`
-  then renders alone; `units` (`{ w, h }`) is a widget's grid footprint.
+  then renders alone; an engine with no window has `glance-action`
+  ([glance.md](glance.md#taps)) or `background-task`
+  ([background-tasks.md](background-tasks.md#contract)); `units` (`{ w, h }`) is a widget's grid footprint.
   The player takes `surface` from its page's `?surface=` (only `app` or
   `widget:<id>` with a valid id) and `units` from the surface's `init`.
   `packageBuild` is the build of the package the App runs (`packageBuild()`
@@ -587,7 +591,8 @@ so a shell without widgets never refuses a call from an App session.
 Apps do not call these names directly. `@hatch/app/native` wraps them:
 `followShellTheme`, `initialRoute`, `setRoute`, `onNavigate`, `setTitle`,
 `onVisibilityChange`, `onUpdateAvailable`, `openApp`, `native`
-(`supports`, `call`), `nativeSupport`, `nativeSupports` and
+(`supports`, `call`), `nativeSupport`, `nativeSupports`,
+`onGlanceAction`, `backgroundTasks`, `backgroundTaskStatus` and
 `createAppDataClient` (the Data Table client over the bridge).
 `@hatch/app/native/rpc` provides `createAppTransport()`, a Connect transport
 using the JSON codec over `hatch.rpc`; its `stream` method fails with
@@ -644,7 +649,9 @@ generic feature; no App ever needs a shell build of its own.
   missing or malformed field is no grant; the open fails only when `GetApp`
   itself fails.
 - **Offering.** Each shell has the set of capabilities it implements: the
-  native iOS client offers `widget` and `live-activity` on iOS 17 and later
+  native iOS client offers `background-task`
+  ([background-tasks.md](background-tasks.md)), and `widget` and
+  `live-activity` on iOS 17 and later
   ([glance.md](glance.md#the-ios-client)). `hatch.native.supports` answers `capabilities` (offered and
   granted), `offered`, `granted` and `catalogVersion`; the web player offers
   none and answers no version. A capability call the shell does not offer

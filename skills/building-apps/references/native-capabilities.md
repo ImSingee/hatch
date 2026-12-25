@@ -48,11 +48,16 @@ app: {
   and `app.native` in a web App.
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
-- Hatch's native iOS app offers `widget` and `live-activity` on iOS 17 and
-  later; no shell offers any other capability yet. Declare one only when the
+- Hatch's native iOS app offers `background-task`, and `widget` and
+  `live-activity` on iOS 17 and later; no shell offers any other capability
+  yet. Declare one only when the
   user asks for it, and build the App so it works without it (below).
 - `widget` and `live-activity` are used from the backend:
   [Home-screen widgets and Live Activities](glance.md).
+- `background-task` is for work that lives on the device: sending what was
+  saved offline, or fetching ahead. The phone decides when it runs. Work that
+  can run on the server belongs in an App task:
+  [Background tasks on the device](background-tasks.md).
 
 ## Granting
 
