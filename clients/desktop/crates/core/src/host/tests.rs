@@ -2242,6 +2242,53 @@ mod apps {
         assert_eq!(f.shell.sent(LINK_OPEN).len(), 2);
     }
 
+    /// Renamed after its application was made: from the next start on, its
+    /// links open here before the UI opened it.
+    #[test]
+    fn an_application_knows_the_slug_its_app_had_last() {
+        let stub = instance();
+        let dir = tempfile::tempdir().unwrap();
+        let start = |made: &str| {
+            let mut saved = InstanceStore::load(None, Arc::new(MemoryCredentials::default()));
+            signed_in(&stub.origin(), "t1")(&mut saved);
+            let app = StandaloneApp {
+                origin: stub.origin(),
+                id: "notes".into(),
+                slug: made.into(),
+                name: "Notes".into(),
+            };
+            let (f, _) = launch_with(Some(app), saved, dir.path(), |host| {
+                host.keep_to_the_app(dir.path().join("app.json"));
+            });
+            f.hello();
+            f
+        };
+        // Whether the link opens here.
+        let opens = |f: &Fixture, slug: &str| {
+            let before = f.shell.sent(LINK_OPEN).len();
+            f.host.open_link(&format!("hatch://app/{slug}#/june"));
+            let handed = std::mem::take(&mut f.shell.0.lock().unwrap().handed);
+            assert_ne!(handed.len(), f.shell.sent(LINK_OPEN).len() - before);
+            handed.is_empty()
+        };
+        let f = start("journal");
+        assert!(!opens(&f, "notes"));
+        open(&f, f.engine());
+        assert!(opens(&f, "notes"));
+        drop(f);
+
+        let f = start("journal");
+        assert!(opens(&f, "notes"));
+        assert!(!opens(&f, "journal"));
+        drop(f);
+        // Made again since, under a later name.
+        let f = start("diary");
+        assert!(opens(&f, "diary"));
+        // It is `notes` after all: what was taken for it goes to Hatch.
+        open(&f, f.engine());
+        assert_eq!(f.shell.0.lock().unwrap().handed.len(), 1);
+    }
+
     /// `apps.open` for a page of the instance: one that shows in the app
     /// opens, any other address is refused before anything is asked.
     #[test]
@@ -3399,7 +3446,8 @@ mod standalone {
         let mut saved = InstanceStore::load(None, credentials.clone());
         prepare(&mut saved);
         let fixture = unlaunched_of(Some(app), saved, credentials, false);
-        fixture.host.keep_to_the_app();
+        let dir = tempfile::tempdir().unwrap();
+        fixture.host.keep_to_the_app(dir.path().join("app.json"));
         fixture.host.launch();
         fixture
     }
