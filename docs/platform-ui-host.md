@@ -773,11 +773,10 @@ refuses): Windows would start programs with the rest. A page of
 the instance's own address may read the clipboard once the user agreed in
 Hatch's own dialog, until the App closes; its other permission requests are
 denied, but it may save several files. Its `alert`, `confirm` and `prompt` are
-dialogs on the window
-under the same rules as macOS's sheets, but for one: the window does not close
-while a dialog shows, so a page that asks without end keeps Hatch open until
-the user ends it in the Task Manager. WebView2 opens its own panel for
-`<input type="file">`.
+dialogs on the window under the same rules as macOS's sheets, but for one: the
+window does not close while a dialog shows, so a page that asks without end
+keeps Hatch open until the user ends it in the Task Manager. WebView2 opens its
+own panel for `<input type="file">`.
 
 A session shows in the `HatchAppSurface` the UI attached it to last; a surface
 that goes away only takes its view out of the window, and a session counts as
