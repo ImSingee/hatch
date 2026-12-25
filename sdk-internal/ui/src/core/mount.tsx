@@ -1,4 +1,4 @@
-import { View, host, mount as nshMount, setTheme } from 'nsh';
+import { View, host, mount as nshMount, platform, setTheme } from 'nsh';
 import type { Component, JSX, Theme } from 'nsh';
 import { Text } from '../display/Text';
 import { AlertDialogHost } from '../feedback/Dialog';
@@ -149,10 +149,20 @@ export function surfaceOf(
 }
 
 /**
+ * What a widget's engine draws on. The host draws the card around it
+ * (background, padding, title) and shows it through, but on Windows: there
+ * NSH gives a view in another program an opaque ground, white for every App
+ * (`nsh.json` pins `appearance` to light, and a dark theme only brings its
+ * colors), so the root draws the card's own.
+ */
+const WIDGET_ROOT =
+  platform.os === 'windows'
+    ? 'flex-1 bg-card text-foreground font-sans'
+    : 'flex-1 text-foreground font-sans';
+
+/**
  * A widget's engine: the widget alone, filling the host's view, with no
- * shell title; its root's size goes to the widget hooks. The host draws the
- * card around it (background, padding, title), so the root draws nothing
- * of its own.
+ * shell title; its root's size goes to the widget hooks.
  */
 function WidgetRoot(props: { id: string }): JSX.Element {
   // Only the registry's own entries: `constructor` is no widget.
@@ -165,7 +175,7 @@ function WidgetRoot(props: { id: string }): JSX.Element {
   const host = registry.host;
   host.start();
   return (
-    <View class="flex-1 text-foreground font-sans">
+    <View testID="hatch-widget" class={WIDGET_ROOT}>
       {/* The widget's content box: the size `useWidgetSize` reports. */}
       <View
         class="flex-1"
@@ -185,10 +195,12 @@ function WidgetRoot(props: { id: string }): JSX.Element {
 /** A host asked for a widget this version of the App does not have. */
 function MissingWidget(props: { id: string }): JSX.Element {
   return (
-    <View class="flex-1 items-center justify-center p-4">
-      <Text tone="muted" align="center">
-        {`This App has no widget "${props.id}" any more.`}
-      </Text>
+    <View testID="hatch-widget" class={WIDGET_ROOT}>
+      <View class="flex-1 items-center justify-center p-4">
+        <Text tone="muted" align="center">
+          {`This App has no widget "${props.id}" any more.`}
+        </Text>
+      </View>
     </View>
   );
 }

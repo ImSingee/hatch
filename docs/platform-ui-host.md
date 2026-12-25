@@ -809,7 +809,8 @@ nothing that takes the keyboard is one stop, which the next Tab leaves.
 NSH asks Windows which window is under the mouse for two things, and on Windows
 that is the UI's window over an App too: a file dragged from another program
 is not dropped in a native App, and what a scroll brings under a resting mouse
-has its hover and cursor only once the mouse moves.
+has its hover and cursor only once the mouse moves. A native App that F6 left
+keeps drawing its focus ring: NSH has no way to tell it.
 
 Screen readers on Windows find an App where it shows: an unseen window stands
 in the surface's place, holds a native App's window and answers for a web App's

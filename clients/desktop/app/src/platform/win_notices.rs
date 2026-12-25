@@ -80,7 +80,13 @@ pub(super) fn listen(host: Arc<DesktopHost>) {
     // The system starts the program without this run's variables: where that
     // is another copy, a press opens nothing once this one quit.
     let starts = host.shell().starts_by_itself();
-    let program = std::env::current_exe().ok().filter(|_| starts);
+    let program = std::env::current_exe().ok();
+    // `bundle-windows.ps1` puts it there; a development run has none.
+    let icon = program
+        .as_deref()
+        .map(|program| program.with_file_name("Hatch.png"))
+        .filter(|icon| icon.is_file());
+    let program = program.filter(|_| starts);
     let pressed = Arc::new(move |tag: Tag| {
         let host = host.clone();
         on_main(Box::new(move || {
@@ -91,7 +97,8 @@ pub(super) fn listen(host: Arc<DesktopHost>) {
     });
     let (work, todo) = mpsc::channel();
     std::thread::spawn(move || {
-        let mut toasts = match Toasts::new(&id, &name, program.as_deref(), pressed) {
+        let mut toasts = match Toasts::new(&id, &name, icon.as_deref(), program.as_deref(), pressed)
+        {
             Ok(toasts) => toasts,
             Err(error) => {
                 log::error!("hatch: notifications do not show: {error}");
@@ -187,16 +194,23 @@ struct Toasts {
 
 impl Toasts {
     /// On the thread it is used on from then on. `program` is what a press
-    /// starts while the app does not run.
+    /// starts while the app does not run, `icon` a picture they show.
     fn new(
         id: &str,
         name: &str,
+        icon: Option<&std::path::Path>,
         program: Option<&std::path::Path>,
         pressed: Pressed,
     ) -> std::result::Result<Self, String> {
         let registered = || -> windows_registry::Result<()> {
             let sender = CURRENT_USER.create(sender_key(id))?;
             sender.set_string("DisplayName", name)?;
+            // With a name of its own here, Windows does not take the icon of
+            // the Start menu's entry.
+            match icon {
+                Some(icon) => sender.set_string("IconUri", icon.display().to_string())?,
+                None => drop(sender.remove_value("IconUri")),
+            }
             sender.set_string("CustomActivator", format!("{{{:?}}}", class(id)))?;
             if let Some(program) = program {
                 CURRENT_USER
@@ -398,7 +412,7 @@ mod tests {
         let id = format!("app.hatch.desktop.test.{}", std::process::id());
         let (tell, told) = mpsc::channel();
         let pressed = Arc::new(move |tag| tell.send(tag).unwrap());
-        let mut toasts = Toasts::new(&id, "Hatch test", None, pressed).unwrap();
+        let mut toasts = Toasts::new(&id, "Hatch test", None, None, pressed).unwrap();
         let (first, mut second) = (notice("n1", "First"), notice("n2", "Second"));
         second.tag.position.at = "2026-12-22T03:00:00.000Z".into();
         toasts.show(first.clone());

@@ -52,7 +52,7 @@ $second = & "$here\installer-windows.ps1" -App $App -Out $Out | Select-Object -L
 '== a first installation'
 Run $first (Join-Path $Out 'first.log')
 $files = (Get-ChildItem -LiteralPath $root -Force).Name | Sort-Object
-Check "only the app and its uninstaller are there: $files" (($files -join ' ') -eq 'hatch-desktop.exe hatch.json unins000.dat unins000.exe')
+Check "only the app and its uninstaller are there: $files" (($files -join ' ') -eq 'Hatch.png hatch-desktop.exe hatch.json unins000.dat unins000.exe')
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
 Check 'the Start menu has it' ((Test-Path $shortcut) -and $link.TargetPath -eq $program)
 $listed = Get-ItemProperty $entry
@@ -63,6 +63,7 @@ Check 'hatch: links open it before its first start' ((Get-Item "$scheme\shell\op
 $running = Start-App
 Check 'Windows is told the version that runs' ((Get-ItemProperty $entry).DisplayVersion -eq $names.version)
 $listens = (Get-ItemProperty $sender).CustomActivator
+Check 'its notifications show its icon' ((Get-ItemProperty $sender).IconUri -eq (Join-Path $root 'Hatch.png'))
 $bytes = [IO.File]::ReadAllBytes($shortcut)
 $class = ([Guid]$listens).ToByteArray()
 Check 'its shortcut names the class its notifications are pressed with' ([BitConverter]::ToString($bytes).Contains([BitConverter]::ToString($class)))
