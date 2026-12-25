@@ -55,9 +55,15 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     private let opens = PendingOpens()
     /// An alert waiting for this screen to be in a window.
     private var waitingAlert: UIAlertController?
+    private lazy var downloads = Downloads(
+        staging: FileManager.default.temporaryDirectory.appendingPathComponent("Downloads", isDirectory: true),
+        screen: { [unowned self] in topmost })
+
     init(host: HatchHost) {
         self.host = host
         super.init(nibName: nil, bundle: nil)
+        // What a run that stopped was downloading goes.
+        _ = downloads
         host.shell = self
         announcements = makeAnnouncements()
         network.pathUpdateHandler = { [weak self] path in
@@ -121,8 +127,9 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
             unauthorized: { [host] in host.expire(origin, token: apps.token) },
             openLink: { [weak self] url in self?.openURL(url) ?? false },
             leaves: { [host] slug, route in host.standalone?.links.leaves(for: slug, route: route) ?? false },
+            downloads: downloads,
             offered: { [host] in host.glance.offered },
-            glanceActed: { [host] appId in host.glance.appActed(origin, appId) })
+            glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks)
     }
 
     @available(*, unavailable)
@@ -317,6 +324,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     /// the theme may have changed.
     func enteredBackground() {
         announcements?.setActive(false)
+        host.enteredBackground()
     }
 
     func enteredForeground() {
@@ -339,6 +347,12 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         let role = pending ?? started ?? instances.launchRole
         if case .signedIn(let origin) = role { return origin }
         return nil
+    }
+
+    /// The App sessions of `origin`, when its engine runs.
+    func sessions(of origin: String) -> AppSessions? {
+        guard let engine, case .signedIn(origin) = engine.role else { return nil }
+        return engine.apps
     }
 
     /// Opens a `hatch:` link the system or a web App handed the app (with
@@ -509,6 +523,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     /// The instance's session is ending (`token`, while it still works), has
     /// ended or was replaced.
     func sessionEnding(_ origin: String, token: String? = nil) {
+        downloads.stopAll(from: origin)
         if let token { closingSessions.insert(token) }
         pushRevisions[origin, default: 0] += 1
         forgetSession(origin)
@@ -529,6 +544,12 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
             return true
         }
         return await UIApplication.shared.open(url)
+    }
+
+    func download(_ url: URL, from origin: String, token: String) -> Bool {
+        downloads.fetch(url, from: origin, token: token) { [weak self] in
+            self?.host.expire(origin, token: token)
+        }
     }
 
     /// Tells the user, over the picker, why the instance did not open.

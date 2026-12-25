@@ -24,6 +24,9 @@ hoc. The platform holds no signing certificate and signs for nobody.
   before this app has read the App from the instance again.
 - The App keeps running in the background for as long as iOS lets it. One that
   is archived or deleted while it runs stays open until the app starts again.
+- Files the App lets the user download are saved as in Hatch, and its
+  [background tasks](background-tasks.md) run here too. With Hatch on the same
+  phone both apps run them, each once the App was opened in it.
 - To sign in, the browser asks to approve "Hatch Mobile", not this app's name.
 - It always runs the platform UI it was built with, not the instance's newer one.
 

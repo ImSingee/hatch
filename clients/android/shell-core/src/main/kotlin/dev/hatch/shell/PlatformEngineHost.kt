@@ -20,6 +20,9 @@ interface ShellServices {
     /** Opens a link the UI may open: in the browser, or in the app. */
     suspend fun open(url: String, inApp: Boolean): Boolean
 
+    /** Fetches a file of [origin] with the session's [token], and lets the user pick where it is saved; it says itself when that fails. */
+    fun download(url: String, origin: String, token: String): Boolean
+
     /** Shows the open source notices of what the app bundles. */
     fun showLicenses(): Boolean
 
@@ -314,6 +317,14 @@ class PlatformEngineHost(
     }
 
     private suspend fun open(input: Map<*, *>): Boolean {
+        if (input["mode"] == "download") {
+            val file = input["url"] as? String
+            val session = origin?.let(instances::session)
+            if (origin == null || session == null || file == null || !DownloadFile.isInstanceFile(file, origin)) {
+                throw Refusal("This is not a file of the instance.")
+            }
+            return services.download(file, origin, session.first)
+        }
         val text = input["url"] as? String ?: return false
         if (text.toByteArray().size > 8192) return false
         val scheme = runCatching { URI(text).scheme?.lowercase() }.getOrNull() ?: return false
@@ -400,6 +411,7 @@ class PlatformEngineHost(
                 Capability.InstancesChoose,
                 Capability.Links,
                 Capability.Window,
+                Capability.Downloads,
                 Capability.Pages,
             )
 

@@ -26,6 +26,55 @@ class WebSurfaceTest {
         }
 
     @Test
+    fun aPageSavesItsOwnFilesAndTheInstances() {
+        val page = surface()
+        for (saved in
+            listOf("blob:$origin/1f0e", "blob:null/1f0e", "data:text/csv,a%2Cb", "$origin/app/notes/embed/report.csv", "$origin/api/agent/attachments/at_1")) {
+            assertEquals(Decision.Download, page.decideDownload(saved), saved)
+        }
+        for (blocked in
+            listOf(
+                "blob:https://elsewhere.example/1f0e",
+                "file:///etc/passwd",
+                "javascript:alert(1)",
+                origin + WebHandoff.CONSUME_PATH,
+                "$origin/api/auth/%2568andoffs/complete",
+                "$origin/%25252525252568",
+            )) {
+            assertEquals(Decision.Block, page.decideDownload(blocked), blocked)
+        }
+        assertEquals(Decision.External("https://elsewhere.example/a.zip"), page.decideDownload("https://elsewhere.example/a.zip"))
+        assertEquals(Decision.Block, surface(ready = false).decideDownload("blob:$origin/1f0e"))
+    }
+
+    /** `<a href="/api/app/…">` without `download`: the host asks whether it is a file, and the page stays. */
+    @Test
+    fun aLinkToTheAppsBackendMayBeAFile() {
+        val page = surface()
+        val file = "$origin/api/app/a1/app/export"
+        for (type in listOf(NavigationType.Click, NavigationType.Other)) assertEquals(Decision.Download, page.decideLoad(file, true, type))
+        // A new window always leaves for the browser, a webhook's page among them.
+        for (address in listOf(file, "$origin/api/app/a1/hook/page")) assertEquals(Decision.External(address), page.decideNewWindow(address))
+        for (blocked in listOf("/settings", "/api/auth/x", "/api/app/../auth/x")) {
+            assertEquals(Decision.Block, page.decideLoad(origin + blocked, true, NavigationType.Click), blocked)
+        }
+        assertEquals(Decision.Block, surface(ready = false).decideLoad(file, true, NavigationType.Click))
+        // An address the page only wrote for itself loads nothing.
+        assertEquals(Decision.Block, page.decideLanded(file))
+    }
+
+    @Test
+    fun aPageOfTheInstanceSavesFilesOfItsPagesOnly() {
+        val page = WebSurface(origin, WebSurface.Scope.Pages, ticket, "$origin/api/auth/handoffs/complete").also { it.signedIn = true; it.ready = true }
+        for (saved in listOf("$origin/api/app/a1/download?mode=source", "blob:$origin/1f0e", "$origin/settings")) {
+            assertEquals(Decision.Download, page.decideDownload(saved), saved)
+        }
+        for (blocked in listOf("/api/rpc/x", "/dashboard", "/api/app/a1%2Fdownload")) {
+            assertEquals(Decision.Block, page.decideDownload(origin + blocked), blocked)
+        }
+    }
+
+    @Test
     fun takesOnlyTheInstancesOwnFreshHandoff() {
         val origin = "https://hatch.example.test"
 

@@ -104,7 +104,7 @@ class InstancePagesTest {
     }
 
     @Test
-    fun aFileIsOfferedToTheBrowserOnlyWhenTheUserAsksForIt() {
+    fun aFileIsFetchedOnlyOnceThePageShows() {
         val file = "$origin/api/app/a1/download?mode=source"
         assertEquals(Decision.Download, surface().decideLoad(file, true, NavigationType.Click))
         assertEquals(Decision.Download, surface().decideNewWindow(file))

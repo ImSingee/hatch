@@ -26,15 +26,19 @@ final class AppLauncher: AppSessionLauncher {
     /// Whether an App's `hatch.nav.open` leaves this app, for another App's
     /// slug and route; then the platform UI hears nothing of it.
     private let leaves: (String, String) -> Bool
+    private let downloads: Downloads
     /// The native capabilities this device has now.
     private let offered: () -> Set<String>
     /// An App that holds `widget` or `live-activity` called its backend.
     private let glanceActed: (String) -> Void
+    private let tasks: BackgroundTaskCenter
     weak var sessions: AppSessions?
 
     struct Source: AppPackageSource {
         let client: PlatformClient
-        func describe(_ appId: String) async throws -> AppDescription { try await client.describeApp(appId) }
+        func describe(_ appId: String, timeout: TimeInterval) async throws -> AppDescription {
+            try await client.describeApp(appId, timeout: timeout)
+        }
         func runtimeTrust() async throws -> RuntimeTrust { try await client.runtimeTrust() }
         func download(_ appId: String, to file: URL) async throws -> AppPackageInfo {
             try await client.downloadPackage(appId: appId, to: file, hasher: SHA256Digest())
@@ -45,9 +49,11 @@ final class AppLauncher: AppSessionLauncher {
     init(
         apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
         openLink: @escaping (URL) -> Bool, leaves: @escaping (String, String) -> Bool,
-        offered: @escaping () -> Set<String>,
-        glanceActed: @escaping (String) -> Void
+        downloads: Downloads, offered: @escaping () -> Set<String>,
+        glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter
     ) {
+        self.downloads = downloads
+        self.tasks = tasks
         self.offered = offered
         self.glanceActed = glanceActed
         self.openLink = openLink
@@ -95,6 +101,8 @@ final class AppLauncher: AppSessionLauncher {
     }
 
     private func start(_ request: AppOpenRequest, events: AppSessionEvents) async throws -> AppSessionRunner {
+        // The App runs in one engine: a background task's own ends first.
+        if request.widget == nil { await tasks.userOpens(origin, appId: request.appId) }
         let app: AppDescription
         do {
             app = try await client.describeApp(request.appId)
@@ -142,10 +150,10 @@ final class AppLauncher: AppSessionLauncher {
             navigate: { [leaves] slug, route in if !leaves(slug, route) { events.navigate(slug, route) } })
         do {
             return try NativeAppRunner(
-                package: package, running: opened.running, app: opened.app, route: route, widget: widget, origin: url,
-                token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
+                package: package, running: opened.running, app: opened.app, route: route, widget: widget, instance: origin,
+                origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
                 offered: offered(), shell: shell, report: events.widget,
-                acted: { [weak self] in self?.glanceActed(appId) })
+                acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil)
         } catch let failure as AppOpenFailure {
             throw failure
         } catch {
@@ -181,7 +189,8 @@ final class AppLauncher: AppSessionLauncher {
         try Task.checkCancellation()
         let runner = WebAppRunner(
             origin: origin, handoff: handoff, scope: scope, page: page, end: end,
-            openOutside: { UIApplication.shared.open($0) }, openLink: { [openLink] url in _ = openLink(url) })
+            openOutside: { UIApplication.shared.open($0) }, openLink: { [openLink] url in _ = openLink(url) },
+            downloads: downloads)
         do {
             try await runner.start()
         } catch {

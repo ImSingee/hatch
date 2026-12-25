@@ -11,8 +11,15 @@
     <string name="open_on_confirm">打开</string>
     <string name="ok">确定</string>
     <string name="cancel">取消</string>
-    <string name="download_question">此处无法下载文件。要在浏览器中打开此页面吗？</string>
-    <string name="open_in_browser">在浏览器中打开</string>
+    <string name="downloading">正在下载…</string>
+    <string name="could_not_download">无法下载文件</string>
+    <string name="could_not_download_named">无法下载“%1$s”</string>
+    <string name="download_refused">实例返回了 %1$s。</string>
+    <string name="download_lost">下载中断了，请重试。</string>
+    <string name="download_not_saved">文件无法写入该位置，请换一个位置。</string>
+    <string name="download_too_many">同时下载的文件太多，请先保存或取消前面的文件。</string>
+    <string name="download_gone">文件已不在这台设备上，请重新下载。</string>
+    <string name="download_no_picker">此设备没有可用来保存文件的应用。</string>
     <string name="not_signed_in_title">未登录 %1$s</string>
     <string name="not_signed_in_message">请先在 Hatch 中登录该实例，再重新打开链接。</string>
     <string name="widget_name">App 小组件</string>
