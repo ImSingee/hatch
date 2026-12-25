@@ -217,6 +217,14 @@ central server and replaces itself after the user agreed
 (`clients/desktop/README.md`, "Updates"). That is an installation on one
 computer: no instance knows it, so there is no RPC and no CLI command.
 
+## The application of one App: device-bound exception
+
+The macOS app makes an application of one App on the computer it runs on, with
+the App's name and icon, opens it and removes it (`hatch.host.standalone.*`,
+`docs/platform-ui-host.md`; `clients/desktop/README.md`, "The application of
+one App"). It is a bundle in that user's `~/Applications`, signed there for
+that Mac alone. No instance knows of it, so there is no RPC and no CLI command.
+
 ## Notification center: CLI only, no Agent Tool
 
 `hatch notification ...` (history, test/send/update/recall/delete/respond/retry, sources, APNs status and keys,

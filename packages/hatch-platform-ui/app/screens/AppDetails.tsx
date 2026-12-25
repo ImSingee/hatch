@@ -36,6 +36,7 @@ import {
 } from '@hatch/ui';
 import type { AppSummary } from '../core/apps';
 import { oneAtATime } from '../core/promises';
+import { ApplicationSection } from './Application';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import { RetryNote } from './notification-parts';
@@ -185,12 +186,21 @@ export function AppDetails(props: {
         when={app()}
         else={
           failed() ? (
-            <EmptyState
-              icon={IconAlertTriangle}
-              title={t('appDetails.loadFailed')}
-              description={errorText(failed())}
-              action={{ label: t('app.retry'), onPress: read }}
-            />
+            <Stack gap="xl" align="stretch">
+              <EmptyState
+                icon={IconAlertTriangle}
+                title={t('appDetails.loadFailed')}
+                description={errorText(failed())}
+                action={{ label: t('app.retry'), onPress: read }}
+              />
+              {/* An App that is gone leaves its application behind. */}
+              {ctx.host.standalone ? (
+                <ApplicationSection
+                  host={ctx.host.standalone}
+                  app={{ id: props.appId }}
+                />
+              ) : null}
+            </Stack>
           ) : (
             <Skeleton lines={4} />
           )
@@ -264,6 +274,9 @@ export function AppDetails(props: {
                 />
               </List>
             </Section>
+            {ctx.host.standalone ? (
+              <ApplicationSection host={ctx.host.standalone} app={current()} />
+            ) : null}
             {download ? (
               <Section title={t('appDetails.download')}>
                 <List>

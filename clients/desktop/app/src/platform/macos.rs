@@ -464,6 +464,16 @@ impl Credentials for Keychain {
     }
 }
 
+/// [`credentials`], for a process that never has the system ask the user:
+/// what the system would ask about is refused.
+pub fn silent_credentials(service: &str) -> Result<Arc<dyn Credentials>, String> {
+    use security_framework::os::macos::keychain::SecKeychain;
+    let quiet = SecKeychain::disable_user_interaction().map_err(|e| format!("Keychain: {e}"))?;
+    // For as long as the process runs.
+    std::mem::forget(quiet);
+    Ok(credentials(service))
+}
+
 pub fn credentials(service: &str) -> Arc<dyn Credentials> {
     Arc::new(Keychain {
         service: service.to_owned(),
