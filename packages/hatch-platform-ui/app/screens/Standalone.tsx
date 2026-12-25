@@ -105,9 +105,14 @@ function keepingChoice(push: HostPush, userId: string): HostPush {
  * first time. Then, once: where Settings is, as nothing on screen shows it. */
 async function welcome(host: HostApi, userId: string, name: string) {
   const { push } = host;
-  if (push && (await Storage.getItem(pushKey(userId))) !== 'off') {
-    const state = await push.get();
-    if (!state.enabled && state.permission !== 'denied') await push.set(true);
+  try {
+    if (push && (await Storage.getItem(pushKey(userId))) !== 'off') {
+      const state = await push.get();
+      if (!state.enabled && state.permission !== 'denied') await push.set(true);
+    }
+  } catch (error) {
+    // Settings shows them off; the next start tries again.
+    console.warn(`platform-ui: notifications not on: ${String(error)}`);
   }
   if (await Storage.getItem(NOTED)) return;
   Toast.show({ title: t('standalone.settingsNote', { name }), duration: 12 });

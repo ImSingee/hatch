@@ -58,6 +58,8 @@ function start(options: {
   delay?: () => number;
   /** As an iPhone app, with what the system says about notifications. */
   phone?: { permission: string; enabled?: boolean };
+  /** The system does not say what it allows. */
+  pushFails?: boolean;
   /** What this device kept from before. */
   storage?: Record<string, string>;
 }): Promise<App> {
@@ -110,7 +112,10 @@ function start(options: {
         'hatch.host.apps.open': () => ({ sessionId: `s${++sessions}` }),
         'hatch.host.apps.attach': { attached: true },
         'hatch.host.apps.close': null,
-        'hatch.host.push.get': () => ({ ...push }),
+        'hatch.host.push.get': () => {
+          if (options.pushFails) throw new Error('no answer');
+          return { ...push };
+        },
         'hatch.host.push.set': (request: unknown) => {
           push.enabled = (request as { enabled: boolean }).enabled;
           push.permission = 'granted';
@@ -324,6 +329,13 @@ test('asks nothing of a user who does not allow notifications', async () => {
     'text:Settings are behind a long press on the Seed swap icon.',
   );
   expect(calls(app, 'push.set')).toEqual([]);
+});
+
+test('says where Settings is although notifications fail', async () => {
+  const app = await start({ phone: { permission: 'prompt' }, pushFails: true });
+  await app.waitFor(
+    'text:Settings are behind a long press on the Seed swap icon.',
+  );
 });
 
 test('has a way to Settings wherever the App itself does not show', async () => {
