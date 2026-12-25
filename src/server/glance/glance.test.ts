@@ -735,6 +735,37 @@ describe('Live Activities', () => {
     expect(pushes.map((push) => push.deviceToken)).toEqual([TOKEN.a]);
   });
 
+  it("keep to a device's own App when it is made for one", async () => {
+    await seed(['live-activity'], ['live-activity']);
+    await seedApp('other', SECRET, ['live-activity'], ['live-activity']);
+    // `d1` is Hatch, `d2` an app made for `other`.
+    await db
+      .update(schema.notificationDestinations)
+      .set({ onlyAppId: 'other' })
+      .where(eq(schema.notificationDestinations.id, 'd2'));
+    await glance.registerGlanceTokens('s1', { pushToStartToken: TOKEN.start1 });
+    await glance.registerGlanceTokens('s2', { pushToStartToken: TOKEN.start2 });
+    const tokens = () => pushes.splice(0).map((push) => push.deviceToken);
+    const mine = await glance.startLiveActivity(APP, startInput(), deps);
+    expect(tokens()).toEqual([TOKEN.start1]);
+    const theirs = await glance.startLiveActivity('other', startInput(), deps);
+    expect(tokens().sort()).toEqual([TOKEN.start1, TOKEN.start2]);
+
+    // Update tokens it holds, and ones it registers late, follow the same rule.
+    for (const [app, id, token, reached] of [
+      [APP, mine.activity.id, TOKEN.a, []],
+      ['other', theirs.activity.id, TOKEN.b, [TOKEN.b]],
+    ] as const) {
+      const activityId = id;
+      await glance.registerLiveActivityToken('s2', { activityId, token }, deps);
+      expect(tokens()).toEqual([]);
+      await glance.updateLiveActivity(app, { id, data: { eta: '1' } }, deps);
+      expect(tokens()).toEqual(reached);
+      await glance.registerLiveActivityToken('s2', { activityId, token }, deps);
+      expect(tokens()).toEqual(reached);
+    }
+  });
+
   it('catch up a late token only while the App may still update it', async () => {
     await seed(['live-activity'], ['live-activity']);
     const started = async () => {

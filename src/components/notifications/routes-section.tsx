@@ -82,10 +82,16 @@ function useTargets() {
               group: t('notifications.destinations.title'),
               items: destinations.map((destination) => ({
                 value: `destination:${destination.id}`,
-                label: t('notifications.routes.targetOption', {
-                  name: destination.name,
-                  type: t(DESTINATION_TYPE_LABEL[destination.type]),
-                }),
+                label: destination.device?.onlyApp
+                  ? t('notifications.destinations.onlyAppOption', {
+                      name: destination.name,
+                      app: destination.device.onlyApp.name,
+                    })
+                  : t('notifications.routes.targetOption', {
+                      name: destination.name,
+                      type: t(DESTINATION_TYPE_LABEL[destination.type]),
+                    }),
+                disabled: Boolean(destination.device?.onlyApp),
               })),
             },
           ]

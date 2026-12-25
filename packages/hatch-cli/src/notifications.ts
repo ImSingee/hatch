@@ -435,6 +435,12 @@ const table = (lines: string[][]) => {
     .join('\n');
 };
 
+/** The one App a device hears from, when its iOS app is made for one. */
+function onlyAppText(device: Row | undefined): string {
+  const app = device?.onlyApp as Row | undefined;
+  return app ? `only App ${field(app, 'slug')}` : '';
+}
+
 /** Why a device cannot be pushed to, when it lacks an APNs key. */
 function pushProblem(device: Row | undefined): string {
   switch (field(device, 'pushCredential')) {
@@ -588,6 +594,7 @@ function destinationLines(response: Record<string, unknown>, key: string) {
           field(row.device as Row, 'userName'),
           field(row.device as Row, 'environment'),
           field(row.device as Row, 'topic'),
+          onlyAppText(row.device as Row | undefined),
           pushProblem(row.device as Row | undefined),
         ]
           .filter(Boolean)
