@@ -45,6 +45,7 @@ import {
 import type { PaneFold } from '@hatch/ui/surfaces';
 import { sessionOf } from '../core/app-sessions';
 import { linkNotOpened } from '../core/errors';
+import { LANGUAGES } from '../core/account';
 import type { Language } from '../core/account';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
@@ -91,6 +92,14 @@ function oncePerToken(report: (token: string) => void) {
   };
 }
 
+/** The language the host kept of the user, for as long as the instance has
+ * not said theirs; `undefined` from a host that keeps none. */
+function keptLanguage(host: HostApi): Language | null | undefined {
+  const { language } = host.hello;
+  if (language === undefined) return undefined;
+  return LANGUAGES.find((known) => known === language) ?? null;
+}
+
 /** `make()` the first time `get` is called, the same value after; `made`
  * without making it. `made` is not a signal: a computation that reads it
  * does not run again when the value is made, so it must also read a
@@ -131,6 +140,8 @@ function Signed(props: {
   languages: () => readonly string[];
   /** Shows the UI in a language; `null` follows the device. */
   showIn: (language: Language | null) => void;
+  /** The language shown already, when the host kept one. */
+  kept: Language | null | undefined;
 }) {
   const { host, session } = props;
   const instance = new Instance({
@@ -166,7 +177,7 @@ function Signed(props: {
     platform.desktop ? 'desktop' : 'mobile',
   );
   // The user's language on every client; the device's until it is read.
-  const language = createLanguage(ctx, props.showIn);
+  const language = createLanguage(ctx, props.showIn, props.kept);
   void language.load();
   cleanup(language.dispose);
   // Settings on the web changes the first two, an App's Manage the Apps.
@@ -179,7 +190,15 @@ function Signed(props: {
   );
   void notifications.reload();
   void notifications.refreshRead();
-  cleanup(notifications.follow());
+  cleanup(
+    notifications.follow({
+      // Picked on another device, or on a page over the sections: the host
+      // draws what lies around it. The desktop host follows it by itself.
+      onThemeChanged: platform.desktop
+        ? undefined
+        : () => host.themeChanged?.(),
+    }),
+  );
   cleanup(notifications.dispose);
   // The Desk first, as on the Web and in the Mobile app.
   const section = signal('desk');
@@ -519,6 +538,10 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
   const announcements = signal<readonly HostAnnouncement[]>([]);
   /** The language the signed-in user picked, over the device's. */
   const picked = signal<Language | null>(null);
+  const showIn = (language: Language | null) => {
+    picked.set(language);
+    showLanguage(language);
+  };
   const languages = () => {
     const own = picked();
     return [...(own ? [own] : []), ...localeSettings().languages, locale()];
@@ -572,6 +595,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
       .connect()
       .then(async (host) => {
         if (!current) return;
+        showIn(keptLanguage(host) ?? null);
         const remove = host.onSessionChanged((session) => {
           if (!current) return;
           changed = true;
@@ -652,10 +676,6 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
             const current = signedIn();
             if (!current) return undefined;
             const { host, session } = current;
-            const showIn = (language: Language | null) => {
-              picked.set(language);
-              showLanguage(language);
-            };
             const token = () => {
               // A new token for the same user and instance only: once the
               // host switches, this instance never sees another's.
@@ -677,6 +697,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
                 token={token}
                 expired={expired}
                 showIn={showIn}
+                kept={keptLanguage(host)}
               />
             ) : (
               <Signed
@@ -688,6 +709,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
                 openUrl={openUrl}
                 languages={languages}
                 showIn={showIn}
+                kept={keptLanguage(host)}
                 token={token}
                 expired={expired}
               />

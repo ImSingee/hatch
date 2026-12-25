@@ -150,7 +150,13 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
         if let trust = trusts[origin] { return trust }
         let trust = InstanceTrust(
             directory: directories.instance(origin), makeStore: { try NshStore(directory: $0) })
-        trust.revoking = { [weak self] in self?.shell?.trustRevoked(origin) }
+        trust.revoking = { [weak self] revocations in
+            guard let self else { return }
+            let packages = appPackages(for: origin)
+            let revoked = { (running: RunningPackage) in await packages.revoked(running, revocations: revocations) }
+            headless.endRevoked(origin, revoked)
+            shell?.trustRevoked(origin, revocations: revocations, app: revoked)
+        }
         trusts[origin] = trust
         return trust
     }
@@ -224,7 +230,15 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
         if case .signedIn(let origin) = role { Task { await glance.sync(origin) } }
     }
 
+    /// The language the last user chose is kept while someone is signed in
+    /// to a saved instance; the next user's screens follow the device.
+    func forgetLanguage() {
+        if !instances.anySignedIn { HostText.language = nil }
+    }
+
     func instanceHost(signInEnded attemptId: String, outcome: String) {
+        // One that failed may have dropped the session it was to replace.
+        forgetLanguage()
         shell?.signInEnded(attemptId, outcome: outcome)
     }
 
@@ -239,6 +253,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
     }
 
     func instanceHost(signedOut origin: String) {
+        forgetLanguage()
         let instance = directories.instance(origin)
         let apps = directories.apps(origin)
         Task.detached(priority: .utility) {
@@ -249,7 +264,10 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
         }
     }
 
-    func instanceHost(expired origin: String) { ended(origin) }
+    func instanceHost(expired origin: String) {
+        forgetLanguage()
+        ended(origin)
+    }
 
     func instanceHost(replaced origin: String) { ended(origin) }
 

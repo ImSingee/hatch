@@ -290,6 +290,21 @@ test('says why the host could not open an App, and tries again', async () => {
   expect(calls(app, 'apps.close')).toEqual([]);
 });
 
+test('points to the browser when another site answered in place of an App', async () => {
+  const app = await openApps({
+    host: host(['apps.open', 'apps.close', 'url.open'], {
+      'hatch.host.apps.open': {
+        error: { code: 'page_refused', message: 'Led to another site.' },
+      },
+      'hatch.host.url.open': { opened: true },
+    }),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor(
+    'text:Another site answered in place of the App, such as a sign-in page in front of the instance. Open it in your browser instead.',
+  );
+});
+
 test('tells an App an old instance cannot show here from one without a page', async () => {
   const app = await openApps({
     network: oldInstance(),

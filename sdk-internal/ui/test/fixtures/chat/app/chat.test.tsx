@@ -415,3 +415,29 @@ for (const platform of ['ios', 'macos'] as const) {
     expect(viewable()).not.toContain('m39');
   });
 }
+
+test('a reply or a question the Markdown reader cannot show keeps its words', async () => {
+  const app = await open('./unreadable.tsx', { platform: 'ios' });
+  const source = '- <!-- old\n1. Update now';
+  // The reader fails on it: the reply, still streaming, and the question.
+  expect(app.texts().filter((text) => text === source)).toHaveLength(2);
+  await app.press('label:Show deep');
+  expect(app.texts().some((text) => text.endsWith('> deep'))).toBe(true);
+  // A text that turns out unreadable as it streams in shows its source soon.
+  await app.press('label:Show definition');
+  await app.waitUntil(
+    () => app.texts().filter((text) => text === source).length === 1,
+  );
+  await app.press('label:Show fails');
+  await app.waitUntil(
+    () => app.texts().filter((text) => text === source).length === 2,
+  );
+  // What is not finished may be blank for now: the start of a code block.
+  await app.press('label:Show fence');
+  await app.waitUntil(() => !app.shows('text:```'));
+  await app.press('label:Finish');
+  await app.press('label:Show comment');
+  expect(app.shows('text:<!-- only a note -->')).toBe(true);
+  await app.press('label:Show definition');
+  expect(app.shows('text:[a]: https://example.com')).toBe(true);
+});

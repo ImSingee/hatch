@@ -357,12 +357,19 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         if (instances.expire(origin, token)) startEngine(Role.Picker)
     }
 
+    /** Ends the running Apps of [origin] whose release key was revoked. */
+    private fun endRevokedApps(origin: String, revocations: String?) {
+        val apps = engine?.takeIf { (it.role as? Role.SignedIn)?.origin == origin }?.apps ?: return
+        scope.launch { apps.endRevoked { appPackages(origin).revoked(it, revocations) } }
+    }
+
     /** The instance's one trust store. */
     private fun trust(origin: String): InstanceTrust =
         trusts.getOrPut(origin) {
             InstanceTrust(
                 BuiltInPlatformUi.instanceFiles(app, origin),
                 scratch = File(app.cacheDir, "trust-scratch"),
+                revoking = { revocations -> endRevokedApps(origin, revocations) },
                 makeStore = ::NshStore,
             )
         }
@@ -381,6 +388,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         if (role !is Role.SignedIn) {
             // No widget runs now: what those of an account signed out of, removed or expired kept goes.
             scope.launch { widgetData.sweep(::signedInUser) }
+            forgetLanguage()
         }
         val screen = screen ?: return
         if (role !is Role.SignedIn) return run(role, screen, PlatformUiChoice.BuiltIn)
@@ -406,6 +414,14 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         }
     }
 
+    /**
+     * The language the last user chose is kept while someone is signed in to
+     * a saved instance; the next user's screens follow the device.
+     */
+    private fun forgetLanguage() {
+        if (!instances.anySignedIn) HostText.language = null
+    }
+
     private fun signedInUser(origin: String): String? = instances.session(origin)?.second?.id
 
     private fun stopEngine(keepSignIn: Boolean = false) {
@@ -413,9 +429,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         schedule = null
         engine?.stop(keepSignIn)
         engine = null
-        // The next engine shows neither until it read them.
+        // The next engine is light until it read a dark theme.
         screen?.setDark(false)
-        HostText.language = null
     }
 
     private fun run(role: Role, screen: ShellActivity, choice: PlatformUiChoice) {
@@ -534,8 +549,12 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     }
 
     override fun signInEnded(attemptId: String, outcome: String) {
+        // One that failed may have dropped the session it was to replace.
+        forgetLanguage()
         engine?.host?.signInEnded(attemptId, outcome)
     }
+
+    override fun signedOut(origin: String) = forgetLanguage()
 
     override suspend fun willSignOut(origin: String, token: String?) {
         opens.drop(origin)
@@ -552,6 +571,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     }
 
     override fun expired(origin: String) {
+        forgetLanguage()
         opens.drop(origin)
     }
 
@@ -591,6 +611,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         screen.startActivity(Intent(screen, NoticesActivity::class.java))
         return true
     }
+
+    override val language: String?
+        get() = HostText.language
 
     override fun languageChanged(language: String?) {
         HostText.language = language

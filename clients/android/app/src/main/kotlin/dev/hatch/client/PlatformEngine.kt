@@ -154,7 +154,8 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
     private val appScope = CoroutineScope(shell.scope.coroutineContext + SupervisorJob(shell.scope.coroutineContext[Job]))
 
     /** The App sessions of a signed-in engine (`apps.open`), and what starts them. */
-    private var apps: AppSessions? = null
+    var apps: AppSessions? = null
+        private set
     private var launcher: AppLauncher? = null
 
     /**

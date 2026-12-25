@@ -92,7 +92,8 @@ class ShellRootTest {
             assertEquals("app", back { section.visibility = View.VISIBLE })
             // The platform UI's page over the App, whose back previews the App: the page still goes, then the App's own.
             assertEquals("platform", back { section.visibility = View.GONE; platform.preview = { section.visibility = View.VISIBLE } })
-            assertEquals("app", back())
+            // Before Android 14 a gesture has no preview: the App shows once the page is gone.
+            assertEquals("app", back { section.visibility = View.VISIBLE })
             assertEquals("platform", back { app.want(false) })
         }
     }

@@ -106,6 +106,11 @@ class VirtualClock : HostClock {
 }
 
 class RecordingDelegate : InstanceHostDelegate {
+    /** Asked as a sign-out ended: nothing else says so without an engine. */
+    var onSignedOut: () -> Unit = {}
+
+    override fun signedOut(origin: String) = onSignedOut()
+
     val started = mutableListOf<Role>()
     val ended = mutableListOf<Pair<String, String>>()
     val signedOut = mutableListOf<String>()
