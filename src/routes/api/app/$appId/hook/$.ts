@@ -10,10 +10,12 @@ import {
   proxyAppRequest,
 } from '~server/apps/runtime';
 import { authenticateAppWebhook } from '~server/apps/webhook-auth';
+import { HATCH_BODY_MODE_HEADER } from '~server/secrets';
 
 /**
  * Plain HTTP webhook ingress. Platform mode accepts native platform credentials
- * or the legacy per-App secret and signs raw bytes. None mode is public and
+ * or the legacy per-App secret and signs raw bytes, or the method and path of
+ * a streamed upload (`x-hatch-body: streamed`). None mode is public and
  * unsigned. Both modes strip platform credentials before authored code runs.
  */
 export async function handle(
@@ -110,6 +112,9 @@ export async function handle(
       // vetted it (the secret itself is never forwarded). Absent only for apps
       // deployed before signing keys existed — they redeploy to gain one.
       signWithSecret: app.signingSecret ?? undefined,
+      ...(request.headers.get(HATCH_BODY_MODE_HEADER) === 'streamed'
+        ? { streamedUpload: true }
+        : {}),
     });
   } catch (error) {
     return fail(error);
