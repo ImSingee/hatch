@@ -235,7 +235,11 @@ async function receivePhoto(request: Request): Promise<Response> {
   (200 MiB when you leave it out). Do not collect it with `arrayBuffer()`; write
   it to `STORAGE_DIR` as it comes.
 - When the sender stops midway the stream fails. So write to a temporary name
-  and rename it at the end, as above; then no half a file is left behind.
+  and rename it at the end, as above; then no half a file passes for a whole
+  one.
+- A backend that is stopped midway (a deploy, a restart) cannot remove its
+  `.part` file. At startup delete those older than two hours: no upload takes
+  that long, and a newer one may belong to the instance being replaced.
 - The signature covers method and path, **not the body or its headers**. The
   sender is an authenticated user of the platform, or the App named by
   `upload.appId` when `upload.via` is `'app'`. Check the content yourself before

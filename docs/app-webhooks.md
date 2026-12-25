@@ -71,11 +71,17 @@ sets the App's own size limit (200 MiB by default).
 - The App cannot send the caller elsewhere: `Location` is dropped from its
   answer as from every other, and the caller's credentials never reach it. A
   native client that uploads must still follow no redirect.
-- Time: the platform gives up when no byte arrived for five minutes, and when
-  the App has not answered five minutes after the last one. One request may take
-  an hour in all, for every route of the platform (Node's `requestTimeout`, five
-  minutes by default; set in `patches/nitro@*.patch`). A proxy in front of the
-  platform has limits of its own.
+- Time: three limits, and none on the whole exchange.
+  - Until the App answers, the platform gives up when no byte arrived for five
+    minutes, and when the App has sent no response headers five minutes after
+    the last one.
+  - Receiving a request may take an hour, on every route of the platform
+    (Node's `requestTimeout`, five minutes by default; set in
+    `patches/nitro@*.patch`). It ends with the last byte of the upload, so the
+    wait for the App's answer comes on top.
+  - The body of the App's answer has no limit.
+
+  A proxy in front of the platform has limits of its own.
 
 ## CLI
 
