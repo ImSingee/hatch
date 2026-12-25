@@ -254,6 +254,7 @@ fn host_in(folder: &Path, origin: &str, io: &tokio::runtime::Runtime) -> Arc<Des
         platform: "windows".into(),
         links: true,
         notifications: false,
+        app: None,
     };
     let shell = DesktopShell::new(Paths::at(folder.join("data")), None);
     let runtime = io.handle().clone();

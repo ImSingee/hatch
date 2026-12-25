@@ -7,7 +7,11 @@
 //! use. A profile is named under [`PROFILE_ID`], never under [`BUNDLE_ID`]
 //! itself: the development build of the Tauri app this host
 //! replaced uses `app.hatch.desktop.dev`.
+//!
+//! The application of one App ([`hatch_desktop_core::standalone`]) is a
+//! separate copy as well, named after its bundle id.
 
+use hatch_desktop_core::standalone;
 use std::path::{Path, PathBuf};
 
 /// The id the host's data and credentials are named after.
@@ -17,13 +21,33 @@ pub const BUNDLE_ID: &str = "app.hatch.desktop";
 /// which `scripts/bundle-macos.sh --profile` also gives the app bundle.
 pub const PROFILE_ID: &str = "app.hatch.desktop.next";
 
+/// Whose data and credentials a process uses.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Identity {
+    Released,
+    Profile(String),
+    /// The application of one App, by its bundle id.
+    App(String),
+}
+
+impl Identity {
+    /// The id its data and credentials are named after.
+    pub fn id(&self) -> String {
+        match self {
+            Self::Released => BUNDLE_ID.to_owned(),
+            Self::Profile(profile) => format!("{PROFILE_ID}.{profile}"),
+            Self::App(id) => id.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Paths {
     root: PathBuf,
     /// Where the Tauri app of the same id kept its settings, if the system
     /// says: the app starts without.
     before: Option<PathBuf>,
-    profile: Option<String>,
+    identity: Identity,
 }
 
 /// A profile name: 1 to 32 of `a-z`, `0-9` and `-`.
@@ -37,19 +61,32 @@ pub fn valid_profile(name: &str) -> bool {
 /// The profile a development run takes when nothing names one.
 pub const DEVELOPMENT_PROFILE: &str = "dev";
 
-/// The profile this copy runs: the one its app bundle's id names
-/// (`app.hatch.desktop.next.<profile>`, `scripts/bundle-macos.sh
+/// The profile an id under [`PROFILE_ID`] names.
+fn profile_in(id: &str) -> Option<&str> {
+    id.strip_prefix(PROFILE_ID)?.strip_prefix('.')
+}
+
+/// The copy this process runs. The application of an App is its own copy,
+/// whatever the variable says. Otherwise the profile its app bundle's id
+/// names (`app.hatch.desktop.next.<profile>`, `scripts/bundle-macos.sh
 /// --profile`), else `HATCH_DESKTOP_PROFILE`, else [`DEVELOPMENT_PROFILE`]
 /// for a `development` run (`cargo run`: [`crate::platform::development_run`]),
 /// so only the released app uses the released data and credentials. The
 /// bundle wins so a development app keeps its own data and credentials
 /// however it is started; a variable that names another profile is refused
-/// rather than ignored.
-pub fn profile_for(
+/// rather than ignored. An app with any other id is refused: it is not the
+/// released one, whose data it would use.
+pub fn identity_for(
     bundle_id: Option<&str>,
     variable: Result<String, std::env::VarError>,
     development: bool,
-) -> Result<Option<String>, String> {
+) -> Result<Identity, String> {
+    if let Some(id) = bundle_id
+        && let Some(owner) = standalone::owner_of(id)
+        && (owner == BUNDLE_ID || profile_in(owner).is_some_and(valid_profile))
+    {
+        return Ok(Identity::App(id.to_owned()));
+    }
     let variable = match variable {
         Ok(name) => Some(name).filter(|name| !name.is_empty()),
         Err(std::env::VarError::NotPresent) => None,
@@ -58,9 +95,13 @@ pub fn profile_for(
             return Err("HATCH_DESKTOP_PROFILE is not valid Unicode".into());
         }
     };
-    let bundled = bundle_id
-        .and_then(|id| id.strip_prefix(PROFILE_ID))
-        .and_then(|rest| rest.strip_prefix('.'));
+    let bundled = bundle_id.and_then(profile_in);
+    if let Some(id) = bundle_id
+        && bundled.is_none()
+        && id != BUNDLE_ID
+    {
+        return Err(format!("{id:?} is not the bundle id of a Hatch app"));
+    }
     match (bundled, variable) {
         (Some(bundled), _) if !valid_profile(bundled) => Err(format!(
             "the app's bundle id names the profile {bundled:?}, which is not 1 to 32 of a-z, 0-9 and -"
@@ -68,35 +109,28 @@ pub fn profile_for(
         (Some(bundled), Some(variable)) if variable != bundled => Err(format!(
             "HATCH_DESKTOP_PROFILE {variable:?} differs from the profile {bundled:?} the app's bundle id names"
         )),
-        (Some(bundled), _) => Ok(Some(bundled.to_owned())),
-        (None, None) if development => Ok(Some(DEVELOPMENT_PROFILE.to_owned())),
-        (None, variable) => Ok(variable),
-    }
-}
-
-/// The id a profile's data and credentials are named after.
-fn id(profile: Option<&str>) -> String {
-    match profile {
-        Some(profile) => format!("{PROFILE_ID}.{profile}"),
-        None => BUNDLE_ID.to_owned(),
+        (Some(bundled), _) => Ok(Identity::Profile(bundled.to_owned())),
+        (None, None) if development => Ok(Identity::Profile(DEVELOPMENT_PROFILE.to_owned())),
+        (None, None) => Ok(Identity::Released),
+        (None, Some(variable)) => Ok(Identity::Profile(variable)),
     }
 }
 
 impl Paths {
-    /// The data directory of the system's convention, for `profile`.
-    pub fn for_profile(profile: Option<String>) -> Result<Self, String> {
-        if let Some(name) = &profile
+    /// The data directory of the system's convention, for `identity`.
+    pub fn of(identity: Identity) -> Result<Self, String> {
+        if let Identity::Profile(name) = &identity
             && !valid_profile(name)
         {
             return Err(format!(
                 "HATCH_DESKTOP_PROFILE {name:?} is not 1 to 32 of a-z, 0-9 and -"
             ));
         }
-        let id = id(profile.as_deref());
+        let id = identity.id();
         Ok(Self {
             root: data_home()?.join(&id),
             before: settings_home().map(|home| home.join(&id)),
-            profile,
+            identity,
         })
     }
 
@@ -106,7 +140,7 @@ impl Paths {
         Self {
             before: Some(root.clone()),
             root,
-            profile: None,
+            identity: Identity::Released,
         }
     }
 
@@ -117,30 +151,30 @@ impl Paths {
     /// The id the system knows this copy by, and the name it shows.
     #[cfg(windows)]
     pub fn app_id(&self) -> (String, String) {
-        let name = match &self.profile {
-            Some(profile) => format!("Hatch ({profile})"),
-            None => "Hatch".into(),
+        let name = match &self.identity {
+            Identity::Profile(profile) => format!("Hatch ({profile})"),
+            _ => "Hatch".into(),
         };
-        (id(self.profile.as_deref()), name)
+        (self.identity.id(), name)
     }
 
     /// Whether this is the released app's own copy.
     #[cfg(windows)]
     pub fn is_released(&self) -> bool {
-        self.profile.is_none()
+        self.identity == Identity::Released
     }
 
     /// Whether an app with `bundle_id` runs this copy when no variable names
     /// one.
     #[cfg(any(windows, test))]
     pub fn is_default_of(&self, bundle_id: Option<&str>, development: bool) -> bool {
-        let default = profile_for(bundle_id, Err(std::env::VarError::NotPresent), development);
-        default.is_ok_and(|profile| profile == self.profile)
+        let default = identity_for(bundle_id, Err(std::env::VarError::NotPresent), development);
+        default.is_ok_and(|identity| identity == self.identity)
     }
 
     /// The service name the credentials are kept under.
     pub fn credentials_service(&self) -> String {
-        format!("{}.credentials", id(self.profile.as_deref()))
+        format!("{}.credentials", self.identity.id())
     }
 
     /// Holds this copy for the calling process until the returned file is
@@ -163,6 +197,20 @@ impl Paths {
                 Err(format!("{} could not be locked: {e}", path.display()))
             }
         }
+    }
+
+    /// The id the data and the credentials are named after.
+    #[cfg(target_os = "macos")]
+    pub fn id(&self) -> String {
+        self.identity.id()
+    }
+
+    /// Where Hatch says it is, for the launchers of its applications
+    /// (`macos/launcher`): its bundle's path, and a bookmark that follows
+    /// the bundle when it moves.
+    #[cfg(target_os = "macos")]
+    pub fn location_files(&self) -> (PathBuf, PathBuf) {
+        (self.root.join("app-path"), self.root.join("app-bookmark"))
     }
 
     /// The instance list (no secrets).
@@ -315,7 +363,8 @@ fn data_home() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
+    use hatch_desktop_core::standalone::StandaloneApp;
+    use std::collections::HashSet;
 
     #[test]
     fn storage_no_saved_instance_names_is_deleted() {
@@ -362,38 +411,73 @@ mod tests {
         let held = paths.lock().unwrap().expect("free");
         assert!(paths.lock().unwrap().is_none(), "a second holder");
         drop(held);
-        // A process another test started meanwhile has the file open too
-        // until it runs its program.
-        let limit = Instant::now() + Duration::from_secs(5);
-        while paths.lock().unwrap().is_none() {
-            assert!(Instant::now() < limit, "free once the first lets go");
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        // A process another test starts just now has the lock too, until its
+        // own program runs.
+        let free = (0..200).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            paths.lock().unwrap().is_some()
+        });
+        assert!(free, "free once the first lets go");
     }
 
     #[test]
     fn a_profile_is_a_separate_copy() {
-        assert!(Paths::for_profile(Some("../x".into())).is_err());
-        assert!(Paths::for_profile(Some(String::new())).is_err());
-        assert!(Paths::for_profile(Some("UPPER".into())).is_err());
-        let main = Paths::for_profile(None).unwrap();
-        let profile = Paths::for_profile(Some("acceptance-1".into())).unwrap();
-        assert_ne!(main.root(), profile.root());
+        assert!(Paths::of(profile("../x")).is_err());
+        assert!(Paths::of(profile("")).is_err());
+        assert!(Paths::of(profile("UPPER")).is_err());
+        let main = Paths::of(Identity::Released).unwrap();
+        let copy = Paths::of(profile("acceptance-1")).unwrap();
+        assert_ne!(main.root(), copy.root());
         assert!(main.root().ends_with("app.hatch.desktop"));
-        assert!(
-            profile
-                .root()
-                .ends_with("app.hatch.desktop.next.acceptance-1")
-        );
+        assert!(copy.root().ends_with("app.hatch.desktop.next.acceptance-1"));
         assert_eq!(main.credentials_service(), "app.hatch.desktop.credentials");
         assert_eq!(
-            profile.credentials_service(),
+            copy.credentials_service(),
             "app.hatch.desktop.next.acceptance-1.credentials"
         );
         // The Tauri app's development build keeps its data in
         // `app.hatch.desktop.dev`; the `dev` profile must not.
-        let dev = Paths::for_profile(Some("dev".into())).unwrap();
+        let dev = Paths::of(profile("dev")).unwrap();
         assert!(!dev.root().ends_with("app.hatch.desktop.dev"));
+    }
+
+    fn profile(name: &str) -> Identity {
+        Identity::Profile(name.into())
+    }
+
+    /// The application of an App shares nothing with the Hatch it belongs
+    /// to, nor with another App's.
+    #[test]
+    fn the_application_of_an_app_is_a_copy_of_its_own() {
+        let app = |id: &str| StandaloneApp {
+            origin: "https://a.example.com".into(),
+            id: id.into(),
+            slug: "todo".into(),
+            name: "Todo".into(),
+        };
+        let (acc, other) = ("app.hatch.desktop.next.acc", Ok("acc".into()));
+        let copies = [
+            identity_for(Some(BUNDLE_ID), unset(), false).unwrap(),
+            identity_for(Some(acc), unset(), false).unwrap(),
+            identity_for(Some(&app("a1").bundle_id(BUNDLE_ID)), unset(), false).unwrap(),
+            identity_for(Some(&app("a2").bundle_id(BUNDLE_ID)), unset(), false).unwrap(),
+            // Whatever the variable of the Hatch that started it says.
+            identity_for(Some(&app("a1").bundle_id(acc)), other, false).unwrap(),
+        ]
+        .map(|identity| Paths::of(identity).unwrap());
+        let roots: HashSet<_> = copies.iter().map(|copy| copy.root().to_owned()).collect();
+        let services: HashSet<_> = copies.iter().map(Paths::credentials_service).collect();
+        assert_eq!((roots.len(), services.len()), (5, 5));
+
+        // Never the released copy for an app nobody knows.
+        for id in [
+            app("a1").bundle_id("com.example.other"),
+            app("a1").bundle_id("app.hatch.desktop.next.Bad"),
+            app("a1").bundle_id(&app("a2").bundle_id(BUNDLE_ID)),
+            "app.hatch.desktop.app.todo".into(),
+        ] {
+            assert!(identity_for(Some(&id), unset(), false).is_err(), "{id}");
+        }
     }
 
     fn unset() -> Result<String, std::env::VarError> {
@@ -403,50 +487,44 @@ mod tests {
     #[test]
     fn a_development_app_runs_the_profile_its_bundle_names() {
         let id = Some("app.hatch.desktop.next.acc");
-        assert_eq!(profile_for(id, unset(), false), Ok(Some("acc".into())));
+        assert_eq!(identity_for(id, unset(), false), Ok(profile("acc")));
         assert_eq!(
-            profile_for(id, Ok("acc".into()), false),
-            Ok(Some("acc".into()))
+            identity_for(id, Ok("acc".into()), false),
+            Ok(profile("acc"))
         );
         assert_eq!(
-            profile_for(id, Ok(String::new()), false),
-            Ok(Some("acc".into()))
+            identity_for(id, Ok(String::new()), false),
+            Ok(profile("acc"))
         );
-        assert!(profile_for(id, Ok("other".into()), false).is_err());
-        assert!(profile_for(Some("app.hatch.desktop.next.Bad"), unset(), false).is_err());
+        assert!(identity_for(id, Ok("other".into()), false).is_err());
+        assert!(identity_for(Some("app.hatch.desktop.next.Bad"), unset(), false).is_err());
         // The released app and an unbundled binary follow the variable.
         for id in [Some("app.hatch.desktop"), None] {
-            assert_eq!(profile_for(id, unset(), false), Ok(None));
-            assert_eq!(profile_for(id, Ok("x".into()), false), Ok(Some("x".into())));
+            assert_eq!(identity_for(id, unset(), false), Ok(Identity::Released));
+            assert_eq!(identity_for(id, Ok("x".into()), false), Ok(profile("x")));
         }
         // A variable that is not Unicode is refused, not read as unset.
         #[cfg(unix)]
         {
             use std::os::unix::ffi::OsStringExt;
             let bad = std::ffi::OsString::from_vec(vec![0xff]);
-            assert!(profile_for(None, Err(std::env::VarError::NotUnicode(bad)), true).is_err());
+            assert!(identity_for(None, Err(std::env::VarError::NotUnicode(bad)), true).is_err());
         }
         // A development run keeps off the released data unless told a
         // profile; a bundled profile still wins.
-        assert_eq!(profile_for(None, unset(), true), Ok(Some("dev".into())));
+        assert_eq!(identity_for(None, unset(), true), Ok(profile("dev")));
+        assert_eq!(identity_for(None, Ok("x".into()), true), Ok(profile("x")));
         assert_eq!(
-            profile_for(None, Ok("x".into()), true),
-            Ok(Some("x".into()))
-        );
-        assert_eq!(
-            profile_for(Some("app.hatch.desktop.next.acc"), unset(), true),
-            Ok(Some("acc".into()))
+            identity_for(Some("app.hatch.desktop.next.acc"), unset(), true),
+            Ok(profile("acc"))
         );
         // Not a profile id: the prefix must end at a dot.
-        assert_eq!(
-            profile_for(Some("app.hatch.desktop.nextdoor"), unset(), false),
-            Ok(None)
-        );
+        assert!(identity_for(Some("app.hatch.desktop.nextdoor"), unset(), false).is_err());
         // What the system starts, without the variable, for a press on a
         // notification: the copy that sent it, or none.
-        let released = Paths::for_profile(None).unwrap();
-        let acc = Paths::for_profile(Some("acc".into())).unwrap();
-        let dev = Paths::for_profile(Some("dev".into())).unwrap();
+        let released = Paths::of(Identity::Released).unwrap();
+        let acc = Paths::of(profile("acc")).unwrap();
+        let dev = Paths::of(profile("dev")).unwrap();
         assert!(released.is_default_of(Some(BUNDLE_ID), false));
         assert!(!acc.is_default_of(Some(BUNDLE_ID), false));
         assert!(acc.is_default_of(Some("app.hatch.desktop.next.acc"), false));
