@@ -1,0 +1,118 @@
+# One App as an iPhone app of its own
+
+An App can be built as an iPhone app of its own: its own name, icon and bundle
+id, for one App on one instance. It is the iOS client (`clients/ios`) with
+another identity, not another client. The App itself still comes from the
+instance, so deploying a new version of it needs no new build.
+
+You build it, with your own Apple account, and hand it out by TestFlight or ad
+hoc. The platform holds no signing certificate and signs for nobody.
+
+## Make the folder
+
+```sh
+hatch app standalone todo --ios-bundle-id com.example.todo --out todo-ios \
+  --icon todo-1024.png
+```
+
+It writes `hatch-app.json` and `icon.png` and changes nothing on the platform:
+
+```json
+{
+  "version": 1,
+  "app": {
+    "origin": "https://hatch.example.com",
+    "id": "4f1c",
+    "slug": "todo",
+    "name": "Todo"
+  },
+  "name": "Todo",
+  "icon": "icon.png",
+  "ios": { "bundleId": "com.example.todo" }
+}
+```
+
+`app` names the App on its instance; `name` is the name on the Home Screen. The
+folder holds no secret, so it can be kept in a repository. Everything else
+follows from the bundle id:
+
+| What                    | From `com.example.todo`                |
+| ----------------------- | -------------------------------------- |
+| Notification extension  | `com.example.todo.NotificationService` |
+| Widgets                 | `com.example.todo.Widgets`             |
+| Shared Keychain group   | `com.example.todo.shared`              |
+| URL scheme              | `com.example.todo`                     |
+| All of it, Debug builds | the same with `com.example.todo.dev`   |
+
+- The bundle id is yours to choose, once: another one is another app to iOS.
+  Ids under `app.hatch` are refused.
+- Give an icon of 1024 px. The platform keeps App icons up to 256 px, so without
+  `--icon` the app's looks soft. Transparent parts become white.
+- The address must be `https://`. `http://` is taken on this computer
+  (`localhost`, `127.0.0.1`, `[::1]`) for a Debug build in the Simulator, and a
+  Release build refuses it.
+
+## Build it
+
+On a Mac with what `clients/ios/README.md` lists, in a checkout of the Hatch
+version your instance runs:
+
+```sh
+pnpm install --frozen-lockfile
+export HATCH_IOS_TEAM=ABCDE12345
+HATCH_APP_CONFIG=todo-ios clients/ios/scripts/build.sh prepare
+open clients/ios/Hatch.xcodeproj
+```
+
+`prepare` checks the folder and writes `Hatch.xcodeproj` with the app's
+identity. The scheme keeps the name `Hatch`. Each `prepare` sets a higher build
+number (the time, in UTC), as TestFlight wants for each upload. Without
+`HATCH_APP_CONFIG` the next `prepare` makes the project of Hatch again.
+
+The account needs an App ID for each of the three bundle ids: the app with Push
+Notifications and Time Sensitive Notifications, the notification extension with
+Push Notifications, and the widgets. Xcode's automatic signing is expected to
+create them; this has not been tried with a real account.
+
+Then archive (Product → Archive) and distribute:
+
+- **TestFlight** needs an app record in App Store Connect. A build ends after 90
+  days.
+- **Ad hoc** needs each phone's UDID registered, up to 100 iPhones a year.
+
+EAS can run the same `prepare`, with an `app.json`, `eas.json` and workflow of
+your own: those in `clients/ios` name Hatch's project, team and bundle id. The
+folder must lie where `.easignore` uploads it, which `clients/ios/build` is not.
+This path is **untested**.
+
+## Notifications
+
+Apple lets only a key of your team push to your bundle id. Create one (`.p8`) in
+the developer account and add it to the instance; TestFlight and ad hoc builds
+both use the production environment:
+
+```sh
+hatch notification apns-credential add --help
+```
+
+"Keys for other iOS apps" in `docs/notifications.md` has the details. The app
+registers for its one App only (`app_id`), so it gets that App's notifications
+and Live Activities and no others. On an instance too old to limit a device to
+one App it leaves notifications off.
+
+## When to build again
+
+- The name, icon, bundle id or the instance's address change.
+- The instance or the App needs a newer iOS client than the one built in.
+
+A new version of the App needs no build.
+
+## How the build reads it
+
+`clients/ios/scripts/prepare-app.ts` writes `clients/ios/build/app/`: an XcodeGen
+spec that includes `project.yml` and overrides what names the app, the icon set
+and the checked `hatch-app.json`, which the app has in its bundle.
+
+`packages/hatch-platform-api/standalone-app.ts` holds the file's rules for the
+CLI and the build, and `StandaloneApp.swift` those of the app;
+`standalone-app-vectors.json` holds the cases both run.

@@ -37,6 +37,8 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
         KeychainStorage(directory: instancesDirectory).isReadable ? shared : nil
     }
 
+    /// The one App this app is made for; nil in Hatch itself.
+    let standalone = StandaloneApp.bundled(in: .main)
     let transport: HTTPTransport = URLSessionTransport()
     let client: InstanceClient
     let instances: InstanceHost
@@ -47,10 +49,11 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
     /// Each instance's native App packages, opened in its one trust store.
     private var appPackages: [String: AppPackages] = [:]
     private let pushDevice = PushDevice()
-    private(set) lazy var push = PushRegistrar(platform: pushDevice)
+    private(set) lazy var push = PushRegistrar(platform: pushDevice, onlyApp: standalone?.id)
     private let glanceDevice = GlanceDeviceKit()
     private(set) lazy var glance = GlanceCenter(
-        store: KeychainGlanceStore(group: KeychainGlanceStore.sharedGroup()), device: glanceDevice, sessions: self)
+        store: KeychainGlanceStore(group: KeychainGlanceStore.sharedGroup()), device: glanceDevice, sessions: self,
+        onlyApp: standalone?.id)
     private lazy var headless = HeadlessApps(host: self)
     private lazy var taps = GlanceTaps(dispatcher: GlanceActionDispatcher(launcher: headless))
     private var launched = false

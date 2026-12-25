@@ -14,6 +14,7 @@ import { parseGlanceCommand, runGlance } from './glance';
 import { parseDeploymentsCommand, runDeployments } from './deployments';
 import { parseDocsCommand, runDocs } from './docs';
 import { parseRenameCommand, runRename } from './rename';
+import { parseStandaloneCommand, runStandalone } from './standalone';
 import {
   NATIVE_PACKAGE_OPERATIONS,
   parseNativePackageCommand,
@@ -106,6 +107,8 @@ try {
     parseDeploymentsCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'rename')
     parseRenameCommand(args, offset);
+  if (!showHelp && name === 'app' && args[offset + 1] === 'standalone')
+    parseStandaloneCommand(args, offset);
   if (
     !showHelp &&
     name === 'app' &&
@@ -167,6 +170,8 @@ try {
     await runDeployments(args, offset, controller.signal);
   else if (name === 'app' && operation === 'rename')
     await runRename(args, offset, controller.signal);
+  else if (name === 'app' && operation === 'standalone')
+    await runStandalone(args, offset, controller.signal);
   else if (
     name === 'image-model' ||
     name === 'image' ||

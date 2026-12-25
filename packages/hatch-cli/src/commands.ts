@@ -70,6 +70,13 @@ const definitions: readonly CliCommandDefinition[] = [
       "Read-only. Download the signed package (.nshpkg) of the App's live native frontend, the file native shells load, to --out (- writes the bytes to stdout and cannot be combined with --json). An existing file is refused with output_exists (exit 6) unless --force replaces it; the file is written whole or not at all, after its size and SHA-256 match what the platform announced (otherwise package_incomplete, exit 7). The package's build number grows with every deploy and rollback, so a rolled-back version is a newer build of older code. The platform signs the package the first time it is asked if it was not signed yet (and creates the instance's signing keys with the first one). Prints {appId, deploymentId, version, build, nshAppId, nshVersion, sha256, size, keyId, bytecode, path}. APP_NOT_DEPLOYED, APP_NOT_NATIVE (a web frontend) and APP_PACKAGE_UNAVAILABLE (deployed before the platform signed packages: deploy again) exit 6.",
   },
   {
+    path: ['app', 'standalone'],
+    usage:
+      'app standalone <id-or-slug> --ios-bundle-id <id> --out <dir> [--name <name>] [--icon <file>] [--origin <url>] [--force] [--json]',
+    description:
+      "Changes nothing on the platform. Write the folder an iPhone app of its own for this App is built from: hatch-app.json (the instance, the App, the name and the bundle id; no secret) and icon.png. Building, signing and distributing it is yours, on a Mac with your own Apple account (docs/standalone-ios.md); the platform signs nothing. --ios-bundle-id is a reverse-DNS id of your own, not under app.hatch. --name is the name on the Home Screen (default: the App's). --icon is a square PNG, best 1024 px; without it the App's own icon is used, which is at most 256 px, and an App without an icon is refused. --origin is the address the app opens (default: the one this command uses; needed in an Agent Run that reaches the platform at an internal address); http:// is taken on localhost only and works only in a Debug build. Existing files are refused with output_exists (exit 6) unless --force replaces those two. Prints {config, files, iconSize, warnings, build}.",
+  },
+  {
     path: ['app', 'runtime-trust'],
     usage: 'app runtime-trust [--out-dir <dir>] [--json]',
     description:

@@ -63,6 +63,17 @@ final class GlanceCenterTests: XCTestCase {
 
     /// Coming to the front asks nothing of Apps that declare no widget and
     /// no Live Activity, until they have another version.
+    func testAnAppMadeForOneAppHasThatAppsAlone() async {
+        let instance = signIn(one, ["app1": .init(grants: ["widget"], widgets: ["w": stored("w")]), "app2": both])
+        let center = GlanceCenter(store: store, device: device, sessions: sessions, onlyApp: "app1", settle: 0)
+        await center.launch()
+        XCTAssertEqual(store.instance(one)?.apps.map(\.id), ["app1"])
+        XCTAssertEqual(store.widgetIDs(), [id(one, "app1", "w")])
+        XCTAssertTrue(device.shown.isEmpty)
+        // Another App's Live Activities start none here.
+        XCTAssertFalse(instance.tokens.contains { $0.hasPrefix("token start") })
+    }
+
     func testAnAppThatDeclaresNoGlanceIsAskedOncePerVersion() async {
         let instance = signIn(one, ["app1": both, "plain": .init(grants: [], declares: [])])
         await center.launch()

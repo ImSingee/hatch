@@ -1,0 +1,35 @@
+{
+  "description": "hatch-app.json as the build (standalone-app.ts) and the app (StandaloneApp.swift) read it. Each vector sets the fields of `set`, by path, in `base`; null removes one. Both must take or refuse the same files.",
+  "base": {
+    "version": 1,
+    "app": {
+      "origin": "https://hatch.example.com",
+      "id": "4f1c",
+      "slug": "todo",
+      "name": "Todo"
+    },
+    "name": "Todo",
+    "icon": "icon.png",
+    "ios": { "bundleId": "com.example.todo" }
+  },
+  "vectors": [
+    { "set": {}, "valid": true },
+    { "set": { "android": { "applicationId": "com.example" } }, "valid": true },
+    { "set": { "app.name": "待办 \"$HOME\" & <b>" }, "valid": true },
+    { "set": { "app.origin": "https://192.168.1.4:8443" }, "valid": true },
+    { "set": { "app.origin": "http://127.0.0.1:3000" }, "valid": true },
+    { "set": { "app.origin": "http://192.168.1.4:3000" }, "valid": false },
+    { "set": { "app.origin": "https://hatch.example.com/" }, "valid": false },
+    { "set": { "app.origin": "https://Hatch.example.com" }, "valid": false },
+    { "set": { "app.origin": "https://hatch.example.com/x" }, "valid": false },
+    { "set": { "app.origin": null }, "valid": false },
+    { "set": { "app.id": "../todo" }, "valid": false },
+    { "set": { "app.id": "" }, "valid": false },
+    { "set": { "app.id": 4 }, "valid": false },
+    { "set": { "app.slug": "to do" }, "valid": false },
+    { "set": { "app.name": " " }, "valid": false },
+    { "set": { "app": null }, "valid": false },
+    { "set": { "version": 2 }, "valid": false },
+    { "set": { "version": null }, "valid": false }
+  ]
+}
