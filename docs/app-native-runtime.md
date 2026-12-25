@@ -676,7 +676,8 @@ generic feature; no App ever needs a shell build of its own.
     handler names the methods that need none (`withoutConsent`). Without
     consent a call answers `not_consented`.
   - A no is not kept, but the same run of the App is refused without asking
-    again. One question at a time: calls made meanwhile share its answer.
+    again. One question at a time: calls made meanwhile share what comes of
+    it, also when it goes unanswered.
   - The user is asked only while the App itself is on screen. An App off
     screen (where it may run a background task) and a Desk widget's engine
     never ask: they may use what the user allowed before, and get

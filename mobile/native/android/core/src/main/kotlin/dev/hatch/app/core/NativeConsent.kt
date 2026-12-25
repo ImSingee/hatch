@@ -2,11 +2,11 @@ package dev.hatch.app.core
 
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Instant
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.CompletionStage
 
 /**
  * The second gate of a sensitive native capability: besides the platform's
@@ -131,8 +131,10 @@ class NativeConsentStore(directory: File, private val now: () -> Instant = Insta
         }
     }
 
+    /** Throws [IOException] when it may still stand: it could not be written, or the file not be read. */
     fun revoke(appId: String, capability: String) {
         synchronized(lock) {
+            if (!isReadable()) throw IOException("The consents cannot be read.")
             val document = read()
             val capabilities = document[appId] ?: return
             if (capabilities.remove(capability) == null) return
@@ -177,11 +179,12 @@ enum class NativeConsentAnswer {
 
 /** Asks the device's user; the shell's prompt names the App. */
 fun interface NativeConsentPrompt {
-    fun ask(appName: String, capability: String, scope: Map<String, List<String>>): CompletionStage<NativeConsentAnswer>
+    /** Completes [answer], from any thread. A yes is kept by the time that returns, so a shell can order it before what it does next. */
+    fun ask(appName: String, capability: String, scope: Map<String, List<String>>, answer: CompletableFuture<NativeConsentAnswer>)
 
     companion object {
         /** For an engine nobody looks at (a task, a tap, a widget): it only uses what the user agreed to before. */
-        val NEVER = NativeConsentPrompt { _, _, _ -> CompletableFuture.completedFuture(NativeConsentAnswer.UNANSWERED) }
+        val NEVER = NativeConsentPrompt { _, _, _, answer -> answer.complete(NativeConsentAnswer.UNANSWERED) }
     }
 }
 
@@ -198,7 +201,7 @@ enum class NativeConsentDecision {
  * when it has none or the user consented before; otherwise the user is
  * asked. Only a yes is kept. After a no this gate, which is one run of the
  * App, asks no more; the next run may. One question at a time: calls made
- * meanwhile wait and share its answer.
+ * meanwhile for the same wait and share what comes of it.
  *
  * Every shell's gate runs the cases of
  * `mobile/native/fixtures/native-consent/gate.json`.
@@ -206,29 +209,48 @@ enum class NativeConsentDecision {
 class NativeConsentGate(val store: NativeConsentStore, private val prompt: NativeConsentPrompt) {
     private val refused = mutableSetOf<Pair<String, Map<String, List<String>>>>()
 
+    /** What calls wait for now. */
+    private val underway = mutableMapOf<Pair<String, Map<String, List<String>>>, CompletableFuture<NativeConsentDecision>>()
+    private val asking = Any()
+
     /**
      * Blocks while the user decides. A yes is kept on the thread that
      * completes the prompt, before anything that thread does next: a shell
      * that ends its prompts there before a sign-out never keeps one after.
      */
-    @Synchronized
     fun decide(appId: String, appName: String, capability: String, params: Map<String, List<String>>): NativeConsentDecision {
         val scope = NativeConsent.scope(capability, params) ?: return NativeConsentDecision.ALLOWED
+        val question = capability to scope
+        val mine = CompletableFuture<NativeConsentDecision>()
+        synchronized(underway) { underway.putIfAbsent(question, mine) }?.let { return it.join() }
+        var decision = NativeConsentDecision.NOT_IN_FRONT
+        try {
+            decision = synchronized(asking) { ask(appId, appName, capability, scope) }
+        } finally {
+            // First: a call from here on is not one that waited.
+            synchronized(underway) { underway.remove(question) }
+            mine.complete(decision)
+        }
+        return decision
+    }
+
+    private fun ask(appId: String, appName: String, capability: String, scope: Map<String, List<String>>): NativeConsentDecision {
         if (store.isConsented(appId, capability, scope)) return NativeConsentDecision.ALLOWED
         if (capability to scope in refused) return NativeConsentDecision.REFUSED
-        val answer =
-            runCatching {
-                prompt
-                    .ask(appName, capability, scope)
-                    .thenApply { answer ->
-                        // Not kept when the file cannot be written: asked again next time.
-                        if (answer == NativeConsentAnswer.YES) runCatching { store.record(appId, capability, scope) }
-                        answer
-                    }
-                    .toCompletableFuture()
-                    .join()
+        val answer = CompletableFuture<NativeConsentAnswer>()
+        // Before the prompt can complete it: attached later, this could run on this thread, after a sign-out.
+        val kept =
+            answer.thenApply {
+                // Not kept when the file cannot be written: asked again next time.
+                if (it == NativeConsentAnswer.YES) runCatching { store.record(appId, capability, scope) }
+                it
             }
-        return when (answer.getOrNull()) {
+        val given =
+            runCatching {
+                prompt.ask(appName, capability, scope, answer)
+                kept.join()
+            }
+        return when (given.getOrNull()) {
             NativeConsentAnswer.YES -> NativeConsentDecision.ALLOWED
             NativeConsentAnswer.NO -> NativeConsentDecision.REFUSED.also { refused += capability to scope }
             else -> NativeConsentDecision.NOT_IN_FRONT

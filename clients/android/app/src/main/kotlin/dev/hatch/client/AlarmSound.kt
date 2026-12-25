@@ -17,7 +17,9 @@ import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -50,28 +52,33 @@ class AlarmSound(private val context: Context, private val scope: CoroutineScope
     fun stop() {
         playing?.cancel()
         playing = null
+        vibrator?.cancel()
     }
 
     private suspend fun play() {
         // Pauses what plays. An app that lets nobody else have the focus, or a call, does not keep an alarm quiet.
         val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes).build()
         val player = Player()
+        val mine = currentCoroutineContext().job
         try {
             vibrate()
             audio?.requestAudioFocus(focus)
             withContext(Dispatchers.IO) { player.open() }
             while (true) {
                 if (player.broken) withContext(Dispatchers.IO) { player.openBuiltIn() }
-                // The phone may be at the user's ear.
-                player.volume(if (audio == null || audio.mode == AudioManager.MODE_NORMAL) 1f else IN_CALL_VOLUME)
+                player.volume(volume())
                 delay(CHECK_MILLIS)
             }
         } finally {
             player.close()
-            vibrator?.cancel()
+            // One stopped while its sound was still opening gets here late: the next may vibrate by then.
+            if (playing === mine) vibrator?.cancel()
             audio?.abandonAudioFocusRequest(focus)
         }
     }
+
+    /** The phone may be at the user's ear. */
+    private fun volume() = if (audio == null || audio.mode == AudioManager.MODE_NORMAL) 1f else IN_CALL_VOLUME
 
     private fun vibrate() {
         val pattern = VibrationEffect.createWaveform(longArrayOf(0, 600, 600), 0)
@@ -116,6 +123,7 @@ class AlarmSound(private val context: Context, private val scope: CoroutineScope
                 next.source()
                 next.isLooping = true
                 next.prepare()
+                next.setVolume(volume(), volume())
                 next.start()
                 true
             } catch (error: IOException) {

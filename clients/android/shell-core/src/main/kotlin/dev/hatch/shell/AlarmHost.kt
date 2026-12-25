@@ -67,7 +67,8 @@ interface AlarmSystem {
     /** [asking]: the system's question may show, over the App that sets one. */
     suspend fun ready(asking: Boolean): AlarmReadiness
 
-    fun ring(key: AlarmKey, alarm: KeptAlarm)
+    /** Rings it. False when a process started later would not know of it, since that could not be written. */
+    fun ring(key: AlarmKey, alarm: KeptAlarm): Boolean
 
     /** Nothing could ring it at [at]: the user is told, without a sound. */
     fun missed(key: AlarmKey, alarm: KeptAlarm, at: Long)
@@ -124,9 +125,6 @@ class AlarmFiles(private val apps: File) {
             if (file.exists() && !file.delete()) throw IOException("Could not delete the account's alarms.")
             return
         }
-        val parent = file.parentFile!!
-        if (!parent.isDirectory && !parent.mkdirs()) throw IOException("Could not make the account's directory.")
-        val partial = File(parent, "$FILE.partial")
         val text =
             Json.stringify(
                 mapOf(
@@ -135,16 +133,24 @@ class AlarmFiles(private val apps: File) {
                     "alarms" to book.alarms.map { mapOf("app" to it.appId, "appName" to it.appName, "slug" to it.slug, "record" to it.record.json()) },
                 )
             )
-        FileOutputStream(partial).use {
-            it.write(text.toByteArray())
-            // The only record of them: the name must not reach the disk before what is in it.
-            it.fd.sync()
-        }
-        if (!partial.renameTo(file)) throw IOException("Could not keep the account's alarms.")
+        replace(file, text)
     }
 
-    private companion object {
-        const val FILE = "alarms.json"
+    companion object {
+        private const val FILE = "alarms.json"
+
+        /** Puts [text] in [file], whole or not at all. Blocks. */
+        fun replace(file: File, text: String) {
+            val parent = file.parentFile!!
+            if (!parent.isDirectory && !parent.mkdirs()) throw IOException("Could not make $parent.")
+            val partial = File(parent, "${file.name}.partial")
+            FileOutputStream(partial).use {
+                it.write(text.toByteArray())
+                // The only record of the alarms: the name must not reach the disk before what is in it.
+                it.fd.sync()
+            }
+            if (!partial.renameTo(file)) throw IOException("Could not write $file.")
+        }
     }
 }
 
@@ -169,6 +175,8 @@ class AlarmHost(
     /** Whether the user's consent stands; null when that cannot be read now. Blocks. */
     private val consented: (DeviceAccount, appId: String) -> Boolean?,
     private val system: AlarmSystem,
+    /** Whether a sign-out of the instance began and has not ended, maybe in a process before. */
+    private val signingOut: (origin: String) -> Boolean = { false },
     private val now: () -> Long = System::currentTimeMillis,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
     private val io: CoroutineContext = Dispatchers.IO,
@@ -178,6 +186,9 @@ class AlarmHost(
 ) {
     private val books = mutableMapOf<DeviceAccount, List<KeptAlarm>>()
 
+    /** Accounts whose file is not what [books] says: written again at the next [settle]. */
+    private val unwritten = mutableSetOf<DeviceAccount>()
+
     /** One change at a time, with its write and what the system is told. */
     private val turn = Mutex()
 
@@ -185,6 +196,8 @@ class AlarmHost(
         scope.async {
             turn.withLock {
                 for (book in withContext(io) { files.readAll(failed) }) books[book.account] = book.alarms
+                // Before any rings: the sign-out ends them, but waits for this.
+                dropNow { signingOut(it.account.origin) }
                 dropWithoutConsent()
                 settleAll()
                 anyChanged(any)
@@ -345,6 +358,7 @@ class AlarmHost(
     }
 
     private suspend fun settleAll() {
+        for (account in unwritten.toList()) keep(account, books[account].orEmpty())
         for (account in books.keys.toList()) settle(account) { true }
     }
 
@@ -354,18 +368,27 @@ class AlarmHost(
         if (user != null && user != account.user) return
         val kept = books[account].orEmpty()
         val set = mutableListOf<KeptAlarm>()
+        var handedOver = true
         val next =
             kept.mapNotNull { alarm ->
                 if (!which(alarm)) return@mapNotNull alarm
                 val settled = alarm.record.settle(now(), zone())
                 val key = alarm.key(account)
                 // Before anything is written, which may fail: an alarm is late rather than lost.
-                if (settled.rings) system.ring(key, alarm)
+                if (settled.rings && !system.ring(key, alarm)) handedOver = false
                 settled.missed?.let { system.missed(key, alarm, it) }
                 if (settled.keeps == null) system.cancel(key)
                 settled.keeps?.let { alarm.copy(record = it) }?.also(set::add)
             }
-        if (next != kept) keep(account, next)
+        if (next != kept) {
+            if (handedOver) {
+                keep(account, next)
+            } else {
+                // The file is the only record of one that rings: it goes on saying so, should the process end.
+                unwritten += account
+                adopt(account, next)
+            }
+        }
         // Denied, or no room: it stays kept, and is set once the system lets it.
         for (alarm in set) system.set(alarm.key(account), alarm.record.next)
     }
@@ -378,6 +401,7 @@ class AlarmHost(
             write(account, alarms)
         } catch (error: IOException) {
             failed(error)
+            unwritten += account
         }
         adopt(account, alarms)
     }
@@ -387,7 +411,10 @@ class AlarmHost(
         adopt(account, alarms)
     }
 
-    private suspend fun write(account: DeviceAccount, alarms: List<KeptAlarm>) = withContext(io) { files.write(AlarmFiles.Book(account, alarms)) }
+    private suspend fun write(account: DeviceAccount, alarms: List<KeptAlarm>) {
+        withContext(io) { files.write(AlarmFiles.Book(account, alarms)) }
+        unwritten -= account
+    }
 
     private fun adopt(account: DeviceAccount, alarms: List<KeptAlarm>) {
         val before = any

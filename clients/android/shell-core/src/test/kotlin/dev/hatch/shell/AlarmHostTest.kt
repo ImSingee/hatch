@@ -39,6 +39,7 @@ class AlarmHostTest {
         var outcome = AlarmSystem.Outcome.SET
         var state = AlarmReadiness.State.READY
         var asked: CompletableDeferred<Unit>? = null
+        var writes = true
 
         override fun set(key: AlarmKey, at: Long) = outcome.also { if (it == AlarmSystem.Outcome.SET) set[key] = at }
 
@@ -51,9 +52,10 @@ class AlarmHostTest {
             return AlarmReadiness(state)
         }
 
-        override fun ring(key: AlarmKey, alarm: KeptAlarm) {
+        override fun ring(key: AlarmKey, alarm: KeptAlarm): Boolean {
             rang += "${alarm.appName}: ${alarm.record.alarm.title}"
             up += key
+            return writes
         }
 
         override fun missed(key: AlarmKey, alarm: KeptAlarm, at: Long) {
@@ -72,6 +74,7 @@ class AlarmHostTest {
     private val system = System()
     private var session: Pair<String, HostUser>? = "token-1" to HostUser("u1", "Avery", null)
     private var consent: Boolean? = true
+    private var signingOut = false
     private var time = 1_798_192_800_000 // 2026-12-25 10:00 UTC
     private val any = mutableListOf<Boolean>()
     private val failures = mutableListOf<Exception>()
@@ -91,6 +94,7 @@ class AlarmHostTest {
             { origin -> session.takeIf { origin == ORIGIN } },
             { _, _ -> consent },
             system,
+            signingOut = { signingOut },
             now = { time },
             zone = { ZoneId.of("UTC") },
             // Apart, so that a change waits for its write as on a device.
@@ -350,6 +354,51 @@ class AlarmHostTest {
         assertEquals(5, host().also { it.loaded() }.list(avery, "notes").size)
     }
 
+    @Test
+    fun `a sign-out the app stopped in lets nothing ring`() = runTest {
+        host().set(at("tea", 5))
+        time += 5 * MINUTE
+        session = null
+        signingOut = true
+        val host = host()
+        host.loaded()
+        assertEquals(emptyList(), system.rang)
+        assertFalse(host.any)
+        assertEquals(emptyMap(), system.set)
+    }
+
+    @Test
+    fun `one that rings stays in the file until something else tells of it`() = runTest {
+        val host = host()
+        host.set(at("tea", 5))
+        time += 5 * MINUTE
+        system.writes = false
+        host.fired(key("tea"))
+        // Not again in this process.
+        host.fired(key("tea"))
+        assertEquals(listOf("Notes: tea"), system.rang)
+        assertFalse(host.any)
+        // The process ended as it rang.
+        system.up.clear()
+        host().loaded()
+        assertEquals(listOf("Notes: tea", "Notes: tea"), system.rang)
+    }
+
+    @Test
+    fun `alarms whose removal could not be written do not come back with a later consent`() = runTest {
+        val host = host()
+        host.set(at("tea", 5))
+        val directory = apps.walk().single { it.name == "alarms.json" }.parentFile
+        assertTrue(directory.setWritable(false))
+        host.withdrawn(avery, "notes")
+        assertEquals(1, failures.size)
+        directory.setWritable(true)
+        host.settle()
+        val next = host()
+        next.loaded()
+        assertFalse(next.any)
+    }
+
     // What ends a consent
 
     private val live = AppDescription("notes", "memo", "Memo", "native", 1, "dep1", emptyMap(), false, false, NativeGrants(listOf(NativeGrant("alarm"))))
@@ -417,6 +466,24 @@ class AlarmHostTest {
             directory.setWritable(true)
         }
         assertEquals(listOf("tea"), standing.consents(avery).map { it.appId })
+    }
+
+    @Test
+    fun `consents that cannot be read are not none, and end nothing`() = runTest {
+        val host = host()
+        store.record("notes", "alarm", emptyMap())
+        host.set(at("tea", 5))
+        val file = File(File(apps, "consents"), NativeConsentStore.FILE_NAME)
+        val before = file.readText()
+        file.writeText("{")
+        val standing = standing(host, { live })
+        assertFailsWith<IOException> { standing.consents(avery) }
+        standing.check(ORIGIN)
+        assertTrue(host.any)
+        // It may stand again once the file can be read.
+        assertFalse(standing.withdraw(avery, "notes", "alarm"))
+        file.writeText(before)
+        assertEquals(listOf("notes"), standing.consents(avery).map { it.appId })
     }
 
     @Test

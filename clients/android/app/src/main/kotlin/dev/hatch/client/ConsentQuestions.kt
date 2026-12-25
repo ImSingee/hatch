@@ -12,7 +12,6 @@ import dev.hatch.shell.AlarmHost
 import dev.hatch.shell.InstanceOrigin
 import dev.hatch.shell.SteadyFocus
 import java.util.concurrent.CompletableFuture
-import java.util.concurrent.CompletionStage
 
 /**
  * Asks the device's user whether an App may use a sensitive capability
@@ -35,14 +34,12 @@ class ConsentQuestions(private val shell: Shell) {
     inner class Run(private val origin: String, private val onScreen: () -> Boolean) : NativeConsentPrompt {
         private var ended = false
 
-        override fun ask(appName: String, capability: String, scope: Map<String, List<String>>): CompletionStage<NativeConsentAnswer> {
-            val answer = CompletableFuture<NativeConsentAnswer>()
+        override fun ask(appName: String, capability: String, scope: Map<String, List<String>>, answer: CompletableFuture<NativeConsentAnswer>) {
             main.post {
                 if (ended || open != null || !onScreen() || !show(this, origin, appName, capability, answer)) {
                     answer.complete(NativeConsentAnswer.UNANSWERED)
                 }
             }
-            return answer
         }
 
         /** The App ended: its question goes unanswered, before anything else happens to what the device keeps of it. */

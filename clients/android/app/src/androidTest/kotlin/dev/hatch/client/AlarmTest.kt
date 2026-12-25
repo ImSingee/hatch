@@ -4,10 +4,12 @@ import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
+import android.media.AudioPlaybackConfiguration
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.hatch.app.core.AlarmRecord
@@ -16,6 +18,9 @@ import dev.hatch.shell.AlarmHost
 import dev.hatch.shell.AlarmKey
 import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.KeptAlarm
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -32,6 +37,7 @@ class AlarmTest {
     private val app = instrumentation.targetContext.applicationContext as HatchApplication
     private val system = app.getSystemService(NotificationManager::class.java)
     private val audio = app.getSystemService(AudioManager::class.java)
+    private val ringing = File(app.noBackupFilesDir, Alarms.RINGING_FILE)
     private val now = System.currentTimeMillis()
     private val tea = alarm("tea", "Kitchen")
     private val wake = alarm("wake", "Clock")
@@ -51,7 +57,8 @@ class AlarmTest {
     fun clear() {
         onMain { listOf(tea, wake).forEach { app.shell.alarms.silence(it.first) } }
         system.cancel(OTHER)
-        eventually("nothing sounds") { !sounds() }
+        // The next test would take one that is still there for its own.
+        eventually("nothing rings") { !sounds() && system.activeNotifications.none { it.notification.channelId == "alarms" } }
     }
 
     private fun onMain(work: () -> Unit) = instrumentation.runOnMainSync(work)
@@ -120,11 +127,23 @@ class AlarmTest {
     @Test
     fun anotherNotificationWithASoundDoesNotEndIt() {
         system.createNotificationChannel(NotificationChannel("test-sound", "Test", NotificationManager.IMPORTANCE_DEFAULT))
-        ring(tea)
-        eventually("it sounds") { sounds() }
-        Thread.sleep(1_000)
-        system.notify(OTHER, Notification.Builder(app, "test-sound").setSmallIcon(R.drawable.ic_alarm).setContentTitle("A message").build())
-        Thread.sleep(4_000)
+        val other = CountDownLatch(1)
+        val heard =
+            object : AudioManager.AudioPlaybackCallback() {
+                override fun onPlaybackConfigChanged(configs: List<AudioPlaybackConfiguration>) {
+                    if (configs.any { it.audioAttributes.usage == AudioAttributes.USAGE_NOTIFICATION }) other.countDown()
+                }
+            }
+        audio.registerAudioPlaybackCallback(heard, Handler(Looper.getMainLooper()))
+        try {
+            ring(tea)
+            eventually("it sounds") { sounds() }
+            system.notify(OTHER, Notification.Builder(app, "test-sound").setSmallIcon(R.drawable.ic_alarm).setContentTitle("A message").build())
+            assertTrue(other.await(10, TimeUnit.SECONDS), "the other one sounds")
+        } finally {
+            audio.unregisterAudioPlaybackCallback(heard)
+        }
+        Thread.sleep(2_000)
         assertTrue(sounds())
     }
 
@@ -133,7 +152,7 @@ class AlarmTest {
     fun oneNobodyStoppedWasMissed() {
         val shown = Alarms.Shown(tea.first, tea.second, now - AlarmRecord.LATE_MILLIS)
         assertEquals(shown, Alarms.decode(Alarms.encode(shown)))
-        app.getSharedPreferences("alarms", Context.MODE_PRIVATE).edit().putString("ringing", Json.stringify(listOf(Alarms.encode(shown)))).commit()
+        ringing.writeText(Json.stringify(listOf(Alarms.encode(shown))))
         val consents = app.shell.alarms.consents(tea.first.account)
         // Without it an alarm goes, and nothing is said.
         consents.record(tea.first.appId, AlarmHost.CAPABILITY, emptyMap())
@@ -146,6 +165,15 @@ class AlarmTest {
         assertNull(assertNotNull(shown(tea, "alarms-missed")).sound)
         assertNull(shown(tea))
         assertTrue(!sounds())
+    }
+
+    /** Written with nothing in it, one stopped on a full disk would be heard again. */
+    @Test
+    fun aStoppedOneLeavesNoFile() {
+        ring(tea)
+        assertTrue(ringing.exists())
+        stop(tea)
+        assertTrue(!ringing.exists())
     }
 
     private companion object {

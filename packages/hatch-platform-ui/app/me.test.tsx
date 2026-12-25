@@ -532,6 +532,7 @@ test('shows what Apps were allowed here, and takes it back', async () => {
   const older = await openMe({ network, host: host() });
   expect(older.shows('text:App permissions')).toBe(false);
 
+  let readable = true;
   let consents = [
     { appId: 'a2', capability: 'alarm', at: '2026-12-20T09:00:00.000Z' },
     // An App the instance no longer lists, and what a newer host may ask.
@@ -540,7 +541,10 @@ test('shows what Apps were allowed here, and takes it back', async () => {
   const app = await openMe({
     network,
     host: host([...ALL, 'consents'], {
-      'hatch.host.consents.list': () => ({ consents }),
+      'hatch.host.consents.list': () => {
+        if (!readable) throw new Error('They cannot be read.');
+        return { consents };
+      },
       'hatch.host.consents.withdraw': (data: { appId: string }) => {
         // The host could not write the last one.
         if (data.appId === 'gone') return { withdrawn: false };
@@ -579,11 +583,18 @@ test('shows what Apps were allowed here, and takes it back', async () => {
   await app.waitFor('text:Could not withdraw the permission');
   expect(app.shows('text:Unknown App')).toBe(true);
 
-  // Allowed or ended meanwhile: read again as the user comes back.
-  consents = [];
+  // Read again as the user comes back; what was read before may be old.
+  readable = false;
   await app.press('label:Desk');
   await app.press('label:Me');
+  await app.waitFor('text:Could not load the permissions');
+  expect(app.shows('text:Unknown App')).toBe(true);
+  // Allowed or ended meanwhile.
+  readable = true;
+  consents = [];
+  await app.press('label:Try again');
   await app.waitFor('text:Nothing allowed yet');
+  expect(app.shows('text:Could not load the permissions')).toBe(false);
 });
 
 test('leaves for the instance picker where the host has one', async () => {

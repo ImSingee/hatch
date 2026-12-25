@@ -44,7 +44,7 @@ class ConsentQuestionsTest {
         activity.finish()
     }
 
-    private fun ask(): CompletableFuture<NativeConsentAnswer> = run.ask("Kitchen", AlarmHost.CAPABILITY, emptyMap()).toCompletableFuture()
+    private fun ask(): CompletableFuture<NativeConsentAnswer> = CompletableFuture<NativeConsentAnswer>().also { run.ask("Kitchen", AlarmHost.CAPABILITY, emptyMap(), it) }
 
     /** Where Allow is, as soon as the question shows. */
     private fun allow(): Rect {
@@ -99,7 +99,7 @@ class ConsentQuestionsTest {
     fun itGoesUnansweredAsTheAppLeavesTheScreen() {
         val answer = ask()
         allow()
-        onScreen = false
+        instrumentation.runOnMainSync { onScreen = false }
         assertEquals(NativeConsentAnswer.UNANSWERED, answer.get(5, TimeUnit.SECONDS))
     }
 }

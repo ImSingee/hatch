@@ -50,7 +50,8 @@ class AlarmService : Service() {
         }
         // Takes the one before away; [Alarms] itself changes what one says.
         if (shown != alarms.notice) show(newest)
-        alarms.sound.start()
+        // Started anew by the system, before [Alarms] saw whether it may still ring: it starts this again then.
+        if (alarms.sounding) alarms.sound.start()
     }
 
     private fun show(alarm: Alarms.Shown?) {

@@ -121,9 +121,11 @@ class AppLauncher(
         }
         try {
             currentCoroutineContext().ensureActive()
-        } catch (cancelled: CancellationException) {
+            // A deployment made live meanwhile runs instead of the one described before.
+            if (opened.app != app) described(opened.app)
+        } catch (error: Throwable) {
             pkg.close()
-            throw cancelled
+            throw error
         }
         val shell =
             NativeAppRunner.Shell(

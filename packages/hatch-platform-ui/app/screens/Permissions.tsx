@@ -128,6 +128,15 @@ export function Permissions(props: { ctx: Ctx; consents: HostConsents }) {
         <Text size="sm" tone="muted">
           {t('me.permissions.description')}
         </Text>
+        <If when={list() ? failed() : null}>
+          {(error) => (
+            <RetryNote
+              title={t('me.permissions.readFailed')}
+              description={errorText(error())}
+              onRetry={() => void read().then(readApps)}
+            />
+          )}
+        </If>
         <If
           when={list()}
           else={

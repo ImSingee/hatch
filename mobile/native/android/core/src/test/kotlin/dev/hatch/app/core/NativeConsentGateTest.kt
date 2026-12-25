@@ -3,8 +3,11 @@ package dev.hatch.app.core
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /** The device's consent as an App meets it: through its host calls, by the shared cases (`mobile/native/fixtures/native-consent`). */
@@ -35,9 +38,9 @@ class NativeConsentGateTest {
             val asked = mutableListOf<String>()
             var answer: String? = null
             val asking =
-                NativeConsentPrompt { appName, id, _ ->
+                NativeConsentPrompt { appName, id, _, given ->
                     asked += "$appName $id"
-                    CompletableFuture.completedFuture(answers.getValue(answer ?: error("${case["name"]}: asked")))
+                    given.complete(answers.getValue(answer ?: error("${case["name"]}: asked")))
                 }
             var gate = NativeConsentGate(store, asking)
             for ((index, step) in (case["steps"] as List<Map<*, *>>).withIndex()) {
@@ -78,20 +81,49 @@ class NativeConsentGateTest {
     @Test
     fun callsMadeWhileTheUserDecidesShareTheAnswer() {
         val store = NativeConsentStore(Files.createTempDirectory("native-consent").toFile())
-        val answer = CompletableFuture<NativeConsentAnswer>()
+        for ((given, expected) in
+            listOf(NativeConsentAnswer.NO to NativeConsentDecision.REFUSED, NativeConsentAnswer.UNANSWERED to NativeConsentDecision.NOT_IN_FRONT)) {
+            val questions = LinkedBlockingQueue<CompletableFuture<NativeConsentAnswer>>()
+            val gate = NativeConsentGate(store) { _, _, _, answer -> questions.put(answer) }
+            val threads = mutableListOf<Thread>()
+            val calls = List(3) { CompletableFuture.supplyAsync({ gate.decide("app1", "Notes", "alarm", emptyMap()) }, { threads += Thread(it).apply { start() } }) }
+            val question = assertNotNull(questions.poll(5, TimeUnit.SECONDS))
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (threads.any { it.state != Thread.State.WAITING }) check(System.nanoTime() < deadline) { "a call does not wait" }
+            question.complete(given)
+            assertEquals(List(3) { expected }, calls.map { it.get(5, TimeUnit.SECONDS) })
+            assertEquals(0, questions.size)
+        }
+    }
+
+    /** A question that went away unanswered is not a no: the next call asks. */
+    @Test
+    fun aCallAfterAnUnansweredQuestionAsks() {
+        val store = NativeConsentStore(Files.createTempDirectory("native-consent").toFile())
         var asked = 0
-        val gate = NativeConsentGate(store) { _, _, _ -> answer.also { asked += 1 } }
-        val calls = List(3) { CompletableFuture.supplyAsync({ gate.decide("app1", "Notes", "alarm", emptyMap()) }, { Thread(it).start() }) }
-        while (asked == 0) Thread.sleep(1)
-        answer.complete(NativeConsentAnswer.NO)
-        assertEquals(List(3) { NativeConsentDecision.REFUSED }, calls.map { it.get() })
-        assertEquals(1, asked)
+        val gate = NativeConsentGate(store) { _, _, _, answer -> answer.complete(if (asked++ == 0) NativeConsentAnswer.UNANSWERED else NativeConsentAnswer.YES) }
+        assertEquals(NativeConsentDecision.NOT_IN_FRONT, gate.decide("app1", "Notes", "alarm", emptyMap()))
+        assertEquals(NativeConsentDecision.ALLOWED, gate.decide("app1", "Notes", "alarm", emptyMap()))
+    }
+
+    /** What the shell does after the answer, a sign-out say, comes after the consent, however late the asking thread is. */
+    @Test
+    fun aYesIsKeptAsItIsGiven() {
+        val store = NativeConsentStore(Files.createTempDirectory("native-consent").toFile())
+        var kept = false
+        val gate =
+            NativeConsentGate(store) { _, capability, scope, answer ->
+                answer.complete(NativeConsentAnswer.YES)
+                kept = store.isConsented("app1", capability, scope)
+            }
+        gate.decide("app1", "Notes", "alarm", emptyMap())
+        assertTrue(kept)
     }
 
     @Test
     fun aBrokenPromptIsNoAnswer() {
         val store = NativeConsentStore(Files.createTempDirectory("native-consent").toFile())
-        val gate = NativeConsentGate(store) { _, _, _ -> CompletableFuture.failedFuture(IllegalStateException("gone")) }
+        val gate = NativeConsentGate(store) { _, _, _, _ -> error("gone") }
         assertEquals(NativeConsentDecision.NOT_IN_FRONT, gate.decide("app1", "Notes", "alarm", emptyMap()))
         assertEquals(emptyList(), store.entries())
     }

@@ -43,6 +43,7 @@ import dev.hatch.shell.InstanceOrigin
 import dev.hatch.shell.KeptAlarm
 import dev.hatch.shell.NativeStanding
 import java.io.File
+import java.io.IOException
 import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Job
@@ -69,6 +70,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
     private val notifications = app.getSystemService(NotificationManager::class.java)
     private val clock = app.getSystemService(AlarmManager::class.java)
     private val kept = app.getSharedPreferences("alarms", Context.MODE_PRIVATE)
+    private val rung = File(app.noBackupFilesDir, RINGING_FILE)
     private val stores = ConcurrentHashMap<DeviceAccount, NativeConsentStore>()
 
     /** Those that ring, the newest last. Kept, so that they go on in a process started since, and are missed rather than forgotten. */
@@ -91,6 +93,10 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
 
     val sound = AlarmSound(app, shell.scope)
 
+    /** Something rings, and may: it can be seen, and so stopped. */
+    var sounding = false
+        private set
+
     val host: AlarmHost =
         AlarmHost(
             AlarmFiles(apps),
@@ -98,6 +104,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
             shell.instances::session,
             { account, appId -> if (consents(account).isReadable()) consented(account, appId) else null },
             this,
+            signingOut = { it in shell.instances.interruptedSignOuts },
             failed = { Log.e(TAG, "what the device keeps of the alarms is not up to date", it) },
             anyChanged = shell.glances::refreshForAlarms,
         )
@@ -236,21 +243,25 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         )
     }
 
-    override fun ring(key: AlarmKey, alarm: KeptAlarm) {
+    override fun ring(key: AlarmKey, alarm: KeptAlarm): Boolean {
         channels()
         val now = System.currentTimeMillis()
         // Nobody could stop it, or tell what sounds.
-        if (!mayShow()) return missed(key, alarm, now)
+        if (!mayShow()) {
+            missed(key, alarm, now)
+            return true
+        }
         // Late rather than twice: the one that said it was missed goes.
         manager.cancel(tag(key), ID_MISSED)
         val before = notice
         notice = NOTICES.first { it != before }
-        rings(ringing.value.filterNot { it.key == key } + Shown(key, alarm, now))
+        val written = rings(ringing.value.filterNot { it.key == key } + Shown(key, alarm, now))
         ends[key] = SystemClock.elapsedRealtime() + AlarmRecord.LATE_MILLIS
         show()
         // Where it is the service's, that lets go of it.
         manager.cancel(before)
         sounds()
+        return written
     }
 
     /** What rang as the process ended goes on, for what is left of its time. */
@@ -262,6 +273,14 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         }
         // What the process before showed.
         NOTICES.filter { it != notice }.forEach(manager::cancel)
+        // The user turned the notifications off since: as for one that would start to ring.
+        if (!mayShow()) {
+            for (shown in ringing.value) {
+                end(shown.key)
+                missed(shown.key, shown.alarm, shown.at)
+            }
+            return
+        }
         show()
         expire()
         if (ringing.value.isNotEmpty()) sounds()
@@ -274,6 +293,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
 
     /** Sounds until none rings any more. */
     private fun sounds() {
+        sounding = true
         // Longer than any rings.
         awake?.acquire(AlarmRecord.LATE_MILLIS + LEEWAY)
         // It starts the sound itself: Android hears an app in the background only with its service.
@@ -294,18 +314,31 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
 
     private fun over(key: AlarmKey) = ends[key]?.let { SystemClock.elapsedRealtime() >= it } == true
 
-    private fun rings(all: List<Shown>) {
+    /** False when a process started later would not know it. */
+    private fun rings(all: List<Shown>): Boolean {
         mutableRinging.value = all
         ends.keys.retainAll(all.map { it.key }.toSet())
-        // At once: the host's own record lets go of one that rings right after.
-        kept.edit().putString(RINGS, Json.stringify(all.map(::encode))).commit()
-        if (all.isNotEmpty()) return
-        sound.stop()
-        awake?.release()
+        val written = keepRinging(all)
+        if (all.isEmpty()) {
+            sounding = false
+            sound.stop()
+            awake?.release()
+        }
+        return written
     }
 
+    /** At once: the host's own record lets go of one that rings right after. With none left the file goes, for which a full disk has room. */
+    private fun keepRinging(all: List<Shown>): Boolean =
+        try {
+            if (all.isNotEmpty()) AlarmFiles.replace(rung, Json.stringify(all.map(::encode))) else if (rung.exists() && !rung.delete()) throw IOException("Could not delete $rung.")
+            true
+        } catch (error: IOException) {
+            Log.e(TAG, "a process started later would not know what rings", error)
+            false
+        }
+
     private fun keptRinging(): List<Shown> =
-        runCatching { (Json.parse(kept.getString(RINGS, null) ?: "[]") as List<*>).mapNotNull { decode(it as String) } }.getOrDefault(emptyList())
+        runCatching { (Json.parse(rung.readText()) as List<*>).mapNotNull { decode(it as String) } }.getOrDefault(emptyList())
 
     /** That of an alarm that rings; for null, what the system wants to see where none does any more. */
     fun notification(shown: Shown?): Notification {
@@ -437,7 +470,8 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         private const val TAG_PREFIX = "alarm/"
         private const val ASKED = "asked-for-notifications"
         private const val TOLD = "told-they-are-silent"
-        private const val RINGS = "ringing"
+        /** What rings, in [Context.getNoBackupFilesDir]. */
+        const val RINGING_FILE = "ringing.json"
         private const val CHECK_MILLIS = 1_000L
         private const val LEEWAY = 60_000L
 
