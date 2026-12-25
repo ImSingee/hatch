@@ -50,16 +50,16 @@ export function NotificationSettings(props: { ctx: Ctx }) {
         <EmptyState
           icon={IconBell}
           // A desktop host shows the system's notifications by itself.
-          title={t(
+          title={
             platform.desktop
-              ? 'notifications.settings.desktopTitle'
-              : 'notifications.settings.unavailableTitle',
-          )}
-          description={t(
+              ? t('notifications.settings.desktopTitle')
+              : t('notifications.settings.unavailableTitle')
+          }
+          description={
             platform.desktop
-              ? 'notifications.settings.desktopDescription'
-              : 'notifications.settings.unavailableDescription',
-          )}
+              ? t('notifications.settings.desktopDescription')
+              : t('notifications.settings.unavailableDescription')
+          }
         />
       )}
     </Page>

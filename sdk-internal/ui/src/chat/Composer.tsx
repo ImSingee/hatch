@@ -817,8 +817,8 @@ export function AttachmentStrip(props: AttachmentStripProps): JSX.Element {
   /** Where each chip sits in the row. */
   const chips = new Map<string, { x: number; width: number }>();
   const failed = new Set<string>();
-  /** The one that failed last, until the chip is laid out with its reason. */
-  let latest: string | null = null;
+  /** The one that failed last, until its chip is laid out with its reason. */
+  const awaited = new Set<string>();
   effect(() => {
     const now = props.attachments
       .filter((attachment) => attachment.error !== undefined)
@@ -827,7 +827,8 @@ export function AttachmentStrip(props: AttachmentStripProps): JSX.Element {
     failed.clear();
     for (const id of now) failed.add(id);
     if (fresh === undefined) return;
-    latest = fresh;
+    awaited.clear();
+    awaited.add(fresh);
     const chip = chips.get(fresh);
     if (chip) scroll.center(chip, true);
   });
@@ -858,8 +859,7 @@ export function AttachmentStrip(props: AttachmentStripProps): JSX.Element {
                 onPlace={(bounds) => {
                   const chip = { x: bounds.origin.x, width: bounds.size.width };
                   chips.set(id, chip);
-                  if (latest !== id) return;
-                  latest = null;
+                  if (!awaited.delete(id)) return;
                   scroll.center(chip, false);
                 }}
               />

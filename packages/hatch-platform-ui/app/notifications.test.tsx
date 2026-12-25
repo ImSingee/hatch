@@ -1985,11 +1985,12 @@ test('reads push settings again on Try again after the host failed', async () =>
 test('says push is not available where the host has none', async () => {
   const app = await open('./main.tsx', {
     platform: 'ios',
-    network: instance().network,
+    network: instance(3).network,
     host: host(),
     clock: {},
   });
-  await app.press('label:Notifications');
+  await app.waitFor('label:Notifications, 3');
+  await app.press('label:Notifications, 3');
   await app.press('label:Notification settings');
   await app.waitFor("text:Push isn't available here");
 });

@@ -1021,7 +1021,7 @@ The field a message is written in, with its send and stop button. It starts one 
 
 #### AttachmentStrip
 
-The attachments of a message being written, as a row of chips that scrolls sideways: each with its icon, name, size or progress, and a remove button. A failed one says why in red.
+The attachments of a message being written, as a row of chips that scrolls sideways: each with its icon, name, size or progress, and a remove button. A failed one says why in red, and comes into view.
 
 | Prop                     | Type                       | Description                                        |
 | ------------------------ | -------------------------- | -------------------------------------------------- |
