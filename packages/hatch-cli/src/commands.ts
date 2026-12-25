@@ -887,7 +887,8 @@ const definitions: readonly CliCommandDefinition[] = [
   {
     path: ['notification', 'destination', 'list'],
     usage: 'notification destination list',
-    description: 'List devices, webhooks and App destinations.',
+    description:
+      'List devices, webhooks and App destinations. A device marked "only App <slug>" is an iOS app made for that App: it gets the App\'s notifications without a route and no others, so no group, route or send --destination may name it.',
   },
   ...(['enable', 'disable', 'delete'] as const).map((verb) => ({
     path: ['notification', 'destination', verb],

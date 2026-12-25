@@ -90,7 +90,10 @@ HATCH_ANDROID_VARIANT=release clients/android/scripts/build.sh
 
 The APK is `clients/android/app/build/outputs/apk/release/app-release.apk`. The
 release set its version, and its version code follows from that, so it updates
-the release before it. Check who signed it before handing it out:
+the release before it. The code has three digits each for the minor and the
+patch number, so neither goes above 999. Where a build with a higher
+`HATCH_ANDROID_VERSION_CODE` was handed out, set a higher one again until the
+code of the version passes it. Check who signed it before handing it out:
 
 ```sh
 "$ANDROID_HOME"/build-tools/<version>/apksigner verify --print-certs clients/android/app/build/outputs/apk/release/app-release.apk
