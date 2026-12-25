@@ -71,6 +71,7 @@ vi.mock('./native/packages', () => ({
 }));
 
 vi.mock('~agent/paths', () => ({
+  BUILD_WORK_DIR: '/workspace/build-work',
   appArtifactsDir: (id: string) => `/workspace/artifacts/${id}`,
   appBuildDir: (id: string) => `/workspace/build/${id}`,
   appRepoDir: (id: string) => `/workspace/repos/${id}`,

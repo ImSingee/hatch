@@ -652,8 +652,6 @@ The App manage page can do these things that no command does yet:
 
 - run a cron job now (`runCronJobFn`) and read the cron run history
   (`listCronRunsFn`);
-- show the App's current webhook secret (`app task rotate-webhook-secret`
-  only replaces it and prints the new one);
 - permanently delete an App's SQL database or a retained Data Table database
   while keeping the App (`deleteAppDatabaseFn`, `deleteAppDataDatabaseFn`).
 

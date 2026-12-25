@@ -111,7 +111,7 @@ export async function pruneHistory(): Promise<void> {
         where coalesce(
           ended_at,
           greatest(
-            started_at + make_interval(secs => ${LIVE_ACTIVITY_LIFETIME_MS / 1000}),
+            started_at + make_interval(secs => ${LIVE_ACTIVITY_LIFETIME_MS / 1000}::double precision),
             updated_at
           )
         ) < ${cutoff(RETENTION_DAYS.endedLiveActivities)}::timestamptz`,

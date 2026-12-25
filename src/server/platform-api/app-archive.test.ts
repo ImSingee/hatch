@@ -57,7 +57,7 @@ const dataDir = mkdtempSync(path.join(os.tmpdir(), 'hatch-app-archive-'));
 vi.stubEnv('HATCH_DATA_DIR', dataDir);
 
 const { db, schema } = await import('~/db');
-const { appStorageDir } = await import('~agent/paths');
+const { appStorageDir, BUILD_WORK_DIR } = await import('~agent/paths');
 const { handlePlatformApiRequest } = await import('./http');
 
 const user = { id: 'u1', email: 'owner@example.test', name: 'Owner' };
@@ -205,6 +205,8 @@ describe('DeleteApp', () => {
     });
     for (const id of ['app-tracker', 'app-draft'])
       mkdirSync(appStorageDir(id), { recursive: true });
+    const leftover = path.join(BUILD_WORK_DIR, 'app-tracker', 'interrupted');
+    mkdirSync(leftover, { recursive: true });
     expect(appStorageDir('app-tracker').startsWith(dataDir)).toBe(true);
 
     expect((await call('DeleteApp', 'app-tracker')).status).toBe(200);
@@ -214,6 +216,7 @@ describe('DeleteApp', () => {
       { appId: null, sourceName: 'Tracker', title: 'Water plants' },
     ]);
     expect(existsSync(appStorageDir('app-tracker'))).toBe(false);
+    expect(existsSync(path.dirname(leftover))).toBe(false);
     expect(existsSync(appStorageDir('app-draft'))).toBe(true);
     expect(await statusOf('app-draft')).toBe('failed');
     expect(await call('DeleteApp', 'app-tracker')).toMatchObject({

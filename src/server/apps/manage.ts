@@ -10,6 +10,7 @@ import {
   type AppCompatibility,
 } from '~/app-compatibility';
 import {
+  BUILD_WORK_DIR,
   deploymentBuildDir,
   appBuildDir,
   appSrcDir,
@@ -739,6 +740,8 @@ async function deleteAppInner(id: string): Promise<{ ok: true }> {
     fs.rm(appNativePackagesDir(id), { recursive: true, force: true }),
     fs.rm(appRepoDir(id), { recursive: true, force: true }),
     fs.rm(appStorageDir(id), { recursive: true, force: true }),
+    // Each build removes its own directory in here, unless it was interrupted.
+    fs.rm(path.join(BUILD_WORK_DIR, id), { recursive: true, force: true }),
     removeAppIconFiles(id),
   ]);
   // Cancel any scheduled cron jobs for the removed app.
