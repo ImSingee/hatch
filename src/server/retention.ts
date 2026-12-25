@@ -1,13 +1,14 @@
 /**
  * Server-only: periodic pruning of unbounded history tables.
  *
- * Cron logs, cron run history, App task runs, and agent run events all grow
- * with every trigger and would otherwise accumulate forever on a single-tenant
- * install. Each table keeps a generous window (diagnosis stays possible) and
+ * Cron logs, cron run history, App task runs, agent run events, and ended Live
+ * Activities all grow with use and would otherwise accumulate forever on a
+ * single-tenant install. Each table keeps a generous window (diagnosis stays possible) and
  * everything older is deleted in one daily sweep.
  */
 import { sql } from 'drizzle-orm';
 import { sweepExpiredCandidates } from '~server/images/candidates';
+import { LIVE_ACTIVITY_LIFETIME_MS } from '~server/glance/service';
 import { db } from '~/db';
 import {
   pruneOrphanedAgentAttachmentSessions,
@@ -32,6 +33,12 @@ const RETENTION_DAYS = {
   agentRunEvents: 7,
   /** Notification history (+ deliveries via cascade). */
   notifications: 90,
+  /**
+   * Live Activities after their end (+ update tokens via cascade). Devices
+   * stop showing one within hours (iOS at most 4 hours after its end,
+   * Android 12 hours after its start); the rest is for diagnosis.
+   */
+  endedLiveActivities: 3,
 } as const;
 
 const SWEEP_INTERVAL_MS = 12 * 60 * 60 * 1000;
@@ -96,6 +103,19 @@ export async function pruneHistory(): Promise<void> {
             )`,
     );
   });
+  // An activity past iOS's 8 hours is recorded as ended only when its App's
+  // activities are next used, so one nobody touched again counts as ended
+  // from then, as `endExpiredActivities` would record it.
+  await db.execute(
+    sql`delete from app_live_activities
+        where coalesce(
+          ended_at,
+          greatest(
+            started_at + make_interval(secs => ${LIVE_ACTIVITY_LIFETIME_MS / 1000}::double precision),
+            updated_at
+          )
+        ) < ${cutoff(RETENTION_DAYS.endedLiveActivities)}::timestamptz`,
+  );
   await prunePendingAgentAttachments();
   await pruneOrphanedAgentAttachmentSessions();
 }

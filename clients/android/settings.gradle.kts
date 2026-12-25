@@ -14,6 +14,7 @@ pluginManagement {
         id("com.android.library") version "9.2.1"
         id("org.jetbrains.kotlin.android") version "2.2.10"
         id("org.jetbrains.kotlin.jvm") version "2.2.10"
+        id("org.jetbrains.kotlin.plugin.compose") version "2.2.10"
     }
 }
 
@@ -36,3 +37,5 @@ include(":shell-core")
 include(":app")
 include(":hatch-app-core")
 project(":hatch-app-core").projectDir = file("../../mobile/native/android/core")
+include(":hatch-app-glance")
+project(":hatch-app-glance").projectDir = file("../../mobile/native/android/glance")

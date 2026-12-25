@@ -803,12 +803,16 @@ hands it on.
 Signing out keeps the order of "Signing out" below, and moves the Apps' data
 aside only once their engines stopped (a stopping NSH engine writes its
 storage back): when they have not within 10 seconds, the data stays for the
-next launch to move. The whole sign-out takes at most about 25 seconds, less
-than the UI waits: what the engines took shortens the up to 20 seconds the
-instance has to revoke the session. The list says the instance is signed out
+next launch to delete, and the instance's Apps get new storage, so no sign-in
+before that launch meets it. The whole sign-out takes at most about 25
+seconds, less than the UI waits: what the engines took shortens the up to 20
+seconds the instance has to revoke the session. The list says the instance is signed out
 before the Apps' data moves aside, so an app stopped on the way comes back
 signed out, and its launch moves aside and deletes what Apps saved for every
 instance signed out (one whose session expired keeps it for the next sign-in).
+The token stays in the credential store, used by nothing, until the instance
+was asked to revoke it: that launch asks for a sign-out that stopped before,
+once, and deletes the token whatever the answer.
 Removing an instance deletes its Apps' data, packages and caches.
 
 ##### Desk widgets (capability `widgets`)
@@ -1507,12 +1511,13 @@ signed out with leftovers that launch deletes: never signed in with them
 moved aside. The iOS and Android hosts save that a sign-out began before
 step 3, and their launch ends that sign-out; when they cannot save that,
 they move nothing aside. The desktop host's instance list says signed out
-before step 3, and its launch moves aside and deletes what Apps saved for
-every instance signed out.
+before step 3 and names the token still to revoke; its launch moves aside and
+deletes what Apps saved for every instance signed out, and revokes that token.
 What step 3 did not move (its rename failed, or the host could not save the
 sign-out's start) stays under that account, where only its next sign-in opens
-it, until a later sign-out moves it (on the desktop, until the next launch). A
-failure in the App clean-up never skips the revoke or the forget. The UI shows
+it, until a later sign-out moves it. The desktop's Apps start with new storage
+instead, and the next launch deletes the old one. A failure in the App
+clean-up never skips the revoke or the forget. The UI shows
 the signed-out screen on `session.changed`, not on the answer. A step the
 instance cannot take (offline) does not stop the host: it still forgets the
 token. `{ signedOut: false }` means the host did not sign out (the user

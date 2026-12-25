@@ -3,6 +3,7 @@ import {
   appCompatibility,
   appCompatibilityRuntimeMessage,
 } from '~/app-compatibility';
+import { EmptyFilter } from 'drizzle-orm/relations';
 import { db, schema } from '~/db';
 import { createCronScheduler } from '~server/cron-scheduler';
 import { AppError } from '~server/errors';
@@ -35,6 +36,14 @@ async function log(
   }
 }
 
+type CronRunResult = {
+  status: number | null;
+  ok: boolean;
+  target: string | null;
+  detail: string | null;
+  durationMs: number;
+};
+
 /**
  * Persist one structured cron-run record for the app's trigger-history panel.
  * Best-effort: a history write must never break (or fail) the actual cron call.
@@ -42,28 +51,24 @@ async function log(
 async function recordCronRun(
   appId: string,
   jobName: string,
-  trigger: 'scheduled' | 'manual',
-  result: {
-    status: number | null;
-    ok: boolean;
-    target: string | null;
-    detail: string | null;
-    durationMs: number;
-  },
-): Promise<void> {
+  trigger: AppCronRunView['trigger'],
+  result: CronRunResult,
+): Promise<AppCronRunView> {
+  const values = {
+    jobName,
+    trigger,
+    ...result,
+    detail: result.detail ? result.detail.slice(0, 1000) : null,
+  };
   try {
-    await db.insert(schema.appCronRuns).values({
-      appId,
-      jobName,
-      trigger,
-      status: result.status,
-      ok: result.ok,
-      target: result.target,
-      detail: result.detail ? result.detail.slice(0, 1000) : null,
-      durationMs: result.durationMs,
-    });
+    const [row] = await db
+      .insert(schema.appCronRuns)
+      .values({ appId, ...values })
+      .returning();
+    return cronRunView(row);
   } catch {
     /* history is best-effort */
+    return { ...values, id: null, createdAt: new Date().toISOString() };
   }
 }
 
@@ -196,36 +201,48 @@ async function invokeCronOnce(
   return { ...res, target };
 }
 
-async function fire(appId: string, job: CronJob): Promise<void> {
+/** Invoke a job and record the outcome, also when nothing answered. */
+async function runAndRecord(
+  appId: string,
+  job: CronJob,
+  trigger: AppCronRunView['trigger'],
+): Promise<{ run: AppCronRunView; body: string; error?: Error }> {
   const startedAt = Date.now();
+  const record = async (
+    result: Pick<CronRunResult, 'status' | 'ok' | 'target' | 'detail'>,
+  ) =>
+    recordCronRun(appId, job.name, trigger, {
+      ...result,
+      durationMs: Date.now() - startedAt,
+    });
+  let res: Awaited<ReturnType<typeof invokeCron>>;
   try {
-    const res = await invokeCron(appId, job);
-    const ok = res.status >= 200 && res.status < 300;
-    await recordCronRun(appId, job.name, 'scheduled', {
-      status: res.status,
-      ok,
-      target: res.target,
-      detail: res.body,
-      durationMs: Date.now() - startedAt,
-    });
-    await log(
-      appId,
-      ok ? 'info' : 'error',
-      `cron "${job.name}" → ${res.target} (${res.status})`,
-      { status: res.status, body: res.body.slice(0, 500) },
-    );
-  } catch (error) {
-    await recordCronRun(appId, job.name, 'scheduled', {
-      status: null,
-      ok: false,
-      target: null,
-      detail: (error as Error).message,
-      durationMs: Date.now() - startedAt,
-    });
-    await log(appId, 'error', `cron "${job.name}" failed`, {
-      error: (error as Error).message,
-    });
+    res = await invokeCron(appId, job);
+  } catch (cause) {
+    const error = cause as Error;
+    const detail = error.message;
+    const run = await record({ status: null, ok: false, target: null, detail });
+    return { run, body: '', error };
   }
+  const { status, target, body } = res;
+  const ok = status >= 200 && status < 300;
+  return { run: await record({ status, ok, target, detail: body }), body };
+}
+
+async function fire(appId: string, job: CronJob): Promise<void> {
+  const { run, body, error } = await runAndRecord(appId, job, 'scheduled');
+  if (error) {
+    await log(appId, 'error', `cron "${job.name}" failed`, {
+      error: error.message,
+    });
+    return;
+  }
+  await log(
+    appId,
+    run.ok ? 'info' : 'error',
+    `cron "${job.name}" → ${run.target} (${run.status})`,
+    { status: run.status, body: body.slice(0, 500) },
+  );
 }
 
 const scheduler = createCronScheduler<CronJob>({
@@ -298,11 +315,14 @@ export async function reloadScheduler(): Promise<void> {
   await Promise.all([scheduler.reload(), reloadTaskScheduler()]);
 }
 
-/** Manually trigger a single cron job now. */
-export async function runCronJobNow(
+/**
+ * Run a cron job now and return its recorded run. A run that failed, also one
+ * whose backend never answered, is a result; `error` then has the cause.
+ */
+export async function runCronJob(
   appId: string,
   jobName: string,
-): Promise<{ status: number; body: string }> {
+): Promise<{ run: AppCronRunView; body: string; error?: Error }> {
   const jobs = await cronJobsFor(appId);
   const job = jobs.find((j) => j.name === jobName);
   if (!job) {
@@ -311,41 +331,36 @@ export async function runCronJobNow(
       params: { name: jobName },
     });
   }
-  const startedAt = Date.now();
-  try {
-    const res = await invokeCron(appId, job);
-    const ok = res.status >= 200 && res.status < 300;
-    await recordCronRun(appId, job.name, 'manual', {
-      status: res.status,
-      ok,
-      target: res.target,
-      detail: res.body,
-      durationMs: Date.now() - startedAt,
+  const result = await runAndRecord(appId, job, 'manual');
+  const { run, error } = result;
+  if (error) {
+    await log(appId, 'error', `cron "${job.name}" manual run failed`, {
+      error: error.message,
     });
+  } else {
     await log(
       appId,
-      ok ? 'info' : 'error',
-      `cron "${job.name}" run manually (${res.status})`,
-      { status: res.status },
+      run.ok ? 'info' : 'error',
+      `cron "${job.name}" run manually (${run.status})`,
+      { status: run.status },
     );
-    return { status: res.status, body: res.body };
-  } catch (error) {
-    await recordCronRun(appId, job.name, 'manual', {
-      status: null,
-      ok: false,
-      target: null,
-      detail: (error as Error).message,
-      durationMs: Date.now() - startedAt,
-    });
-    await log(appId, 'error', `cron "${job.name}" manual run failed`, {
-      error: (error as Error).message,
-    });
-    throw error;
   }
+  return result;
+}
+
+/** `runCronJob` for the Web UI, which shows a missing answer as an error. */
+export async function runCronJobNow(
+  appId: string,
+  jobName: string,
+): Promise<{ status: number; body: string }> {
+  const { run, body, error } = await runCronJob(appId, jobName);
+  if (error) throw error;
+  return { status: run.status as number, body };
 }
 
 export type AppCronRunView = {
-  id: string;
+  /** Null only for a run whose history entry could not be written. */
+  id: string | null;
   jobName: string;
   trigger: 'scheduled' | 'manual';
   /** HTTP status the backend returned, or null if the call threw first. */
@@ -357,27 +372,47 @@ export type AppCronRunView = {
   createdAt: string;
 };
 
-/** List an app's recent cron runs (newest first) for the trigger-history panel. */
-export async function listCronRuns(
+function cronRunView(row: typeof schema.appCronRuns.$inferSelect) {
+  return {
+    id: row.id,
+    jobName: row.jobName,
+    trigger: row.trigger,
+    status: row.status,
+    ok: row.ok,
+    target: row.target,
+    detail: row.detail,
+    durationMs: row.durationMs,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/** One page of an app's cron runs, newest first, after the run `cursor`. */
+export async function listCronRunsPage(
   appId: string,
-  limit = 50,
-): Promise<AppCronRunView[]> {
+  options: { jobName?: string; limit?: number; cursor?: string } = {},
+): Promise<{ runs: AppCronRunView[]; nextCursor: string | null }> {
+  const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
   const rows = await db.query.appCronRuns.findMany({
-    where: { appId },
-    orderBy: { createdAt: 'desc' },
-    limit,
+    where: {
+      appId,
+      jobName: options.jobName ?? EmptyFilter,
+      id: options.cursor ? { lt: options.cursor } : EmptyFilter,
+    },
+    // Ids are ULIDs, so they order by time and, unlike a timestamp, are a
+    // cursor that names exactly one run.
+    orderBy: { id: 'desc' },
+    limit: limit + 1,
   });
-  return rows.map((r) => ({
-    id: r.id,
-    jobName: r.jobName,
-    trigger: r.trigger,
-    status: r.status,
-    ok: r.ok,
-    target: r.target,
-    detail: r.detail,
-    durationMs: r.durationMs,
-    createdAt: r.createdAt.toISOString(),
-  }));
+  const page = rows.slice(0, limit);
+  return {
+    runs: page.map(cronRunView),
+    nextCursor: rows.length > limit ? (page.at(-1)?.id ?? null) : null,
+  };
+}
+
+/** An app's 50 latest cron runs, for the trigger-history panel. */
+export async function listCronRuns(appId: string): Promise<AppCronRunView[]> {
+  return (await listCronRunsPage(appId)).runs;
 }
 
 export type CronJobView = {

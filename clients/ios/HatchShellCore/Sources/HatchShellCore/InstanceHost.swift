@@ -183,6 +183,14 @@ public final class InstanceHost {
         return (token, user)
     }
 
+    /// The saved instances that are signed in, by the saved list alone: one
+    /// whose token cannot be read now is one of them.
+    public var signedInOrigins: [String] {
+        saved.instances.filter {
+            $0.user != nil && !$0.expired && $0.signingOut != true && signOuts[$0.origin] == nil
+        }.map(\.origin)
+    }
+
     /// `session.get`'s answer for an engine of `origin`.
     public func sessionAnswer(for origin: String) -> Any {
         guard let session = session(for: origin) else { return NSNull() }

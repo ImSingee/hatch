@@ -131,7 +131,10 @@ export type GlanceActivityEndInput = GlanceActivityRef & {
   /** The final content, shown until the activity is dismissed. */
   layouts?: GlanceActivityLayouts;
   data?: GlanceData;
-  /** When iOS removes it from the lock screen; default iOS's (up to 4 hours). Past or now removes it at once. */
+  /**
+   * When it leaves the lock screen; past or now removes it at once. By
+   * default iOS decides (up to 4 hours), and Android shows it for 15 minutes.
+   */
   dismissAt?: Date | string;
 };
 
@@ -152,7 +155,8 @@ export type GlanceActivity = {
 
 /**
  * Where a push went. iOS: devices addressed, accepted by APNs, refused.
- * Android has no Live Activities, so it is always `unsupported`.
+ * Nothing is pushed to Android, so it is always `unsupported`: the Android app
+ * reads the activities itself.
  */
 export type GlanceDelivery = {
   ios: { devices: number; sent: number; failed: number };

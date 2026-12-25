@@ -28,7 +28,10 @@ object GlanceBitmaps {
     private fun pixels(sizeDp: Int): Int = max(1, (sizeDp * Resources.getSystem().displayMetrics.density).roundToInt())
 
     /** `name`'s path stroked in `argb` on a square of `sizeDp`; null for an icon this interpreter does not carry. */
-    fun icon(name: String, argb: Int, sizeDp: Int): ImageProvider? {
+    fun icon(name: String, argb: Int, sizeDp: Int): ImageProvider? = iconBitmap(name, argb, sizeDp)?.let(::ImageProvider)
+
+    /** [icon] as a bitmap, for a surface that is not Glance's (a notification). */
+    fun iconBitmap(name: String, argb: Int, sizeDp: Int): Bitmap? {
         val data = GlanceIcons.paths[name] ?: return null
         val size = pixels(sizeDp)
         val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
@@ -43,7 +46,7 @@ object GlanceBitmaps {
                 color = argb
             }
         canvas.drawPath(PathParser.createPathFromPathData(data), paint)
-        return ImageProvider(bitmap)
+        return bitmap
     }
 
     /** A ring `fraction` full (clockwise from the top) in `argb` over a faint track, on a square of `sizeDp`. */

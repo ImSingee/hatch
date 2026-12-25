@@ -87,9 +87,14 @@ impl<S: Shell> Host<S> {
                 ended = self.follow_once(engine, &session, &mut changes) => ended,
             };
             match ended {
+                // Without the session, the next round is the last.
                 Err(StatusError::Unauthorized) => {
-                    self.expire(origin, &session.token);
-                    return;
+                    if let Some(check) = self.ask_session(origin, &session.token) {
+                        let _ = check.await;
+                    }
+                    if self.state().store.session(origin).is_none() {
+                        return;
+                    }
                 }
                 Err(_) => self.menu_bar_offline(),
                 // It worked until it ended.
