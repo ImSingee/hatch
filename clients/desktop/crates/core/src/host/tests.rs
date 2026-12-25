@@ -1113,11 +1113,11 @@ fn a_session_signing_out_cannot_be_selected_again() {
         )
         .unwrap();
     assert_eq!(again["error"]["code"], "signed_out");
-    assert_eq!(signed.credentials.get(&origin).unwrap(), None);
     assert!(rx.try_recv().is_err(), "still revoking");
     gate.open();
     let answer = rx.recv_timeout(Duration::from_secs(20)).expect("an answer");
     assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
+    assert_eq!(signed.credentials.get(&origin).unwrap(), None);
 }
 
 /// The switch `instances.select` promises has happened by the time it
@@ -2447,7 +2447,120 @@ mod apps {
         assert_eq!(answer.unwrap(), json!({ "signedOut": true }));
         assert!(saved.exists() && forgotten(&w).is_empty());
         let next = InstanceStore::load(Some(w.list.join("instances.json")), w.credentials.clone());
-        assert_eq!(next.signed_out_storages(), vec![w.storage.clone()]);
+        assert_eq!(next.left_app_storages(), vec![w.storage.clone()]);
+    }
+
+    /// What Apps saved stayed behind at a sign-out (their engines did not
+    /// stop in time), and the user signs in again before the next launch:
+    /// the Apps start with nothing of it, the next launch deletes it, and
+    /// what they saved since stays.
+    #[test]
+    fn data_a_sign_out_left_is_not_met_again_after_the_next_sign_in() {
+        let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        sign_in_routes(&w.stub, 1);
+        w.stub.route(
+            "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus",
+            Answer::json(
+                200,
+                json!({ "session": { "user": { "id": "u1", "name": "Ada", "email": null } } }),
+            ),
+        );
+        let engine = f.engine();
+        open(f, engine)["sessionId"].as_str().unwrap();
+        let account = |f: &Fixture| {
+            let sessions = f.host.apps_of(f.engine()).unwrap();
+            sessions.account().storage.join("notes/saved")
+        };
+        let left = account(f);
+        save(&left);
+        let sessions = f.host.apps_of(engine).unwrap();
+        sessions.set_settle_deadline(Duration::from_millis(200));
+        w.runner
+            .hold
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        let answer = f.call(engine, SESSION_SIGN_OUT, Value::Null).unwrap();
+        assert_eq!(answer, json!({ "signedOut": true }));
+        f.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+        w.runner
+            .hold
+            .store(false, std::sync::atomic::Ordering::SeqCst);
+
+        f.call(f.engine(), SIGN_IN_BEGIN, json!({ "origin": w.origin }))
+            .unwrap();
+        f.wait_until("the signed-in engine", |f| {
+            matches!(f.shell.last_start().role, Role::SignedIn { .. })
+        });
+        open(f, f.engine())["sessionId"].as_str().unwrap();
+        // The engine that would not stop writes back what it saved.
+        save(&left);
+        let mine = account(f);
+        assert_ne!(mine, left, "the same user meets it again");
+        assert!(!mine.exists());
+        save(&mine);
+
+        let saved = InstanceStore::open(Some(w.list.join("instances.json")), w.credentials.clone());
+        let (next, _runner) = launch(saved, w.data.parent().unwrap().parent().unwrap());
+        next.wait_until("what the sign-out left is deleted", |_| !left.exists());
+        open(&next, next.engine())["sessionId"].as_str().unwrap();
+        assert_eq!(account(&next), mine);
+        assert!(mine.exists());
+    }
+
+    /// The app stopped while the instance took its time to revoke the
+    /// session: its launch revokes it, then deletes it, and only then is it
+    /// gone from the credential store. The instance shows signed out.
+    #[test]
+    fn a_launch_revokes_the_session_of_a_stopped_sign_out() {
+        for answers in [true, false] {
+            let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
+            let gate = Gate::new();
+            w.stub.route(
+                "POST /api/auth/sign-out",
+                Answer::json(200, json!({})).gated(&gate),
+            );
+            let f = &w.fixture;
+            f.host
+                .call(f.engine(), SESSION_SIGN_OUT, Value::Null, Box::new(|_| {}));
+            gate.wait_reached();
+            // What a launch finds of an app that stopped here.
+            let list = w.data.parent().unwrap().join("stopped.json");
+            std::fs::create_dir_all(list.parent().unwrap()).unwrap();
+            std::fs::copy(w.list.join("instances.json"), &list).unwrap();
+            let credentials = Arc::new(MemoryCredentials::default());
+            let kept = w.credentials.get(&w.origin).unwrap().expect("a session");
+            credentials.set(&w.origin, &kept).unwrap();
+            let revokes = || {
+                let requests = w.stub.requests();
+                let revokes = requests.iter().filter(|r| r.contains("/api/auth/sign-out"));
+                revokes.count()
+            };
+            let before = revokes();
+            let status = if answers { 200 } else { 503 };
+            w.stub
+                .route("POST /api/auth/sign-out", Answer::json(status, json!({})));
+
+            let saved = InstanceStore::open(Some(list.clone()), credentials.clone());
+            let (next, _runner) = launch(saved, w.data.parent().unwrap().parent().unwrap());
+            assert_eq!(next.shell.last_start().role, Role::Picker);
+            next.wait_until("the session is deleted", |_| {
+                credentials.get(&w.origin).unwrap().is_none()
+            });
+            assert_eq!(revokes(), before + 1, "told once, whatever it answers");
+            assert_eq!(
+                w.stub
+                    .header_of("POST /api/auth/sign-out", "authorization")
+                    .as_deref(),
+                Some("Bearer t1")
+            );
+            // Nothing is left to do at the launch after it.
+            drop(next);
+            let saved = InstanceStore::open(Some(list), credentials);
+            let (_next, _runner) = launch(saved, w.data.parent().unwrap().parent().unwrap());
+            std::thread::sleep(Duration::from_millis(200));
+            assert_eq!(revokes(), before + 1);
+            gate.open();
+        }
     }
 
     /// Engines that do not stop and an instance that does not answer: the
