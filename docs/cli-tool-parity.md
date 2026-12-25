@@ -12,17 +12,17 @@ with the Runner's bundle checkouts and the internal `/internal/api/apps*`
 routes they used (Platform/Runner protocol 23). Their names stay in the chat UI
 so saved transcripts keep rendering.
 
-| Removed Tool         | CLI                                     | Public API / shared behavior                                                                               |
-| -------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| list_apps            | app list                                | AppService/ListApps; currentVersion, compatibility, capabilities                                           |
-| get_app              | app get                                 | AppService/GetApp; full safe inspection, URLs, runtime, `frontend.runtime`/`frontend.nshVersion`, history  |
-| checkout_app         | app clone / update / adopt              | GetApp, Git fetch, SdkService/GetSdk, AssociateAppSession; frozen preparation                              |
-| create_app           | app create                              | AppService/CreateApp; template, pin, directory, SDK, ID/slug/path/recovery                                 |
-| deploy_app           | app push / deploy / deployments         | Git push, CreateAppDeployment, local build + UploadAppDeploymentArtifact or Builder, Watch/Get/List/Cancel |
-| rollback_app         | app rollback                            | AppService/RollbackApp; compatibility and forward-only data/source recovery                                |
-| query_app_db         | app db query                            | AppService/QueryAppDb; registered DB lifecycle lock, DDL/DML, caps/cancellation; no implicit provisioning  |
-| query_app_kv         | app kv list/get/set/delete              | AppService/QueryAppKv; empty/large UTF-8, masking/reveal, preserve/clear secret, pagination                |
-| query_app_data_table | app data-table inspect/query/mutate/sql | AppService/QueryAppDataTable; schema/counts, JSON, cursors/revision, atomic mutations, bounded SQL         |
+| Removed Tool         | CLI                                     | Public API / shared behavior                                                                                                                                     |
+| -------------------- | --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| list_apps            | app list                                | AppService/ListApps; currentVersion, compatibility, capabilities                                                                                                 |
+| get_app              | app get                                 | AppService/GetApp; `--by-address` also takes a slug from before a rename; full safe inspection, URLs, runtime, `frontend.runtime`/`frontend.nshVersion`, history |
+| checkout_app         | app clone / update / adopt              | GetApp, Git fetch, SdkService/GetSdk, AssociateAppSession; frozen preparation                                                                                    |
+| create_app           | app create                              | AppService/CreateApp; template, pin, directory, SDK, ID/slug/path/recovery                                                                                       |
+| deploy_app           | app push / deploy / deployments         | Git push, CreateAppDeployment, local build + UploadAppDeploymentArtifact or Builder, Watch/Get/List/Cancel                                                       |
+| rollback_app         | app rollback                            | AppService/RollbackApp; compatibility and forward-only data/source recovery                                                                                      |
+| query_app_db         | app db query                            | AppService/QueryAppDb; registered DB lifecycle lock, DDL/DML, caps/cancellation; no implicit provisioning                                                        |
+| query_app_kv         | app kv list/get/set/delete              | AppService/QueryAppKv; empty/large UTF-8, masking/reveal, preserve/clear secret, pagination                                                                      |
+| query_app_data_table | app data-table inspect/query/mutate/sql | AppService/QueryAppDataTable; schema/counts, JSON, cursors/revision, atomic mutations, bounded SQL                                                               |
 
 The Agent system prompt and the preloaded Skills (`skills/`) direct the
 platform Agent to the CLI: the prompt names the command groups and the shared

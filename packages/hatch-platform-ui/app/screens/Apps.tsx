@@ -537,10 +537,19 @@ function AppList(props: {
     // Deployed or renamed since the list was read: once more, unless
     // something else is asked for or picked meanwhile.
     const before = untracked(selected);
-    void refresh().then(() => {
-      if (gone || untracked(props.request)?.at !== wanted.at) return;
-      if (untracked(selected) !== before) return;
-      if (openWanted(wanted, true)) return;
+    const passed = () =>
+      gone ||
+      untracked(props.request)?.at !== wanted.at ||
+      untracked(selected) !== before;
+    void refresh().then(async () => {
+      if (passed() || openWanted(wanted, true)) return;
+      // An old link names the slug the App had before it was renamed.
+      const renamed =
+        wanted.appId === null
+          ? await props.ctx.instance.app(wanted.slug).catch(() => null)
+          : null;
+      if (passed()) return;
+      if (renamed && openWanted({ ...wanted, appId: renamed.id }, true)) return;
       Toast.error(
         t('apps.openFailedTitle', { name: wanted.slug }),
         t('apps.error.notFound'),
