@@ -1440,7 +1440,8 @@ sections, no list, no Desk.
   which the system asks the user about the first time, unless this user turned
   them off in Settings or the system does not allow them. The device gets that
   App's and no others (`docs/notifications.md`, "An iOS app made for one App").
-  Pressing one shows the App: its page is in Hatch.
+  Pressing one shows the App: its page is in Hatch. The UI follows no list of
+  notifications there, so the host lists no `notifications.deleted`.
 
 The host always runs its built-in UI there, never the instance's package,
 so no older UI meets `app`, `reload` or `settings` and none needs a gate.

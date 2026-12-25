@@ -131,7 +131,9 @@ app does with one, in the Simulator.
 
 The app asks for permission when the App first runs. With Hatch on the same
 phone a notification can show in both; pressing it here shows the App, as the
-notification's own page is in Hatch. The icon shows no count.
+notification's own page is in Hatch. The icon shows no count. One that was
+deleted on the instance stays on the phone, where Hatch takes it back: the app
+follows no list of notifications, and pressing it still shows the App.
 
 ## When to build again
 

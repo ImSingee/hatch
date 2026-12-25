@@ -148,7 +148,7 @@ final class StandaloneHostTests: XCTestCase {
         let picker = engine(.picker), signedIn = engine(.signedIn(origin: Self.origin))
         for (host, listed, unlisted) in [
             (picker, ["instances", "commands"], []),
-            (signedIn, ["apps.open", "links", "push", "commands"], ["instances.choose", "pages", "widgets"]),
+            (signedIn, ["apps.open", "links", "push", "commands"], ["instances.choose", "pages", "widgets", "notifications.deleted"]),
         ] {
             let answer = try await host.answer(.hello, ["contract": ["major": 1, "minor": 15]])
             let hello = try XCTUnwrap(answer as? [String: Any])

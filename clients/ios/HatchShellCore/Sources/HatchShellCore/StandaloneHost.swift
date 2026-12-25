@@ -10,9 +10,10 @@ extension StandaloneApp {
 
     /// What this app implements, out of what Hatch does: nothing that shows
     /// another App, a page of the instance or another instance, and the
-    /// commands of its quick actions.
+    /// commands of its quick actions. Its UI follows no notifications, so it
+    /// could name none that were deleted.
     static func capabilities(of implemented: Set<HostContract.Capability>) -> Set<HostContract.Capability> {
-        implemented.subtracting([.instancesChoose, .pages, .widgets]).union([.commands])
+        implemented.subtracting([.instancesChoose, .pages, .widgets, .notificationsDeleted]).union([.commands])
     }
 
     var json: [String: Any] { ["origin": origin, "id": id, "slug": slug, "name": name] }
