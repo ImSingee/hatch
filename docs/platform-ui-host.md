@@ -1165,7 +1165,8 @@ attachment or that the page cannot show) is saved by the same rules. The page
 may save what it made itself (`blob:`, `data:`) and the instance's files; a link to another site opens in the browser. A plain link
 to the App's backend (`/api/app/…`) saves a file, says when the instance
 refused it, and otherwise leaves the page as it is. Such a download goes on
-after the App closes. An App whose page has not shown yet downloads nothing.
+after the App closes (on iOS once the backend has answered: until then it is a
+load of the App's page). An App whose page has not shown yet downloads nothing.
 
 On a phone an answer of the backend is a file when it is an attachment, or of
 any type but a page, JSON or plain text, which is what an action answers. An

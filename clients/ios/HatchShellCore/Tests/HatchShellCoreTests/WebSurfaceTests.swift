@@ -192,6 +192,9 @@ final class WebSurfaceTests: XCTestCase {
     func testALinkToTheAppsBackendSavesAFileOrLeavesThePage() {
         let page = surface()
         let file = "\(Self.origin)/api/app/a1/app/export"
+        XCTAssertTrue(page.awaitsFile(file))
+        XCTAssertFalse(page.awaitsFile("\(Self.origin)/app/notes/embed/"))
+        XCTAssertFalse(surface(ready: false).awaitsFile(file))
         XCTAssertEqual(page.decideLoad(file, isTopFrame: true, type: .click), .load)
         func answer(_ status: Int, _ disposition: String?, _ type: String) -> WebSurface.Answer {
             page.answer(file, isTopFrame: true, status: status, disposition: disposition, type: type, shows: true)

@@ -34,6 +34,8 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private var observation: NSKeyValueObservation?
     /// The download the view loads as a page (`WebSurface.loadsDownload`).
     private var askedDownload: String?
+    /// The file the view's own load waits for, until the instance answers.
+    private var awaited: Downloads.Awaited?
     /// The page's `alert`, `confirm` or `prompt` on show, and how it ends
     /// unanswered.
     private var dialog: (alert: UIAlertController, cancel: () -> Void)?
@@ -133,6 +135,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
 
     func stop() {
         stopped = true
+        endAwaited()
         failStart("Stopped.")
         cancelDialog()
         observation = nil
@@ -176,12 +179,16 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     ) {
         guard !stopped else { return decisionHandler(.cancel) }
         let url = action.request.url?.absoluteString ?? ""
-        if action.targetFrame?.isMainFrame == true { askedDownload = nil }
+        if action.targetFrame?.isMainFrame == true {
+            askedDownload = nil
+            endAwaited()
+        }
         if action.shouldPerformDownload {
             let decision = policy.decideDownload(url)
             // Only the page itself: a frame's download is never the page's load.
             if decision == .download, action.targetFrame?.isMainFrame == true, policy.loadsDownload(url) {
                 askedDownload = url
+                awaitFile(url)
                 return decisionHandler(.allow)
             }
             _ = follow(decision)
@@ -202,7 +209,19 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         if policy.refusalEndsOpen(decision, isTopFrame: frame.isMainFrame) {
             refusedStart()
         }
-        decisionHandler(follow(decision) ? .allow : .cancel)
+        let follows = follow(decision)
+        if follows, frame.isMainFrame { awaitFile(url) }
+        decisionHandler(follows ? .allow : .cancel)
+    }
+
+    private func awaitFile(_ url: String) {
+        guard policy.awaitsFile(url) else { return }
+        awaited = downloads.expect(from: policy.origin) { [weak self] in self?.webView.stopLoading() }
+    }
+
+    private func endAwaited(why: String? = nil) {
+        if let awaited { downloads.end(awaited, why: why) }
+        awaited = nil
     }
 
     func webView(
@@ -238,6 +257,8 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             disposition: http?.value(forHTTPHeaderField: "Content-Disposition"),
             type: http?.value(forHTTPHeaderField: "Content-Type"), shows: response.canShowMIMEType,
             asked: asked)
+        // A saved file ends the wait once WebKit hands it over (`take`).
+        if response.isForMainFrame, answer != .save { endAwaited() }
         switch answer {
         case .show: decisionHandler(.allow)
         case .save: decisionHandler(.download)
@@ -250,7 +271,9 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
-        downloads.take(download, from: policy.origin)
+        let awaited = navigationResponse.isForMainFrame ? awaited : nil
+        if awaited != nil { self.awaited = nil }
+        downloads.take(download, from: policy.origin, awaited: awaited)
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -291,7 +314,9 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         switch WebSurface.LoadError(domain: error.domain, code: error.code) {
         case .replaced: break
         case .refused: refusedStart()
-        case .failed: failStart(error.localizedDescription)
+        case .failed:
+            endAwaited(why: error.localizedDescription)
+            failStart(error.localizedDescription)
         }
     }
 
