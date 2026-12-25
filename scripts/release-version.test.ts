@@ -44,8 +44,11 @@ describe('setReleaseVersion', () => {
         .split('\n')
         .filter((line, index) => line !== old[index]);
       // iOS takes the core version; everything else takes the full one.
-      const version = path === 'mobile/app.config.ts' ? '2.3.4' : '2.3.4-rc.1';
-      const quoted = new RegExp(`['"]${version.replaceAll('.', '\\.')}['"]`);
+      const ios = ['mobile/app.config.ts', 'clients/ios/project.yml'];
+      const version = ios.includes(path) ? '2.3.4' : '2.3.4-rc.1';
+      const quoted = new RegExp(
+        `(['"]|: )${version.replaceAll('.', '\\.')}(['"]|$)`,
+      );
       const ours = path === 'clients/desktop/Cargo.lock' ? 4 : 1;
       expectedLines[path] = Array(ours).fill(expect.stringMatching(quoted));
     }
