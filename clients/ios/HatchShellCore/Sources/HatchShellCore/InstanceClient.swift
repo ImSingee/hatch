@@ -59,7 +59,8 @@ public struct InstanceClient: Sendable {
     /// Who a session token is, as the instance says now.
     public enum SessionCheck: Equatable, Sendable {
         case user(HostUser)
-        /// HTTP 401: the session ended.
+        /// HTTP 401 with Connect's `unauthenticated`: the session ended. A
+        /// 401 without it is not the instance's (a reverse proxy's).
         case refused
         /// No answer, or one that says nothing about the session.
         case unknown
@@ -142,7 +143,9 @@ public struct InstanceClient: Sendable {
             method: "POST", url: rpc(origin, "AuthService/GetStatus"), headers: headers,
             body: Data("{}".utf8), timeout: Self.requestTimeout)
         guard let response = try? await transport.send(request) else { return .unknown }
-        if response.status == 401 { return .refused }
+        if response.status == 401 {
+            return object(response.body)?["code"] as? String == "unauthenticated" ? .refused : .unknown
+        }
         guard (200..<300).contains(response.status), let body = object(response.body),
             let session = body["session"] as? [String: Any], let user = session["user"] as? [String: Any],
             let id = user["id"] as? String, !id.isEmpty, id.count <= 200

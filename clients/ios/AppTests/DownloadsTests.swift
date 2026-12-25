@@ -61,6 +61,7 @@ final class DownloadsTests: XCTestCase {
                     "200 OK\r\nContent-Type: text/csv\r\nContent-Disposition: attachment; filename=\"../b.csv\"", "a,b"
                 ),
                 "/api/app/a1/hook/beds.json": ("200 OK\r\nContent-Type: application/json", "[]"),
+                "/api/app/a1/hook/start": ("302 Found\r\nLocation: /api/app/a1/hook/beds.json", ""),
             ])
         defer { instance.close() }
         let downloads = Self.downloads()
@@ -80,6 +81,12 @@ final class DownloadsTests: XCTestCase {
                 """
                 const link = document.createElement('a');
                 link.href = '/api/app/a1/hook/beds.json'; link.download = ''; link.click()
+                """, ["beds.json": "[]"]
+            ),
+            (
+                """
+                const link = document.createElement('a');
+                link.href = '/api/app/a1/hook/start'; link.download = ''; link.click()
                 """, ["beds.json": "[]"]
             ),
         ] {
@@ -131,10 +138,11 @@ final class DownloadsTests: XCTestCase {
     /// give it up.
     func testAFileTheBackendIsSlowToAnswerShowsThatItIsOnItsWay() async throws {
         let path = "/app/notes/embed/"
-        let file = "/api/app/a1/app/export"
+        let (file, other) = ("/api/app/a1/app/export", "/api/app/a1/app/plan")
+        let csv = "200 OK\r\nContent-Type: text/csv\r\nContent-Disposition: attachment; filename="
         let instance = try await LoopbackInstance(
             answering: path, with: 200, body: "<p>Notes",
-            files: [file: ("200 OK\r\nContent-Type: text/csv\r\nContent-Disposition: attachment; filename=\"b.csv\"", "a,b")])
+            files: [file: ("\(csv)b.csv", "a,b"), other: ("\(csv)plan.csv", "c,d")])
         defer { instance.close() }
         let downloads = Self.downloads()
         let runner = try WebAppRunnerTests().runner(
@@ -166,6 +174,24 @@ final class DownloadsTests: XCTestCase {
         XCTAssertNil(Self.root.presentedViewController)
         XCTAssertEqual(held(downloads), [:])
         XCTAssertEqual(web.url?.path, "/app/notes/embed")
+
+        // One the page asks for instead takes its place, and still arrives.
+        try await ask()
+        instance.hold(other)
+        try await web.evaluateJavaScript("location.href = '\(other)'; true")
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertEqual(alert?.title, HostText.downloading.text())
+        instance.release()
+        try await waitUntil { picker != nil }
+        XCTAssertEqual(held(downloads), ["plan.csv": "c,d"])
+        try await close(XCTUnwrap(picker))
+
+        // The page gives the load up itself.
+        try await ask()
+        try await web.evaluateJavaScript("window.stop(); true")
+        try await waitUntil { Self.root.presentedViewController == nil }
+        XCTAssertNil(Self.root.presentedViewController)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: downloads.staging.path), [])
     }
 
     /// The session goes to the instance's file and to no other address, and
@@ -249,6 +275,45 @@ final class DownloadsTests: XCTestCase {
         // The failure does not come up a second time.
         try await Task.sleep(nanoseconds: 500_000_000)
         XCTAssertNotNil(picker)
+    }
+
+    /// Each page's user hears once that no more start, and what a closed App
+    /// left counts for nobody else.
+    func testEachPageHasItsOwnRoom() async throws {
+        final class Page: DownloadPage { let isOnScreen = true }
+        let downloads = Self.downloads()
+        let origin = "http://127.0.0.1:9"
+        var pages = [Page(), Page()]
+        for page in pages {
+            for _ in 0..<20 { XCTAssertNotNil(downloads.expect(from: origin, for: page) {}) }
+        }
+        try await waitUntil { alert?.title == HostText.downloading.text() && !Self.top.isBeingPresented }
+        for page in pages {
+            for _ in 0..<2 { XCTAssertNil(downloads.expect(from: origin, for: page) {}) }
+            try await waitUntil { alert?.message == HostText.downloadsFull.text() && !Self.top.isBeingPresented }
+            alert?.dismiss(animated: false)
+            try await waitUntil { alert?.title == HostText.downloading.text() }
+        }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(alert?.title, HostText.downloading.text())
+        pages = []
+        XCTAssertTrue(downloads.fetch(URL(string: origin)!, from: origin, token: "token-1") {})
+        downloads.stopAll(from: origin)
+    }
+
+    /// No room for the file: the user hears why it did not come, and not that
+    /// others are in its way.
+    func testAFileWithNoPlaceToWaitInSaysWhy() async throws {
+        let file = "/api/agent/attachments/at_1"
+        let instance = try await LoopbackInstance(
+            answering: "/", with: 200, body: "",
+            files: [file: ("200 OK\r\nContent-Disposition: attachment; filename=a.txt", "hello")])
+        defer { instance.close() }
+        let downloads = Self.downloads()
+        try Data().write(to: downloads.staging)
+        XCTAssertTrue(downloads.fetch(URL(string: instance.origin + file)!, from: instance.origin, token: "token-1") {})
+        try await waitUntil { alert?.title == HostText.couldNotDownloadNamed.text("a.txt") }
+        XCTAssertEqual(alert?.title, HostText.couldNotDownloadNamed.text("a.txt"))
     }
 
     private static let page = "/app/notes/embed/"

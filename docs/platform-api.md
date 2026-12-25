@@ -446,7 +446,9 @@ another App takes the old slug by create or rename: the App that holds a slug
 always wins, and taking it ends the old App's claim for good. Only addresses
 follow this history. `RenameApp` and every other RPC that names an App match
 its id or current slug only, so an old slug answers `NOT_FOUND`, and an old
-slug is free for another App to take. See `hatch app rename` in the
+slug is free for another App to take. The one exception is a read: `GetApp`
+with `by_address` takes `id` as an address does, so a client can follow an old
+link (`hatch app get <old-slug> --by-address`). See `hatch app rename` in the
 [CLI README](../packages/hatch-cli/README.md).
 
 ### App cron jobs

@@ -651,10 +651,10 @@ private final class EngineShell: BridgeShell, @unchecked Sendable {
     func setRoute(_ route: String) async {
         await MainActor.run { if let engine { manager?.engineSetRoute(engine, route) } }
     }
-    func openApp(slug: String, route: String) async -> Bool {
+    func openApp(slug: String, route: String) async -> OpenAppResult {
         await MainActor.run {
-            guard let engine else { return false }
-            return manager?.engineOpen(engine, slug: slug, route: route) ?? false
+            guard let engine, let manager else { return .unavailable }
+            return manager.engineOpen(engine, slug: slug, route: route) ? .opened : .unavailable
         }
     }
     func unauthorized() async {

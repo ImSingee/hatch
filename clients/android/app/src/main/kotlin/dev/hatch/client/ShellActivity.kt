@@ -134,7 +134,7 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
     private fun pickedFiles(data: Intent): List<Uri>? {
         val clip = data.clipData
         val files = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } else listOfNotNull(data.data)
-        return files.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }.ifEmpty { null }
+        return files.filter { it.isAnotherApps(this) }.ifEmpty { null }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

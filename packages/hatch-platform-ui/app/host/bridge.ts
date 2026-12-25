@@ -6,6 +6,7 @@ import { host, openUrl } from 'nsh';
 import { downloadNotStarted, linkNotOpened } from '../core/errors';
 import type { HostApi, LocalFile, PickSource } from './api';
 import {
+  MAX_DELETED_NOTIFICATIONS,
   HOST_CALLS,
   HOST_CONTRACT_MAJOR,
   HOST_CONTRACT_MINOR,
@@ -55,6 +56,7 @@ import type {
   InstanceRequest,
   InstancesAddRequest,
   LanguageChangedPost,
+  NotificationsDeletedPost,
   PushSetRequest,
   SessionExpired,
   SignInBeginRequest,
@@ -423,6 +425,14 @@ export async function connectHost(): Promise<HostApi> {
       : null,
     themeChanged: can('theme')
       ? () => host.post(HOST_CALLS.themeChanged, null)
+      : null,
+    notificationsDeleted: can('notifications.deleted')
+      ? (ids) => {
+          for (let at = 0; at < ids.length; at += MAX_DELETED_NOTIFICATIONS)
+            host.post(HOST_CALLS.notificationsDeleted, {
+              notificationIds: ids.slice(at, at + MAX_DELETED_NOTIFICATIONS),
+            } satisfies NotificationsDeletedPost);
+        }
       : null,
     languageChanged: can('language')
       ? (language) =>

@@ -11,7 +11,12 @@
  * Nothing about it is worked out here.
  */
 import { signal, untracked } from 'nsh';
-import { UiError, abortError, isCancelled } from '../core/errors';
+import {
+  REFUSED_RETRY_MS,
+  UiError,
+  abortError,
+  isCancelled,
+} from '../core/errors';
 import { nextMovedMarkers } from '../core/shared/timeline.gen';
 import type { MovedMarker } from '../core/shared/timeline.gen';
 import { readFromState } from '../core/notifications';
@@ -260,13 +265,14 @@ export function createNotifications(
     void refreshMarker();
   };
 
-  /** Takes notifications known to be deleted out of the stream: whether
-   * any was not known yet. */
+  /** Takes notifications known to be deleted out of the stream, and their
+   * pushes off the device: whether any was not known yet. */
   const forget = (ids: readonly string[]): boolean => {
     const known = untracked(deleted);
     const fresh = ids.filter((id) => !known.has(id));
     if (fresh.length === 0) return false;
     deleted.set(new Set([...known, ...fresh]));
+    ctx.host.notificationsDeleted?.(fresh);
     const gone = new Set(fresh);
     if (untracked(list).some((item) => gone.has(item.id)))
       setList(untracked(list).filter((item) => !gone.has(item.id)));
@@ -512,7 +518,12 @@ export function createNotifications(
         } catch (error) {
           if (stopped.aborted) return;
           if (error instanceof UiError && error.code === 'unauthenticated') {
-            while (!stopped.aborted && ctx.token() === token)
+            const refused = Date.now();
+            while (
+              !stopped.aborted &&
+              ctx.token() === token &&
+              Date.now() - refused < REFUSED_RETRY_MS
+            )
               await pause(TOKEN_POLL_MS, stopped);
             continue;
           }

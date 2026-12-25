@@ -193,10 +193,10 @@ private final class HeadlessShell: BridgeShell, @unchecked Sendable {
     func themeJSON() async -> String? { nil }
     func setTitle(_ title: String?) async {}
     func setRoute(_ route: String) async {}
-    func openApp(slug: String, route: String) async -> Bool { false }
+    func openApp(slug: String, route: String) async -> OpenAppResult { .unavailable }
     func unauthorized() async {
         guard endsSession else { return }
-        await MainActor.run { if let token = token.value { host?.expire(origin, token: token) } }
+        await MainActor.run { if let token = token.value { host?.refused(origin, token: token) } }
     }
     func deploymentStale() async {}
 }

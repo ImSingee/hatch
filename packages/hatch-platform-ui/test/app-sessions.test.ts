@@ -9,6 +9,7 @@ import {
   NO_APP_SESSIONS,
   NO_UNMATCHED_ENDS,
   closeApp,
+  elsewhere,
   hostEnded,
   needsOpen,
   openFailed,
@@ -42,6 +43,7 @@ describe('App sessions', () => {
       kind: 'running',
       sessionId: 's1',
       presentation: 'embedded',
+      route: '',
     });
     expect(needsOpen(state, 'a1')).toBe(false);
     expect(runningSessions(state)).toEqual(['s1']);
@@ -52,6 +54,22 @@ describe('App sessions', () => {
     state = hostEnded(state, NO_UNMATCHED_ENDS, 's1', 'closed').state;
     expect(sessionOf(state, 'a1')).toBeNull();
     expect(needsOpen(state, 'a1')).toBe(true);
+  });
+
+  it('knows the route an App was opened at, for as long as that session runs', () => {
+    let state = opening(NO_APP_SESSIONS, 'a1', 1, '/beds/3');
+    expect(elsewhere(state, 'a1', '/beds/4')).toBe(true);
+    state = opened(state, 'a1', 1, embedded('s1')).state;
+    expect(elsewhere(state, 'a1', '/beds/3')).toBe(false);
+    expect(elsewhere(state, 'a1', '/beds/4')).toBe(true);
+    // Asked for no page, it is right wherever it is.
+    expect(elsewhere(state, 'a1', '')).toBe(false);
+    expect(elsewhere(state, 'a2', '/beds/4')).toBe(false);
+    const same = shownAgain(state, 'a1', 's1', embedded('s1')).state;
+    expect(elsewhere(same, 'a1', '/beds/3')).toBe(false);
+    // Another session in its place opened at the home.
+    const other = shownAgain(state, 'a1', 's1', embedded('s2')).state;
+    expect(elsewhere(other, 'a1', '/beds/3')).toBe(true);
   });
 
   it('closes the session of an answer that came after the user closed the App', () => {
@@ -81,6 +99,7 @@ describe('App sessions', () => {
     expect(sessionOf(stale.state, 'a1')).toEqual({
       kind: 'opening',
       attempt: 2,
+      route: '',
     });
     // A late failure changes nothing either.
     expect(

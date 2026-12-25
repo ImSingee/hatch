@@ -101,12 +101,17 @@ public final class PlatformClient: @unchecked Sendable {
         ]
     }
 
+    /// The platform names every refusal of its own. A 401 or 404 without a
+    /// code is somebody else's (a reverse proxy's): it says neither that the
+    /// session ended nor that the resource is gone.
     static func error(from object: Any?, status: Int) -> PlatformError {
         let error = (object as? [String: Any]).flatMap { $0["error"] as? [String: Any] ?? $0 } ?? [:]
         let details = error["details"] as? [[String: Any]] ?? []
         let publicCode = details.compactMap { ($0["debug"] as? [String: Any])?["code"] as? String }.first
         return PlatformError(
-            code: error["code"] as? String ?? HostBridge.code(forStatus: status), publicCode: publicCode,
+            code: error["code"] as? String
+                ?? (status == 401 || status == 404 ? "unavailable" : HostBridge.code(forStatus: status)),
+            publicCode: publicCode,
             message: error["message"] as? String ?? "HTTP \(status)", fromPlatform: error["code"] is String)
     }
 
