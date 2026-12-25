@@ -1,9 +1,12 @@
 import { queryOptions } from '@tanstack/react-query';
 import { listNativeGrantsFn } from '~server/app-native-grants';
 
+/** Every App's native grants queries. */
+export const appNativeGrantsQueryRoot = ['app-native-grants'] as const;
+
 /** Every native grants query of `appId`, whatever deployment it was for. */
 export const appNativeGrantsQueryPrefix = (appId: string) =>
-  ['app-native-grants', appId] as const;
+  [...appNativeGrantsQueryRoot, appId] as const;
 
 /**
  * The App's native capabilities. `declared` is the live deployment's

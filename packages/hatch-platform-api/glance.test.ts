@@ -7,6 +7,7 @@ import {
   type GlanceNode,
   type GlanceSurface,
   validateGlanceDocument,
+  validateGlanceMenuBar,
 } from './glance';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -177,6 +178,128 @@ describe('glance documents', () => {
     expect(
       paths({ ...layout(text('x')), data: { x: deep } }, 'widget'),
     ).toEqual(['data.x']);
+  });
+});
+
+describe('menu bar documents', () => {
+  const refused = (layouts: unknown, extra: object = {}) => {
+    const result = validateGlanceMenuBar({ v: 1, layouts, ...extra });
+    return result.ok ? [] : result.issues.map((issue) => issue.path);
+  };
+  const bar = { type: 'image', icon: 'droplet' };
+  const item = (extra: object = {}) => ({
+    type: 'menu-item',
+    label: 'Add',
+    ...extra,
+  });
+  const menu = (...children: unknown[]) => ({ type: 'menu', children });
+
+  it('accepts the shared fixture, and an item without a menu', () => {
+    expect(
+      validateGlanceMenuBar(
+        fixture(
+          '../../../../packages/hatch-platform-api/fixtures/menu-bar.json',
+        ),
+      ),
+    ).toMatchObject({
+      ok: true,
+    });
+    expect(refused({ bar })).toEqual([]);
+    expect(refused({ bar: { type: 'text', bind: 'count' } })).toEqual([]);
+  });
+
+  it('takes an icon, a text or both for the bar, and no style', () => {
+    const words = { type: 'text', text: '5' };
+    const row = (...children: unknown[]) => ({
+      type: 'stack',
+      axis: 'h',
+      children,
+    });
+    expect(refused({ menu: menu(item()) })).toEqual(['layouts.bar']);
+    for (const wrong of [
+      null,
+      { type: 'gauge', value: 1 },
+      row(words, bar),
+      row(bar, words, words),
+      { ...row(bar, words), axis: 'v' },
+    ])
+      expect(refused({ bar: wrong })).toEqual(['layouts.bar']);
+    expect(refused({ bar: { ...words, color: 'red' } })).toEqual([
+      'layouts.bar.color',
+    ]);
+    expect(
+      refused({
+        bar: { ...row({ ...bar, size: 'lg' }, words), spacing: 'sm' },
+      }),
+    ).toEqual(['layouts.bar.spacing', 'layouts.bar.children[0].size']);
+  });
+
+  it('gives a menu item one thing to do and a submenu one level', () => {
+    const at = 'layouts.menu.children';
+    expect(
+      refused({
+        bar,
+        menu: menu(
+          item({ action: 'add', route: '/add' }),
+          item({ children: [item({ children: [item()] })] }),
+          item({ children: [] }),
+          item({ label: '', action: 'Not an id' }),
+          item({ route: 'week', checked: 'yes' }),
+          { type: 'menu-divider', label: 'x' },
+          { type: 'button', label: 'Add', action: 'add' },
+        ),
+      }),
+    ).toEqual([
+      `${at}[0]`,
+      `${at}[1].children[0].children`,
+      `${at}[2].children`,
+      `${at}[3].label`,
+      `${at}[3].action`,
+      `${at}[4].checked`,
+      `${at}[4].route`,
+      `${at}[5].label`,
+      `${at}[6].type`,
+    ]);
+  });
+
+  it('counts dividers and submenus against the rows, and checks the rest', () => {
+    const rows = (count: number) => Array.from({ length: count }, () => item());
+    const nested = item({ children: rows(20) });
+    const divider = { type: 'menu-divider' };
+    expect(refused({ bar, menu: menu(nested, divider, ...rows(28)) })).toEqual(
+      [],
+    );
+    expect(refused({ bar, menu: menu(nested, divider, ...rows(29)) })).toEqual([
+      'layouts.menu',
+    ]);
+    expect(
+      refused({ bar, small: bar }, { route: 'week', data: { '1': true } }),
+    ).toEqual(['layouts.small', 'data.1', 'route']);
+    expect(refused({ bar, menu: menu(item({ label: 'cut \ud83d' })) })).toEqual(
+      ['layouts.menu.children[0].label'],
+    );
+    // A row may show what a user wrote, such as a task's title.
+    const long = (length: number) =>
+      refused({
+        bar,
+        menu: menu(
+          item({
+            label: 'x'.repeat(length),
+            children: [item({ label: 'x'.repeat(length) })],
+          }),
+        ),
+      });
+    expect(long(200)).toEqual([]);
+    expect(long(201)).toEqual([
+      'layouts.menu.children[0].label',
+      'layouts.menu.children[0].children[0].label',
+    ]);
+  });
+
+  it('keeps the menu’s nodes out of widgets', () => {
+    expect(paths({ v: 1, layouts: { small: menu(item()) } }, 'widget')).toEqual(
+      ['layouts.small.type'],
+    );
   });
 });
 
