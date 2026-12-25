@@ -531,6 +531,25 @@ const NOTIFICATION_EVENTS = [
   'notification.delivery.updated',
 ] as const;
 
+/** Whether one event's data from `/api/events` says the Apps may have
+ * changed: one was archived, restored, deleted, renamed or deployed, what it
+ * may do changed, or the stream (re)connected (`resync`). */
+export function saysAppsChanged(data: string): boolean {
+  let value: unknown;
+  try {
+    value = JSON.parse(data);
+  } catch {
+    return false;
+  }
+  return (
+    record(value) &&
+    // The resync event's data is an empty object.
+    (value.type === undefined ||
+      value.type === 'apps.updated' ||
+      value.type === 'app.deployment.activated')
+  );
+}
+
 /** One event's data from `/api/events`; `null` for events of other
  * areas. */
 export function readNotificationEvent(data: string): NotificationEvent | null {

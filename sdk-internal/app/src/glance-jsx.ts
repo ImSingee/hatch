@@ -9,6 +9,8 @@ import type {
   GlanceColor,
   GlanceIcon,
   GlanceIconSize,
+  GlanceMenuEntry,
+  GlanceMenuNode,
   GlanceNode,
   GlanceSpace,
   GlanceStack,
@@ -30,9 +32,16 @@ export type {
 /** Marks a fragment's stack, so a parent stack takes its children. */
 const FRAGMENT = Symbol('glance.fragment');
 
+/**
+ * What a component renders to. TSX cannot tell one tag's type from
+ * another's, so a tag in the wrong place (a `<Menu>` in a widget) is refused
+ * when it renders or by the platform, not by TypeScript.
+ */
+export type GlanceElement = GlanceNode | GlanceMenuNode;
+
 /** What may appear between tags: nodes, text, and nothing (`false`, `null`). */
 export type GlanceChild =
-  | GlanceNode
+  | GlanceElement
   | string
   | number
   | boolean
@@ -42,7 +51,7 @@ export type GlanceChild =
 
 type Fragment = GlanceStack & { [FRAGMENT]?: true };
 
-function flatten(children: GlanceChild, into: (GlanceNode | string)[] = []) {
+function flatten(children: GlanceChild, into: (GlanceElement | string)[] = []) {
   if (Array.isArray(children)) {
     for (const child of children as readonly GlanceChild[]) {
       flatten(child, into);
@@ -52,18 +61,22 @@ function flatten(children: GlanceChild, into: (GlanceNode | string)[] = []) {
   } else if (typeof children === 'number') {
     into.push(String(children));
   } else if (children && typeof children === 'object') {
-    const node = children as Fragment;
-    if (node[FRAGMENT]) flatten(node.children, into);
+    const node = children as GlanceElement;
+    if ((node as Fragment)[FRAGMENT])
+      flatten((node as Fragment).children, into);
     else into.push(node);
   }
   return into;
 }
 
 /** The text between a component's tags, joined. */
-function childText(children: GlanceChild): string | undefined {
+function childText(
+  children: GlanceChild,
+  refusal = 'Only text can go between <Text> or <Button> tags.',
+): string | undefined {
   const parts = flatten(children);
   if (parts.some((part) => typeof part !== 'string')) {
-    throw new TypeError('Only text can go between <Text> or <Button> tags.');
+    throw new TypeError(refusal);
   }
   return parts.length ? parts.join('') : undefined;
 }
@@ -71,12 +84,29 @@ function childText(children: GlanceChild): string | undefined {
 /** Child nodes; text between a stack's tags becomes a `text` node. */
 function childNodes(children: GlanceChild): GlanceNode[] {
   return flatten(children).map((part) =>
-    typeof part === 'string' ? { type: 'text', text: part } : part,
+    typeof part === 'string'
+      ? { type: 'text', text: part }
+      : // The platform refuses a menu's tags here, naming the place.
+        (part as GlanceNode),
   );
 }
 
+/** The rows of a menu or a submenu. */
+function childRows(children: GlanceChild): GlanceMenuEntry[] {
+  return flatten(children).map((part) => {
+    if (
+      typeof part === 'string' ||
+      (part.type !== 'menu-item' && part.type !== 'menu-divider')
+    )
+      throw new TypeError(
+        'Only <MenuItem> and <MenuDivider> can go in a menu.',
+      );
+    return part;
+  });
+}
+
 /** Drop `undefined` fields, so a node has only what was set. */
-function node<T extends GlanceNode>(value: T): T {
+function node<T extends GlanceElement>(value: T): T {
   return Object.fromEntries(
     Object.entries(value).filter(([, field]) => field !== undefined),
   ) as T;
@@ -196,14 +226,80 @@ export function Button({ children, ...props }: ButtonProps): GlanceNode {
   return node({ type: 'button', label: childText(children) ?? '', ...props });
 }
 
-type Component<P> = (props: P) => GlanceNode;
+export type MenuProps = {
+  /** `<MenuItem>` and `<MenuDivider>`: at most 50, submenus included. */
+  children?: GlanceChild;
+};
+
+/** The menu a menu bar item opens (`glance.menuBar`). */
+export function Menu({ children }: MenuProps): GlanceElement {
+  return { type: 'menu', children: childRows(children) };
+}
+
+export type MenuItemProps = {
+  /**
+   * The item's text, at most 200 characters, which Hatch draws shorter; its
+   * submenu's items when `label` names it.
+   */
+  children?: GlanceChild;
+  /** The item's text when it opens a submenu, as long as any item's. */
+  label?: string;
+  icon?: GlanceIcon;
+  /**
+   * The id `onGlanceAction` receives (`@hatch/app/native`): lowercase
+   * letters, digits, `.`, `_` and `-`. Choosing it runs the App without
+   * opening it.
+   */
+  action?: string;
+  /** The App route it opens, such as `/week`. */
+  route?: string;
+  /** Draws a check mark. */
+  checked?: boolean;
+  /** Dimmed, and cannot be chosen. */
+  disabled?: boolean;
+};
+
+/**
+ * A row of a menu. It has an `action`, a `route` or a submenu; with none of
+ * them it is a line of text.
+ */
+export function MenuItem({
+  children,
+  label,
+  ...props
+}: MenuItemProps): GlanceElement {
+  if (label === undefined)
+    return node({
+      type: 'menu-item',
+      label:
+        childText(
+          children,
+          'Only text can go between <MenuItem> tags; name a submenu with label.',
+        ) ?? '',
+      ...props,
+    });
+  const rows = childRows(children);
+  return node({
+    type: 'menu-item',
+    label,
+    ...props,
+    children: rows.length ? rows : undefined,
+  });
+}
+
+/** A line between the rows of a menu. */
+export function MenuDivider(): GlanceElement {
+  return { type: 'menu-divider' };
+}
+
+type Component<P> = (props: P) => GlanceElement;
 
 /** Render a component; the JSX runtime calls this for every tag. */
 export function jsx<P>(
   type: Component<P>,
   props: P,
   _key?: unknown,
-): GlanceNode {
+): GlanceElement {
   if (typeof type !== 'function') {
     throw new TypeError('Glance layouts use the @hatch/app/glance components.');
   }
@@ -225,7 +321,7 @@ export function Fragment({ children }: { children?: GlanceChild }): GlanceNode {
 }
 
 export declare namespace JSX {
-  type Element = GlanceNode;
+  type Element = GlanceElement;
   type ElementType = Component<never>;
   interface ElementChildrenAttribute {
     children: unknown;
