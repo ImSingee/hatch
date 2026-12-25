@@ -378,16 +378,19 @@ test('says why there is no App in the middle of the screen', async () => {
     [{ status: 'building', version: null }, 'Seed swap is being built'],
     ['down', 'Could not load Seed swap'],
   ] as [Listed | 'down', string][]) {
-    const app = await start({
-      own: () => own,
-      phone: { permission: 'prompt' },
-    });
-    await app.waitFor(`text:${title}`);
-    // Its icon is above it, and Settings at the bottom: about the middle,
-    // and so clear of the status bar.
-    const { y } = app.layout(`text:${title}`)!;
-    expect(y).toBeGreaterThan(844 / 3);
-    expect(y).toBeLessThan((844 * 2) / 3);
+    // On a phone and in a computer's window, by their heights.
+    for (const [phone, height] of [
+      [{ permission: 'prompt' }, 844],
+      [undefined, 720],
+    ] as const) {
+      const app = await start({ own: () => own, phone });
+      await app.waitFor(`text:${title}`);
+      // Its icon is above it, and Settings at the bottom: about the
+      // middle, and so clear of the status bar.
+      const { y } = app.layout(`text:${title}`)!;
+      expect(y).toBeGreaterThan(height / 3);
+      expect(y).toBeLessThan((height * 2) / 3);
+    }
   }
 });
 
