@@ -8,7 +8,7 @@
 //! window passes that on. The keyboard is its own once it has the focus.
 
 use super::win_apps::{Slot, ended, host, leave_app, open_link, origin, parked};
-use super::win_dialog::{self, Dialog};
+use super::win_dialog::{self, Answer, Dialog};
 use super::win_downloads;
 use hatch_desktop_core::apps::OpenFailure;
 use hatch_desktop_core::apps::sessions::{Ended, Started, WebStart};
@@ -1439,8 +1439,11 @@ impl WebApp {
                 cancels: true,
                 guards: true,
                 done: Box::new(move |answer| {
-                    this.clipboard.set(Some(answer.is_some()));
-                    this.question.answered(answer.is_some());
+                    let agreed = matches!(answer, Answer::Agreed(_));
+                    if answer != Answer::Unseen {
+                        this.clipboard.set(Some(agreed));
+                    }
+                    this.question.answered(agreed);
                 }),
             })
         });
@@ -1504,8 +1507,10 @@ impl WebApp {
                 cancels: kind != COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT,
                 guards: false,
                 done: Box::new(move |answer| {
-                    let agreed = answer.is_some();
-                    typed.replace(answer.unwrap_or_default());
+                    let agreed = matches!(answer, Answer::Agreed(_));
+                    if let Answer::Agreed(text) = answer {
+                        typed.replace(text);
+                    }
                     this.question.answered(agreed);
                 }),
             })
