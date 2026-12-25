@@ -272,7 +272,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     /// reads the App again: the action may have changed its widget.
     func run(_ tap: GlanceActionRequest) async {
         guard let origin = await glance.instance(for: tap) else {
-            Self.log.notice("a glance tap names no signed-in instance")
+            Self.log.notice("a glance tap is for no App this app may run")
             return
         }
         // The user goes first: the tap's engine would wait for the task's.
