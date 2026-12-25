@@ -1,0 +1,207 @@
+/**
+ * Server-only: `/s/<token>`, the page a phone's home screen holds for an App
+ * (`src/server/apps/shortcut.ts`), and its picture. Both answer without a
+ * session. It is not part of the Web UI: that one needs a session, and its
+ * web manifest would name the icon after Hatch.
+ *
+ * Opened from its icon, the page goes to the App in Hatch by itself. Opened
+ * in a browser tab it says how to add it, because browsers ask before a page
+ * opens an app without a press.
+ */
+import { randomBytes } from 'node:crypto';
+import { formatHatchLink } from '../../packages/hatch-platform-api/deep-link';
+import { detectLocale, type Locale } from '~/i18n/locale';
+import { type PlainTranslationKey, resources } from '~/i18n/resources';
+import { inlineJson } from '~lib/inline-script';
+import {
+  findShortcut,
+  publicOrigin,
+  readShortcutIcon,
+  shortcutIconPath,
+} from '~server/apps/shortcut';
+
+const TOKEN_PATH = /^\/s\/([^/]+)(\/icon\.png)?\/?$/;
+
+/** Every answer: a page that is off or renewed must stop at once. */
+const HEADERS = {
+  'cache-control': 'no-store',
+  'referrer-policy': 'no-referrer',
+  'x-content-type-options': 'nosniff',
+  'x-robots-tag': 'noindex, nofollow',
+};
+
+const escapeHtml = (text: string) =>
+  text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
+/** The browser's first language, as the sign-in page picks it. */
+function requestLocale(request: Request): Locale {
+  const first = request.headers
+    .get('accept-language')
+    ?.split(',')[0]
+    ?.split(';')[0]
+    ?.trim();
+  return detectLocale(null, first ? [first] : []);
+}
+
+/** Catalog texts, escaped for HTML. */
+function texts(locale: Locale) {
+  const catalog = resources[locale].translation;
+  return (key: PlainTranslationKey) => escapeHtml(catalog[key]);
+}
+
+const STYLE = `
+:root{color-scheme:light dark;--bg:#fff;--fg:#1c1c1e;--dim:#6b6b70;--line:#d9d9de;--fill:#1c1c1e;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#141416;--fg:#f2f2f4;--dim:#a0a0a6;--line:#3a3a3f;--fill:#f2f2f4;--on:#141416}}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+main{width:100%;max-width:340px;text-align:center}
+img{width:88px;height:88px;border-radius:20px}
+h1{margin:16px 0 24px;font-size:22px;line-height:1.3;overflow-wrap:anywhere}
+a{display:block;margin-top:12px;padding:12px 16px;border:1px solid var(--line);border-radius:12px;color:inherit;font-weight:600;text-decoration:none}
+a.main{background:var(--fill);border-color:var(--fill);color:var(--on)}
+section{margin:0 0 24px;padding:16px;border:1px solid var(--line);border-radius:12px;text-align:start}
+h2{margin:0 0 4px;font-size:15px}
+p{margin:0;color:var(--dim);font-size:14px}
+p+p{margin-top:8px}
+[hidden],.opening main{display:none}
+`;
+
+/**
+ * Runs in the page's head, so nothing shows before it decided.
+ *
+ * `navigator.standalone` exists in Safari and is true for a page opened from
+ * its icon. Elsewhere the page knows its icon by `?home`: it puts the mark
+ * into its own address while it is on screen, so the browser saves it with
+ * the icon, and takes it out when it is left, so no open tab has the icon's
+ * address (Chrome would show that tab again and ask before leaving it).
+ *
+ * iOS keeps a page opened from an icon in memory and shows it again for the
+ * next press, so there it goes to the App each time it is shown.
+ */
+const SCRIPT = `
+const root=document.documentElement;
+const apple=typeof navigator.standalone==='boolean';
+const launched=apple?navigator.standalone:new URLSearchParams(location.search).has('home');
+let timer;
+const open=()=>{
+  clearTimeout(timer);
+  root.classList.add('opening');
+  timer=setTimeout(()=>root.classList.remove('opening'),4000);
+  location.href=link;
+};
+if(!apple){
+  const mark=()=>history.replaceState(null,'',document.hidden?location.pathname:'?home');
+  mark();
+  document.addEventListener('visibilitychange',mark);
+}
+if(launched){
+  open();
+  if(apple)document.addEventListener('visibilitychange',()=>{if(!document.hidden)open();});
+}
+document.addEventListener('DOMContentLoaded',()=>{
+  const phone=/Android/.test(navigator.userAgent)?'android':apple&&navigator.maxTouchPoints>1?'ios':null;
+  for(const part of document.querySelectorAll('[data-for]'))
+    part.hidden=launched||(phone!==null&&part.dataset.for!==phone);
+});
+`;
+
+function html(
+  locale: Locale,
+  head: string,
+  body: string,
+  csp: string[],
+  status: number,
+): Response {
+  return new Response(
+    `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">` +
+      '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+      `<meta name="robots" content="noindex">${head}</head>` +
+      `<body><main>${body}</main></body></html>`,
+    {
+      status,
+      headers: {
+        ...HEADERS,
+        'content-type': 'text/html; charset=utf-8',
+        'content-security-policy': [
+          "default-src 'none'",
+          ...csp,
+          "base-uri 'none'",
+          "form-action 'none'",
+          "frame-ancestors 'none'",
+        ].join('; '),
+      },
+    },
+  );
+}
+
+/** One answer for a token that never was, was renewed or was turned off. */
+function notFoundPage(locale: Locale): Response {
+  const t = texts(locale);
+  const nonce = randomBytes(16).toString('base64');
+  return html(
+    locale,
+    `<title>${t('shortcutPage.gone.title')}</title>` +
+      `<style nonce="${nonce}">${STYLE}</style>`,
+    `<h1>${t('shortcutPage.gone.title')}</h1><p>${t('shortcutPage.gone.body')}</p>`,
+    [`style-src 'nonce-${nonce}'`],
+    404,
+  );
+}
+
+async function page(token: string, locale: Locale): Promise<Response> {
+  const app = await findShortcut(token);
+  if (!app) return notFoundPage(locale);
+  const t = texts(locale);
+  const origin = publicOrigin();
+  const segments = ['app', app.slug];
+  const link = formatHatchLink({ segments }, origin);
+  const icon = escapeHtml(origin + shortcutIconPath(app));
+  const name = escapeHtml(app.name);
+  const nonce = randomBytes(16).toString('base64');
+  return html(
+    locale,
+    `<title>${name}</title>` +
+      `<meta name="apple-mobile-web-app-title" content="${name}">` +
+      `<link rel="apple-touch-icon" href="${icon}">` +
+      `<link rel="icon" type="image/png" href="${icon}">` +
+      `<style nonce="${nonce}">${STYLE}</style>` +
+      `<script nonce="${nonce}">const link=${inlineJson(link)};${SCRIPT}</script>`,
+    `<img src="${icon}" alt="" width="88" height="88"><h1>${name}</h1>` +
+      `<section data-for="ios"><h2>${t('shortcutPage.ios.title')}</h2><p>${t('shortcutPage.ios.steps')}</p></section>` +
+      `<section data-for="android"><h2>${t('shortcutPage.android.title')}</h2><p>${t('shortcutPage.android.steps')}</p></section>` +
+      `<a class="main" href="${escapeHtml(link)}">${t('shortcutPage.openInHatch')}</a>` +
+      `<a href="${escapeHtml(`${origin}/${segments.join('/')}`)}">${t('shortcutPage.openWeb')}</a>`,
+    [
+      `script-src 'nonce-${nonce}'`,
+      `style-src 'nonce-${nonce}'`,
+      `img-src ${origin}`,
+    ],
+    200,
+  );
+}
+
+async function icon(token: string): Promise<Response> {
+  const body = await readShortcutIcon(token);
+  if (!body)
+    return new Response('Not found', { status: 404, headers: HEADERS });
+  return new Response(new Uint8Array(body), {
+    headers: {
+      ...HEADERS,
+      'content-type': 'image/png',
+      'content-length': String(body.byteLength),
+      // The page may be open under another address of this instance.
+      'cross-origin-resource-policy': 'cross-origin',
+    },
+  });
+}
+
+/** `GET /s/<token>` and `GET /s/<token>/icon.png` */
+export async function handleShortcutRequest({
+  request,
+}: {
+  request: Request;
+}): Promise<Response> {
+  const match = TOKEN_PATH.exec(new URL(request.url).pathname);
+  const token = match?.[1] ?? '';
+  return match?.[2] ? icon(token) : page(token, requestLocale(request));
+}

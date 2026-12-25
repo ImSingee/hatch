@@ -2,7 +2,7 @@ import { cssVariablesResolver } from './cssVariableResolver';
 import { deskTheme } from './theme';
 import type { CSSVariablesResolver, MantineThemeOverride } from '@mantine/core';
 
-export { TILE_COLORS, accentRamp, deskThemeFor } from './theme';
+export { accentRamp, deskThemeFor } from './theme';
 export {
   ACCENT_COLORS,
   ACCENT_NAMES,

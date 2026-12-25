@@ -461,6 +461,43 @@ const definitions: readonly CliCommandDefinition[] = [
       'Delete the App icon so the App shows its monogram again. Succeeds when there is none.',
   },
   {
+    path: ['app', 'shortcut', 'get'],
+    usage: 'app shortcut get <id-or-slug>',
+    description:
+      "Show the App's home-screen page: whether it is on, its address (open it in Safari or Chrome on the phone to add the icon) and which picture the icon shows (iconSource: shortcut, app or monogram). Anyone who can reach the instance may open the page; it shows the App's name and picture and opens the App in Hatch, which still asks for a sign-in.",
+  },
+  {
+    path: ['app', 'shortcut', 'enable'],
+    usage: 'app shortcut enable <id-or-slug>',
+    description:
+      "Turn on the App's home-screen page and print its address. A page that is on already keeps its address.",
+  },
+  {
+    path: ['app', 'shortcut', 'rotate'],
+    usage: 'app shortcut rotate <id-or-slug>',
+    description:
+      'Give the home-screen page a new address. Icons already on a home screen stop working for good and must be added again. Fails when the page is off.',
+  },
+  {
+    path: ['app', 'shortcut', 'disable'],
+    usage: 'app shortcut disable <id-or-slug>',
+    description:
+      'Turn off the home-screen page. Icons already on a home screen stop working for good: enabling it again gives a new address. Its picture is kept.',
+  },
+  {
+    path: ['app', 'shortcut', 'icon', 'set'],
+    usage:
+      'app shortcut icon set <id-or-slug> (--file <path|-> | --candidate <id>)',
+    description:
+      "Give the home-screen icon a picture of its own instead of the App's icon: a PNG, JPEG or WebP file (at most 4 MB, sides 64 to 4096 px) or a candidate from image generate, cropped to a centred square. The previous one is deleted. Phones copy the picture when the icon is added, so icons already there may keep the old one.",
+  },
+  {
+    path: ['app', 'shortcut', 'icon', 'clear'],
+    usage: 'app shortcut icon clear <id-or-slug>',
+    description:
+      "Delete the home-screen icon's own picture so it shows the App's icon again. Succeeds when there is none.",
+  },
+  {
     path: ['provider', 'list'],
     usage: 'provider list [--limit <n>] [--cursor <cursor>]',
     description:

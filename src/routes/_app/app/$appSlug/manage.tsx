@@ -42,6 +42,7 @@ import {
   IconPinnedOff,
   IconServerBolt,
   IconSparkles,
+  IconDeviceMobile,
   IconDeviceMobileCog,
   IconTable,
   IconTrash,
@@ -72,6 +73,7 @@ import { ApiPanel } from '~components/apps/api-panel';
 import { AppCompatibilityNotice } from '~components/apps/app-compatibility-notice';
 import { AppGlyph } from '~components/apps/app-glyph';
 import { AppIconSettings } from '~components/apps/app-icon-settings';
+import { ShortcutSection } from '~components/apps/shortcut-section';
 import { DeploymentActivity } from '~components/apps/deployment-activity';
 import { DeploymentHistory } from '~components/apps/deployment-history';
 import { DocsPanel } from '~components/apps/docs-panel';
@@ -189,6 +191,7 @@ function AppDetailPage() {
 
   const sections = useManageSections(
     app.id,
+    hasFrontend,
     Boolean(capabilities?.backend),
     isArchived,
   );
@@ -417,6 +420,8 @@ function AppDetailPage() {
                 </GroupCard>
               </Section>
 
+              {hasFrontend ? <ShortcutSection appId={app.id} /> : null}
+
               <OperationsPanel
                 appId={app.id}
                 appName={app.name}
@@ -449,10 +454,11 @@ type ManageSection = {
   color: string;
 };
 
-/** The rail's sections: the overview, each operation the App has, its API,
+/** The rail's sections: the overview, the home-screen page, each operation the App has, its API,
  * its published docs and its deployments, in page order. */
 function useManageSections(
   appId: string,
+  hasFrontend: boolean,
   hasApi: boolean,
   isArchived: boolean,
 ): ManageSection[] {
@@ -472,6 +478,12 @@ function useManageSections(
       label: t('appManage.section.overview'),
       icon: icon(IconLayoutDashboard),
       color: 'primary',
+    },
+    hasFrontend && {
+      key: 'home-screen',
+      label: t('appManage.section.homeScreen'),
+      icon: icon(IconDeviceMobile),
+      color: 'green',
     },
     ops?.backend.capable && {
       key: 'backend',

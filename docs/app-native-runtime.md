@@ -598,8 +598,8 @@ using the JSON codec over `hatch.rpc`; its `stream` method fails with
 ## Native capabilities
 
 Device features (background tasks, a menu bar item, Live Activities, native
-media, full screen, widgets, shortcuts, inbound device HTTP, Siri, alarms,
-health data) are native capabilities. Each is built once in the shells as a
+media, full screen, widgets, inbound device HTTP, Siri, alarms, health
+data) are native capabilities. Each is built once in the shells as a
 generic feature; no App ever needs a shell build of its own.
 
 - **Catalog.** `packages/hatch-manifest/src/native-capabilities.ts` defines
@@ -607,8 +607,8 @@ generic feature; no App ever needs a shell build of its own.
   (`NATIVE_CAPABILITY_CATALOG_VERSION`, 1). The shells keep copies of the ids
   and version (`NativeCapabilities` in `HatchAppCore` and the Android core,
   `apps/catalog.rs` in the desktop host's core);
-  `native-shell-host-calls.test.ts` keeps them equal. Ids and values are only
-  ever added, with a new version.
+  `native-shell-host-calls.test.ts` keeps them equal. From the first release
+  with the catalog on, ids and values are only ever added, with a new version.
 - **Declaring.** `app.native` lists ids, or `{ id, params }`; a deploy
   rejects unknown ids, repeated ids, params outside the catalog and
   `app.native` in a `web` App. The normalized manifest keeps the list as
