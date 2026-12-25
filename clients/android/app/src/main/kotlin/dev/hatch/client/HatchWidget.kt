@@ -66,10 +66,12 @@ import dev.hatch.shell.HostOpen
 import dev.hatch.shell.InstanceKeys
 import dev.hatch.shell.InstanceOrigin
 import java.io.IOException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private val Context.shell: Shell
     get() = (applicationContext as HatchApplication).shell
@@ -90,6 +92,16 @@ class HatchWidget : GlanceAppWidget() {
             // Followed, not read once: Glance keeps a widget's composition for a while after it drew it.
             val views by host.views.collectAsState()
             Widget(widget, views[widget])
+        }
+    }
+
+    /** Taken off the home screen. Glance holds its receiver open until this returns. */
+    override suspend fun onDelete(context: Context, glanceId: GlanceId) {
+        val id = GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
+        try {
+            withContext(Dispatchers.Main) { context.shell.glances.host.remove(setOf(id)) }
+        } catch (error: IOException) {
+            Log.w("HatchGlances", "a removed widget is still on the device", error)
         }
     }
 }
@@ -113,7 +125,7 @@ private fun Widget(id: Int, view: GlanceWidgetView?) {
             if (document?.widgetLayout(family) == null || source == null) {
                 Message(context.getString(R.string.widget_empty), view.name, intent)
             } else {
-                Surface(view.surface, intent) { GlanceContent(document, family.family, view.surface.theme(), view.appId, source, account = view.account) }
+                Surface(view.surface, intent) { GlanceContent(document, family.family, view.surface.theme(), view.appId, source, owner = view.owner) }
             }
         }
     }
@@ -155,18 +167,6 @@ class HatchWidgetReceiver : GlanceAppWidgetReceiver() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
         GlanceRefreshWorker.now(context)
-    }
-
-    override fun onDeleted(context: Context, appWidgetIds: IntArray) {
-        super.onDeleted(context, appWidgetIds)
-        val shell = context.shell
-        shell.scope.launch {
-            try {
-                shell.glances.host.remove(appWidgetIds.toSet())
-            } catch (error: IOException) {
-                Log.w("HatchGlances", "a removed widget is still on the device", error)
-            }
-        }
     }
 }
 
