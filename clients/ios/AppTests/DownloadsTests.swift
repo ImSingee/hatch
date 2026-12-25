@@ -95,6 +95,48 @@ final class DownloadsTests: XCTestCase {
         }
     }
 
+    /// A backend may take long to answer with its file, which WebKit takes
+    /// for a page until then: the user sees that it is on its way, and can
+    /// give it up.
+    func testAFileTheBackendIsSlowToAnswerShowsThatItIsOnItsWay() async throws {
+        let path = "/app/notes/embed/"
+        let file = "/api/app/a1/app/export"
+        let instance = try await LoopbackInstance(
+            answering: path, with: 200, body: "<p>Notes",
+            files: [file: ("200 OK\r\nContent-Type: text/csv\r\nContent-Disposition: attachment; filename=\"b.csv\"", "a,b")])
+        defer { instance.close() }
+        let downloads = Self.downloads()
+        let runner = try WebAppRunnerTests().runner(
+            on: instance, opening: path, scope: .app(target: path), downloads: downloads)
+        defer { runner.stop() }
+        try await runner.start()
+        let web = try XCTUnwrap(runner.view as? WKWebView)
+        func ask() async throws {
+            instance.hold(file)
+            try await web.evaluateJavaScript("location.href = '\(file)'; true")
+            try await waitUntil { alert != nil }
+            XCTAssertEqual(alert?.title, HostText.downloading.text())
+        }
+
+        try await ask()
+        instance.release()
+        try await waitUntil { picker != nil }
+        XCTAssertEqual(held(downloads), ["b.csv": "a,b"])
+        XCTAssertEqual(web.url?.path, "/app/notes/embed")
+        try await close(XCTUnwrap(picker))
+
+        try await ask()
+        downloads.stopAll(from: instance.origin)
+        try await waitUntil { Self.root.presentedViewController == nil }
+        XCTAssertNil(Self.root.presentedViewController)
+        XCTAssertFalse(web.isLoading)
+        instance.release()
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertNil(Self.root.presentedViewController)
+        XCTAssertEqual(held(downloads), [:])
+        XCTAssertEqual(web.url?.path, "/app/notes/embed")
+    }
+
     /// The session goes to the instance's file and to no other address, and
     /// what the instance refuses is said.
     func testAFileOfTheInstanceIsFetchedWithTheSessionAndNeverSentOn() async throws {
