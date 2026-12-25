@@ -1,5 +1,6 @@
 import Foundation
 import HatchAppCore
+import HatchGlanceStore
 import XCTest
 
 @testable import HatchShellCore
@@ -84,6 +85,25 @@ final class StandaloneHostTests: XCTestCase {
             left.compactMap { HatchLinks.parse($0)?.path }, ["/app/todo", "/app/tasks#/list/2"])
         restart()
         XCTAssertTrue(try takes("hatch://app/errands"))
+    }
+
+    /// iOS draws a widget when it likes, so a link of this app's own may have
+    /// a slug from before a rename. It names the App by id.
+    func testItsOwnWidgetsLinkOpensHereUnderAnySlug() throws {
+        let link = try XCTUnwrap(
+            GlanceLink.url(scheme: "hatch", origin: Self.origin, slug: "todo", route: "/list/2", appId: "a1")
+        ).absoluteString
+        // Pressed before the app heard of the rename, and after.
+        XCTAssertTrue(try takes(link))
+        links.learned(slug: "tasks")
+        XCTAssertTrue(try takes(link))
+        XCTAssertEqual(left, [])
+        for other in [
+            "hatch://app/todo?appId=a2", "hatch://app/todo/manage?appId=a1",
+            "hatch://app/todo?appId=a1&instance=https://other.example",
+        ] {
+            XCTAssertFalse(try takes(other), other)
+        }
     }
 
     /// What was kept is about the App this app was made for, under the slug

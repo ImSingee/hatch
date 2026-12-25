@@ -1325,7 +1325,10 @@ sections, no list, no Desk.
   link's route only when its slug is the one the instance lists for the App,
   and the host then hands the link to Hatch. The iPhone app also learns the
   slug when it lists the Apps for its widgets, and keeps it for its next start,
-  as a widget's link may start it.
+  as a link may start it. Its own widgets and Live Activities add the App's id
+  to their links (`/app/<slug>?appId=<id>#<route>`), since iOS may still show one
+  drawn before a rename: such a link is the App's under any slug, for the host
+  and for the UI.
 - **Off screen** the App keeps running: the host ends it for no background
   minutes.
 - **A newer version** of the App than the one that runs is offered, not

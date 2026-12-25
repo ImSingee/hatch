@@ -265,6 +265,22 @@ test('leaves the route of a link to another App alone', async () => {
   ]);
 });
 
+test('opens a link that names the App by id at its route, under any slug', async () => {
+  let own: Listed | 'down' = 'down';
+  const app = await start({ own: () => own });
+  await app.waitFor('text:Could not load Seed swap');
+  // Its widget's, drawn before a rename.
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/old-swap?appId=a1#/bed',
+  });
+  own = { status: 'deployed', version: 1 };
+  await app.press('text:Try again');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  expect(calls(app, 'apps.open')).toMatchObject([
+    { slug: 'seed-swap', route: '/bed' },
+  ]);
+});
+
 test('says why there is no App to show, and opens it once there is', async () => {
   let own: Listed | 'down' = 'down';
   const app = await start({ own: () => own });

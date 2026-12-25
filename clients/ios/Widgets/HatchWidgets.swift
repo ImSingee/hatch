@@ -37,7 +37,10 @@ enum Glances {
     /// Opens the App `appId` of `instance` at a route.
     static func route(_ instance: GlanceInstance?, _ appId: String) -> (String) -> URL? {
         guard let instance, let app = instance.apps.first(where: { $0.id == appId }) else { return { _ in nil } }
-        return { GlanceLink.url(scheme: scheme, origin: instance.origin, slug: app.slug, route: $0) }
+        return {
+            GlanceLink.url(
+                scheme: scheme, origin: instance.origin, slug: app.slug, route: $0, appId: oneApp ? appId : nil)
+        }
     }
 
     /// The surface the glance colors were checked on: the user's theme's, or

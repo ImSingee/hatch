@@ -17,10 +17,13 @@ extension StandaloneApp {
 
     var json: [String: Any] { ["origin": origin, "id": id, "slug": slug, "name": name] }
 
-    /// Whether `link` opens in this app: this App, under `slug`.
+    /// Whether `link` opens in this app: this App, under `slug`, or named by
+    /// its id, as this app's own widgets do (`GlanceLink`): iOS may not have
+    /// drawn one again since the App was renamed.
     func opens(_ link: HatchLink, slug: String) -> Bool {
-        guard link.instance == nil || link.instance == origin else { return false }
-        return HatchLinks.appSlug(link.path) == slug
+        guard link.instance == nil || link.instance == origin, let linked = HatchLinks.appSlug(link.path)
+        else { return false }
+        return linked == slug || HatchLinks.appId(link.path) == id
     }
 }
 
@@ -66,11 +69,10 @@ public final class StandaloneLinks {
     }
 
     /// The App's slug is `now`: the UI opens it, or the instance listed it,
-    /// which may come first after a rename. It is kept, as a widget and a
-    /// notification link to it, and either may start the app. A link that was
-    /// taken for the App under the slug it had before may turn out to be
-    /// another App's, which has that slug since: that one leaves, and the UI
-    /// leaves its route alone.
+    /// which may come first after a rename. It is kept, as a link to it may
+    /// start the app. A link that was taken for the App under the slug it had
+    /// before may turn out to be another App's, which has that slug since:
+    /// that one leaves, and the UI leaves its route alone.
     public func learned(slug now: String) {
         slug = now
         known = true
@@ -105,6 +107,11 @@ extension HatchLinks {
             segments.count == 2 || (segments.count == 3 && segments[2] == "embed")
         else { return nil }
         return segments[1]
+    }
+
+    /// The App id the query of `path` names.
+    static func appId(_ path: String) -> String? {
+        URLComponents(string: path)?.queryItems?.first { $0.name == "appId" }?.value
     }
 
     /// `link` as text, for the app with `scheme`.

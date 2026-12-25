@@ -142,8 +142,9 @@ function createStandalone(
   );
 
   /** What a link asked for, until the App opens: its route, and the slug
-   * the link has for the App. */
-  let asked: { slug: string; route: string } | null = null;
+   * the link has for the App, with its id perhaps. */
+  type Asked = { slug: string; route: string; appId?: string };
+  let asked: Asked | null = null;
   /** The App opened, or the user closed what did: from then on it opens
    * when they ask. */
   let begun = false;
@@ -168,8 +169,9 @@ function createStandalone(
       version = now.version;
       // A link with another slug is to another App (the host opens it in
       // Hatch), which took the one this App had when its application was
-      // made.
-      return { app: now, route: link?.slug === now.slug ? link.route : '' };
+      // made; unless it names this App by id.
+      const mine = link?.slug === now.slug || link?.appId === own.id;
+      return { app: now, route: link && mine ? link.route : '' };
     });
   };
   const open = async () => {
@@ -213,7 +215,7 @@ function createStandalone(
     );
   });
 
-  const go = (link: { slug: string; route: string }) => {
+  const go = (link: Asked) => {
     toApp();
     asked = link;
     if (begun) void open();

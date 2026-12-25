@@ -183,6 +183,10 @@ describe('a page a hatch: link opens (link.open)', () => {
       ['/app/seeds', { kind: 'app', slug: 'seeds', route: '' }],
       ['/app/seeds#/rows/2', { kind: 'app', slug: 'seeds', route: '/rows/2' }],
       ['/app/seeds/embed#/x', { kind: 'app', slug: 'seeds', route: '/x' }],
+      [
+        '/app/seeds?appId=a1#/x',
+        { kind: 'app', slug: 'seeds', route: '/x', appId: 'a1' },
+      ],
       ['/app/seeds/manage', { kind: 'appDetails', slug: 'seeds' }],
       ['/agent', { kind: 'agent' }],
       ['/agent/c1', { kind: 'agent', chatId: 'c1' }],
