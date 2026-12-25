@@ -173,16 +173,17 @@ async function openApps(options: OpenOptions): Promise<App> {
 test('reads the Apps again when the instance says they changed', async () => {
   let listed: readonly unknown[] = APPS;
   let changed = false;
+  let resync = false;
   const app = await openApps({
     host: host(['apps.open']),
     network: {
       [`GET ${ORIGIN}/api/events`]: (): StubResponse => {
         const event = changed ? { type: 'apps.updated' } : { type: 'other' };
-        changed = false;
-        return {
-          headers: { 'content-type': 'text/event-stream' },
-          body: `event: platform\ndata: ${JSON.stringify(event)}\n\n`,
-        };
+        const body = resync
+          ? 'event: resync\ndata: {}\n\n'
+          : `event: platform\ndata: ${JSON.stringify(event)}\n\n`;
+        changed = resync = false;
+        return { headers: { 'content-type': 'text/event-stream' }, body };
       },
       ...(network(undefined, () => listed) as object),
     },
@@ -193,6 +194,11 @@ test('reads the Apps again when the instance says they changed', async () => {
   changed = true;
   await app.waitUntil(() => !app.shows('text:Harvest log'));
   expect(app.shows('text:Seed swap')).toBe(true);
+  // One that changed while the stream was down: it only says that it is
+  // connected again.
+  listed = APPS;
+  resync = true;
+  await app.waitFor('text:Harvest log');
 });
 
 test('opens an App in the host view, shows it running, and closes it', async () => {

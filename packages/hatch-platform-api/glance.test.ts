@@ -278,6 +278,22 @@ describe('menu bar documents', () => {
     expect(refused({ bar, menu: menu(item({ label: 'cut \ud83d' })) })).toEqual(
       ['layouts.menu.children[0].label'],
     );
+    // A row may show what a user wrote, such as a task's title.
+    const long = (length: number) =>
+      refused({
+        bar,
+        menu: menu(
+          item({
+            label: 'x'.repeat(length),
+            children: [item({ label: 'x'.repeat(length) })],
+          }),
+        ),
+      });
+    expect(long(200)).toEqual([]);
+    expect(long(201)).toEqual([
+      'layouts.menu.children[0].label',
+      'layouts.menu.children[0].children[0].label',
+    ]);
   });
 
   it('keeps the menu’s nodes out of widgets', () => {

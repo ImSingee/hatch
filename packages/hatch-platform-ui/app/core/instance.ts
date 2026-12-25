@@ -1156,8 +1156,8 @@ export class Instance {
   /**
    * Follows the platform events (`/api/events`) over one connection,
    * passing on the Notifications section's (first a `resync`, then each
-   * change) and saying when the Apps changed. It ends when the connection
-   * does; the caller reconnects.
+   * change) and saying when the Apps may have changed: a `resync` too. It
+   * ends when the connection does; the caller reconnects.
    */
   async followEvents(options: {
     signal?: AbortSignal;
@@ -1183,7 +1183,7 @@ export class Instance {
       onData: (data) => {
         const event = readNotificationEvent(data);
         if (event) options.onEvent(event);
-        else if (saysAppsChanged(data)) options.onAppsChanged?.();
+        if (saysAppsChanged(data)) options.onAppsChanged?.();
       },
     });
   }

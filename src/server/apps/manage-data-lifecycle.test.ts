@@ -834,6 +834,48 @@ describe('App Data lifecycle recovery', () => {
     expect(mocks.publishPlatformEvent).not.toHaveBeenCalled();
   });
 
+  it('says that the Apps changed when a rollback restores an archived App', async () => {
+    const app = {
+      id: APP_ID,
+      name: 'Example',
+      status: 'deployed',
+      currentDeploymentId: TARGET_DEPLOYMENT_ID,
+      capabilities: { dataTable: false, backend: false },
+      backendMode: 'serverless',
+      manifest: {},
+      dataDbName: null,
+      dataSchemaHash: null,
+      dataActivationId: null,
+    };
+    // Archived after the rollback began and before its transaction.
+    mocks.findApp
+      .mockResolvedValue({ ...app, status: 'archived' })
+      .mockResolvedValueOnce(app);
+    mocks.findDeployment.mockResolvedValue({
+      id: TARGET_DEPLOYMENT_ID,
+      appId: APP_ID,
+      version: 1,
+      status: 'deployed',
+      sourceTag: 'deploy/v1',
+      manifestNormalized: {
+        name: 'Example',
+        capabilities: { dataTable: false, backend: false },
+        backendMode: 'serverless',
+      },
+      dataSchemaHash: null,
+    });
+
+    await rollbackApp(APP_ID, TARGET_DEPLOYMENT_ID);
+
+    expect(mocks.updates).toContainEqual(
+      expect.objectContaining({ status: 'deployed' }),
+    );
+    // The same deployment, so nothing else tells an open desk.
+    expect(mocks.publishPlatformEvent.mock.calls).toEqual([
+      [{ type: 'apps.updated' }],
+    ]);
+  });
+
   it('does not publish when rollback keeps the same deployment revision', async () => {
     mocks.findApp.mockResolvedValue({
       id: APP_ID,
