@@ -433,6 +433,25 @@ its id or current slug only, so an old slug answers `NOT_FOUND`, and an old
 slug is free for another App to take. See `hatch app rename` in the
 [CLI README](../packages/hatch-cli/README.md).
 
+### App cron jobs
+
+`AppService/RunAppCronJob` runs one job of the live manifest's `cron` list and
+waits for the backend, up to 5 minutes. A run that failed is an answer with
+`ok: false`, also when the backend never responded (`status` absent, the reason
+in `detail`); an unknown job answers `NOT_FOUND`. `ListAppCronRuns` pages
+scheduled and manual runs newest first with `job`, `limit` (1-200) and
+`next_cursor`. Task schedules are `ListAppTaskRuns`.
+
+### Deleting a retained App database
+
+`AppService/DeleteAppSqlDatabase` and `DeleteAppDataTableDatabase` permanently
+delete a database whose capability the live deployment has turned off, and keep
+the App. Otherwise they answer `CONFLICT`. `DeleteAppSqlDatabase` and
+`QueryAppDb` answer `APP_DATABASE_NOT_PROVISIONED` (`failed_precondition`, 409)
+when the App has no SQL database. The answer has the database name
+and, when it could be read just before, its size and tables. When the drop
+fails the App keeps its record and the call can be repeated.
+
 ### App archive and delete
 
 `AppService/ArchiveApp`, `UnarchiveApp` and `DeleteApp` take an App's `id` or

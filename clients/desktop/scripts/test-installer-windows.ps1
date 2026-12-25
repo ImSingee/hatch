@@ -46,7 +46,7 @@ foreach ($taken in $root, $data, $entry, $scheme, $sender, $shortcut) {
 
 $runtimes = "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application"
 if ($WithoutWebView) {
-  Get-ChildItem $runtimes -Recurse -Filter setup.exe | Select-Object -First 1 | ForEach-Object {
+  Get-ChildItem $runtimes -Recurse -Filter setup.exe -ErrorAction Ignore | Select-Object -First 1 | ForEach-Object {
     Start-Process $_.FullName -Wait -ArgumentList '--uninstall', '--msedgewebview', '--system-level', '--force-uninstall'
   }
   Check 'WebView2 is gone' (-not (Get-ChildItem $runtimes -Recurse -Filter msedgewebview2.exe -ErrorAction Ignore))
@@ -67,7 +67,7 @@ if ($WithoutWebView) {
 }
 Check 'it asks for no restart' (Select-String -LiteralPath (Join-Path $Out 'first.log') -Pattern 'Need to restart Windows\? No' -Quiet)
 $files = (Get-ChildItem -LiteralPath $root -Force).Name | Sort-Object
-Check "only the app and its uninstaller are there: $files" (($files -join ' ') -eq 'Hatch.png hatch-desktop.exe hatch.json unins000.dat unins000.exe')
+Check "only the app and its uninstaller are there: $files" (($files -join ' ') -eq 'hatch-desktop.exe hatch.json Hatch.png unins000.dat unins000.exe')
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
 Check 'the Start menu has it' ((Test-Path $shortcut) -and $link.TargetPath -eq $program)
 $listed = Get-ItemProperty $entry
