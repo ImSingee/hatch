@@ -18,7 +18,7 @@ use nsh_platform_macos::objc2_app_kit::{NSRunningApplication, NSWorkspace};
 use nsh_platform_macos::objc2_foundation::{NSBundle, NSDictionary, NSString, NSURL};
 use std::fs;
 use std::io::{self, Read};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::Arc;
@@ -35,6 +35,8 @@ const TOOL: Duration = Duration::from_secs(60);
 /// The start of the name of the directory an application is put together in,
 /// beside its place.
 const STAGING: &str = ".hatch-making-";
+/// In it, the application whose place the new one takes, under its own name.
+const ASIDE: &str = "before";
 
 /// `None` for a copy without a launcher of this kind, or that no
 /// application would find again: one the system runs from a place of its own
@@ -52,6 +54,7 @@ pub fn applications(paths: &Paths) -> Option<Arc<dyn Applications>> {
         launcher: PathBuf::from(bundle.executablePath()?.to_string()),
         folder: home.join("Applications"),
         library: home.join("Library"),
+        system: System { known, register },
     }))
 }
 
@@ -63,6 +66,15 @@ struct Maker {
     folder: PathBuf,
     /// The user's Library, where the system keeps what an application saves.
     library: PathBuf,
+    system: System,
+}
+
+/// The system's list of applications, which is one for the whole Mac: a test
+/// has its own.
+struct System {
+    /// Where the applications with a bundle id are.
+    known: fn(&str) -> Vec<PathBuf>,
+    register: fn(&Path),
 }
 
 impl Applications for Maker {
@@ -74,6 +86,7 @@ impl Applications for Maker {
         let id = self.id(&app.origin, &app.id);
         let plist = info_plist(app, &self.owner);
         let icon = macos_icon::icon(app, icon)?;
+        self.sweep(&id);
         let before = self.found(&id).into_iter().next();
         if let Some(before) = &before
             && holds(before, "Info.plist", plist.as_bytes())
@@ -95,6 +108,8 @@ impl Applications for Maker {
         let staging = tempfile::Builder::new()
             .prefix(STAGING)
             .tempdir_in(&folder)?;
+        // Held until it is gone: what nobody holds was left behind.
+        let _held = hold(staging.path())?;
         let made = staging.path().join("made.app");
         self.put_together(&made, &plist, &icon)?;
         if let Some(before) = &before {
@@ -108,17 +123,24 @@ impl Applications for Maker {
             Some(before) if text(before, APP_NAME).as_deref() == Some(&app.name) => before.clone(),
             _ => free_place(&folder, &name_of(app), before.as_deref()),
         };
-        let aside = staging.path().join("before.app");
-        if let Some(before) = &before {
-            fs::rename(before, &aside)?;
+        let mut aside = None;
+        if let Some((before, name)) = before
+            .as_deref()
+            .and_then(|it| it.file_name().map(|n| (it, n)))
+        {
+            // Under its own name, by which a later sweep puts it back.
+            let there = staging.path().join(ASIDE);
+            fs::create_dir(&there)?;
+            fs::rename(before, there.join(name))?;
+            aside = Some((there.join(name), before));
         }
         if let Err(why) = fs::rename(&made, &place) {
-            if let Some(before) = &before {
-                let _ = fs::rename(&aside, before);
+            if let Some((aside, before)) = aside {
+                let _ = fs::rename(aside, before);
             }
             return Err(why.into());
         }
-        register(&place);
+        (self.system.register)(&place);
         log::info!("hatch: made {}", place.display());
         Ok(())
     }
@@ -140,11 +162,26 @@ impl Applications for Maker {
         let ended = end_session(app);
         // The bundles last: until they are gone, the user can ask again.
         self.erase(&id)?;
+        let mut left = None;
+        let mut deleted = false;
         for app in &found {
-            fs::remove_dir_all(app)?;
+            match fs::remove_dir_all(app) {
+                Err(why) if why.kind() != io::ErrorKind::NotFound => {
+                    log::warn!("hatch: {} was not deleted: {why}", app.display());
+                    left = Some(why);
+                }
+                _ => deleted = true,
+            }
         }
-        log::info!("hatch: removed the application {id}");
-        Ok(ended)
+        match left {
+            // Another copy that stays does not undo what was done: the user
+            // still hears of the session.
+            Some(why) if !deleted => Err(why.into()),
+            _ => {
+                log::info!("hatch: removed the application {id}");
+                Ok(ended)
+            }
+        }
     }
 }
 
@@ -153,26 +190,77 @@ impl Maker {
         standalone::bundle_id(&self.owner, origin, id)
     }
 
-    /// Where the application `id` is, those in the folder first; none in the
-    /// Trash.
+    /// Clears away what a Hatch that ended while it made an application left
+    /// behind: an application that was aside goes back where nothing took
+    /// its place. What another Hatch works on now stays.
+    fn sweep(&self, id: &str) {
+        let staging = |path: &Path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with(STAGING))
+        };
+        let mut left: Vec<PathBuf> = entries(&self.folder).filter(|path| staging(path)).collect();
+        // The user may have moved the application elsewhere.
+        for app in (self.system.known)(id) {
+            let folder = app.parent().into_iter().flat_map(entries);
+            left.extend(folder.filter(|path| staging(path)));
+            left.extend(
+                app.ancestors()
+                    .find(|path| staging(path))
+                    .map(Path::to_owned),
+            );
+        }
+        left.sort();
+        left.dedup();
+        for staging in left {
+            let Ok(_held) = hold(&staging) else { continue };
+            if let Err(why) = self.clear(&staging) {
+                log::warn!("hatch: {} stays: {why}", staging.display());
+            }
+        }
+    }
+
+    fn clear(&self, staging: &Path) -> io::Result<()> {
+        for aside in entries(&staging.join(ASIDE)) {
+            // Another Hatch puts back its own.
+            let id = text(&aside, "CFBundleIdentifier").unwrap_or_default();
+            if standalone::owner_of(&id) != Some(self.owner.as_str()) {
+                return Ok(());
+            }
+            if !self.found(&id).is_empty() {
+                continue;
+            }
+            let (Some(folder), Some(name)) = (staging.parent(), aside.file_stem()) else {
+                return Ok(());
+            };
+            let place = free_place(folder, &name.to_string_lossy(), None);
+            fs::rename(&aside, &place)?;
+            (self.system.register)(&place);
+            log::info!("hatch: put {} back", place.display());
+        }
+        fs::remove_dir_all(staging)
+    }
+
+    /// Where the application `id` is, those in the folder first, each once;
+    /// none in the Trash.
     fn found(&self, id: &str) -> Vec<PathBuf> {
-        let mut places: Vec<PathBuf> = fs::read_dir(&self.folder)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .map(|entry| entry.path())
+        let mut places: Vec<PathBuf> = entries(&self.folder)
             .filter(|path| path.extension().is_some_and(|e| e == "app"))
             .collect();
         places.sort();
-        let known = NSWorkspace::sharedWorkspace()
-            .URLsForApplicationsWithBundleIdentifier(&NSString::from_str(id));
-        for path in known.iter().filter_map(|url| url.path()) {
-            let path = PathBuf::from(path.to_string());
-            if !places.contains(&path) {
-                places.push(path);
+        places.extend((self.system.known)(id));
+        // The system may write a path otherwise than the folder does: with
+        // its accents apart, or past a link.
+        let mut seen = Vec::new();
+        places.retain(|path| {
+            let Some(file) = file_of(path) else {
+                return false;
+            };
+            if seen.contains(&file) || !self.is_ours(path, id) {
+                return false;
             }
-        }
-        places.retain(|path| self.is_ours(path, id));
+            seen.push(file);
+            true
+        });
         places
     }
 
@@ -206,8 +294,8 @@ impl Maker {
             .arg(app);
         match run(&mut sign, TOOL) {
             Ok(status) if status.success() => Ok(()),
-            Ok(status) => Err(format!("the application was not signed: {status}").into()),
-            Err(why) => Err(format!("the application was not signed: {why}").into()),
+            Ok(status) => Err(Trouble::Unsigned(status.to_string())),
+            Err(why) => Err(Trouble::Unsigned(why.to_string())),
         }
     }
 
@@ -249,7 +337,12 @@ impl Maker {
 /// `<folder>/<name>.app`, or with the first number nothing else has.
 /// `before`, which goes, is in nobody's way.
 fn free_place(folder: &Path, name: &str, before: Option<&Path>) -> PathBuf {
-    let free = |path: &Path| Some(path) == before || fs::symlink_metadata(path).is_err();
+    // The same file under another case is `before` too.
+    let before = before.and_then(file_of);
+    let free = |path: &Path| match file_of(path) {
+        None => true,
+        there => there == before,
+    };
     let first = folder.join(format!("{name}.app"));
     if free(&first) {
         return first;
@@ -258,6 +351,26 @@ fn free_place(folder: &Path, name: &str, before: Option<&Path>) -> PathBuf {
         .map(|n: u32| folder.join(format!("{name} {n}.app")))
         .find(|path| free(path))
         .expect("numbers do not end")
+}
+
+/// What is in `folder`; nothing when it cannot be read.
+fn entries(folder: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries.map(|entry| entry.path())
+}
+
+/// Which file is at `path`, however the path is written; a link is itself.
+fn file_of(path: &Path) -> Option<(u64, u64)> {
+    let file = fs::symlink_metadata(path).ok()?;
+    Some((file.dev(), file.ino()))
+}
+
+/// Holds a staging directory until it is dropped; an error while another
+/// process does.
+fn hold(staging: &Path) -> io::Result<fs::File> {
+    let directory = fs::File::open(staging)?;
+    directory.try_lock()?;
+    Ok(directory)
 }
 
 fn holds(app: &Path, file: &str, bytes: &[u8]) -> bool {
@@ -272,9 +385,12 @@ fn kind(program: &Path) -> Option<[u8; 8]> {
     Some(first)
 }
 
+/// Whether `app` is as it was signed. A color or a hidden ending the user
+/// gave it in the Finder, which `--strict` alone refuses, changes nothing in
+/// it.
 fn verified(app: &Path) -> bool {
     let mut verify = Command::new("/usr/bin/codesign");
-    verify.args(["--verify", "--strict"]).arg(app);
+    verify.args(["--verify", "--strict=symlinks"]).arg(app);
     run(&mut verify, TOOL).is_ok_and(|status| status.success())
 }
 
@@ -321,7 +437,12 @@ fn quit(id: &str) -> Result<(), Trouble> {
 /// Has `app` end its session, in a process of its own: only what is in that
 /// bundle may read its Keychain items. Whether the session is gone.
 fn end_session(app: &Path) -> bool {
-    let mut end = Command::new(app.join("Contents/MacOS").join(EXECUTABLE));
+    let program = app.join("Contents/MacOS").join(EXECUTABLE);
+    if !written_here(app, &program) {
+        log::warn!("hatch: {} came from elsewhere", app.display());
+        return false;
+    }
+    let mut end = Command::new(program);
     end.env(END_SESSION, "1");
     match run(&mut end, ENDING) {
         Ok(status) => status.success(),
@@ -330,6 +451,24 @@ fn end_session(app: &Path) -> bool {
             false
         }
     }
+}
+
+/// Whether `app` and its `program` were written on this Mac, not downloaded:
+/// anything may name itself an application of this Hatch. The system would
+/// stop most such programs, with a warning about something the user only
+/// wants to remove.
+fn written_here(app: &Path, program: &Path) -> bool {
+    let quarantined = |path: &Path| {
+        let mut read = Command::new("/usr/bin/xattr");
+        read.args(["-p", "com.apple.quarantine"])
+            .arg(path)
+            .stderr(Stdio::null());
+        // Also when it cannot tell.
+        !run(&mut read, TOOL).is_ok_and(|status| status.code() == Some(1))
+    };
+    fs::symlink_metadata(program).is_ok_and(|it| it.is_file())
+        && !quarantined(app)
+        && !quarantined(program)
 }
 
 /// Runs `command` to its end, or for `limit`.
@@ -347,6 +486,16 @@ fn run(command: &mut Command, limit: Duration) -> io::Result<ExitStatus> {
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+/// Where the system knows applications with the bundle id `id`.
+fn known(id: &str) -> Vec<PathBuf> {
+    NSWorkspace::sharedWorkspace()
+        .URLsForApplicationsWithBundleIdentifier(&NSString::from_str(id))
+        .iter()
+        .filter_map(|url| url.path())
+        .map(|path| PathBuf::from(path.to_string()))
+        .collect()
 }
 
 /// Tells the system of the application now, so that it shows its new name and
@@ -368,6 +517,11 @@ fn register(app: &Path) {
 mod tests {
     use super::*;
 
+    thread_local! {
+        /// What the system answers the next time it is asked.
+        static KNOWN: std::cell::Cell<Vec<PathBuf>> = const { std::cell::Cell::new(Vec::new()) };
+    }
+
     struct Mac {
         maker: Maker,
         dir: tempfile::TempDir,
@@ -377,15 +531,16 @@ mod tests {
     /// session it is asked to end.
     fn mac() -> Mac {
         let dir = tempfile::tempdir().unwrap();
-        // Another Hatch each time: the system remembers bundle ids.
-        let name = dir.path().file_name().unwrap().to_string_lossy();
-        let own: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
         let mac = Mac {
             maker: Maker {
-                owner: format!("app.hatch.desktop.next.test-{own}"),
+                owner: "app.hatch.desktop.next.test".into(),
                 launcher: dir.path().join("launcher"),
                 folder: dir.path().join("Applications"),
                 library: dir.path().join("Library"),
+                system: System {
+                    known: |_| KNOWN.take(),
+                    register: |_| {},
+                },
             },
             dir,
         };
@@ -474,6 +629,16 @@ mod tests {
         assert_eq!(modified(&place), first);
         assert_eq!(mac.sessions_ended(), 0);
 
+        // Nor for a color the user gave it in the Finder.
+        let mut color = Command::new("/usr/bin/xattr");
+        color
+            .args(["-wx", "com.apple.FinderInfo"])
+            .arg(format!("{:0>20}{:0<44}", "4", ""))
+            .arg(&place);
+        assert!(run(&mut color, TOOL).unwrap().success());
+        mac.maker.make(&app("app1", "Todo"), None).unwrap();
+        assert_eq!(modified(&place), first);
+
         // The user's name for it stays while the App keeps its own.
         let mine = mac.maker.folder.join("Mine.app");
         fs::rename(&place, &mine).unwrap();
@@ -489,6 +654,13 @@ mod tests {
         assert_eq!(mac.names(), ["Tasks.app"]);
         assert_eq!(mac.sessions_ended(), 2);
         assert!(verified(&mac.maker.folder.join("Tasks.app")));
+        mac.maker
+            .make(&app("app1", "tasks"), Some(&picture))
+            .unwrap();
+        assert_eq!(mac.names(), ["tasks.app"]);
+        mac.maker
+            .make(&app("app1", "Tasks"), Some(&picture))
+            .unwrap();
 
         // Damaged, it is made again.
         let icon = mac.maker.folder.join("Tasks.app/Contents/MacOS/launcher");
@@ -545,6 +717,96 @@ mod tests {
         assert_eq!(mac.names(), ["A.app", "Todo 3.app", "Todo.app"]);
         assert_eq!(mac.maker.remove(ORIGIN, "app1"), Ok(true));
         assert!(mac.maker.made(ORIGIN, "app2"));
+    }
+
+    /// The system writes a name with its accents apart, and knows a folder
+    /// past a link: that is the same application still.
+    #[test]
+    fn one_known_by_another_path_is_removed_once() {
+        let mac = mac();
+        let folder = mac.maker.folder.clone();
+        let real = mac.dir.path().join("Real");
+        fs::create_dir(&real).unwrap();
+        std::os::unix::fs::symlink(&real, &folder).unwrap();
+        let known = || KNOWN.set(vec![folder.join("Cafe\u{301}.app"), real.join("Café.app")]);
+        mac.maker.make(&app("app1", "Café"), None).unwrap();
+        known();
+        assert_eq!(mac.maker.found(&mac.maker.id(ORIGIN, "app1")).len(), 1);
+        // Its session cannot end: that is what the user hears.
+        let place = folder.join("Café.app");
+        fs::write(place.join("Contents/MacOS/launcher"), "#!/bin/sh\nexit 1\n").unwrap();
+        known();
+        assert_eq!(mac.maker.remove(ORIGIN, "app1"), Ok(false));
+        assert!(mac.names().is_empty());
+    }
+
+    #[test]
+    fn a_copy_that_stays_hides_nothing_of_what_was_done() {
+        let mac = mac();
+        mac.maker.make(&app("app1", "Todo"), None).unwrap();
+        let place = mac.maker.folder.join("Todo.app");
+        let elsewhere = mac.dir.path().join("Elsewhere");
+        let copy = elsewhere.join("Todo.app");
+        fs::create_dir(&elsewhere).unwrap();
+        let mut copying = Command::new("/bin/cp");
+        copying.arg("-R").arg(&place).arg(&copy);
+        assert!(run(&mut copying, TOOL).unwrap().success());
+        let may_write = |mode| {
+            fs::set_permissions(&elsewhere, fs::Permissions::from_mode(mode)).unwrap();
+        };
+        may_write(0o555);
+        KNOWN.set(vec![copy.clone()]);
+        assert_eq!(mac.maker.remove(ORIGIN, "app1"), Ok(true));
+        assert!(!place.exists());
+        may_write(0o755);
+        assert!(copy.exists());
+    }
+
+    /// Hatch ended while it made one again: at the worst moment, with the
+    /// one before in the hidden directory.
+    #[test]
+    fn what_an_unfinished_making_left_is_put_back_or_goes() {
+        let mac = mac();
+        mac.maker.make(&app("app1", "Todo"), None).unwrap();
+        let folder = &mac.maker.folder;
+        let left = folder.join(format!("{STAGING}left"));
+        fs::create_dir_all(left.join(ASIDE)).unwrap();
+        fs::create_dir(left.join("made.app")).unwrap();
+        fs::rename(folder.join("Todo.app"), left.join(ASIDE).join("Mine.app")).unwrap();
+        let under_way = folder.join(format!("{STAGING}now"));
+        fs::create_dir(&under_way).unwrap();
+        let held = hold(&under_way).unwrap();
+        assert!(!mac.maker.made(ORIGIN, "app1"));
+
+        mac.maker.make(&app("app1", "Todo"), None).unwrap();
+        let now = under_way.file_name().unwrap().to_str().unwrap();
+        assert_eq!(mac.names(), [now, "Mine.app"]);
+        assert_eq!(mac.sessions_ended(), 0);
+        drop(held);
+        mac.maker.make(&app("app2", "Other"), None).unwrap();
+        assert_eq!(mac.names(), ["Mine.app", "Other.app"]);
+    }
+
+    /// Asked of the check alone: running one shows the system's warning on
+    /// the screen.
+    #[test]
+    fn a_downloaded_program_was_not_written_here() {
+        let mac = mac();
+        mac.maker.make(&app("app1", "Todo"), None).unwrap();
+        let place = mac.maker.folder.join("Todo.app");
+        let program = place.join("Contents/MacOS").join(EXECUTABLE);
+        let mark = |path: &Path, how: &[&str]| {
+            let mut mark = Command::new("/usr/bin/xattr");
+            mark.args(how).arg(path);
+            assert!(run(&mut mark, TOOL).unwrap().success());
+        };
+        assert!(written_here(&place, &program));
+        for path in [&place, &program] {
+            mark(path, &["-w", "com.apple.quarantine", "0083;0;Test;"]);
+            assert!(!written_here(&place, &program));
+            mark(path, &["-d", "com.apple.quarantine"]);
+        }
+        assert!(written_here(&place, &program));
     }
 
     #[test]

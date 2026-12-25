@@ -20,16 +20,19 @@ use std::sync::Arc;
 /// The codes `standalone.create` and `standalone.remove` add to those of
 /// `apps.open`.
 const RUNNING: &str = "running";
+const NOT_WRITABLE: &str = "not_writable";
+const NOT_SIGNED: &str = "not_signed";
 const FAILED: &str = "failed";
 
 fn refused(trouble: Trouble) -> Value {
-    match trouble {
-        Trouble::Running => error(RUNNING, "The application is still open."),
-        Trouble::Failed(why) => {
-            log::warn!("hatch: the application of an App: {why}");
-            error(FAILED, &why)
-        }
-    }
+    let (code, why) = match trouble {
+        Trouble::Running => (RUNNING, "it is still open".to_owned()),
+        Trouble::NotWritable(why) => (NOT_WRITABLE, why),
+        Trouble::Unsigned(why) => (NOT_SIGNED, why),
+        Trouble::Failed(why) => (FAILED, why),
+    };
+    log::warn!("hatch: the application of an App: {code}: {why}");
+    error(code, &why)
 }
 
 impl<S: Shell> Host<S> {
@@ -90,7 +93,13 @@ impl<S: Shell> Host<S> {
                 self.runtime.spawn(async move {
                     let (app, icon) = match host.material(&origin, &id).await {
                         Ok(material) => material,
-                        Err(why) => return reply(Ok(why)),
+                        Err(why) => {
+                            log::warn!("hatch: no application of App {id}: {why}");
+                            if why.session_refused {
+                                host.confirm_session(&origin).await;
+                            }
+                            return reply(Ok(why.answer()));
+                        }
                     };
                     host.runtime.spawn_blocking(move || {
                         let _turn = changing.lock().unwrap_or_else(|e| e.into_inner());
@@ -119,18 +128,17 @@ impl<S: Shell> Host<S> {
         &self,
         origin: &str,
         id: &str,
-    ) -> Result<(StandaloneApp, Option<Vec<u8>>), Value> {
+    ) -> Result<(StandaloneApp, Option<Vec<u8>>), OpenFailure> {
         let role = Role::SignedIn {
             origin: origin.to_owned(),
         };
         let token = match self.session_of(&role) {
             Some(session) => session.token,
-            None => return Err(OpenFailure::signed_out().answer()),
+            None => return Err(OpenFailure::signed_out()),
         };
         let found = describe(&self.instances, origin, &token, id)
             .await
-            .and_then(|found| found.runtime().map(|_| found))
-            .map_err(|why| why.answer())?;
+            .and_then(|found| found.runtime().map(|_| found))?;
         let app = StandaloneApp {
             origin: origin.to_owned(),
             id: found.app_id,
@@ -141,7 +149,7 @@ impl<S: Shell> Host<S> {
             slug: found.slug,
         };
         if app.id != id || !app.valid() {
-            return Err(error(OpenFailure::NOT_FOUND, "Not an App."));
+            return Err(OpenFailure::new(OpenFailure::NOT_FOUND, "Not an App."));
         }
         let icon = match &found.icon_path {
             None => None,
@@ -151,7 +159,16 @@ impl<S: Shell> Host<S> {
                 Ok(icon) => Some(icon),
                 Err(why) => {
                     let message = format!("The App's icon could not be read: {why}.");
-                    return Err(error(FAILED, &message));
+                    return Err(match why.code.as_str() {
+                        // No other try gives one.
+                        "not_found" | "permission_denied" | "invalid_argument" => {
+                            OpenFailure::new(FAILED, message)
+                        }
+                        _ => OpenFailure {
+                            message,
+                            ..why.into()
+                        },
+                    });
                 }
             },
         };
@@ -225,12 +242,15 @@ impl<S: Shell> Host<S> {
         true
     }
 
-    /// The menu of the application of one App: this App's details in Hatch.
+    /// The menu of the application of one App: this App's details in Hatch,
+    /// by its id, which they need to remove the application of an App that is
+    /// gone.
     pub(super) fn show_in_hatch(self: &Arc<Self>) {
         let Some(app) = &self.info.app else { return };
-        let slug = self.state().app_slug.clone();
-        let slug = slug.as_deref().unwrap_or(&app.slug);
-        self.hand_to_hatch(&links::write(&app.origin, &format!("/app/{slug}/manage")));
+        self.hand_to_hatch(&links::write(
+            &app.origin,
+            &format!("/app/{}/manage", app.id),
+        ));
     }
 
     fn hand_to_hatch(self: &Arc<Self>, link: &str) {

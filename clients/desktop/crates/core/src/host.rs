@@ -1052,7 +1052,7 @@ impl<S: Shell> Host<S> {
     /// most once per [`FOREGROUND_CHECK_GAP`], and ends it if refused; the
     /// check under way, if one started.
     fn check_session(self: &Arc<Self>) -> Option<tokio::task::JoinHandle<()>> {
-        let session = {
+        let origin = {
             let mut state = self.state();
             let Some((_, Role::SignedIn { origin })) = state.engine.clone() else {
                 return None;
@@ -1064,18 +1064,28 @@ impl<S: Shell> Host<S> {
                 return None;
             }
             state.last_check = Some(Instant::now());
-            state.store.session(&origin)?
+            origin
         };
         let host = self.clone();
-        Some(self.runtime.spawn(async move {
-            let answer = host
-                .instances
-                .session_user(&session.origin, &session.token)
-                .await;
-            if answer == Err(StatusError::Unauthorized) {
-                host.expire(&session.origin, &session.token);
-            }
-        }))
+        Some(
+            self.runtime
+                .spawn(async move { host.confirm_session(&origin).await }),
+        )
+    }
+
+    /// Asks `origin` whether its session lives, and ends it if refused. Any
+    /// other call the instance refused asks this first.
+    async fn confirm_session(self: &Arc<Self>, origin: &str) {
+        let Some(session) = self.state().store.session(origin) else {
+            return;
+        };
+        let answer = self
+            .instances
+            .session_user(&session.origin, &session.token)
+            .await;
+        if answer == Err(StatusError::Unauthorized) {
+            self.expire(&session.origin, &session.token);
+        }
     }
 
     /// `session.signOut`, in the order of "Signing out": blocks at once,

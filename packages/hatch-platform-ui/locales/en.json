@@ -648,12 +648,13 @@
     "openDescription": "%{name} in a window of its own",
     "openFailed": "Could not open the application",
     "again": "Create it again",
-    "againDescription": "Uses the App’s current name and icon. If they changed, you sign in to it again",
+    "againDescription": "Uses the App’s current name and icon. If they changed, it quits if it is open, and you sign in to it again",
     "updated": "The application is up to date",
     "remove": "Remove the application",
     "removeDescription": "The App stays in Hatch",
     "removing": "Removing…",
     "removeTitle": "Remove the application of %{name}?",
+    "removeUnnamedTitle": "Remove this application?",
     "removeConfirm": "It is deleted from this Mac with what it saved here. The App and its data on your instance stay.",
     "removeAction": "Remove",
     "cancel": "Cancel",
@@ -662,6 +663,8 @@
     "createFailed": "Could not create the application",
     "removeFailed": "Could not remove the application",
     "running": "It is still open. Quit it, then try again",
+    "notWritable": "Hatch cannot write to the folder it goes in. Check the folder’s permissions, then try again",
+    "notSigned": "macOS could not sign it. Try again",
     "notDeployed": "The App has nothing deployed to open"
   },
   "instances": {
@@ -746,6 +749,6 @@
     "archivedDescription": "Restore it in Hatch to open it here again.",
     "unreachableTitle": "Could not load %{name}",
     "goneTitle": "%{name} isn’t on your instance",
-    "goneDescription": "It may have been deleted, or your account cannot open it."
+    "goneDescription": "It may have been deleted, or your account cannot open it. To remove this application, choose File › Show in Hatch."
   }
 }

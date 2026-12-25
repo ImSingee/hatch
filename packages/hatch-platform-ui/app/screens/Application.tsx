@@ -26,6 +26,10 @@ function reason(error: StandaloneError): string | undefined {
   switch (error.code) {
     case 'running':
       return t('application.running');
+    case 'not_writable':
+      return t('application.notWritable');
+    case 'not_signed':
+      return t('application.notSigned');
     case 'not_deployed':
       return t('application.notDeployed');
     case 'not_found':
@@ -39,8 +43,12 @@ function reason(error: StandaloneError): string | undefined {
 
 type Busy = 'create' | 'remove' | null;
 
+/** An App as far as it is known: nothing but its id when it is gone, or the
+ * instance does not answer. */
+type Known = Pick<AppSummary, 'id'> & Partial<AppSummary>;
+
 /** The application of the App `app` names now. */
-function application(host: HostStandalone, app: () => AppSummary) {
+function application(host: HostStandalone, app: () => Known) {
   /** `null` until the host said. */
   const made = signal<boolean | null>(null);
   const busy = signal<Busy>(null);
@@ -72,7 +80,7 @@ function application(host: HostStandalone, app: () => AppSummary) {
     busy,
     create: () =>
       run('create', t('application.createFailed'), async () => {
-        const { id, name } = app();
+        const { id, name = '' } = app();
         const before = made();
         const answer = await host.create(id);
         if ('error' in answer)
@@ -89,7 +97,9 @@ function application(host: HostStandalone, app: () => AppSummary) {
     remove: async () => {
       const { id, name } = app();
       const sure = await AlertDialog.confirm({
-        title: t('application.removeTitle', { name }),
+        title: name
+          ? t('application.removeTitle', { name })
+          : t('application.removeUnnamedTitle'),
         description: t('application.removeConfirm'),
         confirmLabel: t('application.removeAction'),
         cancelLabel: t('application.cancel'),
@@ -122,12 +132,12 @@ function application(host: HostStandalone, app: () => AppSummary) {
 
 export function ApplicationSection(props: {
   host: HostStandalone;
-  app: AppSummary;
+  app: Known;
 }) {
   const own = application(props.host, () => props.app);
   /** Only an App that opens gets one; one made before can still go. */
   const opens = () =>
-    props.app.live &&
+    props.app.live === true &&
     props.app.runtime !== null &&
     props.app.status !== 'archived';
   return (
@@ -139,9 +149,11 @@ export function ApplicationSection(props: {
               <ListItem
                 icon={IconArrowUpRight}
                 title={t('application.open')}
-                description={t('application.openDescription', {
-                  name: props.app.name,
-                })}
+                description={
+                  props.app.name
+                    ? t('application.openDescription', { name: props.app.name })
+                    : undefined
+                }
                 disabled={own.busy() !== null}
                 onPress={() => void own.open()}
               />
@@ -180,7 +192,7 @@ export function ApplicationSection(props: {
                     : t('application.create')
                 }
                 description={t('application.createDescription', {
-                  name: props.app.name,
+                  name: props.app.name ?? '',
                 })}
                 disabled={own.busy() !== null}
                 onPress={() => void own.create()}

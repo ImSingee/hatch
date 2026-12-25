@@ -757,6 +757,32 @@ test('makes an application of one App, makes it again and removes it', async () 
   await app.waitFor('text:Create an application');
 });
 
+test('removes the application of an App that is gone', async () => {
+  const { network } = instance();
+  let made = true;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: host([...ALL, 'standalone'], {
+      'hatch.host.standalone.get': () => ({ made }),
+      'hatch.host.standalone.remove': () => {
+        made = false;
+        return { signedOut: true };
+      },
+    }),
+  });
+  // Show in Hatch, in the application itself.
+  await app.host.send('hatch.host.link.open', { path: '/app/gone1/manage' });
+  await app.waitFor('text:Could not load this App');
+  await app.press('text:Remove the application');
+  await app.waitFor('text:Remove this application?');
+  await app.press('label:Remove');
+  await app.waitUntil(() => !app.shows('text:On this Mac'));
+  expect(calls(app, 'standalone.remove')[0]?.data).toEqual({ appId: 'gone1' });
+});
+
 test('offers no application of an App that does not open', async () => {
   const { network } = instance();
   const app = await open('./main.tsx', {

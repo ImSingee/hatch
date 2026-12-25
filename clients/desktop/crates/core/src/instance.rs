@@ -720,9 +720,18 @@ impl Instances {
 
     /// The icon the instance serves at `path` (`GetApp`'s `iconPath`), at its
     /// largest.
-    pub async fn app_icon(&self, origin: &str, token: &str, path: &str) -> Result<Vec<u8>, String> {
+    pub async fn app_icon(
+        &self,
+        origin: &str,
+        token: &str,
+        path: &str,
+    ) -> Result<Vec<u8>, RpcError> {
+        let unusable = |why: &str| RpcError {
+            code: "invalid_argument".into(),
+            message: why.into(),
+        };
         if !path.starts_with("/api/app/") {
-            return Err("it is not the instance's".into());
+            return Err(unusable("it is not the instance's"));
         }
         let response = self
             .client(origin)
@@ -730,15 +739,15 @@ impl Instances {
             .bearer_auth(token)
             .send()
             .await
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| RpcError::unavailable(e.to_string()))?;
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
-            return Err(format!("the instance answered {status}"));
+            return Err(RpcError::of(&small_json(response).await, status));
         }
         match body_up_to(response, MAX_ICON).await {
             Ok(bytes) => Ok(bytes),
-            Err(Body::TooLarge) => Err("it is too large".into()),
-            Err(Body::Failed(why)) => Err(why),
+            Err(Body::TooLarge) => Err(unusable("it is too large")),
+            Err(Body::Failed(why)) => Err(RpcError::unavailable(why)),
         }
     }
 

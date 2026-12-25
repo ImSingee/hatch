@@ -36,6 +36,10 @@ pub const APP_NAME: &str = "HatchAppName";
 pub enum Trouble {
     /// It runs, and did not quit when asked.
     Running,
+    /// The user may not write where it goes.
+    NotWritable(String),
+    /// The system did not sign it.
+    Unsigned(String),
     Failed(String),
 }
 
@@ -47,7 +51,11 @@ impl From<String> for Trouble {
 
 impl From<std::io::Error> for Trouble {
     fn from(why: std::io::Error) -> Self {
-        Self::Failed(why.to_string())
+        use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
+        match why.kind() {
+            PermissionDenied | ReadOnlyFilesystem => Self::NotWritable(why.to_string()),
+            _ => Self::Failed(why.to_string()),
+        }
     }
 }
 

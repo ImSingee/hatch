@@ -648,20 +648,23 @@
     "openDescription": "在单独的窗口中使用 %{name}",
     "openFailed": "无法打开独立应用",
     "again": "重新创建",
-    "againDescription": "使用这个 App 现在的名称和图标。如有变化，需要在独立应用中重新登录",
+    "againDescription": "使用这个 App 现在的名称和图标。如有变化，会先退出正在运行的独立应用，之后需要重新登录",
     "updated": "独立应用已是最新",
     "remove": "移除独立应用",
     "removeDescription": "App 仍保留在 Hatch 中",
     "removing": "正在移除…",
     "removeTitle": "移除 %{name} 的独立应用？",
+    "removeUnnamedTitle": "移除这个独立应用？",
     "removeConfirm": "会从这台 Mac 上删除它和它在本机保存的内容。实例上的 App 和数据不受影响。",
     "removeAction": "移除",
     "cancel": "取消",
     "removed": "独立应用已移除",
-    "stillSignedIn": "它的登录仍然有效，请在网页的“设置 › 账号”中结束",
+    "stillSignedIn": "它的登录仍然有效，请在网页的“设置 › 账户”中结束",
     "createFailed": "无法创建独立应用",
     "removeFailed": "无法移除独立应用",
     "running": "它还开着，请退出后重试",
+    "notWritable": "Hatch 无法写入存放它的文件夹。请检查文件夹的权限后重试",
+    "notSigned": "macOS 无法为它签名，请重试",
     "notDeployed": "这个 App 还没有可打开的部署"
   },
   "instances": {
@@ -746,6 +749,6 @@
     "archivedDescription": "在 Hatch 中恢复它，就能重新在这里打开。",
     "unreachableTitle": "无法加载 %{name}",
     "goneTitle": "你的实例上没有 %{name}",
-    "goneDescription": "它可能已被删除，或你的账号无法打开它。"
+    "goneDescription": "它可能已被删除，或你的账户无法打开它。要移除这个应用，请选择菜单 File › Show in Hatch。"
   }
 }

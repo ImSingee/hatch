@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 12** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 13** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -217,7 +217,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 12 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 13 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1309,8 +1309,16 @@ its library and in its own place), and an application of one App never does.
   uses (`not_found`, `not_deployed`, `unsupported_runtime`,
   `package_unavailable`).
 - `running`: the application is open and did not quit within ten seconds of
-  being asked. `failed`: anything else, such as a folder it may not write to.
-  The UI words each code itself; `message` is for logs.
+  being asked. `not_writable`: the user may not write to the folder it goes
+  in. `not_signed`: the system did not sign it. `failed`: anything else. The UI
+  words each code itself; `message` is for logs.
+- A call the instance refuses with `unauthenticated` ends no session by
+  itself: the host asks `AuthService/GetStatus` first, and a session refused
+  there ends as any does.
+- `get`, `open` and `remove` need only the id, so the UI offers them for an
+  App that is gone too, or while the instance does not answer. Show in Hatch in
+  the application opens `/app/<id>/manage` for that: by the App's id, which
+  `GetApp` takes as it takes a slug.
 - `create` for an App that has an application puts it in the same place, with
   the App's current name and icon. Where neither changed, nothing is damaged
   and it is for this Mac's processor, the host leaves it as it is. Otherwise it first ends the
@@ -2510,13 +2518,13 @@ Not in this slice:
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
-  it but pages and commands, the iOS host (`clients/ios`) serves it all but camera capture
+  it but pages, commands and `standalone`, the iOS host (`clients/ios`) serves it all but camera capture
   and downloads, the Android host (`clients/android`) all but those
   and push so far (neither has a menu for `commands`, nor makes
   applications of one App, `standalone`), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
-  widgets, links, downloads, notifications, pages of the instance and
-  the menu (the Expo app will not
+  widgets, links, downloads, notifications, pages of the instance,
+  the menu and, on macOS, applications of one App (the Expo app will not
   host the platform UI);
 - in the iOS and Android hosts, a native App's host calls under way
   finish after its session closes, and a running native App whose

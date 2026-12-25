@@ -309,11 +309,16 @@ Hatch makes one from the App's details in the platform UI
   `HatchOwner`, in `~/Applications` and where LaunchServices knows it, so the
   user may rename or move it. Hatch replaces and deletes only what passes that
   check, and follows no link.
+- It is put together in a hidden directory beside its place
+  (`.hatch-making-*`), locked while Hatch works in it. One that a Hatch which
+  ended left behind is cleared the next time one is made, and an application
+  that was aside in it goes back to its place.
 - Only the application itself can read or delete its Keychain items. Before
   Hatch replaces or removes it, it has it quit and starts its program with
   `HATCH_DESKTOP_END_SESSION=1`: no window, no question of the system's; it
   revokes the session, deletes the token and any an unfinished sign-in left,
-  and exits. What its App saved on the
+  and exits. Hatch starts no program with a quarantine mark so: that one was
+  downloaded, whatever its bundle id says. What its App saved on the
   Mac stays for the next sign-in, unless the application is removed: then
   Hatch deletes its data, WebKit storage, caches and preferences too.
 - An application put in the Trash by hand is no longer there for Hatch. Its

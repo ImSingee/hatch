@@ -14,7 +14,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 12;
+export const HOST_CONTRACT_MINOR = 13;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -364,9 +364,16 @@ export type StandaloneRequest = { appId: string };
 /** `standalone.get`: whether this computer has its application. */
 export type StandaloneGetResponse = { made: boolean };
 /** Why the host did not make or remove an application: one of `apps.open`'s
- * codes, `running` (it is open and did not quit) or `failed`. */
+ * codes, `running` (it is open and did not quit), `not_writable` (the user
+ * may not write to its folder), `not_signed` (the system did not sign it) or
+ * `failed`. */
 export type StandaloneError = {
-  code: 'running' | 'failed' | AppsOpenErrorCode;
+  code:
+    | 'running'
+    | 'not_writable'
+    | 'not_signed'
+    | 'failed'
+    | AppsOpenErrorCode;
   message: string;
 };
 export type StandaloneCreateResponse =

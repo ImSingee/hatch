@@ -3457,7 +3457,7 @@ mod standalone {
         f.host.menu(MenuCommand::ShowInHatch);
         assert_eq!(
             handed(&f),
-            ["hatch://app/todo/manage?instance=https%3A%2F%2Fa.example.com"]
+            ["hatch://app/app1/manage?instance=https%3A%2F%2Fa.example.com"]
         );
     }
 
@@ -3579,10 +3579,48 @@ mod standalone {
         assert_eq!(refused("app1"), "failed");
         describes(&stub, "deployed", Some("//evil.example/icon?v=k1"));
         assert_eq!(refused("app1"), "failed");
+        // The instance in trouble may give it the next time.
+        describes(&stub, "deployed", Some("/api/app/app1/icon?v=k1"));
+        stub.route("GET /api/app/app1/icon", Answer::json(502, json!({})));
+        assert_eq!(refused("app1"), "package_unavailable");
         describes(&stub, "deployed", None);
-        *maker.trouble.lock().unwrap() = Some(Trouble::Running);
-        assert_eq!(refused("app1"), "running");
+        for (trouble, code) in [
+            (Trouble::Running, "running"),
+            (
+                std::io::Error::from(std::io::ErrorKind::PermissionDenied).into(),
+                "not_writable",
+            ),
+            (Trouble::Unsigned("exit 1".into()), "not_signed"),
+        ] {
+            *maker.trouble.lock().unwrap() = Some(trouble);
+            assert_eq!(refused("app1"), code);
+        }
         assert!(maker.made.lock().unwrap().is_empty());
+    }
+
+    /// A refused call alone ends no session: the instance is asked.
+    #[test]
+    fn a_session_refused_to_a_making_ends_once_the_instance_says_so() {
+        const STATUS: &str = "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus";
+        let stub = StubInstance::start();
+        let f = fixture_with(signed_in(&stub.origin(), "t1"));
+        making(&f);
+        let refused = || Answer::json(401, json!({ "code": "unauthenticated" }));
+        stub.route(
+            "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
+            refused(),
+        );
+        let user = json!({ "session": { "user": { "id": "u1", "name": "A", "email": null } } });
+        stub.route(STATUS, Answer::json(200, user));
+        let create = || {
+            let asked = json!({ "appId": "app1" });
+            f.call(f.engine(), STANDALONE_CREATE, asked).unwrap()
+        };
+        assert!(create()["error"].is_object());
+        assert!(f.host.state().store.session(&stub.origin()).is_some());
+        stub.route(STATUS, refused());
+        create();
+        f.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
     }
 
     #[test]
