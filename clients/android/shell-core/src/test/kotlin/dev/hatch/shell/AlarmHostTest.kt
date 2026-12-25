@@ -308,8 +308,11 @@ class AlarmHostTest {
         host().set(at("tea", 5))
         session = "token-2" to HostUser("u2", "Blake", null)
         time += 5 * MINUTE
+        // It rang as the process ended, before the sign-in could end it: that goes on once this is loaded.
+        system.up += key("egg")
         val host = host()
         host.loaded()
+        assertEquals(emptySet(), system.up)
         host.fired(key("tea"))
         assertEquals(emptyList(), system.rang)
         host.signedOut(ORIGIN, except = "u2")
