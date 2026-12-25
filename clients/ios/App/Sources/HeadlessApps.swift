@@ -54,30 +54,16 @@ final class HeadlessApps: HeadlessEngineLauncher {
         do {
             let transport = host.transport
             let client = PlatformClient(origin: apps.url, credential: { apps.token }, transport: transport)
-            let opened = try await apps.packages.open(
-                appId, try await client.describeApp(appId), source: AppLauncher.Source(client: client))
-            guard let package = opened.package.handle as? NshPackage else {
+            let (opened, app) = try await apps.packages.openHeadless(
+                appId, capability: capability, source: AppLauncher.Source(client: client))
+            guard let package = opened.handle as? NshPackage else {
                 throw AppOpenFailure(AppOpenFailure.untrustedPackage, "The package was not opened by NSH.")
             }
-            // The package may have taken a while to load: the App's grants
-            // are those it has now.
-            let app = try await client.describeApp(appId)
             // Nothing below waits: once these hold, the App runs.
             guard engine.running, host.instances.session(for: origin)?.token == apps.token else {
                 throw CancellationError()
             }
             try Task.checkCancellation()
-            guard app.appId == appId else {
-                throw AppOpenFailure(AppOpenFailure.notFound, "The instance described another App.")
-            }
-            guard try AppOpenFailure.runtime(of: app) == "native" else {
-                throw AppOpenFailure(AppOpenFailure.unsupportedRuntime, "The App is no longer a native one.")
-            }
-            if let refusal = app.headlessRefusal(
-                capability: capability, loadedDeployment: opened.app.deploymentId ?? "")
-            {
-                throw refusal
-            }
             guard
                 let scope = AppScope(
                     appId: appId, deploymentId: app.deploymentId ?? "", rpcMethods: app.rpcMethods,

@@ -64,6 +64,10 @@ public enum BackgroundTaskResult: Equatable, Sendable {
             if error.publicCode == "APP_ARCHIVED" { return .gone }
             return ["not_found", "permission_denied", "invalid_argument"].contains(error.code) ? .gone : .unreachable
         case let error as AppOpenFailure:
+            // Only another deployment brings its package back.
+            if ["APP_PACKAGE_UNAVAILABLE", "APP_NOT_NATIVE", "APP_NOT_DEPLOYED"].contains(error.publicCode) {
+                return .gone
+            }
             switch error.code {
             case AppOpenFailure.untrustedPackage, AppOpenFailure.notDeployed, AppOpenFailure.unsupportedRuntime:
                 return .gone
@@ -72,6 +76,23 @@ public enum BackgroundTaskResult: Equatable, Sendable {
             default: return .skipped
             }
         default: return .unreachable
+        }
+    }
+}
+
+extension BackgroundTaskResult {
+    /// What was behind a failed run of the App: nil when it is the App's own
+    /// failure, `unreachable` when its instance does not answer now, with
+    /// this session, and `gone` when it says that the App may run no tasks.
+    public static func behindFailure(of appId: String, describe: () async throws -> AppDescription) async
+        -> BackgroundTaskResult?
+    {
+        do {
+            let app = try await describe()
+            try app.checkHeadless(appId, capability: BackgroundTasks.capability, loaded: app.deploymentId)
+            return nil
+        } catch {
+            return refused(error)
         }
     }
 }
@@ -138,6 +159,14 @@ public final class OpenAppTask {
         guard waiting?.requestId == requestId else { return false }
         finish(requestId, ok ? .done : .failed)
         return true
+    }
+
+    /// Whether a call to the App's backend may have changed what its widgets
+    /// and Live Activities show, so that they are read again. Not one refused
+    /// with the session while the App runs a task: that read would end the
+    /// session, and a run ends none.
+    public func mayHaveActed(_ answer: [String: Any]) -> Bool {
+        !(running && answer["code"] as? String == "unauthenticated")
     }
 
     /// The App's session ends.

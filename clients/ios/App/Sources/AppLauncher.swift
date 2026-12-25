@@ -32,7 +32,9 @@ final class AppLauncher: AppSessionLauncher {
 
     struct Source: AppPackageSource {
         let client: PlatformClient
-        func describe(_ appId: String) async throws -> AppDescription { try await client.describeApp(appId) }
+        func describe(_ appId: String, timeout: TimeInterval) async throws -> AppDescription {
+            try await client.describeApp(appId, timeout: timeout)
+        }
         func runtimeTrust() async throws -> RuntimeTrust { try await client.runtimeTrust() }
         func download(_ appId: String, to file: URL) async throws -> AppPackageInfo {
             try await client.downloadPackage(appId: appId, to: file, hasher: SHA256Digest())

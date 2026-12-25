@@ -26,7 +26,7 @@ final class NativeAppRunner: ShownRunner {
     let engine = NshAppView()
     var view: UIView { engine }
     private let token: TokenBox
-    private let bridge: HostBridge
+    let bridge: HostBridge
     private let build: Int
     /// Set for a Desk widget's engine.
     private let widget: WidgetSurface?
@@ -103,13 +103,13 @@ final class NativeAppRunner: ShownRunner {
                 appId: app.appId, deploymentId: app.deploymentId ?? "", rpcMethods: app.rpcMethods,
                 hasData: app.hasData, nativeGrants: app.nativeGrants)
         else { throw AppOpenFailure(AppOpenFailure.notFound, "Not an App id.") }
+        // Offered where something answers for it: a Desk widget has no tasks.
+        let handlers: [String: any NativeCapabilityHandler] = tasks.map {
+            [BackgroundTasks.capability: BackgroundTaskCalls(center: $0, origin: instance, token: token, open: task)]
+        } ?? [:]
         bridge = HostBridge(
             origin: origin, scope: scope, credential: { box.value }, transport: transport, shell: shell,
-            offered: offered,
-            capabilityHandlers: tasks.map {
-                let calls = BackgroundTaskCalls(center: $0, origin: instance, token: token, open: task)
-                return [BackgroundTasks.capability: calls]
-            } ?? [:])
+            offered: offered.union(handlers.keys), capabilityHandlers: handlers)
         shell.runner = self
         let setup = EngineSetup(
             platform: "ios", route: route, packageBuild: build, appId: app.appId, accountDirectory: accountDirectory,
@@ -136,9 +136,9 @@ final class NativeAppRunner: ShownRunner {
                     return await bridge.call(name, data)
                 }
             } else if name == "hatch.rpc", glances {
-                engine.handle(name) { [weak box] data in
+                engine.handle(name) { [weak box, weak task] data in
                     let answer = await bridge.call(name, data)
-                    if box?.value != nil { acted() }
+                    if box?.value != nil, task?.mayHaveActed(answer) == true { acted() }
                     return answer
                 }
             } else {

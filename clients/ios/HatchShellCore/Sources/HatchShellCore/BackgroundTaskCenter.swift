@@ -40,8 +40,9 @@ public protocol BackgroundTaskApps: AnyObject {
     /// Runs the task until it ends or the run is cancelled, in which case
     /// it returns once the App's engine is stopped.
     func runTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult
-    /// Whether the App's instance answers now, with this session.
-    func answers(_ origin: String, appId: String) async -> Bool
+    /// What was behind a failed run of the App, asked of its instance, which
+    /// has `seconds` to answer: nil when it is the App's own failure.
+    func behindFailure(_ origin: String, appId: String, within seconds: TimeInterval) async -> BackgroundTaskResult?
 }
 
 /// The background tasks Apps registered on this device
@@ -67,12 +68,21 @@ public final class BackgroundTaskCenter {
         let work: Task<BackgroundTaskResult, Never>
     }
 
+    /// One stretch of the system's time.
+    private final class Window {}
+
     private unowned let apps: BackgroundTaskApps
     private let system: BackgroundTaskSystem
     private let now: () -> Int
     private var run: Run?
-    private var inWindow = false
-    private var expired = false
+    /// The last App that ran: its engine may still be stopping once its run
+    /// is written down.
+    private var last: Run?
+    /// Asks what was behind the failure of the run under way.
+    private var check: Task<BackgroundTaskResult?, Never>?
+    /// Nil once the system took its time back, also while the last run or
+    /// check still ends.
+    private var window: Window?
     /// Not run again in this window.
     private var tried: Set<BackgroundSchedule.Key> = []
 
@@ -117,6 +127,13 @@ public final class BackgroundTaskCenter {
         let at = now()
         let obstacle = system.obstacle
         let tasks: [[String: Any]] = (read(account)[appId]?.tasks ?? []).map { task in
+            var task = task
+            // A run under way is saved as a failure, and has not failed.
+            if let previous = task.previous,
+                run?.key == BackgroundSchedule.Entry(instance: origin, appId: appId, task: task).key
+            {
+                task.failures = previous.failures
+            }
             let last: Any =
                 task.lastRun.map {
                     ["startedAt": $0.startedAt, "endedAt": $0.endedAt, "outcome": $0.outcome.rawValue] as [String: Any]
@@ -146,22 +163,23 @@ public final class BackgroundTaskCenter {
     /// The system gave time until `end`: runs what is due. Returns when
     /// nothing more fits, or once `expire` was called.
     public func runDue(until end: Date) async {
-        guard !inWindow else { return }
-        inWindow = true
-        expired = false
-        defer { inWindow = false }
+        guard window == nil else { return }
+        let window = Window()
+        self.window = window
         // Asked for again first: the app may end before this does.
         schedule()
         let end = Int(end.timeIntervalSince1970 * 1000)
         tried = []
         var skipping: Set<String> = []
-        while !expired,
+        while self.window === window,
             let next = BackgroundSchedule.next(
                 entries(), now: now(), left: end - now(), tried: tried, skipping: skipping)
         {
             tried.insert(next.key)
             if await !runTask(next, until: end) { skipping.insert(next.instance) }
         }
+        guard self.window === window else { return }
+        self.window = nil
         schedule()
     }
 
@@ -179,27 +197,38 @@ public final class BackgroundTaskCenter {
         let apps = apps
         let run = Run(key: next.key, token: account.token, startedAt: at, work: Task { await apps.runTask(request) })
         self.run = run
+        last = run
         let result = await run.work.value
         // Ended from outside meanwhile, and written down there.
         guard self.run?.id == run.id else { return true }
         switch result {
-        case .done: conclude(.done)
-        case .skipped: conclude(.skipped)
-        case .unreachable:
-            conclude(.skipped)
-            return false
-        case .gone:
-            self.run = nil
-            Self.log.notice("App \(next.appId, privacy: .public) has no background tasks any more")
-            _ = edit(account) { $0[next.appId] = nil }
         case .failed, .timedOut:
             // Without its instance an App can hardly do better.
-            let answers = await apps.answers(next.instance, appId: next.appId)
+            let seconds = Double(max(1000, min(BackgroundSchedule.answerLimit, end - now()))) / 1000
+            let check = Task { await apps.behindFailure(next.instance, appId: next.appId, within: seconds) }
+            self.check = check
+            let behind = await check.value
             guard self.run?.id == run.id else { return true }
-            conclude(answers ? (result == .failed ? .failed : .timedOut) : .skipped)
-            return answers
+            return conclude(behind ?? result, of: next, account)
+        default: return conclude(result, of: next, account)
         }
-        return true
+    }
+
+    /// False when the task's instance did not answer.
+    private func conclude(
+        _ result: BackgroundTaskResult, of task: BackgroundSchedule.Entry, _ account: BackgroundTaskAccount
+    ) -> Bool {
+        switch result {
+        case .done: conclude(.done)
+        case .failed: conclude(.failed)
+        case .timedOut: conclude(.timedOut)
+        case .skipped, .unreachable: conclude(.skipped)
+        case .gone:
+            run = nil
+            Self.log.notice("App \(task.appId, privacy: .public) has no background tasks any more")
+            _ = edit(account) { $0[task.appId] = nil }
+        }
+        return result != .unreachable
     }
 
     /// Writes down how the run under way ended.
@@ -219,17 +248,19 @@ public final class BackgroundTaskCenter {
     /// The system takes its time back. When this returns, the run under way
     /// is written down as skipped, and its App stops.
     public func expire() {
-        expired = true
+        window = nil
         stopRun()
     }
 
     /// The user opens the App or taps its button: a task's own engine ends
     /// before that goes on, and no other task of the App takes its place.
     public func userOpens(_ origin: String, appId: String) async {
-        guard let run, run.key.instance == origin, run.key.appId == appId else { return }
-        tried.formUnion(entries().map(\.key).filter { $0.instance == origin && $0.appId == appId })
-        stopRun()
-        _ = await run.work.value
+        guard let last, last.key.instance == origin, last.key.appId == appId else { return }
+        if run?.id == last.id {
+            tried.formUnion(entries().map(\.key).filter { $0.instance == origin && $0.appId == appId })
+            stopRun()
+        }
+        _ = await last.work.value
     }
 
     /// The instance's session ends.
@@ -242,6 +273,7 @@ public final class BackgroundTaskCenter {
         let work = run?.work
         conclude(.skipped)
         work?.cancel()
+        check?.cancel()
     }
 
     // MARK: - The lists

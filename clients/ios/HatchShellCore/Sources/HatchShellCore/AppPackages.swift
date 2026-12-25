@@ -4,10 +4,29 @@ import HatchAppCore
 /// Where an App's package and its description come from: the signed-in
 /// instance (`AppService.GetApp`, `GetAppRuntimeTrust`, `GetAppPackage`).
 public protocol AppPackageSource: Sendable {
-    func describe(_ appId: String) async throws -> AppDescription
+    func describe(_ appId: String, timeout: TimeInterval) async throws -> AppDescription
     func runtimeTrust() async throws -> RuntimeTrust
     /// Writes the live package to `file`, whole and matching its digest.
     func download(_ appId: String, to file: URL) async throws -> AppPackageInfo
+}
+
+extension AppPackageSource {
+    func describe(_ appId: String) async throws -> AppDescription { try await describe(appId, timeout: 30) }
+}
+
+extension AppDescription {
+    /// Throws why an engine with no window must not run this App, asked for
+    /// as `appId`, by what the platform says of it now; `loaded` is the
+    /// deployment whose package it would run.
+    func checkHeadless(_ appId: String, capability: String, loaded: String?) throws {
+        guard self.appId == appId else {
+            throw AppOpenFailure(AppOpenFailure.notFound, "The instance described another App.")
+        }
+        guard try AppOpenFailure.runtime(of: self) == "native" else {
+            throw AppOpenFailure(AppOpenFailure.unsupportedRuntime, "The App is no longer a native one.")
+        }
+        if let refusal = headlessRefusal(capability: capability, loadedDeployment: loaded ?? "") { throw refusal }
+    }
 }
 
 /// The signed packages of one instance's native Apps, verified in that
@@ -87,8 +106,30 @@ public final class AppPackages {
         } catch is InstanceTrust.Removed {
             throw CancellationError()
         } catch {
-            throw AppOpenFailure(AppOpenFailure.packageUnavailable, String(describing: error))
+            throw AppOpenFailure(
+                AppOpenFailure.packageUnavailable, String(describing: error),
+                publicCode: (error as? PlatformError)?.publicCode)
         }
+    }
+
+    /// The live package of the App `appId` for an engine with no window, and
+    /// the App as it is once the package loaded. Throws why the App must not
+    /// run, or cannot: `PlatformError` or `AppOpenFailure`.
+    public func openHeadless(_ appId: String, capability: String, source: AppPackageSource) async throws
+        -> (package: OpenedPackage, app: AppDescription)
+    {
+        // A task shares its time with those of other instances.
+        let isTask = capability == BackgroundTasks.capability
+        let timeout = isTask ? Double(BackgroundSchedule.answerLimit) / 1000 : 30
+        // Before its package: an App that is not native has none.
+        let described = try await source.describe(appId, timeout: timeout)
+        try described.checkHeadless(appId, capability: capability, loaded: described.deploymentId)
+        let opened = try await open(appId, described, source: source)
+        // The package may have taken a while to load: the App's grants
+        // are those it has now.
+        let app = try await source.describe(appId, timeout: timeout)
+        try app.checkHeadless(appId, capability: capability, loaded: opened.app.deploymentId)
+        return (opened.package, app)
     }
 
     private func takeTurn(_ appId: String) async {

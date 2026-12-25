@@ -7,7 +7,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 type Call = { name: string; args: unknown };
 
-async function start(params: Record<string, unknown>, capabilities: string[]) {
+async function start(
+  params: Record<string, unknown>,
+  capabilities: string[],
+  answer: (call: Call) => unknown = () => ({ ok: true }),
+) {
   const calls: Call[] = [];
   const listeners = new Map<string, (payload: unknown) => void>();
   vi.resetModules();
@@ -16,10 +20,11 @@ async function start(params: Record<string, unknown>, capabilities: string[]) {
     host: {
       params,
       call: async (name: string, args: unknown) => {
-        calls.push({ name, args });
+        const call = { name, args };
+        calls.push(call);
         return name === 'hatch.native.supports'
           ? { ok: true, capabilities, offered: capabilities, granted: [] }
-          : { ok: true };
+          : answer(call);
       },
       on: (name: string, listener: (payload: unknown) => void) => {
         listeners.set(name, listener);
@@ -136,6 +141,69 @@ describe('backgroundTasks', () => {
       expect(run).toHaveBeenCalledWith({ name: 'outbox', deadline: 9 });
     },
   );
+
+  /** An open App and the requests it gets; `answer` is the shell's. */
+  async function open(answer: (call: Call) => unknown) {
+    const { sdk, named, listeners } = await start(
+      {},
+      ['background-task'],
+      answer,
+    );
+    const finish: (() => void)[] = [];
+    const run = vi.fn<(run: object) => Promise<void>>(
+      () => new Promise((resolve) => finish.push(resolve)),
+    );
+    sdk.backgroundTasks({ outbox: { everyMinutes: 60, run } });
+    const request = (requestId: string) =>
+      listeners.get('hatch.background-task')?.({
+        requestId,
+        name: 'outbox',
+        deadline: 9,
+      });
+    return { named, run, finish, request };
+  }
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  // The shell gave the request up meanwhile: it counts it as skipped, and
+  // sends the task again.
+  it('runs a task only once the shell took its word for it', async () => {
+    let decide: (answer: unknown) => void = () => {};
+    const { named, run, request } = await open(({ name }) =>
+      name.endsWith('.started')
+        ? new Promise((resolve) => (decide = resolve))
+        : { ok: true },
+    );
+    request('late');
+    await vi.waitFor(() => expect(named('started')).toHaveLength(1));
+    await settled();
+    expect(run).not.toHaveBeenCalled();
+    decide({ ok: false, code: 'not_found', message: 'No request is waiting.' });
+    await settled();
+    expect(run).not.toHaveBeenCalled();
+    expect(named('done')).toEqual([]);
+
+    request('in time');
+    await vi.waitFor(() => expect(named('started')).toHaveLength(2));
+    decide({ ok: true });
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+  });
+
+  // The device ended the first run, which goes on in the App all the same.
+  it('never runs two tasks at once in an open App', async () => {
+    const { named, run, finish, request } = await open(() => ({ ok: true }));
+    request('r1');
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    request('r2');
+    await settled();
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(named('started')).toHaveLength(1);
+    finish[0]();
+    await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(2));
+    expect(named('started')).toMatchObject([
+      { args: { requestId: 'r1' } },
+      { args: { requestId: 'r2' } },
+    ]);
+  });
 
   it('asks nothing of a shell without the capability, a widget or a tap', async () => {
     for (const params of [

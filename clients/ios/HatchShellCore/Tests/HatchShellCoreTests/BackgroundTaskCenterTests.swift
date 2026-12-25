@@ -15,7 +15,13 @@ final class BackgroundTaskCenterTests: XCTestCase {
     private final class Apps: BackgroundTaskApps {
         var accounts: [String: BackgroundTaskAccount] = [:]
         var results: [String: BackgroundTaskResult] = [:]
-        var reachable = true
+        /// What the instance says was behind a failure, and how long it had.
+        var behind: BackgroundTaskResult?
+        var checks: [TimeInterval] = []
+        /// Holds the check's answer, cancelled or not, until it is opened.
+        var checkGate: Gate?
+        /// Holds a run's end, cancelled or not, until it is opened.
+        var runGate: Gate?
         var ran: [BackgroundTaskRequest] = []
         /// Apps whose run lasts until it is cancelled, and those whose
         /// engine stopped.
@@ -25,7 +31,15 @@ final class BackgroundTaskCenterTests: XCTestCase {
 
         var taskOrigins: [String] { accounts.keys.sorted() }
         func taskAccount(_ origin: String) -> BackgroundTaskAccount? { accounts[origin] }
-        func answers(_ origin: String, appId: String) async -> Bool { reachable }
+        func behindFailure(_ origin: String, appId: String, within seconds: TimeInterval) async
+            -> BackgroundTaskResult?
+        {
+            checks.append(seconds)
+            let gate = checkGate
+            // A task of its own hears of no cancellation.
+            await Task { try? await gate?.wait() }.value
+            return behind
+        }
         func runTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult {
             ran.append(request)
             during(request)
@@ -36,7 +50,10 @@ final class BackgroundTaskCenterTests: XCTestCase {
                 stopped.append(request.appId)
                 return .failed
             }
-            return results[request.appId] ?? .done
+            let result = results[request.appId] ?? .done
+            let gate = runGate
+            await Task { try? await gate?.wait() }.value
+            return result
         }
     }
 
@@ -120,7 +137,7 @@ final class BackgroundTaskCenterTests: XCTestCase {
         set("a")
         passed(60)
         apps.results["a"] = .failed
-        apps.reachable = false
+        apps.behind = .unreachable
         await runDue()
         XCTAssertEqual(task("a")?["failures"] as? Int, 0, "its instance does not answer")
         for skipped in [BackgroundTaskResult.skipped, .unreachable] {
@@ -131,7 +148,7 @@ final class BackgroundTaskCenterTests: XCTestCase {
         }
         XCTAssertEqual(apps.ran.count, 3, "it stayed due")
 
-        apps.reachable = true
+        apps.behind = nil
         for (result, failures) in [(BackgroundTaskResult.failed, 1), (.timedOut, 2)] {
             apps.results["a"] = result
             await runDue()
@@ -181,6 +198,92 @@ final class BackgroundTaskCenterTests: XCTestCase {
         XCTAssertEqual(apps.ran.map(\.appId), ["a", "c"])
     }
 
+    /// The platform's word on the App is an answer: its list goes, and the
+    /// instance's other Apps keep their turn.
+    func testAFailedAppThatIsGoneCostsItsInstancesOtherAppsNothing() async {
+        set("a")
+        passed(1)
+        set("b")
+        passed(60)
+        apps.results["a"] = .failed
+        apps.behind = .gone
+        await runDue()
+        XCTAssertEqual(apps.ran.map(\.appId), ["a", "b"])
+        XCTAssertNil(task("a"))
+        XCTAssertEqual(outcome("b"), "done")
+    }
+
+    /// The check after a failed run hangs, and iOS takes its time back: the
+    /// next time iOS gives must not find the last one still going on.
+    func testACheckThatHangsHoldsUpNoLaterWindow() async {
+        set("a")
+        set("b")
+        passed(60)
+        apps.results["a"] = .timedOut
+        apps.during = { [unowned self] _ in clock += 25_000 }
+        let gate = Gate()
+        apps.checkGate = gate
+        let first = Task { await runDue() }
+        await gate.waiting()
+        XCTAssertLessThanOrEqual(apps.checks[0], 2, "no longer than the window goes on")
+        center.expire()
+        XCTAssertEqual(task("a")?["failures"] as? Int, 0)
+
+        apps.during = { _ in }
+        apps.checkGate = nil
+        apps.results = [:]
+        system.wakes = []
+        passed(15)
+        await runDue()
+        XCTAssertEqual(apps.ran.map(\.appId), ["a", "b", "a"])
+        XCTAssertFalse(system.wakes.isEmpty)
+        // The late answer changes nothing, and starts nothing.
+        let ran = apps.ran.count
+        gate.open()
+        await first.value
+        XCTAssertEqual(apps.ran.count, ran)
+        XCTAssertEqual(outcome("b"), "done")
+    }
+
+    /// The same for an engine that is slow to stop.
+    func testARunThatStopsLateHoldsUpNoLaterWindow() async {
+        set("a")
+        set("b")
+        passed(60)
+        apps.results["a"] = .failed
+        let gate = Gate()
+        apps.runGate = gate
+        let first = Task { await runDue() }
+        await gate.waiting()
+        center.expire()
+
+        apps.runGate = nil
+        apps.results = [:]
+        passed(15)
+        await runDue()
+        XCTAssertEqual(apps.ran.map(\.appId), ["a", "a", "b"])
+        gate.open()
+        await first.value
+        XCTAssertEqual(apps.ran.count, 3)
+        XCTAssertEqual(outcome("a"), "done")
+        XCTAssertEqual(task("a")?["failures"] as? Int, 0)
+    }
+
+    /// The failure a run is saved with before it starts is no failure yet.
+    func testStatusDuringARunShowsTheFailuresBeforeIt() async {
+        set("a")
+        passed(60)
+        for (result, before) in [(BackgroundTaskResult.failed, 0), (.failed, 1), (.failed, 2), (.done, 3)] {
+            var seen: [String: Any]?
+            apps.during = { [unowned self] _ in seen = task("a") }
+            apps.results["a"] = result
+            await runDue()
+            XCTAssertEqual(seen?["failures"] as? Int, before)
+            XCTAssertEqual(seen?["dueAt"] as? Int, clock + (before == 3 ? 120 : 60) * minute)
+            passed(120)
+        }
+    }
+
     func testNoRunStartsWithTooLittleTimeLeft() async {
         set("a")
         set("b")
@@ -205,8 +308,10 @@ final class BackgroundTaskCenterTests: XCTestCase {
         center.expire()
         XCTAssertEqual(task("a")?["failures"] as? Int, 0)
         XCTAssertNil(outcome("a"))
-        await window.value
+        // The user opens the App at once: its engine still stops.
+        await center.userOpens(one, appId: "a")
         XCTAssertEqual(apps.stopped, ["a"])
+        await window.value
         XCTAssertEqual(apps.ran.count, 1, "nothing starts afterwards")
         XCTAssertNil(outcome("a"))
     }
@@ -336,6 +441,20 @@ final class BackgroundTaskCenterTests: XCTestCase {
         XCTAssertEqual(result, .failed)
         XCTAssertFalse(open.running)
         XCTAssertFalse(open.done(id, ok: true))
+    }
+
+    /// Reading its widgets with the session just refused would end the
+    /// session, and a run ends none.
+    func testACallRefusedInARunHasNoGlanceReadAgain() async {
+        let open = OpenAppTask()
+        let refused = HostBridge.refuse("unauthenticated", "Unauthorized")
+        XCTAssertTrue(open.mayHaveActed(refused), "the user is there")
+        let run = Task { await open.run(request()) { _ in } }
+        await waitUntil { open.running }
+        XCTAssertFalse(open.mayHaveActed(refused))
+        for other in [["ok": true], HostBridge.refuse("unavailable", "")] { XCTAssertTrue(open.mayHaveActed(other)) }
+        run.cancel()
+        _ = await run.value
     }
 
     func testAnOpenAppThatSaysNothingOrEndsIsSkipped() async {

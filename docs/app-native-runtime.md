@@ -656,7 +656,8 @@ generic feature; no App ever needs a shell build of its own.
   `live-activity` on iOS 17 and later
   ([glance.md](glance.md#the-ios-client)); the native Android client offers
   `background-task`, `widget` and `live-activity`
-  ([glance.md](glance.md#android)) and `alarm`; the other shells none yet. `hatch.native.supports` answers `capabilities` (offered and
+  ([glance.md](glance.md#android)) and `alarm` ([alarms.md](alarms.md)); the
+  other shells offer none yet. `hatch.native.supports` answers `capabilities` (offered and
   granted), `offered`, `granted` and `catalogVersion`; the web player offers
   none and answers no version. A capability call the shell does not offer
   answers `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`. A capability's native

@@ -26,6 +26,11 @@ final class BackgroundTasksTests: XCTestCase {
             self.record = record
         }
     }
+    private struct Declared: Decodable {
+        let name: String
+        let everyMinutes: Int
+        var declaration: BackgroundTaskDeclaration { .init(name: name, everyMinutes: everyMinutes) }
+    }
     private struct Fixture: Decodable {
         struct Entry: Decodable {
             let instance: String
@@ -43,6 +48,7 @@ final class BackgroundTasksTests: XCTestCase {
             let wake: Int?
         }
         struct Started: Decodable {
+            let name: String
             let before: Task
             let at: Int
             let expected: Task
@@ -56,13 +62,9 @@ final class BackgroundTasksTests: XCTestCase {
             let expected: Task
         }
         let next: [Next]
-        let started: Started
+        let started: [Started]
         let outcomes: [Outcome]
         struct Merge: Decodable {
-            struct Declared: Decodable {
-                let name: String
-                let everyMinutes: Int
-            }
             let name: String
             let before: [Task]
             let declared: [Declared]
@@ -71,18 +73,37 @@ final class BackgroundTasksTests: XCTestCase {
             let expected: [Task]
         }
         let merge: [Merge]
+        /// What it expects; the call itself is read as the shell gets it.
+        struct Set: Decodable {
+            let name: String
+            let expected: [Declared]?
+        }
+        let set: [Set]
     }
 
-    private func fixture() throws -> Fixture {
+    private func fixture() throws -> Data {
         let file = URL(fileURLWithPath: #filePath).appendingPathComponent(
             "../../../../../fixtures/background-tasks/schedule.json"
         ).standardized
-        return try JSONDecoder().decode(Fixture.self, from: Data(contentsOf: file))
+        return try Data(contentsOf: file)
     }
 
     func testTheSharedScheduleCases() throws {
-        let fixture = try fixture()
+        let data = try fixture()
+        let fixture = try JSONDecoder().decode(Fixture.self, from: data)
+        let raw = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let calls = try XCTUnwrap(raw["set"] as? [[String: Any]])
         XCTAssertFalse(fixture.next.isEmpty)
+        for (test, call) in zip(fixture.set, calls) {
+            let tasks = try XCTUnwrap(call["tasks"])
+            do {
+                let read = try BackgroundTaskDeclaration.read(["tasks": tasks])
+                XCTAssertEqual(read, test.expected?.map(\.declaration), test.name)
+            } catch {
+                XCTAssertNil(test.expected, test.name)
+                XCTAssertEqual((error as? PlatformError)?.code, "invalid_argument", test.name)
+            }
+        }
         for test in fixture.next {
             let entries = test.entries.map {
                 BackgroundSchedule.Entry(instance: $0.instance, appId: $0.appId, task: $0.task.record)
@@ -95,8 +116,9 @@ final class BackgroundTasksTests: XCTestCase {
                 next.map { Key(instance: $0.instance, appId: $0.appId, name: $0.task.name) }, test.expected, test.name)
             XCTAssertEqual(BackgroundSchedule.wake(entries, now: test.now), test.wake, test.name)
         }
-        XCTAssertEqual(
-            fixture.started.before.record.started(at: fixture.started.at), fixture.started.expected.record)
+        for test in fixture.started {
+            XCTAssertEqual(test.before.record.started(at: test.at), test.expected.record, test.name)
+        }
         for test in fixture.outcomes {
             XCTAssertEqual(
                 test.before.record.finished(test.outcome, started: test.startedAt, ended: test.endedAt),
@@ -106,36 +128,9 @@ final class BackgroundTasksTests: XCTestCase {
             XCTAssertEqual(
                 BackgroundTaskRecord.merge(
                     test.before.map(\.record),
-                    declared: test.declared.map { .init(name: $0.name, everyMinutes: $0.everyMinutes) },
+                    declared: test.declared.map(\.declaration),
                     newDeployment: test.newDeployment, now: test.at),
                 test.expected.map(\.record), test.name)
-        }
-    }
-
-    func testAnAppsListIsReadWholeOrRefused() throws {
-        func read(_ tasks: Any) throws -> [BackgroundTaskDeclaration] {
-            try BackgroundTaskDeclaration.read(["tasks": tasks])
-        }
-        func every(_ minutes: Any) -> [String: Any] { ["kind": "interval", "everyMinutes": minutes] }
-        XCTAssertEqual(try read([[String: Any]]()), [])
-        // A trigger from a newer SDK does not take the known one with it, and
-        // a task with nothing but such triggers never runs here.
-        XCTAssertEqual(
-            try read([
-                ["name": "outbox", "triggers": [["kind": "push"], every(60)]],
-                ["name": "steps", "triggers": [["kind": "health", "types": ["steps"]]]],
-            ]), [BackgroundTaskDeclaration(name: "outbox", everyMinutes: 60)])
-        for wrong: Any in [
-            "outbox", [["name": "outbox"]], [["name": "a b", "triggers": [every(60)]]],
-            [["name": "", "triggers": [every(60)]]], [["name": "a", "triggers": [every(14)]]],
-            [["name": "a", "triggers": [every(10081)]]], [["name": "a", "triggers": [every(15.5)]]],
-            [["name": "a", "triggers": [every(true)]]], [["name": "a", "triggers": [[String: Any]()]]],
-            [["name": "a", "triggers": [every(60)]], ["name": "a", "triggers": [every(60)]]],
-            (0...8).map { ["name": "t\($0)", "triggers": [every(60)]] as [String: Any] },
-        ] {
-            XCTAssertThrowsError(try read(wrong), "\(wrong)") {
-                XCTAssertEqual(($0 as? PlatformError)?.code, "invalid_argument")
-            }
         }
     }
 }

@@ -64,34 +64,58 @@ if (
 
 The phone can stop a run at any moment, also after a request left and before
 the App noted it. The next run then sends that item again. Give each item an
-id when the user makes it, and have the backend ignore an id it knows:
+id when the user makes it, and have the backend ignore an id it knows. Items
+fail one by one, too: one the backend refuses must not hold up those behind
+it, nor be lost.
 
 ```ts
 // app/custom/outbox.ts: only files in app/custom/ may import from `nsh`
+import { Code, ConnectError } from '@connectrpc/connect';
 import { Storage } from 'nsh';
 import { notes } from '../api.ts'; // a Connect client on createAppTransport()
 
 type Item = { id: string; text: string };
-const prefix = 'outbox/';
+const waiting = 'outbox/';
+const refused = 'refused/';
+/** The backend's final word on an item. Not NotFound or PermissionDenied: a
+ *  proxy on the way answers 404 and 403 too. */
+const final = [Code.InvalidArgument, Code.FailedPrecondition];
 
 /** One entry per item: two writers never replace each other's list. */
 export async function queue(text: string) {
   const item: Item = { id: crypto.randomUUID(), text };
-  await Storage.setItem(prefix + item.id, JSON.stringify(item));
+  await Storage.setItem(waiting + item.id, JSON.stringify(item));
 }
 
-/** Also call it when the App opens. */
+/** What the backend refused: show it, so the user can correct or delete it. */
+export async function refusedItems() {
+  const keys = (await Storage.keys()).filter((key) => key.startsWith(refused));
+  const saved = await Promise.all(keys.map((key) => Storage.getItem(key)));
+  return saved.flatMap((item) => (item ? [JSON.parse(item) as Item] : []));
+}
+
+/** Also call it when the App opens. Throws if an item is to be sent again. */
 export async function sendOutbox(deadline = Infinity) {
+  let failure: unknown;
   for (const key of await Storage.keys()) {
-    if (!key.startsWith(prefix)) continue;
+    if (!key.startsWith(waiting)) continue;
     // Leave time for the answer; the rest goes next time.
-    if (Date.now() > deadline - 5_000) return;
+    if (Date.now() > deadline - 5_000) break;
     const saved = await Storage.getItem(key);
     if (!saved) continue;
     const item = JSON.parse(saved) as Item;
-    await notes.addNote({ id: item.id, text: item.text });
+    try {
+      await notes.addNote({ id: item.id, text: item.text });
+    } catch (error) {
+      if (!final.includes(ConnectError.from(error).code)) {
+        failure ??= error;
+        continue;
+      }
+      await Storage.setItem(refused + item.id, saved);
+    }
     await Storage.removeItem(key);
   }
+  if (failure) throw failure;
 }
 ```
 
@@ -102,7 +126,12 @@ await db.insert(notes).values({ id, text }).onConflictDoNothing();
 
 - Keep one `Storage` entry per item. A list in one entry that is read, held
   while a request runs and written back loses what was added meanwhile.
-- Remove an item only after the backend answered.
+- Remove an item only after the backend took it, or once it is kept apart as
+  refused. For that the backend must answer with the code that fits
+  (`throw new ConnectError('…', Code.InvalidArgument)`); an error it does not
+  name arrives as `Unknown` or `Internal`, and the item is sent again.
+- Report a failure only for what can be tried again. A run that fails for an
+  item the backend never takes would slow the whole task down.
 
 ## Telling the user
 

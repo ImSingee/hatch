@@ -45,14 +45,18 @@ none of its tasks. Host calls, each `hatch.native.background-task.<method>`:
 - `triggers` holds `{ kind, … }`. The one kind today is
   `{ kind: "interval", everyMinutes }`, 15 to 10080 whole minutes. A shell
   ignores a kind it does not know and leaves out a task with no other, so a
-  push or health trigger can be added without a new call.
+  push or health trigger can be added without a new call. Of several
+  intervals the shortest counts.
 - `reason` says why the device runs none now: `refresh-off` (the user turned
   background refresh off for Hatch), `restricted` (they may not turn it on)
   or `low-power`; null otherwise. The SDK answers `unsupported` itself, with
   no call, where the App does not hold the capability or the shell does not
   offer it. The shell shows no screen of its own.
 - Times are Unix milliseconds. `lastRun` is `{ startedAt, endedAt, outcome }`
-  with `done`, `failed` or `timedOut`, or null.
+  with `done`, `failed` or `timedOut`, or null. During a run, `failures` are
+  those before it, and `dueAt` is counted from its start.
+- A shell offers the capability only in an engine that can register tasks:
+  not in a Desk widget's.
 
 A run is `{ requestId, name, deadline }`. It reaches the App in one of two
 ways, and `backgroundTasks` answers both:
@@ -64,9 +68,12 @@ ways, and `backgroundTasks` answers both:
   capability the App holds.
 - **The App runs**, on screen or off. The shell sends its engine the event
   `hatch.background-task` with the request. An App that does not call
-  `started` within 2 s is skipped. If the user comes back to the App
-  meanwhile, the run goes on; the shell changes nothing on screen for it,
-  and `run` must not either (no navigation, no dialog).
+  `started` within 2 s is skipped, and the call is then refused: the App
+  runs the task only once `started` was accepted. The SDK runs one at a time,
+  so a request waits for a run that the device ended and that still goes on.
+  If the user comes back to the App meanwhile, the run goes on; the shell
+  changes nothing on screen for it, and `run` must not either (no
+  navigation, no dialog).
 
 **Only one engine of an App runs.** Engines that name one `Storage`
 directory share its entries, so neither loses a write; but an App that reads
@@ -83,13 +90,21 @@ The rule is the same on every shell, and pure:
 
 - A task is due an interval after its last run began, or after it was
   registered. `set` keeps the times of a name that stays.
-- After 3 failures in a row each further one doubles the interval, up to a
-  day (or the App's own interval, if longer). A new deployment starts again
-  with no failures.
+- The third failure in a row doubles the interval, and so does each one
+  after it, up to a day (or the App's own interval, if longer). A new
+  deployment starts again with no failures.
 - While the system gives time, the task that waited longest runs, among all
-  signed-in instances and Apps, one at a time and each once. It gets 25 s, or
-  what is left if that is less; nothing starts with under 10 s left. An
-  instance that does not answer is left out until the next time.
+  signed-in instances and Apps, one at a time and each once. The wait counts
+  from when it was due or, if later, from when it was last tried, so one that
+  is skipped again and again does not hold up the others.
+- A run gets 25 s, or 1.5 s less than what is left if that is shorter, so
+  that how it ended is still saved. Nothing starts with under 10 s left.
+- An instance has 6 s to describe the App. One that does not answer in them
+  is left out until the next time.
+- With a task due that was skipped, the system is asked for time 15 minutes
+  after the last try.
+- A time ahead of the clock, which was set back since, says nothing: a task
+  that started then is due, and one tried then was not.
 - After the user force-quits the client (on Android, force-stops it), the
   system runs nothing until they open it again. What was due then still is.
 - A run is saved as a failure before its App starts, so an App that takes the
@@ -99,15 +114,18 @@ What a run came to:
 
 - `ok: true` clears the failures.
 - `ok: false`, an error the App did not catch, or no answer in time counts as
-  a failure, if the instance answers a check right after.
+  a failure, if a check right after finds the instance answering and the App
+  still allowed to run tasks. Otherwise the run is skipped or the list
+  dropped, as below. The check has 6 s, or what is left of the system's time.
 - **Skipped** leaves the task due and its failures as they were: no network,
   an instance that does not answer or refuses the session, a package that
-  took all the time, the system taking its time back, the user opening the
-  App, no free engine.
+  took all the time, no answer from an App that had under 10 s for its run,
+  the system taking its time back, the user opening the App, no free engine.
 - The App's list is dropped when the App is archived, deleted (said by the
-  platform, not by a proxy), no longer native, without the grant, when its
-  package is refused (a revoked signing key), or when its engine ran and
-  never took the request.
+  platform, not by a proxy), without a live deployment, a native frontend or
+  a package the platform can make, without the grant, when its package is
+  refused (a revoked signing key), or when its engine ran and never took the
+  request. The App registers its tasks again when it is next opened.
 
 ## The user's session
 

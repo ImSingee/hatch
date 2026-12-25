@@ -109,11 +109,14 @@ public struct AppOpenRequest: Equatable, Sendable {
 public struct AppOpenFailure: Error, Equatable, CustomStringConvertible {
     public let code: String
     public let message: String
+    /// The platform's own code for it, when the platform refused.
+    public let publicCode: String?
     public var description: String { "\(code): \(message)" }
 
-    public init(_ code: String, _ message: String) {
+    public init(_ code: String, _ message: String, publicCode: String? = nil) {
         self.code = code
         self.message = message
+        self.publicCode = publicCode
     }
 
     public static let notFound = "not_found"
