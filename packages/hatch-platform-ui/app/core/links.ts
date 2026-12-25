@@ -163,8 +163,10 @@ export type LinkTarget =
   /** The Desk; `dashboardId`: that dashboard. */
   | { kind: 'desk'; dashboardId?: string }
   | { kind: 'apps' }
-  /** An App, at `route` (its own route, after `#` in its address). */
-  | { kind: 'app'; slug: string; route: string }
+  /** An App, at `route` (its own route, after `#` in its address).
+   * `appId`: the link names it by id too, as the widgets of an application
+   * of one App do. */
+  | { kind: 'app'; slug: string; route: string; appId?: string }
   /** The App's details: the web's management page. */
   | { kind: 'appDetails'; slug: string }
   /** The Agent; `chatId`: that chat. */
@@ -225,8 +227,15 @@ export function linkTarget(path: string, origin: string): LinkTarget | null {
       if (count === 1) return { kind: 'apps' };
       if (!SLUG.test(second)) return null;
       // The web page and the App's own embed address are the same App.
-      if (count === 2 || (count === 3 && third === 'embed'))
-        return { kind: 'app', slug: second, route: hash };
+      if (count === 2 || (count === 3 && third === 'embed')) {
+        const appId = /[?&]appId=([^&]+)/.exec(link.search ?? '')?.[1];
+        return {
+          kind: 'app',
+          slug: second,
+          route: hash,
+          ...(appId && ID.test(appId) ? { appId } : {}),
+        };
+      }
       if (count === 3 && third === 'manage')
         return { kind: 'appDetails', slug: second };
       return outside();

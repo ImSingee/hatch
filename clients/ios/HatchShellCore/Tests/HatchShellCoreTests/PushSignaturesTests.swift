@@ -54,6 +54,27 @@ final class PushTapTests: XCTestCase {
         XCTAssertEqual(PushPresentation.of(["hatchEvent": "recalled"]), .nothing)
     }
 
+    /// The app made for one App has no page for a notification: the form to
+    /// answer one opens in Hatch, also from the notification that says an
+    /// answer was not taken.
+    func testAnAppMadeForOneAppOpensTheFormInHatch() throws {
+        let origin = "https://hatch.example"
+        func opens(_ body: [String: Any], _ action: String, standalone: Bool) throws -> HostOpen {
+            try XCTUnwrap(PushTap.read(body, allowLoopbackHTTP: false)).opens(action: action, standalone: standalone)
+        }
+        let push: [String: Any] = ["hatchOrigin": origin, "hatchNotificationId": "n1"]
+        let failed = PushReply.failed(notificationId: "n1", origin: origin)
+        let tap = "com.apple.UNNotificationDefaultActionIdentifier"
+        let form = HostOpen.link(path: "/notifications/log/n1"), notification = HostOpen.push(notificationId: "n1")
+        XCTAssertEqual(try opens(push, tap, standalone: true), notification)
+        XCTAssertEqual(try opens(push, PushReply.formAction, standalone: true), form)
+        XCTAssertEqual(try opens(failed, tap, standalone: true), form)
+        for body in [push, failed] {
+            XCTAssertEqual(try opens(body, tap, standalone: false), notification)
+            XCTAssertEqual(try opens(body, PushReply.formAction, standalone: false), notification)
+        }
+    }
+
     func testReadsOnlyATapFromAnInstance() {
         XCTAssertNil(PushTap.read(["hatchOrigin": "http://hatch.example", "hatchNotificationId": "n1"], allowLoopbackHTTP: false))
         XCTAssertNil(PushTap.read(["hatchOrigin": "https://hatch.example", "hatchNotificationId": "../n"], allowLoopbackHTTP: false))

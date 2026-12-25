@@ -1,4 +1,5 @@
 import Foundation
+import HatchAppCore
 import XCTest
 
 @testable import HatchShellCore
@@ -10,6 +11,7 @@ import XCTest
 final class PushRegistrarTests: XCTestCase {
     final class Platform: PushPlatform {
         var environment = "sandbox"
+        var bundleId = "com.example.todo"
         var allowed: PushPermission = .prompt
         var answersPrompt = true
         var token: String? = "ab12cd34ef56ab78"
@@ -46,16 +48,22 @@ final class PushRegistrarTests: XCTestCase {
 
     final class Account: PushAccount, @unchecked Sendable {
         var registered: [[String: Any]] = []
+        /// An instance from before `app_id`: it ignores the field.
+        var ignoresAppId = false
         var unregistered = 0
         var refuses = false
+        /// What a registration fails with, in place of an answer.
+        var failure: Error?
         var unregisterFails = false
         var gate: Gate?
         /// Answers the registration even once the caller is cancelled.
         var answersAnyway = false
-        func register(_ fields: [String: Any]) async throws {
+        func register(_ fields: [String: Any]) async throws -> String? {
             if answersAnyway { try? await gate?.wait() } else { try await gate?.wait() }
             if refuses { throw URLError(.badServerResponse) }
+            if let failure { throw failure }
             registered.append(fields)
+            return ignoresAppId ? nil : fields["appId"] as? String
         }
         func unregister() async throws {
             if unregisterFails { throw URLError(.timedOut) }
@@ -84,6 +92,8 @@ final class PushRegistrarTests: XCTestCase {
         XCTAssertEqual(sent["platform"] as? String, "ios")
         XCTAssertEqual(sent["apnsToken"] as? String, "ab12cd34ef56ab78")
         XCTAssertEqual(sent["apnsEnvironment"] as? String, "sandbox")
+        XCTAssertEqual(sent["apnsTopic"] as? String, "com.example.todo")
+        XCTAssertNil(sent["appId"])
         XCTAssertEqual(sent["e2eKeyId"] as? String, record.kid)
         XCTAssertEqual(sent["e2eKey"] as? String, PushRegistrar.base64url(record.key))
         XCTAssertEqual((sent["e2eKey"] as? String)?.count, 43)
@@ -93,6 +103,78 @@ final class PushRegistrarTests: XCTestCase {
         _ = await registrar.enable(origin, account: account)
         XCTAssertEqual(platform.records[origin], record)
         XCTAssertEqual(account.registered.count, 2)
+    }
+
+    func testAnAppMadeForOneAppAsksForThatAppsNotificationsAlone() async throws {
+        registrar = PushRegistrar(platform: platform, onlyApp: "app1")
+        let on = await registrar.enable(origin, account: account)
+        XCTAssertEqual(on, .state(enabled: true, permission: .granted))
+        XCTAssertEqual(account.registered.first?["appId"] as? String, "app1")
+        XCTAssertEqual(account.unregistered, 0)
+
+        // The instance went back to a version that ignores the field, and
+        // now has this device as one for every App: push goes off.
+        account.ignoresAppId = true
+        account.unregisterFails = true
+        await registrar.refresh(origin, account: account)
+        XCTAssertTrue(platform.shared.isEmpty)
+        XCTAssertEqual(platform.records[origin]?.disabling, true)
+        // Not confirmed yet, so the next launch asks again.
+        account.unregisterFails = false
+        await registrar.refresh(origin, account: account)
+        XCTAssertEqual(account.registered.count, 2)
+        XCTAssertEqual(account.unregistered, 1)
+        XCTAssertNil(platform.records[origin])
+
+        // Turned on at such an instance: refused, and nothing is left.
+        var announced = 0
+        registrar.registered = { _ in announced += 1 }
+        guard case .failed(let code, _) = await registrar.enable(origin, account: account) else {
+            return XCTFail("an ordinary registration turned push on")
+        }
+        XCTAssertEqual(code, "registration_failed")
+        XCTAssertEqual(account.unregistered, 2)
+        XCTAssertEqual(announced, 0)
+        XCTAssertTrue(platform.records.isEmpty)
+        XCTAssertTrue(platform.shared.isEmpty)
+
+        // The same, and the instance did not confirm it is off again: the
+        // next launch asks for that.
+        account.unregisterFails = true
+        _ = await registrar.enable(origin, account: account)
+        XCTAssertEqual(platform.records[origin]?.disabling, true)
+        XCTAssertTrue(platform.shared.isEmpty)
+        account.unregisterFails = false
+        await registrar.refresh(origin, account: account)
+        XCTAssertEqual(account.unregistered, 3)
+        XCTAssertNil(platform.records[origin])
+    }
+
+    func testStopsAskingOnceTheAppIsGone() async {
+        registrar = PushRegistrar(platform: platform, onlyApp: "app1")
+        _ = await registrar.enable(origin, account: account)
+        // A proxy's 404 while the instance restarts says nothing of the App.
+        account.failure = PlatformError(code: "not_found", message: "404", fromPlatform: false)
+        await registrar.refresh(origin, account: account)
+        XCTAssertNotNil(platform.records[origin])
+        account.failure = PlatformError(code: "not_found", message: "App not found")
+        await registrar.refresh(origin, account: account)
+        XCTAssertTrue(platform.records.isEmpty)
+        XCTAssertTrue(platform.shared.isEmpty)
+        account.failure = nil
+        await registrar.refresh(origin, account: account)
+        XCTAssertEqual(account.registered.count, 1)
+    }
+
+    func testReadsTheAppTheInstanceLimitedTheDeviceTo() async throws {
+        for (device, app) in [(#""onlyApp":{"appId":"app1"}"#, "app1"), (#""platform":"ios""#, nil)] {
+            let transport = FakeTransport { _ in
+                HTTPResponse(status: 200, body: Data(#"{"destination":{"id":"d1","device":{\#(device)}}}"#.utf8))
+            }
+            let account = PlatformPushAccount(origin: URL(string: origin)!, token: "t", transport: transport)
+            let limitedTo = try await account.register([:])
+            XCTAssertEqual(limitedTo, app)
+        }
     }
 
     func testAFailedEnableLeavesNoKeyBehind() async {

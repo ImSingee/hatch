@@ -2,9 +2,18 @@
  * The application of one App (`hello`'s `app`): the App in the whole
  * window, with no sections, list or Desk; signed out, the sign-in to its
  * instance. The host runs only this App here and hands every link to
- * anything else to Hatch itself.
+ * anything else to Hatch itself. On a phone, Settings shows over it.
  */
-import { View, cleanup, computed, effect, untracked } from 'nsh';
+import {
+  Storage,
+  View,
+  cleanup,
+  computed,
+  effect,
+  platform,
+  safeArea,
+  untracked,
+} from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Each,
@@ -18,22 +27,23 @@ import {
   Toast,
   signal,
 } from '@hatch/ui';
-import { needsOpen, sessionOf } from '../core/app-sessions';
+import { elsewhere, needsOpen, sessionOf } from '../core/app-sessions';
 import type { AppSummary } from '../core/apps';
 import type { Language } from '../core/account';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
-import type { HostApi, HostInstances } from '../host/api';
+import type { HostApi, HostInstances, HostPush } from '../host/api';
 import type {
   HostSession,
   InstancesListResponse,
   StandaloneApp,
 } from '../host/contract';
-import { Detail, appActions } from './Apps';
+import { Detail, appActions, viewOf } from './Apps';
 import { createApps } from './apps-state';
 import { errorText } from './context';
 import { SignIn } from './Instances';
 import { createLanguage } from './language-state';
+import { WithSettings } from './StandaloneSettings';
 
 /** The sign-in of an engine without a session: the instance is the App's. */
 export function StandaloneSignIn(props: {
@@ -47,20 +57,67 @@ export function StandaloneSignIn(props: {
     (read) => list.set(read),
     (error) => console.warn(`platform-ui: no instances: ${String(error)}`),
   );
+  const settings = signal(false);
   return (
-    <SignIn
+    <WithSettings
       host={props.host}
-      instances={props.instances}
-      origin={props.app.origin}
-      title={t('standalone.signInTitle', { name: props.app.name })}
-      saved={() =>
-        list()?.instances.find(
-          (instance) => instance.origin === props.app.origin,
-        ) ?? null
-      }
-      onGone={() => undefined}
-    />
+      app={props.app}
+      slug={() => props.app.slug}
+      session={null}
+      open={settings}
+      onOpen={(open) => settings.set(open)}
+      appShown={() => false}
+    >
+      <SignIn
+        host={props.host}
+        instances={props.instances}
+        origin={props.app.origin}
+        title={t('standalone.signInTitle', { name: props.app.name })}
+        saved={() =>
+          list()?.instances.find(
+            (instance) => instance.origin === props.app.origin,
+          ) ?? null
+        }
+        onGone={() => undefined}
+      />
+    </WithSettings>
   );
+}
+
+/** What this device keeps of the user's own choice about notifications. */
+const pushKey = (userId: string) => `standalone.push.${userId}`;
+const NOTED = 'standalone.settingsNoted';
+
+/** The host's push for Settings, which keeps what the user chose there, also
+ * when the instance does not answer: the host turns notifications off later
+ * then, and the next start must not turn them on again. */
+function keepingChoice(push: HostPush, userId: string): HostPush {
+  return {
+    ...push,
+    async set(enabled) {
+      await Storage.setItem(pushKey(userId), enabled ? 'on' : 'off');
+      return push.set(enabled);
+    },
+  };
+}
+
+/** On a phone, once the App runs. Its notifications are on unless this user
+ * turned them off, also after signing in again; the system asks the user the
+ * first time. Then, once: where Settings is, as nothing on screen shows it. */
+async function welcome(host: HostApi, userId: string) {
+  const { push } = host;
+  try {
+    if (push && (await Storage.getItem(pushKey(userId))) !== 'off') {
+      const state = await push.get();
+      if (!state.enabled && state.permission !== 'denied') await push.set(true);
+    }
+  } catch (error) {
+    // Settings shows them off; the next start tries again.
+    console.warn(`platform-ui: notifications not on: ${String(error)}`);
+  }
+  if (await Storage.getItem(NOTED)) return;
+  Toast.show({ title: t('standalone.settingsNote'), duration: 12 });
+  await Storage.setItem(NOTED, '1');
 }
 
 /** The App's session here: opened by itself, at a link's route, and again
@@ -68,6 +125,8 @@ export function StandaloneSignIn(props: {
 function createStandalone(
   ctx: { host: HostApi; instance: Instance },
   own: StandaloneApp,
+  /** The user asked for the App: it comes back over anything else. */
+  toApp: () => void,
 ) {
   const { host } = ctx;
   const state = createApps(ctx);
@@ -83,8 +142,14 @@ function createStandalone(
   );
 
   /** What a link asked for, until the App opens: its route, and the slug
-   * the link has for the App. */
-  let asked: { slug: string; route: string } | null = null;
+   * the link has for the App, with its id perhaps. */
+  type Asked = { slug: string; route: string; appId?: string };
+  let asked: Asked | null = null;
+  /** The route `link` asks of `now`. A link with another slug is to another
+   * App (the host opens it in Hatch), which took the one this App had when
+   * its application was made; unless it names this App by id. */
+  const routeIn = (now: AppSummary, link: Asked | null) =>
+    link && (link.slug === now.slug || link.appId === own.id) ? link.route : '';
   /** The App opened, or the user closed what did: from then on it opens
    * when they ask. */
   let begun = false;
@@ -101,16 +166,19 @@ function createStandalone(
     begun = true;
     const link = asked;
     asked = null;
-    // One that runs is shown where it is.
+    const route = routeIn(listed, link);
+    // One that runs is shown where it is, unless the link names another page
+    // than it was opened at: it starts again there, as in Hatch's Apps.
+    if (elsewhere(untracked(state.sessions), listed.id, route)) {
+      asked = link;
+      return void reload();
+    }
     if (!needsOpen(untracked(state.sessions), listed.id)) return;
-    state.open(listed, '', async () => {
+    state.open(listed, route, async () => {
       if (again) await state.refresh();
       const now = untracked(app) ?? listed;
       version = now.version;
-      // A link with another slug is to another App (the host opens it in
-      // Hatch), which took the one this App had when its application was
-      // made.
-      return { app: now, route: link?.slug === now.slug ? link.route : '' };
+      return { app: now, route: routeIn(now, link) };
     });
   };
   const open = async () => {
@@ -131,6 +199,8 @@ function createStandalone(
     if (offer) Toast.dismiss(offer);
     if (!now) return state.refresh();
     if (await actions.close(now)) await open();
+    // It runs as before, where it was.
+    else asked = null;
   };
   effect(() => {
     const now = app();
@@ -142,15 +212,20 @@ function createStandalone(
         title: t('standalone.newVersion', { name: now.name }),
         action: {
           label: t('standalone.reload'),
-          onPress: () => void reload(),
+          onPress: () => {
+            toApp();
+            void reload();
+          },
         },
-        // Later there is Reload in the menu, or the next start.
+        // Later there is Reload in the menu (on a phone, behind the app's
+        // icon), or the next start.
         duration: 30,
       }),
     );
   });
 
-  const go = (link: { slug: string; route: string }) => {
+  const go = (link: Asked) => {
+    toApp();
     asked = link;
     if (begun) void open();
   };
@@ -166,8 +241,10 @@ function createStandalone(
   if (host.commands)
     cleanup(
       host.commands.onCommand(({ command }) => {
-        if (command === 'reload') void reload();
-        else if (command === 'openInBrowser')
+        if (command === 'reload') {
+          toApp();
+          void reload();
+        } else if (command === 'openInBrowser')
           actions.inBrowser(untracked(app) ?? { slug: own.slug });
       }),
     );
@@ -204,7 +281,22 @@ export function Standalone(props: {
   void language.load();
   cleanup(language.dispose);
 
-  const { state, actions, app, running } = createStandalone(ctx, own);
+  const settings = signal(false);
+  const { state, actions, app, running } = createStandalone(ctx, own, () =>
+    settings.set(false),
+  );
+  let welcomed = platform.desktop;
+  effect(() => {
+    if (welcomed || !running() || !host.commands) return;
+    welcomed = true;
+    welcome(host, props.session.user.id).catch((error) =>
+      console.warn(`platform-ui: no welcome: ${String(error)}`),
+    );
+  });
+  const appShown = () => {
+    const now = app();
+    return now !== null && viewOf(state, now).startsWith('embedded:');
+  };
   const view = () => {
     const now = app();
     if (now)
@@ -212,11 +304,19 @@ export function Standalone(props: {
     if (state.loading()) return 'loading';
     return state.loadFailed() ? 'unreachable' : 'gone';
   };
+  /** Words in the App's place, in the middle and clear of the status bar:
+   * the App itself has the whole screen, and a page its own insets. */
+  const says = () => !appShown() && view() !== 'loading';
   const build = (key: string) => {
     switch (key) {
       case 'app':
         return (
-          <Detail app={() => app() as AppSummary} actions={actions} bare />
+          <Detail
+            app={() => app() as AppSummary}
+            actions={actions}
+            bare
+            centered
+          />
         );
       case 'loading':
         return (
@@ -253,14 +353,32 @@ export function Standalone(props: {
           <EmptyState
             icon={IconApps}
             title={t('standalone.goneTitle', { name: own.name })}
-            description={t('standalone.goneDescription')}
+            description={
+              platform.desktop
+                ? t('standalone.goneDescriptionDesktop')
+                : t('standalone.goneDescription')
+            }
           />
         );
     }
   };
+  const { user } = props.session;
   return (
-    <View class="flex-1 self-stretch">
-      <Each of={[view()]}>{(key) => untracked(() => build(key()))}</Each>
-    </View>
+    <WithSettings
+      host={{ ...host, push: host.push && keepingChoice(host.push, user.id) }}
+      app={own}
+      slug={() => app()?.slug ?? own.slug}
+      session={{ instance, language, user }}
+      open={settings}
+      onOpen={(open) => settings.set(open)}
+      appShown={appShown}
+    >
+      <View
+        class={`flex-1 self-stretch ${says() ? 'justify-center' : ''}`}
+        style={{ paddingTop: says() ? safeArea().top : 0 }}
+      >
+        <Each of={[view()]}>{(key) => untracked(() => build(key()))}</Each>
+      </View>
+    </WithSettings>
   );
 }
