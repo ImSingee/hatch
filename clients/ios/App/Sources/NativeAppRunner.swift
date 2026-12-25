@@ -150,7 +150,10 @@ final class NativeAppRunner: ShownRunner {
                 }
             } else if name == "hatch.data.events" {
                 engine.handle(name) { [weak self] data in
-                    await self?.wait { await bridge.call(name, data) } ?? HostBridge.refuse("unavailable", "The App stopped.")
+                    await task.call {
+                        await self?.wait { await bridge.call(name, data) }
+                            ?? HostBridge.refuse("unavailable", "The App stopped.")
+                    }
                 }
             } else {
                 engine.handle(name) { data in await task.call { await bridge.call(name, data) } }

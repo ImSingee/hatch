@@ -59,7 +59,8 @@ final class OpenAppTaskTests: XCTestCase {
         var ended: [Int] = []
         let origin = "https://hatch.example.test"
         let runner = try NativeAppRunner(
-            package: package, app: app, route: "", instance: origin, origin: XCTUnwrap(URL(string: origin)), token: "test",
+            package: package, running: RunningPackage(appId: app.appId, build: Int(package.info.build), sha256: ""), app: app,
+            route: "", instance: origin, origin: XCTUnwrap(URL(string: origin)), token: "test",
             transport: instance, accountDirectory: directory, cacheRoot: directory, offered: [],
             shell: NativeAppRunner.Shell(
                 themeJSON: { nil }, unauthorized: { ended.append(instance.asked) }, describe: { nil },
