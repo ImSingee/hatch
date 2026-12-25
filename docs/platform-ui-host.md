@@ -1272,8 +1272,9 @@ sections, no list, no Desk.
   `apps.open` for any other App, and lists neither `pages` nor `widgets`.
 - **Links** (`link.open`) and `apps.navigate` name only this App: the host
   hands every other address of the instance to Hatch itself. It learns the
-  App's slug from the first `apps.open`. A link before that may have the slug
-  in `app`, which another App may have taken since a rename: the UI opens a
+  App's slug from the first `apps.open` and keeps it for the next start. A
+  link before that has the slug kept, or the one in `app`, which another App
+  may have taken since a rename: the UI opens a
   link's route only when its slug is the one the instance lists for the App,
   and the host then hands the link to Hatch.
 - **Off screen** the App keeps running: the host ends it for no background

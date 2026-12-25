@@ -301,6 +301,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         .then(|| platform::applications(&paths))
         .flatten();
     // Smoke runs keep out of the user's menu bar.
+    let last_slug = paths.last_slug_file();
     let menu_bar = smoke
         .is_none()
         .then(|| platform::menu_bar(&paths, app.as_ref()))
@@ -322,7 +323,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         }),
     );
     DesktopShell::bind(&host);
-    host.keep_to_the_app();
+    host.keep_to_the_app(last_slug);
     if let Some(link) = link {
         host.open_link(&links::from_system(&link));
     }

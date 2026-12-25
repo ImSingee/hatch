@@ -285,8 +285,10 @@ struct State {
     opens: links::Opens,
     /// In an application of one App: the slug the UI last opened it under.
     app_slug: Option<String>,
-    /// The link the App got under the slug the application was made with,
-    /// before the UI said the one it has now.
+    /// The one it had in the run before.
+    last_slug: Option<String>,
+    /// The link the App got under a slug it had before, until the UI said
+    /// the one it has now.
     guessed: Option<Link>,
     files: downloads::Running,
     update: updates::Update,
@@ -311,6 +313,13 @@ struct State {
     sign_out_deadline: Duration,
 }
 
+impl State {
+    /// In an application of one App: the slug the App has, as far as known.
+    fn slug_now(&self) -> Option<&str> {
+        self.app_slug.as_deref().or(self.last_slug.as_deref())
+    }
+}
+
 pub struct Host<S: Shell> {
     shell: S,
     instances: Instances,
@@ -322,6 +331,8 @@ pub struct Host<S: Shell> {
     /// The applications of one App, and the turn to change them.
     applications: OnceLock<Arc<dyn Applications>>,
     changing: Arc<Mutex<()>>,
+    /// In an application of one App: the file with its `last_slug`.
+    slug_file: OnceLock<PathBuf>,
     /// The Apps' items in the menu bar, and the turn to look which of them
     /// the applications draw.
     menu_bar: OnceLock<MenuBar>,
@@ -392,6 +403,7 @@ impl<S: Shell> Host<S> {
             downloads: OnceLock::new(),
             applications: OnceLock::new(),
             changing: Arc::default(),
+            slug_file: OnceLock::new(),
             menu_bar: OnceLock::new(),
             looking: Mutex::default(),
             updates: OnceLock::new(),
@@ -415,6 +427,7 @@ impl<S: Shell> Host<S> {
                 ui_minor: None,
                 opens: links::Opens::default(),
                 app_slug: None,
+                last_slug: None,
                 guessed: None,
                 files: downloads::Running::default(),
                 update: updates::Update::default(),
