@@ -18,6 +18,8 @@ final class InstanceHostTests: XCTestCase {
         var uiMajor: Int?
         var verificationUrl = "\(InstanceHostTests.origin)/cli/authorize?user_code=ABCD-EFGH"
         var revoked: [String] = []
+        /// Called when a session is to be revoked, off the main thread.
+        var onRevoke: (() -> Void)?
         var statusFor: [String: HTTPResponse] = [:]
         /// Called when an address is checked (an anonymous GetStatus).
         var checked: (@Sendable () -> Void)?
@@ -56,6 +58,7 @@ final class InstanceHostTests: XCTestCase {
                         + Data([2, 0, 0, 0, 2]) + Data("{}".utf8))
             case "/api/auth/sign-out":
                 revoked.append(String((auth ?? "").dropFirst("Bearer ".count)))
+                onRevoke?()
                 return json(200, ["success": true])
             default:
                 return json(404, [:])
@@ -325,6 +328,35 @@ final class InstanceHostTests: XCTestCase {
         XCTAssertFalse(host.anySignedIn)
         XCTAssertTrue(delegate.started.isEmpty)
         XCTAssertEqual(host.launchRole, .picker)
+    }
+
+    /// What the last user chose goes with the session at once, whatever
+    /// becomes of the sign-in that dropped it.
+    func testSaysThatASessionIsGoneThoughTheSignInThatDroppedItIsCancelled() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        storage.refusesTokens = true
+        let delegate = try XCTUnwrap(delegate)
+        let replaced = "replaced \(Self.origin)"
+        delegate.log = []
+        var saidByThen: [Bool] = []
+        instance.onRevoke = {
+            DispatchQueue.main.sync {
+                MainActor.assumeIsolated {
+                    saidByThen.append(delegate.log.contains(replaced))
+                    host.cancelSignIn()
+                }
+            }
+        }
+        instance.polls = [json(200, ["access_token": "token-2"])]
+        _ = await host.beginSignIn(Self.origin)
+        await host.settled()
+        XCTAssertEqual(delegate.ended.count, 1, "the cancelled sign-in ends without a word")
+        XCTAssertEqual(instance.revoked, ["token-2", "token-1"])
+        XCTAssertEqual(saidByThen, [true, true])
+        XCTAssertFalse(host.anySignedIn)
     }
 
     /// What the last user chose is kept while someone is signed in.

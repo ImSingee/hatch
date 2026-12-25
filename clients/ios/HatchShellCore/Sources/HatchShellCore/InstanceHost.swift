@@ -474,12 +474,12 @@ public final class InstanceHost {
         // rather than run once and lost.
         let kept = storage.token(for: origin)
         guard kept == token else {
+            // Nor is the session it replaced, once the write dropped it: said
+            // at once, not when the instance has answered.
+            let dropped = kept == previous ? nil : previous
+            if dropped != nil { delegate?.instanceHost(replaced: origin) }
             await client.revoke(origin, token: token)
-            // Nor is the session it replaced, once the write dropped it.
-            if let previous, kept != previous {
-                delegate?.instanceHost(replaced: origin)
-                await client.revoke(origin, token: previous)
-            }
+            if let dropped { await client.revoke(origin, token: dropped) }
             return ended(id, "failed")
         }
         let before = saved
