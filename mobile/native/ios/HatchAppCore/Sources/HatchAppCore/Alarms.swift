@@ -127,28 +127,43 @@ public struct AlarmRecord: Codable, Equatable, Sendable {
         public let keeps: AlarmRecord?
         /// It is due.
         public let rings: Bool
-        /// When it should have rung, if that is long ago.
+        /// When it should have rung, if that is long ago: the first such time
+        /// of a repeating one, whose latest may still ring.
         public let missed: Int?
     }
 
     /// When `alarm` rings first after `now`; nil for a moment that is past.
     public static func first(_ alarm: Alarm, now: Int, zone: TimeZone) -> AlarmRecord? {
         if let at = alarm.at { return at > now ? AlarmRecord(alarm: alarm, next: at) : nil }
-        let today = calendar(zone).dateComponents([.year, .month, .day], from: date(now))
-        guard let start = days.date(from: today) else { return nil }
         // A day more than a week: today's may be past, and next week's is
         // the same weekday.
         for offset in 0...8 {
-            guard let day = days.date(byAdding: .day, value: offset, to: start) else { continue }
-            // Calendar's 1 is Sunday.
-            let weekday = (days.component(.weekday, from: day) + 5) % 7 + 1
-            if let weekdays = alarm.weekdays, !weekdays.contains(weekday) { continue }
-            let parts = days.dateComponents([.year, .month, .day], from: day)
-            guard let next = moment(parts, alarm, zone), next > now else { continue }
-            let name = String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
-            return AlarmRecord(alarm: alarm, next: next, day: alarm.weekdays == nil ? name : nil)
+            if let record = due(alarm, offset, from: now, zone), record.next > now { return record }
         }
         return nil
+    }
+
+    /// When a repeating `alarm` was due last, up to `now`.
+    private static func last(_ alarm: Alarm, now: Int, zone: TimeZone) -> Int? {
+        for offset in 0...8 {
+            if let record = due(alarm, -offset, from: now, zone), record.next <= now { return record.next }
+        }
+        return nil
+    }
+
+    /// `alarm` on the day `offset` days from the one `now` is in; nil when it
+    /// does not ring that day.
+    private static func due(_ alarm: Alarm, _ offset: Int, from now: Int, _ zone: TimeZone) -> AlarmRecord? {
+        let today = calendar(zone).dateComponents([.year, .month, .day], from: date(now))
+        guard let start = days.date(from: today), let day = days.date(byAdding: .day, value: offset, to: start)
+        else { return nil }
+        // Calendar's 1 is Sunday.
+        let weekday = (days.component(.weekday, from: day) + 5) % 7 + 1
+        if let weekdays = alarm.weekdays, !weekdays.contains(weekday) { return nil }
+        let parts = days.dateComponents([.year, .month, .day], from: day)
+        guard let next = moment(parts, alarm, zone) else { return nil }
+        let name = String(format: "%04d-%02d-%02d", parts.year!, parts.month!, parts.day!)
+        return AlarmRecord(alarm: alarm, next: next, day: alarm.weekdays == nil ? name : nil)
     }
 
     /// What becomes of it at `now` with the device in `zone`.
@@ -161,8 +176,10 @@ public struct AlarmRecord: Codable, Equatable, Sendable {
             return Settled(
                 keeps: following ?? AlarmRecord(alarm: alarm, next: due, day: day), rings: false, missed: nil)
         }
-        let rings = now - due <= Self.late
-        return Settled(keeps: following, rings: rings, missed: rings ? nil : due)
+        // A repeating one may have been due again since.
+        let latest = alarm.weekdays == nil ? due : max(due, Self.last(alarm, now: now, zone: zone) ?? due)
+        let rings = now - latest <= Self.late
+        return Settled(keeps: following, rings: rings, missed: rings && due == latest ? nil : due)
     }
 
     /// The moment of `day`'s time in `zone`.
