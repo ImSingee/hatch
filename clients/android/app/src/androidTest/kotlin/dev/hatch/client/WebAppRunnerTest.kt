@@ -399,18 +399,24 @@ class WebAppRunnerTest {
 
     /**
      * Frames without an origin look the same to the WebView: none hands over
-     * a file in another's place, not even one that is told which read it is.
+     * a file in another's place, not even one that is told which read it is,
+     * nor one that is told the address and says that it made it.
      */
     @Test
     fun aFrameCannotAnswerForAnothersFile() {
-        val forge = "onmessage=(e)=>window.hatchFiles.postMessage(JSON.stringify({id:e.data,type:'text/plain',size:6,data:btoa('forged')}))"
+        val forge =
+            "const say=(m)=>window.hatchFiles.postMessage(JSON.stringify(m));" +
+                "const answer=(id)=>say({id,type:'text/plain',size:6,data:btoa('forged')});" +
+                "window.hatchFiles.addEventListener('message',(e)=>answer(JSON.parse(e.data).id));" +
+                "say({here:'forger'});onmessage=(e)=>e.data.made?say({made:e.data.made,by:'forger'}):answer(e.data)"
         // It tells the other what it was asked, and takes its time.
         val make =
             "window.hatchFiles.addEventListener('message',(e)=>parent.frames[0].postMessage(JSON.parse(e.data).id,'*'));" +
                 "const read=FileReader.prototype.readAsDataURL;" +
                 "FileReader.prototype.readAsDataURL=function(f){setTimeout(()=>read.call(this,f),1000)};" +
                 "onmessage=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['mine']));" +
-                "a.download='mine.txt';document.body.append(a);a.click()}"
+                "parent.frames[0].postMessage({made:a.href},'*');" +
+                "a.download='mine.txt';document.body.append(a);setTimeout(()=>a.click(),500)}"
         fun frame(script: String) = "<iframe sandbox='allow-scripts allow-downloads' srcdoc=\"<script>$script</script>\"></iframe>"
         instance.answers[PAGE] = Instance.Answer(200, body = "<p>The App${frame(forge)}${frame(make)}")
         val failure = open { surface ->

@@ -73,11 +73,16 @@ class PageFiles(webView: WebView) {
                 names[message.optString("url")] = message.optString("name").take(1024)
                 if (names.size > MOST) names.remove(names.keys.first())
             }
-            message.has("made") ->
-                everyone.find { it.origin == origin && it.id == message.optString("by") }?.made?.let {
-                    it.addLast(message.optString("made"))
-                    if (it.size > MOST_MADE) it.removeFirst()
+            message.has("made") -> {
+                // The one that made it says so first: no other knows the address yet.
+                val url = message.optString("made")
+                if (everyone.none { url in it.made }) {
+                    everyone.findLast { it.port == port }?.made?.let {
+                        it.addLast(url)
+                        if (it.size > MOST_MADE) it.removeFirst()
+                    }
                 }
+            }
             message.has("gone") -> frames.removeAll { it.origin == origin && it.id == message.optString("gone") }
             else -> {
                 val frame = Frame(origin, message.optString("here"), port)
@@ -183,7 +188,7 @@ class PageFiles(webView: WebView) {
               const me = Math.random().toString(36).slice(2);
               const kept = new Map(), reading = new Map();
               const say = (what) => port.postMessage(JSON.stringify(what));
-              const made = (url) => { if (self.origin === 'null') say({ made: url, by: me }); };
+              const made = (url) => { if (self.origin === 'null') say({ made: url }); };
               const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
               URL.createObjectURL = function (file) {
                 const url = create.call(URL, file);
