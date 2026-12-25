@@ -1566,8 +1566,9 @@ sensitive native capability needs the consent of the device's user, which
 the host asks for and keeps on the device
 ([app-native-runtime.md](app-native-runtime.md), "Device consent"). Me then
 has "App permissions", the list where the user takes one back; without the
-capability it has no such row. The Android host lists it; the iOS and desktop
-hosts ask for no consent yet and do not.
+capability it has no such row. A host lists it once it offers Apps a
+sensitive capability: the Android host does. The iOS host is ready to, but
+offers none yet; the desktop hosts ask for no consent yet.
 
 `consents.list` (request `null`) answers what the signed-in user of this
 engine's instance allowed on this device, and nothing of another account or

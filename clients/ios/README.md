@@ -165,6 +165,13 @@ the background minutes off screen, on sign-out and when the engine stops.
   iOS starts no refresh on a Simulator; a Debug build launched there with
   `HATCH_RUN_BACKGROUND_TASKS=1` runs what is due whenever it goes to the
   background. Not yet seen on an iPhone.
+- **Consent of the device's user.** `ConsentQuestions` asks before an App
+  uses a sensitive capability (`docs/app-native-runtime.md`, "Device
+  consent"), and `NativeStanding` ends what the instance or the user takes
+  back. `HatchHost.sensitive` names the capabilities the app offers that need
+  one: none yet, so nothing is asked and Me has no "App permissions".
+  `AlarmHost` keeps the Apps' alarms (`docs/alarms.md`), but the app does not
+  use it yet: nothing has the system ring them.
 - **Push.** Push uses APNs and the Mobile app's encrypted payloads: the
   app keeps this device's push record (its key id and key) in its own
   Keychain items and the keys the extension decrypts with in the shared

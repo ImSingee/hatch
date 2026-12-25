@@ -702,8 +702,9 @@ generic feature; no App ever needs a shell build of its own.
     again. A device that did not hear of the end before the App was granted
     it again knows of no end, and does not ask.
   - Every shell runs the cases of
-    `mobile/native/fixtures/native-consent/gate.json`. The Android client is
-    the first to ask, for [alarms](alarms.md). The user withdraws a consent
+    `mobile/native/fixtures/native-consent/gate.json`. The Android client
+    asks for [alarms](alarms.md); the iOS client can ask, but offers no
+    sensitive capability yet. The user withdraws a consent
     in Me, "App permissions"
     ([platform-ui-host.md](platform-ui-host.md), `consents.list`).
 

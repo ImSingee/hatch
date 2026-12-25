@@ -5,15 +5,17 @@ runs on (`@hatch/app/native/alarm`). The phone's Hatch client keeps them and
 rings them, with the App and the client closed, the phone silenced or
 offline. No App code runs as one rings, and the instance never hears of them.
 
-| Piece                                                   | Where                                                                                               |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| App API                                                 | `sdk-internal/app/src/native-alarm.ts`; for App authors `skills/building-apps/references/alarms.md` |
-| Arguments, next ring time, what becomes of a kept alarm | `Alarms.kt` in `mobile/native/android/core`                                                         |
-| Shared cases, which every shell's core runs             | `mobile/native/fixtures/alarms/schedule.json`                                                       |
-| What is kept, the limits, when alarms go                | `AlarmHost.kt`, `NativeStanding.kt` in `clients/android/shell-core`                                 |
-| Setting, ringing, settings                              | `Alarms.kt`, `AlarmService.kt`, `AlarmSound.kt`, `AlarmActivity.kt` in `clients/android/app`        |
+| Piece                                                   | Where                                                                                                                                          |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| App API                                                 | `sdk-internal/app/src/native-alarm.ts`; for App authors `skills/building-apps/references/alarms.md`                                            |
+| Arguments, next ring time, what becomes of a kept alarm | `Alarms.kt` in `mobile/native/android/core`, `Alarms.swift` in `mobile/native/ios/HatchAppCore`                                                |
+| Shared cases, which every shell's core runs             | `mobile/native/fixtures/alarms/schedule.json`                                                                                                  |
+| What is kept, the limits, when alarms go                | `AlarmHost.kt`, `NativeStanding.kt` in `clients/android/shell-core`; `AlarmHost.swift`, `NativeStanding.swift` in `clients/ios/HatchShellCore` |
+| Setting, ringing, settings                              | `Alarms.kt`, `AlarmService.kt`, `AlarmSound.kt`, `AlarmActivity.kt` in `clients/android/app`                                                   |
 
-Only the Android client offers it yet. Desktop and the web player do not.
+Only the Android client offers it yet. The iOS client has the rules and the
+record, but not the part that has the system ring; desktop and the web player
+have nothing of it.
 
 `alarm` is sensitive: besides the platform's grant, the phone's user allows
 it per App, when the App first sets one
