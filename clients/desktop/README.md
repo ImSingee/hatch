@@ -109,12 +109,14 @@ clients\desktop\scripts\installer-windows.ps1
 
 It installs for the user alone, without an administrator, in
 `%LOCALAPPDATA%\Programs\Hatch`, with an entry in the Start menu and one in
-Settings › Apps, and registers `hatch:`. A newer installer takes the place of
-the installed version, and asks the app to close if it runs. An update of the
-app itself leaves the uninstaller where it is, and the next start tells
-Windows the new version. The uninstaller closes the app too and takes away
-what the installer and the app registered. What Hatch saved ("What it keeps")
-stays, sessions included: sign out first to end those. `/VERYSILENT
+Settings › Apps, and registers `hatch:`. Where the WebView2 runtime is missing
+(Windows 10 may lack it) it installs that too, with Microsoft's own setup, which
+downloads it; without the network Hatch installs all the same. A newer installer
+takes the place of the installed version, and asks the app to close if it runs.
+An update of the app itself leaves the uninstaller where it is, and the next
+start tells Windows the new version. The uninstaller closes the app too and
+takes away what the installer and the app registered. What Hatch saved ("What it
+keeps") stays, sessions included: sign out first to end those. `/VERYSILENT
 /SUPPRESSMSGBOXES` does either without a question.
 
 `test-installer-windows.ps1` checks all this on a computer that has no Hatch,
