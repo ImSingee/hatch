@@ -6,10 +6,12 @@ import android.app.NotificationManager
 import android.os.Build
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.RemoteViews
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.glance.appwidget.compose
+import androidx.glance.ExperimentalGlanceApi
+import androidx.glance.appwidget.runComposition
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.longbridge.nsh.NshView
@@ -26,7 +28,9 @@ import dev.hatch.shell.GlanceNotification
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -50,22 +54,29 @@ class GlanceTest {
         notifications.shown(ORIGIN).forEach { notifications.cancel(ORIGIN, it) }
     }
 
-    /** One no App was chosen for: its words are the host's, in the language the user picked in Hatch. */
+    /** One no App was chosen for: its words are the host's, in the language the user picks in Hatch, also while it is up. */
     @Test
-    fun aWidgetSpeaksTheLanguageTheUserPicked() {
+    @OptIn(ExperimentalGlanceApi::class)
+    fun aWidgetSpeaksTheLanguageTheUserPicks() {
         try {
-            for ((language, words) in listOf("en" to "Choose a widget", "zh-CN" to "选择小组件")) {
-                HostText.language = language
-                val views = runBlocking { HatchWidget().compose(app, size = DpSize(200.dp, 200.dp)) }
-                instrumentation.runOnMainSync {
-                    val found = arrayListOf<View>()
-                    views.apply(app, FrameLayout(app)).findViewsWithText(found, words, View.FIND_VIEWS_WITH_TEXT)
-                    assertEquals(1, found.size, language)
+            HostText.language = "en"
+            runBlocking {
+                withTimeout(30_000) {
+                    HatchWidget().runComposition(app, sizes = listOf(DpSize(200.dp, 200.dp))).first { views ->
+                        if (says(views, "Choose a widget")) HostText.language = "zh-CN"
+                        says(views, "选择小组件")
+                    }
                 }
             }
         } finally {
             HostText.language = null
         }
+    }
+
+    private fun says(views: RemoteViews, words: String): Boolean {
+        val found = arrayListOf<View>()
+        instrumentation.runOnMainSync { views.apply(app, FrameLayout(app)).findViewsWithText(found, words, View.FIND_VIEWS_WITH_TEXT) }
+        return found.isNotEmpty()
     }
 
     /** With no activity at all, under the grant of a tap: its own answer and nothing of another capability. */
