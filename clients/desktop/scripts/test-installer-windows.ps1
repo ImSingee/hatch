@@ -67,7 +67,7 @@ if ($WithoutWebView) {
 }
 Check 'it asks for no restart' (Select-String -LiteralPath (Join-Path $Out 'first.log') -Pattern 'Need to restart Windows\? No' -Quiet)
 $files = (Get-ChildItem -LiteralPath $root -Force).Name | Sort-Object
-Check "only the app and its uninstaller are there: $files" (($files -join ' ') -eq 'Hatch.png hatch-desktop.exe hatch.json unins000.dat unins000.exe')
+Check "only the app and its uninstaller are there: $files" (($files -join ' ') -eq 'hatch-desktop.exe hatch.json Hatch.png unins000.dat unins000.exe')
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
 Check 'the Start menu has it' ((Test-Path $shortcut) -and $link.TargetPath -eq $program)
 $listed = Get-ItemProperty $entry
