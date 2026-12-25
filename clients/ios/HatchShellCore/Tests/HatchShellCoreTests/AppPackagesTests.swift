@@ -26,7 +26,7 @@ final class AppPackagesTests: XCTestCase {
                 deploymentId: deployment, rpcMethods: [:], hasData: false)
         }
 
-        func describe(_ appId: String) async throws -> AppDescription {
+        func describe(_ appId: String, timeout: TimeInterval) async throws -> AppDescription {
             calls.append("describe")
             return app
         }

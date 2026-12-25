@@ -58,7 +58,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
     private let refresh = BackgroundRefresh()
     private(set) lazy var tasks = BackgroundTaskCenter(apps: self, system: refresh)
     /// The App whose background task runs in an engine of its own.
-    private var taskEngine: (origin: String, appId: String)?
+    private var taskEngine: (id: UUID, origin: String, appId: String)?
     private var launched = false
     weak var shell: ShellController?
 
@@ -204,8 +204,10 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
             case .none: break
             }
         }
-        taskEngine = (request.origin, request.appId)
-        defer { taskEngine = nil }
+        // One that still stops does not take the next one's place.
+        let id = UUID()
+        taskEngine = (id, request.origin, request.appId)
+        defer { if taskEngine?.id == id { taskEngine = nil } }
         let accepted = Accepted()
         let run = HeadlessRun(
             instance: request.origin, appId: request.appId, capability: BackgroundTasks.capability,
@@ -232,10 +234,12 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
         func set() { value = true }
     }
 
-    func answers(_ origin: String, appId: String) async -> Bool {
-        guard let apps = apps(origin) else { return false }
+    func behindFailure(_ origin: String, appId: String, within seconds: TimeInterval) async -> BackgroundTaskResult? {
+        guard let apps = apps(origin) else { return .unreachable }
         let client = PlatformClient(origin: apps.url, credential: { apps.token }, transport: transport)
-        return (try? await client.describeApp(appId)) != nil
+        return await BackgroundTaskResult.behindFailure(of: appId) {
+            try await client.describeApp(appId, timeout: seconds)
+        }
     }
 
     // MARK: - Glance
@@ -248,7 +252,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
             return
         }
         // The user goes first: the tap's engine would wait for the task's.
-        if let taskEngine, taskEngine == (origin, tap.appId) { await tasks.userOpens(origin, appId: tap.appId) }
+        if let taskEngine, taskEngine.origin == origin, taskEngine.appId == tap.appId { await tasks.userOpens(origin, appId: tap.appId) }
         let outcome = await taps.run(tap, on: origin)
         if outcome != .ok {
             Self.log.notice("a glance tap ended: \(String(describing: outcome), privacy: .public)")

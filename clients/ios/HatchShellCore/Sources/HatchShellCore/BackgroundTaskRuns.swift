@@ -76,6 +76,23 @@ public enum BackgroundTaskResult: Equatable, Sendable {
     }
 }
 
+extension BackgroundTaskResult {
+    /// What was behind a failed run of the App: nil when it is the App's own
+    /// failure, `unreachable` when its instance does not answer now, with
+    /// this session, and `gone` when it says that the App may run no tasks.
+    public static func behindFailure(of appId: String, describe: () async throws -> AppDescription) async
+        -> BackgroundTaskResult?
+    {
+        do {
+            let app = try await describe()
+            try app.checkHeadless(appId, capability: BackgroundTasks.capability, loaded: app.deploymentId)
+            return nil
+        } catch {
+            return refused(error)
+        }
+    }
+}
+
 /// The background task an open App runs in its own engine: the request goes
 /// to it as an event, and it answers with `started` and `done`.
 @MainActor

@@ -189,6 +189,10 @@ public enum BackgroundSchedule {
     /// The longest one run takes, and the least time worth starting one in.
     public static let runLimit = 25_000
     public static let leastTime = 10_000
+    /// How long an instance has to describe a task's App; one that takes
+    /// longer does not answer. Less than the shortest run, and two such
+    /// instances leave the time for a run on another.
+    public static let answerLimit = 6_000
     /// Failures in a row after which a task's interval doubles with each.
     public static let failuresBeforeSlower = 3
     /// The longest interval failures lead to, in minutes, unless the App
