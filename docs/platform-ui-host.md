@@ -776,7 +776,11 @@ opens only when an app registered its scheme for links and it is none of the
 system's own (`shell:`, `search-ms:`, every `ms-` one and those Chromium
 refuses): Windows would start programs with the rest. A page of
 the instance's own address may read the clipboard once the user agreed in
-Hatch's own dialog, until the App closes; its other permission requests are
+Hatch's own dialog. An Allow holds until the App closes; after a Cancel the page
+is refused without a question until the user clicks or taps in it again (or opens
+the App anew), since one that reads whenever it gets the keyboard would ask
+again as the dialog closes. Cancel has the keyboard in that dialog, and a key
+held as it opens answers nothing. A page's other permission requests are
 denied, but it may save several files. Its `alert`, `confirm` and `prompt` are
 dialogs on the window under the same rules as macOS's sheets, but for one: the
 window does not close while a dialog shows, so a page that asks without end

@@ -89,15 +89,21 @@ begin
   Result := ExpandConstant('{app}\{#Exe}');
 end;
 
-{ Whether there is no WebView2 runtime, for all users or this one, as
-  Microsoft says to look for it. }
-function LacksWebView: Boolean;
+{ Whether `Root` names a WebView2 runtime. One that is gone may leave an empty
+  version or 0.0.0.0. }
+function NamesWebView(Root: Integer): Boolean;
 var
   Version: String;
 begin
-  Result := not ((RegQueryStringValue(HKLM32, '{#WebViewKey}', 'pv', Version) or
-    RegQueryStringValue(HKCU, '{#WebViewKey}', 'pv', Version)) and
-    (Version <> '') and (Version <> '0.0.0.0'));
+  Result := RegQueryStringValue(Root, '{#WebViewKey}', 'pv', Version) and
+    (Version <> '') and (Version <> '0.0.0.0');
+end;
+
+{ Whether there is no WebView2 runtime, for all users or this one, as
+  Microsoft says to look for it. }
+function LacksWebView: Boolean;
+begin
+  Result := not (NamesWebView(HKLM32) or NamesWebView(HKCU));
 end;
 
 { The program of the process `Window` is of; empty where it is not told. }

@@ -995,6 +995,7 @@ fn a_page_asks_the_user() {
             field: None,
             agree: "OK",
             cancels: true,
+            guards: false,
             done: Box::new(move |answer| tells.send(answer).unwrap()),
         });
         minimize(SW_MINIMIZE);
