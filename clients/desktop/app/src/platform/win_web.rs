@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
+    CallDevToolsProtocolMethodCompletedHandler,
     CreateCoreWebView2CompositionControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, CursorChangedEventHandler,
     DownloadStartingEventHandler, FocusChangedEventHandler, FrameChildFrameCreatedEventHandler,
@@ -1498,17 +1499,35 @@ fn unavailable(why: impl Into<String>) -> OpenFailure {
 }
 
 impl View {
+    /// The page's `prefers-color-scheme` is the window's. A recent WebView2
+    /// (seen in 158 and 159) takes the profile's scheme, but the pages of an
+    /// InPrivate one follow the system all the same. So the page is told
+    /// directly too, which holds for what it loads later and for its frames.
     fn follow_ground(&self) -> WinResult<()> {
-        let scheme = match super::win::appearance() {
-            Appearance::Dark => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
-            _ => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
+        let (scheme, name) = match super::win::appearance() {
+            Appearance::Dark => (COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK, "dark"),
+            _ => (COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT, "light"),
         };
-        // SAFETY: WebView2 calls on the live view.
+        let media =
+            format!(r#"{{"features":[{{"name":"prefers-color-scheme","value":"{name}"}}]}}"#);
+        let told = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|told, _| {
+            if let Err(error) = told {
+                log::warn!("hatch: a page does not follow the theme: {error}");
+            }
+            Ok(())
+        }));
+        // SAFETY: WebView2 calls on the live view, with strings that live
+        // through them.
         unsafe {
             self.web
                 .cast::<ICoreWebView2_13>()?
                 .Profile()?
-                .SetPreferredColorScheme(scheme)
+                .SetPreferredColorScheme(scheme)?;
+            self.web.CallDevToolsProtocolMethod(
+                w!("Emulation.setEmulatedMedia"),
+                &HSTRING::from(media),
+                &told,
+            )
         }
     }
 

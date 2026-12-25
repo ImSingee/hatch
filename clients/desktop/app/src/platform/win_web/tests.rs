@@ -618,6 +618,11 @@ fn a_page_is_dark_on_a_dark_ground() {
         let instance = Instance::new();
         let (app, _outcome) = open(instance.start(""));
         until("dark from the start", || dark(&app) == "true");
+        script(&app, "window.before=1;location.reload();0");
+        until("the page loads again", || {
+            script(&app, "!window.before&&document.readyState=='complete'") == "true"
+        });
+        assert_eq!(dark(&app), "true");
         ground("#edebe6");
         until("light again", || dark(&app) == "false");
     });
