@@ -5,7 +5,7 @@
 use super::{main_hwnd, on_main};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     DRAW_TEXT_FORMAT, DT_CALCRECT, DT_EDITCONTROL, DT_EXPANDTABS, DT_NOPREFIX, DT_WORDBREAK,
     DrawTextW, GetDC, GetMonitorInfoW, HFONT, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITORINFO,
@@ -13,16 +13,18 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::SS_NOPREFIX;
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_DEFPUSHBUTTON, DLGITEMTEMPLATE, DLGTEMPLATE, DS_MODALFRAME, DS_SETFONT,
+    BS_DEFPUSHBUTTON, CallNextHookEx, DLGITEMTEMPLATE, DLGTEMPLATE, DS_MODALFRAME, DS_SETFONT,
     DialogBoxIndirectParamW, ES_AUTOHSCROLL, ES_MULTILINE, ES_READONLY, EndDialog, GWLP_USERDATA,
-    GetDlgItem, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, IDCANCEL,
-    IDOK, IsIconic, IsWindowVisible, MapDialogRect, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER,
-    SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WM_COMMAND,
-    WM_GETFONT, WM_INITDIALOG, WS_BORDER, WS_CAPTION, WS_CHILD, WS_POPUP, WS_SYSMENU, WS_TABSTOP,
-    WS_VISIBLE, WS_VSCROLL,
+    GetDlgItem, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HHOOK,
+    IDCANCEL, IDOK, IsIconic, IsWindowVisible, MSG, MSGF_DIALOGBOX, MapDialogRect, SW_HIDE,
+    SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
+    SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx, WH_MSGFILTER, WM_COMMAND, WM_GETFONT,
+    WM_INITDIALOG, WM_KEYDOWN, WM_SYSKEYDOWN, WS_BORDER, WS_CAPTION, WS_CHILD, WS_POPUP,
+    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::HSTRING;
 
@@ -35,6 +37,10 @@ pub struct Dialog {
     pub agree: &'static str,
     /// Whether it offers Cancel beside that.
     pub cancels: bool,
+    /// The page picks its moment, and agreeing gives the page something: no
+    /// key that was meant for the page may agree. Cancel has the keyboard,
+    /// and a key that is held as the dialog comes answers nothing.
+    pub guards: bool,
     /// What was typed (nothing without a field), or `None` when it was
     /// dismissed. Not called once the dialog was taken down.
     pub done: Box<dyn FnOnce(Option<String>)>,
@@ -101,10 +107,10 @@ fn run() {
     let mut agreed = false;
     // It may have been minimized since.
     if !open.taken_down.get() && takes_one() {
-        let template = {
+        let (template, _held_keys) = {
             let dialog = open.dialog.borrow();
             let Some(dialog) = &*dialog else { return };
-            template(dialog)
+            (template(dialog), dialog.guards.then(IgnoresHeldKeys::new))
         };
         // SAFETY: a modal dialog from a template that lives through the
         // call, with a pointer to `open`, which does too.
@@ -130,6 +136,46 @@ fn run() {
     if let Some(dialog) = dialog.filter(|_| !open.taken_down.get()) {
         (dialog.done)(agreed.then(|| open.typed.take()));
     }
+}
+
+/// While it lives, the dialogs of this thread hear only a key's own press, not
+/// what holding it repeats.
+struct IgnoresHeldKeys(Option<HHOOK>);
+
+impl IgnoresHeldKeys {
+    fn new() -> Self {
+        // SAFETY: a hook of this thread, with a procedure of this program,
+        // taken away again as this goes.
+        let hook =
+            unsafe { SetWindowsHookExW(WH_MSGFILTER, Some(held_key), None, GetCurrentThreadId()) };
+        if let Err(error) = &hook {
+            log::warn!("hatch: a held key may answer a page's dialog: {error}");
+        }
+        Self(hook.ok())
+    }
+}
+
+impl Drop for IgnoresHeldKeys {
+    fn drop(&mut self) {
+        if let Some(hook) = self.0 {
+            // SAFETY: undoes `new`.
+            let _ = unsafe { UnhookWindowsHookEx(hook) };
+        }
+    }
+}
+
+unsafe extern "system" fn held_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // SAFETY: a dialog's message loop gives the message it is about to handle.
+    if code == MSGF_DIALOGBOX as i32
+        && let Some(msg) = unsafe { (lparam.0 as *const MSG).as_ref() }
+        && matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN)
+        // The key was down before.
+        && msg.lParam.0 & (1 << 30) != 0
+    {
+        return LRESULT(1);
+    }
+    // SAFETY: the hook chain's own contract.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
 const TEXT: i32 = 100;
@@ -167,9 +213,13 @@ fn template(dialog: &Dialog) -> Vec<u32> {
         items.push((FIELD, EDIT_CLASS, types, ""));
     }
     let default = press | BS_DEFPUSHBUTTON as u32;
-    items.push((IDOK.0, BUTTON_CLASS, default, dialog.agree));
+    let (agrees, cancels) = match dialog.guards {
+        true => (press, default),
+        false => (default, press),
+    };
+    items.push((IDOK.0, BUTTON_CLASS, agrees, dialog.agree));
     if dialog.cancels {
-        items.push((IDCANCEL.0, BUTTON_CLASS, press, "Cancel"));
+        items.push((IDCANCEL.0, BUTTON_CLASS, cancels, "Cancel"));
     }
 
     let frame = WS_POPUP.0 | WS_CAPTION.0 | WS_SYSMENU.0;
@@ -242,7 +292,8 @@ unsafe extern "system" fn dialog_proc(
 }
 
 /// Fills the dialog in, places it over the main window, and gives the field
-/// or else OK the focus (a long text would take it, all selected).
+/// or else its default button the focus (a long text would take it, all
+/// selected).
 fn fill(hwnd: HWND, dialog: &Dialog) {
     // An edit control breaks lines at CR LF only.
     let text = dialog.text.replace("\r\n", "\n").replace('\n', "\r\n");
@@ -284,7 +335,7 @@ fn fill(hwnd: HWND, dialog: &Dialog) {
         }
         y += height + gap;
 
-        let mut first = IDOK.0;
+        let mut first = if dialog.guards { IDCANCEL.0 } else { IDOK.0 };
         if let (Some(preset), Ok(field)) = (&dialog.field, GetDlgItem(Some(hwnd), FIELD)) {
             let (_, tall) = units(0, FIELD_HEIGHT);
             place(FIELD, margin_x, y, width, tall);

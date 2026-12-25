@@ -290,8 +290,9 @@ pub struct WebApp {
     name: String,
     /// The dialog the page waits on.
     question: Question,
-    /// The user allowed the page to read the clipboard.
-    clipboard: Cell<bool>,
+    /// What the user last answered to the page's asking to read the clipboard
+    /// ([`Self::asks_for_clipboard`]).
+    clipboard: Cell<Option<bool>>,
     surface: RefCell<WebSurface>,
     /// The addresses refused in [`Self::navigates`] that WebView2 has not
     /// asked for yet.
@@ -330,7 +331,7 @@ impl WebApp {
             session: start.session,
             name: start.name,
             question: Question::default(),
-            clipboard: Cell::new(false),
+            clipboard: Cell::new(None),
             page: start.page,
             sign_in: (start.handoff.consume_url.clone(), start.handoff.body()),
             started: RefCell::new(Some(started)),
@@ -591,7 +592,9 @@ impl WebApp {
 
     /// Gives the keyboard back to the platform UI when the page has it.
     pub fn yield_focus(&self, engine: HWND) {
-        if self.focused.replace(false) {
+        // NSH takes the keyboard from the view on each press, which changes
+        // nothing for an App: `LostFocus` tells when it goes to another.
+        if !super::win_apps::app_is_pressed(engine) && self.focused.replace(false) {
             // SAFETY: a window of this thread.
             let _ = unsafe { SetFocus(Some(engine)) };
         }
@@ -615,11 +618,22 @@ impl WebApp {
         let began = buttons != 0 && !self.pressed.replace(buttons != 0);
         self.pressed.set(buttons != 0);
         self.hovered.set(true);
-        if began && !self.focused.get() {
-            self.take_focus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        if began {
+            self.touched();
         }
         // The high word says which of the extra buttons it is.
         self.send_mouse(msg, wparam, (wparam.0 >> 16) as u32 & 0xffff, point);
+    }
+
+    /// The user pressed the page: it takes the keyboard, and may ask again
+    /// for what they refused.
+    fn touched(&self) {
+        if !self.focused.get() {
+            self.take_focus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        }
+        if self.clipboard.get() == Some(false) {
+            self.clipboard.set(None);
+        }
     }
 
     pub fn mouse_left(&self) {
@@ -678,8 +692,8 @@ impl WebApp {
                 self.send_mouse(msg, wparam, turned as u32, point);
             }
             _ => {
-                if msg == WM_POINTERDOWN && !self.focused.get() {
-                    self.take_focus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+                if msg == WM_POINTERDOWN {
+                    self.touched();
                 }
                 let id = wparam.0 as u32 & 0xffff;
                 if let Err(error) = self.touch(engine, msg, id) {
@@ -1376,8 +1390,10 @@ impl WebApp {
         self.placed() && win_dialog::free()
     }
 
-    /// The user decides whether the page may read the clipboard: once for as
-    /// long as the App runs, or again each time while they do not allow it.
+    /// The user decides whether the page may read the clipboard. To allow it
+    /// holds until the App closes. To refuse holds until the user presses the
+    /// page: one that reads as it gets the keyboard, which it does as the
+    /// question closes, would ask without end.
     ///
     /// WebView2's own prompt leaves the page without the keyboard, and a page
     /// without it may not read the clipboard, allowed or not.
@@ -1401,7 +1417,6 @@ impl WebApp {
                 COREWEBVIEW2_PERMISSION_STATE_DENY
             };
             if agreed && let Some(this) = me.upgrade() {
-                this.clipboard.set(true);
                 this.take_focus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             }
             // SAFETY: WebView2 calls on the event's arguments, which its
@@ -1410,8 +1425,8 @@ impl WebApp {
                 log::warn!("hatch: a page did not hear whether it may read: {error}");
             }
         });
-        if self.clipboard.get() && can {
-            answer(true);
+        if let Some(allowed) = self.clipboard.get() {
+            answer(allowed && can);
             return Ok(());
         }
         self.question.ask(can, answer, || {
@@ -1422,7 +1437,11 @@ impl WebApp {
                 field: None,
                 agree: "Allow",
                 cancels: true,
-                done: Box::new(move |answer| this.question.answered(answer.is_some())),
+                guards: true,
+                done: Box::new(move |answer| {
+                    this.clipboard.set(Some(answer.is_some()));
+                    this.question.answered(answer.is_some());
+                }),
             })
         });
         Ok(())
@@ -1483,6 +1502,7 @@ impl WebApp {
                 field: (kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_PROMPT).then_some(preset),
                 agree: "OK",
                 cancels: kind != COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT,
+                guards: false,
                 done: Box::new(move |answer| {
                     let agreed = answer.is_some();
                     typed.replace(answer.unwrap_or_default());

@@ -35,7 +35,7 @@ use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::DirectComposition::{
     IDCompositionDesktopDevice, IDCompositionRectangleClip, IDCompositionVisual2,
@@ -51,15 +51,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DestroyWindow, GWL_EXSTYLE, GWL_STYLE, GetCursorPos,
-    GetWindowLongPtrW, HCBT_SETFOCUS, IsChild, IsIconic, IsWindow, IsWindowVisible, LWA_ALPHA,
-    SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SWP_SHOWWINDOW, SendMessageW, SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW,
-    SetWindowPos, SetWindowsHookExW, ShowWindow, WH_CBT, WINDOW_EX_STYLE, WM_CAPTURECHANGED,
-    WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN,
-    WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY,
-    WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDBLCLK,
-    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP,
-    WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED, WindowFromPoint, XBUTTON1,
+    GetWindowLongPtrW, HC_ACTION, HCBT_SETFOCUS, IsChild, IsIconic, IsWindow, IsWindowVisible,
+    LWA_ALPHA, MSG, PM_REMOVE, RegisterWindowMessageW, SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetLayeredWindowAttributes,
+    SetParent, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, WH_CBT,
+    WH_GETMESSAGE, WINDOW_EX_STYLE, WM_CAPTURECHANGED, WM_KEYDOWN, WM_LBUTTONDBLCLK,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN,
+    WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
+    WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED,
+    WindowFromPoint, XBUTTON1,
 };
 use windows::core::{IUnknown, Interface, Result as WinResult, w};
 
@@ -1165,8 +1166,8 @@ fn route_input(engine: HWND) {
     thread_local! {
         static HOOKED: Cell<bool> = const { Cell::new(false) };
     }
-    // SAFETY: a window procedure and a hook of this thread, on this thread's
-    // window; both live as long as the program.
+    // SAFETY: a window procedure and hooks of this thread, on this thread's
+    // window; they live as long as the program.
     unsafe {
         // As NSH draws a frame it validates its window, and without this
         // style the windows in it too: an App that waits to be painted would
@@ -1176,11 +1177,14 @@ fn route_input(engine: HWND) {
         if !SetWindowSubclass(engine, Some(engine_proc), SUBCLASS, 0).as_bool() {
             log::error!("hatch: Apps get no input");
         }
-        if !HOOKED.replace(true)
-            && let Err(error) =
-                SetWindowsHookExW(WH_CBT, Some(focus_hook), None, GetCurrentThreadId())
-        {
-            log::warn!("hatch: a click in an App makes it lose the keyboard first: {error}");
+        if !HOOKED.replace(true) {
+            let thread = GetCurrentThreadId();
+            if let Err(error) = SetWindowsHookExW(WH_CBT, Some(focus_hook), None, thread) {
+                log::warn!("hatch: a click in an App makes it lose the keyboard first: {error}");
+            }
+            if let Err(error) = SetWindowsHookExW(WH_GETMESSAGE, Some(key_hook), None, thread) {
+                log::warn!("hatch: no key leads out of a native App: {error}");
+            }
         }
     }
 }
@@ -1190,14 +1194,43 @@ fn route_input(engine: HWND) {
 /// on each click. The press is the App's: the platform UI does not take
 /// the keyboard for it.
 unsafe extern "system" fn focus_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    let takes = code == HCBT_SETFOCUS as i32
-        && wparam.0 as isize == PRESSING.get()
-        && HIT.with(|hit| hit.try_borrow().is_ok_and(|hit| hit.is_some()));
-    if takes {
+    if code == HCBT_SETFOCUS as i32 && app_is_pressed(HWND(wparam.0 as *mut _)) {
         return LRESULT(1);
     }
     // SAFETY: the hook chain's own contract.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// Whether NSH answers a press in `engine`'s window that is an App's.
+pub(super) fn app_is_pressed(engine: HWND) -> bool {
+    engine.0 as isize == PRESSING.get()
+        && HIT.with(|hit| hit.try_borrow().is_ok_and(|hit| hit.is_some()))
+}
+
+/// F6 leads out of a native App, as it does between the parts of a window
+/// (Tab stays among the App's controls: NSH does not say that the last one was
+/// passed). It becomes a message of ours before NSH's own hook, set earlier
+/// and so called later, may give it to an App that takes every key.
+unsafe extern "system" fn key_hook(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // SAFETY: the message about to leave the queue, which the hook may change.
+    if code == HC_ACTION as i32
+        && wparam.0 == PM_REMOVE.0 as usize
+        && let Some(msg) = unsafe { (lparam.0 as *mut MSG).as_mut() }
+        && msg.message == WM_KEYDOWN
+        && msg.wParam.0 == usize::from(VK_F6.0)
+        && slot_of(msg.hwnd).is_some()
+    {
+        msg.message = leave_message();
+    }
+    // SAFETY: the hook chain's own contract.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
+}
+
+/// Tells a native App's window that the keyboard leaves it.
+fn leave_message() -> u32 {
+    static MESSAGE: OnceLock<u32> = OnceLock::new();
+    // SAFETY: registers a name.
+    *MESSAGE.get_or_init(|| unsafe { RegisterWindowMessageW(w!("HatchLeaveApp")) })
 }
 
 fn is_press(msg: u32) -> bool {
@@ -1368,10 +1401,8 @@ fn mouse_left_engine(engine: HWND) {
 
 /// Gives the keyboard to what stands after the App with window `app` in the
 /// platform UI, or before it while Shift is down.
-fn leave_by_key(app: HWND) -> bool {
-    let Some(slot) = slot_of(app) else {
-        return false;
-    };
+fn leave_by_key(app: HWND) {
+    let Some(slot) = slot_of(app) else { return };
     // SAFETY: a plain query, and a call on a window of this thread.
     let back = unsafe {
         let _ = SetFocus(Some(slot.engine));
@@ -1382,7 +1413,6 @@ fn leave_by_key(app: HWND) -> bool {
     } else {
         slot.ctx.focus_next();
     }
-    true
 }
 
 /// The surface that shows the native App with window `app`.
@@ -1406,9 +1436,8 @@ unsafe extern "system" fn app_proc(
     if msg == WM_MOUSELEAVE && !TOLD_LEFT.get() {
         return LRESULT(0);
     }
-    // Tab stays among the App's controls: NSH does not say that the last one
-    // was passed. F6 leads out, as it does between the parts of a window.
-    if msg == WM_KEYDOWN && wparam.0 == usize::from(VK_F6.0) && leave_by_key(hwnd) {
+    if msg == leave_message() {
+        leave_by_key(hwnd);
         return LRESULT(0);
     }
     // SAFETY: the next procedure of the same window's message.

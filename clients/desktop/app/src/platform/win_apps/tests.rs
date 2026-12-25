@@ -244,7 +244,25 @@ fn the_keyboard_goes_into_an_app_and_out() {
             until("the platform UI has it", || focus() == desk.ui.hwnd());
             forget(&app, &said);
         }
+        // An App that takes every key for itself.
+        app.channel.send("captures", json!("all")).unwrap();
+        forget(&app, &said);
+        assert!(tabs_to(app.hwnd()), "Tab goes into the App");
+        key(VK_A);
+        until("it hears the key", || said.has("key a"));
+        key(VK_F6);
+        until("the platform UI has it", || focus() == desk.ui.hwnd());
+        let heard = said.take();
+        assert!(!heard.iter().any(|said| said.eq_ignore_ascii_case("key f6")));
     });
+}
+
+/// Whether Tab gets the keyboard to `window`.
+fn tabs_to(window: HWND) -> bool {
+    (0..8).any(|_| {
+        key(VK_TAB);
+        focus() == window
+    })
 }
 
 /// The App that had the keyboard has it again in a window that was

@@ -284,7 +284,10 @@ Not yet: the capabilities of `hatch.native.*`.
 
 The title bar has the colour of the theme's `background` and goes dark or light
 with it, whatever the system is set to; so does a web App's
-`prefers-color-scheme`. Windows 10 cannot colour it, only darken it.
+`prefers-color-scheme`. Windows 10 cannot colour it, only darken it. A web App's
+widget on the Desk is NSH's own web view, which sets the scheme of its InPrivate
+profile only: WebView2 158 and 159 ignore that, so there the widget follows the
+system.
 
 ## The application of one App
 
