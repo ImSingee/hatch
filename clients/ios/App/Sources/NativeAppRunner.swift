@@ -74,7 +74,7 @@ final class NativeAppRunner: ShownRunner {
         func unauthorized() async {
             // A background task's 401 ends no session (`HeadlessShell`).
             await MainActor.run {
-                if let runner, runner.token.value != nil, !runner.task.running { unauthorized() }
+                if let runner, runner.token.value != nil, !OpenAppCall.inTask { unauthorized() }
             }
         }
         /// The deployment is no longer live: the App hears of a newer build.
@@ -147,20 +147,25 @@ final class NativeAppRunner: ShownRunner {
                         started = true
                         report(.started)
                     }
-                    return await bridge.call(name, data)
+                    return await task.call { await bridge.call(name, data) }
                 }
             } else if name == "hatch.rpc", glances {
-                engine.handle(name) { [weak box, weak task] data in
-                    let answer = await bridge.call(name, data)
-                    if box?.value != nil, task?.mayHaveActed(answer) == true { acted() }
-                    return answer
+                engine.handle(name) { [weak box] data in
+                    await task.call {
+                        let answer = await bridge.call(name, data)
+                        if box?.value != nil, OpenAppCall.mayHaveActed(answer) { acted() }
+                        return answer
+                    }
                 }
             } else if name == "hatch.data.events" {
                 engine.handle(name) { [weak self] data in
-                    await self?.wait { await bridge.call(name, data) } ?? HostBridge.refuse("unavailable", "The App stopped.")
+                    await task.call {
+                        await self?.wait { await bridge.call(name, data) }
+                            ?? HostBridge.refuse("unavailable", "The App stopped.")
+                    }
                 }
             } else {
-                engine.handle(name) { data in await bridge.call(name, data) }
+                engine.handle(name) { data in await task.call { await bridge.call(name, data) } }
             }
         }
         if widget != nil { Self.handleWidgetPosts(engine, token: box, report: report) }

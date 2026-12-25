@@ -368,9 +368,11 @@ widget's tap came from, where `source` is
 - On iOS the dispatcher runs one engine per App at a time, so a repeated
   tap waits for the one before it, and two engines in all (each has its own
   heap), those of background tasks included. A tap ends its App's own
-  background task instead of waiting for it. A tap waits for its turn within its 25 s; one that times out or is
-  given up while it waits, for its turn or for another load of its App's
-  package, starts nothing and gives its turn back at once. The Android
+  background task instead of waiting for it, if the task has an engine of
+  its own; a task that the open App runs goes on beside the tap. A tap waits
+  for its turn within its 25 s; one that times out or is given up while it
+  waits, for its turn or for another load of its App's package, starts nothing
+  and gives its turn back at once. The Android
   client takes turns the same way (`GlanceTaps` in `shell-core`), and counts
   the 25 s from when Glance hands the tap over: it does not say when the
   button was tapped. On the devices where it does so in a worker (vivo below

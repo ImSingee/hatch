@@ -53,8 +53,8 @@ if (
 - If the App is open when a task is due, `run` is called in the open App, and
   the user may come back to it meanwhile. So `run` must not navigate or show a
   dialog or a toast.
-- A task has the App's backend, Data Tables and `Storage`, and no other
-  native capability.
+- A task has the App's backend, Data Tables and `Storage`. Use no other native
+  capability in `run`: it has none when the phone starts the App for the task.
 - `run` has up to 25 s and must end before `deadline`. Await everything,
   `Storage` writes included: the engine stops right after. Throw to report a
   failure; after 3 in a row the task runs less often.
@@ -65,20 +65,17 @@ The phone can stop a run at any moment, also after a request left and before
 the App noted it. The next run then sends that item again. Give each item an
 id when the user makes it, and have the backend ignore an id it knows. Items
 fail one by one, too: one the backend refuses must not hold up those behind
-it, nor be lost.
+it, nor be lost. Have the backend say so in its answer: an error's code can
+come from a proxy on the way that the request never got past.
 
 ```ts
 // app/custom/outbox.ts: only files in app/custom/ may import from `nsh`
-import { Code, ConnectError } from '@connectrpc/connect';
 import { Storage } from 'nsh';
 import { notes } from '../api.ts'; // a Connect client on createAppTransport()
 
 type Item = { id: string; text: string };
 const waiting = 'outbox/';
 const refused = 'refused/';
-/** The backend's final word on an item. Not NotFound or PermissionDenied: a
- *  proxy on the way answers 404 and 403 too. */
-const final = [Code.InvalidArgument, Code.FailedPrecondition];
 
 /** One entry per item: two writers never replace each other's list. */
 export async function queue(text: string) {
@@ -98,37 +95,40 @@ export async function sendOutbox(deadline = Infinity) {
   let failure: unknown;
   for (const key of await Storage.keys()) {
     if (!key.startsWith(waiting)) continue;
-    // Leave time for the answer; the rest goes next time.
-    if (Date.now() > deadline - 5_000) break;
     const saved = await Storage.getItem(key);
     if (!saved) continue;
     const item = JSON.parse(saved) as Item;
+    // Keep a second to save what came of it; the rest goes next time.
+    const timeoutMs = Math.min(deadline - Date.now() - 1_000, 30_000);
+    if (timeoutMs < 4_000) break;
     try {
-      await notes.addNote({ id: item.id, text: item.text });
+      const answer = await notes.addNote(
+        { id: item.id, text: item.text },
+        { timeoutMs },
+      );
+      if (answer.refused) await Storage.setItem(refused + item.id, saved);
+      await Storage.removeItem(key);
     } catch (error) {
-      if (!final.includes(ConnectError.from(error).code)) {
-        failure ??= error;
-        continue;
-      }
-      await Storage.setItem(refused + item.id, saved);
+      failure ??= error;
     }
-    await Storage.removeItem(key);
   }
   if (failure) throw failure;
 }
 ```
 
 ```ts
-// backend: the item's id is the primary key
+// backend, in addNote: what it will never take is an answer, not an error
+if (text.length > 10_000) return { refused: true };
+// The item's id is the primary key.
 await db.insert(notes).values({ id, text }).onConflictDoNothing();
+return { refused: false };
 ```
 
 - Keep one `Storage` entry per item. A list in one entry that is read, held
   while a request runs and written back loses what was added meanwhile.
 - Remove an item only after the backend took it, or once it is kept apart as
-  refused. For that the backend must answer with the code that fits
-  (`throw new ConnectError('…', Code.InvalidArgument)`); an error it does not
-  name arrives as `Unknown` or `Internal`, and the item is sent again.
+  refused. Every error means that it is sent again, so check in the method
+  itself what it refuses for good, not in rules that throw before it runs.
 - Report a failure only for what can be tried again. A run that fails for an
   item the backend never takes would slow the whole task down.
 

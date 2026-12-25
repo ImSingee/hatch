@@ -14,6 +14,22 @@ extension AppPackageSource {
     func describe(_ appId: String) async throws -> AppDescription { try await describe(appId, timeout: 30) }
 }
 
+/// The same source for a background task, which shares its time with those
+/// of other instances: a description has `limit` seconds in all.
+private struct TaskPackageSource: AppPackageSource {
+    let source: AppPackageSource
+    let limit = Double(BackgroundSchedule.answerLimit) / 1000
+
+    func describe(_ appId: String, timeout: TimeInterval) async throws -> AppDescription {
+        // The request's own timeout starts again with every byte.
+        try await within(limit) { try await source.describe(appId, timeout: limit) }
+    }
+    func runtimeTrust() async throws -> RuntimeTrust { try await source.runtimeTrust() }
+    func download(_ appId: String, to file: URL) async throws -> AppPackageInfo {
+        try await source.download(appId, to: file)
+    }
+}
+
 extension AppDescription {
     /// Throws why an engine with no window must not run this App, asked for
     /// as `appId`, by what the platform says of it now; `loaded` is the
@@ -119,16 +135,14 @@ public final class AppPackages {
     public func openHeadless(_ appId: String, capability: String, source: AppPackageSource) async throws
         -> (package: OpenedPackage, app: AppDescription, running: RunningPackage)
     {
-        // A task shares its time with those of other instances.
-        let isTask = capability == BackgroundTasks.capability
-        let timeout = isTask ? Double(BackgroundSchedule.answerLimit) / 1000 : 30
+        let source = capability == BackgroundTasks.capability ? TaskPackageSource(source: source) : source
         // Before its package: an App that is not native has none.
-        let described = try await source.describe(appId, timeout: timeout)
+        let described = try await source.describe(appId)
         try described.checkHeadless(appId, capability: capability, loaded: described.deploymentId)
         let opened = try await open(appId, described, source: source)
         // The package may have taken a while to load: the App's grants
         // are those it has now.
-        let app = try await source.describe(appId, timeout: timeout)
+        let app = try await source.describe(appId)
         try app.checkHeadless(appId, capability: capability, loaded: opened.app.deploymentId)
         return (opened.package, app, opened.running)
     }

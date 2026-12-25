@@ -70,16 +70,21 @@ ways, and `backgroundTasks` answers both:
   so a request waits for a run that the device ended and that still goes on.
   If the user comes back to the App meanwhile, the run goes on; the shell
   changes nothing on screen for it, and `run` must not either (no
-  navigation, no dialog).
+  navigation, no dialog). The engine is the App's, with every capability it
+  was opened with: the shell cannot tell what `run` calls from what the rest
+  of the App does. That gives a run nothing the App could not do by itself
+  while it is open. Whether the App may still run tasks is asked when such a
+  run fails, and before each run in an engine of its own.
 
-**Only one engine of an App runs.** Engines that name one `Storage`
-directory share its entries, so neither loses a write; but an App that reads
-a list, waits for the network and writes the list back in two engines at
-once loses an entry or sends one twice. So a task never starts beside an
-open App or one that is opening. An App the user opens, or whose glance button
-they tap, waits until its task's engine is stopped, and none of its other
-tasks starts in the same window. Glance taps follow the same rule on iOS, with
-two exceptions ([glance.md](glance.md#taps)).
+**A task never starts beside another engine of its App.** Engines that name
+one `Storage` directory share its entries, so neither loses a write; but an
+App that reads a list, waits for the network and writes the list back in two
+engines at once loses an entry or sends one twice. So a task never starts
+beside an open App or one that is opening. An App the user opens, or whose
+glance button they tap, waits until its task's engine is stopped, and none of
+its other tasks starts in the same window. Glance taps follow the same rule on iOS, with
+two exceptions ([glance.md](glance.md#taps)). Two engines can still meet in
+those, so an App keeps one `Storage` entry per item instead of a list.
 
 ## When tasks run
 
@@ -133,8 +138,10 @@ Lists are kept per instance and account beside what Apps save, on the device
 only: signing out deletes both, and tasks of an account that is not signed in
 do not run. A run uses the account's session and
 reaches what the App reaches when it is open. A 401 in a run ends no
-session, also not when an open App runs the task: nobody is there to sign in
-again, and a captive portal answers so too.
+session: nobody is there to sign in again, and a captive portal answers so
+too. In an open App that holds for each call made while the run is under way,
+also when its answer comes after the run ended; the shell cannot tell the
+user's own calls from the run's then.
 
 Tasks run on a locked device, once it was unlocked since it started. Taps do
 not (`docs/glance.md`): that rule keeps whoever holds a locked phone from
