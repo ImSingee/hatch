@@ -24,5 +24,8 @@ base64 = "0.22"
 # The release NSH verifies its packages with.
 ed25519-dalek = { version = "3", default-features = false }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
+
 [lints]
 workspace = true

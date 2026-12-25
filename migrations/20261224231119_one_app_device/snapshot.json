@@ -1,0 +1,103 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "1f44939e-dd45-4bf6-8bf4-0c0e7a70762f",
+  "prevIds": ["589546e6-e78e-4993-82e9-49478bbdfb1a"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "public",
+        "notification_destinations",
+        "only_app_id"
+      ],
+      "writes": [
+        "s|col|public.notification_destinations.only_app_id",
+        "n|col|public.notification_destinations.only_app_id",
+        "e|col|public.notification_destinations.only_app_id"
+      ],
+      "reads": ["n|tbl|public.notification_destinations", "n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "notification_destinations"],
+      "writes": [
+        "s|fk|public.notification_destinations.notification_destinations_only_app_id_apps_id_fkey",
+        "n|fk|public.notification_destinations.notification_destinations_only_app_id_apps_id_fkey",
+        "e|fk|public.notification_destinations.notification_destinations_only_app_id_apps_id_fkey",
+        "n|con|public.notification_destinations.notification_destinations_only_app_id_apps_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.notification_destinations",
+        "n|sch|public",
+        "n|tbl|public.apps",
+        "n|sch|public",
+        "n|col|public.notification_destinations.only_app_id",
+        "n|col|public.apps.id",
+        "e|uniqueness|public.apps.id"
+      ]
+    },
+    {
+      "statementType": "add_check",
+      "statementTarget": ["table", "public", "notification_destinations"],
+      "writes": [
+        "s|ck|public.notification_destinations.notification_destinations_only_app_check",
+        "n|ck|public.notification_destinations.notification_destinations_only_app_check",
+        "e|ck|public.notification_destinations.notification_destinations_only_app_check",
+        "n|con|public.notification_destinations.notification_destinations_only_app_check"
+      ],
+      "reads": [
+        "n|tbl|public.notification_destinations",
+        "n|sch|public",
+        "n|col|public.notification_destinations.only_app_id",
+        "n|col|public.notification_destinations.type"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_destinations",
+        "name": "only_app_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_destinations",
+        "name": "notification_destinations_only_app_id_apps_id_fkey",
+        "nameExplicit": false,
+        "columns": ["only_app_id"],
+        "schemaTo": "public",
+        "tableTo": "apps",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "notification_destinations",
+        "name": "notification_destinations_only_app_check",
+        "value": "\"notification_destinations\".\"only_app_id\" is null or \"notification_destinations\".\"type\" = 'device'",
+        "entityType": "checks"
+      }
+    }
+  ]
+}
