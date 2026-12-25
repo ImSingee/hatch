@@ -52,8 +52,10 @@ app: {
   `widget` and `live-activity`, and the Android app `alarm`; no shell offers
   any other capability yet. Declare one only when the user asks for it, and
   build the App so it works without it (below).
-- `widget` and `live-activity` are used from the backend:
-  [Home-screen widgets and Live Activities](glance.md).
+- `widget`, `live-activity` and `menu-bar` are used from the backend:
+  [Home-screen widgets, Live Activities and the menu bar](glance.md). The
+  platform side of `menu-bar` works today; Macs draw the item once Hatch for
+  Mac ships its part.
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
 
 ## Granting

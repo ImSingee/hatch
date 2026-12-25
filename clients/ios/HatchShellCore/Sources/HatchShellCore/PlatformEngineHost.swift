@@ -53,7 +53,10 @@ public final class PlatformEngineHost {
 
     /// Calls this host does not serve yet: no engine gets them, whatever
     /// its role, and `hello` lists no capability for them.
-    public static let notServed: Set<HostContract.Call> = [.cameraCapture, .consentsList, .consentsWithdraw]
+    public static let notServed: Set<HostContract.Call> = [
+        .cameraCapture, .consentsList, .consentsWithdraw, .standaloneGet, .standaloneCreate, .standaloneOpen,
+        .standaloneRemove,
+    ]
 
     public let role: HostContract.Role
     private let instances: InstanceHost
@@ -242,7 +245,8 @@ public final class PlatformEngineHost {
             return await services.pushSet(origin, enabled: enabled)
         case .pushOpenSettings:
             return ["opened": await services?.pushOpenSettings() ?? false]
-        case .cameraCapture, .consentsList, .consentsWithdraw:
+        case .cameraCapture, .consentsList, .consentsWithdraw, .standaloneGet, .standaloneCreate, .standaloneOpen,
+            .standaloneRemove:
             throw Refusal(message: "\(call.rawValue) is not handled here.")
         }
     }

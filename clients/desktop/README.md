@@ -322,6 +322,41 @@ not fit what it names does not start, and neither does one with an id this app
 does not know. Everything under "What it keeps" uses that id: the data
 directory, the Keychain service, `host.lock` and the window's place.
 
+Hatch makes one from the App's details in the platform UI
+(`crates/core/src/applications.rs`, `app/src/platform/macos_applications.rs`,
+`macos_icon.rs`):
+
+- It writes the bundle from nothing: `Info.plist`, an icon file drawn from the
+  App's icon or its monogram, and the bytes of the launcher Hatch itself runs.
+  Then it signs the whole bundle ad hoc with the system's `codesign`, which
+  needs no developer tools, and moves it to `~/Applications` in one rename. No
+  file is copied with its attributes, so a quarantined Hatch makes
+  applications that are not.
+- macOS knows an ad hoc signed application by the digest of its contents:
+  Keychain access and the permission to notify hold for that digest. So the
+  bundle has no date and no version of Hatch in it, and making it again
+  changes nothing unless the App's name or icon did, it is damaged, its
+  launcher is for another processor than Hatch's, or `FORM` was raised.
+- Nothing lists the applications. One is found by its bundle id and
+  `HatchOwner`, in `~/Applications` and where LaunchServices knows it, so the
+  user may rename or move it. Hatch replaces and deletes only what passes that
+  check, and follows no link.
+- It is put together in a hidden directory beside its place
+  (`.hatch-making-*`), locked while Hatch works in it. One that a Hatch which
+  ended left behind is cleared the next time one is made, and an application
+  that was aside in it goes back to its place.
+- Only the application itself can read or delete its Keychain items. Before
+  Hatch replaces or removes it, it has it quit and starts its program with
+  `HATCH_DESKTOP_END_SESSION=1`: no window, no question of the system's; it
+  revokes the session, deletes the token and any an unfinished sign-in left,
+  and exits. Hatch starts no program with a quarantine mark so: that one was
+  downloaded, whatever its bundle id says. What its App saved on the
+  Mac stays for the next sign-in, unless the application is removed: then
+  Hatch deletes its data, WebKit storage, caches and preferences too.
+- An application put in the Trash by hand is no longer there for Hatch. Its
+  session and data stay, as those of any app do, and are used again if it is
+  made again; the session can be ended in the web's account settings.
+
 What differs from Hatch itself (`docs/platform-ui-host.md`, "The application
 of one App"):
 

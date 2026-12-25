@@ -2052,6 +2052,20 @@ export function cliClient(transport: Transport) {
             nextCursor: page.nextCursor ?? null,
           };
         },
+        menuBar: async (input: { id: string }) => {
+          const [item] = (await apps.listMenuBarItems(input)).items;
+          return {
+            item: item
+              ? {
+                  appId: item.appId,
+                  slug: item.slug,
+                  name: item.name,
+                  document: item.document ?? null,
+                  updatedAt: item.updatedAt,
+                }
+              : null,
+          };
+        },
         activities: async (input: {
           id: string;
           state?: 'active' | 'ended';

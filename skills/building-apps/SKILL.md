@@ -726,10 +726,11 @@ Read only the reference relevant to the requested capability:
   `native.supports(id)`, and the device consent sensitive ones need.
 - [Alarms](references/alarms.md): alarms a native App rings on the phone,
   with the App closed and the phone silent.
-- [Home-screen widgets and Live Activities](references/glance.md): layouts
-  a native App's backend sends with `@hatch/app/glance` (TSX with the
-  `@jsxImportSource @hatch/app/glance` pragma), pushed to phones, and taps
-  handled with `onGlanceAction`.
+- [Home-screen widgets, Live Activities and the macOS menu
+  bar](references/glance.md): layouts a native App's backend sends with
+  `@hatch/app/glance` (TSX with the `@jsxImportSource @hatch/app/glance`
+  pragma), drawn by phones and Macs, and taps handled with
+  `onGlanceAction`.
 - [Web frontend](references/frontend-web.md): React SPA (web runtime) with
   Router/Query, Connect clients and App-scoped browser storage; keyboard
   shortcuts.

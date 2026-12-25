@@ -342,6 +342,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
       },
     },
     commands: null,
+    standalone: null,
     links: picker
       ? null
       : {
