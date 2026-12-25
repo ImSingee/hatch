@@ -5,6 +5,7 @@
  * flavoured, raw HTML as text, no formulas or alerts, images as links.
  */
 import { TextView } from 'nsh/base';
+import { readableMarkdown } from '../markdown';
 import type { ContentChild, ContentNode } from './content/catalog.gen';
 import { isNotificationUrl } from './content/url.gen';
 
@@ -193,7 +194,7 @@ function blocks(children: readonly Block[]): ContentNode[] {
 
 /** The blocks a Markdown source reads as, before the catalog checks them. */
 export function markdownToBlocks(source: string): ContentNode[] {
-  const document = TextView.parse(source, {
+  const document = TextView.parse(readableMarkdown(source), {
     math: false,
     html: false,
     alerts: false,

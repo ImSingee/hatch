@@ -338,7 +338,7 @@ const definitions: readonly CliCommandDefinition[] = [
     usage:
       'app glance activities <id-or-slug> [--state active|ended|all] [--limit <1-100>] [--cursor <next-cursor>] [--json]',
     description:
-      "List the App's Live Activities, newest first: id, the App's key, state (active or ended; iOS ends an activity 8 hours after it started, and it is then listed as ended; the platform deletes one about 3 days after its end), the current glance document, staleAt, relevance, dismissAt, startedAt, updatedAt and endedAt. --state defaults to active; all lists both. Pages hold --limit activities (default 50); pass the printed nextCursor as --cursor for the next page. Read-only.",
+      "List the App's Live Activities, newest first: id, the App's key, state (active or ended; iOS ends an activity 8 hours after it started, and it is then listed as ended; the platform deletes one about 3 days after its end), the current glance document, staleAt, relevance, dismissAt, startedAt, updatedAt, endedAt and pushAt (the time iOS orders its content by, which can be ahead of the clock; updatedAt is when it changed). --state defaults to active; all lists both. Pages hold --limit activities (default 50); pass the printed nextCursor as --cursor for the next page. Read-only.",
   },
   {
     path: ['app', 'glance', 'end'],
@@ -905,7 +905,8 @@ const definitions: readonly CliCommandDefinition[] = [
   {
     path: ['notification', 'destination', 'list'],
     usage: 'notification destination list',
-    description: 'List devices, webhooks and App destinations.',
+    description:
+      'List devices, webhooks and App destinations. A device marked "only App <slug>" is an iOS app made for that App: it gets the App\'s notifications without a route and no others, so no group, route or send --destination may name it.',
   },
   ...(['enable', 'disable', 'delete'] as const).map((verb) => ({
     path: ['notification', 'destination', verb],

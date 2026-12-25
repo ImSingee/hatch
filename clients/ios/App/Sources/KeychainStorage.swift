@@ -17,6 +17,12 @@ final class KeychainStorage: InstanceStorage {
         records = directory.appendingPathComponent("instances.json")
     }
 
+    /// Whether the list can be read: false when there is one and the device
+    /// was not unlocked since it started.
+    var isReadable: Bool {
+        loadRecords() != nil || !FileManager.default.fileExists(atPath: records.path)
+    }
+
     func loadRecords() -> Data? {
         try? Data(contentsOf: records)
     }

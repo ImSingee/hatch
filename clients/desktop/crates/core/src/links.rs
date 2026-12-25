@@ -5,6 +5,7 @@
 //! `hatch://<path>[?instance=<origin>][#<fragment>]`. Every side runs
 //! `packages/hatch-platform-api/deep-link-vectors.json`.
 
+use crate::apps::is_app_id;
 use crate::apps::web::decode_ascii;
 use crate::origin::instance_origin;
 use std::borrow::Cow;
@@ -132,6 +133,28 @@ pub fn has_screen(path: &str) -> bool {
     }
 }
 
+/// The slug of the App a link's `path` opens (`/app/<slug>`, with a route
+/// perhaps); `None` for any other page, an App's own pages about it too.
+pub fn app_slug(path: &str) -> Option<&str> {
+    let end = path.find(['?', '#']).unwrap_or(path.len());
+    let slug = path[..end].strip_prefix("/app/")?;
+    // The address of the App's own page, which the UI takes for it.
+    let slug = slug.strip_suffix("/embed").unwrap_or(slug);
+    is_app_id(slug).then_some(slug)
+}
+
+/// The `hatch:` link that opens `path` ([`Link::path`]) on `origin`, which
+/// [`parse`] reads back.
+pub fn write(origin: &str, path: &str) -> String {
+    let (page, fragment) = match path.find('#') {
+        Some(at) => path.split_at(at),
+        None => (path, ""),
+    };
+    let named: String = url::form_urlencoded::byte_serialize(origin.as_bytes()).collect();
+    let more = if page.contains('?') { '&' } else { '?' };
+    format!("hatch:/{page}{more}instance={named}{fragment}")
+}
+
 fn length(value: &str) -> usize {
     value.encode_utf16().count()
 }
@@ -228,6 +251,34 @@ mod tests {
     /// The vectors the grammar's own TypeScript, the platform UI and the
     /// phone hosts run: the path this host sends is the one the Web would
     /// open, and the UI has a screen for the paths it says.
+    #[test]
+    fn a_written_link_opens_the_same_page() {
+        for (origin, path) in [
+            ("https://a.example.com", "/app/todo"),
+            ("https://a.example.com:8443", "/app/todo?x=1#/bed/2?y=3"),
+            ("http://localhost:3000", "/notifications/log/n1"),
+            ("https://a.example.com", "/"),
+        ] {
+            assert_eq!(
+                parse(&write(origin, path)),
+                Some(Link {
+                    instance: Some(origin.into()),
+                    path: path.into(),
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn only_an_app_itself_has_a_slug() {
+        assert_eq!(app_slug("/app/todo"), Some("todo"));
+        assert_eq!(app_slug("/app/todo?x=1#/bed/2"), Some("todo"));
+        assert_eq!(app_slug("/app/todo/embed"), Some("todo"));
+        for path in ["/app/todo/manage", "/app/", "/apps", "/", "/app"] {
+            assert_eq!(app_slug(path), None, "{path}");
+        }
+    }
+
     #[test]
     fn reads_every_vector_as_the_shared_grammar_does() {
         let path = concat!(

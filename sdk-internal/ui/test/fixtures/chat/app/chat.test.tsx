@@ -415,3 +415,12 @@ for (const platform of ['ios', 'macos'] as const) {
     expect(viewable()).not.toContain('m39');
   });
 }
+
+test('Markdown nested past reading shows as it is written', async () => {
+  const app = await open('./deep.tsx', { platform: 'ios' });
+  const texts = app.texts();
+  const shown = (text: string) => texts.some((line) => line.trim() === text);
+  for (const word of ['reply', 'question', 'card'])
+    expect(shown(`${'- '.repeat(150)}${word}`)).toBe(true);
+  expect(shown('read')).toBe(true);
+});

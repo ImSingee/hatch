@@ -16,7 +16,7 @@ Design rules, the theme document and the component specification are in
   fetched. `useActiveTheme()` returns it; the browser's light or dark
   preference is not consulted. `THEME_BOOT_SCRIPT` paints the cached ground
   and colour scheme before React mounts; `applyDocumentTheme()` keeps it
-  and `<meta name="theme-color">` (read by the macOS app) current.
+  and `<meta name="theme-color">` current.
   `useSurfaceTheme()` is what App surfaces send their native players.
 - `theme.ts` builds the Mantine theme from a resolved theme
   (`deskThemeFor(resolved)`, one object per theme). A dark theme switches

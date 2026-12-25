@@ -105,6 +105,7 @@ function destination(view: DestinationView) {
           ...view.device,
           userName: none(view.device.userName),
           topic: none(view.device.topic),
+          onlyApp: none(view.device.onlyApp),
         }
       : undefined,
     webhook: none(view.webhook),
@@ -651,6 +652,7 @@ export function registerNotificationApi(router: ConnectRouter) {
                 | 'sandbox'
                 | 'production',
               apnsTopic: input.apnsTopic,
+              appId: input.appId,
               e2eKeyId: input.e2eKeyId,
               e2eKey: input.e2eKey,
             }),

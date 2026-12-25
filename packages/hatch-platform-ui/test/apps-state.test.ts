@@ -43,6 +43,7 @@ const HARVEST: AppSummary = {
   updatedAt: '2026-12-07T08:00:00.000Z',
   iconPath: null,
   live: true,
+  version: 1,
   runtime: 'web',
   hasPage: true,
 };
@@ -57,6 +58,7 @@ const SEEDS: AppSummary = {
   updatedAt: '2026-12-07T09:00:00.000Z',
   iconPath: null,
   live: true,
+  version: 1,
   runtime: 'native',
   hasPage: true,
 };
