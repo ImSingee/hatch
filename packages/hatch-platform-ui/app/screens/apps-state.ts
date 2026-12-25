@@ -217,8 +217,9 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
     refresh,
 
     /** Asks the host to run the App at `route` (`''` its home), unless it
-     * runs or is opening. */
-    open(app: AppSummary, route = '') {
+     * runs or is opening. `latest` reads again what to open, once the App
+     * shows as opening. */
+    open(app: AppSummary, route = '', latest = async () => ({ app, route })) {
       if (!hostApps || !app.live) return;
       if (!needsOpen(untracked(sessions), app.id)) return;
       const attempt = ++attempts;
@@ -232,7 +233,10 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
         !disposed && openingUnder(untracked(sessions), app.id, attempt);
       void track(hostApps, app.id, (cleanup) =>
         earlier
-          .then(() => (current() ? requestFor(app, route) : null))
+          .then(() => (current() ? latest() : null))
+          .then((asked) =>
+            asked && current() ? requestFor(asked.app, asked.route) : null,
+          )
           .then((request) =>
             !request || !current()
               ? null

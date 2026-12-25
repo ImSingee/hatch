@@ -16,7 +16,10 @@ type Listed = { status: string; version: number | null } | null;
 
 /** An instance with another App, and this one as `own` says; `null` as
  * the whole answer: out of reach. */
-function network(own: () => Listed | 'down'): OpenOptions['network'] {
+function network(
+  own: () => Listed | 'down',
+  delay: () => number = () => 0,
+): OpenOptions['network'] {
   const apps = () => {
     const now = own();
     const app = (id: string, name: string, of: NonNullable<Listed>) => ({
@@ -39,7 +42,7 @@ function network(own: () => Listed | 'down'): OpenOptions['network'] {
       if (own() === 'down')
         return { status: 503, body: { code: 'unavailable' } };
       if (request.url.endsWith('/hatch.platform.v1.AppService/ListApps'))
-        return { body: { resources: apps() } };
+        return { body: { resources: apps() }, delay: delay() };
       return { status: 501, body: { code: 'unimplemented' } };
     },
     [`GET ${ORIGIN}/*`]: { status: 404, body: 'Not found' },
@@ -51,6 +54,8 @@ function start(options: {
   signedOut?: boolean;
   /** Time stands still until the test moves it. */
   still?: boolean;
+  /** How long the instance takes to list its Apps, in milliseconds. */
+  delay?: () => number;
 }): Promise<App> {
   let sessions = 0;
   return open('./main.tsx', {
@@ -60,6 +65,7 @@ function start(options: {
     ...(options.still ? { clock: {} } : {}),
     network: network(
       options.own ?? (() => ({ status: 'deployed', version: 4 })),
+      options.delay,
     ),
     host: {
       handlers: {
@@ -187,6 +193,39 @@ test('offers a newer version once, and never the one that runs', async () => {
   await app.host.send('hatch.host.link.open', { path: '/app/seed-swap' });
   await readAgain();
   await app.waitFor(offer);
+});
+
+test('says at once that it opens, on an instance that takes its time', async () => {
+  let version = 4;
+  let delay = 0;
+  const app = await start({
+    own: () => ({ status: 'deployed', version }),
+    still: true,
+    delay: () => delay,
+  });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.host.send('hatch.host.apps.closed', {
+    sessionId: 's1',
+    reason: 'crashed',
+  });
+  await app.waitFor('text:Seed swap stopped unexpectedly');
+  delay = 20_000;
+  version = 5;
+  await app.press('text:Open');
+  await app.waitFor('text:Opening Seed swap');
+  await app.press('text:Cancel');
+  await app.waitFor('text:Open');
+  await app.clock?.runFor(20_000);
+  expect(calls(app, 'apps.open')).toHaveLength(1);
+
+  await app.host.send('hatch.host.link.open', { path: '/app/seed-swap#/bed' });
+  await app.waitFor('text:Opening Seed swap');
+  await app.clock?.runFor(40_000);
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  expect(calls(app, 'apps.open')[1].route).toBe('/bed');
+  // What it read meanwhile is the version it runs.
+  await app.clock?.runFor(60_000);
+  expect(app.shows('text:A new version of Seed swap is available')).toBe(false);
 });
 
 test('leaves the route of a link to another App alone', async () => {
