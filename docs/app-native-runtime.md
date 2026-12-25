@@ -59,6 +59,9 @@ dependency-free modules it imports), copied into `src/card/content/*.gen.ts`
 by `sdk-internal/ui/scripts/generate.ts` because a source-form SDK ships
 only its `src/`; `<Markdown>` inside a card is read with NSH's
 `TextView.parse` and mapped to the blocks the platform's remark reader makes.
+Markdown with more than 100 lists and quotes in each other shows as it is
+written, here and in the chat components (`src/markdown.ts`): NSH's reader
+takes about the cube of their number.
 The `card` fixture of `sdk-internal/ui/test/nsh.test.ts` holds every
 notification example to the outline the platform derives
 (`notification-content-outline.ts`) on every look.

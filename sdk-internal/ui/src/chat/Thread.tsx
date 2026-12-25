@@ -15,6 +15,7 @@ import { byLook, mobileLook } from '../core/env';
 import { CHAT_FOLLOW_THRESHOLD } from '../core/metrics';
 import { heldLoad } from '../display/List';
 import { Spinner } from '../display/Spinner';
+import { readableMarkdown } from '../markdown';
 import { mentionText, splitMentions } from './mentions';
 import type { ComposerMention } from './mentions';
 
@@ -321,7 +322,7 @@ export function ChatMessage(props: ChatMessageProps): JSX.Element {
         <View class="self-stretch items-start gap-2">
           <TextView
             class="self-stretch"
-            markdown={props.text}
+            markdown={readableMarkdown(props.text)}
             options={{ streaming: props.streaming === true }}
             classes={{ root: REPLY.root }}
             selectable

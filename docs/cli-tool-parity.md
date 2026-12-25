@@ -237,7 +237,9 @@ Notifications → iOS push keys (`ListApnsCredentials`, `CreateApnsCredential`,
 `ReplaceApnsCredential`, `DeleteApnsCredential`): every field the form sets is a
 flag, and the `.p8` key is read from `--key-file`. The default key comes from the
 build or `HATCH_APNS_*` and is read-only in both. No operation is bound to a
-device: a phone names only its own app, in `RegisterDevice`.
+device: a phone names only its own app, in `RegisterDevice`. The same call says
+that an app is made for one App (`app_id`), which only that app can know;
+`notification destination list` shows it ("only App <slug>").
 
 `notification list --order activity` lists in the web timeline's order (last
 push or content/alerting edit first) and prints that time; it uses the same
