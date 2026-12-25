@@ -90,6 +90,38 @@ describe('model catalog refresh', () => {
     expect(activeCatalog().source.generatedAt).toBe('2099-01-01T00:00:00.000Z');
   });
 
+  it('gives server functions the catalog the background refresh downloaded', async () => {
+    // The production build bundles Nitro's plugins, which run the refresh,
+    // apart from the server functions: each has its own copy of the module.
+    vi.resetModules();
+    const requests = await import('./index');
+    expect(requests.bundledCatalog()).not.toBe(bundledCatalog());
+
+    fetchMock.mockResolvedValueOnce(respond(newerUpstream()));
+    expect((await refreshModelCatalog()).outcome).toBe('updated');
+    expect(requests.catalogModel('openai', 'gpt-next')).toBeDefined();
+
+    // Back on the bundled data, each copy still recognizes its own snapshot.
+    setActiveCatalog(bundledCatalog());
+    expect(requests.activeCatalog()).toBe(requests.bundledCatalog());
+  });
+
+  it('uses the stored catalog when a check finds the file unchanged', async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond(newerUpstream(), { headers: { etag: '"v2"' } }),
+    );
+    await refreshModelCatalog();
+    // This process has not loaded the copy another one stored.
+    setActiveCatalog(bundledCatalog());
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 304 }));
+    const { outcome, status } = await refreshModelCatalog();
+    expect(outcome).toBe('unchanged');
+    expect(status.source).toBe('downloaded');
+    expect(
+      activeCatalog().models.openai.some((model) => model.id === 'gpt-next'),
+    ).toBe(true);
+  });
+
   it('keeps the catalog in use and records why when the data is bad', async () => {
     for (const body of [
       'not json',
