@@ -55,8 +55,8 @@ impl Known {
 struct Failed {
     /// Its row's.
     label: String,
-    /// The App has to be opened again before it can work.
-    opened_before: bool,
+    /// What the user can do about it, if anything.
+    help: Option<String>,
 }
 
 #[derive(Default)]
@@ -311,7 +311,7 @@ impl<S: Shell> Host<S> {
     /// The user pressed a row of the item `tag` names. Any thread.
     pub fn menu_bar_pressed(self: &Arc<Self>, tag: &ItemTag, press: Press) {
         let app = &tag.app_id;
-        let (engine, slug) = {
+        let (engine, slug, name) = {
             let mut state = self.state();
             // The menu may have stood open while the item went.
             let shown = state.shown();
@@ -325,11 +325,11 @@ impl<S: Shell> Host<S> {
             else {
                 return;
             };
-            let slug = item.slug.clone();
+            let (slug, name) = (item.slug.clone(), item.name.clone());
             if state.bar.failed.remove(app).is_some() {
                 self.show_menu_bar(&mut state);
             }
-            (engine, slug)
+            (engine, slug, name)
         };
         match press {
             Press::Hide => self.set_menu_bar_item(app, false),
@@ -355,11 +355,14 @@ impl<S: Shell> Host<S> {
                     let mut state = host.state();
                     let known = state.bar.known.as_ref();
                     if known.is_some_and(|it| it.origin == origin) {
-                        let opened_before = why.code == OpenFailure::OPENED_BEFORE;
-                        let failed = Failed {
-                            label,
-                            opened_before,
+                        // In its own application the App runs until that quits.
+                        let way = match host.info.app {
+                            Some(_) => "quit",
+                            None => "close",
                         };
+                        let help = (why.code == OpenFailure::OPENED_BEFORE)
+                            .then(|| format!("{way} {name} and open it again"));
+                        let failed = Failed { label, help };
                         state.bar.failed.insert(app_id, failed);
                         host.show_menu_bar(&mut state);
                     }
@@ -492,15 +495,10 @@ impl Bar {
         if self.offline {
             menu.push(RowItem::text("Not connected".into()));
         }
-        if let Some(Failed {
-            label,
-            opened_before,
-        }) = self.failed.get(&item.app_id)
-        {
-            let help = match opened_before {
-                true => format!(": close {} and open it again", item.name),
-                false => String::new(),
-            };
+        if let Some(Failed { label, help }) = self.failed.get(&item.app_id) {
+            let help = help
+                .as_ref()
+                .map_or(String::new(), |help| format!(": {help}"));
             menu.push(RowItem::text(format!("“{label}” failed{help}")));
         }
         menu.push(RowItem::button(

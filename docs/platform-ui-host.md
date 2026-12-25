@@ -1386,7 +1386,8 @@ null
   else to an engine without a window; a row with a route opens the App in the
   window. "Taps" in `docs/glance.md` has the rules. One that fails leaves a row
   that says so until the next press. An App that runs since before the grant
-  refuses its actions, and the row says to close it and open it again.
+  refuses its actions, and the row says to close it (in its own application, to
+  quit it) and open it again.
 - **An application of one App** draws its App's item while it runs signed in,
   and Hatch leaves that item to it (`elsewhere`, and the UI's switch for it is
   disabled): it holds a lock in its data directory, which

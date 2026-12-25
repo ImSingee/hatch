@@ -495,17 +495,20 @@ fn a_press_runs_the_action_and_says_when_it_failed() {
 
 #[test]
 fn an_app_open_since_before_the_grant_is_to_be_opened_again() {
-    let it = Bars::with(answers(&[item("water", "5")]));
-    it.shows(&["5"]);
-    let keys = crate::trust::tests::Keys::new();
-    keys.serve_app(&it.stub, "water", 4);
-    let opened = it.call(APPS_OPEN, json!({ "appId": "water", "slug": "water", "runtime": "native", "surface": "app", "route": "" }));
-    assert!(opened["sessionId"].is_string(), "{opened}");
-    it.grant();
-    it.action();
-    it.f.wait_until("the failure", |_| {
-        it.own_rows() == ["“Add” failed: close WATER and open it again", "Open WATER"]
-    });
+    // In its own application the App runs until that quits.
+    for (own, way) in [(None, "close"), (Some("water"), "quit")] {
+        let it = Bars::of(own, answers(&[item("water", "5")]));
+        it.shows(&["5"]);
+        let keys = crate::trust::tests::Keys::new();
+        keys.serve_app(&it.stub, "water", 4);
+        let opened = it.call(APPS_OPEN, json!({ "appId": "water", "slug": "water", "runtime": "native", "surface": "app", "route": "" }));
+        assert!(opened["sessionId"].is_string(), "{opened}");
+        it.grant();
+        it.action();
+        it.f.wait_until("the failure", |_| {
+            it.own_rows()[0] == format!("“Add” failed: {way} WATER and open it again")
+        });
+    }
 }
 
 /// The application of one App has its App's item while it runs signed in.
