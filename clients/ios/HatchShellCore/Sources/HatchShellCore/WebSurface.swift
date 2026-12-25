@@ -207,6 +207,12 @@ public struct WebSurface: Sendable {
         return parts.count > 4 && parts[4] == "hook"
     }
 
+    /// Whether the load of `value` in the view's own window can only bring a
+    /// file: `answer` lets nothing but the view's pages take their place.
+    public func awaitsFile(_ value: String) -> Bool {
+        ready && ownPath(value) != nil && !isOwnPage(value)
+    }
+
     /// What becomes of the answer to a load the view allowed.
     public enum Answer: Equatable, Sendable {
         case show, save, drop
@@ -221,7 +227,7 @@ public struct WebSurface: Sendable {
         asked: Bool = false
     ) -> Answer {
         guard ready else { return .show }
-        if isTopFrame, ownPath(value) != nil, !isOwnPage(value) {
+        if isTopFrame, awaitsFile(value) {
             if status == 204 || status == 205 { return .drop }
             // Its failure says why there is no file.
             return status >= 400 || asked || DownloadFile.isFile(disposition: disposition, type: type) ? .save : .drop

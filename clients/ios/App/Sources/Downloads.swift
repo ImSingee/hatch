@@ -19,7 +19,7 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
     nonisolated static let quiet: UInt64 = 700_000_000
 
     /// One download, under way or waiting for the user to save it.
-    private final class Item {
+    fileprivate final class Item {
         let origin: String
         /// Holds the file alone, so it keeps its own name.
         let directory: URL
@@ -87,9 +87,33 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
 
     // MARK: - What a page downloads
 
-    /// Takes over what WebKit downloads for a page of `origin`.
-    func take(_ download: WKDownload, from origin: String) {
-        guard let item = begin(origin) else { return download.cancel() }
+    /// A file a page asked for by a load, which WebKit takes for a page
+    /// until the instance answers.
+    struct Awaited { fileprivate let item: Item }
+
+    /// Shows the load of a file from `origin` as a download that runs; `stop`
+    /// ends the load. Nil when no more may run: the answer decides then.
+    func expect(from origin: String, stop: @escaping () -> Void) -> Awaited? {
+        guard let item = begin(origin) else { return nil }
+        item.stop = stop
+        return Awaited(item: item)
+    }
+
+    /// The load ended without a file, for the reason `why` if it failed.
+    func end(_ awaited: Awaited, why: String? = nil) {
+        let item = awaited.item
+        guard running.contains(where: { $0 === item }) else { return }
+        item.stop = {}
+        if let why { return failed(item, nil, why) }
+        discard([item])
+        settle()
+    }
+
+    /// Takes over what WebKit downloads for a page of `origin`: the file it
+    /// waited for (`awaited`), unless the user gave that up.
+    func take(_ download: WKDownload, from origin: String, awaited: Awaited? = nil) {
+        if let awaited, !running.contains(where: { $0 === awaited.item }) { return download.cancel() }
+        guard let item = awaited?.item ?? begin(origin) else { return download.cancel() }
         item.stop = { download.cancel() }
         web[ObjectIdentifier(download)] = item
         download.delegate = self
