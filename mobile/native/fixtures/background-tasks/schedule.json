@@ -1,0 +1,820 @@
+{
+  "about": "The rule by which every phone shell picks background tasks (docs/background-tasks.md, \"When tasks run\"). Times are Unix milliseconds; an absent field is unset, absent failures are 0. `expected` is the task `next` picks and `wake` when the system should give time next. `started` is the record saved before a run, `outcomes` that record after it, and `merge` an App's records after it registered its whole list again.",
+  "next": [
+    {
+      "name": "nothing registered",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": [],
+      "entries": [],
+      "expected": null,
+      "wake": null
+    },
+    {
+      "name": "a new task waits its interval first",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 60,
+            "registeredAt": 1799999400000
+          }
+        }
+      ],
+      "expected": null,
+      "wake": 1800003000000
+    },
+    {
+      "name": "due exactly now",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 60,
+            "registeredAt": 1799996400000
+          }
+        }
+      ],
+      "expected": {
+        "instance": "https://a.example",
+        "appId": "app1",
+        "name": "sync"
+      },
+      "wake": 1800000000000
+    },
+    {
+      "name": "counted from the start of the last run",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799998200000
+          }
+        }
+      ],
+      "expected": null,
+      "wake": 1800001800000
+    },
+    {
+      "name": "the longest overdue first, across instances",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "first",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799994600000
+          }
+        },
+        {
+          "instance": "https://b.example",
+          "appId": "app2",
+          "task": {
+            "name": "second",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799988000000
+          }
+        }
+      ],
+      "expected": {
+        "instance": "https://b.example",
+        "appId": "app2",
+        "name": "second"
+      },
+      "wake": 1800000000000
+    },
+    {
+      "name": "one tried since waits behind",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://down.example",
+          "appId": "app1",
+          "task": {
+            "name": "down",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799946000000,
+            "triedAt": 1799998800000
+          }
+        },
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799994600000
+          }
+        }
+      ],
+      "expected": {
+        "instance": "https://a.example",
+        "appId": "app1",
+        "name": "sync"
+      },
+      "wake": 1800000000000
+    },
+    {
+      "name": "its turn comes again once it waited longest",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://down.example",
+          "appId": "app1",
+          "task": {
+            "name": "down",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799946000000,
+            "triedAt": 1799998800000
+          }
+        },
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799995800000
+          }
+        }
+      ],
+      "expected": {
+        "instance": "https://down.example",
+        "appId": "app1",
+        "name": "down"
+      },
+      "wake": 1800000000000
+    },
+    {
+      "name": "equal waits go by instance, App and name",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "b",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799996340000
+          }
+        },
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "a",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799996340000
+          }
+        }
+      ],
+      "expected": {
+        "instance": "https://a.example",
+        "appId": "app1",
+        "name": "a"
+      },
+      "wake": 1800000000000
+    },
+    {
+      "name": "one turn each in a window",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "name": "a"
+        }
+      ],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "b",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799996340000
+          }
+        },
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "a",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799996340000
+          }
+        }
+      ],
+      "expected": {
+        "instance": "https://a.example",
+        "appId": "app1",
+        "name": "b"
+      },
+      "wake": 1800000000000
+    },
+    {
+      "name": "an instance that did not answer is left for this window",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": ["https://down.example"],
+      "entries": [
+        {
+          "instance": "https://down.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799970000000
+          }
+        },
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799996340000
+          }
+        }
+      ],
+      "expected": {
+        "instance": "https://a.example",
+        "appId": "app1",
+        "name": "sync"
+      },
+      "wake": 1800000000000
+    },
+    {
+      "name": "too little time left",
+      "now": 1800000000000,
+      "left": 9999,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799994600000
+          }
+        }
+      ],
+      "expected": null,
+      "wake": 1800000000000
+    },
+    {
+      "name": "just enough time left",
+      "now": 1800000000000,
+      "left": 10000,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799994600000
+          }
+        }
+      ],
+      "expected": {
+        "instance": "https://a.example",
+        "appId": "app1",
+        "name": "sync"
+      },
+      "wake": 1800000000000
+    },
+    {
+      "name": "two failures change nothing",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799996340000,
+            "failures": 2
+          }
+        }
+      ],
+      "expected": {
+        "instance": "https://a.example",
+        "appId": "app1",
+        "name": "sync"
+      },
+      "wake": 1800000000000
+    },
+    {
+      "name": "the third doubles the interval",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799996340000,
+            "failures": 3
+          }
+        }
+      ],
+      "expected": null,
+      "wake": 1800003540000
+    },
+    {
+      "name": "the next doubles it again",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799996340000,
+            "failures": 4
+          }
+        }
+      ],
+      "expected": null,
+      "wake": 1800010740000
+    },
+    {
+      "name": "up to a day",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799996340000,
+            "failures": 40
+          }
+        }
+      ],
+      "expected": null,
+      "wake": 1800082740000
+    },
+    {
+      "name": "never shorter than the App asked",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 2880,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799996340000,
+            "failures": 9
+          }
+        }
+      ],
+      "expected": null,
+      "wake": 1800169140000
+    },
+    {
+      "name": "a clock set back does not hold a task",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1800030000000
+          }
+        }
+      ],
+      "expected": {
+        "instance": "https://a.example",
+        "appId": "app1",
+        "name": "sync"
+      },
+      "wake": 1800000000000
+    },
+    {
+      "name": "a skipped task asks for time again a while later",
+      "now": 1800000000000,
+      "left": 27000,
+      "tried": [],
+      "skipping": [],
+      "entries": [
+        {
+          "instance": "https://a.example",
+          "appId": "app1",
+          "task": {
+            "name": "sync",
+            "everyMinutes": 60,
+            "registeredAt": 1799940000000,
+            "startedAt": 1799994600000,
+            "triedAt": 1799999700000
+          }
+        }
+      ],
+      "expected": {
+        "instance": "https://a.example",
+        "appId": "app1",
+        "name": "sync"
+      },
+      "wake": 1800000600000
+    }
+  ],
+  "started": {
+    "before": {
+      "name": "sync",
+      "everyMinutes": 60,
+      "registeredAt": 1799940000000,
+      "startedAt": 1799996400000,
+      "triedAt": 1799996400000,
+      "failures": 2
+    },
+    "at": 1800000000000,
+    "expected": {
+      "name": "sync",
+      "everyMinutes": 60,
+      "registeredAt": 1799940000000,
+      "startedAt": 1800000000000,
+      "triedAt": 1800000000000,
+      "failures": 3,
+      "previous": {
+        "startedAt": 1799996400000,
+        "failures": 2
+      }
+    }
+  },
+  "outcomes": [
+    {
+      "name": "done clears the failures",
+      "before": {
+        "name": "sync",
+        "everyMinutes": 60,
+        "registeredAt": 1799940000000,
+        "startedAt": 1800000000000,
+        "triedAt": 1800000000000,
+        "failures": 3,
+        "previous": {
+          "startedAt": 1799996400000,
+          "failures": 2
+        }
+      },
+      "startedAt": 1800000000000,
+      "endedAt": 1800000004000,
+      "outcome": "done",
+      "expected": {
+        "name": "sync",
+        "everyMinutes": 60,
+        "registeredAt": 1799940000000,
+        "startedAt": 1800000000000,
+        "triedAt": 1800000004000,
+        "failures": 0,
+        "lastRun": {
+          "startedAt": 1800000000000,
+          "endedAt": 1800000004000,
+          "outcome": "done"
+        }
+      }
+    },
+    {
+      "name": "failed adds one",
+      "before": {
+        "name": "sync",
+        "everyMinutes": 60,
+        "registeredAt": 1799940000000,
+        "startedAt": 1800000000000,
+        "triedAt": 1800000000000,
+        "failures": 3,
+        "previous": {
+          "startedAt": 1799996400000,
+          "failures": 2
+        }
+      },
+      "startedAt": 1800000000000,
+      "endedAt": 1800000004000,
+      "outcome": "failed",
+      "expected": {
+        "name": "sync",
+        "everyMinutes": 60,
+        "registeredAt": 1799940000000,
+        "startedAt": 1800000000000,
+        "triedAt": 1800000004000,
+        "failures": 3,
+        "lastRun": {
+          "startedAt": 1800000000000,
+          "endedAt": 1800000004000,
+          "outcome": "failed"
+        }
+      }
+    },
+    {
+      "name": "so does no answer in time",
+      "before": {
+        "name": "sync",
+        "everyMinutes": 60,
+        "registeredAt": 1799940000000,
+        "startedAt": 1800000000000,
+        "triedAt": 1800000000000,
+        "failures": 3,
+        "previous": {
+          "startedAt": 1799996400000,
+          "failures": 2
+        }
+      },
+      "startedAt": 1800000000000,
+      "endedAt": 1800000004000,
+      "outcome": "timedOut",
+      "expected": {
+        "name": "sync",
+        "everyMinutes": 60,
+        "registeredAt": 1799940000000,
+        "startedAt": 1800000000000,
+        "triedAt": 1800000004000,
+        "failures": 3,
+        "lastRun": {
+          "startedAt": 1800000000000,
+          "endedAt": 1800000004000,
+          "outcome": "timedOut"
+        }
+      }
+    },
+    {
+      "name": "skipped leaves it due, and its failures",
+      "before": {
+        "name": "sync",
+        "everyMinutes": 60,
+        "registeredAt": 1799940000000,
+        "startedAt": 1800000000000,
+        "triedAt": 1800000000000,
+        "failures": 3,
+        "previous": {
+          "startedAt": 1799996400000,
+          "failures": 2
+        }
+      },
+      "startedAt": 1800000000000,
+      "endedAt": 1800000004000,
+      "outcome": "skipped",
+      "expected": {
+        "name": "sync",
+        "everyMinutes": 60,
+        "registeredAt": 1799940000000,
+        "startedAt": 1799996400000,
+        "triedAt": 1800000004000,
+        "failures": 2
+      }
+    },
+    {
+      "name": "a first run that was skipped",
+      "before": {
+        "name": "sync",
+        "everyMinutes": 60,
+        "registeredAt": 1799940000000,
+        "startedAt": 1800000000000,
+        "triedAt": 1800000000000,
+        "failures": 1,
+        "previous": {
+          "failures": 0
+        }
+      },
+      "startedAt": 1800000000000,
+      "endedAt": 1800000004000,
+      "outcome": "skipped",
+      "expected": {
+        "name": "sync",
+        "everyMinutes": 60,
+        "registeredAt": 1799940000000,
+        "triedAt": 1800000004000
+      }
+    }
+  ],
+  "merge": [
+    {
+      "name": "a name that stays keeps its times and failures; one left out goes; a new one starts now",
+      "before": [
+        {
+          "name": "outbox",
+          "everyMinutes": 60,
+          "registeredAt": 1799946000000,
+          "startedAt": 1799997000000,
+          "triedAt": 1799997000000,
+          "failures": 4
+        },
+        {
+          "name": "gone",
+          "everyMinutes": 30,
+          "registeredAt": 1799946000000
+        }
+      ],
+      "declared": [
+        {
+          "name": "news",
+          "everyMinutes": 180
+        },
+        {
+          "name": "outbox",
+          "everyMinutes": 15
+        }
+      ],
+      "newDeployment": false,
+      "at": 1800000000000,
+      "expected": [
+        {
+          "name": "news",
+          "everyMinutes": 180,
+          "registeredAt": 1800000000000
+        },
+        {
+          "name": "outbox",
+          "everyMinutes": 15,
+          "registeredAt": 1799946000000,
+          "startedAt": 1799997000000,
+          "triedAt": 1799997000000,
+          "failures": 4
+        }
+      ]
+    },
+    {
+      "name": "a new deployment clears the failures only",
+      "before": [
+        {
+          "name": "outbox",
+          "everyMinutes": 60,
+          "registeredAt": 1799946000000,
+          "startedAt": 1799997000000,
+          "triedAt": 1799997000000,
+          "failures": 4
+        },
+        {
+          "name": "gone",
+          "everyMinutes": 30,
+          "registeredAt": 1799946000000
+        }
+      ],
+      "declared": [
+        {
+          "name": "outbox",
+          "everyMinutes": 60
+        }
+      ],
+      "newDeployment": true,
+      "at": 1800000000000,
+      "expected": [
+        {
+          "name": "outbox",
+          "everyMinutes": 60,
+          "registeredAt": 1799946000000,
+          "startedAt": 1799997000000,
+          "triedAt": 1799997000000,
+          "failures": 0
+        }
+      ]
+    },
+    {
+      "name": "also those a run under way goes back to",
+      "before": [
+        {
+          "name": "sync",
+          "everyMinutes": 60,
+          "registeredAt": 1799940000000,
+          "startedAt": 1800000000000,
+          "triedAt": 1800000000000,
+          "failures": 3,
+          "previous": {
+            "startedAt": 1799996400000,
+            "failures": 2
+          }
+        }
+      ],
+      "declared": [
+        {
+          "name": "sync",
+          "everyMinutes": 60
+        }
+      ],
+      "newDeployment": true,
+      "at": 1800000000000,
+      "expected": [
+        {
+          "name": "sync",
+          "everyMinutes": 60,
+          "registeredAt": 1799940000000,
+          "startedAt": 1800000000000,
+          "triedAt": 1800000000000,
+          "failures": 0,
+          "previous": {
+            "startedAt": 1799996400000,
+            "failures": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "an empty list leaves none",
+      "before": [
+        {
+          "name": "outbox",
+          "everyMinutes": 60,
+          "registeredAt": 1799946000000,
+          "startedAt": 1799997000000,
+          "triedAt": 1799997000000,
+          "failures": 4
+        },
+        {
+          "name": "gone",
+          "everyMinutes": 30,
+          "registeredAt": 1799946000000
+        }
+      ],
+      "declared": [],
+      "newDeployment": false,
+      "at": 1800000000000,
+      "expected": []
+    }
+  ]
+}

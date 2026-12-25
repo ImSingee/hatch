@@ -304,6 +304,140 @@ export const native = {
   },
 };
 
+/** What a background task is told of its run. */
+export type BackgroundTaskRun = {
+  name: string;
+  /** When the device ends the run at the latest, in Unix milliseconds. */
+  deadline: number;
+};
+
+export type BackgroundTask = {
+  /**
+   * The least time between two runs: 15 to 10080 whole minutes. The device
+   * decides when it really runs, often much later.
+   */
+  everyMinutes: number;
+  /** Await everything it does, `Storage` writes included. */
+  run: (run: BackgroundTaskRun) => void | Promise<void>;
+};
+
+const BACKGROUND_TASK = 'background-task';
+
+function backgroundTaskRequest(
+  value: unknown,
+): (BackgroundTaskRun & { requestId: string }) | null {
+  const request = value as Record<string, unknown> | null | undefined;
+  return typeof request?.requestId === 'string' &&
+    typeof request.name === 'string' &&
+    typeof request.deadline === 'number'
+    ? {
+        requestId: request.requestId,
+        name: request.name,
+        deadline: request.deadline,
+      }
+    : null;
+}
+
+/**
+ * The App's background tasks on this device, by name (letters, digits, `-`
+ * and `_`; at most 8): its whole list, which replaces the one before. Call
+ * it once, first thing at startup, and skip rendering when it returns
+ * `true`: the device started this engine, without a window, for a task. An
+ * App that is open when a task is due runs it where it is.
+ *
+ * Needs the native capability `background-task`; elsewhere (the web player)
+ * it does nothing and returns `false`. A device may end a run at any time,
+ * also after a request left and before the App noted it: see
+ * "Background tasks" in the native capabilities reference.
+ */
+export function backgroundTasks(
+  tasks: Record<string, BackgroundTask>,
+): boolean {
+  const surface = host.params.surface;
+  const started = surface === BACKGROUND_TASK;
+  // A Desk widget's engine or a glance button's: neither runs tasks.
+  if (surface !== undefined && !started) return false;
+
+  const list = {
+    tasks: Object.entries(tasks).map(([name, { everyMinutes }]) => ({
+      name,
+      triggers: [{ kind: 'interval', everyMinutes }],
+    })),
+  };
+  const set = () =>
+    callHost('hatch.native.background-task.set', list).then(
+      () => undefined,
+      (error) => console.warn('Background tasks were not registered:', error),
+    );
+  const run = async (value: unknown, listed?: Promise<void>) => {
+    const request = backgroundTaskRequest(value);
+    if (!request) return;
+    const { requestId, name, deadline } = request;
+    const tell = (method: string, args: object) =>
+      callHost(`hatch.native.background-task.${method}`, args).catch(
+        () => undefined,
+      );
+    void tell('started', { requestId });
+    let ok = true;
+    try {
+      // One the App no longer has is off the list by now.
+      if (Object.hasOwn(tasks, name)) await tasks[name].run({ name, deadline });
+    } catch (error) {
+      ok = false;
+      console.error(`Background task ${name} failed:`, error);
+    }
+    await listed;
+    await tell('done', { requestId, ok });
+  };
+
+  if (started) {
+    void run(host.params.backgroundTask, set());
+    return true;
+  }
+  host.on('hatch.background-task', (payload) => void run(payload));
+  void native.supports(BACKGROUND_TASK).then((offered) => {
+    if (offered) void set();
+  });
+  return false;
+}
+
+/** What the device says about this App's background tasks. */
+export type BackgroundTaskStatus = {
+  /** Whether the device runs background tasks now. */
+  available: boolean;
+  /**
+   * Why not: this shell or grant has none (`unsupported`), the user turned
+   * background refresh off for Hatch (`refresh-off`) or may not turn it on
+   * (`restricted`), or Low Power Mode pauses it (`low-power`).
+   */
+  reason: 'unsupported' | 'refresh-off' | 'restricted' | 'low-power' | null;
+  tasks: {
+    name: string;
+    everyMinutes: number;
+    /** When it may run next, in Unix milliseconds; the device picks later. */
+    dueAt: number;
+    /** Failed runs in a row; from 3 on it runs less often. */
+    failures: number;
+    /** The last run the App did. One the device cut short is not here. */
+    lastRun: {
+      startedAt: number;
+      endedAt: number;
+      outcome: 'done' | 'failed' | 'timedOut';
+    } | null;
+  }[];
+};
+
+/** Whether this App's background tasks run here, and how the last ones went. */
+export async function backgroundTaskStatus(): Promise<BackgroundTaskStatus> {
+  if (!(await native.supports(BACKGROUND_TASK)))
+    return { available: false, reason: 'unsupported', tasks: [] };
+  const { available, reason, tasks } = await native.call<BackgroundTaskStatus>(
+    BACKGROUND_TASK,
+    'status',
+  );
+  return { available, reason, tasks };
+}
+
 /** Map a refused bridge call to the HTTP-style status the data client uses. */
 function dataError(error: unknown): unknown {
   if (!(error instanceof HostCallError)) return error;

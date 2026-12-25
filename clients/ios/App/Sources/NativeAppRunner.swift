@@ -30,6 +30,8 @@ final class NativeAppRunner: ShownRunner {
     private let build: Int
     /// Set for a Desk widget's engine.
     private let widget: WidgetSurface?
+    /// The background task the open App runs.
+    private let task: OpenAppTask
 
     /// What the App's calls change outside it.
     final class Shell: BridgeShell, @unchecked Sendable {
@@ -63,7 +65,10 @@ final class NativeAppRunner: ShownRunner {
             }
         }
         func unauthorized() async {
-            await MainActor.run { if runner?.token.value != nil { unauthorized() } }
+            // A background task's 401 ends no session (`HeadlessShell`).
+            await MainActor.run {
+                if let runner, runner.token.value != nil, !runner.task.running { unauthorized() }
+            }
         }
         /// The deployment is no longer live: the App hears of a newer build.
         func deploymentStale() async {
@@ -79,14 +84,17 @@ final class NativeAppRunner: ShownRunner {
     /// Desk widget `widget`, whose reports go to `report`. `offered` are
     /// the native capabilities this device has. `acted` runs after each
     /// call to the backend of an App with a glance capability: the call may
-    /// have written a widget or a Live Activity.
+    /// have written a widget or a Live Activity. `tasks` keeps the App's
+    /// background tasks; a widget has none.
     init(
-        package: NshPackage, app: AppDescription, route: String, widget: WidgetSurface? = nil, origin: URL,
+        package: NshPackage, app: AppDescription, route: String, widget: WidgetSurface? = nil, instance: String, origin: URL,
         token: String, transport: HTTPTransport, accountDirectory: URL, cacheRoot: URL, offered: Set<String>,
         shell: Shell, report: @escaping @MainActor (WidgetReport) -> Void = { _ in },
-        acted: @escaping @MainActor () -> Void = {}
+        acted: @escaping @MainActor () -> Void = {}, tasks: BackgroundTaskCenter? = nil
     ) throws {
         let box = TokenBox(token)
+        let task = OpenAppTask()
+        self.task = task
         self.token = box
         self.widget = widget
         build = Int(package.info.build)
@@ -97,7 +105,11 @@ final class NativeAppRunner: ShownRunner {
         else { throw AppOpenFailure(AppOpenFailure.notFound, "Not an App id.") }
         bridge = HostBridge(
             origin: origin, scope: scope, credential: { box.value }, transport: transport, shell: shell,
-            offered: offered)
+            offered: offered,
+            capabilityHandlers: tasks.map {
+                let calls = BackgroundTaskCalls(center: $0, origin: instance, token: token, open: task)
+                return [BackgroundTasks.capability: calls]
+            } ?? [:])
         shell.runner = self
         let setup = EngineSetup(
             platform: "ios", route: route, packageBuild: build, appId: app.appId, accountDirectory: accountDirectory,
@@ -166,6 +178,7 @@ final class NativeAppRunner: ShownRunner {
 
     func stop() {
         token.value = nil
+        task.end()
         engine.onError = nil
         engine.removeFromSuperview()
     }
@@ -186,6 +199,11 @@ final class NativeAppRunner: ShownRunner {
     func widgetRefresh(requestId: String) {
         guard widget != nil else { return }
         engine.send(HostEvents.widgetRefresh, ["requestId": requestId])
+    }
+
+    func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult {
+        guard token.value != nil, widget == nil else { return .skipped }
+        return await task.run(request) { engine.send(BackgroundTasks.event, $0) }
     }
 
     var isOnScreen: Bool { engine.isOnScreen }

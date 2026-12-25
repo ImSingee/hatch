@@ -188,11 +188,14 @@ public protocol AppSessionRunner: AnyObject {
     func widgetUnits(_ units: WidgetUnits)
     /// The user refreshed a widget session (`hatch.widget.refresh`).
     func widgetRefresh(requestId: String)
+    /// Has the App that is open run one of its background tasks.
+    func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult
 }
 
 extension AppSessionRunner {
     public func widgetUnits(_ units: WidgetUnits) {}
     public func widgetRefresh(requestId: String) {}
+    public func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult { .skipped }
 }
 
 /// What a widget engine said, for the `widgets.*` events.
@@ -487,6 +490,28 @@ public final class AppSessions {
                 HostContract.Event.widgetsRefreshed.rawValue,
                 ["sessionId": sessionId, "requestId": requestId, "ok": ok])
         }
+    }
+
+    // MARK: - Background tasks
+
+    public enum TaskEngine {
+        /// The App does not run: its task needs an engine of its own.
+        case none
+        /// The App starts now, or the sessions end: no task runs beside it.
+        case busy
+        /// The App runs, on screen or off: it runs the task itself.
+        case open(AppSessionRunner)
+    }
+
+    /// What runs a background task of the App. A session that is past the
+    /// background minutes ends first: iOS may have suspended the app, and
+    /// the timer with it.
+    public func taskEngine(for appId: String) -> TaskEngine {
+        guard !stopped else { return .busy }
+        refreshVisibility(returning: !appActive)
+        let key = "\(appId)\napp"
+        if opening[key] != nil { return .busy }
+        return byKey[key].flatMap { sessions[$0] }.map { .open($0.runner) } ?? .none
     }
 
     // MARK: - Surfaces
