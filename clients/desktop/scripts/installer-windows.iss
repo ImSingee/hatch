@@ -28,9 +28,9 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 SetupMutex={#AppId}.setup
-; A copy that runs is asked to close, as Windows does before it shuts down.
-CloseApplications=yes
-RestartApplications=no
+; Not the Restart Manager's: it closes whatever has the files open, a virus
+; scanner or a system service too where Setup may. See `CloseApp`.
+CloseApplications=no
 ChangesAssociations=yes
 Compression=lzma2/max
 SolidCompression=yes
@@ -68,15 +68,15 @@ const
   PROCESS_QUERY_LIMITED_INFORMATION = $1000;
 
 function FindWindowEx(Parent, After: HWND; ClassName: String; Title: LongWord): HWND;
-  external 'FindWindowExW@user32.dll stdcall uninstallonly';
+  external 'FindWindowExW@user32.dll stdcall';
 function GetWindowThreadProcessId(Window: HWND; var Process: LongWord): LongWord;
-  external 'GetWindowThreadProcessId@user32.dll stdcall uninstallonly';
+  external 'GetWindowThreadProcessId@user32.dll stdcall';
 function OpenProcess(Access: LongWord; Inherit: BOOL; Process: LongWord): THandle;
-  external 'OpenProcess@kernel32.dll stdcall uninstallonly';
+  external 'OpenProcess@kernel32.dll stdcall';
 function QueryFullProcessImageName(Process: THandle; Flags: LongWord; Name: String; var Size: LongWord): BOOL;
-  external 'QueryFullProcessImageNameW@kernel32.dll stdcall uninstallonly';
+  external 'QueryFullProcessImageNameW@kernel32.dll stdcall';
 function CloseHandle(Handle: THandle): BOOL;
-  external 'CloseHandle@kernel32.dll stdcall uninstallonly';
+  external 'CloseHandle@kernel32.dll stdcall';
 
 function ProgramPath: String;
 begin
@@ -132,8 +132,8 @@ begin
   end;
 end;
 
-{ Setup closes a copy that runs by itself, Uninstall does not. }
-procedure CloseApp;
+{ Closes the app, and no other program. False where it still runs. }
+function CloseApp: Boolean;
 var
   Tries: Integer;
 begin
@@ -145,8 +145,20 @@ begin
         Sleep(100);
     if Runs and (SuppressibleMsgBox('{#AppTitle} is still running. Quit it, then try again.',
       mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY) then
-      Abort;
+      Break;
   end;
+  Result := not Runs;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '{#AppTitle} is still running. Quit it, then start Setup again.';
+  if Runs then
+    if SuppressibleMsgBox('{#AppTitle} is running. Setup closes it to go on.',
+      mbConfirmation, MB_OKCANCEL, IDOK) <> IDOK then
+      Exit;
+  if CloseApp then
+    Result := '';
 end;
 
 { Whether `Key` starts this program, not another copy's. }
@@ -177,7 +189,7 @@ end;
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 begin
   case Step of
-    usAppMutexCheck: CloseApp;
+    usAppMutexCheck: if not CloseApp then Abort;
     usPostUninstall: Unregister;
   end;
 end;
