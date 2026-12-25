@@ -30,12 +30,14 @@ export NSH_CACHE="$work/cache"
 "$nsh" keygen "$work/keys/root" > /dev/null
 release="$("$nsh" keygen "$work/keys/release" | sed -n 's/^key \([0-9a-f]*\):.*/\1/p')"
 "$nsh" certify --root "$work/keys/root.secret" --key "$work/keys/release.pub" \
-  --apps 'dev.hatch.test.*' --days 1 --out "$work/keys/release.cert" > /dev/null
+  --apps 'dev.hatch.test.*' --apps dev.hatch.app.leaf --days 1 --out "$work/keys/release.cert" > /dev/null
 cp "$work/keys/root.pub" "$assets/root.pub"
 
-publish() { # <fixture directory> <package name>
-  (cd "$1" && "$nsh" publish --key "$work/keys/release.secret" --cert "$work/keys/release.cert" \
-    --source-map none --out "$assets/$2.nshpkg" .)
+publish() { # <fixture directory> <package name> [nsh publish options]
+  from="$1" name="$2"
+  shift 2
+  (cd "$from" && "$nsh" publish --key "$work/keys/release.secret" --cert "$work/keys/release.cert" \
+    --source-map none --out "$assets/$name.nshpkg" "$@" .)
 }
 
 # The grant probe, declaring the built-in platform UI's capabilities.
@@ -65,6 +67,11 @@ for app in glance-action background-task; do
   publish "$work/$app" "$app"
 done
 
+# An App (id `leaf`) at two builds.
+cp -R "$android/app/src/androidTest/fixtures/late-asset" "$work/late-asset"
+publish "$work/late-asset" leaf-1 --build 1
+publish "$work/late-asset" leaf-2 --build 2
+
 # Pages made with the platform UI's own components.
 for page in first-frame a11y-tree; do
   (cd "$android/../.." && pnpm --silent exec tsx \
@@ -74,8 +81,7 @@ done
 
 # The trust store's verdicts: a newer build of the same package, and a
 # revocation list from the root that revokes the release key.
-(cd "$work/parts-probe" && "$nsh" publish --key "$work/keys/release.secret" --cert "$work/keys/release.cert" \
-  --source-map none --build 2 --out "$assets/parts-probe-2.nshpkg" .)
+publish "$work/parts-probe" parts-probe-2 --build 2
 "$nsh" revoke --root "$work/keys/root.secret" --key "$release" --sequence 1 \
   --out "$assets/revocations.json" > /dev/null
 

@@ -42,12 +42,12 @@ final class NativeAppRunner: ShownRunner {
         let themeJSON: @MainActor () -> String?
         let unauthorized: @MainActor () -> Void
         let describe: @Sendable () async -> AppDescription?
-        let navigate: @MainActor (String, String) -> Void
+        let navigate: @MainActor (String, String) -> OpenAppResult
 
         init(
             themeJSON: @escaping @MainActor () -> String?, unauthorized: @escaping @MainActor () -> Void,
             describe: @escaping @Sendable () async -> AppDescription?,
-            navigate: @escaping @MainActor (String, String) -> Void
+            navigate: @escaping @MainActor (String, String) -> OpenAppResult
         ) {
             self.themeJSON = themeJSON
             self.unauthorized = unauthorized
@@ -60,12 +60,8 @@ final class NativeAppRunner: ShownRunner {
         func setTitle(_ title: String?) async {}
         func setRoute(_ route: String) async {}
         /// The platform UI opens the App (`apps.navigate`).
-        func openApp(slug: String, route: String) async -> Bool {
-            await MainActor.run {
-                guard runner?.token.value != nil else { return false }
-                navigate(slug, route)
-                return true
-            }
+        func openApp(slug: String, route: String) async -> OpenAppResult {
+            await MainActor.run { runner?.token.value == nil ? .unavailable : navigate(slug, route) }
         }
         func unauthorized() async {
             // A background task's 401 ends no session (`HeadlessShell`).

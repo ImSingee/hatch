@@ -28,6 +28,7 @@ import dev.hatch.app.core.HeadlessEngineSpec
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostCalls
 import dev.hatch.app.core.NativeGrants
+import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.PlatformException
 import dev.hatch.app.core.whileUnlocked
 import dev.hatch.app.glance.await
@@ -129,8 +130,8 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
         /** The capabilities it is offered, and what answers those it may use, apart from the answer to its request. */
         val offered: Set<String>,
         val handlers: Map<String, NativeCapabilityHandler> = emptyMap(),
-        /** The instance refused the session's token. */
-        val unauthorized: (token: String) -> Unit,
+        /** A session refused in it ends: someone is there to sign in again. */
+        val endsSession: Boolean,
         /** What kept the App from starting. */
         val refused: (Exception) -> Unit = {},
         val started: (Engine) -> Unit = {},
@@ -191,7 +192,7 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
                 account,
                 { token -> InstanceAppSource(origin, token, shell.transport, shell.network) },
                 Glances.offered(app),
-                unauthorized = { token -> main.post { shell.sessionRefused(origin, token) } },
+                endsSession = true,
             )
         // Only while the device is unlocked.
         return GlanceActionDispatcher(launcher(tap).whileUnlocked { Glances.locked(app) }).await(request)
@@ -212,7 +213,7 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
                 { InstanceAppSource(account.origin, it, shell.transport, shell.network, answerMillis = BackgroundSchedule.ANSWER_LIMIT) },
                 setOf(BackgroundTasks.CAPABILITY),
                 mapOf(BackgroundTasks.CAPABILITY to shell.tasks.calls(account, token)),
-                unauthorized = {},
+                endsSession = false,
                 refused = { refused = it },
                 started = { engine = it },
             )
@@ -281,7 +282,7 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
                     throw cancelled
                 } catch (error: Exception) {
                     unclaimed?.close()
-                    if ((error as? PlatformException)?.says("unauthenticated") == true) purpose.unauthorized(token)
+                    if (purpose.endsSession && (error as? PlatformException)?.says("unauthenticated") == true) shell.sessionRefused(purpose.origin, token)
                     purpose.refused(error)
                     val code =
                         when (error) {
@@ -363,10 +364,12 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
 
         override fun setRoute(route: String) {}
 
-        override fun openApp(slug: String, route: String): Boolean = false
+        override fun openApp(slug: String, route: String) = OpenAppResult.Unavailable
 
         override fun unauthorized() {
-            engine.token?.let(purpose.unauthorized)
+            if (!purpose.endsSession) return
+            val token = engine.token ?: return
+            main.post { shell.appsUnauthorized(engine.origin, token) }
         }
 
         override fun deploymentStale() {}

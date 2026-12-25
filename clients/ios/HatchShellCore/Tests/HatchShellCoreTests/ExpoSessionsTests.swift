@@ -86,6 +86,21 @@ final class ExpoSessionsTests: XCTestCase {
         XCTAssertEqual(keychain.left, ["app:no-auth": ["something.else"]])
     }
 
+    func testNamesTheInstancesTheExpoAppKnewTheOneItShowedFirst() throws {
+        let keychain = Keychain()
+        XCTAssertEqual(try ExpoSessions.origins(keychain: keychain), [])
+        keychain.services["app:no-auth"] = [
+            "hatch.mobile.instances.v1": try JSONSerialization.data(
+                withJSONObject: ["https://b.example.test", "https://a.example.test", 7, "not an address"]),
+            "hatch.mobile.active.v1": Data("https://a.example.test".utf8),
+        ]
+        XCTAssertEqual(
+            try ExpoSessions.origins(keychain: keychain), ["https://a.example.test", "https://b.example.test"])
+        // Out of reach is not an empty list.
+        keychain.locked = ["app:no-auth"]
+        XCTAssertThrowsError(try ExpoSessions.origins(keychain: keychain))
+    }
+
     func testTheLastAttemptDeletesASessionWhoseInstanceNeverAnswered() async throws {
         let gone = "https://gone.example.test"
         let keychain = Keychain()

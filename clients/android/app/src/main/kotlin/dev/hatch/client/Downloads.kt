@@ -75,8 +75,8 @@ class Downloads(
     /** What to tell of the downloads a page started while hidden: one failure each, once it shows. */
     private val untold = mutableMapOf<Page, Pair<String?, String>>()
 
-    /** The user was told that no more downloads start, and none did since. */
-    private var saidFull = false
+    /** The pages whose user was told that no more downloads start, and that began none since. */
+    private val saidFull = mutableSetOf<Page>()
 
     /** Another look at whether the hidden pages show is on its way. */
     private var looking = false
@@ -105,11 +105,10 @@ class Downloads(
         val hidden = page?.isOnScreen == false
         if ((running + ready + listOfNotNull(saving)).count { it.page === page } >= MOST) {
             Log.w(TAG, "a download did not start: too many are under way")
-            if (page != null && !saidFull) tell(page, hidden, null, text(R.string.download_too_many))
-            saidFull = true
+            if (page != null && saidFull.add(page)) tell(page, hidden, null, text(R.string.download_too_many))
             return false
         }
-        saidFull = false
+        saidFull -= listOfNotNull(page)
         val item = Item(origin, page, File(directory, UUID.randomUUID().toString()), hidden)
         running += item
         item.job =
@@ -162,6 +161,7 @@ class Downloads(
     /** What [page] started while hidden is not shown any more: it is gone. */
     fun left(page: Page) {
         untold -= page
+        saidFull -= page
         for (item in running.filter { it.page === page && it.hidden }) item.job?.cancel()
         drop(ready.filter { it.page === page && it.hidden })
     }
@@ -298,9 +298,11 @@ class Downloads(
      * Writes [file] into the document [uri] the user picked, and answers why
      * not. It is gone when the app ended, or the user signed out, before they
      * picked. The document may be a file of theirs to write over: only one
-     * that held nothing is taken away again.
+     * that held nothing is taken away again. An address into this app's own
+     * files, which a picker could name too, is none they picked.
      */
     private fun save(file: File?, uri: Uri): Int? {
+        if (!uri.isAnotherApps(context)) return R.string.download_not_saved
         val empty = isEmpty(uri)
         val why =
             if (file?.isFile != true) {
@@ -366,3 +368,7 @@ class Downloads(
         private const val TAG = "HatchDownloads"
     }
 }
+
+/** Whether another app serves what this address of a picker names. Android drops a user's id before the last `@`. */
+internal fun Uri.isAnotherApps(context: Context): Boolean =
+    scheme == "content" && authority?.substringAfterLast('@')?.startsWith(context.packageName) != true

@@ -352,7 +352,17 @@ fn native(start: NativeStart) -> Result<NativeApp, String> {
         channel.handle(name, move |call| {
             let name = call.name().to_owned();
             let data = call.data().clone();
-            bridge.call(&name, &data, Box::new(move |answer| call.resolve(answer)));
+            let reply = Box::new(move |answer| call.resolve(answer));
+            if name != "hatch.nav.open" {
+                return bridge.call(&name, &data, reply);
+            }
+            // Whether the user sees the App now counts, not at the last
+            // check. The surfaces are the main thread's.
+            let bridge = bridge.clone();
+            on_main(Box::new(move || {
+                report_visible();
+                bridge.call(&name, &data, reply);
+            }));
         });
     }
     let mut bundle = start
@@ -1067,6 +1077,15 @@ fn report_visible() {
     if let Some(host) = host.and_then(|host| host.upgrade()) {
         host.apps_visible(&visible);
     }
+}
+
+/// Whether the user can see `session`.
+pub(super) fn on_screen(session: &str) -> bool {
+    APPS.with_borrow(|apps| {
+        apps.shows
+            .iter()
+            .any(|(id, shown)| shown == session && apps.surfaces.get(id).is_some_and(|s| s.seen()))
+    })
 }
 
 /// Takes away the dialogs of web Apps that left the UI's screen while they

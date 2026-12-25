@@ -20,6 +20,7 @@ import dev.hatch.app.core.HttpResponse
 import dev.hatch.app.core.HttpTransport
 import dev.hatch.app.core.NativeConsentStore
 import dev.hatch.app.core.NativeGrants
+import dev.hatch.app.core.OpenAppResult
 import dev.hatch.shell.BackgroundTaskCalls
 import dev.hatch.shell.BackgroundTaskRequest
 import dev.hatch.shell.DeviceAccount
@@ -108,7 +109,7 @@ class BackgroundTaskTest {
                         { emptyMap() },
                         { open -> BackgroundTaskCalls(shell.tasks.host, shell.scope, account, "test", open) },
                     )
-                val calls = NativeAppRunner.Shell({ null }, { ended += instance.asked.get() }, { null }, { _, _ -> }, {}, {}, device)
+                val calls = NativeAppRunner.Shell({ null }, { ended += instance.asked.get() }, { null }, { _, _ -> OpenAppResult.Unavailable }, {}, {}, device)
                 val started = NativeAppRunner(activity, pkg, RunningPackage(task.appId, pkg.build.toInt(), "test"), described, "", null, account.origin, "test", instance, File(app.cacheDir, "task-probe"), app.cacheDir, calls)
                 runner = started
                 (started.view as NshView).handle("hatch.nav.setTitle") { _, reply -> reply.resolve(mapOf("ok" to true)).also { ready.countDown() } }

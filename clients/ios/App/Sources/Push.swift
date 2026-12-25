@@ -96,7 +96,13 @@ final class PushDevice: PushPlatform {
             ? "production" : "sandbox"
     }
 
-    func deviceName() -> String { UIDevice.current.name }
+    /// The name the user gave the device where the system tells it, else
+    /// (since iOS 16 it answers "iPhone" for every one) its model's.
+    func deviceName() -> String {
+        let device = UIDevice.current
+        guard device.name == device.model else { return device.name }
+        return DeviceModel.name(DeviceModel.identifier) ?? device.name
+    }
 
     func permission() async -> PushPermission {
         switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
@@ -414,12 +420,14 @@ final class PushController: NSObject, UNUserNotificationCenterDelegate {
 
     /// Removes what `origin` delivered from Notification Center: an account
     /// signed out, replaced or expired leaves none of its notifications.
-    func removeDelivered(for origin: String) {
+    /// With `ids`, only those of its notifications it no longer has.
+    func removeDelivered(for origin: String, ids: Set<String>? = nil) {
         Task {
             let center = UNUserNotificationCenter.current()
             let delivered = await center.deliveredNotifications().filter {
                 let body = $0.request.content.userInfo["body"] as? [String: Any]
-                return (body?["hatchOrigin"] as? String).flatMap(InstanceOrigin.normalize) == origin
+                guard (body?["hatchOrigin"] as? String).flatMap(InstanceOrigin.normalize) == origin else { return false }
+                return ids.map { $0.contains(body?["hatchNotificationId"] as? String ?? "") } ?? true
             }.map(\.request.identifier)
             if !delivered.isEmpty { center.removeDeliveredNotifications(withIdentifiers: delivered) }
         }

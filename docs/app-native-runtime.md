@@ -516,7 +516,7 @@ prefix `hatch.native.<id>.*` of each native capability the App holds (see
 | `hatch.theme.get`       | `{}`                                                                                                              | `{ theme }` (NSH `cssVars`)                                             |
 | `hatch.nav.setTitle`    | `{ title }` (string up to 256, or null)                                                                           | `{}`                                                                    |
 | `hatch.nav.setRoute`    | `{ route }`: raw fragment without `#`                                                                             | `{}`                                                                    |
-| `hatch.nav.open`        | `{ slug, route? }`                                                                                                | `{}`                                                                    |
+| `hatch.nav.open`        | `{ slug, route? }`; Hatch's apps refuse one off screen (`not_in_front`)                                           | `{}`                                                                    |
 | `hatch.native.supports` | `{}`                                                                                                              | `{ capabilities, offered, granted, catalogVersion }` (empty on the web) |
 
 An App with native widgets is also granted two widget reports

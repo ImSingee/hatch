@@ -417,10 +417,16 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     fun taskEngine(origin: String, appId: String): TaskEngine =
         engine?.takeIf { (it.role as? Role.SignedIn)?.origin == origin }?.taskEngine(appId) ?: TaskEngine.Own
 
-    /** An App's call was refused the session's [token]: the session ended, and the picker starts. */
+    /**
+     * An App's call or open, or a download, was refused the session's [token]
+     * with HTTP 401. An App's backend or a reverse proxy may have said it, so
+     * [origin] is asked whether the session ended: by the platform UI that
+     * shows it, or from here for an App a widget's tap runs without one.
+     */
     fun appsUnauthorized(origin: String, token: String) {
-        if ((engine?.role as? Role.SignedIn)?.origin != origin) return
-        sessionRefused(origin, token)
+        val engine = engine
+        if (engine != null && (engine.role as? Role.SignedIn)?.origin == origin) return engine.host.refused(token)
+        scope.launch { if (instances.confirmsRefusal(origin, token)) sessionRefused(origin, token) }
     }
 
     /** The instance refused the session's [token]: it ended, and the picker replaces an engine that showed it. */

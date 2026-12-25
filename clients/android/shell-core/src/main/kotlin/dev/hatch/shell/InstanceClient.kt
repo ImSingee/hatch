@@ -62,7 +62,10 @@ class InstanceClient(private val http: Http) {
     sealed class SessionCheck {
         data class User(val user: HostUser) : SessionCheck()
 
-        /** HTTP 401: the session ended. */
+        /**
+         * HTTP 401 with Connect's `unauthenticated`: the session ended. A
+         * 401 without it is not the instance's (a reverse proxy's).
+         */
         data object Refused : SessionCheck()
 
         /** No answer, or one that says nothing about the session. */
@@ -160,7 +163,9 @@ class InstanceClient(private val http: Http) {
         val response =
             send(post(rpc(origin, "AuthService/GetStatus"), CONNECT_JSON + bearer(token), emptyMap<String, Any?>()))
                 ?: return SessionCheck.Unknown
-        if (response.status == 401) return SessionCheck.Refused
+        if (response.status == 401) {
+            return if (obj(response)?.get("code") == "unauthenticated") SessionCheck.Refused else SessionCheck.Unknown
+        }
         if (response.status !in 200..299) return SessionCheck.Unknown
         val user = ((obj(response)?.get("session") as? Map<*, *>)?.get("user") as? Map<*, *>) ?: return SessionCheck.Unknown
         val id = user["id"] as? String

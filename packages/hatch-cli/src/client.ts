@@ -1028,7 +1028,10 @@ export function cliClient(transport: Transport) {
     create: (
       request: CreateInput,
     ) => Promise<{ id: string; slug: string; name: string; files: File[] }>;
-    get: (request: { id: string }) => Promise<{ resource?: Resource }>;
+    get: (request: {
+      id: string;
+      byAddress?: boolean;
+    }) => Promise<{ resource?: Resource }>;
     rollback: (request: {
       id: string;
       version: number;
@@ -1055,7 +1058,7 @@ export function cliClient(transport: Transport) {
           files: files(result.files),
         };
       },
-      get: async (input: { id: string }) =>
+      get: async (input: { id: string; byAddress?: boolean }) =>
         resource(required((await client.get(input)).resource)),
       rollback: async (input: {
         params: { id: string };

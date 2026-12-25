@@ -3,6 +3,7 @@ package dev.hatch.shell
 import dev.hatch.app.core.AppDescription
 import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.HostBridge
+import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.PlatformException
 import dev.hatch.app.core.RunLedger
 import dev.hatch.app.core.WidgetSurface
@@ -262,7 +263,7 @@ class AppSessionEvents(
     /** A widget session's reports. */
     val widget: (WidgetReport) -> Unit = {},
     /** The App asked to open an App (`hatch.nav.open`): `apps.navigate`. */
-    val navigate: (slug: String, route: String) -> Unit = { _, _ -> },
+    val navigate: (slug: String, route: String) -> OpenAppResult = { _, _ -> OpenAppResult.Unavailable },
 )
 
 /** Starts the runners of App sessions. */
@@ -314,7 +315,10 @@ class AppSessions(
         const val SIGNED_OUT = "signed_out"
     }
 
-    private class Session(val id: String, val key: String, val runner: AppSessionRunner, val widget: Boolean)
+    private class Session(val id: String, val key: String, val runner: AppSessionRunner, val widget: Boolean) {
+        /** The user saw it, now or before. */
+        var wasShown = false
+    }
 
     private class Waiter(val sessionId: String, val answer: CompletableDeferred<Boolean>)
 
@@ -326,7 +330,7 @@ class AppSessions(
     /** Widget opens admitted and still starting. */
     private var openingWidgets = 0
 
-    /** The ids of sessions still starting: a widget's report may come before its open answers. */
+    /** The ids of sessions still starting: what an App or a widget says may come before its open answers. */
     private val starting = mutableSetOf<String>()
     private val slots = mutableMapOf<String, WeakReference<AppSurfaceSlot>>()
 
@@ -441,7 +445,7 @@ class AppSessions(
                 end = { reason -> if (id in sessions) end(id, reason) else endedEarly = true },
                 widget = { report -> report(id, report) },
                 navigate = { slug, route ->
-                    if (!stopped && id in sessions) send(HostEvent.AppsNavigate.wire, mapOf("sessionId" to id, "slug" to slug, "route" to route))
+                    if (endedEarly) OpenAppResult.Unavailable else navigate(id, widget, slug, route)
                 },
             )
         val before = revocations
@@ -540,6 +544,21 @@ class AppSessions(
             is WidgetReport.Refreshed ->
                 send(HostEvent.WidgetsRefreshed.wire, mapOf("sessionId" to sessionId, "requestId" to report.requestId, "ok" to report.ok))
         }
+    }
+
+    /**
+     * The App asked to open another. One the user does not see would pull
+     * them out of what they do, so it is refused; one that was not shown yet
+     * may, as when it moves on at once: they just opened it. A widget has no
+     * such start.
+     */
+    private fun navigate(sessionId: String, widget: Boolean, slug: String, route: String): OpenAppResult {
+        // What shows may have changed inside the UI, which says nothing.
+        refreshVisibility()
+        if (stopped || (sessionId !in sessions && sessionId !in starting)) return OpenAppResult.Unavailable
+        if (sessionId !in visible && (widget || sessions[sessionId]?.wasShown == true)) return OpenAppResult.NotInFront
+        send(HostEvent.AppsNavigate.wire, mapOf("sessionId" to sessionId, "slug" to slug, "route" to route))
+        return OpenAppResult.Opened
     }
 
     // Surfaces
@@ -687,6 +706,7 @@ class AppSessions(
             if ((session.id in shown) != (session.id in visible)) session.runner.visibilityChanged(session.id in shown)
         }
         visible = shown
+        for (id in shown) sessions[id]?.wasShown = true
         ledger.setVisible(shown.mapNotNull { id -> sessions[id]?.takeUnless { it.widget }?.key }.toSet(), at)
         if (!returning) endOverdue(at)
         if (stopped) return

@@ -342,11 +342,11 @@ class WebAppRunner(
                 false
             }
             is Decision.External -> {
-                openOutside(decision.url)
+                if (policy.leadsAway(isOnScreen)) openOutside(decision.url)
                 false
             }
             is Decision.Link -> {
-                openLink(decision.url)
+                if (policy.leadsAway(isOnScreen)) openLink(decision.url)
                 false
             }
             Decision.Download -> {
@@ -461,7 +461,7 @@ class WebAppRunner(
             Decision.Load, is Decision.External, Decision.Download -> Unit
             Decision.Expired -> ended(AppSessions.Reason.CLOSED)
             is Decision.Link -> {
-                openLink(decision.url)
+                follow(decision, url)
                 leave()
             }
             Decision.Block -> leave()

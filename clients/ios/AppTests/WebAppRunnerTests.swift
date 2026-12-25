@@ -84,6 +84,59 @@ final class WebAppRunnerTests: XCTestCase {
         }
     }
 
+    /// An App the user left keeps running: no link its script clicks takes
+    /// them out of what they do, until they see it again.
+    func testAnAppOffScreenTakesTheUserNowhere() async throws {
+        let instance = try await LoopbackInstance(answering: Self.page, with: 200, body: "<p>Notes")
+        defer { instance.close() }
+        var left: [String] = []
+        let runner = try runner(
+            on: instance, opening: Self.page, scope: .app(target: Self.page),
+            openOutside: { left.append($0.absoluteString) }, openLink: { left.append($0.absoluteString) })
+        defer { runner.stop() }
+        try await runner.start()
+        let web = try XCTUnwrap(runner.view as? WKWebView)
+        let window = try XCTUnwrap(web.window)
+        let surface = UIView(frame: window.bounds)
+        window.addSubview(surface)
+        defer { surface.removeFromSuperview() }
+        surface.addSubview(web)
+        func click(_ to: String) async throws {
+            try await web.evaluateJavaScript(
+                "{ const a = document.createElement('a'); a.href = '\(to)'; document.body.append(a); a.click() } true")
+        }
+        let links = ["hatch:agent", "/settings", "https://elsewhere.example/a"]
+        surface.isHidden = true
+        for link in links { try await click(link) }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(left, [])
+
+        surface.isHidden = false
+        for link in links {
+            let before = left.count
+            try await click(link)
+            try await waitUntil { left.count > before }
+        }
+        XCTAssertEqual(left, ["hatch:agent", "hatch:/settings", "https://elsewhere.example/a"])
+        XCTAssertEqual(web.url?.path, Self.page.hasSuffix("/") ? String(Self.page.dropLast()) : Self.page)
+    }
+
+    /// A swipe from the edge goes back through the App's own pages, and never
+    /// to the sign-in's.
+    func testGoesBackThroughTheAppsPagesOnly() async throws {
+        let instance = try await LoopbackInstance(answering: Self.page, with: 200, body: "<p>Notes")
+        defer { instance.close() }
+        let runner = try runner(on: instance, opening: Self.page, scope: .app(target: Self.page))
+        defer { runner.stop() }
+        try await runner.start()
+        let web = try XCTUnwrap(runner.view as? WKWebView)
+        XCTAssertTrue(web.allowsBackForwardNavigationGestures)
+        XCTAssertFalse(web.canGoBack)
+        try await web.evaluateJavaScript("history.pushState(null, '', '#two'); true")
+        try await waitUntil { web.canGoBack }
+        XCTAssertEqual(web.backForwardList.backList.map(\.url.absoluteString), [instance.origin + Self.page])
+    }
+
     /// A page that does not come in time ends the open.
     func testAnOpenEndsAtItsLimit() async throws {
         let instance = try await LoopbackInstance(answering: Self.page, with: 200, body: "<p>Late")
@@ -244,7 +297,8 @@ final class WebAppRunnerTests: XCTestCase {
     func runner(
         on instance: LoopbackInstance, opening path: String, scope: WebSurface.Scope,
         startLimit: TimeInterval = patience, end: @escaping (String) -> Void = { _ in },
-        openLink: @escaping (URL) -> Void = { _ in }, downloads: Downloads? = nil
+        openOutside: @escaping (URL) -> Void = { _ in }, openLink: @escaping (URL) -> Void = { _ in },
+        downloads: Downloads? = nil
     ) throws -> WebAppRunner {
         let origin = instance.origin
         let handoff = try XCTUnwrap(
@@ -254,7 +308,7 @@ final class WebAppRunnerTests: XCTestCase {
                 completionUrl: origin + WebHandoff.completionPath))
         let runner = WebAppRunner(
             origin: origin, handoff: handoff, scope: scope, page: origin + path, end: end,
-            openOutside: { _ in }, openLink: openLink,
+            openOutside: openOutside, openLink: openLink,
             downloads: downloads ?? DownloadsTests.downloads(), startLimit: startLimit)
         let window = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first)

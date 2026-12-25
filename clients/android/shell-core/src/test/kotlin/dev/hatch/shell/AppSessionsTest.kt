@@ -1,6 +1,7 @@
 package dev.hatch.shell
 
 import dev.hatch.app.core.AppDescription
+import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.PlatformException
 import java.io.IOException
 import kotlin.test.Test
@@ -72,6 +73,10 @@ class AppSessionsTest {
         /** The runner ends with this reason before its launch returns (its page crashed as it loaded). */
         var endWhileStarting: String? = null
 
+        /** The App opens another before its launch returns; what it heard. */
+        var movesOnAsItStarts = false
+        val movedOn = mutableListOf<OpenAppResult>()
+
         /** The package a native App's runner runs. */
         var runningPackage: RunningPackage? = null
 
@@ -98,6 +103,7 @@ class AppSessionsTest {
                 runners += it
                 this.events += events
                 endWhileStarting?.let(events.end)
+                if (movesOnAsItStarts) movedOn += events.navigate("notes", "")
             }
         }
     }
@@ -559,7 +565,7 @@ class AppSessionsTest {
         events.widget(WidgetReport.Started)
         events.widget(WidgetReport.Refreshable(true))
         events.widget(WidgetReport.Refreshed("r1", false))
-        launcher.events[0].navigate("notes", "/n/1")
+        assertEquals(OpenAppResult.Opened, launcher.events[0].navigate("notes", "/n/1"))
         assertEquals(
             listOf("hatch.host.widgets.started", "hatch.host.widgets.refreshable", "hatch.host.widgets.refreshed", "hatch.host.apps.navigate"),
             sent.map { it.first },
@@ -569,10 +575,42 @@ class AppSessionsTest {
         assertEquals(mapOf("sessionId" to app, "slug" to "notes", "route" to "/n/1"), sent[3].second)
         // An ended session reports nothing more.
         sessions.close(app)
-        launcher.events[0].navigate("notes", "")
+        assertEquals(OpenAppResult.Unavailable, launcher.events[0].navigate("notes", ""))
         sessions.close(w)
         events.widget(WidgetReport.Started)
         assertEquals(4, sent.size)
+    }
+
+    /** An App may move on as it opens, before it shows. Once the user saw it, only while they see it: the UI hides a surface without a word. */
+    @Test
+    fun anAppOffScreenOpensNoOther() = runTest {
+        val sessions = sessions()
+        launcher.movesOnAsItStarts = true
+        val app = id(sessions.open(AppOpenRequest("a1")))!!
+        assertEquals(listOf(OpenAppResult.Opened), launcher.movedOn)
+        val navigate = { launcher.events[0].navigate("notes", "") }
+        assertEquals(OpenAppResult.Opened, navigate())
+        assertEquals(listOf<Any?>(app, app), sent.map { it.second["sessionId"] })
+        for ((onScreen, result) in listOf(true to OpenAppResult.Opened, false to OpenAppResult.NotInFront, true to OpenAppResult.Opened)) {
+            launcher.runners[0].isOnScreen = onScreen
+            assertEquals(result, navigate())
+        }
+        sessions.setAppActive(false)
+        assertEquals(OpenAppResult.NotInFront, navigate())
+        assertEquals(4, sent.size)
+    }
+
+    /** A widget is on the Desk or nowhere: it never moves on as it starts. */
+    @Test
+    fun aWidgetOpensAnAppOnlyOnScreen() = runTest {
+        val sessions = sessions()
+        launcher.movesOnAsItStarts = true
+        sessions.open(widget("a1", "p1"))
+        assertEquals(listOf(OpenAppResult.NotInFront), launcher.movedOn)
+        assertEquals(OpenAppResult.NotInFront, launcher.events[0].navigate("notes", ""))
+        launcher.runners[0].isOnScreen = true
+        assertEquals(OpenAppResult.Opened, launcher.events[0].navigate("notes", ""))
+        assertEquals(1, sent.size)
     }
 
     @Test

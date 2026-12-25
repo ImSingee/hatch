@@ -56,6 +56,7 @@ import type { HostAnnouncement, HostFold, HostSession } from '../host/contract';
 import { BelowAnnouncements } from './Announcements';
 import { createAddress } from './address';
 import { Agent } from './Agent';
+import type { ChatRequest } from './Agent';
 import { Apps, appActions } from './Apps';
 import type { AppActions, BesideControl } from './Apps';
 import { createApps } from './apps-state';
@@ -81,13 +82,19 @@ type State =
   | { kind: 'failed' }
   | { kind: 'ready'; host: HostApi; session: HostSession };
 
-/** `report`, once per token: requests that fail together with the same
- * token report it once. */
-function oncePerToken(report: (token: string) => void) {
-  let reported: string | null = null;
+/** How long requests refused with one token count as one report. */
+const REPORT_AGAIN_MS = 10_000;
+
+/** `report`, once for the requests that fail together with one token. A
+ * token refused again later is reported again: the host may have kept the
+ * session, because the refusal was not the instance's. */
+function reportTogether(report: (token: string) => void) {
+  let reported: { token: string; at: number } | null = null;
   return (token: string) => {
-    if (reported === token) return;
-    reported = token;
+    const now = Date.now();
+    if (reported?.token === token && now - reported.at < REPORT_AGAIN_MS)
+      return;
+    reported = { token, at: now };
     report(token);
   };
 }
@@ -234,9 +241,7 @@ function Signed(props: {
   /** What a link asked the Agent, the Desk and Apps to show, until they
    * take it; `at` tells one request from the next. A `null` id asks for the
    * section's own page, with nothing pushed over it. */
-  const chatOpening = signal<{ chatId: string | null; at: number } | null>(
-    null,
-  );
+  const chatOpening = signal<ChatRequest | null>(null);
   const dashboardOpening = signal<{
     dashboardId: string | null;
     at: number;
@@ -440,6 +445,7 @@ function Signed(props: {
                 content: () => (
                   <Agent
                     ctx={ctx}
+                    openApp={openApp}
                     opening={chatOpening}
                     onOpening={() => chatOpening.set(null)}
                   />
@@ -458,6 +464,14 @@ function Signed(props: {
                     request={request}
                     details={appDetails}
                     onDetails={() => appDetails.set(null)}
+                    newApp={() => {
+                      chatOpening.set({
+                        chatId: null,
+                        create: true,
+                        at: ++asks.last,
+                      });
+                      section.set('agent');
+                    }}
                   />
                 ),
               },
@@ -687,7 +701,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
                 ? now.token
                 : session.token;
             };
-            const expired = oncePerToken((refused) =>
+            const expired = reportTogether((refused) =>
               host.sessionExpired({ origin: session.origin, token: refused }),
             );
             return host.hello.app ? (
