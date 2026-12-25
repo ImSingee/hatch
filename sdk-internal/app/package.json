@@ -63,6 +63,10 @@
       "types": "./dist/native-alarm.d.ts",
       "default": "./dist/native-alarm.js"
     },
+    "./native/media": {
+      "types": "./dist/native-media.d.ts",
+      "default": "./dist/native-media.js"
+    },
     "./widget": {
       "types": "./dist/widget.d.ts",
       "default": "./dist/widget.js"

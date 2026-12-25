@@ -1,0 +1,178 @@
+# Sound and video
+
+A native App that holds the `media` capability plays sound and video
+(`@hatch/app/native/media`), in one of two ways:
+
+- **The player** belongs to the client. The App hands it a queue of its own
+  files or of public addresses; the client loads them, plays them, shows them
+  in the system's controls, and goes on while the App is off screen or its
+  engine has ended.
+- **Clips** ship with the App. NSH's own `Sound`, `AudioPlayer` and `Video`
+  play them while the App runs, under the names `Sound`, `ClipPlayer` and
+  `ClipVideo`.
+
+| Piece                                                              | Where                                                                                              |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
+| App API                                                            | `sdk-internal/app/src/native-media.ts`; for App authors `skills/building-apps/references/media.md` |
+| Addresses, redirects and the token, which every client's core runs | `mobile/native/fixtures/media/addresses.json`                                                      |
+| `play`'s arguments, the queue, what ends playback                  | `mobile/native/fixtures/media/player.json`                                                         |
+
+**No client offers it yet.** This page is the contract they are built to.
+Recording (`capture`) is not part of it so far.
+
+`media` without `capture` is not sensitive: the platform's grant is enough,
+and the device's user is not asked.
+
+## Contract
+
+Host calls `hatch.native.media.<method>`; answers are the usual envelope.
+
+| Method                                        | Arguments                  | Answer               |
+| --------------------------------------------- | -------------------------- | -------------------- |
+| `play`                                        | `{ items, start?, rate? }` | `{ state }`          |
+| `pause`, `resume`, `stop`, `next`, `previous` |                            | `{ state }`          |
+| `seek`                                        | `{ seconds }`              | `{ state }`          |
+| `setRate`                                     | `{ rate }`                 | `{ state }`          |
+| `status`                                      |                            | `{ playback, last }` |
+
+- An item is `{ id, path | url, title, kind?, artist?, album?, artwork?,
+  seconds? }`: exactly one of `path` and `url`, `kind` `audio` (the default)
+  or `video`. A queue has 1 to 100. `id` and `title` have 1 to 200 characters
+  (Unicode code points), and an `id` is in the queue once. A member the client
+  does not know is ignored.
+- `start` is `{ id?, seconds? }`; `rate` is 0.5 to 2.
+- A state is `{ status, itemId, index, seconds, duration, rate, error }`,
+  with `status` `loading`, `playing`, `paused`, `ended` or `failed`;
+  `duration` and `error` may be null. The state is null for an App that plays
+  nothing, also while another one does: an App never learns what another
+  plays.
+- `last` is `{ itemId, seconds, at }`, where the App's last queue stopped, or
+  null. The client keeps it until the App plays again, so an App that was
+  closed can save the position when it opens.
+
+`play` answers once the client has the queue, before any sound. It fails with
+`invalid_argument` (also for an address below that is refused),
+`unsupported_source` (HLS: the path of the address ends in `.m3u8`),
+`not_in_front` or `too_many` (more than 30 in a minute). A command to an App
+that plays nothing does nothing, and answers null.
+
+Only the App on screen starts to play. A Desk widget, a glance button's
+engine and a background task get `not_in_front`. A Desk widget may `pause`
+and `resume` its own App's queue and read its `status`; any other command from
+it gets `not_in_front` too.
+
+The client sends the event `hatch.native.media.changed` with `{ state }` to
+the App's own engines, and to no other: at each change, and once a second
+while it plays and the App is on screen. When another App takes its place,
+the App gets one last state, `paused` with the error `replaced`, and then
+null.
+
+The native component `HatchMediaView` shows the picture of the App's video.
+It is empty without the grant, and while another App plays.
+
+### The queue
+
+- An item that ends is followed by the next; after the last the state is
+  `ended`. `resume` then begins with the first.
+- `next` does nothing at the last item. `previous` goes to the item before
+  within the first 3 seconds of one, else to its start. Both keep a pause.
+- An item that fails leaves the queue there, as `failed`. `resume` tries it
+  again from the same place, `next` and `previous` leave it.
+- `seek` past the end goes to the end.
+
+| `error`              | Why                                                          |
+| -------------------- | ------------------------------------------------------------ |
+| `network`            | No answer, also after one more try from the last byte it had |
+| `unavailable`        | The server failed (5xx)                                      |
+| `unauthorized`       | 401                                                          |
+| `not_allowed`        | 403, or a redirect that is refused                           |
+| `not_found`          | 404 or 410                                                   |
+| `unsupported_source` | The device cannot play the file                              |
+| `failed`             | Anything else                                                |
+| `replaced`           | Another App plays                                            |
+
+Artwork that cannot be loaded, or is larger than 2 MB, is left out.
+
+## Where the token goes
+
+A `path` is a path of the App's own webhook,
+`<instance>/api/app/<id>/hook<path>`, and is requested with the session's
+Bearer token, as `webhook.auth: 'platform'` wants
+([App webhooks](app-webhooks.md)). A `url`, or `artwork` with a whole
+address, is public: `https:` only, and requested with no credential. The
+token must reach nothing but this App's webhook, whatever the App or its
+backend says. The same rules hold for `artwork`, and for the address a
+recording will be uploaded to, which is always a path.
+
+An address is refused before any request when its text holds
+
+- anything but printable ASCII, or `"`, `<`, `>`, `\`, `^`, `` ` ``, `{`, `|`,
+  `}` or `#` (`@hatch/app` encodes what is harmless, and leaves `%`, `?`, `#`,
+  `/` and `\` as the App wrote them);
+- a `%` that no two hexadecimal digits follow, or an encoded control
+  character;
+- in a `path`, before its `?`: no `/` at the start, an empty segment other
+  than the last, or a segment that is `.` or `..` or has a `/` or `\` in it,
+  as it is or after decoding it any number of times;
+- in a `url`: an `@` before the path, or no host.
+
+Then the client builds the URL, and checks the **finished URL** again: the
+instance's scheme, host and port, and a path under the webhook's. It requests
+the URL it checked, and does not build it a second time.
+
+**Redirects.** The client follows them itself: an HTTP library would copy the
+token to wherever the App's backend points, the platform's own API included.
+A `Location` loses its fragment, is resolved, and then decided on its
+finished URL:
+
+- Under the App's webhook, clean by the rules above, and no hop before it
+  left: with the token.
+- Anywhere else, also on the same instance: over `https:` only, and without
+  the token. Later hops of that chain have none either, wherever they lead.
+- Refused: another scheme, an `@` before the path, no address, characters or
+  escapes that an address may not have (the first two points above), and a
+  sixth hop. The item fails with `not_allowed`.
+- An upload follows no redirect.
+
+The App proxy passes no `Location` on today, so such an answer would come
+from something in front of the instance. The clients do not rely on that.
+
+**A 401** fails the item. It does not end the session, and no client renews
+one: the App's own backend may have answered it. The client asks for its one
+shared check of the session, and only `AuthService/GetStatus` answering 401
+with `unauthenticated` ends it
+([Platform UI host](platform-ui-host.md)).
+
+## When playback ends
+
+A device has one player, whatever number of instances it is signed in to. A
+queue, its `last` and its artwork belong to the App on one instance **and**
+one account, and are kept in that account's directory. Each request takes the
+token of the item's own instance, never that of the one on screen.
+
+| Event                                                       | Playback                   | `last` and artwork |
+| ----------------------------------------------------------- | -------------------------- | ------------------ |
+| The App goes off screen, or its engine ends there           | Goes on                    | Stay               |
+| The user closes the App                                     | Stops                      | Stay               |
+| Another App plays, also the same one on another instance    | Stops, with `replaced`     | Stay               |
+| Sign-out, or the session has ended                          | Stops                      | Go                 |
+| The same on another instance, or for another account        | Goes on                    | Stay               |
+| The grant is revoked, the App archived or deleted           | Stops before its next item | Go                 |
+| The instance cannot be asked about the grant; a new version | Goes on                    | Stay               |
+
+The webhook does not know of the `media` grant, so the client asks for the
+App's grant before each new item. Only the instance's definite answer counts.
+
+An App's engine is not kept alive for its sound. The system's controls open
+the App, which starts anew if its engine is gone and reads `status`.
+
+## Clips
+
+NSH asks for its own `audio` permission for `Sound` and `AudioPlayer`.
+**Neither the package nor a client names it yet**, so both fail with
+`ERR_ACCESS_DENIED` for now, also where `supportsClips()` is true. Both must,
+together with the first client that offers the player: the package declares it
+and the client gives it to an App that holds `media`. The client gives neither `network` nor `mediaSession`, so they play files of the package
+only. `media.supportsClips()` reads the grant alone, since a client without
+the player (Windows) still plays clips. `Video` of a file in the package
+needs no permission.

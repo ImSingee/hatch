@@ -221,6 +221,14 @@ permissions"), and the App itself lists its alarms with `alarms.list`. Whether a
 may use them at all is its `alarm` grant: `hatch app native list / grant /
 revoke`.
 
+## Sound and video on a device: device-bound exception
+
+What a native App plays with `media`, its queue and where it stopped
+(`docs/media.md`) belong to the player of one device. The instance never hears
+of them, so there is no RPC and no command; the App itself reads them with
+`media.status`. Whether an App may play at all is its `media` grant:
+`hatch app native list / grant / revoke`.
+
 ## The desktop app's own updates: device-bound exception
 
 The desktop app (macOS and Windows) looks for a newer version of itself on the

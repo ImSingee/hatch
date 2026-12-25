@@ -1,0 +1,968 @@
+{
+  "about": "Where the player and an upload may go, and where the session's token goes with them (docs/media.md, \"Where the token goes\"). The App is `podcasts` on `instance` (default https://hatch.example); its webhook is <instance>/api/app/podcasts/hook/. `addresses`: `value` as each `use` an App may give it for; `token`: requested with the token, `open`: requested without any credential, `refused`: never requested. `redirects`: the answers to a request for `start`, each `location` as the server sent it and what becomes of that hop. A hop's `expected` says nothing of the URL's spelling: normalize it as your URL type does, and decide on the result.",
+  "addresses": [
+    {
+      "name": "a path of the webhook",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/41.m4a",
+      "expected": "token"
+    },
+    {
+      "name": "the webhook itself",
+      "use": ["path", "artwork", "upload"],
+      "value": "/",
+      "expected": "token"
+    },
+    {
+      "name": "a path that ends in a slash",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/",
+      "expected": "token"
+    },
+    {
+      "name": "a query",
+      "use": ["path", "artwork", "upload"],
+      "value": "/file?name=41.m4a&v=2",
+      "expected": "token"
+    },
+    {
+      "name": "a query cannot change the path",
+      "use": ["path", "artwork", "upload"],
+      "value": "/file?name=../../rpc//x%2f..",
+      "expected": "token"
+    },
+    {
+      "name": "an encoded space",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/My%20trip.m4a",
+      "expected": "token"
+    },
+    {
+      "name": "encoded letters",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/%E6%97%A5%E8%AE%B0.m4a",
+      "expected": "token"
+    },
+    {
+      "name": "an encoded percent sign",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/100%25.m4a",
+      "expected": "token"
+    },
+    {
+      "name": "an encoded question mark and hash",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/what%3F%23.m4a",
+      "expected": "token"
+    },
+    {
+      "name": "dots that are part of a name",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/..41...m4a",
+      "expected": "token"
+    },
+    {
+      "name": "an at sign in the path",
+      "use": ["path", "artwork", "upload"],
+      "value": "/@me/41.m4a",
+      "expected": "token"
+    },
+    {
+      "name": "a colon in the path",
+      "use": ["path", "artwork", "upload"],
+      "value": "/a:b/41.m4a",
+      "expected": "token"
+    },
+    {
+      "name": "an instance with a port",
+      "instance": "https://hatch.example:8443",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/41.m4a",
+      "expected": "token"
+    },
+    {
+      "name": "an instance without TLS",
+      "instance": "http://192.168.1.5:3000",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/41.m4a",
+      "expected": "token"
+    },
+    {
+      "name": "a path that names another App stays below this one's",
+      "use": ["path", "artwork", "upload"],
+      "value": "/api/app/notes/hook/x",
+      "expected": "token"
+    },
+    {
+      "name": "nothing",
+      "use": ["path", "artwork", "upload"],
+      "value": "",
+      "expected": "refused"
+    },
+    {
+      "name": "no leading slash",
+      "use": ["path", "artwork", "upload"],
+      "value": "episodes/41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a parent",
+      "use": ["path", "artwork", "upload"],
+      "value": "/../rpc",
+      "expected": "refused"
+    },
+    {
+      "name": "a parent further on",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/../../../../rpc",
+      "expected": "refused"
+    },
+    {
+      "name": "the current directory",
+      "use": ["path", "artwork", "upload"],
+      "value": "/./41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a parent at the end",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/..",
+      "expected": "refused"
+    },
+    {
+      "name": "an encoded parent",
+      "use": ["path", "artwork", "upload"],
+      "value": "/%2e%2e/%2e%2e/rpc",
+      "expected": "refused"
+    },
+    {
+      "name": "an encoded parent in capitals",
+      "use": ["path", "artwork", "upload"],
+      "value": "/%2E%2E/rpc",
+      "expected": "refused"
+    },
+    {
+      "name": "a half encoded parent",
+      "use": ["path", "artwork", "upload"],
+      "value": "/.%2e/rpc",
+      "expected": "refused"
+    },
+    {
+      "name": "the other half",
+      "use": ["path", "artwork", "upload"],
+      "value": "/%2e./rpc",
+      "expected": "refused"
+    },
+    {
+      "name": "a parent encoded twice",
+      "use": ["path", "artwork", "upload"],
+      "value": "/%252e%252e/rpc",
+      "expected": "refused"
+    },
+    {
+      "name": "a parent encoded three times",
+      "use": ["path", "artwork", "upload"],
+      "value": "/%25252e%25252e/rpc",
+      "expected": "refused"
+    },
+    {
+      "name": "an encoded slash",
+      "use": ["path", "artwork", "upload"],
+      "value": "/..%2frpc",
+      "expected": "refused"
+    },
+    {
+      "name": "an encoded slash in a name",
+      "use": ["path", "artwork", "upload"],
+      "value": "/a%2Fb.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a slash encoded twice",
+      "use": ["path", "artwork", "upload"],
+      "value": "/a%252fb.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a backslash",
+      "use": ["path", "artwork", "upload"],
+      "value": "/..\\rpc",
+      "expected": "refused"
+    },
+    {
+      "name": "an encoded backslash",
+      "use": ["path", "artwork", "upload"],
+      "value": "/a%5cb.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a backslash encoded twice",
+      "use": ["path", "artwork", "upload"],
+      "value": "/a%255Cb.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "two slashes",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes//41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "two slashes at the start name a host",
+      "use": ["path", "artwork", "upload"],
+      "value": "//evil.example/41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a backslash at the start names a host",
+      "use": ["path", "artwork", "upload"],
+      "value": "/\\evil.example/41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a fragment",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/41.m4a#t=30",
+      "expected": "refused"
+    },
+    {
+      "name": "a fragment after a query",
+      "use": ["path", "artwork", "upload"],
+      "value": "/file?a=1#b",
+      "expected": "refused"
+    },
+    {
+      "name": "a line break",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/41.m4a\r\nX: 1",
+      "expected": "refused"
+    },
+    {
+      "name": "a tab in a parent",
+      "use": ["path", "artwork", "upload"],
+      "value": "/.\t./rpc",
+      "expected": "refused"
+    },
+    {
+      "name": "an encoded line break",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/%0d%0a41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "an encoded null",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/41%00.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a space as it is",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/My trip.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "letters as they are",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/日记.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "full-width dots",
+      "use": ["path", "artwork", "upload"],
+      "value": "/．．/rpc",
+      "expected": "refused"
+    },
+    {
+      "name": "a percent sign alone",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/100%.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a percent sign with no number",
+      "use": ["path", "artwork", "upload"],
+      "value": "/episodes/%zz.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a backslash in a query",
+      "use": ["path", "artwork", "upload"],
+      "value": "/file?a=\\b",
+      "expected": "refused"
+    },
+    {
+      "name": "a whole address",
+      "use": ["path", "upload"],
+      "value": "https://hatch.example/api/app/podcasts/hook/41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a public address",
+      "use": ["url", "artwork"],
+      "value": "https://cdn.example/41.m4a",
+      "expected": "open"
+    },
+    {
+      "name": "a public address with a port and a query",
+      "use": ["url", "artwork"],
+      "value": "https://cdn.example:8443/41.m4a?sig=a%2Fb",
+      "expected": "open"
+    },
+    {
+      "name": "the scheme in capitals",
+      "use": ["url", "artwork"],
+      "value": "HTTPS://cdn.example/41.m4a",
+      "expected": "open"
+    },
+    {
+      "name": "this App's own webhook as an address goes without the token",
+      "use": ["url", "artwork"],
+      "value": "https://hatch.example/api/app/podcasts/hook/41.m4a",
+      "expected": "open"
+    },
+    {
+      "name": "a public address without TLS",
+      "use": ["url", "artwork"],
+      "value": "http://cdn.example/41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a public address without TLS, also where the instance has none",
+      "instance": "http://192.168.1.5:3000",
+      "use": ["url", "artwork"],
+      "value": "http://192.168.1.5:3000/api/app/podcasts/hook/41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a name and password",
+      "use": ["url", "artwork"],
+      "value": "https://me:secret@cdn.example/41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a name alone",
+      "use": ["url", "artwork"],
+      "value": "https://hatch.example@evil.example/41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "no host",
+      "use": ["url", "artwork"],
+      "value": "https:///41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a scheme alone",
+      "use": ["url", "artwork"],
+      "value": "https:41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a file",
+      "use": ["url", "artwork"],
+      "value": "file:///etc/hosts",
+      "expected": "refused"
+    },
+    {
+      "name": "data",
+      "use": ["url", "artwork"],
+      "value": "data:audio/mpeg;base64,AAAA",
+      "expected": "refused"
+    },
+    {
+      "name": "a backslash in an address",
+      "use": ["url", "artwork"],
+      "value": "https://cdn.example\\@evil.example/41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "a fragment of an address",
+      "use": ["url", "artwork"],
+      "value": "https://cdn.example/41.m4a#t=30",
+      "expected": "refused"
+    },
+    {
+      "name": "a path is no address",
+      "use": ["url"],
+      "value": "/episodes/41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "an empty name",
+      "use": ["url", "artwork"],
+      "value": "https://@cdn.example/41.m4a",
+      "expected": "refused"
+    },
+    {
+      "name": "an at sign in the path of an address",
+      "use": ["url", "artwork"],
+      "value": "https://cdn.example/@me/41.m4a",
+      "expected": "open"
+    }
+  ],
+  "redirects": [
+    {
+      "name": "inside the webhook",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "https://hatch.example/api/app/podcasts/hook/files/41.m4a",
+          "expected": "token"
+        }
+      ]
+    },
+    {
+      "name": "inside the webhook, told as a path",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/podcasts/hook/files/41.m4a",
+          "expected": "token"
+        }
+      ]
+    },
+    {
+      "name": "beside the file",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "42.m4a",
+          "expected": "token"
+        }
+      ]
+    },
+    {
+      "name": "artwork inside the webhook",
+      "use": "artwork",
+      "start": "/covers/41.jpg",
+      "hops": [
+        {
+          "location": "/api/app/podcasts/hook/covers/1.jpg",
+          "expected": "token"
+        }
+      ]
+    },
+    {
+      "name": "the platform's own API",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/rpc/hatch.platform.v1.AuthService/GetStatus",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "another App's webhook",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/notes/hook/41.m4a",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "an App whose id begins the same",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/podcasts2/hook/41.m4a",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "the webhook's address without its slash",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/podcasts/hook",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "out of the webhook by a parent",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/podcasts/hook/../../notes/hook/x",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "out of the webhook by an encoded parent",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/podcasts/hook/%2e%2e/%2e%2e/notes/hook/x",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "out of the webhook beside the file",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "../../../rpc/x",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "an encoded slash inside the webhook",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/podcasts/hook/..%2f..%2frpc",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "two slashes inside the webhook",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/podcasts/hook//x",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "elsewhere",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "https://cdn.example/41.m4a",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "elsewhere, told without a scheme",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "//cdn.example/41.m4a",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "elsewhere without TLS",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "http://cdn.example/41.m4a",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "the instance without TLS",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "http://hatch.example/api/app/podcasts/hook/41.m4a",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "the instance on another port",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "https://hatch.example:8443/api/app/podcasts/hook/41.m4a",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "the instance's own port, spelled out",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "https://hatch.example:443/api/app/podcasts/hook/42.m4a",
+          "expected": "token"
+        }
+      ]
+    },
+    {
+      "name": "the instance in capitals",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "https://HATCH.example/api/app/podcasts/hook/42.m4a",
+          "expected": "token"
+        }
+      ]
+    },
+    {
+      "name": "the same App on another instance",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "https://hatch.example.org/api/app/podcasts/hook/41.m4a",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "leaves and comes back",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "https://cdn.example/41.m4a",
+          "expected": "open"
+        },
+        {
+          "location": "https://hatch.example/api/app/podcasts/hook/42.m4a",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "leaves on the instance and comes back",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/notes/hook/x",
+          "expected": "open"
+        },
+        {
+          "location": "https://hatch.example/api/app/podcasts/hook/42.m4a",
+          "expected": "open"
+        },
+        {
+          "location": "https://hatch.example/api/app/podcasts/hook/43.m4a",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "a name in the address",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "https://hatch.example@evil.example/41.m4a",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "a name and the instance",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "https://me@hatch.example/api/app/podcasts/hook/41.m4a",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "a file",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "file:///etc/hosts",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "a fragment is left out",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/podcasts/hook/42.m4a#t=3",
+          "expected": "token"
+        }
+      ]
+    },
+    {
+      "name": "no address",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "five are followed, a sixth is not",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/podcasts/hook/1",
+          "expected": "token"
+        },
+        {
+          "location": "/api/app/podcasts/hook/2",
+          "expected": "token"
+        },
+        {
+          "location": "/api/app/podcasts/hook/3",
+          "expected": "token"
+        },
+        {
+          "location": "/api/app/podcasts/hook/4",
+          "expected": "token"
+        },
+        {
+          "location": "/api/app/podcasts/hook/5",
+          "expected": "token"
+        },
+        {
+          "location": "/api/app/podcasts/hook/6",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "inside the webhook of an instance without TLS",
+      "instance": "http://192.168.1.5:3000",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "http://192.168.1.5:3000/api/app/podcasts/hook/42.m4a",
+          "expected": "token"
+        }
+      ]
+    },
+    {
+      "name": "the platform's API of an instance without TLS",
+      "instance": "http://192.168.1.5:3000",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/rpc/x",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "a public address goes elsewhere",
+      "use": "url",
+      "start": "https://cdn.example/41.m4a",
+      "hops": [
+        {
+          "location": "https://eu.cdn.example/41.m4a",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "a public address leads into the webhook",
+      "use": "url",
+      "start": "https://cdn.example/41.m4a",
+      "hops": [
+        {
+          "location": "https://hatch.example/api/app/podcasts/hook/41.m4a",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "a public address leaves TLS",
+      "use": "url",
+      "start": "https://cdn.example/41.m4a",
+      "hops": [
+        {
+          "location": "http://cdn.example/41.m4a",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "public artwork leads into the webhook",
+      "use": "artwork",
+      "start": "https://cdn.example/41.jpg",
+      "hops": [
+        {
+          "location": "https://hatch.example/api/app/podcasts/hook/covers/41.jpg",
+          "expected": "open"
+        }
+      ]
+    },
+    {
+      "name": "an upload follows none, inside the webhook either",
+      "use": "upload",
+      "start": "/photos",
+      "hops": [
+        {
+          "location": "https://hatch.example/api/app/podcasts/hook/photos/new",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "an upload follows none elsewhere",
+      "use": "upload",
+      "start": "/photos",
+      "hops": [
+        {
+          "location": "https://cdn.example/photos",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "a query alone",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "?v=2",
+          "expected": "token"
+        }
+      ]
+    },
+    {
+      "name": "a backslash inside the webhook",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/podcasts/hook/..\\..\\rpc",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "a backslash before another host",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "https://hatch.example\\@evil.example/41.m4a",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "backslashes that name another host",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "\\\\evil.example/41.m4a",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "a space as it is",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/podcasts/hook/My trip.m4a",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "letters as they are",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/podcasts/hook/日记.m4a",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "a tab in a parent",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/podcasts/hook/.\t./.\t./rpc",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "an encoded line break",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "/api/app/podcasts/hook/%0d%0a",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "an empty name",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "https://@hatch.example/api/app/podcasts/hook/41.m4a",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "an empty name and password, without a scheme",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "//:@hatch.example/api/app/podcasts/hook/41.m4a",
+          "expected": "refused"
+        }
+      ]
+    },
+    {
+      "name": "the instance with a dot at the end",
+      "use": "path",
+      "start": "/episodes/41.m4a",
+      "hops": [
+        {
+          "location": "https://hatch.example./api/app/podcasts/hook/41.m4a",
+          "expected": "open"
+        }
+      ]
+    }
+  ]
+}

@@ -56,6 +56,8 @@ app: {
   platform side of `menu-bar` works today; Macs draw the item once Hatch for
   Mac ships its part.
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
+- `media` plays sound and video: [Sound and video](media.md). Recording
+  (`capture`) has no calls yet, so do not declare it.
 - `background-task` is for work that lives on the device: sending what was
   saved offline, or fetching ahead. The phone decides when it runs. Work that
   can run on the server belongs in an App task:

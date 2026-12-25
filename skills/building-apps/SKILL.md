@@ -726,6 +726,9 @@ Read only the reference relevant to the requested capability:
   `native.supports(id)`, and the device consent sensitive ones need.
 - [Alarms](references/alarms.md): alarms a native App rings on the phone,
   with the App closed and the phone silent.
+- [Sound and video](references/media.md): a queue that plays on with the App
+  off screen, from the App's webhook or public addresses, and sounds that
+  ship with the App (`@hatch/app/native/media`).
 - [Home-screen widgets, Live Activities and the macOS menu
   bar](references/glance.md): layouts a native App's backend sends with
   `@hatch/app/glance` (TSX with the `@jsxImportSource @hatch/app/glance`
