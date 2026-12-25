@@ -1,5 +1,7 @@
 package dev.hatch.shell
 
+import dev.hatch.app.core.GlanceActionRequest
+import dev.hatch.app.core.GlanceActionSource
 import dev.hatch.app.core.PlatformException
 import java.io.File
 import java.io.IOException
@@ -507,6 +509,36 @@ class GlanceHostTest {
         widgetApp()
         host.placeFirst()
         assertEquals("5 of 8", host.shownText())
+    }
+
+    @Test
+    fun `a tap runs only where its button was drawn, also between copies of one instance`() = runTest {
+        widgetApp()
+        val host = host(ORIGIN, OTHER)
+        host.placeFirst()
+        val drawn = assertIs<GlanceWidgetView.Shown>(host.views.value[7]).owner
+        val tap = GlanceActionRequest("water", "add", GlanceActionSource.Widget("today"))
+        assertEquals(ORIGIN to "u1", host.tapped(7, tap, drawn))
+        assertNull(host.tapped(7, tap, null))
+        assertNull(host.tapped(7, tap.copy(appId = "tea"), drawn))
+        // The other instance answers with the same ids, and the tap comes late.
+        assertTrue(host.place(7, host.choices(listOf(OTHER)).single().choices.first()))
+        assertNull(host.tapped(7, tap, drawn))
+        assertEquals(OTHER to "u1", host.tapped(7, tap, assertIs<GlanceWidgetView.Shown>(host.views.value[7]).owner))
+    }
+
+    @Test
+    fun `a choice of an App no read had seen yet is not placed once the App is deleted`() = runTest {
+        widgetApp()
+        val host = host()
+        val choice = host.choices(listOf(ORIGIN)).single().choices.first()
+        val water = instance.apps.remove("water")!!
+        host.sync(ORIGIN)
+        assertFalse(host.place(7, choice))
+        assertFalse("5 of 8" in kept())
+        // One that came after the last read is placed: that read could not list it.
+        instance.apps["water"] = water
+        assertTrue(host.place(7, host.choices(listOf(ORIGIN)).single().choices.first()))
     }
 
     @Test

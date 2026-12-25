@@ -1,5 +1,6 @@
 package dev.hatch.shell
 
+import dev.hatch.app.core.GlanceActionRequest
 import dev.hatch.app.core.PlatformException
 import dev.hatch.app.core.glance.GlanceDocument
 import java.io.IOException
@@ -41,7 +42,11 @@ sealed class GlanceWidgetView {
         val document: Map<*, *>,
         /** Null: the built-in theme. */
         val surface: GlanceSurface?,
-    ) : GlanceWidgetView()
+    ) : GlanceWidgetView() {
+        /** What its buttons carry, for [GlanceHost.tapped]. */
+        val owner: String
+            get() = GlanceHost.owner(origin, account)
+    }
 }
 
 /**
@@ -126,6 +131,9 @@ class GlanceHost(
         /** The Apps a sync found gone, archived or without the widget grant, and when ([clock]) it last did. */
         val withdrawn = mutableMapOf<String, Int>()
 
+        /** The Apps the last sync listed, and when it asked: one that is not among them was deleted, also one no sync had seen. */
+        var listed = 0 to emptySet<String>()
+
         /** One sync at a time; one asked for meanwhile waits, and those asked for after it share that one. */
         val turn = Mutex()
         var waiting: Deferred<GlanceSync>? = null
@@ -175,6 +183,18 @@ class GlanceHost(
     /** Which instance and App's widget the placed widget [id] shows. */
     fun placement(id: Int): Pair<String, GlancePlacement>? =
         lines.entries.firstNotNullOfOrNull { (origin, line) -> line.state?.placements?.get(id)?.let { origin to it } }
+
+    /**
+     * The instance and the account a tap of [request] on the placed widget
+     * [id] runs for: those its button was drawn for ([owner]), or null when
+     * the widget shows something else by now. Two instances may hold the same
+     * ids (one is a copy of the other), so [owner] names the instance too.
+     */
+    fun tapped(id: Int, request: GlanceActionRequest, owner: String?): Pair<String, String>? {
+        val (origin, at) = placement(id) ?: return null
+        val account = owner?.removePrefix(owner(origin, ""))?.takeIf { it != owner } ?: return null
+        return (origin to account).takeIf { at.appId == request.appId && at.widgetId == request.source.id }
+    }
 
     /**
      * Whose activity [activityId] is shown: a tap on it runs for that
@@ -257,8 +277,13 @@ class GlanceHost(
         }
     }
 
-    private fun holds(choice: GlanceChoice): Boolean =
-        session(choice.origin)?.second?.id == choice.account && (line(choice.origin).withdrawn[choice.app.id] ?: 0) < choice.asked
+    private fun holds(choice: GlanceChoice): Boolean {
+        val line = line(choice.origin)
+        val (at, apps) = line.listed
+        return session(choice.origin)?.second?.id == choice.account &&
+            (line.withdrawn[choice.app.id] ?: 0) < choice.asked &&
+            (choice.app.id in apps || at < choice.asked)
+    }
 
     /** The user took these widgets off the home screen. */
     suspend fun remove(ids: Set<Int>) {
@@ -339,6 +364,7 @@ class GlanceHost(
         var complete = true
         // The connection failed: nothing more is asked, and what was read so far counts.
         var stopped = false
+        val asked = ++clock
         fun missed(error: Exception) {
             if ((error as? PlatformException)?.says("unauthenticated") == true) throw error
             if (error !is PlatformException) stopped = true
@@ -415,6 +441,7 @@ class GlanceHost(
         // Signed out, expired or signed in to another account since it began.
         val current = session(origin)
         if (line.generation != generation || current?.first != token || current.second.id != user.id) return GlanceSync.Done
+        line.listed = asked to apps.keys
         val ended = ++clock
         for (appId in apps.keys + line.state?.declared?.keys.orEmpty()) {
             val known = found[appId]
@@ -616,6 +643,9 @@ class GlanceHost(
 
     companion object {
         private const val AT_ONCE = 4
+
+        /** An origin has no space. */
+        internal fun owner(origin: String, account: String) = "$origin $account"
 
         /** How long iOS shows an activity; the platform ends it then. */
         const val ACTIVITY_MILLIS = 8 * 60 * 60 * 1000L

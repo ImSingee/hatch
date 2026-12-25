@@ -39,14 +39,14 @@ class GlanceActionCallbackTest {
         GlanceActionCenter.deviceLocked = readLock
     }
 
-    private val accounts = mutableListOf<String?>()
+    private val owners = mutableListOf<String?>()
 
     private fun tap(parameters: ActionParameters): List<GlanceActionRequest> {
         val received = mutableListOf<GlanceActionRequest>()
-        GlanceActionCenter.handler = { _, id, request, account ->
+        GlanceActionCenter.handler = { _, id, request, owner ->
             assertEquals(glanceId, id)
             received.add(request)
-            accounts.add(account)
+            owners.add(owner)
         }
         runBlocking { GlanceActionCallback().onAction(context, glanceId, parameters) }
         return received
@@ -63,9 +63,9 @@ class GlanceActionCallbackTest {
         val activity = GlanceActionSource.Activity("01JDELIVERYACT0000000000CD")
         assertEquals(
             listOf(GlanceActionRequest("app1", "order.done", activity)),
-            tap(GlanceActionKeys.parameters("app1", "order.done", activity, account = "user1")),
+            tap(GlanceActionKeys.parameters("app1", "order.done", activity, owner = "https://a.test user1")),
         )
-        assertEquals(listOf(null, "user1"), accounts)
+        assertEquals(listOf(null, "https://a.test user1"), owners)
     }
 
     /** A tap runs App code as the signed-in user: not for whoever holds a locked phone. */

@@ -69,14 +69,11 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
     private val called = mutableMapOf<String, Job>()
 
     init {
-        GlanceActionCenter.handler = { context, glanceId, request, account ->
+        GlanceActionCenter.handler = { context, glanceId, request, owner ->
             val id = GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
             withContext(Dispatchers.Main) {
                 host.loaded()
-                // Whose widget it is now: one that shows another App since it was drawn does nothing.
-                val origin = host.placement(id)?.takeIf { (_, at) -> at.appId == request.appId && at.widgetId == request.source.id }?.first
-                // [account] is the one it was drawn for, which another may have followed since.
-                if (origin != null && account != null) GlanceTapWorker.enqueue(context, origin, account, request)
+                host.tapped(id, request, owner)?.let { (origin, account) -> GlanceTapWorker.enqueue(context, origin, account, request) }
             }
         }
     }

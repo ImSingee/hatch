@@ -68,7 +68,7 @@ typealias GlanceGaugeImage = (fraction: Float, argb: Int, sizeDp: Int) -> ImageP
  *   corners) applies to the root; a tap outside the buttons runs
  *   `openRoute(route)` when the document has a route.
  * - A button runs [GlanceActionCallback] with `appId`, its action,
- *   `source` and the `account` it is drawn for.
+ *   `source` and the `owner` it is drawn for.
  * - Spacing between a stack's children is padding (on a box around an
  *   image, gauge or button, whose size and background it would eat into;
  *   added to a fixed spacer's size), and a stack of more
@@ -90,13 +90,13 @@ fun GlanceContent(
     appId: String,
     source: GlanceActionSource,
     modifier: GlanceModifier = GlanceModifier,
-    account: String? = null,
+    owner: String? = null,
     openRoute: ((route: String) -> Action)? = null,
     iconImage: GlanceIconImage = GlanceBitmaps::icon,
     gaugeImage: GlanceGaugeImage = GlanceBitmaps::ring,
 ) {
     val root = document.layout(family)?.root
-    val drawing = Drawing(document, theme, appId, source, account, iconImage, gaugeImage)
+    val drawing = Drawing(document, theme, appId, source, owner, iconImage, gaugeImage)
     val route = document.route
     var rootModifier = modifier.fillMaxSize()
     if (route != null && openRoute != null) rootModifier = rootModifier.clickable(openRoute(route))
@@ -114,7 +114,7 @@ private class Drawing(
     val theme: HatchGlanceTheme,
     val appId: String,
     val source: GlanceActionSource,
-    val account: String?,
+    val owner: String?,
     val iconImage: GlanceIconImage,
     val gaugeImage: GlanceGaugeImage,
 ) {
@@ -307,7 +307,7 @@ private class Drawing(
      */
     @Composable
     private fun ButtonNode(node: GlanceNode.Button, modifier: GlanceModifier) {
-        val action = actionRunCallback<GlanceActionCallback>(GlanceActionKeys.parameters(appId, node.action, source, account))
+        val action = actionRunCallback<GlanceActionCallback>(GlanceActionKeys.parameters(appId, node.action, source, owner))
         // The capsule is filled with the color, opaque, as on iOS: its label
         // is white or black, whichever reads at 4.5:1 or better on it.
         val fill = argb(node.color) or HatchGlanceTheme.BLACK
