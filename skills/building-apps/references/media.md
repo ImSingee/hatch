@@ -4,9 +4,9 @@ Read this reference when the user wants a native App to play music, podcasts,
 recordings or video, or to make sounds.
 
 Declare `media` in `app.native`; the user grants it on the App's manage page
-(see [Native capabilities](native-capabilities.md)). **No Hatch app offers it
-yet**, so tell the user that nothing plays for now, and build the App so that
-it works without. It never works on the web.
+(see [Native capabilities](native-capabilities.md)). So far only Hatch's
+native iOS app plays: tell the user, and build the App so that it works
+without. It never works on the web.
 
 | The user wants                                                              | Use                                                          |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------ |
@@ -71,6 +71,9 @@ export function Player() {
   start; a glance button and a background task may not, and a Desk widget may
   only pause and resume.
 
+The sound also goes on when the phone ends the App in the background. It stops
+when the user closes or reloads the App.
+
 The device has one player for all Apps. When another App plays, this one
 gets the error `replaced` and then null.
 
@@ -98,6 +101,6 @@ done?.play();
 ```
 
 `Sound`, `ClipPlayer` and `ClipVideo` are NSH's `Sound`, `AudioPlayer` and
-`Video`; `nsh check` writes their types to `app/.nsh/types/nsh/index.d.ts`.
+`Video`, and work in the iOS app too; `nsh check` writes their types to `app/.nsh/types/nsh/index.d.ts`.
 They play files of the App's source only, never an address, and end with the
 App.

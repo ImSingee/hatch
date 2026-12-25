@@ -641,7 +641,7 @@ generic feature; no App ever needs a shell build of its own.
 - **Delivery.** `GetApp` reports the grants in effect as
   `frontend.nativeGrants` (`[{ capability, params }]`). Shells read it when
   they open the App and grant NSH the base calls plus the prefix of each
-  granted capability; NSH allows only what both the package and the grant
+  granted capability (`media` also brings NSH's own `audio`); NSH allows only what both the package and the grant
   name, so an ungranted capability's calls fail in NSH with
   `ERR_ACCESS_DENIED` before reaching the shell. NSH fixes a grant when an
   engine starts, and engines outlive the views that show them: a grant change
@@ -652,12 +652,12 @@ generic feature; no App ever needs a shell build of its own.
   itself fails.
 - **Offering.** Each shell has the set of capabilities it implements: the
   native iOS client offers `background-task`
-  ([background-tasks.md](background-tasks.md)), and `widget` and
+  ([background-tasks.md](background-tasks.md)), `media`
+  ([media.md](media.md)), and `widget` and
   `live-activity` on iOS 17 and later
   ([glance.md](glance.md#the-ios-client)); the native Android client offers
   `widget` and `live-activity` ([glance.md](glance.md#android)) and `alarm`;
-  the other shells offer none yet. The contract of `media`
-  ([media.md](media.md)) is written, and no shell offers it so far.
+  the other shells offer none yet.
   `hatch.native.supports` answers `capabilities` (offered and
   granted), `offered`, `granted` and `catalogVersion`; the web player offers
   none and answers no version. A capability call the shell does not offer

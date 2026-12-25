@@ -27,6 +27,11 @@ hoc. The platform holds no signing certificate and signs for nobody.
 - Files the App lets the user download are saved as in Hatch, and its
   [background tasks](background-tasks.md) run here too. With Hatch on the same
   phone both apps run them, each once the App was opened in it.
+- What the App plays goes on off screen, with its title in the lock screen's
+  controls, as in Hatch ([Sound and video](media.md)). Every such app declares
+  the `audio` background mode, so that an App can begin to play without a new
+  build. Apple's review for the App Store and for outside testers may ask what
+  plays, when nothing does.
 - To sign in, the browser asks to approve "Hatch Mobile", not this app's name.
 - It always runs the platform UI it was built with, not the instance's newer one.
 

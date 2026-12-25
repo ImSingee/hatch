@@ -46,7 +46,7 @@ app: {
   and `app.native` in a web App.
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
-- Hatch's native iOS app offers `background-task`, and `widget` and
+- Hatch's native iOS app offers `background-task` and `media`, and `widget` and
   `live-activity` on iOS 17 and later. Its Android app offers `widget`,
   `live-activity` and `alarm`. No shell offers any other capability yet.
   Declare one only when the user asks for it, and build the App so it works

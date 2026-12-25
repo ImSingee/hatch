@@ -16,9 +16,18 @@ A native App that holds the `media` capability plays sound and video
 | App API                                                            | `sdk-internal/app/src/native-media.ts`; for App authors `skills/building-apps/references/media.md` |
 | Addresses, redirects and the token, which every client's core runs | `mobile/native/fixtures/media/addresses.json`                                                      |
 | `play`'s arguments, the queue, what ends playback                  | `mobile/native/fixtures/media/player.json`                                                         |
+| Both in Swift                                                      | `MediaAddresses.swift` and `MediaPlayback.swift` (`HatchAppCore`)                                  |
+| The iOS client's player                                            | `MediaCenter`, `MediaCalls`, `AVMediaDevice` and `MediaLoader` (`HatchShellCore`)                  |
+| Its lock screen controls and `HatchMediaView`                      | `clients/ios/App/Sources/AppMedia.swift`                                                           |
 
-**No client offers it yet.** This page is the contract they are built to.
-Recording (`capture`) is not part of it so far.
+The iOS client offers it, also as the app of one App
+([standalone-ios.md](standalone-ios.md)). No other client does yet: for them
+this page is the contract to build to. Recording (`capture`) is not part of it
+so far.
+
+**On iOS it is built, not proven**: that it plays on with the app in the
+background and the device locked, and what the lock screen shows, has not been
+seen yet.
 
 `media` without `capture` is not sensitive: the platform's grant is enough,
 and the device's user is not asked.
@@ -56,10 +65,11 @@ Host calls `hatch.native.media.<method>`; answers are the usual envelope.
 `not_in_front` or `too_many` (more than 30 in a minute). A command to an App
 that plays nothing does nothing, and answers null.
 
-Only the App on screen starts to play. A Desk widget, a glance button's
-engine and a background task get `not_in_front`. A Desk widget may `pause`
-and `resume` its own App's queue and read its `status`; any other command from
-it gets `not_in_front` too.
+Only the App on screen starts to play, or one the user just opened. A Desk
+widget, a glance button's engine and a background task get `not_in_front`. A
+Desk widget may `pause` and `resume` its own App's queue and read its
+`status`; the engines with no window may read the `status`. Any other command
+from them gets `not_in_front` too.
 
 The client sends the event `hatch.native.media.changed` with `{ state }` to
 the App's own engines, and to no other: at each change, and once a second
@@ -147,7 +157,8 @@ with `unauthenticated` ends it
 
 A device has one player, whatever number of instances it is signed in to. A
 queue, its `last` and its artwork belong to the App on one instance **and**
-one account, and are kept in that account's directory. Each request takes the
+one account. `last` is kept in that account's directory, the queue and the
+artwork in memory only. Each request takes the
 token of the item's own instance, never that of the one on screen.
 
 | Event                                                       | Playback                   | `last` and artwork |
@@ -163,16 +174,33 @@ token of the item's own instance, never that of the one on screen.
 The webhook does not know of the `media` grant, so the client asks for the
 App's grant before each new item. Only the instance's definite answer counts.
 
-An App's engine is not kept alive for its sound. The system's controls open
-the App, which starts anew if its engine is gone and reads `status`.
+An App's engine is not kept alive for its sound: one that starts anew reads
+`status`. Closing is what the platform UI asks the client for (`apps.close`):
+the user closes the App, or reloads it. An engine that ends for the
+background minutes, for another App or because it failed is no close.
+
+## On iOS
+
+- `AVPlayer` has no public way to send a header, so the asset has a URL of a
+  scheme of our own, which names nothing, and `MediaLoader` answers for its
+  bytes: it makes each request by the rules above and hands the bytes on as
+  they come. A server that answers no `Range` plays from the start, and to
+  seek is to load everything before that place again.
+- What has loaded still plays after the connection is lost; the item fails
+  once nothing is left.
+- The app has the `audio` background mode, takes the audio session
+  (`.playback`) only while an App plays, and gives it back once
+  nothing is left to play or resume. A call pauses; whether it goes on after is the system's word.
+- The system's controls have play, pause and the position, next and previous
+  for a queue, and 15 second skips for a single item. Pressing them brings
+  Hatch to the front as it was, and opens no App.
 
 ## Clips
 
-NSH asks for its own `audio` permission for `Sound` and `AudioPlayer`.
-**Neither the package nor a client names it yet**, so both fail with
-`ERR_ACCESS_DENIED` for now, also where `supportsClips()` is true. Both must,
-together with the first client that offers the player: the package declares it
-and the client gives it to an App that holds `media`. The client gives neither `network` nor `mediaSession`, so they play files of the package
-only. `media.supportsClips()` reads the grant alone, since a client without
+NSH asks for its own `audio` permission for `Sound` and `AudioPlayer`. The
+package of an App that declares `media` names it, and a client gives it to an
+App that holds `media`.
+The client gives neither `network` nor `mediaSession`, so they play files of
+the package only. `media.supportsClips()` reads the grant alone, since a client without
 the player (Windows) still plays clips. `Video` of a file in the package
 needs no permission.
