@@ -5,21 +5,9 @@ import { toast } from 'sonner';
 import { AppGlyph } from '~components/apps/app-glyph';
 import { appIconsQueryOptions } from '~components/apps/use-app-icon';
 import { useI18n } from '~i18n';
-import { CodedError } from '~lib/error-codes';
+import { ICON_FILE_ACCEPT, iconFileBase64 } from '~lib/icon-file';
+import { appShortcutQueryOptions } from '~queries/app-shortcut';
 import { clearAppIconFn, uploadAppIconFn } from '~server/app-icons';
-
-const MAX_BYTES = 4 * 1024 * 1024;
-const ACCEPT = 'image/png,image/jpeg,image/webp';
-
-function toBase64(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
-    reader.onerror = () =>
-      reject(new CodedError('Could not read the file.', 'app.icon.readFailed'));
-    reader.readAsDataURL(file);
-  });
-}
 
 /** Upload or remove an App's icon. Generating one is the Agent's job. */
 export function AppIconSettings({
@@ -33,18 +21,20 @@ export function AppIconSettings({
   const queryClient = useQueryClient();
   const { data: icons } = useQuery(appIconsQueryOptions);
   const hasIcon = Boolean(icons?.[appId]);
+  // The home-screen icon shows the App's own picture unless it has one.
   const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: appIconsQueryOptions.queryKey });
+    Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: appIconsQueryOptions.queryKey,
+      }),
+      queryClient.invalidateQueries(appShortcutQueryOptions(appId)),
+    ]);
 
   const upload = useMutation({
-    mutationFn: async (file: File) => {
-      if (file.size > MAX_BYTES) {
-        throw new CodedError('Icon image exceeds 4 MB.', 'app.icon.tooLarge');
-      }
-      return uploadAppIconFn({
-        data: { id: appId, imageBase64: await toBase64(file) },
-      });
-    },
+    mutationFn: async (file: File) =>
+      uploadAppIconFn({
+        data: { id: appId, imageBase64: await iconFileBase64(file) },
+      }),
     onSuccess: async () => {
       await refresh();
       toast.success(t('appIcon.updated'));
@@ -64,7 +54,7 @@ export function AppIconSettings({
       <Stack gap={6}>
         <Group gap="xs">
           <FileButton
-            accept={ACCEPT}
+            accept={ICON_FILE_ACCEPT}
             onChange={(file) => file && upload.mutate(file)}
           >
             {(props) => (

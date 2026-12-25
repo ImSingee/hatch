@@ -422,6 +422,15 @@ impl Updates {
         self.remember(memory);
     }
 
+    /// The user wants the update after all: were this run to end before it is
+    /// there, the next one offers it.
+    pub fn wanted(&self) {
+        let mut memory = self.memory();
+        if memory.put_off.take().is_some() {
+            self.remember(memory);
+        }
+    }
+
     /// Keeps why an update did not take the app's place, for the next run
     /// to tell: the app is quitting.
     pub fn failed(&self, why: String) {

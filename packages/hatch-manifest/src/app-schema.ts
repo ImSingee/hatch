@@ -20,6 +20,7 @@ import {
 } from './identifiers.js';
 import { appAccessSchema } from './app-access.js';
 import {
+  DROPPED_NATIVE_CAPABILITY_IDS,
   NATIVE_CAPABILITY_IDS,
   isNativeCapabilityId,
   normalizeNativeCapabilityParams,
@@ -182,6 +183,7 @@ export const appNativeCapabilitiesSchema = z
     for (const [index, entry] of entries.entries()) {
       const { id, params } =
         typeof entry === 'string' ? { id: entry, params: undefined } : entry;
+      if (DROPPED_NATIVE_CAPABILITY_IDS.has(id)) continue;
       if (!isNativeCapabilityId(id)) {
         ctx.addIssue({
           code: 'custom',
