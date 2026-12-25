@@ -489,6 +489,7 @@ export function Composer(props: ComposerProps): JSX.Element {
   /** The user sent during an upload: said until none runs any more. */
   const refused = signal(false);
   const uploading = computed(() => attachments().some(attachmentUploading));
+  const held = () => refused() && uploading();
   const refusal = () =>
     props.labels?.uploading ??
     'An attachment is still uploading. Send again once it is ready.';
@@ -708,13 +709,18 @@ export function Composer(props: ComposerProps): JSX.Element {
           disabled={props.disabled}
         />
       </If>
-      <If when={refused() && uploading()}>
-        <View class="self-stretch px-1" accessibilityLiveRegion="polite">
+      {/* There before it has words, as a screen reader may read only what
+          changes in a live region; out of the flow until then. */}
+      <View
+        class={held() ? 'self-stretch px-1' : 'absolute'}
+        accessibilityLiveRegion="polite"
+      >
+        <If when={held()}>
           <Text class={`${CHIP_TEXT.detail} text-muted-foreground`}>
             {refusal()}
           </Text>
-        </View>
-      </If>
+        </If>
+      </View>
     </>
   );
 
