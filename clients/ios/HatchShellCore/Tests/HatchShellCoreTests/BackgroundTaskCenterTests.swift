@@ -226,6 +226,25 @@ final class BackgroundTaskCenterTests: XCTestCase {
         await window.value
     }
 
+    /// Else the next one takes the App's turn before the tap or the open
+    /// that ended the first.
+    func testNoOtherTaskOfAnAppTheUserOpensStartsInTheSameWindow() async {
+        set("a", ["first", "second"])
+        set("b")
+        passed(60)
+        apps.lasting = ["a"]
+        let window = Task { await runDue() }
+        await waitUntil { apps.ran.contains { $0.appId == "a" } }
+        await center.userOpens(one, appId: "a")
+        apps.lasting = []
+        await window.value
+        XCTAssertEqual(apps.ran.filter { $0.appId == "a" }.count, 1)
+        XCTAssertEqual(apps.ran.filter { $0.appId == "b" }.count, 1, "another App's run is not held back")
+
+        await runDue()
+        XCTAssertEqual(apps.ran.filter { $0.appId == "a" }.count, 3, "both are still due")
+    }
+
     func testAnEndedSessionRunsNothingAndItsAppsChangeNothing() async {
         set("a")
         passed(60)

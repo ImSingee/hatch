@@ -232,8 +232,10 @@ widget's tap came from, where `source` is
 - In the App, `onGlanceAction(handler)` from `@hatch/app/native` runs the
   handler when the engine was started for a tap and answers for it.
 - A tap runs App code with the signed-in user's credentials, so no tap runs
-  on a locked device (a background task does, and
-  [background-tasks.md](background-tasks.md#the-users-session) says why): iOS asks to unlock first (the intent's
+  on a locked device: whoever holds the phone would act as its user. A
+  [background task](background-tasks.md#the-users-session) does run there,
+  once the device was unlocked since it started, because nobody at the phone
+  picks when. For a tap, iOS asks to unlock first (the intent's
   `authenticationPolicy` is `.requiresAuthentication`), and Android drops a
   tap while the device is locked.
 - Android checks the lock again just before the App starts, because a tap

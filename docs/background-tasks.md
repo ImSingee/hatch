@@ -45,7 +45,9 @@ none of its tasks. Host calls, each `hatch.native.background-task.<method>`:
   push or health trigger can be added without a new call.
 - `reason` says why the device runs none now: `refresh-off` (the user turned
   background refresh off for Hatch), `restricted` (they may not turn it on)
-  or `low-power`; null otherwise. The shell shows no screen of its own.
+  or `low-power`; null otherwise. The SDK answers `unsupported` itself, with
+  no call, where the App does not hold the capability or the shell does not
+  offer it. The shell shows no screen of its own.
 - Times are Unix milliseconds. `lastRun` is `{ startedAt, endedAt, outcome }`
   with `done`, `failed` or `timedOut`, or null.
 
@@ -65,8 +67,9 @@ ways, and `backgroundTasks` answers both:
 directory share its entries, so neither loses a write; but an App that reads
 a list, waits for the network and writes the list back in two engines at
 once loses an entry or sends one twice. So a task never starts beside an
-open App or one that is opening, and an App the user opens, or whose glance
-button they tap, waits until its task's engine is stopped.
+open App or one that is opening. An App the user opens, or whose glance button
+they tap, waits until its task's engine is stopped, and none of its other
+tasks starts in the same window.
 
 ## When tasks run
 

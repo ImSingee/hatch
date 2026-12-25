@@ -73,6 +73,8 @@ public final class BackgroundTaskCenter {
     private var run: Run?
     private var inWindow = false
     private var expired = false
+    /// Not run again in this window.
+    private var tried: Set<BackgroundSchedule.Key> = []
 
     public init(
         apps: BackgroundTaskApps, system: BackgroundTaskSystem,
@@ -151,7 +153,7 @@ public final class BackgroundTaskCenter {
         // Asked for again first: the app may end before this does.
         schedule()
         let end = Int(end.timeIntervalSince1970 * 1000)
-        var tried: Set<BackgroundSchedule.Key> = []
+        tried = []
         var skipping: Set<String> = []
         while !expired,
             let next = BackgroundSchedule.next(
@@ -221,9 +223,11 @@ public final class BackgroundTaskCenter {
         stopRun()
     }
 
-    /// The user opens the App: a task's own engine ends before it goes on.
+    /// The user opens the App or taps its button: a task's own engine ends
+    /// before that goes on, and no other task of the App takes its place.
     public func userOpens(_ origin: String, appId: String) async {
         guard let run, run.key.instance == origin, run.key.appId == appId else { return }
+        tried.formUnion(entries().map(\.key).filter { $0.instance == origin && $0.appId == appId })
         stopRun()
         _ = await run.work.value
     }

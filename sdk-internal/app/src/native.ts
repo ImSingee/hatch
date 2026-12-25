@@ -348,7 +348,7 @@ function backgroundTaskRequest(
  * Needs the native capability `background-task`; elsewhere (the web player)
  * it does nothing and returns `false`. A device may end a run at any time,
  * also after a request left and before the App noted it: see
- * "Background tasks" in the native capabilities reference.
+ * "Background tasks on the device" in the building-apps references.
  */
 export function backgroundTasks(
   tasks: Record<string, BackgroundTask>,
