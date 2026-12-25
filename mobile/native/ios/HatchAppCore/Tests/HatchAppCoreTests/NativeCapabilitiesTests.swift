@@ -55,6 +55,15 @@ final class NativeCapabilitiesTests: XCTestCase {
         XCTAssertEqual(setup.grant, HostCalls.grant(grants))
     }
 
+    func testMediaBringsTheSoundOfTheAppsClips() throws {
+        func grant(_ ids: String...) throws -> NSDictionary? {
+            let grants = NativeGrants(grants: ids.map { NativeGrant(capability: $0) })
+            return try JSONSerialization.jsonObject(with: Data(HostCalls.grant(grants).utf8)) as? NSDictionary
+        }
+        XCTAssertEqual(try grant("media"), ["host": HostCalls.names + ["hatch.native.media.*"], "audio": true])
+        XCTAssertEqual(try grant("widget")?.allKeys as? [String], ["host"])
+    }
+
     func testParsingKeepsOnlyWellFormedCatalogGrants() {
         let parsed = NativeGrants.parse([
             ["capability": "health", "params": ["types": ["steps", "sleep"]]],

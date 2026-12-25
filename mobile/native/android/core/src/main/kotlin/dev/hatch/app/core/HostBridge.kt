@@ -10,10 +10,10 @@ import org.json.JSONObject
  *
  * The list is the platform's `NATIVE_HOST_CALLS`
  * (`src/server/apps/native/nsh-config.ts`); a repository test keeps them
- * equal. The grant is exactly `{ "host": [...] }`: these names, then the
- * prefix (`hatch.native.<id>.*`) of each native capability the App holds,
- * and nothing else (no network, clipboard, files or URLs). It must always be
- * set: without a grant NSH lets a package do whatever it declares.
+ * equal. The grant is exactly these names, then the prefix
+ * (`hatch.native.<id>.*`) of each native capability the App holds and what
+ * NSH itself guards for it (`nshPermissions`), and nothing else (no network,
+ * clipboard, files or URLs). It must always be set: without a grant NSH lets a package do whatever it declares.
  */
 object HostCalls {
     val names: List<String> =
@@ -36,11 +36,19 @@ object HostCalls {
     val widgetNames: List<String> = listOf("hatch.widget.refreshable", "hatch.widget.refreshed")
 
     /**
+     * What NSH itself guards that a capability brings
+     * (`NATIVE_CAPABILITY_NSH_PERMISSIONS` in `src/app-native-config.ts`):
+     * the sound of the App's own clips.
+     */
+    private val nshPermissions: Map<String, String> = mapOf("media" to "audio")
+
+    /**
      * The capabilities document NSH reads (`setGrantedCapabilities`) for an
      * App holding `grants`, with the widget calls when it runs a widget.
      */
     fun grant(grants: NativeGrants, widget: Boolean = false): String =
-        "{\"host\":[" + (names + (if (widget) widgetNames else emptyList()) + grants.hostPatterns).joinToString(",") { "\"$it\"" } + "]}"
+        "{\"host\":[" + (names + (if (widget) widgetNames else emptyList()) + grants.hostPatterns).joinToString(",") { "\"$it\"" } + "]" +
+            nshPermissions.filterKeys(grants::holds).values.joinToString("") { ",\"$it\":true" } + "}"
 }
 
 /** Events a shell sends to a running App (`host.on` in the App). */

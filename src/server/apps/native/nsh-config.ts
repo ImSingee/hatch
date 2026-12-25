@@ -11,6 +11,7 @@ import {
 } from '../../../../sdk-internal/definitions';
 import {
   composeNativeNshJson,
+  nativeNshPermissions,
   nativePackageHostCalls,
 } from '../../../app-native-config';
 import type { NativeCapabilityId } from '../../../../packages/hatch-manifest/src/native-capabilities';
@@ -23,8 +24,9 @@ export { nshAppId } from '../../../app-native-config';
 /**
  * Host calls a native App is granted on every shell, and nothing else: no
  * network, files, clipboard or URL access. A native capability the App
- * declares adds its prefix (`hatch.native.<id>.*`) to the package, and a
- * shell grants that prefix only while the capability is granted.
+ * declares adds its prefix (`hatch.native.<id>.*`) to the package, and
+ * `media` also NSH's `audio` (`NATIVE_CAPABILITY_NSH_PERMISSIONS`); a shell
+ * grants them only while the capability is granted.
  */
 export const NATIVE_HOST_CALLS = [
   'hatch.rpc',
@@ -40,7 +42,8 @@ export const NATIVE_HOST_CALLS = [
 
 /**
  * The grant a shell hands NSH for an App, as the JSON text NSH reads: the
- * host calls, plus the prefix of each native capability granted to it.
+ * host calls, plus the prefix of each native capability granted to it and
+ * what NSH itself guards for it.
  */
 export function nativeGrant(
   granted: readonly { id: NativeCapabilityId }[] = [],
@@ -48,6 +51,7 @@ export function nativeGrant(
 ): string {
   return JSON.stringify({
     host: nativePackageHostCalls(NATIVE_HOST_CALLS, granted, widgets),
+    ...nativeNshPermissions(granted),
   });
 }
 
@@ -68,7 +72,8 @@ export function hasNativeWidgets(manifest: {
  * capability denied). The platform derives them from the manifest it
  * evaluated from the committed source, never from a build: a build whose
  * package declares anything else is refused. Every native App declares the
- * same host calls, plus the prefix of each native capability it declares.
+ * same host calls, plus what each native capability it declares needs: its
+ * prefix, and NSH's permission for it when there is one.
  */
 export function nativePackageCapabilities(manifest: {
   app?: {
@@ -88,6 +93,7 @@ export function nativePackageCapabilities(manifest: {
     statusBar: false,
     clipboard: false,
     picker: false,
+    ...nativeNshPermissions(manifest.app.native),
     host: nativePackageHostCalls(
       NATIVE_HOST_CALLS,
       manifest.app.native,
