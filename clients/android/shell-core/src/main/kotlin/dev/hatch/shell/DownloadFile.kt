@@ -55,7 +55,8 @@ object DownloadFile {
         if (name.toByteArray().size <= LONGEST) return name
         val dot = name.lastIndexOf('.')
         val ending = if (dot < 0) "" else name.substring(dot).takeIf { it.toByteArray().size <= 32 }.orEmpty()
-        var stem = name.dropLast(ending.length)
+        // A character takes a byte at least: what is further on never stays.
+        var stem = name.dropLast(ending.length).take(LONGEST + 1)
         while (stem.toByteArray().size > LONGEST - ending.toByteArray().size) {
             stem = stem.dropLast(if (stem.last().isLowSurrogate()) 2 else 1)
         }

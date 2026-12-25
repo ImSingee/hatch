@@ -8,8 +8,10 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.File
 import java.io.IOException
+import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONException
@@ -25,7 +27,10 @@ import org.json.JSONObject
  */
 class PageFiles(webView: WebView) {
     /** A frame that can be asked: the origin the WebView gives it, and the name its script picked. */
-    private class Frame(val origin: String, val id: String, val port: JavaScriptReplyProxy)
+    private class Frame(val origin: String, val id: String, val port: JavaScriptReplyProxy) {
+        /** The `blob:` addresses it made, when it has no origin to tell them by. */
+        val made = ArrayDeque<String>()
+    }
 
     /** The page's own, always there; the frames in it say when they go. */
     private var main: Frame? = null
@@ -34,9 +39,11 @@ class PageFiles(webView: WebView) {
     /** The names links gave their files, by address. */
     private val names = LinkedHashMap<String, String>()
 
-    /** Reads under way: the origin asked, and what came. */
-    private val reads = mutableMapOf<Int, Pair<String, Channel<JSONObject>>>()
-    private var lastRead = 0
+    /**
+     * Reads under way: the origin asked, and what came. No page can guess a
+     * read's id: only a frame that was asked knows it.
+     */
+    private val reads = mutableMapOf<String, Pair<String, Channel<JSONObject>>>()
 
     init {
         // An older WebView saves the instance's files only.
@@ -60,11 +67,16 @@ class PageFiles(webView: WebView) {
             }
         val origin = from.toString()
         when {
-            message.has("id") -> reads[message.optInt("id")]?.takeIf { it.first == origin }?.second?.trySend(message)
+            message.has("id") -> reads[message.optString("id")]?.takeIf { it.first == origin }?.second?.trySend(message)
             message.has("name") -> {
                 names[message.optString("url")] = message.optString("name").take(1024)
                 if (names.size > MOST) names.remove(names.keys.first())
             }
+            message.has("made") ->
+                frames.find { it.origin == origin && it.id == message.optString("by") }?.made?.let {
+                    it.addLast(message.optString("made"))
+                    if (it.size > MOST_MADE) it.removeFirst()
+                }
             message.has("gone") -> frames.removeAll { it.origin == origin && it.id == message.optString("gone") }
             else -> {
                 val frame = Frame(origin, message.optString("here"), port)
@@ -94,16 +106,18 @@ class PageFiles(webView: WebView) {
     suspend fun read(url: String, file: File): String {
         val inner = url.removePrefix("blob:")
         val origin = if (inner.startsWith("null/")) "null" else inner.split('/').take(3).joinToString("/")
-        val asked = (listOfNotNull(main) + frames).filter { it.origin == origin }.map { it.port }
+        val asked =
+            if (origin == "null") listOfNotNull(maker(url))
+            else (listOfNotNull(main) + frames).filter { it.origin == origin }.map { it.port }
         if (asked.isEmpty()) throw IOException("No frame can hand over the file.")
-        val id = ++lastRead
+        val id = UUID.randomUUID().toString()
         val answers = Channel<JSONObject>(Channel.UNLIMITED)
         reads[id] = origin to answers
         try {
             var written = 0L
             while (true) {
                 val question = JSONObject().put("id", id).put("url", url).put("from", written).toString()
-                // Only the frame that made it has it.
+                // Only the one that made it has it; frames of one origin trust each other.
                 for (frame in asked) frame.postMessage(question)
                 val answer =
                     withTimeoutOrNull(if (written == 0L) FIRST_MILLIS else NEXT_MILLIS) { answers.receive() }
@@ -125,11 +139,29 @@ class PageFiles(webView: WebView) {
         }
     }
 
+    /**
+     * The frame that made [url]. Frames without an origin look the same, and
+     * none may answer for another: so each says what it made as it makes it,
+     * when no other knows the address yet. That may still be on its way.
+     */
+    private suspend fun maker(url: String): JavaScriptReplyProxy? =
+        withTimeoutOrNull(SAID_MILLIS) {
+            while (true) {
+                frames.find { url in it.made }?.let { return@withTimeoutOrNull it.port }
+                delay(20)
+            }
+            null
+        }
+
     private companion object {
         const val PORT = "hatchFiles"
 
         /** How many frames of a page, and names, are remembered. */
         const val MOST = 50
+
+        /** How many of the files a frame made are remembered. */
+        const val MOST_MADE = 1000
+        const val SAID_MILLIS = 1_000L
 
         /** How much of an address names a file: a `data:` one holds it all. */
         const val LONGEST_KEY = 2048
@@ -149,10 +181,16 @@ class PageFiles(webView: WebView) {
               if (!port) return;
               const me = Math.random().toString(36).slice(2);
               const kept = new Map(), reading = new Map();
+              const say = (what) => port.postMessage(JSON.stringify(what));
+              const made = (url) => { if (self.origin === 'null') say({ made: url, by: me }); };
               const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
-              URL.createObjectURL = function (made) {
-                const url = create.call(URL, made);
-                if (made instanceof Blob) kept.set(url, made);
+              URL.createObjectURL = function (file) {
+                const url = create.call(URL, file);
+                // One of another frame is no Blob of this one's.
+                if (/^\[object (Blob|File)\]${'$'}/.test(Object.prototype.toString.call(file))) {
+                  kept.set(url, file);
+                  made(url);
+                }
                 return url;
               };
               URL.revokeObjectURL = function (url) {
@@ -188,10 +226,13 @@ class PageFiles(webView: WebView) {
                 reader.onerror = () => answer('');
                 reader.readAsDataURL(file.slice(from, from + ${384 * 1024}));
               };
-              const say = (what) => port.postMessage(JSON.stringify({ [what]: me }));
-              addEventListener('pagehide', () => say('gone'));
-              addEventListener('pageshow', (event) => { if (event.persisted) say('here'); });
-              say('here');
+              addEventListener('pagehide', () => say({ gone: me }));
+              addEventListener('pageshow', (event) => {
+                if (!event.persisted) return;
+                say({ here: me });
+                for (const url of kept.keys()) made(url);
+              });
+              say({ here: me });
             })();
             """
                 .trimIndent()

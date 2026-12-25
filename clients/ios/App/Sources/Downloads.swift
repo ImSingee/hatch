@@ -30,8 +30,10 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
     /// One download, under way or waiting for the user to save it.
     @MainActor fileprivate final class Item {
         let origin: String
-        /// Started it, if one did.
+        /// Started it, if one did; gone once its App closed.
         weak var page: DownloadPage?
+        /// The platform UI's own, and no page's.
+        let isUI: Bool
         /// The page has not been on screen since.
         var hidden: Bool
         /// Holds the file alone, so it keeps its own name.
@@ -41,6 +43,7 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
         init(origin: String, page: DownloadPage?, directory: URL) {
             self.origin = origin
             self.page = page
+            isUI = page == nil
             hidden = page?.isOnScreen == false
             self.directory = directory
         }
@@ -60,8 +63,9 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
     /// What to tell of the downloads a page started while hidden: one failure
     /// each, once it shows.
     private var untold: [ObjectIdentifier: (page: DownloadPage, name: String?, why: String)] = [:]
-    /// The user was told that no more downloads start, and none did since.
-    private var saidFull = false
+    /// The pages whose user was told that no more downloads start, and that
+    /// began none since.
+    private var saidFull: Set<ObjectIdentifier> = []
     /// Another look at what is on screen is on its way.
     private var looking = false
 
@@ -184,19 +188,18 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
     // MARK: - Under way
 
     private func begin(_ origin: String, for page: DownloadPage?) -> Item? {
-        let held = (running + ready + (saving?.items ?? [])).filter { $0.page === page }.count
-        if held >= Self.most, let page, !saidFull {
-            saidFull = true
-            tell(page, hidden: !page.isOnScreen, nil, HostText.downloadsFull.text())
-        }
-        let directory = staging.appendingPathComponent(UUID().uuidString, isDirectory: true)
-        guard held < Self.most,
-            (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil
-        else {
+        let held = (running + ready + (saving?.items ?? [])).filter { $0.page === page && $0.isUI == (page == nil) }.count
+        guard held < Self.most else {
             Self.log.error("a download did not start: \(held) held")
+            if let page, saidFull.insert(ObjectIdentifier(page)).inserted {
+                tell(page, hidden: !page.isOnScreen, nil, HostText.downloadsFull.text())
+            }
             return nil
         }
-        saidFull = false
+        if let page { saidFull.remove(ObjectIdentifier(page)) }
+        let directory = staging.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        // Without it, the download fails as its file comes, and says why.
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let item = Item(origin: origin, page: page, directory: directory)
         running.append(item)
         lookLater()
@@ -254,6 +257,7 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
     /// What `page` started while hidden is not shown any more: it is gone.
     func left(_ page: DownloadPage) {
         untold[ObjectIdentifier(page)] = nil
+        saidFull.remove(ObjectIdentifier(page))
         discard((running + ready).filter { $0.page === page && $0.hidden })
     }
 

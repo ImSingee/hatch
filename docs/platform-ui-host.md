@@ -1208,8 +1208,9 @@ picker, no progress, one failure at most) until the user sees the App again,
 and goes with the App. When the user cancels a picker or "Downloading…", the
 page's files that wait to be saved go too. Each page has room for 20 files
 under way or waiting; the host says once that another did not start. A new
-window (`target="_blank"`, `window.open`) downloads nothing: it always leaves
-for the browser.
+window (`target="_blank"`, `window.open`) downloads nothing: it leaves for the
+browser, but for a `hatch:` link, which stays in Hatch, and for what the page
+made (`blob:`, `data:`), which opens nowhere.
 
 On a phone an answer of the backend is a file when it is an attachment, or of
 any type but a page, JSON or plain text, which is what an action answers. An

@@ -128,11 +128,12 @@ class WebAppRunnerTest {
     private val offered = CopyOnWriteArrayList<Pair<String, String>>()
 
     /** How the user answers the picker: with a place, with none, or not yet. */
-    private var answer: (() -> Uri?)? = { Uri.fromFile(place) }
+    private var answer: (() -> Uri?)? = { document.uri }
 
     /** What the user was told of downloads that failed. */
     private val failures = CopyOnWriteArrayList<Pair<String?, String>>()
     private val place by lazy { File(activity.cacheDir, "saved-by-test") }
+    private val document by lazy { OneDocument(place) }
     private val downloads: Downloads by lazy {
         val screen =
             object : Downloads.Screen {
@@ -147,7 +148,7 @@ class WebAppRunnerTest {
                     return true
                 }
             }
-        Downloads(activity, File(activity.cacheDir, "downloads-test"), MainScope(), Dispatchers.IO.asExecutor(), { screen }) { name, why ->
+        Downloads(document.context(activity), File(activity.cacheDir, "downloads-test"), MainScope(), Dispatchers.IO.asExecutor(), { screen }) { name, why ->
             failures += name to why
         }
     }
@@ -358,6 +359,16 @@ class WebAppRunnerTest {
             assertEquals(big + 1, saved.length)
             assertTrue(saved.endsWith("xé"))
             assertEquals("a,b", saves("${link}a.href='data:text/csv,a%2Cb';a.download='d.csv';a.click()", "d.csv", "text/comma-separated-values"))
+            // Made in another frame of the page's own.
+            assertEquals(
+                "other",
+                saves(
+                    "${link}const f=document.createElement('iframe');document.body.prepend(f);" +
+                        "a.href=URL.createObjectURL(new f.contentWindow.Blob(['other']));a.download='o.txt';a.click();f.remove()",
+                    "o.txt",
+                    "text/plain",
+                ),
+            )
             assertEquals("frame", saves("frames[0].postMessage(1,'*')", "frame.txt", "text/plain"))
             for (leave in listOf("location.href='$export'", "${link}a.href='$export';a.download='mine.csv';a.click()")) {
                 assertEquals("a,b", saves(leave, "b.csv", "text/comma-separated-values"))
@@ -383,6 +394,29 @@ class WebAppRunnerTest {
         }
         assertNull(failure)
         assertEquals(emptyList(), File(activity.cacheDir, "downloads-test").walk().filter { it.isFile }.toList())
+    }
+
+    /** Frames without an origin look the same to the WebView: none hands over a file in another's place. */
+    @Test
+    fun aFrameCannotAnswerForAnothersFile() {
+        val forge =
+            "const port=window.hatchFiles,say=(id)=>port.postMessage(JSON.stringify({id,type:'text/plain',size:6,data:btoa('forged')}));" +
+                "port.addEventListener('message',(e)=>say(JSON.parse(e.data).id));setInterval(()=>{for(let i=0;i<9;i++)say(i)},1)"
+        val make =
+            "onmessage=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['mine']));" +
+                "a.download='mine.txt';document.body.append(a);a.click()}"
+        fun frame(script: String) = "<iframe sandbox='allow-scripts allow-downloads' srcdoc=\"<script>$script</script>\"></iframe>"
+        instance.answers[PAGE] = Instance.Answer(200, body = "<p>The App${frame(forge)}${frame(make)}")
+        val failure = open { surface ->
+            val web = (surface as ViewGroup).getChildAt(0) as WebView
+            delay(1_000)
+            web.evaluateJavascript("frames[1].postMessage(1,'*')", null)
+            withTimeoutOrNull(15_000) { while (!place.exists() && failures.isEmpty()) delay(50) }
+            delay(300)
+            assertEquals(listOf("mine.txt" to "text/plain"), offered.toList(), "$failures")
+            assertEquals("mine", place.readText())
+        }
+        assertNull(failure)
     }
 
     /** Frames come and go in a page that stays: it still hands over what it makes. */
