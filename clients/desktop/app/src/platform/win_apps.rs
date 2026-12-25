@@ -43,7 +43,9 @@ use windows::Win32::Graphics::DirectComposition::{
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::MapWindowPoints;
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, GetFocus, GetKeyState, SetFocus, VK_F6, VK_SHIFT, VK_TAB,
@@ -412,6 +414,20 @@ impl NativeApp {
         }
     }
 
+    /// Whether something in the App has the keyboard that its window has. NSH
+    /// tells no host, but it tells screen readers: where nothing has it, the
+    /// window itself does.
+    fn control_has_focus(&self) -> WinResult<bool> {
+        // SAFETY: COM calls on objects made here, about a window of this
+        // thread, which answers them itself.
+        unsafe {
+            let reader: IUIAutomation =
+                CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+            let focused = reader.GetFocusedElement()?;
+            Ok(focused.CurrentNativeWindowHandle()? != self.hwnd())
+        }
+    }
+
     fn stop(&self) {
         self.view.stop();
         // SAFETY: the engine's window, on its thread.
@@ -562,12 +578,13 @@ impl Shown {
             // SAFETY: plain calls on a window of this thread.
             Shown::Native(app) => unsafe {
                 let taken = SetFocus(Some(app.hwnd())).is_ok();
-                // The Tab that led here goes on to a control of the App's.
-                if taken && direction != FocusDirection::Programmatic {
-                    let tab = Some(WPARAM(VK_TAB.0.into()));
-                    SendMessageW(app.hwnd(), WM_KEYDOWN, tab, None);
+                if !taken || direction == FocusDirection::Programmatic {
+                    return taken;
                 }
-                taken
+                // The Tab that led here goes on to a control of the App's.
+                let tab = Some(WPARAM(VK_TAB.0.into()));
+                SendMessageW(app.hwnd(), WM_KEYDOWN, tab, None);
+                app.control_has_focus().unwrap_or(true)
             },
             Shown::Web(app) => app.focus(direction),
         }
@@ -968,11 +985,17 @@ impl NativeComponent for Surface {
     }
 
     /// Tab or a click landed on the surface: the App's view takes the
-    /// keyboard.
+    /// keyboard. One with nothing to take it gives it back, and the next Tab
+    /// goes on from the surface.
     fn focus(&mut self, direction: FocusDirection) -> bool {
-        self.slot
-            .shown()
-            .is_some_and(|shown| shown.focus(direction))
+        let Some(shown) = self.slot.shown() else {
+            return false;
+        };
+        let taken = shown.focus(direction);
+        if !taken {
+            shown.yield_focus(self.slot.engine);
+        }
+        taken
     }
 
     fn blur(&mut self) {

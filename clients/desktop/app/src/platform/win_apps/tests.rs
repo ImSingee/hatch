@@ -265,6 +265,27 @@ fn tabs_to(window: HWND) -> bool {
     })
 }
 
+/// Tab goes on past an App in which nothing takes the keyboard.
+#[test]
+fn tab_goes_past_an_app_that_takes_no_keyboard() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (first, said) = start("a");
+        let (second, _said) = start("b");
+        attach("a", "v1");
+        attach("b", "v2");
+        desk.channel.send("strip", json!(true)).unwrap();
+        desk.channel.send("views", json!(["v1", "v2"])).unwrap();
+        desk.shows(400, 80, "#00ffff");
+        desk.shows(400, 200, "#0000ff");
+        desk.shows(400, 500, "#0000ff");
+        first.channel.send("focusable", json!(false)).unwrap();
+        forget(&first, &said);
+        desk.click(400, 80);
+        assert!(tabs_to(second.hwnd()), "Tab goes past the first App");
+    });
+}
+
 /// The App that had the keyboard has it again in a window that was
 /// minimized.
 #[test]

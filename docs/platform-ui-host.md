@@ -803,7 +803,13 @@ Alt+Left does, over an App too.
 On the desktop the Tab key stays among a native App's controls once it is in
 the App: NSH tells no host that the last one was passed. On Windows Tab goes
 into an App from the UI, F6 and Shift+F6 lead out of a native one, to what
-follows it and what comes before it, and a web App hands Tab on.
+follows it and what comes before it, and a web App hands Tab on. An App with
+nothing that takes the keyboard is one stop, which the next Tab leaves.
+
+NSH asks Windows which window is under the mouse for two things, and on Windows
+that is the UI's window over an App too: a file dragged from another program
+is not dropped in a native App, and what a scroll brings under a resting mouse
+has its hover and cursor only once the mouse moves.
 
 Screen readers on Windows find an App where it shows: an unseen window stands
 in the surface's place, holds a native App's window and answers for a web App's
