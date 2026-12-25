@@ -12,8 +12,15 @@
     <string name="open_on_confirm">Open</string>
     <string name="ok">OK</string>
     <string name="cancel">Cancel</string>
-    <string name="download_question">Downloads do not work here. Open this page in the browser?</string>
-    <string name="open_in_browser">Open in browser</string>
+    <string name="downloading">Downloading…</string>
+    <string name="could_not_download">Couldn\'t download the file</string>
+    <string name="could_not_download_named">Couldn\'t download “%1$s”</string>
+    <string name="download_refused">The instance answered %1$s.</string>
+    <string name="download_lost">The download was interrupted. Try again.</string>
+    <string name="download_not_saved">The file could not be written there. Try another place.</string>
+    <string name="download_too_many">Too many files are on their way. Save or cancel those first.</string>
+    <string name="download_gone">The file is no longer on this device. Download it again.</string>
+    <string name="download_no_picker">This device has no app to save files with.</string>
     <string name="not_signed_in_title">Not signed in to %1$s</string>
     <string name="not_signed_in_message">Sign in to that instance in Hatch, then open the link again.</string>
     <string name="widget_name">App widget</string>
@@ -29,4 +36,18 @@
     <string name="retry">Try again</string>
     <string name="live_activities">Live Activities</string>
     <string name="activity_stale">%1$s · Out of date</string>
+    <string name="consent_alarm_title">Allow %1$s to set alarms on this phone?</string>
+    <string name="consent_alarm">They ring aloud at the times it sets, also while Hatch is closed or the phone is silent.</string>
+    <string name="consent_instance">%1$s is an App on %2$s.</string>
+    <string name="consent_yes">Allow</string>
+    <string name="consent_no">Don\'t allow</string>
+    <string name="alarms">Alarms</string>
+    <string name="alarms_missed">Missed alarms</string>
+    <string name="alarm_stop">Stop</string>
+    <string name="alarm_open">Open App</string>
+    <string name="alarm_missed">Missed: %1$s</string>
+    <string name="alarms_silent_title">Alarms can\'t ring</string>
+    <string name="alarms_silent">Apps have set alarms on this phone, but its settings don\'t let Hatch ring them. Allow notifications and alarms for Hatch.</string>
+    <string name="settings">Settings</string>
+    <string name="not_now">Not now</string>
 </resources>

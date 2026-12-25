@@ -82,7 +82,7 @@ class WebSurface(
         /** A `hatch:` link to a page the platform UI shows, which the app opens itself. */
         data class Link(val url: String) : Decision()
 
-        /** A file the user asked a page for, which the view does not save. */
+        /** A file the page saves, or an address that may be one: the host fetches it, never the view ([DownloadFile.isFile]). */
         data object Download : Decision()
     }
 
@@ -139,6 +139,8 @@ class WebSurface(
         if (scope is Scope.App) {
             val own = ownPath(value) ?: return leave(value)
             if (inTarget(own)) return Decision.Load
+            // Not before the page showed: nothing takes its place then.
+            if (ready && own.startsWith(FILES_PREFIX)) return Decision.Download
             return if (own == "/login") Decision.Expired else Decision.Block
         }
         return when (val place = InstancePages.place(value, origin)) {
@@ -149,6 +151,26 @@ class WebSurface(
             InstancePages.Place.Refused -> Decision.Block
             InstancePages.Place.Elsewhere -> leave(value)
         }
+    }
+
+    /**
+     * A download the page starts (`<a download>`, or an answer that is a
+     * file): one the page made (`blob:`, `data:`), or one of the instance's,
+     * whichever frame asks. A link elsewhere leaves the app as any other: the
+     * browser downloads it. Nothing downloads before the view's page showed.
+     */
+    fun decideDownload(value: String): Decision {
+        if (!ready) return Decision.Block
+        val made = value.startsWith("blob:")
+        val own =
+            ownPath(if (made) value.substring(5) else value)
+                // A sandboxed frame's own files have no origin.
+                ?: return if (value.startsWith("data:") || value.startsWith("blob:null/")) Decision.Download else leave(value)
+        // A hidden escape names no page.
+        if (own.isEmpty() || own.startsWith(HANDOFF_PREFIX)) return Decision.Block
+        if (made || scope is Scope.App) return Decision.Download
+        val place = InstancePages.place(value, origin)
+        return if (place == InstancePages.Place.Page || place == InstancePages.Place.Download) Decision.Download else Decision.Block
     }
 
     /** The view shows the document of [value] now (its load committed). */
@@ -169,9 +191,10 @@ class WebSurface(
 
     /**
      * A new window (`target="_blank"`, `window.open` on a tap): an App's
-     * always opens outside the app, even its own pages. The view of the
-     * instance's pages has no other window, and the system browser no
-     * session: another page takes the place of this one ([Decision.Load]).
+     * always opens outside the app, even its own pages and its backend's.
+     * The view of the instance's pages has no other window, and the system
+     * browser no session: another page takes the place of this one
+     * ([Decision.Load]).
      */
     fun decideNewWindow(value: String): Decision =
         when {
@@ -263,6 +286,9 @@ class WebSurface(
 
     companion object {
         private const val HANDOFF_PREFIX = "/api/auth/handoffs/"
+
+        /** Where an App serves files: its backend's routes, and its archive. */
+        private const val FILES_PREFIX = "/api/app/"
         private val DOCUMENT_SCHEMES = setOf("about", "blob", "data", "file", "javascript")
 
         /**

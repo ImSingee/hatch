@@ -23,6 +23,7 @@ final class AppLauncher: AppSessionLauncher {
     private let unauthorized: () -> Void
     /// Opens a `hatch:` link in the app; false for any other URL.
     private let openLink: (URL) -> Bool
+    private let downloads: Downloads
     /// The native capabilities this device has now.
     private let offered: () -> Set<String>
     /// An App that holds `widget` or `live-activity` called its backend.
@@ -45,9 +46,10 @@ final class AppLauncher: AppSessionLauncher {
     /// `unauthorized` runs when the instance refused the session's token.
     init(
         apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
-        openLink: @escaping (URL) -> Bool, offered: @escaping () -> Set<String>,
+        openLink: @escaping (URL) -> Bool, downloads: Downloads, offered: @escaping () -> Set<String>,
         glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, taps: GlanceTaps
     ) {
+        self.downloads = downloads
         self.taps = taps
         self.tasks = tasks
         self.offered = offered
@@ -188,7 +190,8 @@ final class AppLauncher: AppSessionLauncher {
         try Task.checkCancellation()
         let runner = WebAppRunner(
             origin: origin, handoff: handoff, scope: scope, page: page, end: end,
-            openOutside: { UIApplication.shared.open($0) }, openLink: { [openLink] url in _ = openLink(url) })
+            openOutside: { UIApplication.shared.open($0) }, openLink: { [openLink] url in _ = openLink(url) },
+            downloads: downloads)
         do {
             try await runner.start()
         } catch {

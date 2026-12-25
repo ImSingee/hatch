@@ -1,11 +1,12 @@
 package dev.hatch.app.core
 
 import java.io.File
+import java.io.IOException
 import java.nio.file.Files
 import java.time.Instant
-import java.util.concurrent.CompletableFuture
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -22,6 +23,9 @@ class NativeCapabilitiesTest {
 
     private class Recorder(override val methods: Set<String>) : NativeCapabilityHandler {
         val calls = mutableListOf<Pair<String, Map<*, *>>>()
+
+        /** Consent has tests of its own (`NativeConsentGateTest`). */
+        override val withoutConsent = methods
 
         override fun call(method: String, args: Map<*, *>, scope: AppScope): Map<String, Any?> {
             calls.add(method to args)
@@ -202,6 +206,26 @@ class NativeConsentTest {
     }
 
     @Test
+    fun aFileThatCannotBeReadIsNoConsentAndSaysSo() {
+        assertEquals(emptyList(), store.entries())
+        store.record("a1", "alarm", emptyMap())
+        val file = File(directory, NativeConsentStore.FILE_NAME)
+        assertTrue(file.setReadable(false))
+        assertFalse(store.isConsented("a1", "alarm", emptyMap()))
+        assertFailsWith<IOException> { store.entries() }
+        assertFailsWith<IOException> { store.revoke("a1", "alarm") }
+        // It would replace what the others may use.
+        assertFailsWith<IOException> { store.record("a2", "alarm", emptyMap()) }
+        file.setReadable(true)
+        assertEquals(listOf("a1"), store.entries().map { it.appId })
+
+        file.writeText("")
+        assertFalse(store.isConsented("a1", "alarm", emptyMap()))
+        assertFailsWith<IOException> { store.entries() }
+        assertFailsWith<IOException> { store.revoke("a1", "alarm") }
+    }
+
+    @Test
     fun theStoreCoversOnlyWhatWasConsented() {
         assertFalse(store.isConsented("a1", "alarm", emptyMap()))
         store.record("a1", "alarm", emptyMap())
@@ -252,40 +276,8 @@ class NativeConsentTest {
         ) {
             File(directory, NativeConsentStore.FILE_NAME).writeText(text)
             assertFalse(store.isConsented("a1", "alarm", emptyMap()), text)
-            assertEquals(emptyList(), store.entries(), text)
         }
         store.record("a1", "alarm", emptyMap())
         assertTrue(store.isConsented("a1", "alarm", emptyMap()))
-    }
-
-    @Test
-    fun theGateAsksOnceAndKeepsOnlyAYes() {
-        val asked = mutableListOf<Triple<String, String, Map<String, List<String>>>>()
-        var answer = false
-        val gate =
-            NativeConsentGate(store) { appName, capability, scope ->
-                asked.add(Triple(appName, capability, scope))
-                CompletableFuture.completedFuture(answer)
-            }
-        val camera = mapOf("capture" to listOf("camera"))
-
-        assertTrue(gate.allow("a1", "Notes", "widget", emptyMap()).get())
-        assertTrue(gate.allow("a1", "Notes", "media", emptyMap()).get())
-        assertTrue(asked.isEmpty())
-
-        assertFalse(gate.allow("a1", "Notes", "media", camera).get())
-        assertFalse(gate.allow("a1", "Notes", "media", camera).get())
-        assertEquals(2, asked.size)
-        assertEquals(Triple("Notes", "media", camera), asked.last())
-
-        answer = true
-        assertTrue(gate.allow("a1", "Notes", "media", camera + ("kind" to listOf("video"))).get())
-        assertEquals(3, asked.size)
-        assertTrue(gate.allow("a1", "Notes", "media", camera).get())
-        assertEquals(3, asked.size)
-
-        val failing = NativeConsentGate(store) { _, _, _ -> CompletableFuture.failedFuture(IllegalStateException("gone")) }
-        assertFalse(failing.allow("a1", "Notes", "alarm", emptyMap()).get())
-        assertFalse(store.isConsented("a1", "alarm", emptyMap()))
     }
 }

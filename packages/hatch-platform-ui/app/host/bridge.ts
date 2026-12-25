@@ -3,7 +3,7 @@
  * bundle (`main.tsx`) runs with.
  */
 import { host, openUrl } from 'nsh';
-import { linkNotOpened } from '../core/errors';
+import { downloadNotStarted, linkNotOpened } from '../core/errors';
 import type { HostApi, LocalFile, PickSource } from './api';
 import {
   HOST_CALLS,
@@ -17,6 +17,8 @@ import {
   readAppsNavigate,
   readAppsOpen,
   readCameraCapture,
+  readConsentsList,
+  readConsentsWithdraw,
   readHello,
   readInstancesAdd,
   readInstancesList,
@@ -48,6 +50,7 @@ import type {
   PageOpenRequest,
   AppsAttachRequest,
   AppsCloseRequest,
+  ConsentsWithdrawRequest,
   HelloRequest,
   InstanceRequest,
   InstancesAddRequest,
@@ -435,6 +438,26 @@ export async function connectHost(): Promise<HostApi> {
             }),
           ).opened
       : null,
+    consents: can('consents')
+      ? {
+          async list() {
+            return readConsentsList(
+              await host.call(HOST_CALLS.consentsList, null, {
+                timeout: CALL_TIMEOUT_MS,
+              }),
+            );
+          },
+          async withdraw({ appId, capability }) {
+            return readConsentsWithdraw(
+              await host.call(
+                HOST_CALLS.consentsWithdraw,
+                { appId, capability } satisfies ConsentsWithdrawRequest,
+                { timeout: CALL_TIMEOUT_MS },
+              ),
+            ).withdrawn;
+          },
+        }
+      : null,
     async session() {
       return readSession(
         await host.call(HOST_CALLS.sessionGet, null, {
@@ -466,7 +489,7 @@ export async function connectHost(): Promise<HostApi> {
       can('url.open') && can('downloads')
         ? async (url) => {
             const { opened } = await open(url, 'download');
-            if (!opened) throw linkNotOpened();
+            if (!opened) throw downloadNotStarted();
           }
         : null,
     sources() {

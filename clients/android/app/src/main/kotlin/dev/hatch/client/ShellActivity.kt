@@ -17,13 +17,15 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 
 /**
  * The app's one screen: the engine the shell runs, edge to edge (the
  * platform UI keeps clear of the system bars itself).
  */
-class ShellActivity : ComponentActivity() {
+class ShellActivity : ComponentActivity(), Downloads.Screen {
     private val shell: Shell
         get() = (application as HatchApplication).shell
 
@@ -50,6 +52,24 @@ class ShellActivity : ComponentActivity() {
         notifications.launch(arrayOf(Glances.NOTIFICATIONS))
     }
 
+    /** Who waits for the answer to the same question, asked as an App sets an alarm. */
+    private var asking: CompletableDeferred<Unit>? = null
+    private val alarmNotifications =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            asking?.complete(Unit)
+            asking = null
+            if (granted) shell.glances.syncSoon()
+        }
+
+    /** Asks for the notification permission, and returns once the question is gone, answered or not. */
+    suspend fun askForNotifications() {
+        val answer = asking ?: CompletableDeferred<Unit>().also {
+            asking = it
+            alarmNotifications.launch(Glances.NOTIFICATIONS)
+        }
+        answer.await()
+    }
+
     /** Who waits for the files of the system's picker. */
     private var picking: ((List<Uri>?) -> Unit)? = null
     private val picker =
@@ -58,6 +78,36 @@ class ShellActivity : ComponentActivity() {
             picking = null
             answer(result.data?.takeIf { result.resultCode == RESULT_OK }?.let(::pickedFiles))
         }
+
+    private val saver =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            shell.downloads.picked(result.data?.data?.takeIf { result.resultCode == RESULT_OK })
+        }
+
+    override val activity
+        get() = this
+
+    override val canShow: Boolean
+        get() = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+
+    override fun saveFile(name: String, type: String): Boolean =
+        try {
+            saver.launch(
+                Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(type)
+                    .putExtra(Intent.EXTRA_TITLE, name)
+            )
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        // Resumed by then, and the picker's answer is in.
+        window.decorView.post { shell.downloads.resumed() }
+    }
 
     /**
      * Shows the system's picker for [intent] and answers the files the user
@@ -142,6 +192,7 @@ class ShellActivity : ComponentActivity() {
         // Before the window lets go of the views: the engine's view leaves its parent here, not inside the
         // parent's own detach.
         shell.detach(this)
+        asking?.complete(Unit)
         super.onDestroy()
     }
 

@@ -31,6 +31,8 @@ export function errorText(error: unknown): string {
       return t('error.levelUnavailable');
     case 'link_not_opened':
       return t('error.linkNotOpened');
+    case 'download_not_started':
+      return t('error.downloadNotStarted');
     case 'redirect_blocked':
       return t('error.redirectBlocked');
     default:
