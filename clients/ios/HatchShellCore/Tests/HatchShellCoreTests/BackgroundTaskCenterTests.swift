@@ -414,6 +414,20 @@ final class BackgroundTaskCenterTests: XCTestCase {
         XCTAssertFalse(open.done(id, ok: true))
     }
 
+    /// Reading its widgets with the session just refused would end the
+    /// session, and a run ends none.
+    func testACallRefusedInARunHasNoGlanceReadAgain() async {
+        let open = OpenAppTask()
+        let refused = HostBridge.refuse("unauthenticated", "Unauthorized")
+        XCTAssertTrue(open.mayHaveActed(refused), "the user is there")
+        let run = Task { await open.run(request()) { _ in } }
+        await waitUntil { open.running }
+        XCTAssertFalse(open.mayHaveActed(refused))
+        for other in [["ok": true], HostBridge.refuse("unavailable", "")] { XCTAssertTrue(open.mayHaveActed(other)) }
+        run.cancel()
+        _ = await run.value
+    }
+
     func testAnOpenAppThatSaysNothingOrEndsIsSkipped() async {
         let open = OpenAppTask(acceptWithin: 0.05)
         let silent = await open.run(request()) { _ in }

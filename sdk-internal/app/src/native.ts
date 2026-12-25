@@ -378,10 +378,12 @@ export function backgroundTasks(
     if (!request) return;
     const { requestId, name, deadline } = request;
     const tell = (method: string, args: object) =>
-      callHost(`hatch.native.background-task.${method}`, args).catch(
-        () => undefined,
+      callHost(`hatch.native.background-task.${method}`, args).then(
+        () => true,
+        () => false,
       );
-    void tell('started', { requestId });
+    // Refused: the shell gave this run up, and sends the task again.
+    if (!(await tell('started', { requestId }))) return;
     let ok = true;
     try {
       // One the App no longer has is off the list by now.
@@ -398,7 +400,12 @@ export function backgroundTasks(
     void run(host.params.backgroundTask, set());
     return true;
   }
-  host.on('hatch.background-task', (payload) => void run(payload));
+  // One at a time: a run the device ended may still go on here. A request
+  // that waits too long for it is refused when its turn comes.
+  let last = Promise.resolve();
+  host.on('hatch.background-task', (payload) => {
+    last = last.then(() => run(payload));
+  });
   void native.supports(BACKGROUND_TASK).then((offered) => {
     if (offered) void set();
   });

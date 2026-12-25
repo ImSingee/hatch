@@ -157,6 +157,14 @@ public final class OpenAppTask {
         return true
     }
 
+    /// Whether a call to the App's backend may have changed what its widgets
+    /// and Live Activities show, so that they are read again. Not one refused
+    /// with the session while the App runs a task: that read would end the
+    /// session, and a run ends none.
+    public func mayHaveActed(_ answer: [String: Any]) -> Bool {
+        !(running && answer["code"] as? String == "unauthenticated")
+    }
+
     /// The App's session ends.
     public func end() {
         if let id = waiting?.requestId { finish(id, .skipped) }

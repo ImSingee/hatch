@@ -237,6 +237,11 @@ public enum BackgroundSchedule {
         return last > now ? now : last + interval(task) * 60_000
     }
 
+    /// When the task was last tried; one that lies ahead says nothing either.
+    private static func tried(_ task: BackgroundTaskRecord, now: Int) -> Int? {
+        task.triedAt.flatMap { $0 <= now ? $0 : nil }
+    }
+
     /// The task to run now, with `left` milliseconds to run it in, or nil:
     /// of those due, the one that waited longest since it was due or last
     /// tried. `tried` had their turn in this window; `skipping` are the
@@ -247,7 +252,8 @@ public enum BackgroundSchedule {
         guard left >= leastTime else { return nil }
         func order(_ entry: Entry) -> (Int, String, String, String) {
             let due = due(entry.task, now: now)
-            return (max(due, min(entry.task.triedAt ?? due, now)), entry.instance, entry.appId, entry.task.name)
+            let since = max(due, Self.tried(entry.task, now: now) ?? due)
+            return (since, entry.instance, entry.appId, entry.task.name)
         }
         return
             entries
@@ -260,7 +266,7 @@ public enum BackgroundSchedule {
     public static func wake(_ entries: [Entry], now: Int) -> Int? {
         entries.map { entry in
             let due = due(entry.task, now: now)
-            guard due <= now, let tried = entry.task.triedAt, tried <= now else { return max(due, now) }
+            guard due <= now, let tried = tried(entry.task, now: now) else { return max(due, now) }
             return max(now, tried + skippedWait * 60_000)
         }.min()
     }

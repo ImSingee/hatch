@@ -14,14 +14,7 @@ final class RuntimePartsTests: XCTestCase {
     /// (`plot`, `editor`, …) runs as the app runs an instance's Apps. An
     /// engine without one refuses it: "it needs the runtime part `…`".
     func testAnAppThatNeedsEveryRuntimePartRuns() async throws {
-        let bundle = Bundle(for: Self.self)
-        let file = try XCTUnwrap(bundle.url(forResource: "parts-probe", withExtension: "nshpkg", subdirectory: "TestFixtures"))
-        let root = try XCTUnwrap(bundle.url(forResource: "root", withExtension: "pub", subdirectory: "TestFixtures"))
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
-        let store = try NshStore(directory: directory.appendingPathComponent("trust"))
-        try store.addRoot(String(contentsOf: root, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines))
-        let package = try await store.openPackage(at: file)
+        let (package, directory) = try await probe()
 
         // The probe reads the theme once its module ran and drew.
         let ran = expectation(description: "the probe runs")
@@ -29,10 +22,10 @@ final class RuntimePartsTests: XCTestCase {
         let shell = NativeAppRunner.Shell(
             themeJSON: { ran.fulfill(); return nil }, unauthorized: {}, describe: { nil }, navigate: { _, _ in })
         let runner = try NativeAppRunner(
-            package: XCTUnwrap(package.handle as? NshPackage),
+            package: package,
             app: AppDescription(
                 appId: "parts-probe", slug: "parts-probe", name: "Parts probe", runtime: "native",
-                packageBuild: Int(package.build), deploymentId: "d1", rpcMethods: [:], hasData: false),
+                packageBuild: Int(package.info.build), deploymentId: "d1", rpcMethods: [:], hasData: false),
             route: "", instance: "https://hatch.example.test",
             origin: XCTUnwrap(URL(string: "https://hatch.example.test")), token: "test",
             transport: NoNetwork(), accountDirectory: directory, cacheRoot: directory, offered: [],
@@ -50,6 +43,42 @@ final class RuntimePartsTests: XCTestCase {
         window.addSubview(runner.view)
         await fulfillment(of: [ran], timeout: patience)
         XCTAssertNil(failure)
+    }
+
+    /// `supports` in an App's own engine and in its Desk widget's: a
+    /// capability nothing answers for in an engine is not offered there.
+    func testAWidgetIsNotOfferedBackgroundTasks() async throws {
+        let (package, directory) = try await probe()
+        var app = AppDescription(
+            appId: "parts-probe", slug: "parts-probe", name: "Parts probe", runtime: "native",
+            packageBuild: Int(package.info.build), deploymentId: "d1", rpcMethods: [:], hasData: false)
+        app.nativeGrants = NativeGrants.parse([["capability": "background-task", "params": [String: Any]()]])
+        let widget = try XCTUnwrap(WidgetSurface(widgetId: "today", placementId: "p1", width: 4, height: 3))
+        for (surface, offered) in [(nil, ["background-task"]), (widget, [])] as [(WidgetSurface?, [String])] {
+            let runner = try NativeAppRunner(
+                package: package, app: app, route: "", widget: surface, instance: "https://hatch.example.test",
+                origin: XCTUnwrap(URL(string: "https://hatch.example.test")), token: "test", transport: NoNetwork(),
+                accountDirectory: directory, cacheRoot: directory, offered: HatchHost.shared.glance.offered,
+                shell: NativeAppRunner.Shell(
+                    themeJSON: { nil }, unauthorized: {}, describe: { nil }, navigate: { _, _ in }),
+                tasks: surface == nil ? HatchHost.shared.tasks : nil)
+            defer { runner.stop() }
+            let answer = await runner.bridge.call("hatch.native.supports", [String: Any]())
+            XCTAssertEqual(answer["capabilities"] as? [String], offered)
+        }
+    }
+
+    /// The signed App package, opened in a trust store of its own.
+    private func probe() async throws -> (package: NshPackage, directory: URL) {
+        let bundle = Bundle(for: Self.self)
+        let file = try XCTUnwrap(bundle.url(forResource: "parts-probe", withExtension: "nshpkg", subdirectory: "TestFixtures"))
+        let root = try XCTUnwrap(bundle.url(forResource: "root", withExtension: "pub", subdirectory: "TestFixtures"))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
+        let store = try NshStore(directory: directory.appendingPathComponent("trust"))
+        try store.addRoot(String(contentsOf: root, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines))
+        let opened = try await store.openPackage(at: file)
+        return (try XCTUnwrap(opened.handle as? NshPackage), directory)
     }
 
     private struct NoNetwork: HTTPTransport {

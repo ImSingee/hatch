@@ -182,9 +182,6 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
         shell?.startSoon(.picker)
     }
 
-    /// The native capabilities this device has now.
-    var offered: Set<String> { glance.offered.union([BackgroundTasks.capability]) }
-
     // MARK: - Background tasks
 
     var taskOrigins: [String] { instances.signedInOrigins }
