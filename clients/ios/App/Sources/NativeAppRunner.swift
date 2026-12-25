@@ -90,7 +90,8 @@ final class NativeAppRunner: ShownRunner {
 
     /// Starts `package` (`app`'s live deployment) at `route`, or as the
     /// Desk widget `widget`, whose reports go to `report`. `offered` are
-    /// the native capabilities this device has. `acted` runs after each
+    /// the native capabilities this device has, `consents` what the account's
+    /// user allows on it. `acted` runs after each
     /// call to the backend of an App with a glance capability: the call may
     /// have written a widget or a Live Activity. `tasks` keeps the App's
     /// background tasks, `questions` ask the user for this App; a widget has
@@ -98,7 +99,7 @@ final class NativeAppRunner: ShownRunner {
     init(
         package: NshPackage, running: RunningPackage, app: AppDescription, route: String,
         widget: WidgetSurface? = nil, instance: String, origin: URL, token: String, transport: HTTPTransport,
-        accountDirectory: URL, cacheRoot: URL, offered: Set<String>, shell: Shell,
+        accountDirectory: URL, cacheRoot: URL, offered: Set<String>, consents: NativeConsentStore, shell: Shell,
         report: @escaping @MainActor (WidgetReport) -> Void = { _ in },
         acted: @escaping @MainActor () -> Void = {}, tasks: BackgroundTaskCenter? = nil,
         questions: ConsentQuestions.Run? = nil
@@ -127,8 +128,7 @@ final class NativeAppRunner: ShownRunner {
         bridge = HostBridge(
             origin: origin, scope: scope, credential: { box.value }, transport: transport, shell: shell,
             offered: offered.union(handlers.keys), capabilityHandlers: handlers,
-            consent: NativeConsentGate(
-                store: NativeConsentStore(directory: accountDirectory), prompt: questions ?? NeverAsks()))
+            consent: NativeConsentGate(store: consents, prompt: questions ?? NeverAsks()))
         self.questions = questions
         shell.runner = self
         let setup = EngineSetup(

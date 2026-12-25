@@ -60,6 +60,11 @@ final class ConsentQuestions {
 
     func run(_ origin: String) -> Run { Run(self, origin: origin) }
 
+    /// The account of `origin` is going: nothing is kept for it any more.
+    func end(_ origin: String) {
+        if let open, open.run.origin == origin { open.run.end() }
+    }
+
     private func ask(_ run: Run, appName: String, capability: String, keep: @escaping @Sendable () -> Void) async
         -> NativeConsentAnswer
     {

@@ -12,9 +12,9 @@ public enum PlatformGrant {
     }
 
     /// `builtIn` narrowed for `role`, as JSON for `NshAppView.grantCapabilities`.
+    /// `calls` are those its host answers (`PlatformEngineHost.handled`).
     ///
-    /// - Each engine's grant names only the host calls its role may make
-    ///   (`PlatformEngineHost.handled(for:)`), so NSH refuses any other
+    /// - Each engine's grant names only `calls`, so NSH refuses any other
     ///   before it reaches the host: a second wall behind the host's own
     ///   refusal.
     /// - The picker reaches no instance itself (the host runs its sign-in) and
@@ -22,13 +22,12 @@ public enum PlatformGrant {
     /// - A signed-in engine reaches only its own instance (its scheme, host
     ///   and port; not another port or plain http on the same host), and
     ///   gets none of the picker's calls.
-    public static func narrowed(_ builtIn: Data, role: HostContract.Role) throws -> String {
+    public static func narrowed(_ builtIn: Data, role: HostContract.Role, calls: [HostContract.Call]) throws -> String {
         guard var caps = try JSONSerialization.jsonObject(with: builtIn) as? [String: Any] else {
             throw Unreadable(path: "capabilities")
         }
-        guard let calls = caps["host"] as? [String] else { throw Unreadable(path: "host") }
-        let handled = Set(PlatformEngineHost.handled(for: role).map(\.rawValue))
-        caps["host"] = calls.filter(handled.contains)
+        guard let granted = caps["host"] as? [String] else { throw Unreadable(path: "host") }
+        caps["host"] = granted.filter(Set(calls.map(\.rawValue)).contains)
         var network = caps["network"] as? [String: Any] ?? [:]
         // No host as a whole: NSH matches `hosts` without scheme or port.
         network["hosts"] = [String]()

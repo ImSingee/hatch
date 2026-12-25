@@ -1,4 +1,3 @@
-import CryptoKit
 import HatchAppCore
 import HatchGlanceStore
 import HatchGlanceUI
@@ -56,6 +55,26 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     private lazy var runs = HeadlessRuns(launcher: headless)
     private(set) lazy var taps = GlanceTaps(dispatcher: GlanceActionDispatcher(runs: runs), apps: self)
     private let refresh = BackgroundRefresh()
+    /// The capabilities this app offers Apps that need the consent of the
+    /// device's user (`docs/app-native-runtime.md`, "Device consent"). With
+    /// none there is nothing to show in Me, "App permissions", nor to ask
+    /// the instances about.
+    static let sensitive: Set<String> = []
+    private var consentStores: [DeviceAccount: NativeConsentStore] = [:]
+    private(set) lazy var standing = NativeStanding(
+        capabilities: Self.sensitive,
+        shell: .init(
+            store: { [unowned self] in consents($0) }, session: { [instances] in instances.session(for: $0) },
+            describe: { [transport] origin, token, appId in
+                guard let url = URL(string: origin) else { throw URLError(.badURL) }
+                return try await PlatformClient(origin: url, credential: { token }, transport: transport)
+                    .describeApp(appId)
+            },
+            holders: { _ in [] }, withdrawn: { _, _, _ in }, described: { _, _ in },
+            refused: { [unowned self] in expire($0, token: $1) },
+            failed: {
+                Self.log.error("what Apps may use on this device: \(String(describing: $0), privacy: .public)")
+            }))
     private(set) lazy var tasks = BackgroundTaskCenter(apps: self, system: refresh)
     /// The App whose background task runs in an engine of its own.
     private var taskEngine: (id: UUID, origin: String, appId: String)?
@@ -118,11 +137,19 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
         guard !launched else { return enteredForeground() }
         launched = true
         Task { await glance.launch() }
+        checkStanding()
     }
 
     func enteredForeground() {
         guard launched else { return }
         Task { await glance.foreground() }
+        checkStanding()
+    }
+
+    /// Asks the instances whether the Apps still may have what the user
+    /// allowed them.
+    private func checkStanding() {
+        Task { for origin in instances.signedInOrigins { await standing.check(origin) } }
     }
 
     func enteredBackground() {
@@ -137,6 +164,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     /// What an App of a signed-in instance runs with.
     struct Apps {
         let origin: String
+        let account: DeviceAccount
         let url: URL
         let token: String
         let packages: AppPackages
@@ -148,11 +176,21 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
 
     func apps(_ origin: String) -> Apps? {
         guard let url = URL(string: origin), let session = instances.session(for: origin) else { return nil }
-        let account = SHA256.hash(data: Data(session.user.id.utf8)).map { String(format: "%02x", $0) }.joined()
+        let account = DeviceAccount(origin: origin, user: session.user.id)
+        let directory = directories.account(account)
         return Apps(
-            origin: origin, url: url, token: session.token, packages: appPackages(for: origin),
-            accountDirectory: AppStorage.accountDirectory(directories.instance(origin), accountKey: account),
-            cacheRoot: directories.apps(origin).appendingPathComponent("engine/\(account)", isDirectory: true))
+            origin: origin, account: account, url: url, token: session.token, packages: appPackages(for: origin),
+            accountDirectory: directory,
+            cacheRoot: directories.apps(origin).appendingPathComponent(
+                "engine/\(directory.lastPathComponent)", isDirectory: true))
+    }
+
+    /// The one store of the account: two would lose each other's changes.
+    func consents(_ account: DeviceAccount) -> NativeConsentStore {
+        if let store = consentStores[account] { return store }
+        let store = NativeConsentStore(directory: directories.account(account))
+        consentStores[account] = store
+        return store
     }
 
     /// The instance's one trust store, shared by everything started for it.
@@ -333,6 +371,8 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     }
 
     func instanceHost(willSignOut origin: String, token: String?) async {
+        // Here too: `appsSignedOut` does not run for an instance removed.
+        shell?.endQuestions(origin)
         shell?.sessionEnding(origin, token: token)
         await glanceEnded(origin)
         // While the session still works: the instance turns the device off,
@@ -411,6 +451,8 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     /// caches for them, out of reach in a rename each: the UI waits for the
     /// sign-out, so the deletion comes after it (`instanceHost(signedOut:)`).
     func appsSignedOut(_ origin: String) {
+        // A yes from here on would be kept for an account that is gone.
+        shell?.endQuestions(origin)
         // An App a tap or a task runs would write there again.
         endHeadless(origin)
         // Each account has its own storage, so another account never finds

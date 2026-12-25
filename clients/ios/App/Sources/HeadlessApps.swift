@@ -95,7 +95,7 @@ final class HeadlessApps: HeadlessEngineLauncher {
                 capabilityHandlers: isTask
                     ? [capability: BackgroundTaskCalls(center: host.tasks, origin: origin, token: apps.token)] : [:],
                 consent: NativeConsentGate(
-                    store: NativeConsentStore(directory: apps.accountDirectory), prompt: NeverAsks()))
+                    store: host.consents(apps.account), prompt: NeverAsks()))
             let setup = EngineSetup(
                 platform: "ios", route: "", packageBuild: Int(package.info.build), appId: appId,
                 accountDirectory: apps.accountDirectory, cacheRoot: apps.cacheRoot, grants: app.nativeGrants)

@@ -1,4 +1,5 @@
 import Foundation
+import HatchAppCore
 
 /// Where the host sends an engine its events (`NshAppView.send`).
 @MainActor
@@ -32,6 +33,12 @@ public protocol ShellServices: AnyObject {
     func pushSet(_ origin: String, enabled: Bool) async -> [String: Any]
     /// Opens this app's notification settings.
     func pushOpenSettings() async -> Bool
+    /// What the account's user allows the Apps on this device; throws when
+    /// that cannot be read.
+    func consents(_ account: DeviceAccount) throws -> [NativeConsentEntry]
+    /// Takes one back, with what the App kept by it; false when that could
+    /// not be written.
+    func withdraw(_ account: DeviceAccount, appId: String, capability: String) async -> Bool
 }
 
 /// Answers the `hatch.host.*` calls of one engine of the platform UI, for
@@ -48,7 +55,8 @@ public final class PlatformEngineHost {
     }
 
     /// The optional capabilities this host implements in every build;
-    /// `announcements` only in one with a central server.
+    /// `announcements` only in one with a central server, `consents` only
+    /// where it offers Apps a capability that needs one.
     public static let implemented: Set<HostContract.Capability> = [
         .urlOpen, .appsOpen, .appsAttach, .appsClose, .widgets, .push, .sessionSignOut, .theme, .language, .licenses,
         .instances, .instancesChoose, .links, .window, .pages,
@@ -57,8 +65,7 @@ public final class PlatformEngineHost {
     /// Calls this host does not serve yet: no engine gets them, whatever
     /// its role, and `hello` lists no capability for them.
     public static let notServed: Set<HostContract.Call> = [
-        .cameraCapture, .consentsList, .consentsWithdraw, .standaloneGet, .standaloneCreate, .standaloneOpen,
-        .standaloneRemove,
+        .cameraCapture, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove,
     ]
 
     public let role: HostContract.Role
@@ -67,7 +74,7 @@ public final class PlatformEngineHost {
     private weak var events: EngineEvents?
     private weak var services: ShellServices?
     private let hostVersion: String
-    private let announcements: Bool
+    private let implemented: Set<HostContract.Capability>
     /// The contract minor the UI said in `hello`, nil before it and for one
     /// that said none: what a UI older than this host does not know is held
     /// back by it ("Contract version"). Nothing is yet.
@@ -85,7 +92,7 @@ public final class PlatformEngineHost {
 
     public init(
         role: HostContract.Role, instances: InstanceHost, client: InstanceClient, events: EngineEvents,
-        services: ShellServices, hostVersion: String, announcements: Bool = false
+        services: ShellServices, hostVersion: String, announcements: Bool = false, consents: Bool = false
     ) {
         self.role = role
         self.instances = instances
@@ -93,17 +100,14 @@ public final class PlatformEngineHost {
         self.events = events
         self.services = services
         self.hostVersion = hostVersion
-        self.announcements = announcements
+        implemented = Self.implemented.union(announcements ? [.announcements] : []).union(consents ? [.consents] : [])
     }
 
     /// The calls the engine may make: the app registers handlers for these
     /// only, and its grant names no other (`PlatformGrant`).
-    public var handled: [HostContract.Call] { Self.handled(for: role) }
-
-    /// The calls an engine of `role` may make.
-    public static func handled(for role: HostContract.Role) -> [HostContract.Call] {
+    public var handled: [HostContract.Call] {
         HostContract.Call.allCases.filter {
-            !notServed.contains($0) && HostContract.allows($0, role: role, implemented: implemented)
+            !Self.notServed.contains($0) && HostContract.allows($0, role: role, implemented: implemented)
         }
     }
 
@@ -111,6 +115,14 @@ public final class PlatformEngineHost {
         if case .signedIn(let origin) = role { return origin }
         return nil
     }
+
+    /// The engine's own account, never one a call names.
+    private var account: DeviceAccount? {
+        guard let origin, let user = instances.session(for: origin)?.user else { return nil }
+        return DeviceAccount(origin: origin, user: user.id)
+    }
+
+    private static let iso = ISO8601DateFormatter()
 
     /// Ends the engine's part: nothing it asked for afterwards runs.
     public func stop() {
@@ -154,8 +166,7 @@ public final class PlatformEngineHost {
             uiMinor = (contract?["minor"] as? NSNumber)?.intValue
             events?.helloReceived(contractMajor: (contract?["major"] as? NSNumber)?.intValue)
             return HostContract.hello(
-                role: role, implemented: announcements ? Self.implemented.union([.announcements]) : Self.implemented,
-                hostName: "Hatch", hostVersion: hostVersion, language: services?.language)
+                role: role, implemented: implemented, hostName: "Hatch", hostVersion: hostVersion, language: services?.language)
         case .sessionGet:
             return origin.map { instances.sessionAnswer(for: $0) } ?? NSNull()
         case .sessionExpired:
@@ -248,8 +259,28 @@ public final class PlatformEngineHost {
             return await services.pushSet(origin, enabled: enabled)
         case .pushOpenSettings:
             return ["opened": await services?.pushOpenSettings() ?? false]
-        case .cameraCapture, .consentsList, .consentsWithdraw, .standaloneGet, .standaloneCreate, .standaloneOpen,
-            .standaloneRemove:
+        case .consentsList:
+            guard let account, let services else { throw Refusal(message: "No session.") }
+            let entries: [NativeConsentEntry]
+            do {
+                entries = try services.consents(account)
+            } catch {
+                throw Refusal(message: "The consents cannot be read.")
+            }
+            return [
+                "consents": entries.map {
+                    [
+                        "appId": $0.appId, "capability": $0.capability,
+                        "at": $0.at.map(Self.iso.string(from:)) as Any? ?? NSNull(),
+                    ]
+                }
+            ]
+        case .consentsWithdraw:
+            let appId = try text(input, "appId")
+            let capability = try text(input, "capability")
+            guard let account, let services else { throw Refusal(message: "No session.") }
+            return ["withdrawn": await services.withdraw(account, appId: appId, capability: capability)]
+        case .cameraCapture, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove:
             throw Refusal(message: "\(call.rawValue) is not handled here.")
         }
     }

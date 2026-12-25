@@ -62,7 +62,7 @@ final class OpenAppTaskTests: XCTestCase {
             package: package, running: RunningPackage(appId: app.appId, build: Int(package.info.build), sha256: ""), app: app,
             route: "", instance: origin, origin: XCTUnwrap(URL(string: origin)), token: "test",
             transport: instance, accountDirectory: directory, cacheRoot: directory, offered: [],
-            shell: NativeAppRunner.Shell(
+            consents: NativeConsentStore(directory: directory), shell: NativeAppRunner.Shell(
                 themeJSON: { nil }, unauthorized: { ended.append(instance.asked) }, describe: { nil },
                 navigate: { _, _ in }),
             tasks: HatchHost.shared.tasks)

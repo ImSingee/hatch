@@ -127,8 +127,12 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
             openLink: { [weak self] url in self?.openURL(url) ?? false },
             offered: { [host] in host.glance.offered },
             glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks,
-            taps: host.taps, questions: questions)
+            taps: host.taps, questions: questions, consents: host.consents(apps.account),
+            described: { [host] in await host.standing.learned(apps.account, $0) })
     }
+
+    /// The questions of `origin`'s Apps go unanswered.
+    func endQuestions(_ origin: String) { questions.end(origin) }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -238,7 +242,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     private func run(_ role: HostContract.Role, _ choice: PlatformUiChoice) {
         let next = PlatformEngine(
             role: role, instances: instances, client: host.client, services: self, directories: directories,
-            launcher: launcher(for: role), announcements: announcements != nil)
+            launcher: launcher(for: role), announcements: announcements != nil, consents: !HatchHost.sensitive.isEmpty)
         next.view.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(next.view, aboveSubview: folds)
         NSLayoutConstraint.activate([
@@ -561,6 +565,12 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     }
 
     func appsSignedOut(_ origin: String) { host.appsSignedOut(origin) }
+
+    func consents(_ account: DeviceAccount) throws -> [NativeConsentEntry] { try host.standing.consents(account) }
+
+    func withdraw(_ account: DeviceAccount, appId: String, capability: String) async -> Bool {
+        await host.standing.withdraw(account, appId: appId, capability: capability)
+    }
 
     var language: String? { HostText.language }
 

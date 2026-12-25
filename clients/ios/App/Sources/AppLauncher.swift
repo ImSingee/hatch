@@ -30,6 +30,9 @@ final class AppLauncher: AppSessionLauncher {
     private let tasks: BackgroundTaskCenter
     private let taps: GlanceTaps
     private let questions: ConsentQuestions
+    private let consents: NativeConsentStore
+    /// The App as the instance described it, as it opens.
+    private let described: (AppDescription) async -> Void
     weak var sessions: AppSessions?
 
     struct Source: AppPackageSource {
@@ -48,11 +51,14 @@ final class AppLauncher: AppSessionLauncher {
         apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
         openLink: @escaping (URL) -> Bool, offered: @escaping () -> Set<String>,
         glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, taps: GlanceTaps,
-        questions: ConsentQuestions
+        questions: ConsentQuestions, consents: NativeConsentStore,
+        described: @escaping (AppDescription) async -> Void
     ) {
         self.taps = taps
         self.tasks = tasks
         self.questions = questions
+        self.consents = consents
+        self.described = described
         self.offered = offered
         self.glanceActed = glanceActed
         self.openLink = openLink
@@ -119,6 +125,7 @@ final class AppLauncher: AppSessionLauncher {
         guard app.appId == request.appId else {
             throw AppOpenFailure(AppOpenFailure.notFound, "The instance described another App.")
         }
+        await described(app)
         let runtime = try AppOpenFailure.runtime(of: app)
         if let widget = request.widget {
             // The platform UI shows a web App's widgets itself: the host
@@ -154,7 +161,7 @@ final class AppLauncher: AppSessionLauncher {
             return try NativeAppRunner(
                 package: package, running: opened.running, app: opened.app, route: route, widget: widget, instance: origin,
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
-                offered: offered(), shell: shell, report: events.widget,
+                offered: offered(), consents: consents, shell: shell, report: events.widget,
                 acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
                 questions: widget == nil ? questions.run(origin) : nil)
         } catch let failure as AppOpenFailure {

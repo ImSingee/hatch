@@ -93,4 +93,20 @@ final class ConsentQuestionsTests: XCTestCase {
         try await waitUntil { answer != nil && alert == nil }
         XCTAssertEqual(answer, .unanswered)
     }
+
+    /// Before what the account's Apps saved goes: a yes would be kept for an
+    /// account that is gone.
+    func testASignOutEndsItsOwnInstancesQuestion() async throws {
+        try await ask()
+        questions.end("https://other.example.test")
+        XCTAssertNil(answer)
+        XCTAssertNotNil(alert)
+        questions.end("https://hatch.example.test")
+        try await waitUntil { answer != nil && alert == nil }
+        XCTAssertEqual(answer, .unanswered)
+        answer = nil
+        Task { answer = await run.ask(appName: "Notes", capability: "alarm", scope: [:], keep: {}) }
+        try await waitUntil { answer != nil }
+        XCTAssertEqual(answer, .unanswered, "the run asks no more")
+    }
 }
