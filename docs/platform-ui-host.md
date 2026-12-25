@@ -772,7 +772,8 @@ system's own (`shell:`, `search-ms:`, every `ms-` one and those Chromium
 refuses): Windows would start programs with the rest. A page of
 the instance's own address may read the clipboard once the user agreed in
 Hatch's own dialog, until the App closes; its other permission requests are
-denied, but it may save several files. Its `alert`, `confirm` and `prompt` are dialogs on the window
+denied, but it may save several files. Its `alert`, `confirm` and `prompt` are
+dialogs on the window
 under the same rules as macOS's sheets, but for one: the window does not close
 while a dialog shows, so a page that asks without end keeps Hatch open until
 the user ends it in the Task Manager. WebView2 opens its own panel for
@@ -797,8 +798,8 @@ into an App from the UI, F6 and Shift+F6 lead out of a native one, to what
 follows it and what comes before it, and a web App hands Tab on.
 
 Screen readers on Windows find an App where it shows: an unseen window stands
-in the surface's place and answers for the App, whose own view the system's
-accessibility tree does not see.
+in the surface's place, holds a native App's window and answers for a web App's
+page.
 
 Signing out keeps the order of "Signing out" below, and moves the Apps' data
 aside only once their engines stopped (a stopping NSH engine writes its
