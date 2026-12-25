@@ -14,14 +14,11 @@ public final class HeadlessEngines {
     /// The engines not released yet.
     public var count: Int { engines.count }
 
-    /// Registers an engine whose start begins now. `label` names what it
-    /// runs, for `end(label:)`. `failed` is the run's
+    /// Registers an engine whose start begins now. `failed` is the run's
     /// (`HeadlessEngineLauncher.start`); `released` lets go of what the
     /// runtime holds for it (its view and bridge) and runs once.
-    public func begin(
-        label: String = "", failed: @escaping HeadlessEngineFailure, released: @escaping () -> Void = {}
-    ) -> Engine {
-        let engine = Engine(owner: self, label: label, failed: failed, released: released)
+    public func begin(failed: @escaping HeadlessEngineFailure, released: @escaping () -> Void = {}) -> Engine {
+        let engine = Engine(owner: self, failed: failed, released: released)
         engines[engine.id] = engine
         return engine
     }
@@ -33,29 +30,17 @@ public final class HeadlessEngines {
         }
     }
 
-    /// Ends the engines begun as `label`.
-    public func end(label: String, code: String, message: String) {
-        for engine in Array(engines.values) where engine.label == label {
-            engine.end(code: code, message: message)
-        }
-    }
-
     /// One engine's life. Its start checks `running` before each step that
     /// waits (the package loading) and before the App runs.
     @MainActor
     public final class Engine {
         public let id = UUID()
-        fileprivate let label: String
         private weak var owner: HeadlessEngines?
         private let failed: HeadlessEngineFailure
         private var released: (() -> Void)?
         public private(set) var running = true
 
-        fileprivate init(
-            owner: HeadlessEngines, label: String, failed: @escaping HeadlessEngineFailure,
-            released: @escaping () -> Void
-        ) {
-            self.label = label
+        fileprivate init(owner: HeadlessEngines, failed: @escaping HeadlessEngineFailure, released: @escaping () -> Void) {
             self.owner = owner
             self.failed = failed
             self.released = released

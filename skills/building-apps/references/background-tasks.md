@@ -32,8 +32,8 @@ code: call `backgroundTasks` once, first thing in the entry module.
 ```tsx
 import { backgroundTasks } from '@hatch/app/native';
 import { mount } from '@hatch/ui';
-import { App } from './app';
-import { sendOutbox } from './outbox';
+import { App } from './app.tsx';
+import { sendOutbox } from './custom/outbox.ts';
 
 if (
   !backgroundTasks({
@@ -64,9 +64,9 @@ the App noted it. The next run then sends that item again. Give each item an
 id when the user makes it, and have the backend ignore an id it knows:
 
 ```ts
-// app/outbox.ts
+// app/custom/outbox.ts: only files in app/custom/ may import from `nsh`
 import { Storage } from 'nsh';
-import { notes } from './api'; // a Connect client on createAppTransport()
+import { notes } from '../api.ts'; // a Connect client on createAppTransport()
 
 type Item = { id: string; text: string };
 const prefix = 'outbox/';
