@@ -73,5 +73,19 @@ final class GlanceTapsTests: XCTestCase {
         XCTAssertEqual(outcome, .failed)
         XCTAssertEqual(launcher.started, [])
         XCTAssertFalse(taps.atWork("one", appId: "app1"))
+        // It kept no turn: the next session's tap runs.
+        _ = await taps.run(
+            GlanceActionRequest(appId: "app1", actionId: "add", source: .widget("today")), on: "one")
+        XCTAssertEqual(launcher.started, ["one"])
+    }
+
+    func testTheWaitBeforeATapRunsCountsAsItsTime() async {
+        let launcher = Launcher()
+        let taps = GlanceTaps(dispatcher: GlanceActionDispatcher(launcher: launcher, timeout: 0.2, drain: 0))
+        let outcome = await taps.run(
+            GlanceActionRequest(appId: "app1", actionId: "add", source: .widget("today")), on: "one",
+            ready: { try? await Task.sleep(nanoseconds: 300_000_000) })
+        XCTAssertEqual(outcome, .timedOut)
+        XCTAssertEqual(launcher.started, [])
     }
 }

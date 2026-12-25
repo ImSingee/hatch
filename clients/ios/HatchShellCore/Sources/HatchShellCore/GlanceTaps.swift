@@ -13,16 +13,19 @@ public final class GlanceTaps {
     public init(dispatcher: GlanceActionDispatcher) { self.dispatcher = dispatcher }
 
     /// Runs the tap on `origin` once `ready` returned. It counts as at work
-    /// from the start: a session that ends while `ready` waits ends it too.
+    /// from the start: a session that ends while `ready` waits ends it too,
+    /// and the wait is part of the tap's time.
     public func run(
         _ tap: GlanceActionRequest, on origin: String, ready: @escaping @MainActor () async -> Void = {}
     ) async -> GlanceActionOutcome {
         let request = GlanceActionRequest(
             appId: tap.appId, actionId: tap.actionId, source: tap.source, instance: origin)
         let id = UUID()
+        let tapped = ContinuousClock.now
         let task = Task { [dispatcher] in
             await ready()
-            return await dispatcher.run(request)
+            let waited = ContinuousClock.now - tapped
+            return await dispatcher.run(request, waited: waited / .seconds(1))
         }
         running[origin, default: [:]][id] = (tap.appId, task)
         defer { running[origin]?[id] = nil }
