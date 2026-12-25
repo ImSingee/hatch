@@ -438,7 +438,8 @@ export const deleteAppDatabaseFn = createServerFn({ method: 'POST' })
       .parse(input),
   )
   .handler(async ({ data }) => {
-    return deleteAppDatabase(data.id, data.dbName, data.appName);
+    await deleteAppDatabase(data.id, data);
+    return { ok: true };
   });
 
 export const deleteAppDataDatabaseFn = createServerFn({ method: 'POST' })
@@ -453,7 +454,8 @@ export const deleteAppDataDatabaseFn = createServerFn({ method: 'POST' })
       .parse(input),
   )
   .handler(async ({ data }) => {
-    return deleteAppDataDatabase(data.id, data.dbName, data.appName);
+    await deleteAppDataDatabase(data.id, data);
+    return { ok: true };
   });
 
 export const setAppSlugFn = createServerFn({ method: 'POST' })

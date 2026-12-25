@@ -675,9 +675,12 @@ While the current deployment has Data Tables enabled, use
 `inspect` on an unknown schema first, then prefer structured `query` and atomic
 `mutate`.
 Disabling the capability retains its managed database and schema but blocks App,
-Agent, and Realtime access. The user may permanently delete the retained Data
-Table data from Operations; a later Data Table-capable release then provisions
-an empty database and applies its schema. `hatch app data-table sql` is a
+Agent, and Realtime access. The retained data can be permanently deleted from
+Operations or with `hatch app data-table delete-database <id>
+--delete-table-data`, for a SQL database `hatch app db delete <id>
+--delete-sql-data`; run these only when the user asked to delete that data. A
+later Data Table-capable release then provisions an empty database and applies
+its schema. `hatch app data-table sql` is a
 dangerous last resort for joins, aggregates, or complex data repair that
 structured commands cannot express. Raw SQL may query or modify rows in existing `data`
 tables, but it must not perform DDL, `TRUNCATE`, maintenance, transaction

@@ -27,6 +27,9 @@ import {
   type AppNativeGrants,
   type NativeCapabilityParam,
   type AppAiDefault,
+  type AppCronRun,
+  type DeleteAppDataTableDatabaseResponse,
+  type DeleteAppSqlDatabaseResponse,
   type AppAiDefaults,
   type AppAiModel,
   type AppBackend,
@@ -774,6 +777,64 @@ export type AppArchiveView = {
   status: string;
   changed: boolean;
 };
+
+/** One run of a manifest cron job. */
+export type AppCronRunView = {
+  id: string | null;
+  job: string;
+  trigger: string;
+  ok: boolean;
+  status: number | null;
+  target: string | null;
+  detail: string | null;
+  durationMs: number | null;
+  createdAt: string;
+};
+
+/** A deleted App database and what it held; null when that is unknown. */
+export type AppDeletedDatabaseView = {
+  id: string;
+  slug: string;
+  database: string;
+  contents: {
+    sizeBytes: number;
+    tables: { name: string; sizeBytes: number }[];
+  } | null;
+};
+
+function appCronRunView(run: AppCronRun): AppCronRunView {
+  return {
+    id: run.id ?? null,
+    job: run.job,
+    trigger: run.trigger,
+    ok: run.ok,
+    status: run.status ?? null,
+    target: run.target ?? null,
+    detail: run.detail ?? null,
+    durationMs: run.durationMs === undefined ? null : Number(run.durationMs),
+    createdAt: run.createdAt,
+  };
+}
+
+function appDeletedDatabaseView(
+  value: DeleteAppSqlDatabaseResponse | DeleteAppDataTableDatabaseResponse,
+): AppDeletedDatabaseView {
+  const { id, slug, database, contents } = value;
+  return {
+    id,
+    slug,
+    database,
+    contents: contents
+      ? {
+          sizeBytes: Number(contents.sizeBytes),
+          tables: contents.tables.map((table) => ({
+            name: table.name,
+            sizeBytes: Number(table.sizeBytes),
+          })),
+        }
+      : null,
+  };
+}
 
 /** `app delete`: the App that is gone. */
 export type AppDeleteView = { id: string; slug: string; name: string };
@@ -1917,6 +1978,30 @@ export function cliClient(transport: Transport) {
         appArchiveView(await apps.archiveApp(input)),
       unarchive: async (input: { id: string }) =>
         appArchiveView(await apps.unarchiveApp(input)),
+      deleteSqlDatabase: async (input: { id: string }) =>
+        appDeletedDatabaseView(await apps.deleteAppSqlDatabase(input)),
+      deleteDataTableDatabase: async (input: { id: string }) =>
+        appDeletedDatabaseView(await apps.deleteAppDataTableDatabase(input)),
+      cron: {
+        run: async (input: { id: string; job: string }) => {
+          const { run } = await apps.runAppCronJob(input);
+          if (!run)
+            throw new CliError('invalid_response', 'The platform sent no run.');
+          return appCronRunView(run);
+        },
+        runs: async (input: {
+          id: string;
+          job?: string;
+          limit?: number;
+          cursor?: string;
+        }) => {
+          const page = await apps.listAppCronRuns(input);
+          return {
+            runs: page.runs.map(appCronRunView),
+            nextCursor: page.nextCursor ?? null,
+          };
+        },
+      },
       delete: async (input: { id: string }): Promise<AppDeleteView> => {
         const result = await apps.deleteApp(input);
         return { id: result.id, slug: result.slug, name: result.name };
