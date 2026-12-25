@@ -234,11 +234,11 @@ public struct AppSessionEvents {
     /// A widget session's reports.
     public let widget: @MainActor (WidgetReport) -> Void
     /// The App asked to open an App (`hatch.nav.open`): `apps.navigate`.
-    public let navigate: @MainActor (_ slug: String, _ route: String) -> Void
+    public let navigate: @MainActor (_ slug: String, _ route: String) -> OpenAppResult
 
     public init(
         end: @escaping @MainActor (String) -> Void, widget: @escaping @MainActor (WidgetReport) -> Void = { _ in },
-        navigate: @escaping @MainActor (String, String) -> Void = { _, _ in }
+        navigate: @escaping @MainActor (String, String) -> OpenAppResult = { _, _ in .unavailable }
     ) {
         self.end = end
         self.widget = widget
@@ -289,6 +289,8 @@ public final class AppSessions {
         let key: String
         let runner: AppSessionRunner
         let widget: Bool
+        /// The user saw it, now or before.
+        var wasShown = false
     }
 
     /// The most widget sessions that run at once.
@@ -419,8 +421,7 @@ public final class AppSessions {
             end: { [weak self] reason in self?.ended(id, reason: reason) },
             widget: { [weak self] report in self?.report(id, report) },
             navigate: { [weak self] slug, route in
-                guard let self, !self.stopped, self.sessions[id] != nil else { return }
-                self.send(HostContract.Event.appsNavigate.rawValue, ["sessionId": id, "slug": slug, "route": route])
+                self?.navigate(id, widget: widget, slug: slug, route: route) ?? .unavailable
             })
         starting.insert(id)
         defer {
@@ -517,6 +518,23 @@ public final class AppSessions {
                 HostContract.Event.widgetsRefreshed.rawValue,
                 ["sessionId": sessionId, "requestId": requestId, "ok": ok])
         }
+    }
+
+    /// The App asked to open another. One the user does not see would pull
+    /// them out of what they do, so it is refused; one that was not shown
+    /// yet may, as when it moves on at once: they just opened it. A widget
+    /// has no such start.
+    private func navigate(_ sessionId: String, widget: Bool, slug: String, route: String) -> OpenAppResult {
+        // What shows may have changed inside the UI, which says nothing.
+        refreshVisibility()
+        guard !stopped, sessions[sessionId] != nil || starting.contains(sessionId),
+            endedWhileStarting[sessionId] == nil
+        else { return .unavailable }
+        guard visible.contains(sessionId) || !(widget || sessions[sessionId]?.wasShown == true) else {
+            return .notInFront
+        }
+        send(HostContract.Event.appsNavigate.rawValue, ["sessionId": sessionId, "slug": slug, "route": route])
+        return .opened
     }
 
     // MARK: - Surfaces
@@ -658,6 +676,7 @@ public final class AppSessions {
             session.runner.visibilityChanged(shown.contains(session.id))
         }
         visible = shown
+        for id in shown { sessions[id]?.wasShown = true }
         ledger.setVisible(
             Set(shown.compactMap { id in sessions[id].flatMap { $0.widget ? nil : $0.key } }), now: at)
         if !returning { endOverdue(at) }

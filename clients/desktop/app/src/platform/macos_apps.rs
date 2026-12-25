@@ -251,7 +251,17 @@ fn native(mtm: MainThreadMarker, start: NativeStart) -> Result<Shown, String> {
         channel.handle(name, move |call| {
             let name = call.name().to_owned();
             let data = call.data().clone();
-            bridge.call(&name, &data, Box::new(move |answer| call.resolve(answer)));
+            let reply = Box::new(move |answer| call.resolve(answer));
+            if name != "hatch.nav.open" {
+                return bridge.call(&name, &data, reply);
+            }
+            // Whether the user sees the App now counts, not at the last
+            // check. The surfaces are the main thread's.
+            let bridge = bridge.clone();
+            on_main(move |_| {
+                report_visible();
+                bridge.call(&name, &data, reply);
+            });
         });
     }
     let mut bundle = start

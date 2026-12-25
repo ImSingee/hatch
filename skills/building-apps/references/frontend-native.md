@@ -105,6 +105,8 @@ bridge for this yourself.
   (`/`, `/notes`, `/notes/$id`). They are discoverability metadata for pins
   and links; they do not register anything at run time.
 - To open another App, call `openApp(slug, route)` from `@hatch/app/native`.
+  Call it when the user asks for it: in Hatch's phone and desktop apps it fails
+  with `not_in_front` while they do not see the App.
 - To show which build of the App runs (an About page), call `packageBuild()`
   from `@hatch/app/native`: the package's build number, which grows with
   every deploy and rollback. The phone, the Mac and the web player all pass

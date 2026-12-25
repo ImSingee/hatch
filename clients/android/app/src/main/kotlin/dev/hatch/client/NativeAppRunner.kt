@@ -12,11 +12,13 @@ import dev.hatch.app.core.AppDescription
 import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.BridgeShell
 import dev.hatch.app.core.EngineSetup
+import dev.hatch.app.core.HandOff
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostEvents
 import dev.hatch.app.core.HttpCancellation
 import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpTransport
+import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.WidgetSurface
 import dev.hatch.app.core.cancelledBy
 import dev.hatch.shell.HostContract
@@ -70,7 +72,7 @@ class NativeAppRunner(
         /** The App's description now; blocks. */
         val describe: () -> AppDescription?,
         /** The App asked to open an App (`apps.navigate`); on the main thread. */
-        val navigate: (slug: String, route: String) -> Unit,
+        val navigate: (slug: String, route: String) -> OpenAppResult,
         /** What a widget engine said; on the main thread. */
         val report: (WidgetReport) -> Unit,
     )
@@ -176,11 +178,16 @@ class NativeAppRunner(
         override fun setRoute(route: String) {}
 
         /** The platform UI opens the App (`apps.navigate`). */
-        override fun openApp(slug: String, route: String): Boolean {
+        override fun openApp(slug: String, route: String): OpenAppResult {
             // A route the platform UI would drop opens nothing: the App hears so, not ok.
-            if (token == null || !HostContract.navigable(route)) return false
-            main.post { if (token != null) shell.navigate(slug, route) }
-            return true
+            if (token == null || !HostContract.navigable(route)) return OpenAppResult.Unavailable
+            var result = OpenAppResult.Unavailable
+            // One it gave up on never runs afterwards.
+            HandOff.ask(main::post, OPEN_APP_WAIT_MILLIS) {
+                if (token != null) result = shell.navigate(slug, route)
+                true
+            }
+            return result
         }
 
         override fun unauthorized() {
@@ -232,5 +239,8 @@ class NativeAppRunner(
 
     private companion object {
         const val TAG = "HatchApps"
+
+        /** How long `hatch.nav.open` waits for the main thread. */
+        const val OPEN_APP_WAIT_MILLIS = 5_000L
     }
 }

@@ -701,7 +701,9 @@ No host follows any of these links, or takes an address to the browser, from a
 view the user does not see: only a script can have asked, and it would pull
 them out of what they do. Such a link is dropped, not kept. "Does not see" is
 what a session off screen means on that host. A page of the instance that still
-opens is not in the UI yet and may lead on.
+opens is not in the UI yet and may lead on. A `native` App's or widget's
+`hatch.nav.open` from off screen is refused too (`not_in_front`); an App may
+call it until it was first shown, so one that moves on as it opens still does.
 It runs `native` widgets as the iOS host does: an engine of their own each,
 with a 32 MB heap, a `Storage` per placement, up to 12 at once apart from
 the Apps' limit (`too_many` past them, counting widgets still starting),

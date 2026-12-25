@@ -32,6 +32,7 @@ class RecordingShell : BridgeShell {
     val titles = mutableListOf<String?>()
     val routes = mutableListOf<String>()
     val opened = mutableListOf<String>()
+    var opens = OpenAppResult.Opened
     var unauthorizedCount = 0
     var staleCount = 0
     var theme: String? = null
@@ -46,9 +47,9 @@ class RecordingShell : BridgeShell {
         routes.add(route)
     }
 
-    override fun openApp(slug: String, route: String): Boolean {
+    override fun openApp(slug: String, route: String): OpenAppResult {
         opened.add(slug)
-        return true
+        return opens
     }
 
     override fun unauthorized() {
@@ -240,6 +241,10 @@ class HostBridgeTest {
             refused(bridge.call("hatch.nav.open", mapOf("slug" to slug)), "invalid_argument")
         }
         assertEquals(listOf("notes"), shell.opened)
+        for ((result, code) in mapOf(OpenAppResult.NotInFront to "not_in_front", OpenAppResult.Unavailable to "unavailable")) {
+            shell.opens = result
+            refused(bridge.call("hatch.nav.open", mapOf("slug" to "notes")), code)
+        }
     }
 
     @Test

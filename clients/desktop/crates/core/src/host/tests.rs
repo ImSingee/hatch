@@ -2801,6 +2801,18 @@ mod apps {
             WIDGETS_REFRESHED,
             json!({ "sessionId": widget, "requestId": "r1", "ok": false }),
         );
+        let mail = || json!({ "slug": "mail" });
+        let navigated = || f.shell.sent(APPS_NAVIGATE).len();
+        // An App may move on as it opens, before the user saw it; a widget
+        // is on the Desk or nowhere.
+        assert_eq!(call(&app, "hatch.nav.open", mail())["ok"], true);
+        assert_eq!(
+            call(&widget, "hatch.nav.open", mail())["code"],
+            "not_in_front"
+        );
+        assert_eq!(navigated(), 1);
+        f.host
+            .apps_visible(&[app.clone(), widget.clone()].into_iter().collect());
         for (session, args, route) in [
             (&widget, json!({ "slug": "mail", "route": "/a" }), "/a"),
             (&app, json!({ "slug": "mail" }), ""),
@@ -2820,6 +2832,16 @@ mod apps {
                 "invalid_argument"
             );
         }
+
+        // Off screen, neither pulls the user out of what they do.
+        f.host.apps_visible(&HashSet::new());
+        for session in [&app, &widget] {
+            assert_eq!(
+                call(session, "hatch.nav.open", mail())["code"],
+                "not_in_front"
+            );
+        }
+        assert_eq!(navigated(), 3);
 
         // The UI's posts: only a widget's session takes them.
         let post = |session: &str| {
@@ -2870,7 +2892,7 @@ mod apps {
             call(&widget, "hatch.nav.open", json!({ "slug": "mail" }))["code"],
             "unavailable"
         );
-        assert_eq!(f.shell.sent(APPS_NAVIGATE).len(), 2);
+        assert_eq!(navigated(), 3);
     }
 
     /// An app that stopped after its list said signed out, before or after

@@ -58,7 +58,7 @@ final class RuntimePartsTests: XCTestCase {
 
         let probe = Probe()
         let shell = NativeAppRunner.Shell(
-            themeJSON: { probe.ran = true; return nil }, unauthorized: {}, describe: { nil }, navigate: { _, _ in })
+            themeJSON: { probe.ran = true; return nil }, unauthorized: {}, describe: { nil }, navigate: { _, _ in .unavailable })
         let runner = try NativeAppRunner(
             package: XCTUnwrap(package.handle as? NshPackage),
             running: RunningPackage(appId: "parts-probe", build: Int(package.build), sha256: ""),

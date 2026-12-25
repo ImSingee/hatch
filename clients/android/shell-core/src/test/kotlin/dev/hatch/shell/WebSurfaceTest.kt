@@ -174,7 +174,6 @@ class WebSurfaceTest {
         assertEquals(Decision.Load, app.decideLanded("https://elsewhere.example/"))
     }
 
-    /** A `hatch:` link the page follows opens in the app (`link.open`), never through the system and back. */
     /** Only a page the user sees, or one that opens for them, leads away. */
     @Test
     fun aPageOffScreenLeadsNowhere() {
@@ -187,6 +186,7 @@ class WebSurfaceTest {
         }
     }
 
+    /** A `hatch:` link the page follows opens in the app (`link.open`), never through the system and back. */
     @Test
     fun opensHatchLinksInTheApp() {
         val app = surface()
