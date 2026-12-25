@@ -818,7 +818,7 @@ test('ios: a message waits for the photos its picker still scales', async () => 
     host: host(),
   });
   app.onPick(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await new Promise((resolve) => setTimeout(resolve, 3000));
     return [{ name: 'leaf.png', type: 'image/png', data: photo }];
   });
   await app.press('text:Seed swap');

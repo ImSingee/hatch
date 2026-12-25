@@ -2,6 +2,7 @@ import {
   Scroll,
   Text,
   View,
+  announce,
   batch,
   cleanup,
   computed,
@@ -488,6 +489,9 @@ export function Composer(props: ComposerProps): JSX.Element {
   /** The user sent during an upload: said until none runs any more. */
   const refused = signal(false);
   const uploading = computed(() => attachments().some(attachmentUploading));
+  const refusal = () =>
+    props.labels?.uploading ??
+    'An attachment is still uploading. Send again once it is ready.';
   effect(() => {
     if (!uploading()) refused.set(false);
   });
@@ -542,6 +546,8 @@ export function Composer(props: ComposerProps): JSX.Element {
   const send = () => {
     if (untracked(() => uploadHoldsSend(state()))) {
       refused.set(true);
+      // iOS reads no live region out.
+      if (keyboardHost === 'ios') announce(untracked(refusal));
       return;
     }
     if (!untracked(ready)) return;
@@ -705,8 +711,7 @@ export function Composer(props: ComposerProps): JSX.Element {
       <If when={refused() && uploading()}>
         <View class="self-stretch px-1" accessibilityLiveRegion="polite">
           <Text class={`${CHIP_TEXT.detail} text-muted-foreground`}>
-            {props.labels?.uploading ??
-              'An attachment is still uploading. Send again once it is ready.'}
+            {refusal()}
           </Text>
         </View>
       </If>
