@@ -27,6 +27,7 @@ import {
   IconRepeat,
   IconServer,
   IconSettings,
+  IconShield,
   IconWorld,
   If,
   List,
@@ -54,16 +55,19 @@ import type {
   ThemeChoice,
   ThemeSettings,
 } from '../core/account';
+import type { HostConsents } from '../host/api';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import type { LanguageState } from './language-state';
 import { NotificationSettings } from './NotificationSettings';
 import { RetryNote } from './notification-parts';
+import { Permissions } from './Permissions';
 
 type Route =
   | { name: 'me' }
   | { name: 'notifications' }
-  | { name: 'appearance' };
+  | { name: 'appearance' }
+  | { name: 'permissions' };
 
 /** Each language by its own name, as every language picker shows it. */
 const LANGUAGE_NAMES: Record<Language, string> = {
@@ -180,6 +184,14 @@ export function Me(props: { ctx: Ctx; language: LanguageState }) {
             return <NotificationSettings ctx={props.ctx} />;
           case 'appearance':
             return <Appearance ctx={props.ctx} theme={theme} />;
+          case 'permissions':
+            // Only opened where the host has them.
+            return (
+              <Permissions
+                ctx={props.ctx}
+                consents={props.ctx.host.consents as HostConsents}
+              />
+            );
           default:
             return (
               <Overview
@@ -199,7 +211,7 @@ function Overview(props: {
   ctx: Ctx;
   language: LanguageState;
   theme: ThemeStore;
-  open: (name: 'notifications' | 'appearance') => void;
+  open: (name: 'notifications' | 'appearance' | 'permissions') => void;
 }) {
   const { ctx, language } = props;
   const { host, instance } = ctx;
@@ -476,6 +488,13 @@ function Overview(props: {
               title={t('me.notifications')}
               onPress={() => props.open('notifications')}
             />
+            {host.consents ? (
+              <ListItem
+                icon={IconShield}
+                title={t('me.permissions.title')}
+                onPress={() => props.open('permissions')}
+              />
+            ) : null}
           </List>
           <If when={language.failed()}>
             {(error) => (

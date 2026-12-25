@@ -19,6 +19,7 @@ import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.PlatformUiGrant
 import dev.hatch.app.core.StrictJson
 import dev.hatch.app.core.UrlConnectionTransport
+import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.WaitingAlert
 import dev.hatch.shell.WidgetWebDataOwner
 import dev.hatch.shell.AnnouncementClient
@@ -109,6 +110,10 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     /** The Apps' home-screen widgets and Live Activities, of every instance. */
     val glances = Glances(app, this)
+
+    /** The Apps' alarms, of every instance, and what the device's user lets the Apps use. */
+    val alarms = Alarms(app, this)
+    val questions = ConsentQuestions(this)
     private val localNetwork = LocalNetwork()
     private val main = Handler(Looper.getMainLooper())
 
@@ -204,6 +209,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
                 override fun onStart(owner: LifecycleOwner) {
                     glances.setForeground(true)
+                    alarms.inFront()
                     announcements?.setActive(true)
                     if (launched) enteredForeground() else launched = true
                 }
@@ -451,6 +457,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         val screen = screen ?: return
         if (role !is Role.SignedIn) return run(role, screen, PlatformUiChoice.BuiltIn)
         glances.syncSoon()
+        // Another account's alarms on this instance end with this one's sign-in.
+        signedInUser(role.origin)?.let { user -> scope.launch { alarms.host.signedOut(role.origin, except = user) } }
         scope.launch {
             if (localNetwork.mayAsk) localNetwork.allow(role.origin)
             if (start != starts || this@Shell.screen !== screen) return@launch
@@ -620,6 +628,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         downloads.stopAll(origin)
         // Here too: [appsSignedOut] does not run where the start of the sign-out could not be saved.
         glances.headless.stop(origin)
+        alarms.host.signedOut(origin)
         try {
             glances.host.signedOut(origin)
         } catch (error: IOException) {
@@ -690,6 +699,11 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         return true
     }
 
+    override suspend fun consents(account: DeviceAccount) = alarms.standing.consents(account)
+
+    override suspend fun withdraw(account: DeviceAccount, appId: String, capability: String) =
+        alarms.standing.withdraw(account, appId, capability)
+
     override val language: String?
         get() = HostText.language
 
@@ -704,6 +718,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     override suspend fun appsSignedOut(origin: String) {
         // An App running for a widget's tap ends like those on screen.
         glances.headless.stop(origin)
+        // While their record is where they look for it.
+        alarms.host.signedOut(origin)
         val apps = BuiltInPlatformUi.apps(app, origin)
         // One rename while the session is still kept; the deletion, which can take long, comes after.
         val moved =
