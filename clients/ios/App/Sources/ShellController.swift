@@ -119,7 +119,8 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
             unauthorized: { [host] in host.expire(origin, token: apps.token) },
             openLink: { [weak self] url in self?.openURL(url) ?? false },
             offered: { [host] in host.glance.offered },
-            glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks)
+            glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks,
+            taps: host.taps)
     }
 
     @available(*, unavailable)

@@ -32,6 +32,10 @@ final class NativeAppRunner: ShownRunner {
     private let widget: WidgetSurface?
     /// The background task the open App runs.
     private let task: OpenAppTask
+    /// The glance actions the open App runs, and the capabilities they may
+    /// come from.
+    private let taps: OpenAppTaps
+    private let tapCapabilities: Set<String>
 
     /// What the App's calls change outside it.
     final class Shell: BridgeShell, @unchecked Sendable {
@@ -104,9 +108,14 @@ final class NativeAppRunner: ShownRunner {
                 hasData: app.hasData, nativeGrants: app.nativeGrants)
         else { throw AppOpenFailure(AppOpenFailure.notFound, "Not an App id.") }
         // Offered where something answers for it: a Desk widget has no tasks.
-        let handlers: [String: any NativeCapabilityHandler] = tasks.map {
+        var handlers: [String: any NativeCapabilityHandler] = tasks.map {
             [BackgroundTasks.capability: BackgroundTaskCalls(center: $0, origin: instance, token: token, open: task)]
         } ?? [:]
+        let taps = OpenAppTaps()
+        self.taps = taps
+        let glance = widget == nil ? offered.intersection([GlanceCenter.widget, GlanceCenter.liveActivity]) : []
+        tapCapabilities = glance.filter(app.nativeGrants.holds)
+        for capability in glance { handlers[capability] = GlanceTapCalls(capability: capability, open: taps) }
         bridge = HostBridge(
             origin: origin, scope: scope, credential: { box.value }, transport: transport, shell: shell,
             offered: offered.union(handlers.keys), capabilityHandlers: handlers)
@@ -179,6 +188,7 @@ final class NativeAppRunner: ShownRunner {
     func stop() {
         token.value = nil
         task.end()
+        taps.end()
         engine.onError = nil
         engine.removeFromSuperview()
     }
@@ -204,6 +214,15 @@ final class NativeAppRunner: ShownRunner {
     func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult {
         guard token.value != nil, widget == nil else { return .skipped }
         return await task.run(request) { engine.send(BackgroundTasks.event, $0) }
+    }
+
+    func takesGlanceActions(from capability: String) -> Bool {
+        token.value != nil && tapCapabilities.contains(capability)
+    }
+
+    func glanceAction(_ action: GlanceActionRequest) async -> GlanceActionOutcome {
+        guard takesGlanceActions(from: action.source.capability) else { return .failed }
+        return await taps.run(action) { engine.send(GlanceActionRequest.event, $0) }
     }
 
     var isOnScreen: Bool { engine.isOnScreen }

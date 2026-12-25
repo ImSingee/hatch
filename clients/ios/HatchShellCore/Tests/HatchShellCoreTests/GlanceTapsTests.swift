@@ -1,11 +1,12 @@
 import Foundation
-import HatchAppCore
 import XCTest
 
+@testable import HatchAppCore
 @testable import HatchShellCore
 
 @MainActor
 final class GlanceTapsTests: XCTestCase {
+    /// Engines with no window, whose Apps never answer.
     private final class Launcher: HeadlessEngineLauncher, @unchecked Sendable {
         final class Engine: HeadlessEngineHandle { func stop() async {} }
         private let lock = NSLock()
@@ -22,24 +23,90 @@ final class GlanceTapsTests: XCTestCase {
         }
     }
 
+    /// An App that is open, and what it was sent.
+    private final class OpenApp: AppSessionRunner {
+        let taps = OpenAppTaps()
+        var capabilities: Set<String> = ["widget"]
+        var sent: [[String: Any]] = []
+        var ids: [String] { sent.compactMap { $0["requestId"] as? String } }
+        func stop() { taps.end() }
+        func theme(_ theme: Any) {}
+        func visibilityChanged(_ visible: Bool) {}
+        var isOnScreen: Bool { false }
+        func takesGlanceActions(from capability: String) -> Bool { capabilities.contains(capability) }
+        func glanceAction(_ action: GlanceActionRequest) async -> GlanceActionOutcome {
+            await taps.run(action) { sent.append($0) }
+        }
+    }
+
+    private final class Host: GlanceTapApps {
+        var engines: [String: AppSessions.Engine] = [:]
+        var described = GlanceTapsTests.app(grants: ["widget"])
+        var duringDescribe: () -> Void = {}
+        /// Resumed by `runs`.
+        private var starts: [AsyncStream<Void>.Continuation] = []
+
+        func appEngine(_ origin: String, appId: String) -> AppSessions.Engine { engines[appId] ?? .none }
+        func appStarted(_ origin: String, appId: String) async {
+            let (stream, start) = AsyncStream.makeStream(of: Void.self)
+            starts.append(start)
+            for await _ in stream {}
+        }
+        func describeApp(_ origin: String, appId: String) async throws -> AppDescription {
+            duringDescribe()
+            return described
+        }
+        func runs(_ engine: AppSessions.Engine) {
+            engines["app1"] = engine
+            starts.forEach { $0.finish() }
+        }
+    }
+
+    private static func app(grants: [String], archived: Bool = false, deployment: String = "d1") -> AppDescription {
+        var app = AppDescription(
+            appId: "app1", slug: "app", name: "App", runtime: "native", packageBuild: 1, deploymentId: deployment,
+            rpcMethods: [:], hasData: false)
+        app.archived = archived
+        app.nativeGrants = NativeGrants.parse(grants.map { ["capability": $0, "params": [String: Any]()] })
+        return app
+    }
+
+    private let launcher = Launcher()
+    private let host = Host()
+    private let open = OpenApp()
+
+    private func taps(timeout: TimeInterval = 5, openWaits: TimeInterval = 0.05) -> GlanceTaps {
+        GlanceTaps(
+            dispatcher: GlanceActionDispatcher(launcher: launcher, drain: 0), apps: host, timeout: timeout,
+            openWaits: openWaits)
+    }
+
+    private func tap(
+        _ taps: GlanceTaps, _ actionId: String = "add", on origin: String = "one", app appId: String = "app1"
+    ) -> Task<GlanceActionOutcome, Never> {
+        Task {
+            await taps.run(
+                GlanceActionRequest(appId: appId, actionId: actionId, source: .widget("today")), on: origin)
+        }
+    }
+
+    private struct NeverCame: Error {}
+
+    private func until(_ holds: () -> Bool) async throws {
+        for _ in 0..<400 where !holds() { try await Task.sleep(nanoseconds: 5_000_000) }
+        if !holds() { throw NeverCame() }
+    }
+
     /// One App runs one tap at a time: the second waits when the session
     /// ends, and must not run with the next one.
     func testTapsThatWaitEndWithTheirSession() async throws {
-        let launcher = Launcher()
-        let taps = GlanceTaps(dispatcher: GlanceActionDispatcher(launcher: launcher, timeout: 2, drain: 0))
-        func tap(_ origin: String, _ appId: String) -> Task<GlanceActionOutcome, Never> {
-            Task {
-                await taps.run(
-                    GlanceActionRequest(appId: appId, actionId: "add", source: .widget("today")), on: origin)
-            }
-        }
+        let taps = taps(timeout: 1)
         // The App never answers, so each holds its turn.
-        let first = tap("one", "app1")
-        for _ in 0..<200 where launcher.started.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
-        let second = tap("one", "app1")
-        let other = tap("two", "app2")
-        for _ in 0..<200 where launcher.started.count < 2 { try await Task.sleep(nanoseconds: 5_000_000) }
-        XCTAssertEqual(launcher.started, ["one", "two"])
+        let first = tap(taps)
+        try await until { launcher.started == ["one"] }
+        let second = tap(taps)
+        let other = tap(taps, on: "two", app: "app2")
+        try await until { launcher.started.count == 2 }
 
         taps.endAll("one")
         let ended = [await first.value, await second.value]
@@ -48,5 +115,136 @@ final class GlanceTapsTests: XCTestCase {
         // Another instance's goes on.
         let outcome = await other.value
         XCTAssertEqual(outcome, .timedOut)
+    }
+
+    func testAnOpenAppRunsItsTapsOneAfterTheOther() async throws {
+        host.engines["app1"] = .open(open)
+        let taps = taps()
+        let first = tap(taps, "add")
+        try await until { open.sent.count == 1 }
+        let second = tap(taps, "clear")
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(open.sent.count, 1)
+        XCTAssertEqual(open.sent[0]["actionId"] as? String, "add")
+        XCTAssertEqual(open.sent[0]["source"] as? [String: String], ["kind": "widget", "widgetId": "today"])
+
+        // Only the answer to the request that waits, by its capability.
+        XCTAssertFalse(open.taps.done("another", capability: "widget", ok: true))
+        XCTAssertFalse(open.taps.done(open.ids[0], capability: "live-activity", ok: true))
+        XCTAssertTrue(open.taps.done(open.ids[0], capability: "widget", ok: true))
+        XCTAssertFalse(open.taps.done(open.ids[0], capability: "widget", ok: true))
+        try await until { open.sent.count == 2 }
+        XCTAssertTrue(open.taps.done(open.ids[1], capability: "widget", ok: false))
+        let outcomes = [await first.value, await second.value]
+        XCTAssertEqual(outcomes, [.ok, .failed])
+        XCTAssertEqual(launcher.started, [])
+    }
+
+    func testATapInAnOpenAppEndsWithItsTimeItsAppOrItsSession() async throws {
+        host.engines["app1"] = .open(open)
+        let silent = await tap(taps(timeout: 0.05)).value
+        XCTAssertEqual(silent, .timedOut)
+        XCTAssertFalse(open.taps.done(open.ids[0], capability: "widget", ok: true), "nothing waits any more")
+
+        let taps = taps()
+        for (index, end) in [{ self.open.stop() }, { taps.endAll("one") }].enumerated() {
+            let run = tap(taps)
+            try await until { open.sent.count == index + 2 }
+            end()
+            let outcome = await run.value
+            XCTAssertEqual(outcome, .failed)
+        }
+        XCTAssertEqual(launcher.started, [], "an action that was sent never runs again")
+    }
+
+    /// The open App keeps the grant it started with, and goes on with the
+    /// deployment it started from.
+    func testAnOpenAppGetsATapOnlyWhileItMayRunIt() async throws {
+        host.engines["app1"] = .open(open)
+        let taps = taps()
+        for refused in [Self.app(grants: []), Self.app(grants: ["widget"], archived: true)] {
+            host.described = refused
+            let outcome = await tap(taps).value
+            XCTAssertEqual(outcome, .failed)
+        }
+        XCTAssertEqual(open.sent.count, 0)
+        XCTAssertEqual(launcher.started, [])
+
+        host.described = Self.app(grants: ["widget"], deployment: "d2")
+        let run = tap(taps)
+        try await until { open.sent.count == 1 }
+        XCTAssertTrue(open.taps.done(open.ids[0], capability: "widget", ok: true))
+        let outcome = await run.value
+        XCTAssertEqual(outcome, .ok)
+    }
+
+    func testAnAppThatCannotAnswerOrClosedMeanwhileRunsATapWithNoWindow() async throws {
+        host.engines["app1"] = .open(open)
+        open.capabilities = []
+        let web = tap(taps(timeout: 0.3))
+        try await until { launcher.started.count == 1 }
+        _ = await web.value
+
+        open.capabilities = ["widget"]
+        host.duringDescribe = { self.host.engines["app1"] = nil }
+        let closed = tap(taps(timeout: 0.3))
+        try await until { launcher.started.count == 2 }
+        _ = await closed.value
+        XCTAssertEqual(open.sent.count, 0)
+    }
+
+    func testATapWaitsForAnAppThatStarts() async throws {
+        host.engines["app1"] = .starting
+        let late = await tap(taps(timeout: 0.05)).value
+        XCTAssertEqual(late, .timedOut)
+        let run = tap(taps())
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(launcher.started, [])
+        host.runs(.open(open))
+        try await until { open.sent.count == 1 }
+        XCTAssertTrue(open.taps.done(open.ids[0], capability: "widget", ok: true))
+        let outcome = await run.value
+        XCTAssertEqual(outcome, .ok)
+        XCTAssertEqual(launcher.started, [])
+    }
+
+    /// The App runs in one engine: opening it waits a moment for the tap
+    /// that runs, and takes those behind it.
+    func testAnAppTheUserOpensEndsItsTapWithNoWindow() async throws {
+        let taps = taps()
+        let first = tap(taps)
+        try await until { launcher.started.count == 1 }
+        let second = tap(taps, "clear")
+        host.engines["app1"] = .starting
+        await taps.userOpens("one", appId: "app1")
+        let ended = await first.value
+        XCTAssertEqual(ended, .failed)
+        await taps.userOpens("one", appId: "app1")
+        host.runs(.open(open))
+        try await until { open.sent.count == 1 }
+        XCTAssertEqual(open.sent[0]["actionId"] as? String, "clear")
+        XCTAssertTrue(open.taps.done(open.ids[0], capability: "widget", ok: true))
+        let outcome = await second.value
+        XCTAssertEqual(outcome, .ok)
+        XCTAssertEqual(launcher.started.count, 1)
+    }
+
+    func testTheOpenAppsAnswerNeedsARequestAndAFlag() async throws {
+        let calls = GlanceTapCalls(capability: "widget", open: open.taps)
+        let scope = AppScope(appId: "app1", deploymentId: "d1", rpcMethods: [:], hasData: false)!
+        for args in [["ok": true], ["requestId": "r1"], ["requestId": "r1", "ok": 1]] as [[String: Any]] {
+            let answer = await calls.call("actionDone", args, scope: scope)
+            XCTAssertEqual(answer["code"] as? String, "invalid_argument")
+        }
+        let run = Task {
+            await open.glanceAction(GlanceActionRequest(appId: "app1", actionId: "add", source: .widget("today")))
+        }
+        try await until { open.sent.count == 1 }
+        let stale = await calls.call("actionDone", ["requestId": "r1", "ok": true], scope: scope)
+        XCTAssertEqual(stale["code"] as? String, "not_found")
+        let answer = await calls.call("actionDone", ["requestId": open.ids[0], "ok": true], scope: scope)
+        XCTAssertEqual(answer["ok"] as? Bool, true)
+        let outcome = await run.value
+        XCTAssertEqual(outcome, .ok)
     }
 }

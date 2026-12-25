@@ -78,7 +78,8 @@ a list, waits for the network and writes the list back in two engines at
 once loses an entry or sends one twice. So a task never starts beside an
 open App or one that is opening. An App the user opens, or whose glance button
 they tap, waits until its task's engine is stopped, and none of its other
-tasks starts in the same window.
+tasks starts in the same window. Glance taps follow the same rule on iOS, with
+two exceptions ([glance.md](glance.md#taps)).
 
 ## When tasks run
 

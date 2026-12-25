@@ -27,6 +27,9 @@ public enum GlanceActionSource: Equatable, Sendable {
 /// (`docs/glance.md`, Taps).
 public struct GlanceActionRequest: Equatable, Sendable {
     public static let surface = "glance-action"
+    /// The event that brings an action to an App that is open.
+    public static let event = "hatch.glance-action"
+    public static let doneMethod = "actionDone"
 
     public let appId: String
     public let actionId: String
@@ -45,15 +48,18 @@ public struct GlanceActionRequest: Equatable, Sendable {
     /// The host call the App answers with: `hatch.native.widget.actionDone`
     /// or `hatch.native.live-activity.actionDone`. The engine started for
     /// the tap is granted this one name.
-    public var doneCall: String { "hatch.native.\(source.capability).actionDone" }
+    public var doneCall: String { "hatch.native.\(source.capability).\(Self.doneMethod)" }
 
     /// What the engine's `host.params` add for the tap: the App reads them,
     /// not `lifecycle()`, to know it runs headless.
     public func engineParams(requestId: String) -> [String: Any] {
-        [
-            "surface": Self.surface,
-            "glanceAction": ["requestId": requestId, "actionId": actionId, "source": source.params] as [String: Any],
-        ]
+        ["surface": Self.surface, "glanceAction": payload(requestId: requestId)]
+    }
+
+    /// The action as the App reads it, from its engine's `host.params` or
+    /// from `event`.
+    public func payload(requestId: String) -> [String: Any] {
+        ["requestId": requestId, "actionId": actionId, "source": source.params]
     }
 }
 

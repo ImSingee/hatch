@@ -28,6 +28,7 @@ final class AppLauncher: AppSessionLauncher {
     /// An App that holds `widget` or `live-activity` called its backend.
     private let glanceActed: (String) -> Void
     private let tasks: BackgroundTaskCenter
+    private let taps: GlanceTaps
     weak var sessions: AppSessions?
 
     struct Source: AppPackageSource {
@@ -45,8 +46,9 @@ final class AppLauncher: AppSessionLauncher {
     init(
         apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
         openLink: @escaping (URL) -> Bool, offered: @escaping () -> Set<String>,
-        glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter
+        glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, taps: GlanceTaps
     ) {
+        self.taps = taps
         self.tasks = tasks
         self.offered = offered
         self.glanceActed = glanceActed
@@ -94,8 +96,12 @@ final class AppLauncher: AppSessionLauncher {
     }
 
     private func start(_ request: AppOpenRequest, events: AppSessionEvents) async throws -> AppSessionRunner {
-        // The App runs in one engine: a background task's own ends first.
-        if request.widget == nil { await tasks.userOpens(origin, appId: request.appId) }
+        // The App runs in one engine: a background task's or a glance tap's
+        // own ends first.
+        if request.widget == nil {
+            await tasks.userOpens(origin, appId: request.appId)
+            await taps.userOpens(origin, appId: request.appId)
+        }
         let app: AppDescription
         do {
             app = try await client.describeApp(request.appId)
