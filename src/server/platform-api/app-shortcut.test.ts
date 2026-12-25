@@ -155,13 +155,12 @@ async function served(path: string) {
 const OPENS_TRACKER =
   'opens hatch://app/tracker?instance=https%3A%2F%2Fhatch.example.test';
 
-/** What the script reads of a browser, and how the page was loaded. */
+/** What the script reads of a browser. */
 type Browser = {
   /** `navigator.standalone`, which Apple's browsers alone have. */
   standalone?: boolean;
   userAgent: string;
   search?: string;
-  loadedBy?: 'navigate' | 'reload';
   online?: boolean;
 };
 const IPHONE: Browser = { standalone: true, userAgent: 'iPhone' };
@@ -214,11 +213,8 @@ async function launch(url: string, browser: Browser = IPHONE) {
     },
     history: {
       replaceState: (_state: null, _title: string, to: string) => {
-        address = to.startsWith('?') ? path + to : to;
+        address = to;
       },
-    },
-    performance: {
-      getEntriesByType: () => [{ type: browser.loadedBy ?? 'navigate' }],
     },
     URLSearchParams,
     AbortSignal,
@@ -380,20 +376,45 @@ describe('App home-screen page', () => {
     );
   });
 
-  it('marks its address for the icon on Android while it is on screen', async () => {
+  // Chrome brings back the tab of an address instead of opening it again, and
+  // a tab that comes back does not go to the App: the icon has its own address,
+  // and no tab keeps it.
+  it('gives an icon on Android an address of its own', async () => {
     const { url } = await enable();
-    const android = await launch(url, ANDROID);
-    expect(android.address()).toBe('?home');
-    android.hide(true);
-    expect(android.address()).toBe('');
-    android.hide(false);
-    expect(android.address()).toBe('?home');
-    expect((await launch(url, DESKTOP)).address()).toBe('');
+    const page = await visit(url, 'en', ANDROID.userAgent);
+    expect(page.headers.get('content-security-policy')).toContain(
+      "manifest-src 'self'",
+    );
+    const link = /<link rel="manifest" href="([^"]+)">/.exec(
+      await page.text(),
+    )![1];
+    const manifest = await visit(link);
+    expect(manifest.headers.get('content-type')).toBe(
+      'application/manifest+json',
+    );
+    const { icons, ...rest } = await manifest.json();
+    expect(rest).toEqual({
+      name: 'Tracker',
+      start_url: `${new URL(url).pathname}?home`,
+      // Any other value installs a web app, and Chrome asks before each jump.
+      display: 'browser',
+    });
+    expect((await served(icons[0].src)).width).toBe(256);
+
+    await call('DisableAppShortcut');
+    expect((await visit(link)).status).toBe(404);
+  });
+
+  // Safari reads a manifest too, and might open the icon in a tab.
+  it.each([IPHONE, DESKTOP])('has no manifest for $userAgent', async (as) => {
+    const page = await visit((await enable()).url, 'en', as.userAgent);
+    expect(await page.text()).not.toContain('manifest');
   });
 
   it('goes to the App from its icon on Android, then shows the steps last', async () => {
     const { url } = await enable();
     const page = await launch(url, { ...ANDROID, search: '?home' });
+    expect(page.address()).toBe('');
     page.fire('DOMContentLoaded');
     page.fire('load');
     expect(page.went).toEqual([OPENS_TRACKER]);
@@ -403,10 +424,14 @@ describe('App home-screen page', () => {
   });
 
   it.each([
-    ['a reload on Android', { ...ANDROID, loadedBy: 'reload' }, ['android']],
-    ['a copied address on a desktop', DESKTOP, ['ios', 'android']],
-  ] as const)('shows the steps at once after %s', async (_case, as, steps) => {
-    const page = await launch((await enable()).url, { ...as, search: '?home' });
+    ['the address in a tab on Android', ANDROID, ['android']],
+    [
+      "the icon's address on a desktop",
+      { ...DESKTOP, search: '?home' },
+      ['ios', 'android'],
+    ],
+  ] as const)('shows the steps at once for %s', async (_case, as, steps) => {
+    const page = await launch((await enable()).url, as);
     page.fire('DOMContentLoaded');
     page.fire('load');
     page.runTimers(4000);

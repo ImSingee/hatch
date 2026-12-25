@@ -5,7 +5,11 @@
  * works), the tray's messages and replaying a failed turn.
  */
 import { batch, cleanup, computed, effect, signal, untracked } from 'nsh';
-import { UiError, UnauthenticatedError } from '../core/errors';
+import {
+  REFUSED_RETRY_MS,
+  UiError,
+  UnauthenticatedError,
+} from '../core/errors';
 import type { AskDraft, ComposerMention } from '@hatch/ui';
 import type {
   EnvEntry,
@@ -75,6 +79,8 @@ export type Upload = {
   failed:
     | 'too_large'
     | 'limit'
+    /** The message's photos together. */
+    | 'full'
     | 'photo'
     | 'folder'
     | 'remote'
@@ -145,6 +151,43 @@ const modelKey = (model: ModelSelection) =>
 const sleep = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** What the user typed, picked and attached in a chat and did not send yet.
+ * Its owner keeps it, so leaving the chat and coming back loses nothing. */
+export function createDraft() {
+  return {
+    /** What is typed in the composer. */
+    text: signal(''),
+    /** The Apps `text` mentions, as the composer keeps them. */
+    mentions: signal<ComposerMention[]>([]),
+    uploads: signal<Upload[]>([]),
+    /** The model the user picked for this chat's next messages; `null`
+     * replies with the chat's own (`detail`), else the instance's default. */
+    picked: signal<ModelSelection | null>(null),
+    /** The answers drafted to each question. */
+    askDrafts: signal<Record<string, AskDraft>>({}),
+    /** What each file was picked as, to upload it again. */
+    sources: new Map<string, LocalFile>(),
+    /** Files of a message whose send was ambiguous, by the id it went
+     * under: a changed draft uploads them again, since one upload belongs to
+     * one message. */
+    sentWith: new Map<string, string>(),
+    /** The draft last sent and its id: every send of an unchanged draft
+     * carries the same id, so the instance takes it once; a changed draft is
+     * a new message with a new id. `model` is null once the instance stopped
+     * offering it: the next send looks up the current default, under the
+     * same id. `mentions` name the Apps as they were at the first send: an
+     * App renamed since does not make it another message. */
+    sent: null as {
+      key: string;
+      mentions: AppMention[];
+      clientMessageId: string;
+      model: ModelSelection | null;
+    } | null,
+  };
+}
+
+export type ChatDraft = ReturnType<typeof createDraft>;
+
 /**
  * `changed` names the chat's latest change as the list last read it (its
  * time and activity): a change made elsewhere, while no run of this chat
@@ -158,7 +201,10 @@ export function createChat(
   sessionId: string,
   onChange: () => void,
   changed: () => string | null = () => null,
+  unsent: ChatDraft = createDraft(),
 ) {
+  const { text, mentions, uploads, picked, askDrafts, sources, sentWith } =
+    unsent;
   const detail = signal<SessionDetail | null>(null);
   const loadError = signal<unknown>(null);
   /** The run followed live and what its stream showed. */
@@ -167,20 +213,9 @@ export function createChat(
   /** Answers this device sent, by question. */
   const answers = signal<Record<string, AskAnswer[]>>({});
   const answering = signal(false);
-  const uploads = signal<Upload[]>([]);
   const sending = signal(false);
-  /** What is typed in the composer, and the answers drafted to each
-   * question: kept with the chat, not its view, which the layout rebuilds
-   * when the pane crosses the wide/narrow width. */
-  const text = signal('');
-  /** The Apps `text` mentions, as the composer keeps them. */
-  const mentions = signal<ComposerMention[]>([]);
-  const askDrafts = signal<Record<string, AskDraft>>({});
   /** The steps the user opened, by key. */
   const openSteps = signal<ReadonlySet<string>>(new Set());
-  /** The model the user picked for this chat's next messages; `null`
-   * replies with the chat's own (`detail`), else the instance's default. */
-  const picked = signal<ModelSelection | null>(null);
   /** A change to the tray is out: one at a time. */
   const trayBusy = signal(false);
   /** The environment values typed, by request: see `EnvDraft`. */
@@ -216,27 +251,9 @@ export function createChat(
    * read again) waits no more. */
   let envRun: string | null = null;
   let controller: AbortController | null = null;
-  /** The draft last sent and its id: every send of an unchanged draft
-   * carries the same id, so the instance takes it once; a changed draft is
-   * a new message with a new id. `model` is null once the instance stopped
-   * offering it: the next send looks up the current default, under the
-   * same id. `mentions` name the Apps as they were at the first send: an
-   * App renamed since does not make it another message. */
-  let draft: {
-    key: string;
-    mentions: AppMention[];
-    clientMessageId: string;
-    model: ModelSelection | null;
-  } | null = null;
-  /** Files of a message whose send was ambiguous, by the id it went
-   * under: a changed draft uploads them again, since one upload belongs to
-   * one message. */
-  const sentWith = new Map<string, string>();
   /** The model the instance last refused for this chat: while the chat
    * still names it, replies take the default instead. */
   const refusedModel = signal<string | null>(null);
-  /** What each file was picked as, to upload it again. */
-  const sources = new Map<string, LocalFile>();
   const uploadControllers = new Map<string, AbortController>();
   /** Pasted and dropped files not looked at yet: what they are decides
    * whether they take a place in the message. */
@@ -275,13 +292,19 @@ export function createChat(
   });
   function tokenReplaced(refused: string, signal: AbortSignal) {
     return new Promise<boolean>((resolve) => {
+      let late = false;
       const check = () => {
         const over = !alive || signal.aborted;
-        if (!over && untracked(ctx.token) === refused) return;
+        if (!over && !late && untracked(ctx.token) === refused) return;
+        clearTimeout(timer);
         tokenWaiters.delete(check);
         signal.removeEventListener('abort', check);
         resolve(!over);
       };
+      const timer = setTimeout(() => {
+        late = true;
+        check();
+      }, REFUSED_RETRY_MS);
       tokenWaiters.add(check);
       signal.addEventListener('abort', check, { once: true });
       check();
@@ -686,6 +709,8 @@ export function createChat(
       });
     const retry = retryable();
     if (retry) rows.push({ kind: 'retry', key: `retry/${retry.runId}`, retry });
+    for (const appId of current.appIds)
+      rows.push({ kind: 'app', key: `app/${appId}`, appId });
     if (reconnecting())
       rows.push({
         kind: 'notice',
@@ -746,7 +771,7 @@ export function createChat(
     ctx.models.remember(next);
     // A draft kept after a failed send goes with the new pick, under the
     // same id: an earlier copy that did arrive is still the same message.
-    if (draft) draft.model = next;
+    if (unsent.sent) unsent.sent.model = next;
   }
 
   /** The model of a message about to go: the one picked here, else the
@@ -874,11 +899,9 @@ export function createChat(
             : total,
         0,
       );
-      if (
-        data.length > MAX_PHOTO_CHARS ||
-        others + data.length > MAX_PHOTOS_CHARS
-      )
-        setUpload(id, { failed: 'photo' });
+      if (data.length > MAX_PHOTO_CHARS) setUpload(id, { failed: 'photo' });
+      else if (others + data.length > MAX_PHOTOS_CHARS)
+        setUpload(id, { failed: 'full' });
       else
         setUpload(id, {
           progress: 1,
@@ -937,6 +960,15 @@ export function createChat(
     if (failed) return;
     if (file.photo) void read(id, file);
     else void store(id, id, file);
+  }
+
+  // Files the user left the chat with before they were ready start again;
+  // one there is nothing of to read again (pasted, not looked at yet) goes.
+  for (const upload of untracked(uploads)) {
+    if (upload.failed || ready(upload)) continue;
+    const file = sources.get(upload.id);
+    if (file) admit(upload.id, file);
+    else removeUpload(upload.id);
   }
 
   /** Adds picked files. */
@@ -1008,7 +1040,7 @@ export function createChat(
    * user's queue or steer mode, as on the Web and Mobile.
    */
   async function send(
-    text: string,
+    message: string,
     mentioned: readonly ComposerMention[] = [],
   ): Promise<boolean> {
     if (sending()) return false;
@@ -1016,7 +1048,7 @@ export function createChat(
     try {
       const included = untracked(uploads).filter(ready);
       const key = JSON.stringify([
-        text,
+        message,
         mentioned.map(({ id, start }) => [id, start]),
         included.map((upload) => upload.id),
       ]);
@@ -1025,20 +1057,21 @@ export function createChat(
       // to it. A chat without one, or whose model the instance refused,
       // takes the instance's current default. An unchanged draft goes
       // again with its own, so it is the same message.
-      if (draft?.key !== key)
-        draft = {
+      if (unsent.sent?.key !== key)
+        unsent.sent = {
           key,
           mentions: ctx.mentionApps.withSlugs(mentioned),
           clientMessageId: randomId(),
           model: null,
         };
+      const draft = unsent.sent;
       if (!draft.model) draft.model = (await nextModel()).model;
-      const { clientMessageId, mentions, model } = draft;
+      const { clientMessageId, model } = draft;
       const files = included.filter((upload) => upload.storedId !== null);
-      const message: NewMessage = {
+      const next: NewMessage = {
         ...model,
-        text,
-        mentions,
+        text: message,
+        mentions: draft.mentions,
         attachmentIds: await attachmentIdsFor(files, clientMessageId),
         images: included.flatMap((upload) =>
           upload.inline ? [upload.inline] : [],
@@ -1056,14 +1089,14 @@ export function createChat(
       // it takes the message once either way.
       const start = (): Promise<RunCreated | PendingResult | null> =>
         (queue
-          ? ctx.instance.enqueueMessage(sessionId, message)
-          : ctx.instance.createRun(sessionId, message)
+          ? ctx.instance.enqueueMessage(sessionId, next)
+          : ctx.instance.createRun(sessionId, next)
         ).catch((error: unknown) => {
           if (
             error instanceof UiError &&
             (error.code === 'model_unavailable' ||
               error.code === 'level_unavailable') &&
-            draft?.clientMessageId === clientMessageId
+            unsent.sent === draft
           ) {
             if (error.code === 'model_unavailable') modelRefused(model);
             else levelRefused(model);
@@ -1092,13 +1125,13 @@ export function createChat(
           result = await start();
         } catch (again) {
           if (again instanceof UiError && again.code === 'ambiguous_run') {
-            const next = alive ? await reload() : null;
-            if (next?.activeRun) void follow(next.activeRun.id);
+            const now = alive ? await reload() : null;
+            if (now?.activeRun) void follow(now.activeRun.id);
           }
           throw again;
         }
       }
-      draft = null;
+      if (unsent.sent === draft) unsent.sent = null;
       problem.set(null);
       // Only what went with the message: a file picked while it was being
       // sent stays for the next one.
@@ -1108,14 +1141,21 @@ export function createChat(
         sentWith.delete(id);
       }
       uploads.set(untracked(uploads).filter((upload) => !sent.has(upload.id)));
-      if (!alive) return true;
+      if (!alive) {
+        // Its composer, which empties itself, is gone.
+        if (untracked(text).trim() === message.trim()) {
+          text.set('');
+          mentions.set([]);
+        }
+        return true;
+      }
       if (result && 'pending' in result) {
         applyPending(result);
         void reload();
         return true;
       }
-      const next = await reload();
-      const runId = result?.runId ?? next?.activeRun?.id;
+      const now = await reload();
+      const runId = result?.runId ?? now?.activeRun?.id;
       if (runId) void follow(runId);
       onChange();
       return true;

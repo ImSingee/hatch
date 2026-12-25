@@ -32,6 +32,7 @@ final class RecordingShell: BridgeShell, @unchecked Sendable {
     var titles: [String?] = []
     var routes: [String] = []
     var opened: [(String, String)] = []
+    var opens = OpenAppResult.opened
     var unauthorizedCount = 0
     var staleCount = 0
     var theme: String?
@@ -39,9 +40,9 @@ final class RecordingShell: BridgeShell, @unchecked Sendable {
     func themeJSON() async -> String? { theme }
     func setTitle(_ title: String?) async { titles.append(title) }
     func setRoute(_ route: String) async { routes.append(route) }
-    func openApp(slug: String, route: String) async -> Bool {
+    func openApp(slug: String, route: String) async -> OpenAppResult {
         opened.append((slug, route))
-        return true
+        return opens
     }
     func unauthorized() async { unauthorizedCount += 1 }
     func deploymentStale() async { staleCount += 1 }
@@ -54,7 +55,7 @@ final class ForwardingShell: BridgeShell, @unchecked Sendable {
     func themeJSON() async -> String? { await target.themeJSON() }
     func setTitle(_ title: String?) async { await target.setTitle(title) }
     func setRoute(_ route: String) async { await target.setRoute(route) }
-    func openApp(slug: String, route: String) async -> Bool { await target.openApp(slug: slug, route: route) }
+    func openApp(slug: String, route: String) async -> OpenAppResult { await target.openApp(slug: slug, route: route) }
     func unauthorized() async { await target.unauthorized() }
     func deploymentStale() async { await target.deploymentStale() }
 }
@@ -236,6 +237,10 @@ final class HostBridgeTests: XCTestCase {
             refused(await bridge.call("hatch.nav.open", ["slug": slug]), "invalid_argument")
         }
         XCTAssertEqual(shell.opened.map(\.0), ["notes"])
+        for (result, code) in [(OpenAppResult.notInFront, "not_in_front"), (.unavailable, "unavailable")] {
+            shell.opens = result
+            refused(await bridge.call("hatch.nav.open", ["slug": "notes"]), code)
+        }
     }
 
     func testThemeAndSupports() async {

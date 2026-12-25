@@ -10,6 +10,9 @@ final class DownloadFileTests: XCTestCase {
             ("C:\\temp\\a.txt", "a.txt"), (".zshrc", "download"), ("..", "download"), ("folder/", "download"),
             ("  ", "download"), ("", "download"), ("a\nb\0.txt", "ab.txt"), ("a\r\nb.txt", "ab.txt"),
             ("photo\u{202e}gpj.exe", "photogpj.exe"),
+            // One character to Swift, two in a path.
+            ("folder/\u{301}report.pdf", "\u{301}report.pdf"), ("folder\\\u{301}a.pdf", "\u{301}a.pdf"),
+            (".\u{301}zshrc", "download"),
         ] {
             XCTAssertEqual(DownloadFile.name(suggested), name, suggested)
         }

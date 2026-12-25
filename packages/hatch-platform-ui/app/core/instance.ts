@@ -426,10 +426,11 @@ export class Instance {
     return readAppList(await this.rpc('AppService', 'ListApps', {}, signal));
   }
 
-  /** One App, with its frontend runtime (`GetApp`). */
+  /** One App, with its frontend runtime (`GetApp`), by its id or slug, also
+   * a slug it had before a rename: a link may still name that one. */
   async app(id: string, signal?: AbortSignal): Promise<AppSummary> {
     return readAppDetail(
-      await this.rpc('AppService', 'GetApp', { id }, signal),
+      await this.rpc('AppService', 'GetApp', { id, byAddress: true }, signal),
     );
   }
 

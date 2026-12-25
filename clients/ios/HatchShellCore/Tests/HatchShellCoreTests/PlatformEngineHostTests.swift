@@ -51,6 +51,9 @@ final class PlatformEngineHostTests: XCTestCase {
             pushCalls.append("settings")
             return true
         }
+        func notificationsDeleted(_ ids: Set<String>, from origin: String) {
+            pushCalls.append("deleted \(ids.sorted().joined(separator: ",")) \(origin)")
+        }
     }
 
     let origin = InstanceHostTests.origin
@@ -173,14 +176,23 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual(
             signedInHello["capabilities"] as? [String],
             [
-                "url.open", "apps.open", "apps.attach", "apps.close", "widgets", "push", "session.signOut", "theme",
-                "language", "licenses", "instances.choose", "links", "window", "downloads", "pages",
+                "url.open", "apps.open", "apps.attach", "apps.close", "widgets", "push", "notifications.deleted",
+                "session.signOut", "theme", "language", "licenses", "instances.choose", "links", "window", "downloads", "pages",
             ])
         // Push is the signed-in instance's, and the switch a boolean.
         _ = try await signedIn.answer(.pushGet, nil)
         _ = try await signedIn.answer(.pushSet, ["enabled": true])
         _ = try await signedIn.answer(.pushOpenSettings, nil)
-        XCTAssertEqual(services.pushCalls, ["get \(origin)", "set \(origin) true", "settings"])
+        // Of its own instance only, whatever else the message says.
+        _ = try await signedIn.answer(
+            .notificationsDeleted, ["notificationIds": ["n1", 7], "origin": "https://other.example.test"])
+        XCTAssertEqual(
+            services.pushCalls, ["get \(origin)", "set \(origin) true", "settings", "deleted n1 \(origin)"])
+        // A post names a hundred at most: the rest is dropped.
+        let many = (0..<101).map { "m\($0)" }
+        _ = try await signedIn.answer(.notificationsDeleted, ["notificationIds": many])
+        XCTAssertEqual(
+            services.pushCalls.last, "deleted \(many.dropLast().sorted().joined(separator: ",")) \(origin)")
         do {
             _ = try await signedIn.answer(.pushSet, ["enabled": 1])
             XCTFail("push.set took a number")
@@ -348,18 +360,54 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual(delegate.started.last, .signedIn(origin: origin))
     }
 
+    /// Lets what a report started go on until `done`, or for as long as it
+    /// could take.
+    private func yields(until done: () -> Bool) async {
+        for _ in 0..<500 where !done() { await Task.yield() }
+    }
+
     func testARefusedTokenEndsTheSessionOnlyWhenItIsTheSavedOne() async throws {
         let engine = engine(.signedIn(origin: origin))
+        instance.statusFor["token-1"] = json(401, ["code": "unauthenticated"])
         // Another token, or another instance, changes nothing.
         _ = try await engine.answer(.sessionExpired, ["origin": origin, "token": "older"])
         _ = try await engine.answer(.sessionExpired, ["origin": "https://other.example.test", "token": "token-1"])
-        XCTAssertEqual(delegate.started, [])
+        for _ in 0..<20 { await Task.yield() }
+        XCTAssertEqual(transport.paths(), [])
         // The origin as the UI writes it, spelled differently.
         _ = try await engine.answer(.sessionExpired, ["origin": "HTTPS://Hatch.Example.test:443", "token": "token-1"])
+        await yields { !self.delegate.started.isEmpty }
         XCTAssertEqual(delegate.started, [.picker])
         XCTAssertTrue(instances.sessionAnswer(for: origin) is NSNull)
         let listed = (instances.list()["instances"] as? [[String: Any]])?.first
         XCTAssertEqual(listed?["expired"] as? Bool, true)
+    }
+
+    /// An App's backend, or a reverse proxy, may answer 401 too: only what
+    /// `AuthService.GetStatus` says ends the session, asked once for the
+    /// refusals that come together.
+    func testARefusalEndsTheSessionOnlyOnceTheInstanceConfirmsIt() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        for answer in [
+            json(200, ["session": ["user": ["id": "u1", "name": "Avery", "email": nil]]]),
+            HTTPResponse(status: 401, body: Data("<html>Sign in to the proxy</html>".utf8)),
+            HTTPResponse(status: 401, body: Data(#"{"message":"no"}"#.utf8)),
+            HTTPResponse(status: 503),
+        ] {
+            instance.statusFor["token-1"] = answer
+            let before = transport.requests.count
+            for _ in 0..<3 { engine.refused(token: "token-1") }
+            await yields { self.transport.requests.count > before }
+            await yields { false }
+            XCTAssertEqual(transport.requests.count, before + 1)
+            XCTAssertEqual(delegate.started, [])
+            XCTAssertNotNil(instances.session(for: origin))
+        }
+        instance.statusFor["token-1"] = json(401, ["code": "unauthenticated"])
+        engine.refused(token: "token-1")
+        await yields { !self.delegate.started.isEmpty }
+        XCTAssertEqual(delegate.started, [.picker])
+        XCTAssertNil(instances.session(for: origin))
     }
 
     func testTheForegroundCheckEndsARefusedSessionAndKeepsOneWithoutAnswer() async throws {

@@ -67,7 +67,7 @@ export type ChatItem =
       mentions: AppMention[];
       /** The files sent with it. */
       files: SentFile[];
-      images: number;
+      images: SentImage[];
     }
   | { kind: 'agent'; key: string; text: string; streaming: boolean }
   /** Tool calls and thinking, in a row of their own. */
@@ -84,7 +84,13 @@ export type ChatItem =
   /** The run waits for environment values the user gives or declines. */
   | ({ kind: 'env'; key: string; runId: string } & PendingEnv)
   /** The failed turn can be replayed (`GetSession`'s `retry`). */
-  | { kind: 'retry'; key: string; retry: RetryState };
+  | { kind: 'retry'; key: string; retry: RetryState }
+  /** An App the chat built. */
+  | { kind: 'app'; key: string; appId: string };
+
+/** A picture sent with a message; its bytes in base64, `null` while the
+ * instance has only said that there is one. */
+export type SentImage = { mimeType: string; data: string | null };
 
 type FileRef = { id: string; name: string; mimeType: string; size: number };
 
@@ -316,12 +322,22 @@ export function storedItems(
       // A steered message joins the running turn; it starts none.
       const starts = role(message) === 'user';
       if (starts) turn += 1;
-      const images = parts(message).filter(
-        (part) => record(part) && part.type === 'image',
-      ).length;
+      const images = parts(message).flatMap((part): SentImage[] =>
+        record(part) && part.type === 'image'
+          ? [
+              {
+                mimeType:
+                  typeof part.mimeType === 'string'
+                    ? part.mimeType
+                    : 'image/jpeg',
+                data: typeof part.data === 'string' ? part.data : null,
+              },
+            ]
+          : [],
+      );
       const { text, mentions } = userText(message);
       const files = sentFiles(message.attachments);
-      if (text || files.length || images)
+      if (text || files.length || images.length)
         rows.push(`${index}`, { kind: 'user', text, mentions, files, images });
       const ended = starts ? unanswered.get(turn) : undefined;
       if (ended)
@@ -470,7 +486,10 @@ export function liveItems(
           text: block.text,
           mentions: block.mentions,
           files: sentFiles(block.attachments),
-          images: block.imageCount,
+          images: Array.from({ length: block.imageCount }, () => ({
+            mimeType: 'image/jpeg',
+            data: null,
+          })),
         });
         break;
     }

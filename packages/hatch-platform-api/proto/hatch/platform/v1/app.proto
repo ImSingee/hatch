@@ -209,6 +209,9 @@ message GetAppRequest {
     min_len: 1
     max_len: 191
   }];
+  // `id` may also be a slug the App left on a rename, as in the address
+  // `/app/<slug>` of an old link. The App that holds a slug now wins.
+  bool by_address = 2;
 }
 
 message GetAppResponse {

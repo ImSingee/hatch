@@ -39,6 +39,8 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private var askedDownload: String?
     /// The file the view's own load waits for, until the instance answers.
     private var awaited: Downloads.Awaited?
+    /// The load `awaited` belongs to, once it began.
+    private var awaitedLoad: WKNavigation?
     /// The page's `alert`, `confirm` or `prompt` on show, and how it ends
     /// unanswered.
     private var dialog: (alert: UIAlertController, cancel: () -> Void)?
@@ -72,7 +74,8 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         webView.navigationDelegate = self
         webView.uiDelegate = self
         webView.leavesWindow = { [weak self] window in self?.leavesWindow(window) }
-        webView.allowsBackForwardNavigationGestures = false
+        // Through the App's own pages: the sign-in's are never in the history.
+        webView.allowsBackForwardNavigationGestures = true
         observation = webView.observe(\.url, options: [.new]) { [weak self] view, _ in
             let url = view.url
             MainActor.assumeIsolated {
@@ -164,6 +167,8 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     /// already names a load that may never arrive.
     private var shownPage: URL? { webView.backForwardList.currentItem?.url }
 
+    /// Does what `decision` says beyond loading; whether the view loads.
+    @discardableResult
     private func follow(_ decision: WebSurface.Decision) -> Bool {
         switch decision {
         case .load: return true
@@ -172,10 +177,10 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             ended(AppSessions.Reason.closed)
             return false
         case .external(let text):
-            if let url = URL(string: text) { openOutside(url) }
+            if policy.leadsAway(isOnScreen: isOnScreen), let url = URL(string: text) { openOutside(url) }
             return false
         case .link(let text):
-            if let url = URL(string: text) { openLink(url) }
+            if policy.leadsAway(isOnScreen: isOnScreen), let url = URL(string: text) { openLink(url) }
             return false
         case .download: return false  // WebKit's to begin.
         }
@@ -199,7 +204,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
                 awaitFile(url)
                 return decisionHandler(.allow)
             }
-            _ = follow(decision)
+            follow(decision)
             return decisionHandler(decision == .download ? .download : .cancel)
         }
         // A new window goes to `createWebViewWith`, which decides it.
@@ -230,6 +235,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private func endAwaited(why: String? = nil) {
         if let awaited { downloads.end(awaited, why: why) }
         awaited = nil
+        awaitedLoad = nil
     }
 
     func webView(
@@ -280,8 +286,12 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
         let awaited = navigationResponse.isForMainFrame ? awaited : nil
-        if awaited != nil { self.awaited = nil }
+        if awaited != nil { (self.awaited, awaitedLoad) = (nil, nil) }
         downloads.take(download, from: policy.origin, for: self, awaited: awaited)
+    }
+
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        if awaited != nil { awaitedLoad = navigation }
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -310,17 +320,20 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        failed(error)
+        failed(navigation, error)
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        failed(error)
+        failed(navigation, error)
     }
 
-    private func failed(_ error: Error) {
+    private func failed(_ navigation: WKNavigation?, _ error: Error) {
         let error = error as NSError
         switch WebSurface.LoadError(domain: error.domain, code: error.code) {
-        case .replaced: break
+        case .replaced:
+            // Not by a newer load, which would have ended the wait or begun
+            // its own: the page gave the load up (`window.stop()`).
+            if let awaitedLoad, awaitedLoad === navigation { endAwaited() }
         case .refused: refusedStart()
         case .failed:
             endAwaited(why: error.localizedDescription)
@@ -472,11 +485,12 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     /// the session ended.
     private func landed(_ url: String) {
         guard !stopped, policy.signedIn else { return }
-        switch policy.decideLanded(url) {
+        let decision = policy.decideLanded(url)
+        switch decision {
         case .load, .external, .download: break
         case .expired: ended(AppSessions.Reason.closed)
-        case .link(let text):
-            if let link = URL(string: text) { openLink(link) }
+        case .link:
+            follow(decision)
             leave()
         case .block: leave()
         }
