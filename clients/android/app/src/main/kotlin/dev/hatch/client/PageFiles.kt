@@ -34,6 +34,7 @@ class PageFiles(webView: WebView) {
     /** The page's own, always there; the frames in it say when they go. */
     private var main: Frame? = null
     private val frames = ArrayDeque<Frame>()
+    private val everyone get() = listOfNotNull(main) + frames
 
     /** The names links gave their files, by address. */
     private val names = LinkedHashMap<String, String>()
@@ -73,7 +74,7 @@ class PageFiles(webView: WebView) {
                 if (names.size > MOST) names.remove(names.keys.first())
             }
             message.has("made") ->
-                frames.find { it.origin == origin && it.id == message.optString("by") }?.made?.let {
+                everyone.find { it.origin == origin && it.id == message.optString("by") }?.made?.let {
                     it.addLast(message.optString("made"))
                     if (it.size > MOST_MADE) it.removeFirst()
                 }
@@ -108,7 +109,7 @@ class PageFiles(webView: WebView) {
         val origin = if (inner.startsWith("null/")) "null" else inner.split('/').take(3).joinToString("/")
         val asked =
             if (origin == "null") listOfNotNull(maker(url))
-            else (listOfNotNull(main) + frames).filter { it.origin == origin }.map { it.port }
+            else everyone.filter { it.origin == origin }.map { it.port }
         if (asked.isEmpty()) throw IOException("No frame can hand over the file.")
         val id = ++lastRead
         val answers = Channel<JSONObject>(Channel.UNLIMITED)
@@ -147,7 +148,7 @@ class PageFiles(webView: WebView) {
     private suspend fun maker(url: String): JavaScriptReplyProxy? =
         withTimeoutOrNull(SAID_MILLIS) {
             while (true) {
-                frames.find { url in it.made }?.let { return@withTimeoutOrNull it.port }
+                everyone.find { url in it.made }?.let { return@withTimeoutOrNull it.port }
                 delay(20)
             }
             null

@@ -51,7 +51,7 @@ class WebAppRunnerTest {
 
     /** An instance on loopback: what it answers for each path, and the paths it was asked for. */
     private class Instance : AutoCloseable {
-        class Answer(val status: Int, val location: String? = null, val body: String = "", val delayMillis: Long = 0, val type: String = "text/html", val disposition: String? = null)
+        class Answer(val status: Int, val location: String? = null, val body: String = "", val delayMillis: Long = 0, val type: String = "text/html", val disposition: String? = null, val policy: String? = null)
 
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val origin = "http://127.0.0.1:${socket.localPort}"
@@ -95,6 +95,7 @@ class WebAppRunnerTest {
                                 val location =
                                     answer.location?.let { to -> "Location: $to\r\n" }.orEmpty() +
                                         answer.disposition?.let { to -> "Content-Disposition: $to\r\n" }.orEmpty() +
+                                        answer.policy?.let { to -> "Content-Security-Policy: $to\r\n" }.orEmpty() +
                                         (if (path == WebHandoff.CONSUME_PATH) "Set-Cookie: session=s1; HttpOnly; Path=/\r\n" else "")
                                 it.getOutputStream().write(
                                     ("HTTP/1.1 ${answer.status} X\r\nContent-Type: ${answer.type}\r\n${location}Content-Length: ${answer.body.length}\r\n" +
@@ -416,6 +417,29 @@ class WebAppRunnerTest {
             val web = (surface as ViewGroup).getChildAt(0) as WebView
             delay(1_000)
             web.evaluateJavascript("frames[1].postMessage(1,'*')", null)
+            withTimeoutOrNull(15_000) { while (!place.exists() && failures.isEmpty()) delay(50) }
+            delay(300)
+            assertEquals(listOf("mine.txt" to "text/plain"), offered.toList(), "$failures")
+            assertEquals("mine", place.readText())
+        }
+        assertNull(failure)
+    }
+
+    /** A page may have no origin itself (`Content-Security-Policy: sandbox`): what it makes is saved too. */
+    @Test
+    fun aPageWithoutAnOriginSavesWhatItMade() {
+        instance.answers[PAGE] =
+            Instance.Answer(
+                200,
+                body = "<p>The App",
+                policy = "sandbox allow-scripts allow-downloads",
+            )
+        val failure = open { surface ->
+            val web = (surface as ViewGroup).getChildAt(0) as WebView
+            web.evaluateJavascript(
+                "const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['mine']));a.download='mine.txt';a.click()",
+                null,
+            )
             withTimeoutOrNull(15_000) { while (!place.exists() && failures.isEmpty()) delay(50) }
             delay(300)
             assertEquals(listOf("mine.txt" to "text/plain"), offered.toList(), "$failures")
