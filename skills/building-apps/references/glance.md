@@ -182,6 +182,13 @@ then returned `false`, the App has rendered, and the handler runs beside the
 screen. So call it once, change state where the screen reads it, and do not
 rely on a fresh start. `source.kind` is `widget`, `activity` or `menu-bar`.
 
+An action reported as failed may still have taken effect: the handler of an
+open App runs on after its 25 s, and a request can reach the backend before
+its answer is lost. The user then chooses it again. Where doing it twice is
+wrong, send the state to set ("reminders on") rather than a change
+("toggle"), or send `requestId` and let the backend ignore one it has seen;
+a second press has a `requestId` of its own.
+
 An action from the menu bar changes its state through the backend, which then
 sends the new item. Storage on the device is the wrong place: Hatch and an
 application made of the App alone each have their own.

@@ -303,7 +303,11 @@ receives `(appId, actionId, source)`, where `source` is
   `host.params.glanceAction` as its payload, so only one engine of the App
   changes its data and its screen follows. The App answers with the same
   `actionDone`, which that engine must be granted; there is no other
-  answer, and an action without one fails after the same 25 s. The desktop
+  answer, and an action without one fails after the same 25 s. The shell
+  cannot stop a handler there as it stops an engine of its own, so an action
+  reported as failed may still take effect. Before it sends the event the
+  shell reads the App's grant again (an open App keeps the one it started
+  with), and it takes `actionDone` only for a request it waits for. The desktop
   host is to do so for the menu bar; the phones start an engine for every
   tap.
 - In the App, `onGlanceAction(handler)` from `@hatch/app/native` does all of
