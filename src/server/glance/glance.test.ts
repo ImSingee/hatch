@@ -883,6 +883,46 @@ describe('Live Activities', () => {
     expect(listed.endedAt).toBe(changedAt.toISOString());
   });
 
+  it('list an activity with the time its last push carried', async () => {
+    await seed(['live-activity'], ['live-activity']);
+    const start = new Date('2026-12-07T10:00:00Z');
+    const fixed = { ...deps, now: () => start };
+    const { activity } = await glance.startLiveActivity(
+      APP,
+      startInput(),
+      fixed,
+    );
+    const register = (at: Date) =>
+      glance.registerLiveActivityToken(
+        's1',
+        { activityId: activity.id, token: TOKEN.a },
+        { ...deps, now: () => at },
+      );
+    const pushed = () => JSON.parse(pushes.at(-1)!.payload).aps.timestamp;
+    const listed = async (at: Date) => {
+      const { activities } = await glance.listLiveActivities(APP, {}, at);
+      return new Date(activities[0].pushAt).getTime() / 1000;
+    };
+    await register(start);
+    // Several changes within one second run ahead of the clock.
+    for (const eta of ['3 min', '2 min', '1 min']) {
+      await glance.updateLiveActivity(
+        APP,
+        { id: activity.id, data: { ...DELIVERY.data, eta } },
+        fixed,
+      );
+      expect(await listed(start)).toBe(pushed());
+    }
+    expect(await listed(start)).toBe(start.getTime() / 1000 + 3);
+    await glance.endLiveActivity(APP, { id: activity.id }, fixed);
+    expect(await listed(start)).toBe(pushed());
+    // A token that comes late gets the end as of then.
+    const late = new Date(start.getTime() + 3600_000);
+    await register(late);
+    expect(pushed()).toBe(late.getTime() / 1000);
+    expect(await listed(late)).toBe(pushed());
+  });
+
   it('catch up a token after an update in the same millisecond as the start', async () => {
     await seed(['live-activity'], ['live-activity']);
     const at = new Date('2026-12-07T10:00:00Z');

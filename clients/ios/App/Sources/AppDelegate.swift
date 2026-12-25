@@ -1,4 +1,7 @@
+import AppIntents
 import HatchAppCore
+import HatchGlance
+import HatchGlanceUI
 import HatchShellCore
 import OSLog
 import UIKit
@@ -14,8 +17,24 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         URLCache.shared = URLCache(memoryCapacity: 0, diskCapacity: 0, diskPath: nil)
         // Before the launch ends, so the tap that launched the app arrives.
         UNUserNotificationCenter.current().delegate = PushController.shared
+        // iOS launches the app without a scene to run a glance button's
+        // intent, and after a push started a Live Activity (whose update
+        // token the host reads).
+        GlanceActionCenter.handler = { appId, actionId, source, instance in
+            guard let host = await HatchHost.ready() else { return }
+            await host.run(
+                GlanceActionRequest(appId: appId, actionId: actionId, source: source.tap, instance: instance))
+        }
+        if HatchHost.ready() == nil {
+            // Before the first unlock: once the device is unlocked.
+            unlocked = NotificationCenter.default.addObserver(
+                forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main
+            ) { _ in MainActor.assumeIsolated { _ = HatchHost.ready() } }
+        }
         return true
     }
+
+    private var unlocked: NSObjectProtocol?
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         PushTokens.shared.received(deviceToken)
@@ -35,6 +54,21 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
     }
 }
 
+extension GlanceTapSource {
+    var tap: GlanceActionSource {
+        switch self {
+        case .widget(let id): return .widget(id)
+        case .activity(let id): return .activity(id)
+        }
+    }
+}
+
+/// The glance buttons' intent, which iOS runs in this app's process.
+@available(iOS 17.0, *)
+struct HatchAppIntents: AppIntentsPackage {
+    static var includedPackages: [any AppIntentsPackage.Type] { [HatchGlanceAppIntents.self] }
+}
+
 final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     private static let log = Logger(subsystem: "app.hatch.mobile", category: "expo")
     var window: UIWindow?
@@ -45,7 +79,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
         guard let scene = scene as? UIWindowScene else { return }
         let window = UIWindow(windowScene: scene)
-        let shell = ShellController()
+        let shell = ShellController(host: .shared)
         window.rootViewController = shell
         window.makeKeyAndVisible()
         self.window = window
