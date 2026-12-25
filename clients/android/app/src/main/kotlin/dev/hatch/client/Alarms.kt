@@ -10,11 +10,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.media.AudioAttributes
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.text.format.DateFormat
 import android.util.Log
@@ -44,6 +45,8 @@ import dev.hatch.shell.NativeStanding
 import java.io.File
 import java.util.Date
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,15 +54,14 @@ import kotlinx.coroutines.launch
 
 /**
  * The Apps' alarms on this device (`docs/alarms.md`, "Android"): set with
- * `AlarmManager.setAlarmClock`, rung by a notification that repeats the
- * device's alarm sound until it is stopped, with [AlarmActivity] over the
- * lock screen. The system plays the sound, so no process of ours has to
- * stay. Also what the device's user lets the Apps use ([standing]), which
- * alarms are the first of. On the main thread, but for [consented] and
- * [calls]' handler.
+ * `AlarmManager.setAlarmClock`, rung by [sound] while [AlarmService] keeps
+ * the process, and shown by a notification that makes no sound itself, with
+ * [AlarmActivity] over the lock screen. Also what the device's user lets the
+ * Apps use ([standing]), which alarms are the first of. On the main thread,
+ * but for [consented] and [calls]' handler.
  */
 class Alarms(private val app: HatchApplication, private val shell: Shell) : AlarmSystem {
-    /** An alarm that rings, or was missed, as its notification keeps it. */
+    /** An alarm that rings since [at], or was missed then. */
     data class Shown(val key: AlarmKey, val alarm: KeptAlarm, val at: Long)
 
     private val apps = File(app.filesDir, "apps")
@@ -69,20 +71,43 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
     private val kept = app.getSharedPreferences("alarms", Context.MODE_PRIVATE)
     private val stores = ConcurrentHashMap<DeviceAccount, NativeConsentStore>()
 
-    /** Those that ring; a process started since finds them in their notifications. */
-    private val mutableRinging = MutableStateFlow(up(RINGING))
+    /** Those that ring, the newest last. Kept, so that they go on in a process started since, and are missed rather than forgotten. */
+    private val mutableRinging = MutableStateFlow(keptRinging())
     val ringing: StateFlow<List<Shown>> = mutableRinging.asStateFlow()
+
+    /**
+     * The id of the one notification that shows what rings: the newest, then the one before it, as [AlarmActivity]
+     * does. The system would fold two into a group, whose tap opens the client and which hides how to stop them.
+     * Another id each time one starts to ring, since only a new notification lights the screen.
+     */
+    var notice = NOTICES.first()
+        private set
+
+    /** When each of them stops by itself, as `SystemClock.elapsedRealtime`. */
+    private val ends = mutableMapOf<AlarmKey, Long>()
+    private var watching: Job? = null
+    private val awake =
+        app.getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$TAG:ringing")?.apply { setReferenceCounted(false) }
+
+    val sound = AlarmSound(app, shell.scope)
 
     val host: AlarmHost =
         AlarmHost(
             AlarmFiles(apps),
             shell.scope,
             shell.instances::session,
-            ::consented,
+            { account, appId -> if (consents(account).isReadable()) consented(account, appId) else null },
             this,
             failed = { Log.e(TAG, "what the device keeps of the alarms is not up to date", it) },
-            anyChanged = { shell.glances.schedule() },
+            anyChanged = shell.glances::refreshForAlarms,
         )
+
+    init {
+        shell.scope.launch {
+            host.loaded()
+            if (ringing.value.isNotEmpty()) goOn()
+        }
+    }
 
     val standing: NativeStanding =
         NativeStanding(
@@ -159,12 +184,9 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
             kept.edit().putBoolean(ASKED, true).apply()
         }
         channels()
-        val channel = manager.getNotificationChannelCompat(RINGING)
-        val importance = channel?.importance ?: NotificationManagerCompat.IMPORTANCE_NONE
         val denied =
             listOfNotNull(
-                // Below this a channel makes no sound.
-                "notifications-off".takeIf { !manager.areNotificationsEnabled() || importance < NotificationManagerCompat.IMPORTANCE_DEFAULT },
+                "notifications-off".takeIf { !mayShow() },
                 "exact-alarms-off".takeIf { !mayBeExact() },
             )
         if (denied.isNotEmpty()) {
@@ -174,26 +196,38 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         val limited =
             listOfNotNull(
                 "no-full-screen".takeIf {
-                    importance < NotificationManagerCompat.IMPORTANCE_HIGH ||
+                    importance() < NotificationManagerCompat.IMPORTANCE_HIGH ||
                         (Build.VERSION.SDK_INT >= 34 && notifications?.canUseFullScreenIntent() == false)
                 },
-                "no-sound".takeIf { channel?.sound == null || app.getSystemService(AudioManager::class.java)?.getStreamVolume(AudioManager.STREAM_ALARM) == 0 },
-                "do-not-disturb".takeIf { notifications?.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_NONE },
+                "no-sound".takeIf { app.getSystemService(AudioManager::class.java)?.getStreamVolume(AudioManager.STREAM_ALARM) == 0 },
+                "do-not-disturb".takeIf { disturbsNobody() },
             )
         return AlarmReadiness(if (limited.isEmpty()) AlarmReadiness.State.READY else AlarmReadiness.State.LIMITED, limited)
     }
+
+    /** Do Not Disturb is on, and lets no alarm through: total silence, or the user's own choice of what may sound. */
+    private fun disturbsNobody(): Boolean =
+        when (notifications?.currentInterruptionFilter) {
+            NotificationManager.INTERRUPTION_FILTER_NONE -> true
+            NotificationManager.INTERRUPTION_FILTER_PRIORITY ->
+                Build.VERSION.SDK_INT >= 30 &&
+                    notifications.consolidatedNotificationPolicy.priorityCategories and NotificationManager.Policy.PRIORITY_CATEGORY_ALARMS == 0
+            else -> false
+        }
+
+    /** What the user lets the alarms' own channel do. */
+    private fun importance() = manager.getNotificationChannelCompat(RINGING)?.importance ?: NotificationManagerCompat.IMPORTANCE_NONE
+
+    /** Whether one that rings would be seen, and so could be stopped. */
+    private fun mayShow() = manager.areNotificationsEnabled() && importance() != NotificationManagerCompat.IMPORTANCE_NONE
 
     private fun channels() {
         manager.createNotificationChannel(
             NotificationChannelCompat.Builder(RINGING, NotificationManagerCompat.IMPORTANCE_HIGH)
                 .setName(app.getString(R.string.alarms))
-                .setSound(
-                    // The sound the user chose for alarms.
-                    Settings.System.DEFAULT_ALARM_ALERT_URI,
-                    AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build(),
-                )
-                .setVibrationEnabled(true)
-                .setVibrationPattern(longArrayOf(0, 600, 600))
+                // [sound] does it.
+                .setSound(null, null)
+                .setVibrationEnabled(false)
                 .setShowBadge(false)
                 .build()
         )
@@ -204,34 +238,111 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
 
     override fun ring(key: AlarmKey, alarm: KeptAlarm) {
         channels()
-        val shown = Shown(key, alarm, System.currentTimeMillis())
-        val screen = PendingIntent.getActivity(app, 0, AlarmActivity.intent(app), PendingIntent.FLAG_IMMUTABLE)
-        val builder =
-            builder(RINGING, shown)
-                .setContentTitle(alarm.record.alarm.title)
-                .setContentText(from(shown))
-                .setCategory(NotificationCompat.CATEGORY_ALARM)
-                .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setOngoing(true)
-                .setTimeoutAfter(AlarmRecord.LATE_MILLIS)
-                .setContentIntent(screen)
-                .setFullScreenIntent(screen, true)
-                .setDeleteIntent(AlarmReceiver.gone(app, shown))
-                .addAction(0, app.getString(R.string.alarm_stop), AlarmReceiver.over(app, key, AlarmReceiver.STOPPED))
-        AlarmOpenActivity.pending(app, shown)?.let { builder.addAction(0, app.getString(R.string.alarm_open), it) }
-        val notification = builder.build()
-        // The sound repeats until the notification goes.
-        notification.flags = notification.flags or Notification.FLAG_INSISTENT
+        val now = System.currentTimeMillis()
+        // Nobody could stop it, or tell what sounds.
+        if (!mayShow()) return missed(key, alarm, now)
         // Late rather than twice: the one that said it was missed goes.
         manager.cancel(tag(key), ID_MISSED)
-        if (notify(key, ID_RINGING, notification)) mutableRinging.value = ringing.value.filterNot { it.key == key } + shown
+        val before = notice
+        notice = NOTICES.first { it != before }
+        rings(ringing.value.filterNot { it.key == key } + Shown(key, alarm, now))
+        ends[key] = SystemClock.elapsedRealtime() + AlarmRecord.LATE_MILLIS
+        show()
+        // Where it is the service's, that lets go of it.
+        manager.cancel(before)
+        sounds()
+    }
+
+    /** What rang as the process ended goes on, for what is left of its time. */
+    private fun goOn() {
+        channels()
+        for (shown in ringing.value) {
+            if (shown.key in ends) continue
+            ends[shown.key] = SystemClock.elapsedRealtime() + AlarmRecord.LATE_MILLIS - (System.currentTimeMillis() - shown.at).coerceIn(0, AlarmRecord.LATE_MILLIS)
+        }
+        // What the process before showed.
+        NOTICES.filter { it != notice }.forEach(manager::cancel)
+        show()
+        expire()
+        if (ringing.value.isNotEmpty()) sounds()
+    }
+
+    private fun show() {
+        val newest = ringing.value.lastOrNull()
+        if (newest == null) manager.cancel(notice) else notify(null, notice, notification(newest))
+    }
+
+    /** Sounds until none rings any more. */
+    private fun sounds() {
+        // Longer than any rings.
+        awake?.acquire(AlarmRecord.LATE_MILLIS + LEEWAY)
+        // It starts the sound itself: Android hears an app in the background only with its service.
+        if (!AlarmService.start(app)) sound.start()
+        if (watching?.isActive == true) return
+        watching =
+            shell.scope.launch {
+                while (ringing.value.isNotEmpty()) {
+                    delay(CHECK_MILLIS)
+                    expire()
+                }
+            }
+    }
+
+    private fun expire() {
+        for (shown in ringing.value) if (over(shown.key)) stop(shown.key)
+    }
+
+    private fun over(key: AlarmKey) = ends[key]?.let { SystemClock.elapsedRealtime() >= it } == true
+
+    private fun rings(all: List<Shown>) {
+        mutableRinging.value = all
+        ends.keys.retainAll(all.map { it.key }.toSet())
+        // At once: the host's own record lets go of one that rings right after.
+        kept.edit().putString(RINGS, Json.stringify(all.map(::encode))).commit()
+        if (all.isNotEmpty()) return
+        sound.stop()
+        awake?.release()
+    }
+
+    private fun keptRinging(): List<Shown> =
+        runCatching { (Json.parse(kept.getString(RINGS, null) ?: "[]") as List<*>).mapNotNull { decode(it as String) } }.getOrDefault(emptyList())
+
+    /** That of an alarm that rings; for null, what the system wants to see where none does any more. */
+    fun notification(shown: Shown?): Notification {
+        val builder = NotificationCompat.Builder(app, if (shown == null) MISSED else RINGING).setSmallIcon(R.drawable.ic_alarm)
+        if (shown == null) return builder.build()
+        val screen = PendingIntent.getActivity(app, 0, AlarmActivity.intent(app), PendingIntent.FLAG_IMMUTABLE)
+        // Also as the user swipes it away.
+        val stop = AlarmReceiver.over(app, shown.key, AlarmReceiver.STOPPED)
+        builder
+            // The ring screen shows the same over the lock.
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setContentTitle(shown.alarm.record.alarm.title)
+            .setContentText(from(shown))
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setOngoing(true)
+            // The service shows it anew as its own.
+            .setOnlyAlertOnce(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            // Should the process end, and nothing start it again.
+            .setTimeoutAfter(AlarmRecord.LATE_MILLIS + LEEWAY)
+            .setContentIntent(screen)
+            .setFullScreenIntent(screen, true)
+            .setDeleteIntent(stop)
+            .addAction(0, app.getString(R.string.alarm_stop), stop)
+        AlarmOpenActivity.pending(app, shown)?.let { builder.addAction(0, app.getString(R.string.alarm_open), it) }
+        return builder.build()
     }
 
     override fun missed(key: AlarmKey, alarm: KeptAlarm, at: Long) {
         channels()
         val shown = Shown(key, alarm, at)
         val builder =
-            builder(MISSED, shown)
+            NotificationCompat.Builder(app, MISSED)
+                .setSmallIcon(R.drawable.ic_alarm)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .addExtras(Bundle().apply { putString(EXTRA, encode(shown)) })
                 .setContentTitle(app.getString(R.string.alarm_missed, alarm.record.alarm.title))
                 .setContentText("${from(shown)} · ${DateFormat.getTimeFormat(app).format(Date(at))}")
                 .setCategory(NotificationCompat.CATEGORY_REMINDER)
@@ -240,48 +351,45 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
                 .setSilent(true)
                 .setAutoCancel(true)
         AlarmOpenActivity.pending(app, shown)?.let(builder::setContentIntent)
-        notify(key, ID_MISSED, builder.build())
+        notify(tag(key), ID_MISSED, builder.build())
     }
 
-    private fun builder(channel: String, shown: Shown) =
-        NotificationCompat.Builder(app, channel)
-            .setSmallIcon(R.drawable.ic_alarm)
-            // The ring screen shows the same over the lock.
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .addExtras(Bundle().apply { putString(EXTRA, encode(shown)) })
-
-    private fun notify(key: AlarmKey, id: Int, notification: Notification): Boolean =
+    private fun notify(tag: String?, id: Int, notification: Notification) {
         try {
-            manager.notify(tag(key), id, notification)
-            manager.areNotificationsEnabled()
+            manager.notify(tag, id, notification)
         } catch (error: SecurityException) {
             Log.w(TAG, "an alarm could not be shown", error)
-            false
         }
+    }
 
     /** What says whose alarm it is: the App, and its instance where there are several. */
     fun from(shown: Shown): String =
         if (shell.instances.origins.size > 1) "${shown.alarm.appName} · ${InstanceOrigin.displayName(shown.key.account.origin)}" else shown.alarm.appName
 
-    override fun shown(): Set<AlarmKey> = (ringing.value + up(RINGING) + up(MISSED)).map { it.key }.toSet()
+    override fun shown(): Set<AlarmKey> = (ringing.value.map { it.key } + saidToBeMissed()).toSet()
 
     override fun silence(key: AlarmKey) {
-        manager.cancel(tag(key), ID_RINGING)
+        end(key)
         manager.cancel(tag(key), ID_MISSED)
-        mutableRinging.value = ringing.value.filterNot { it.key == key }
     }
 
-    /** The system took the notification of [shown] away: the user did, or its time was up. This process may have started for it. */
-    fun gone(shown: Shown) {
-        mutableRinging.value = ringing.value.filterNot { it.key == shown.key }
-        if (System.currentTimeMillis() - shown.at >= AlarmRecord.LATE_MILLIS - TIMEOUT_SLACK) missed(shown.key, shown.alarm, shown.at)
+    /** The user stopped it, or its time was up. */
+    fun stop(key: AlarmKey) {
+        val missed = over(key)
+        val shown = end(key) ?: return
+        if (missed) missed(key, shown.alarm, shown.at)
     }
 
-    private fun up(channel: String): List<Shown> {
-        val id = if (channel == RINGING) ID_RINGING else ID_MISSED
-        return manager.activeNotifications.filter { it.id == id && it.tag?.startsWith(TAG_PREFIX) == true }
-            .mapNotNull { it.notification.extras.getString(EXTRA)?.let(::decode) }
+    private fun end(key: AlarmKey): Shown? {
+        val shown = ringing.value.find { it.key == key } ?: return null
+        rings(ringing.value - shown)
+        show()
+        return shown
     }
+
+    private fun saidToBeMissed(): List<AlarmKey> =
+        manager.activeNotifications.filter { it.id == ID_MISSED && it.tag?.startsWith(TAG_PREFIX) == true }
+            .mapNotNull { it.notification.extras.getString(EXTRA)?.let(::decode)?.key }
 
     // Telling the user
 
@@ -320,15 +428,18 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         private const val TAG = "HatchAlarms"
         private const val RINGING = "alarms"
         private const val MISSED = "alarms-missed"
-        private const val ID_RINGING = 1
         private const val ID_MISSED = 2
+
+        /** Without a tag, as a service shows them: nothing else of the app's may use these ids without one. */
+        private val NOTICES = listOf(1_000, 1_001)
+        const val NO_NOTICE = 999
         private const val EXTRA = "dev.hatch.client.alarm"
         private const val TAG_PREFIX = "alarm/"
         private const val ASKED = "asked-for-notifications"
         private const val TOLD = "told-they-are-silent"
-
-        /** The system's timer and ours are not the same. */
-        private const val TIMEOUT_SLACK = 5_000L
+        private const val RINGS = "ringing"
+        private const val CHECK_MILLIS = 1_000L
+        private const val LEEWAY = 60_000L
 
         /** The sensitive capabilities this device offers Apps. */
         fun offered(context: Context): Set<String> =
@@ -372,7 +483,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
 }
 
 /**
- * An alarm is due, or its notification went; and, from the system, what
+ * An alarm is due, or the user stops it; and, from the system, what
  * makes every alarm to be set again: it forgets them as it restarts, and
  * "07:00" is another moment in another zone.
  */
@@ -393,8 +504,7 @@ class AlarmReceiver : BroadcastReceiver() {
     private suspend fun handle(alarms: Alarms, intent: Intent) {
         when (intent.action) {
             DUE -> key(intent)?.let { alarms.host.fired(it) }
-            STOPPED -> key(intent)?.let(alarms::silence)
-            GONE -> intent.getStringExtra(SHOWN)?.let(Alarms::decode)?.let(alarms::gone)
+            STOPPED -> key(intent)?.let(alarms::stop)
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIME_CHANGED,
@@ -411,8 +521,6 @@ class AlarmReceiver : BroadcastReceiver() {
     companion object {
         private const val DUE = "dev.hatch.client.ALARM_DUE"
         const val STOPPED = "dev.hatch.client.ALARM_STOPPED"
-        private const val GONE = "dev.hatch.client.ALARM_GONE"
-        private const val SHOWN = "shown"
         private const val ORIGIN = "origin"
         private const val USER = "user"
         private const val APP = "app"
@@ -420,9 +528,7 @@ class AlarmReceiver : BroadcastReceiver() {
 
         fun due(context: Context, key: AlarmKey): PendingIntent = over(context, key, DUE)
 
-        fun gone(context: Context, shown: Alarms.Shown): PendingIntent = over(context, shown.key, GONE) { putExtra(SHOWN, Alarms.encode(shown)) }
-
-        fun over(context: Context, key: AlarmKey, action: String, more: Intent.() -> Unit = {}): PendingIntent {
+        fun over(context: Context, key: AlarmKey, action: String): PendingIntent {
             val intent =
                 Intent(context, AlarmReceiver::class.java)
                     .setAction(action)
@@ -433,7 +539,6 @@ class AlarmReceiver : BroadcastReceiver() {
                     .putExtra(USER, key.account.user)
                     .putExtra(APP, key.appId)
                     .putExtra(ID, key.id)
-                    .apply(more)
             return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
     }

@@ -39,6 +39,29 @@ service AppService {
   // to the current slug changes nothing (`changed` is false). A slug another
   // App holds fails with APP_SLUG_TAKEN.
   rpc RenameApp(RenameAppRequest) returns (RenameAppResponse);
+  // Take the App out of use and keep everything it has: its backend stops,
+  // its schedules, pages, webhooks, tasks and widgets are off. Waits for a
+  // release in progress. `changed` is false when it was archived already.
+  rpc ArchiveApp(ArchiveAppRequest) returns (ArchiveAppResponse);
+  // Bring an archived App back at its current deployment. `changed` is false
+  // when it was not archived.
+  rpc UnarchiveApp(UnarchiveAppRequest) returns (UnarchiveAppResponse);
+  // Permanently delete the App with its source, deployments, databases and
+  // stored files. Cannot be undone. The App is archived first; when its Data
+  // Table database cannot be dropped the call fails, the App stays archived
+  // and the call can be repeated.
+  rpc DeleteApp(DeleteAppRequest) returns (DeleteAppResponse);
+  // Permanently delete the SQL database an App no longer uses and keep the
+  // App. CONFLICT while its live deployment has the database capability, while
+  // a deployment is in progress, or when it has no such database.
+  rpc DeleteAppSqlDatabase(DeleteAppSqlDatabaseRequest) returns (DeleteAppSqlDatabaseResponse);
+  // The same for the retained database of an App's Data Tables.
+  rpc DeleteAppDataTableDatabase(DeleteAppDataTableDatabaseRequest) returns (DeleteAppDataTableDatabaseResponse);
+  // Run one job of the live deployment's `cron` list now and wait for it. A
+  // run that failed is an answer (`ok` false), not an error.
+  rpc RunAppCronJob(RunAppCronJobRequest) returns (RunAppCronJobResponse);
+  // Scheduled and manual cron runs, newest first; kept for 30 days.
+  rpc ListAppCronRuns(ListAppCronRunsRequest) returns (ListAppCronRunsResponse);
   rpc QueryAppKv(QueryAppKvRequest) returns (QueryAppKvResponse);
   rpc QueryAppDataTable(QueryAppDataTableRequest) returns (QueryAppDataTableResponse);
   rpc QueryAppDb(QueryAppDbRequest) returns (QueryAppDbResponse);
@@ -414,6 +437,161 @@ message RenameAppResponse {
   // The slug before this request; equal to `slug` when nothing changed.
   string previous_slug = 3;
   bool changed = 4;
+}
+
+message ArchiveAppRequest {
+  // The App's id or current slug.
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message ArchiveAppResponse {
+  string id = 1;
+  string slug = 2;
+  // archived
+  string status = 3;
+  bool changed = 4;
+}
+
+message UnarchiveAppRequest {
+  // The App's id or current slug.
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message UnarchiveAppResponse {
+  string id = 1;
+  string slug = 2;
+  // deployed, or draft for an App that has no deployment; the current status
+  // when nothing changed.
+  string status = 3;
+  bool changed = 4;
+}
+
+message DeleteAppRequest {
+  // The App's id or current slug.
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+// The App that was deleted.
+message DeleteAppResponse {
+  string id = 1;
+  string slug = 2;
+  string name = 3;
+}
+
+message DeleteAppSqlDatabaseRequest {
+  // The App's id or current slug.
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message DeleteAppSqlDatabaseResponse {
+  string id = 1;
+  string slug = 2;
+  // Name of the deleted database.
+  string database = 3;
+  // What it held just before; absent when it was already gone or unreadable.
+  optional AppDatabaseContents contents = 4;
+}
+
+message DeleteAppDataTableDatabaseRequest {
+  // The App's id or current slug.
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message DeleteAppDataTableDatabaseResponse {
+  string id = 1;
+  string slug = 2;
+  // Name of the deleted database.
+  string database = 3;
+  // What it held just before; absent when it was already gone or unreadable.
+  optional AppDatabaseContents contents = 4;
+}
+
+message AppDatabaseContents {
+  // The whole database, indexes and catalogs included.
+  uint64 size_bytes = 1;
+  repeated AppDatabaseTable tables = 2;
+}
+
+message AppDatabaseTable {
+  string name = 1;
+  uint64 size_bytes = 2;
+}
+
+message AppCronRun {
+  // Absent only in the answer of a run whose history entry was not written.
+  optional string id = 1;
+  string job = 2;
+  // scheduled | manual
+  string trigger = 3;
+  // Whether the backend answered with a 2xx status.
+  bool ok = 4;
+  // HTTP status of the backend; absent when it did not answer.
+  optional uint32 status = 5;
+  // Path called on the backend.
+  optional string target = 6;
+  // The start of the answer's body, or why there was no answer.
+  optional string detail = 7;
+  optional uint64 duration_ms = 8;
+  string created_at = 9;
+}
+
+message RunAppCronJobRequest {
+  // The App's id or current slug.
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  string job = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message RunAppCronJobResponse {
+  AppCronRun run = 1;
+}
+
+message ListAppCronRunsRequest {
+  // The App's id or current slug.
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  optional string job = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  // Defaults to 50.
+  optional uint32 limit = 3 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 200
+  }];
+  // The next_cursor of the previous page.
+  optional string cursor = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message ListAppCronRunsResponse {
+  repeated AppCronRun runs = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2;
 }
 
 // Action-specific JSON data is validated by the shared domain contracts.

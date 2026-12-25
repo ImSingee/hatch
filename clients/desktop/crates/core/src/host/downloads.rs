@@ -250,7 +250,7 @@ impl<S: Shell> Host<S> {
                 Ok(name) => (name, Ok(())),
                 Err(FileError { name, why, refused }) => {
                     if refused {
-                        host.expire(&session.origin, &session.token);
+                        host.ask_session(&session.origin, &session.token);
                     }
                     (name, Err(why))
                 }

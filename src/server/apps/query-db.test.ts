@@ -34,8 +34,10 @@ vi.mock('~/db', () => ({
 }));
 vi.mock('postgres', () => ({ default: mocks.postgres }));
 vi.mock('./provision', () => ({
-  APP_DATABASE_NOT_PROVISIONED_ERROR:
-    'App database is not provisioned. Deploy a version with capabilities.database enabled first.',
+  appDatabaseNotProvisioned: () =>
+    new Error(
+      'App database is not provisioned. Deploy a version with capabilities.database enabled first.',
+    ),
   withAppDatabaseLifecycle: mocks.withAppDatabaseLifecycle,
 }));
 

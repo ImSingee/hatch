@@ -2,6 +2,7 @@
 import { eq, sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { db, schema } from '~/db';
+import { AppError } from '~server/errors';
 import {
   decryptAppDbPassword,
   encryptAppDbPassword,
@@ -20,6 +21,12 @@ const APP_DB_LIFECYCLE_LOCK_NS = 0x48414442;
 
 export const APP_DATABASE_NOT_PROVISIONED_ERROR =
   'App database is not provisioned. Deploy a version with capabilities.database enabled first.';
+
+export function appDatabaseNotProvisioned(): AppError {
+  return new AppError(APP_DATABASE_NOT_PROVISIONED_ERROR, 409, {
+    code: 'ops.database.notProvisioned',
+  });
+}
 
 type AdminConnection = ReturnType<typeof postgres>;
 
@@ -288,7 +295,7 @@ async function resolveAppDatabaseUrlUnlocked(
     where: { id },
     columns: { dbName: true, dbPasswordCiphertext: true },
   });
-  if (!app?.dbName) throw new Error(APP_DATABASE_NOT_PROVISIONED_ERROR);
+  if (!app?.dbName) throw appDatabaseNotProvisioned();
   if (app.dbPasswordCiphertext !== null) {
     return appDatabaseUrl(
       id,
@@ -305,7 +312,7 @@ async function resolveAppDatabaseUrlUnlocked(
     admin`select 1 from pg_database where datname = ${name}`,
   ]);
   if (roles.length === 0 || databases.length === 0) {
-    throw new Error(APP_DATABASE_NOT_PROVISIONED_ERROR);
+    throw appDatabaseNotProvisioned();
   }
   return ensureAppDatabaseUnlocked(id, admin);
 }

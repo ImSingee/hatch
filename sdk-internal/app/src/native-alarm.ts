@@ -35,15 +35,19 @@ export type AlarmStatus = {
   /** Whether the user of this phone allowed this App alarms. */
   consent: boolean;
   /**
-   * `ready`; `limited`: an alarm rings, but not as the user expects;
+   * `ready`; `limited`: something keeps an alarm from ringing as the user
+   * expects (see `reasons`);
    * `unasked`: the system asks the user as the App sets its first alarm;
    * `denied`: none would ring until the user changes the phone's settings;
    * `unsupported`: no alarms here.
    */
   system: 'ready' | 'limited' | 'unasked' | 'denied' | 'unsupported';
   /**
-   * Why it is `limited` (`no-full-screen`: the screen may stay dark,
-   * `no-sound`, `do-not-disturb`) or `denied` (`notifications-off`,
+   * Why it is `limited` (`no-full-screen`: the screen may stay dark;
+   * `no-sound`: the volume for alarms is 0; `do-not-disturb`: the phone is in
+   * total silence, or in Do Not Disturb without alarms, and one due before
+   * that ends does not ring) or
+   * `denied` (`notifications-off`,
    * `exact-alarms-off`, `alarms-off`: the user does not let Hatch set
    * alarms). More may come.
    */
@@ -55,7 +59,10 @@ export type AlarmStatus = {
  * Calls fail with a `HostCallError`, whose `code` says why:
  * `not_consented` (the user said no: do not ask again until they act),
  * `not_in_front` (they were not asked yet, and are only while the App is on
- * screen), `system_denied` (see `status()`), `too_many`, `invalid_argument`.
+ * screen, or did not answer), `system_denied` (see `status()`), `too_many`,
+ * `invalid_argument` (also a time that passed while they were asked),
+ * `internal` (the phone could not keep the change). A `set` that fails set
+ * nothing: tell the user.
  */
 export const alarms = {
   /**

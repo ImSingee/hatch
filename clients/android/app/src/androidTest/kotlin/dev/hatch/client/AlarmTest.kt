@@ -2,15 +2,22 @@ package dev.hatch.client
 
 import android.Manifest
 import android.app.Notification
+import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.hatch.app.core.AlarmRecord
+import dev.hatch.app.core.Json
+import dev.hatch.shell.AlarmHost
 import dev.hatch.shell.AlarmKey
 import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.KeptAlarm
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.junit.After
@@ -18,16 +25,22 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** What an alarm needs of the system's notifications: a sound that repeats by itself, and what is left of one nobody stopped. */
+/** An alarm sounds until its user stops it, whatever else the device plays or shows. */
 @RunWith(AndroidJUnit4::class)
 class AlarmTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val app = instrumentation.targetContext.applicationContext as HatchApplication
     private val system = app.getSystemService(NotificationManager::class.java)
+    private val audio = app.getSystemService(AudioManager::class.java)
     private val now = System.currentTimeMillis()
-    private val record = AlarmRecord.from(mapOf("alarm" to mapOf("id" to "tea", "title" to "Tea is ready", "at" to now), "next" to now))!!
-    private val alarm = KeptAlarm("01mamygrsq2ba35x3kyr0y5dn1", "Kitchen", "kitchen", record)
-    private val key = AlarmKey(DeviceAccount("https://hatch.example.test", "nobody"), alarm.appId, "tea")
+    private val tea = alarm("tea", "Kitchen")
+    private val wake = alarm("wake", "Clock")
+
+    private fun alarm(id: String, app: String): Pair<AlarmKey, KeptAlarm> {
+        val record = AlarmRecord.from(mapOf("alarm" to mapOf("id" to id, "title" to "It is time: $id", "at" to now), "next" to now))!!
+        val alarm = KeptAlarm("01mamygrsq2ba35x3kyr0y5dn1", app, "kitchen", record)
+        return AlarmKey(DeviceAccount("https://hatch.example.test", "nobody"), alarm.appId, id) to alarm
+    }
 
     @Before
     fun allow() {
@@ -35,45 +48,107 @@ class AlarmTest {
     }
 
     @After
-    fun clear() = onMain { app.shell.alarms.silence(key) }
+    fun clear() {
+        onMain { listOf(tea, wake).forEach { app.shell.alarms.silence(it.first) } }
+        system.cancel(OTHER)
+        eventually("nothing sounds") { !sounds() }
+    }
 
     private fun onMain(work: () -> Unit) = instrumentation.runOnMainSync(work)
 
-    /** The test's notification on [channel], waiting until there is one, or none. */
-    private fun shown(channel: String, expected: Boolean = true): Notification? {
-        fun now() = system.activeNotifications.find { it.tag == Alarms.tag(key) && it.notification.channelId == channel }?.notification
-        repeat(50) { if ((now() != null) != expected) Thread.sleep(100) }
-        return now()
+    private fun ring(alarm: Pair<AlarmKey, KeptAlarm>) = onMain { app.shell.alarms.ring(alarm.first, alarm.second) }
+
+    private fun stop(alarm: Pair<AlarmKey, KeptAlarm>) = onMain { app.shell.alarms.stop(alarm.first) }
+
+    private fun eventually(what: String, condition: () -> Boolean) {
+        repeat(100) { if (!condition()) Thread.sleep(100) }
+        assertTrue(condition(), what)
     }
+
+    /** Whether a player with the alarm usage runs, whoever's it is. */
+    private fun sounds() = audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
+
+    private fun shown(alarm: Pair<AlarmKey, KeptAlarm>, channel: String = "alarms"): Notification? =
+        system.activeNotifications.map { it.notification }
+            .find { it.channelId == channel && alarm.second.record.alarm.title in it.extras.getString(Notification.EXTRA_TITLE).orEmpty() }
 
     @Test
     fun itSoundsUntilItIsStopped() {
-        onMain { app.shell.alarms.ring(key, alarm) }
-        val ringing = checkNotNull(shown("alarms"))
-        assertTrue(ringing.flags and Notification.FLAG_INSISTENT != 0, "the system repeats the sound")
-        assertEquals(AlarmRecord.LATE_MILLIS, ringing.timeoutAfter)
-        assertEquals("Tea is ready", ringing.extras.getString(Notification.EXTRA_TITLE))
-
-        onMain { app.shell.alarms.silence(key) }
-        assertNull(shown("alarms", expected = false))
-        assertNull(shown("alarms-missed", expected = false), "stopped is not missed")
+        ring(tea)
+        eventually("it sounds") { sounds() }
+        eventually("the service holds it") { (shown(tea)?.flags ?: 0) and Notification.FLAG_FOREGROUND_SERVICE != 0 }
+        assertNull(system.getNotificationChannel("alarms").sound, "the notification makes no sound of its own")
+        stop(tea)
+        eventually("it is quiet") { !sounds() && shown(tea) == null }
+        assertNull(shown(tea, "alarms-missed"), "stopped is not missed")
+        @Suppress("DEPRECATION")
+        eventually("the service ends") { app.getSystemService(android.app.ActivityManager::class.java).getRunningServices(10).none { it.service.className == AlarmService::class.java.name } }
     }
 
-    /** Its time was up while the app ran: the ring screen goes with it. The alarm comes back as the system kept it. */
+    /** One App's alarm cannot silence another's. */
     @Test
-    fun theSystemEndsIt() {
-        onMain { app.shell.alarms.ring(key, alarm) }
-        val shown = app.shell.alarms.ringing.value.single { it.key == key }
-        onMain { app.shell.alarms.gone(checkNotNull(Alarms.decode(Alarms.encode(shown)))) }
-        assertTrue(app.shell.alarms.ringing.value.none { it.key == key })
+    fun twoRingUntilBothAreStopped() {
+        for ((first, second) in listOf(tea to wake, wake to tea)) {
+            ring(tea)
+            eventually("it sounds") { sounds() }
+            ring(wake)
+            // The newest, alone: the system folds two into a group, which hides how to stop them.
+            eventually("the newest shows") { shown(wake) != null && shown(tea) == null }
+            Thread.sleep(1_000)
+            stop(first)
+            Thread.sleep(2_000)
+            assertTrue(sounds(), "the other still sounds")
+            assertNull(shown(first))
+            eventually("the service holds the other") { (shown(second)?.flags ?: 0) and Notification.FLAG_FOREGROUND_SERVICE != 0 }
+            stop(second)
+            eventually("it is quiet") { !sounds() && shown(second) == null }
+        }
     }
 
-    /** The process that rang may be long gone as the system ends it. */
+    /** Only a notification that is new lights the screen of a locked phone. */
+    @Test
+    fun eachRingIsANewNotification() {
+        fun id() = system.activeNotifications.single { it.notification.channelId == "alarms" }.id
+        ring(tea)
+        eventually("it shows") { shown(tea) != null }
+        val first = id()
+        ring(tea)
+        eventually("only the new one shows") { system.activeNotifications.count { it.notification.channelId == "alarms" } == 1 && id() != first }
+        assertTrue(sounds())
+    }
+
+    @Test
+    fun anotherNotificationWithASoundDoesNotEndIt() {
+        system.createNotificationChannel(NotificationChannel("test-sound", "Test", NotificationManager.IMPORTANCE_DEFAULT))
+        ring(tea)
+        eventually("it sounds") { sounds() }
+        Thread.sleep(1_000)
+        system.notify(OTHER, Notification.Builder(app, "test-sound").setSmallIcon(R.drawable.ic_alarm).setContentTitle("A message").build())
+        Thread.sleep(4_000)
+        assertTrue(sounds())
+    }
+
+    /** A process that starts after the one that rang finds it, and says it was missed where its time is up. */
     @Test
     fun oneNobodyStoppedWasMissed() {
-        onMain { app.shell.alarms.gone(Alarms.Shown(key, alarm, now - AlarmRecord.LATE_MILLIS)) }
-        val missed = checkNotNull(shown("alarms-missed"))
-        assertTrue("Tea is ready" in missed.extras.getString(Notification.EXTRA_TITLE).orEmpty())
-        assertNull(missed.sound)
+        val shown = Alarms.Shown(tea.first, tea.second, now - AlarmRecord.LATE_MILLIS)
+        assertEquals(shown, Alarms.decode(Alarms.encode(shown)))
+        app.getSharedPreferences("alarms", Context.MODE_PRIVATE).edit().putString("ringing", Json.stringify(listOf(Alarms.encode(shown)))).commit()
+        val consents = app.shell.alarms.consents(tea.first.account)
+        // Without it an alarm goes, and nothing is said.
+        consents.record(tea.first.appId, AlarmHost.CAPABILITY, emptyMap())
+        try {
+            onMain { Alarms(app, app.shell) }
+            eventually("it was missed") { shown(tea, "alarms-missed") != null }
+        } finally {
+            consents.revokeApp(tea.first.appId)
+        }
+        assertNull(assertNotNull(shown(tea, "alarms-missed")).sound)
+        assertNull(shown(tea))
+        assertTrue(!sounds())
+    }
+
+    private companion object {
+        const val OTHER = 77
     }
 }

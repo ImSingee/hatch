@@ -204,6 +204,16 @@ class NativeConsentTest {
     }
 
     @Test
+    fun aFileThatCannotBeReadIsNoConsentAndSaysSo() {
+        assertTrue(store.isReadable())
+        store.record("a1", "alarm", emptyMap())
+        assertTrue(store.isReadable())
+        File(directory, NativeConsentStore.FILE_NAME).writeText("")
+        assertFalse(store.isConsented("a1", "alarm", emptyMap()))
+        assertFalse(store.isReadable())
+    }
+
+    @Test
     fun theStoreCoversOnlyWhatWasConsented() {
         assertFalse(store.isConsented("a1", "alarm", emptyMap()))
         store.record("a1", "alarm", emptyMap())

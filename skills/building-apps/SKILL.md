@@ -675,9 +675,12 @@ While the current deployment has Data Tables enabled, use
 `inspect` on an unknown schema first, then prefer structured `query` and atomic
 `mutate`.
 Disabling the capability retains its managed database and schema but blocks App,
-Agent, and Realtime access. The user may permanently delete the retained Data
-Table data from Operations; a later Data Table-capable release then provisions
-an empty database and applies its schema. `hatch app data-table sql` is a
+Agent, and Realtime access. The retained data can be permanently deleted from
+Operations or with `hatch app data-table delete-database <id>
+--delete-table-data`, for a SQL database `hatch app db delete <id>
+--delete-sql-data`; run these only when the user asked to delete that data. A
+later Data Table-capable release then provisions an empty database and applies
+its schema. `hatch app data-table sql` is a
 dangerous last resort for joins, aggregates, or complex data repair that
 structured commands cannot express. Raw SQL may query or modify rows in existing `data`
 tables, but it must not perform DDL, `TRUNCATE`, maintenance, transaction
@@ -924,3 +927,13 @@ then
 `git restore --source=<sourceTag> --staged --worktree .`. Review and commit the
 restored tree on master, then deploy it as a new release. Do not detach or rewind
 master; the new commit must preserve the fast-forward deploy contract.
+
+## Archive and delete
+
+`hatch app archive <id> --json` takes an App out of use and keeps everything;
+`hatch app unarchive <id> --json` brings it back. When the user no longer
+wants an App, offer archiving first. Run `hatch app delete <id>
+--delete-all-data --json` only when the user asked to delete that App: it
+removes the source, every deployment, the databases and stored files, and
+nothing can bring them back. `hatch help app delete` lists what goes and what
+stays.

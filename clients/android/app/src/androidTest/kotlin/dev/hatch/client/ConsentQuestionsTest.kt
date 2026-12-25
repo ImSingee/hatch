@@ -1,0 +1,105 @@
+package dev.hatch.client
+
+import android.app.Dialog
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.drawable.ColorDrawable
+import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.ViewGroup
+import android.view.accessibility.AccessibilityNodeInfo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.hatch.app.core.NativeConsentAnswer
+import dev.hatch.shell.AlarmHost
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** The App chooses when the question appears, and draws in the same window's app: neither may answer it for the user. */
+@RunWith(AndroidJUnit4::class)
+class ConsentQuestionsTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val app = instrumentation.targetContext.applicationContext as HatchApplication
+    private lateinit var activity: ShellActivity
+    private var onScreen = true
+    private lateinit var run: ConsentQuestions.Run
+
+    @Before
+    fun open() {
+        activity = instrumentation.startActivitySync(Intent(app, ShellActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as ShellActivity
+        run = app.shell.questions.Run("https://hatch.example.test") { onScreen }
+    }
+
+    @After
+    fun close() = instrumentation.runOnMainSync {
+        run.end()
+        activity.finish()
+    }
+
+    private fun ask(): CompletableFuture<NativeConsentAnswer> = run.ask("Kitchen", AlarmHost.CAPABILITY, emptyMap()).toCompletableFuture()
+
+    /** Where Allow is, as soon as the question shows. */
+    private fun allow(): Rect {
+        val text = HostText.get(activity, R.string.consent_yes)
+        repeat(500) {
+            val root: AccessibilityNodeInfo? = instrumentation.uiAutomation.rootInActiveWindow
+            val button = root?.findAccessibilityNodeInfosByText(text)?.find { it.text.toString().equals(text, ignoreCase = true) }
+            if (button != null) return Rect().also(button::getBoundsInScreen)
+            Thread.sleep(10)
+        }
+        error("no question")
+    }
+
+    private fun tap(at: Rect) {
+        val down = SystemClock.uptimeMillis()
+        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+            val event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, at.exactCenterX(), at.exactCenterY(), 0)
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            instrumentation.uiAutomation.injectInputEvent(event, true)
+            event.recycle()
+        }
+    }
+
+    @Test
+    fun aTapCountsOnlyOnceTheQuestionWasBeforeTheUserForAMoment() {
+        val answer = ask()
+        val allow = allow()
+        tap(allow)
+        Thread.sleep(1_500)
+        assertFalse(answer.isDone, "as it appeared")
+
+        // A window of the App's own over it, which goes as the user taps.
+        lateinit var cover: Dialog
+        instrumentation.runOnMainSync {
+            cover = Dialog(activity)
+            cover.window?.setBackgroundDrawable(ColorDrawable(Color.WHITE))
+            cover.show()
+            cover.window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        Thread.sleep(1_500)
+        instrumentation.runOnMainSync { cover.dismiss() }
+        Thread.sleep(300)
+        tap(allow)
+        Thread.sleep(1_500)
+        assertFalse(answer.isDone, "as it was uncovered")
+
+        tap(allow)
+        assertEquals(NativeConsentAnswer.YES, answer.get(5, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun itGoesUnansweredAsTheAppLeavesTheScreen() {
+        val answer = ask()
+        allow()
+        onScreen = false
+        assertEquals(NativeConsentAnswer.UNANSWERED, answer.get(5, TimeUnit.SECONDS))
+    }
+}

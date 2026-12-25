@@ -253,6 +253,7 @@ class NativeAppRunner(
     }
 
     override fun visibilityChanged(visible: Boolean) {
+        if (!visible) questions?.left()
         if (token != null) engine.send(HostEvents.VISIBILITY, mapOf("visible" to visible))
     }
 

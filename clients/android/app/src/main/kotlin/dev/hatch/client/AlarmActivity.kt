@@ -96,7 +96,7 @@ class AlarmActivity : ComponentActivity() {
     private fun open(shown: Alarms.Shown) {
         // The screen outlives the alarm that stops: the system asks to unlock over it.
         watching?.cancel()
-        shell.alarms.silence(shown.key)
+        shell.alarms.stop(shown.key)
         val keyguard = getSystemService(KeyguardManager::class.java)
         if (keyguard?.isKeyguardLocked != true) return opened(shown)
         keyguard.requestDismissKeyguard(
@@ -117,7 +117,7 @@ class AlarmActivity : ComponentActivity() {
     }
 
     private fun stop(shown: Alarms.Shown) =
-        button(R.string.alarm_stop) { shell.alarms.silence(shown.key) }.apply {
+        button(R.string.alarm_stop) { shell.alarms.stop(shown.key) }.apply {
             backgroundTintList = ColorStateList.valueOf(Color.WHITE)
             setTextColor(Color.BLACK)
         }
@@ -152,7 +152,7 @@ class AlarmOpenActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         intent.getStringExtra(ALARM)?.let(Alarms::decode)?.let { shown ->
-            shell.alarms.silence(shown.key)
+            shell.alarms.stop(shown.key)
             // Asked for by the user on that App's own alarm.
             Alarms.path(shown)?.let { shell.open(HostOpen.Link(it), shown.key.account.origin, trusted = true) }
         }

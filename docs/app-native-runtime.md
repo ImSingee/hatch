@@ -690,6 +690,11 @@ generic feature; no App ever needs a shell build of its own.
     never ask: they may use what the user allowed before, and get
     `not_in_front` otherwise. So does a call whose question went away
     unanswered. An engine with no window holds no sensitive capability.
+  - The App chooses the moment of the question and can draw over it, so an
+    answer counts only once the question had the focus for a second without a
+    break (`SteadyFocus`), counted anew each time something covered it; until
+    then its buttons are off. It closes unanswered as the App leaves the
+    screen. This holds for every sensitive capability, on every shell.
   - Withdrawing it, or the end of the App's grant or of the App, tells the
     capability, which clears what it kept for the App; a later grant asks
     again. A device that did not hear of the end before the App was granted

@@ -60,24 +60,40 @@ try {
 } catch (error) {
   const code = error instanceof HostCallError ? error.code : '';
   if (code === 'not_consented') {
-    // They said no. Say what will not work, and leave it at that. They can
-    // allow it the next time they open the App and it asks.
+    // They said no. Say what will not work, and leave it at that.
   } else if (code === 'system_denied') {
     // The phone's settings silence Hatch: ask them to allow notifications
     // and alarms for Hatch there.
   } else {
-    // 'not_in_front', 'too_many', 'invalid_argument': the App's own mistake.
+    // Whatever the reason, no alarm is set: always tell the user.
+    // 'not_in_front': the question went away unanswered.
+    // 'invalid_argument': also a short timer whose time passed meanwhile.
+    // 'too_many', 'internal', 'unavailable': the phone did not take it.
+    showError('The alarm is not set. Try again.');
   }
 }
 ```
 
+After `not_consented` the same run of the App is refused without a question,
+and going to another App and back is still the same run. Tell the user to
+close the App and open it again if they change their mind.
+
 `alarms.status()` never asks. Show a hint when `system` is `denied` or
-`limited`, or when `consent` is false while the App counts on alarms. The user
-can take the consent back in Hatch (Me, "App permissions"), which removes the
-App's alarms from that phone.
+`limited`, or when `consent` is false while the App counts on alarms. Among
+the reasons for `limited`, `do-not-disturb` means that an alarm would not
+ring at all while the phone stays in total silence, or in Do Not Disturb
+without alarms. The user can take the consent back in Hatch (Me, "App
+permissions"), which removes the App's alarms from that phone.
+
+Only the App itself, on screen, can ask. A Desk widget may set alarms once
+the user allowed them in the App; before that `set` fails with
+`not_in_front`, so have the widget open the App instead. A button on a
+[glance](glance.md) has no alarms at all: `native.supports('alarm')` is false
+in its handler, also after the user allowed them, so
+open the App from there.
 
 A background task cannot set alarms: usually it runs with no window, where the
-App has no `alarm`. Set them while the App is open.
+App has no `alarm` either. Set them while the App is open.
 
 ## When an alarm does not ring
 
@@ -87,5 +103,6 @@ Tell the user of these where the App is meant to wake them:
   nobody unlocked it since. Alarms due before the first unlock do not ring.
 - Hatch was force-stopped in the phone's settings, or by a battery saver, and
   not opened since.
-- The user turned off notifications for Hatch, or turned on total silence.
+- The user turned off notifications for Hatch, or turned on Do Not Disturb without
+  alarms.
 - The user signed out of Hatch, or the App lost its grant.

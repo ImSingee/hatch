@@ -24,9 +24,10 @@ once in this app, then signs out in the Expo app before uninstalling it.
 Uninstalling the Expo app deletes its session tokens on the device without
 revoking them, and this app does not revoke them for it (as the iOS client
 does, `ExpoSessions`): it cannot read another app's data. While both are
-installed, Android asks which one opens a `hatch:` link. Each Release given
-to devices needs a higher version code than the last
-(`HATCH_ANDROID_VERSION_CODE`, 1 by default).
+installed, Android asks which one opens a `hatch:` link. A Release's
+version code follows from its version (1.2.3 is 1002003), so each release
+updates the one before; set `HATCH_ANDROID_VERSION_CODE` to a higher number
+for another build of the same version.
 Debug builds are `app.hatch.mobile.next.dev` ("Hatch Dev"), with data of
 their own, signed with this machine's debug key, so a development or
 acceptance build never replaces the Release app on an emulator or device.
@@ -189,6 +190,8 @@ version). `AlarmHost` in `shell-core` keeps them and says when they go;
 | File                  | What it is                                                                                  |
 | --------------------- | ------------------------------------------------------------------------------------------- |
 | `Alarms.kt`           | Setting them in the system, the ringing notification, what the phone's settings allow       |
+| `AlarmService.kt`     | Keeps the process while one rings                                                           |
+| `AlarmSound.kt`       | The sound and vibration of all that ring                                                    |
 | `AlarmActivity.kt`    | The ring screen over the lock, and opening an App from its alarm                            |
 | `ConsentQuestions.kt` | Asks the phone's user before an App first uses a sensitive capability; alarms are the first |
 
@@ -284,6 +287,9 @@ update only when it is signed with the same key: with the key lost, the
 next Release cannot update the app on any device, and every user has to
 uninstall it (losing what it saved on the device) to install the new one.
 Anyone who holds the key can sign an update the devices take.
+
+With the key in place, `docs/mobile-release.md` has the commands that build a
+released version's APK.
 
 `-Phatch.android.release.unsigned=true` builds an unsigned Release APK
 instead (`app-release-unsigned.apk`), which no device installs; CI builds
