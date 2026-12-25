@@ -1,0 +1,9 @@
+{
+  "name": "Storage probe",
+  "id": "dev.hatch.test.storage-probe",
+  "version": "1.0.0",
+  "build": 1,
+  "capabilities": {
+    "host": ["hatch.nav.setTitle"]
+  }
+}
