@@ -1254,7 +1254,7 @@ fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use hatch_desktop_core::apps::web::WebHandoff;
     use std::io::{BufRead, BufReader, Read, Write};
@@ -1344,7 +1344,7 @@ mod tests {
     /// redirect's target before it asks whether to go: only the decision
     /// answers for those. An App's screen opens once, and the page behind
     /// it stays where it was.
-    fn a_page_leaves_for_a_screen(mtm: MainThreadMarker) {
+    pub fn a_page_leaves_for_a_screen(mtm: MainThreadMarker) {
         let origin = instance();
         let shown = web(
             mtm,
@@ -1405,35 +1405,10 @@ mod tests {
         shown.stop();
     }
 
-    /// WebKit runs on the main thread, which the test harness gives to no
-    /// test: this program runs again, and with `ALONE` set it runs the check
-    /// before `main`.
     #[test]
     fn a_page_leaves_for_a_screen_once() {
-        let run = std::process::Command::new(std::env::current_exe().unwrap())
-            .env(ALONE, "1")
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&run.stderr);
-        assert!(run.status.success(), "{said}");
-        assert_eq!(String::from_utf8_lossy(&run.stdout), "checked\n");
+        super::super::macos_main_thread::run("a page leaves for a screen");
     }
-
-    const ALONE: &str = "HATCH_TEST_ON_MAIN_THREAD";
-
-    #[used]
-    #[unsafe(link_section = "__DATA,__mod_init_func")]
-    static BEFORE_MAIN: extern "C" fn() = {
-        extern "C" fn before_main() {
-            if std::env::var_os(ALONE).is_some() {
-                let mtm = MainThreadMarker::new().unwrap();
-                let run = std::panic::catch_unwind(|| a_page_leaves_for_a_screen(mtm));
-                println!("checked");
-                std::process::exit(run.is_err().into());
-            }
-        }
-        before_main
-    };
 
     /// Leaving the process drops a thread's values newest first: the
     /// window (and the surfaces in it) after the Apps' views. A surface

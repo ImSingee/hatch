@@ -337,6 +337,12 @@ fn the_user_hides_an_item_and_brings_it_back() {
     assert!(capabilities.contains(&json!("menuBar")));
     assert_eq!(it.own_rows(), ["Open WATER"]);
     assert!(!it.bar()[0].hides);
+    // Nor does it hear of a change.
+    it.f.host.set_menu_bar_item("train", false);
+    it.shows(&["5"]);
+    it.f.host.set_menu_bar_item("train", true);
+    it.shows(&["5", "T"]);
+    assert!(it.f.shell.sent(MENU_BAR_CHANGED).is_empty());
     it.ui(MENU_BAR_MINOR);
     assert_eq!(it.own_rows(), ["Open WATER", "Hide from Menu Bar"]);
     assert!(it.bar()[0].hides);
@@ -356,9 +362,21 @@ fn the_user_hides_an_item_and_brings_it_back() {
     it.list(&[item("water", "6"), item("train", "U")]);
     it.event("menu-bar.updated");
     it.shows(&["U"]);
+    // Which the settings page shows nothing of.
+    assert_eq!(it.f.shell.sent(MENU_BAR_CHANGED).len(), told + 1);
     let answer = it.call(MENU_BAR_SET, json!({ "appId": "water", "shown": true }));
     assert_eq!(answer["items"], listed(true));
     it.shows(&["6", "U"]);
+    // One that leaves while it is hidden changes what the page shows, and
+    // nothing in the bar.
+    it.call(MENU_BAR_SET, json!({ "appId": "water", "shown": false }));
+    let told = it.f.shell.sent(MENU_BAR_CHANGED).len();
+    it.list(&[item("train", "U")]);
+    it.event("menu-bar.updated");
+    it.f.wait_until("the page is told", |f| {
+        f.shell.sent(MENU_BAR_CHANGED).len() == told + 1
+    });
+    it.shows(&["U"]);
 }
 
 #[test]

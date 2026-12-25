@@ -220,7 +220,7 @@ mod tests {
         // this.
         let declared = nsh_engine::parse_capabilities(
             r#"{ "network": { "hosts": ["*"], "http": ["*"] }, "clipboard": true,
-                 "openUrl": true, "host": ["*"] }"#,
+                 "openUrl": true, "application": true, "host": ["*"] }"#,
         )
         .unwrap();
         let access = nsh_engine::Access {
@@ -232,5 +232,9 @@ mod tests {
         assert!(access.allows_host("hatch.native.alarm.set"));
         assert!(!access.allows_host("hatch.native.health.read"));
         assert!(!access.allows_host("hatch.host.session.get"));
+        // Nor NSH's `Tray` for its menu bar item (`application`): the host
+        // draws that one.
+        assert!(!access.allows_application());
+        assert_eq!(action_grant().as_object().unwrap().len(), 1);
     }
 }

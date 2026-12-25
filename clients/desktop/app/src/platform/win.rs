@@ -10,7 +10,8 @@ use crate::shell::DesktopHost;
 use hatch_desktop_core::applications::Applications;
 use hatch_desktop_core::chunks;
 use hatch_desktop_core::ground::Ground;
-use hatch_desktop_core::host::{Agreed, EngineStart, Question, Role};
+use hatch_desktop_core::host::{Agreed, EngineStart, MenuBar, Question, Role};
+use hatch_desktop_core::menu_bar::MenuBarItem;
 use hatch_desktop_core::standalone::StandaloneApp;
 use hatch_desktop_core::store::Credentials;
 use nsh_engine::HostChannel;
@@ -657,6 +658,13 @@ pub fn open_in_hatch(_link: &str) -> bool {
 pub fn applications(_paths: &Paths) -> Option<Arc<dyn Applications>> {
     None
 }
+
+/// The notification area has no items of Apps yet.
+pub fn menu_bar(_paths: &Paths, _app: Option<&StandaloneApp>) -> Option<MenuBar> {
+    None
+}
+
+pub fn show_menu_bar(_host: Arc<DesktopHost>, _items: Vec<MenuBarItem>) {}
 
 pub fn come_forward() {
     super::win_links::show_window();

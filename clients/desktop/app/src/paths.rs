@@ -224,6 +224,12 @@ impl Paths {
         Some(self.before.as_ref()?.join("settings.json"))
     }
 
+    /// The Apps' menu bar items the user hid.
+    #[cfg(target_os = "macos")]
+    pub fn menu_bar_file(&self) -> PathBuf {
+        self.root.join("menu-bar.json")
+    }
+
     /// Where the window was; macOS keeps that itself.
     #[cfg(windows)]
     pub fn window_file(&self) -> PathBuf {

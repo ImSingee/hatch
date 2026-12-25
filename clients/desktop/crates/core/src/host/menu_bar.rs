@@ -65,6 +65,8 @@ pub(super) struct Bar {
     claimed: bool,
     /// What the shell draws.
     drawn: Vec<MenuBarItem>,
+    /// What the settings page was last told to read.
+    listed: Vec<Value>,
     /// [`SETTLE`], shorter in tests.
     pub(super) settle: Option<Duration>,
 }
@@ -171,10 +173,10 @@ impl<S: Shell> Host<S> {
             return;
         };
         let shown = state.shown();
-        let hides = self.info.app.is_some()
-            || state
-                .ui_minor
-                .is_some_and(|minor| minor >= u64::from(MENU_BAR_MINOR));
+        let has_page = state
+            .ui_minor
+            .is_some_and(|minor| minor >= u64::from(MENU_BAR_MINOR));
+        let hides = self.info.app.is_some() || has_page;
         let bar = &mut state.bar;
         let known = bar
             .known
@@ -198,16 +200,19 @@ impl<S: Shell> Host<S> {
             .take(SHOWN)
             .map(|(known, item)| bar.draw(known, item, hides))
             .collect();
-        let changed = drawn != bar.drawn;
-        if changed {
+        if drawn != bar.drawn {
             bar.drawn.clone_from(&drawn);
             self.shell.show_menu_bar(drawn);
         }
         if let (Some(claims), false, true) = (claims, has_own, claimed) {
             claims.claim(false);
         }
-        if changed && let Some(engine) = state.listening {
-            self.shell.send(engine, MENU_BAR_CHANGED, Value::Null);
+        let listed = shown.map_or(vec![], |origin| self.menu_bar_list(bar, &origin));
+        if listed != bar.listed {
+            bar.listed = listed;
+            if let (true, None, Some(engine)) = (has_page, &self.info.app, state.listening) {
+                self.shell.send(engine, MENU_BAR_CHANGED, Value::Null);
+            }
         }
     }
 
@@ -376,7 +381,7 @@ impl<S: Shell> Host<S> {
                 self.set_menu_bar_item(app, shown);
             }
         }
-        let items = self.menu_bar_list(origin);
+        let items = self.menu_bar_list(&self.state().bar, origin);
         // The system's list is another process's, which may take its time.
         self.runtime.spawn_blocking(move || {
             let state = login.as_deref().map(|login| match opens {
@@ -396,9 +401,8 @@ impl<S: Shell> Host<S> {
         });
     }
 
-    fn menu_bar_list(&self, origin: &str) -> Vec<Value> {
-        let state = self.state();
-        let bar = &state.bar;
+    /// The `items` of what the calls answer.
+    fn menu_bar_list(&self, bar: &Bar, origin: &str) -> Vec<Value> {
         let known = bar.known.as_ref().filter(|known| known.origin == origin);
         let mut room = SHOWN;
         let list = known

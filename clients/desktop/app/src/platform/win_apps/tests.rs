@@ -234,6 +234,9 @@ impl BridgeShell for Asked {
         true
     }
     fn report(&self, _: WidgetReport) {}
+    fn action_done(&self, _: &str, _: bool) -> bool {
+        false
+    }
 }
 
 /// A signed package of the test's App, which opens another App per click.
