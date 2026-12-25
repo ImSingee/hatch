@@ -113,6 +113,20 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     private val main = Handler(Looper.getMainLooper())
 
     private var screen: ShellActivity? = null
+
+    /** What the user downloads. */
+    val downloads =
+        Downloads(app, File(app.cacheDir, "downloads"), scope, network, { screen }) { name, why ->
+            alert { activity ->
+                AlertDialog.Builder(activity)
+                    .setTitle(
+                        name?.let { HostText.get(activity, R.string.could_not_download_named, it) }
+                            ?: HostText.get(activity, R.string.could_not_download)
+                    )
+                    .setMessage(why)
+                    .setPositiveButton(HostText.get(activity, R.string.ok), null)
+            }
+        }
     private var engine: PlatformEngine? = null
 
     /** The engine the shell runs, or starts once a screen is back. */
@@ -256,6 +270,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         if (screen !== activity) return
         stopEngine(keepSignIn = true)
         localNetwork.detach(activity)
+        downloads.detached()
         // A question over this screen went with it.
         glances.ask.answered(seen = false)
         screen = null
@@ -602,6 +617,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     override suspend fun willSignOut(origin: String, token: String?) {
         opens.drop(origin)
+        downloads.stopAll(origin)
         // Here too: [appsSignedOut] does not run where the start of the sign-out could not be saved.
         glances.headless.stop(origin)
         try {
@@ -625,10 +641,12 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     override fun expired(origin: String) {
         forgetLanguage()
         opens.drop(origin)
+        downloads.stopAll(origin)
         glances.expired(origin)
     }
 
     override suspend fun removed(origin: String) {
+        downloads.stopAll(origin)
         // A check or App load under way is given up first, so nothing writes the files back.
         glances.headless.stop(origin)
         packages?.remove(origin)
@@ -658,6 +676,12 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             false
         }
     }
+
+    override fun download(url: String, origin: String, token: String): Boolean =
+        downloads.start(origin, refused = { appsUnauthorized(origin, token) }) { directory ->
+            // The session goes to the file's own address only: a redirect is an answer that is no file.
+            downloads.get(url, directory, headers = { address -> if (address == url) mapOf("Authorization" to "Bearer $token") else null })
+        }
 
     override fun showLicenses(): Boolean {
         val screen = screen ?: return false

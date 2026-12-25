@@ -55,9 +55,15 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     private let opens = PendingOpens()
     /// An alert waiting for this screen to be in a window.
     private var waitingAlert: UIAlertController?
+    private lazy var downloads = Downloads(
+        staging: FileManager.default.temporaryDirectory.appendingPathComponent("Downloads", isDirectory: true),
+        screen: { [unowned self] in topmost })
+
     init(host: HatchHost) {
         self.host = host
         super.init(nibName: nil, bundle: nil)
+        // What a run that stopped was downloading goes.
+        _ = downloads
         host.shell = self
         announcements = makeAnnouncements()
         network.pathUpdateHandler = { [weak self] path in
@@ -119,7 +125,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         return AppLauncher(
             apps: apps, transport: transport,
             unauthorized: { [host] in host.expire(origin, token: apps.token) },
-            openLink: { [weak self] url in self?.openURL(url) ?? false },
+            openLink: { [weak self] url in self?.openURL(url) ?? false }, downloads: downloads,
             offered: { [host] in host.glance.offered },
             glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks)
     }
@@ -514,6 +520,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     /// The instance's session is ending (`token`, while it still works), has
     /// ended or was replaced.
     func sessionEnding(_ origin: String, token: String? = nil) {
+        downloads.stopAll(from: origin)
         if let token { closingSessions.insert(token) }
         pushRevisions[origin, default: 0] += 1
         forgetSession(origin)
@@ -534,6 +541,12 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
             return true
         }
         return await UIApplication.shared.open(url)
+    }
+
+    func download(_ url: URL, from origin: String, token: String) -> Bool {
+        downloads.fetch(url, from: origin, token: token) { [weak self] in
+            self?.host.expire(origin, token: token)
+        }
     }
 
     /// Tells the user, over the picker, why the instance did not open.
