@@ -253,18 +253,21 @@ object BackgroundSchedule {
         if (left < LEAST_TIME) return null
         fun since(entry: Entry): Long {
             val due = due(entry.task, now)
-            return maxOf(due, minOf(entry.task.triedAt ?: due, now))
+            return maxOf(due, tried(entry.task, now) ?: due)
         }
         return entries
             .filter { due(it.task, now) <= now && it.key !in tried && it.instance !in skipping }
             .minWithOrNull(compareBy(::since, Entry::instance, Entry::appId, { it.task.name }))
     }
 
+    /** When the task was last tried; a time ahead of the clock, which was set back since, says nothing. */
+    private fun tried(task: BackgroundTaskRecord, now: Long): Long? = task.triedAt?.takeIf { it <= now }
+
     /** When the system should next give time, or null with no tasks: when the first is due, or a while after it was skipped. */
     fun wake(entries: List<Entry>, now: Long): Long? =
         entries.minOfOrNull { entry ->
             val due = due(entry.task, now)
-            val tried = entry.task.triedAt
-            if (due > now || tried == null || tried > now) maxOf(due, now) else maxOf(now, tried + SKIPPED_WAIT * MINUTE)
+            val tried = tried(entry.task, now)
+            if (due > now || tried == null) maxOf(due, now) else maxOf(now, tried + SKIPPED_WAIT * MINUTE)
         }
 }

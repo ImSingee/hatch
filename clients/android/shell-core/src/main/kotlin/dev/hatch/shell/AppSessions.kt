@@ -114,8 +114,8 @@ data class AppOpenRequest(
     }
 }
 
-/** Why an App did not open: one of the contract's codes, and a message for logs. */
-class AppOpenFailure(val code: String, message: String) : Exception(message) {
+/** Why an App did not open: one of the contract's codes, a message for logs, and the platform's own code where it refused. */
+class AppOpenFailure(val code: String, message: String, val publicCode: String? = null) : Exception(message) {
     override fun toString() = "$code: $message"
 
     companion object {

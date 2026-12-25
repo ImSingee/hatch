@@ -352,6 +352,7 @@ class BackgroundTaskHostTest {
         for (code in listOf(AppOpenFailure.UNTRUSTED_PACKAGE, AppOpenFailure.NOT_DEPLOYED, AppOpenFailure.UNSUPPORTED_RUNTIME)) {
             assertEquals(BackgroundTaskResult.GONE, refused(AppOpenFailure(code, "")))
         }
+        assertEquals(BackgroundTaskResult.GONE, refused(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "", "APP_PACKAGE_UNAVAILABLE")))
         assertEquals(BackgroundTaskResult.FAILED, refused(AppOpenFailure(AppOpenFailure.INCOMPATIBLE_PACKAGE, "")))
         assertEquals(BackgroundTaskResult.SKIPPED, refused(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "")))
     }

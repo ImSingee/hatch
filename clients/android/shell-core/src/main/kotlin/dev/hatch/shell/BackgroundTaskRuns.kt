@@ -70,10 +70,12 @@ enum class BackgroundTaskResult {
                         else -> UNREACHABLE
                     }
                 is AppOpenFailure ->
-                    when (error.code) {
-                        AppOpenFailure.UNTRUSTED_PACKAGE, AppOpenFailure.NOT_DEPLOYED, AppOpenFailure.UNSUPPORTED_RUNTIME -> GONE
+                    when {
+                        // Only another deployment brings its package back.
+                        error.publicCode in setOf("APP_PACKAGE_UNAVAILABLE", "APP_NOT_NATIVE", "APP_NOT_DEPLOYED") -> GONE
+                        error.code in setOf(AppOpenFailure.UNTRUSTED_PACKAGE, AppOpenFailure.NOT_DEPLOYED, AppOpenFailure.UNSUPPORTED_RUNTIME) -> GONE
                         // It needs a newer Hatch: tried again, ever more rarely.
-                        AppOpenFailure.INCOMPATIBLE_PACKAGE -> FAILED
+                        error.code == AppOpenFailure.INCOMPATIBLE_PACKAGE -> FAILED
                         else -> SKIPPED
                     }
                 else -> UNREACHABLE

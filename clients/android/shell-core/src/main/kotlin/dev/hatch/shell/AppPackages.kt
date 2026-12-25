@@ -8,6 +8,7 @@ import dev.hatch.app.core.PackageTooLargeException
 import dev.hatch.app.core.PlatformClient
 import dev.hatch.app.core.RuntimeTrust
 import dev.hatch.app.core.TooLargePackages
+import dev.hatch.app.core.PlatformException
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -104,7 +105,7 @@ class AppPackages(
         } catch (gone: InstanceTrust.Removed) {
             throw AppOpenFailure.signedOut("The instance was removed.")
         } catch (error: Exception) {
-            throw AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, error.toString())
+            throw AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, error.toString(), (error as? PlatformException)?.publicCode)
         } finally {
             underway -= 1
             if (underway == 0) idle?.complete(Unit)
