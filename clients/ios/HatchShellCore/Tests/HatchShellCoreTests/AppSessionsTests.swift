@@ -40,6 +40,8 @@ final class AppSessionsTests: XCTestCase {
         var events: [AppSessionEvents] = []
         var ends: [(String) -> Void] { events.map(\.end) }
         var failure: AppOpenFailure?
+        /// The package a native App's runner runs.
+        var package: RunningPackage?
         /// Holds every launch until it opens.
         var gate: Gate?
         /// The runner ends with this reason before the launch returns it,
@@ -57,9 +59,13 @@ final class AppSessionsTests: XCTestCase {
         }
 
         private func run(_ name: String, _ events: AppSessionEvents) async throws -> AppSessionRunner {
+            // Read before it waits, as a package that opened before a
+            // revocation came.
+            let package = package
             try await gate?.wait()
             if let failure { throw failure }
             let runner = Runner(appId: name)
+            runner.package = package
             runners.append(runner)
             self.events.append(events)
             if let reason = endsAsItStarts { events.end(reason) }
@@ -124,8 +130,8 @@ final class AppSessionsTests: XCTestCase {
         let revoked = id(await sessions.open(AppOpenRequest(appId: "a1")))
         _ = await sessions.open(AppOpenRequest(appId: "a2"))
         _ = await sessions.open(AppOpenRequest(appId: "web"))
-        launcher.runners[0].package = RunningPackage(appId: "a1", build: 1)
-        launcher.runners[1].package = RunningPackage(appId: "a2", build: 4)
+        launcher.runners[0].package = RunningPackage(appId: "a1", build: 1, sha256: "s1")
+        launcher.runners[1].package = RunningPackage(appId: "a2", build: 4, sha256: "s2")
         var asked: [RunningPackage] = []
         await sessions.endRevoked { package in
             asked.append(package)
@@ -135,6 +141,24 @@ final class AppSessionsTests: XCTestCase {
         XCTAssertEqual(closed.map(\.0), [revoked])
         XCTAssertEqual(closed.map(\.1), ["closed"])
         XCTAssertEqual(launcher.runners.map(\.stopped), [true, false, false])
+    }
+
+    /// A revocation that comes while an App opens finds no session to end:
+    /// the open itself fails.
+    func testAPackageRevokedWhileItOpensNeverBecomesASession() async {
+        for (appId, refused) in [("a1", true), ("a2", false)] {
+            let gate = Gate()
+            launcher.gate = gate
+            launcher.package = RunningPackage(appId: appId, build: 1, sha256: "s1")
+            let sessions = sessions!
+            let opening = Task { await sessions.open(AppOpenRequest(appId: appId)) }
+            await gate.waiting()
+            await sessions.endRevoked { _ in refused }
+            gate.open()
+            let answer = await opening.value
+            XCTAssertEqual(code(answer), refused ? AppOpenFailure.packageUnavailable : nil)
+            XCTAssertEqual(launcher.runners.last?.stopped, refused)
+        }
     }
 
     func testOpeningARunningAppAnswersItsSessionAndANewSessionGetsANewId() async {

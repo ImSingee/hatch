@@ -41,7 +41,7 @@
       "starting": "正在启动",
       "failed": "这个小组件无法启动。",
       "startTimeout": "这个小组件启动超时。",
-      "tooMany": "小组件超过本设备上限，移除一个后再试。",
+      "tooMany": "小组件超过本设备上限，在网页端桌面上移除一个后再试。",
       "unsupported": "这台设备无法显示这个小组件。",
       "crashed": "这个小组件意外停止了。",
       "stopped": "这个小组件已停止。",
@@ -327,7 +327,7 @@
     "notDeployedTitle": "%{name} 还没有部署",
     "notDeployedDescription": "有上线的部署后才能打开。可以让 Agent 部署它。",
     "noRuntimeTitle": "此应用无法运行 App",
-    "noRuntimeDescription": "请改在浏览器中打开，或更新应用。",
+    "noRuntimeDescription": "请改在浏览器中打开，或更新 Hatch。",
     "crashedTitle": "%{name} 意外停止了",
     "evictedTitle": "为了打开别的 App，%{name} 已被关闭",
     "closedTitle": "%{name} 已关闭",
@@ -344,7 +344,7 @@
       "packageUnavailable": "App 下载失败。请检查网络后重试。",
       "pageRefused": "打开 App 时被带到了另一个网站，例如实例前面的登录页。请改在浏览器中打开。",
       "untrustedPackage": "App 没有通过签名校验，因此没有启动。",
-      "incompatiblePackage": "这个 App 需要其他版本的应用。请更新应用，或重新部署这个 App。",
+      "incompatiblePackage": "这个 App 需要其他版本的 Hatch 应用。请更新 Hatch，或重新部署这个 App。",
       "tooMany": "打开的 App 太多了。请先关闭一个再试。",
       "noFrontend": "这个 App 没有可以打开的界面。",
       "instanceOutdated": "这个实例的版本太旧，无法在这里显示它的 App。请在浏览器中打开，或更新实例。",
@@ -677,8 +677,8 @@
     "deniedBody": "请求在 %{instance} 上被拒绝。",
     "expiredTitle": "登录已过期",
     "expiredBody": "请求没有在有效期内获得批准。",
-    "tooNewTitle": "请更新应用",
-    "tooNewBody": "%{instance} 需要更新版本的应用。更新应用后再登录。",
+    "tooNewTitle": "请更新 Hatch",
+    "tooNewBody": "%{instance} 需要更新版本的 Hatch 应用。更新 Hatch 后再登录。",
     "tooOldTitle": "请更新实例",
     "tooOldBody": "%{instance} 运行的 Hatch 版本对本应用来说太旧。在实例上更新 Hatch 后再登录。",
     "refusedTitle": "无法登录",
@@ -714,5 +714,15 @@
     "browserFailed": "无法打开浏览器",
     "signedOutTitle": "你已退出登录",
     "signedOutDescription": "登录已失效，例如密码刚改过。请重新登录。"
+  },
+  "standalone": {
+    "signInTitle": "登录后打开 %{name}",
+    "newVersion": "%{name} 有新版本",
+    "reload": "重新加载",
+    "archivedTitle": "%{name} 已归档",
+    "archivedDescription": "在 Hatch 中恢复它，就能重新在这里打开。",
+    "unreachableTitle": "无法加载 %{name}",
+    "goneTitle": "你的实例上没有 %{name}",
+    "goneDescription": "它可能已被删除，或你的账号无法打开它。"
   }
 }

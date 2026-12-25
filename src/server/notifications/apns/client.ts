@@ -1,6 +1,7 @@
 /**
  * Minimal APNs provider client over HTTP/2 with token (JWT) authentication.
- * Uses only Node built-ins; one session per APNs origin is reused.
+ * Uses only Node built-ins; one session per APNs origin and signing key is
+ * reused.
  */
 import { randomUUID, sign } from 'node:crypto';
 import http2, { type ClientHttp2Session } from 'node:http2';
@@ -50,6 +51,11 @@ export function apnsTokenIsDead(result: ApnsSendResult): boolean {
   return result.status === 410 || DEAD_TOKEN_REASONS.has(result.reason ?? '');
 }
 
+/** A signing key as APNs knows it, whatever a replaced key had for an id. */
+function signerId(teamId: string, key: ApnsKey): string {
+  return `${teamId}:${key.keyId}:${key.fingerprint}`;
+}
+
 const tokenCache = new Map<string, { token: string; issuedAt: number }>();
 
 function base64url(value: string | Buffer): string {
@@ -58,7 +64,7 @@ function base64url(value: string | Buffer): string {
 
 /** ES256 provider token: header `{alg, kid}`, claims `{iss: teamId, iat}`. */
 export function providerToken(teamId: string, key: ApnsKey, now = Date.now()) {
-  const cacheKey = `${teamId}:${key.keyId}`;
+  const cacheKey = signerId(teamId, key);
   const cached = tokenCache.get(cacheKey);
   if (cached && now - cached.issuedAt < TOKEN_TTL_MS) return cached.token;
   const header = base64url(JSON.stringify({ alg: 'ES256', kid: key.keyId }));
@@ -76,48 +82,75 @@ export function providerToken(teamId: string, key: ApnsKey, now = Date.now()) {
 
 /** Drop a token Apple reported as expired so the next attempt re-signs. */
 export function invalidateProviderToken(teamId: string, key: ApnsKey) {
-  tokenCache.delete(`${teamId}:${key.keyId}`);
+  tokenCache.delete(signerId(teamId, key));
 }
 
-const sessions = new Map<string, ClientHttp2Session>();
+/**
+ * APNs ties a connection to the team and key of its first push and refuses
+ * any other on it (`UnrelatedKeyIdInToken`), so each key has its own.
+ */
+type Connection = {
+  client: ClientHttp2Session;
+  /** Requests without an outcome yet. */
+  pending: number;
+  /** Takes no new requests, and closes after its last one. */
+  retired: boolean;
+};
+const connections = new Map<string, Connection>();
 
-function session(
-  origin: string,
-  options?: http2.SecureClientSessionOptions,
-): ClientHttp2Session {
-  const existing = sessions.get(origin);
-  if (existing && !existing.closed && !existing.destroyed) return existing;
-  const created = http2.connect(origin, options);
+function connection({
+  origin,
+  teamId,
+  key,
+  connectOptions,
+}: ApnsSendRequest): Connection {
+  const id = `${origin} ${signerId(teamId, key)}`;
+  const existing = connections.get(id);
+  if (existing && !existing.client.closed && !existing.client.destroyed)
+    return existing;
+  const client = http2.connect(origin, connectOptions);
+  const created: Connection = { client, pending: 0, retired: false };
   const forget = () => {
-    if (sessions.get(origin) === created) sessions.delete(origin);
+    if (connections.get(id) === created) connections.delete(id);
   };
-  created.on('close', forget);
-  created.on('error', forget);
-  created.on('goaway', forget);
-  created.unref();
-  sessions.set(origin, created);
+  client.on('close', forget);
+  client.on('error', forget);
+  client.on('goaway', forget);
+  client.unref();
+  connections.set(id, created);
   return created;
 }
 
-/** Close cached sessions (process shutdown and tests). */
+/** A request has its outcome; the last one lets go of the connection. */
+function release(current: Connection) {
+  current.pending -= 1;
+  if (current.pending > 0) return;
+  current.client.unref();
+  if (current.retired) current.client.close();
+}
+
+/**
+ * Close cached sessions once their requests finish. Apple asks for this when
+ * a key is replaced or revoked, or an app is added to a team or moves to
+ * another: an open connection keeps the topics it started with.
+ *
+ * `close()` on a session that is still connecting fails the requests waiting
+ * on it, so a session with requests is closed by the last of them.
+ */
 export function closeApnsSessions() {
-  for (const current of sessions.values()) current.close();
-  sessions.clear();
+  for (const current of connections.values()) {
+    current.retired = true;
+    if (current.pending === 0) current.client.close();
+  }
+  connections.clear();
 }
 
 export function sendApnsRequest(
   request: ApnsSendRequest,
 ): Promise<ApnsSendResult> {
   return new Promise((resolve, reject) => {
-    let client: ClientHttp2Session;
-    try {
-      client = session(request.origin, request.connectOptions);
-    } catch (error) {
-      reject(error);
-      return;
-    }
-    client.ref();
-    const stream = client.request({
+    const current = connection(request);
+    const stream = current.client.request({
       ':method': 'POST',
       ':path': `/3/device/${request.deviceToken}`,
       authorization: `bearer ${providerToken(request.teamId, request.key)}`,
@@ -129,13 +162,15 @@ export function sendApnsRequest(
       'apns-expiration': String(Math.floor(request.expiresAt.getTime() / 1000)),
       'content-type': 'application/json',
     });
+    current.pending += 1;
+    current.client.ref();
     let status = 0;
     let settled = false;
     const chunks: Buffer[] = [];
     const fail = (error: Error) => {
       if (settled) return;
       settled = true;
-      client.unref();
+      release(current);
       reject(error);
     };
     stream.setTimeout(REQUEST_TIMEOUT_MS, () => {
@@ -171,7 +206,7 @@ export function sendApnsRequest(
           reason = text.slice(0, 200);
         }
       }
-      client.unref();
+      release(current);
       resolve({ status, reason });
     });
     stream.end(request.payload);

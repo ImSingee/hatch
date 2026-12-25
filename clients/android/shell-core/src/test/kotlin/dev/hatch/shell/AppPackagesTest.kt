@@ -114,8 +114,8 @@ class AppPackagesTest {
     @Test
     fun tellsWhetherARunningBuildIsRevoked() = runTest {
         val (packages, trust) = packages()
-        packages.open()
-        val running = RunningPackage("a1", 1)
+        val running = packages.open().running
+        assertEquals("a1" to 1, running.appId to running.build)
         assertFalse(packages.revoked(running))
         val kept = File(root, "apps/a1/1.nshpkg")
         val bytes = kept.readBytes()
@@ -296,6 +296,38 @@ class AppPackagesTest {
         File(roots, "in-the-way").writeText("x")
         assertEquals("package_unavailable", code { packages.open() })
         assertEquals(1, changes)
+    }
+
+    /**
+     * The instance signs a build again after its key was revoked, and an
+     * open downloads it: what runs is still the revoked one, though the file
+     * of its build number passes now.
+     */
+    @Test
+    fun aBuildSignedAgainDoesNotClearTheOneThatRuns() = runTest {
+        val (packages, _) = packages()
+        val running = packages.open().running
+        source.trust.revoke("k1")
+        source.pkg = source.pkg.copy(key = "k2")
+        val again = packages.open().running
+        assertEquals(running.build, again.build)
+        assertTrue(packages.revoked(running))
+        assertFalse(packages.revoked(again))
+    }
+
+    /** Trust that revokes nothing new and could not be kept (a full disk) ends no App and checks nothing. */
+    @Test
+    fun trustThatRevokesNothingNewIsNotReportedWhenKeepingItFails() = runTest {
+        var changes = 0
+        val (packages, _) = packages { changes += 1 }
+        packages.open()
+        val roots = File(root, "instance/trust/roots.json")
+        roots.delete()
+        roots.mkdirs()
+        File(roots, "in-the-way").writeText("x")
+        assertEquals("package_unavailable", code { packages.open() })
+        assertEquals(0, revocations.size)
+        assertEquals(0, changes)
     }
 
     /** A load stopped once its new package opened (an engine stopped, a sign-out) leaves no package open. */

@@ -22,7 +22,8 @@ pub const DEFAULT_BACKGROUND_MINUTES: u32 = 5;
 #[derive(Debug)]
 pub struct RunLedger {
     limit: usize,
-    background: Duration,
+    /// `None`: an App off screen never stops for it.
+    background: Option<Duration>,
     /// Running Apps in the order they started.
     running: Vec<String>,
     shown_at: HashMap<String, u64>,
@@ -36,7 +37,7 @@ impl RunLedger {
     pub fn new(limit: usize) -> Self {
         Self {
             limit: limit.max(1),
-            background: minutes(DEFAULT_BACKGROUND_MINUTES),
+            background: Some(minutes(DEFAULT_BACKGROUND_MINUTES)),
             running: Vec::new(),
             shown_at: HashMap::new(),
             hidden_at: HashMap::new(),
@@ -46,7 +47,14 @@ impl RunLedger {
     }
 
     pub fn set_background_minutes(&mut self, minutes_off_screen: u32) {
-        self.background = minutes(minutes_off_screen);
+        if self.background.is_some() {
+            self.background = Some(minutes(minutes_off_screen));
+        }
+    }
+
+    /// From now on no App stops for being off screen.
+    pub fn keep_off_screen(&mut self) {
+        self.background = None;
     }
 
     fn tick(&mut self) -> u64 {
@@ -128,7 +136,9 @@ impl RunLedger {
     /// returns them with when the next waiting App is due (`None` when none
     /// waits).
     pub fn stop_waiting(&mut self, now: Instant) -> (Vec<String>, Option<Instant>) {
-        let background = self.background;
+        let Some(background) = self.background else {
+            return (Vec::new(), None);
+        };
         let expired: Vec<String> = self
             .running
             .iter()

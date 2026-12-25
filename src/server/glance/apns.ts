@@ -12,7 +12,12 @@ import {
   type ApnsSendRequest,
   type ApnsSendResult,
 } from '../notifications/apns/client';
-import { getApnsCredentials } from '../notifications/apns/credentials';
+import {
+  apnsSender,
+  loadApnsCredentials,
+  type ApnsCredentialSet,
+  type ApnsDevice,
+} from '../notifications/apns/store';
 
 /** A Live Activity push iOS no longer wants after this long. */
 const LIVE_ACTIVITY_PUSH_EXPIRY_MS = 60 * 60_000;
@@ -25,10 +30,8 @@ export type GlancePushDeps = {
   now?: () => Date;
 };
 
-export type GlancePushTarget = {
-  token: string;
-  environment: NotificationApnsEnvironment;
-};
+/** A token with the app (`topic`, null for the default one) it belongs to. */
+export type GlancePushTarget = ApnsDevice & { token: string };
 
 export type GlancePushOutcome = 'sent' | 'dead' | 'failed';
 
@@ -42,20 +45,28 @@ export async function sendLiveActivityPushes(
   const origins = deps.origins ?? APNS_ORIGINS;
   const now = deps.now ?? (() => new Date());
   if (targets.length === 0) return [];
-  let credentials: ReturnType<typeof getApnsCredentials>;
+  let credentials: ApnsCredentialSet;
   try {
-    credentials = getApnsCredentials();
+    credentials = await loadApnsCredentials();
   } catch (error) {
-    console.error('[glance] APNs is misconfigured:', error);
+    console.error('[glance] Reading the APNs credentials failed:', error);
     return targets.map(() => 'failed');
   }
-  const { teamId, topic } = credentials;
+  /** One warning per reason, however many devices share it. */
+  const warned = new Set<string>();
 
   const pushOne = async (
     target: GlancePushTarget,
   ): Promise<GlancePushOutcome> => {
-    const key = credentials.keys[target.environment];
-    if (!teamId || !key) return 'failed';
+    const sender = apnsSender(credentials, target);
+    if ('error' in sender) {
+      if (!warned.has(sender.error)) {
+        warned.add(sender.error);
+        console.warn(`[glance] Live Activity push not sent: ${sender.error}`);
+      }
+      return 'failed';
+    }
+    const { teamId, key, topic } = sender;
     const request: ApnsSendRequest = {
       origin: origins[target.environment],
       teamId,

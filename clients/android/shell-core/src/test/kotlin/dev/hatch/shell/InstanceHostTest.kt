@@ -507,12 +507,6 @@ class InstanceHostTest {
         assertEquals(0, listed(host()).size)
     }
 
-    /** Holds the revocation of [token] until the returned gate opens. */
-    /**
-     * A sign-in begun while a sign-out deletes what the Apps kept waits for
-     * the sign-out: no App of the new session writes before the data went,
-     * and no engine gets the old session meanwhile.
-     */
     @Test
     fun knowsWhetherAnySavedInstanceIsSignedIn() = runTest {
         val host = host()
@@ -526,10 +520,17 @@ class InstanceHostTest {
         }
         assertTrue(host.expire(other, "token-2"))
         assertTrue(host.anySignedIn)
+        val heard = mutableListOf<Boolean>()
+        delegate.onSignedOut = { heard += host.anySignedIn }
         host.signOut(origin)
-        assertFalse(host.anySignedIn)
+        assertEquals(listOf(false), heard)
     }
 
+    /**
+     * A sign-in begun while a sign-out deletes what the Apps kept waits for
+     * the sign-out: no App of the new session writes before the data went,
+     * and no engine gets the old session meanwhile.
+     */
     @Test
     fun aSignInBegunWhileASignOutCleansUpWaitsForIt() = runTest {
         val host = host()

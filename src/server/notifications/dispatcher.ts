@@ -15,6 +15,7 @@ import type {
 } from './contract';
 import { deliverAnswerToAgent } from './agent-answers';
 import { MAX_DELIVERY_RESULT } from './contract';
+import { sameApnsApp } from './apns/store';
 import type {
   DeliveryAdapter,
   DeliveryOutcome,
@@ -358,8 +359,14 @@ export async function recordOutcome(
       .where(
         and(
           eq(schema.notificationDestinations.id, destinationId),
-          effect.ifApnsToken
-            ? eq(schema.notificationDestinations.apnsToken, effect.ifApnsToken)
+          effect.ifApns
+            ? and(
+                eq(
+                  schema.notificationDestinations.apnsToken,
+                  effect.ifApns.token,
+                ),
+                sameApnsApp(effect.ifApns.topic),
+              )
             : undefined,
         ),
       );

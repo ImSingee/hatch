@@ -568,8 +568,10 @@ official app's credentials ship in `apns/shared-credentials.ts`: Apple
 _topic-specific_ keys restricted to `app.hatch.mobile`, one per environment.
 `HATCH_APNS_TEAM_ID`, `HATCH_APNS_TOPIC` and
 `HATCH_APNS_{PRODUCTION,SANDBOX}_{KEY_ID,PRIVATE_KEY}` replace them as a whole
-for instances that ship their own iOS build. Settings shows which source is in
-use and the last credential error.
+for instances that ship their own iOS build. Either way this is the instance's
+_default_ credential. Settings shows which source is in use and what is wrong
+with it. iOS apps with other bundle ids have keys of their own, stored in the
+database ([below](#keys-for-other-ios-apps)).
 
 What the shared key does and does not protect:
 
@@ -611,6 +613,67 @@ payload within 4 KiB, then the URL is dropped, then the title is shortened;
 the full text stays in the app's notification detail. When the URL opens on
 tap (`ao: true` in the encrypted content), the title is shortened before the
 URL is dropped, and dropping the URL always drops `ao`.
+
+### Keys for other iOS apps
+
+An iOS app built under another bundle id, such as a standalone build of one
+App, is signed by the deployer's Apple account, and only a key of that team can
+push to it. `apns_credentials` holds those keys (`apns/store.ts`): topic (the
+bundle id), team, key id, the `.p8` key and the APNs environments it serves.
+Members manage them in Settings → Notifications → iOS push keys or with
+`hatch notification apns-credential list|add|replace|delete`.
+
+**What the deployer needs.** In the Apple developer account: an App ID for the
+bundle id with Push Notifications on, and an APNs key (`.p8`; Apple offers the
+download once) that is team-wide or limited to that bundle id. A key may
+serve one environment, Sandbox or Production, or both; tick what Apple shows
+for it. TestFlight, ad hoc and App Store builds use production, builds run from
+Xcode use sandbox. A team-wide key can be added for several bundle ids, once
+for each.
+
+**Which key signs a push.** `RegisterDevice` carries the app's bundle id as
+`apns_topic`, without a push-type suffix, and it is stored on the device. An
+app that sends none (every one up to 0.1.7) is taken for the default
+credential's app, whichever that is now, so the column stays null. For the
+device's topic and APNs environment, delivery takes the stored key, else the
+default credential when it is for that topic. A stored key for the default's
+own app therefore comes first, in its environments only; the list marks the
+default as not used there, and deleting the stored key brings it back. Sending
+the default's topic and sending none mean the same app, also when a device
+changes from one to the other. Notifications go to the topic
+itself, Live Activities to `<topic>.push-type.liveactivity`, signed with the
+same key.
+
+A bundle id belongs to one Apple team, so the topic alone decides and devices
+do not send their team; the team is kept with the key because the provider
+token names it. A topic has at most one key per environment (two partial
+unique indexes), and a second team for a topic is refused.
+
+**A device without a key** fails its own deliveries, naming the topic and
+environment, and no others. It stays enabled. Settings and `hatch notification
+destination list` mark it (`push_credential`: `no_credential`,
+`no_environment_key`, or `misconfigured` when the `HATCH_APNS_*` settings it
+relies on are invalid). In a Live Activity's `delivery.ios` it counts as
+failed, and the server logs the reason.
+
+**Replacing a key** changes the key and, when given, its team (after an app
+transfer) or environments; the bundle id is fixed. An app with separate
+production and sandbox keys needs both replaced after a transfer. **Deleting**
+one keeps the app's devices with their routes and groups, because only the
+phone could register them again. Their pushes fail until the app has a key, and
+then work without the phone doing anything. Failed deliveries are not sent
+again on their own (`hatch notification retry`). Either change clears the
+credential error recorded on the devices concerned.
+
+The private key is encrypted with the platform `SECRET` like the other stored
+secrets, bound to its row, and no API, CLI output or log carries it. The
+default credential is not copied into the table: it stays in the code or the
+environment, and is listed read-only.
+
+APNs ties a connection to the team and key of its first push, so the client
+keeps one connection for each key. After any change of keys it takes them all
+out of use and closes each once the pushes on it have finished, also those
+still waiting for it to open.
 
 ### Priority on the phone
 
@@ -821,6 +884,9 @@ A Run has no user, so its group and destination sends are recorded as source
 There is no Agent tool: new platform capabilities ship as CLI commands only.
 `RegisterDevice`, `UnregisterDevice` and `GetCurrentDevice` act on the device
 of the calling native login session, so they require a user session.
+`ListApnsCredentials`, `CreateApnsCredential`, `ReplaceApnsCredential` and
+`DeleteApnsCredential` manage the stored APNs keys; `GetApnsStatus` reports the
+default credential only.
 `RespondToNotification` answers as the calling user (a Run, which has no user,
 answers as `Hatch Agent`), and response routes have their own CRUD
 (`ListResponseRoutes`, `CreateResponseRoute`, …).

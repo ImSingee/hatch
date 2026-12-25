@@ -1,4 +1,4 @@
-import { Text, View, computed } from 'nsh';
+import { Text, View, cleanup, computed, effect, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { TextView } from 'nsh/base';
 import { If } from '../core/control';
@@ -23,9 +23,10 @@ function drawn(block: Block): boolean {
 }
 
 /** `markdown` as plain text; `null` when it cannot be shown as Markdown:
- * NSH's reader fails on some texts (`- <!--`, then `1. a`) and on blocks
- * nested past 64, and reads others as nothing (a comment, a link's
- * definition alone). While it streams in, a text may start as nothing. */
+ * NSH's reader fails on some texts (`- <!--`, then `1. a`) and on what nests
+ * too deep (from about 15 lists or 30 quotes in each other), and reads others
+ * as nothing (a comment, a link's definition alone). While it streams in, a
+ * text may start as nothing. */
 export function markdownText(
   markdown: string,
   streaming = false,
@@ -44,6 +45,35 @@ export function markdownText(
   }
 }
 
+/** How often a text that streams in is looked at, in milliseconds. */
+const LOOK = 500;
+
+/** Whether `markdown` can be shown as Markdown. Reading all of it for each
+ * piece that arrives would cost more than showing it, so a text that streams
+ * in is looked at now and then, and once more when it ends: until then the
+ * view keeps what it showed of a text it cannot read. */
+function readableAsMarkdown(
+  markdown: () => string,
+  streaming: () => boolean,
+): () => boolean {
+  const look = () =>
+    untracked(() => markdownText(markdown(), streaming()) !== null);
+  const soFar = signal(look());
+  let next: ReturnType<typeof setTimeout> | undefined;
+  effect(() => {
+    markdown();
+    if (!streaming()) return;
+    next ??= setTimeout(() => {
+      next = undefined;
+      soFar.set(look());
+    }, LOOK);
+  });
+  cleanup(() => clearTimeout(next));
+  return computed(() =>
+    streaming() ? soFar() : markdownText(markdown()) !== null,
+  );
+}
+
 /** Markdown an Agent wrote; where it cannot be shown, its source: never
  * nothing. */
 export function ChatMarkdown(props: {
@@ -57,8 +87,9 @@ export function ChatMarkdown(props: {
   selectable?: boolean;
   onLinkPress?: (url: string) => void;
 }): JSX.Element {
-  const readable = computed(
-    () => markdownText(props.markdown, props.streaming === true) !== null,
+  const readable = readableAsMarkdown(
+    () => props.markdown,
+    () => props.streaming === true,
   );
   return (
     <If
@@ -71,7 +102,6 @@ export function ChatMarkdown(props: {
     >
       <TextView
         class={props.class}
-        // Never a text the reader fails on, whichever updates first.
         markdown={readable() ? props.markdown : ''}
         options={{ streaming: props.streaming === true }}
         classes={{ root: props.root }}

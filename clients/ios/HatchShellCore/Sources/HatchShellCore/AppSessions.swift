@@ -201,14 +201,17 @@ extension AppSessionRunner {
 }
 
 /// A native App's package as a session runs it: its file in the cache
-/// (`AppPackages`) is checked again when a key is revoked.
+/// (`AppPackages`) is checked again when a key is revoked, if it is still the
+/// one of `sha256` (the instance may sign a build again).
 public struct RunningPackage: Equatable, Sendable {
     public let appId: String
     public let build: Int
+    public let sha256: String
 
-    public init(appId: String, build: Int) {
+    public init(appId: String, build: Int, sha256: String) {
         self.appId = appId
         self.build = build
+        self.sha256 = sha256
     }
 }
 
@@ -319,6 +322,9 @@ public final class AppSessions {
     private var timer: Task<Void, Never>?
     /// Ended for good (the engine stops, or the user signed out).
     public private(set) var stopped = false
+    /// How many revocations came, and what the last one refuses.
+    private var revocations = 0
+    private var refuses: (RunningPackage) async -> Bool = { _ in false }
     /// The NSH theme every session gets.
     public private(set) var theme: Any?
 
@@ -421,6 +427,7 @@ public final class AppSessions {
             starting.remove(id)
             endedWhileStarting[id] = nil
         }
+        let before = revocations
         do {
             runner = try await launch(events)
         } catch let failure as AppOpenFailure where !stopped {
@@ -430,6 +437,7 @@ public final class AppSessions {
             if stopped { return Self.answer(AppOpenFailure.signedOut("Signed out.")) }
             return Self.answer(AppOpenFailure(AppOpenFailure.packageUnavailable, String(describing: error)))
         }
+        let revoked = await isRevoked(runner, since: before)
         // The engine stopped while it started: answered to no one.
         guard !stopped else {
             runner.stop()
@@ -441,6 +449,11 @@ public final class AppSessions {
             runner.stop()
             return Self.answer(
                 AppOpenFailure(AppOpenFailure.packageUnavailable, "The App ended as it started (\(reason))."))
+        }
+        guard !revoked else {
+            runner.stop()
+            return Self.answer(
+                AppOpenFailure(AppOpenFailure.packageUnavailable, "The App's package was revoked as it started."))
         }
         sessions[id] = Session(id: id, key: key, runner: runner, widget: widget)
         byKey[key] = id
@@ -556,13 +569,28 @@ public final class AppSessions {
 
     /// Ends the sessions whose package `revoked` refuses now: a revoked
     /// package must not keep the user's session. The UI offers to open the
-    /// App again, and that open says why it is refused.
-    public func endRevoked(_ revoked: (RunningPackage) async -> Bool) async {
+    /// App again, and that open says why it is refused. An App that opens
+    /// meanwhile is asked about before it becomes a session.
+    public func endRevoked(_ revoked: @escaping (RunningPackage) async -> Bool) async {
+        revocations += 1
+        refuses = revoked
         for (id, session) in sessions {
             guard let package = session.runner.package, await revoked(package) else { continue }
             // One that ended meanwhile changes nothing: ids are not reused.
             end(id, reason: Reason.closed)
         }
+    }
+
+    /// Whether a revocation that came after the `before`th refuses what
+    /// `runner` runs: its package may have opened first.
+    private func isRevoked(_ runner: AppSessionRunner, since before: Int) async -> Bool {
+        guard let package = runner.package else { return false }
+        var asked = before
+        while asked != revocations {
+            asked = revocations
+            if await refuses(package) { return true }
+        }
+        return false
     }
 
     /// Ends every session (`signed_out` when the engine stops or the user
