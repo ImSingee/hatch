@@ -134,6 +134,17 @@ final class PushRegistrarTests: XCTestCase {
         XCTAssertEqual(announced, 0)
         XCTAssertTrue(platform.records.isEmpty)
         XCTAssertTrue(platform.shared.isEmpty)
+
+        // The same, and the instance did not confirm it is off again: the
+        // next launch asks for that.
+        account.unregisterFails = true
+        _ = await registrar.enable(origin, account: account)
+        XCTAssertEqual(platform.records[origin]?.disabling, true)
+        XCTAssertTrue(platform.shared.isEmpty)
+        account.unregisterFails = false
+        await registrar.refresh(origin, account: account)
+        XCTAssertEqual(account.unregistered, 3)
+        XCTAssertNil(platform.records[origin])
     }
 
     func testReadsTheAppTheInstanceLimitedTheDeviceTo() async throws {
