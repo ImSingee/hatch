@@ -456,7 +456,9 @@ final class GlanceActionTests: XCTestCase {
         XCTAssertFalse(runs.gate.tryAcquire("a"))
         first.cancel()
         _ = await first.value
-        XCTAssertTrue(runs.gate.tryAcquire("a"))
+        // The engine may still be handed over when the run returns.
+        let free = await Self.eventually(within: 2) { runs.gate.tryAcquire("a") }
+        XCTAssertTrue(free)
     }
 
     func testATapGivenUpWhileItWaitsNeverStartsAndTakesNoTurn() async {

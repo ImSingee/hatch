@@ -2,7 +2,9 @@
  * Files the user hands the app without a picker: pasted into a field or
  * dropped on a view. Bytes come as `File`s (a screenshot, an image out of
  * a page), files of a file manager as `file:` URLs, which NSH lets the app
- * read once its handler got them.
+ * read once its handler got them. On Windows NSH reads no bytes out of a
+ * drop: an image dragged from a browser does not arrive there, a copied one
+ * does.
  */
 import { Buffer } from 'buffer';
 import { readFile, stat } from 'fs/promises';

@@ -1,6 +1,6 @@
 //! The installed app on Windows: a directory of its own that holds what
-//! `scripts/bundle-windows.ps1` puts there, the program and a file that
-//! names the app. An update replaces everything in it but the uninstaller's
+//! `scripts/bundle-windows.ps1` puts there: the program, a picture for its
+//! notifications and a file that names the app. An update replaces everything in it but the uninstaller's
 //! files (`scripts/installer-windows.iss`).
 
 use hatch_desktop_core::updates::App;
@@ -14,6 +14,9 @@ use windows_registry::{CURRENT_USER, Key};
 
 /// What macOS has in the bundle's `Info.plist`: `{"id": "<bundle id>"}`.
 const NAMES: &str = "hatch.json";
+
+/// The app's icon, as notifications want it (`win_notices.rs`).
+pub const ICON: &str = "Hatch.png";
 
 /// Where Windows lists what is installed for the user.
 const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
@@ -95,6 +98,7 @@ fn holds_only_the_app(app: &App) -> Result<(), String> {
         // What an earlier update left goes in any case. The updater knows it
         // by these letters, not by capitals.
         let ours = name == NAMES
+            || name.eq_ignore_ascii_case(ICON)
             || name == program
             || shown.contains(".nsh-updater-old-")
             || is_uninstaller(&name);
@@ -186,6 +190,7 @@ mod tests {
         assert_eq!((&app.root, &app.executable), (&root, &program));
         assert_eq!(id_in(&root).as_deref(), Some("app.hatch.desktop"));
         for name in [
+            ICON,
             "unins000.dat",
             "UNINS001.EXE",
             ".nsh-updater-old-7-hatch-desktop.exe",

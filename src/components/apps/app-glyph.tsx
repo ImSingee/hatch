@@ -1,5 +1,5 @@
 import { type CSSProperties, useState } from 'react';
-import { TILE_COLORS } from '~/ui/theme';
+import { appMonogram } from '~lib/app-monogram';
 import classes from './app-glyph.module.css';
 import { appIconUrl, useAppIconKey, useHasAppIcons } from './use-app-icon';
 
@@ -9,20 +9,6 @@ import { appIconUrl, useAppIconKey, useHasAppIcons } from './use-app-icon';
  * a stable seed (the app id) so it never shifts when an app is renamed, and it
  * is one of the design tokens' tile fills, which all carry white text.
  */
-
-function hash(seed: string): number {
-  let h = 0;
-  for (let i = 0; i < seed.length; i += 1) {
-    h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-  }
-  return h;
-}
-
-function initialOf(name: string): string {
-  const trimmed = name.trim();
-  if (!trimmed) return '?';
-  return Array.from(trimmed)[0].toUpperCase();
-}
 
 type GlyphProps = {
   name: string;
@@ -78,15 +64,15 @@ function AppIconGlyph(props: GlyphProps) {
 }
 
 function Monogram({ name, seed, size = 'md' }: GlyphProps) {
-  const tile = TILE_COLORS[hash(seed ?? name) % TILE_COLORS.length];
+  const { initial, color } = appMonogram(name, seed);
   return (
     <span
       className={classes.glyph}
       data-size={size}
       aria-hidden
-      style={{ '--glyph-bg': tile } as CSSProperties}
+      style={{ '--glyph-bg': color } as CSSProperties}
     >
-      {initialOf(name)}
+      {initial}
     </span>
   );
 }

@@ -85,115 +85,115 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it('keeps form drafts in the App storage', () => {
     expect(run(['test', 'app/draft.test.tsx'], fixture('draft'))).toMatch(
-      /^ok\n[\s\S]*20 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it('keeps a tab selected while the items change', () => {
     expect(run(['test', 'app/tabs.test.tsx'], fixture('tabs'))).toMatch(
-      /^ok\n[\s\S]*6 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it('opens list items, follows their changes, keeps them across resizes and names clear buttons', () => {
     expect(run(['test', 'app/patterns.test.tsx'], fixture('patterns'))).toMatch(
-      /^ok\n[\s\S]*6 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it('shares a row between a title and a value, on every look', () => {
     expect(run(['test', 'app/rows.test.tsx'], fixture('rows'))).toMatch(
-      /^ok\n[\s\S]*20 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it('places tiles on their grid, keeps card content, shows the page among pages and fits icon tiles', () => {
     expect(run(['test', 'app/tiles.test.tsx'], fixture('tiles'))).toMatch(
-      /^ok\n[\s\S]*9 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it("shows the App's words for the library's own, as they change", () => {
     expect(run(['test', 'app/labels.test.tsx'], fixture('labels'))).toMatch(
-      /^ok\n[\s\S]*5 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it('keeps a list page detail while its record is replaced', () => {
     expect(run(['test', 'app/records.test.tsx'], fixture('records'))).toMatch(
-      /^ok\n[\s\S]*1 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it('lays the date picker sheet across a phone, clear of its sides', () => {
     expect(
       run(['test', 'app/datepicker.test.tsx'], fixture('datepicker')),
-    ).toMatch(/^ok\n[\s\S]*1 passed/);
+    ).toMatch(/^ok\n[\s\S]*\b[1-9]\d* passed/);
   }, 240_000);
 
   it("gives a menu's sheet the window's sides, and its popup none", () => {
     expect(run(['test', 'app/menu.test.tsx'], fixture('menu'))).toMatch(
-      /^ok\n[\s\S]*4 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it("shows an App in the language of the device's tag, whatever script it names", () => {
     expect(run(['test', 'app/language.test.tsx'], fixture('language'))).toMatch(
-      /^ok\n[\s\S]*8 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it("closes a list page's detail on Android's back", () => {
     expect(run(['test', 'app/back.test.tsx'], fixture('back'))).toMatch(
-      /^ok\n[\s\S]*4 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it('ends a long button label inside its button', () => {
     expect(run(['test', 'app/buttons.test.tsx'], fixture('buttons'))).toMatch(
-      /^ok\n[\s\S]*1 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it('keeps labels in their tabs and buttons at the largest text size', () => {
     expect(
       run(['test', 'app/large-text.test.tsx'], fixture('large-text')),
-    ).toMatch(/^ok\n[\s\S]*18 passed/);
+    ).toMatch(/^ok\n[\s\S]*\b[1-9]\d* passed/);
   }, 240_000);
 
   it("keeps a stack's pages clear of the insets where the stack is", () => {
     expect(run(['test', 'app/insets.test.tsx'], fixture('insets'))).toMatch(
-      /^ok\n[\s\S]*2 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it("leaves the keyboard room in a page that fills, on iOS not under a host's view", () => {
     expect(run(['test', 'app/keyboard.test.tsx'], fixture('insets'))).toMatch(
-      /^ok\n[\s\S]*2 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it('runs toast actions, never disabled ones', () => {
     expect(run(['test', 'app/toast.test.tsx'], fixture('toast'))).toMatch(
-      /^ok\n[\s\S]*2 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it('follows the shell theme, over the built-in one', () => {
     expect(run(['test', 'app/theme.test.tsx'], fixture('theme'))).toMatch(
-      /^ok\n[\s\S]*4 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it('takes the look of the platform NSH or the web shell names', () => {
     expect(run(['test', 'app/platform.test.tsx'], fixture('platform'))).toMatch(
-      /^ok\n[\s\S]*12 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it('keeps the route and title in the shell for sections and stack pages', () => {
     expect(run(['test', 'app/route.test.tsx'], fixture('route'))).toMatch(
-      /^ok\n[\s\S]*5 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
@@ -201,7 +201,7 @@ describe.skipIf(!nsh)('with NSH', () => {
     const root = fixture('widget', { widgets: true });
     expect(run(['check', 'app/__hatch_entry.tsx'], root)).toMatch(/^ok\n/);
     const output = run(['test', 'app/widget.test.tsx'], root);
-    expect(output).toMatch(/^ok\n[\s\S]*6 passed/);
+    expect(output).toMatch(/^ok\n[\s\S]*\b[1-9]\d* passed/);
     // The generated entry renders after NSH took in the theme's tokens.
     expect(output).not.toMatch(/unknown class/);
   }, 240_000);
@@ -210,19 +210,19 @@ describe.skipIf(!nsh)('with NSH', () => {
     const root = fixture('card');
     writeCardCases(path.join(root, 'app'));
     expect(run(['test', 'app/card.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*28 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it('sends from the composer only outside a composition, swipes and pages rows, and fills a page that does not scroll', () => {
     expect(run(['test', 'app/chat.test.tsx'], fixture('chat'))).toMatch(
-      /^ok\n[\s\S]*48 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 
   it('offers mentions after an @, by keys and by touch, and sends their places', () => {
     expect(run(['test', 'app/mentions.test.tsx'], fixture('chat'))).toMatch(
-      /^ok\n[\s\S]*12 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);
 

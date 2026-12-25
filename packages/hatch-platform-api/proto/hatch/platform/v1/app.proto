@@ -76,6 +76,19 @@ service AppService {
   rpc GetAppIcon(GetAppIconRequest) returns (GetAppIconResponse);
   rpc SetAppIcon(SetAppIconRequest) returns (SetAppIconResponse);
   rpc ClearAppIcon(ClearAppIconRequest) returns (ClearAppIconResponse);
+  // The App's home-screen page: whether it is on, its address and picture.
+  rpc GetAppShortcut(GetAppShortcutRequest) returns (GetAppShortcutResponse);
+  // Turn the page on. One that is on already keeps its address.
+  rpc EnableAppShortcut(EnableAppShortcutRequest) returns (EnableAppShortcutResponse);
+  // Give the page a new address. Icons already on a home screen stop working
+  // for good. APP_SHORTCUT_OFF when the page is off.
+  rpc RotateAppShortcut(RotateAppShortcutRequest) returns (RotateAppShortcutResponse);
+  // Turn the page off and forget its address: icons already on a home screen
+  // stop working for good, also after it is turned on again.
+  rpc DisableAppShortcut(DisableAppShortcutRequest) returns (DisableAppShortcutResponse);
+  // Give the page a picture of its own, whether it is on or off.
+  rpc SetAppShortcutIcon(SetAppShortcutIconRequest) returns (SetAppShortcutIconResponse);
+  rpc ClearAppShortcutIcon(ClearAppShortcutIconRequest) returns (ClearAppShortcutIconResponse);
   // Tasks of the active deployment with their triggers and current load.
   rpc ListAppTasks(ListAppTasksRequest) returns (ListAppTasksResponse);
   // Validate input and queue a manual run. Invalid input is recorded as a
@@ -782,6 +795,97 @@ message ClearAppIconRequest {
 
 message ClearAppIconResponse {
   AppIcon icon = 1;
+}
+
+// The page an App's icon on a phone's home screen opens. It answers without a
+// session and shows the App's name, slug and picture; it gives access to
+// nothing, so its address is not a secret.
+message AppShortcut {
+  bool enabled = 1;
+  // Address of the page on the instance's public origin; unset while it is off.
+  optional string url = 2;
+  // "shortcut" (its own picture), "app" (the App's icon) or "monogram" (the
+  // first letter of the App's name).
+  string icon_source = 3;
+  // Path of the 256-pixel PNG, readable without a session; unset while the
+  // page is off.
+  optional string icon_path = 4;
+}
+
+message GetAppShortcutRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message GetAppShortcutResponse {
+  AppShortcut shortcut = 1;
+}
+
+message EnableAppShortcutRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message EnableAppShortcutResponse {
+  AppShortcut shortcut = 1;
+}
+
+message RotateAppShortcutRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message RotateAppShortcutResponse {
+  AppShortcut shortcut = 1;
+}
+
+message DisableAppShortcutRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message DisableAppShortcutResponse {
+  AppShortcut shortcut = 1;
+}
+
+message SetAppShortcutIconRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  oneof source {
+    option (buf.validate.oneof).required = true;
+    // PNG, JPEG or WebP bytes; validated and re-encoded by the platform.
+    bytes image = 2 [(buf.validate.field).bytes = {
+      min_len: 1
+      max_len: 4194304
+    }];
+    // An unexpired candidate from ImageService/GenerateImages.
+    string candidate_id = 3 [(buf.validate.field).string.pattern = "^[a-f0-9]{32}$"];
+  }
+}
+
+message SetAppShortcutIconResponse {
+  AppShortcut shortcut = 1;
+}
+
+message ClearAppShortcutIconRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message ClearAppShortcutIconResponse {
+  AppShortcut shortcut = 1;
 }
 
 // A schedule that starts a task with a fixed input.

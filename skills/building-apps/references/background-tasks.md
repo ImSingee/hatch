@@ -98,8 +98,9 @@ export async function sendOutbox(deadline = Infinity) {
     const saved = await Storage.getItem(key);
     if (!saved) continue;
     const item = JSON.parse(saved) as Item;
-    // Keep a second to save what came of it; the rest goes next time.
-    const timeoutMs = Math.min(deadline - Date.now() - 1_000, 30_000);
+    // Keep a second to save what came of it; the rest goes next time. A
+    // slow item leaves time for those behind it.
+    const timeoutMs = Math.min(deadline - Date.now() - 1_000, 10_000);
     if (timeoutMs < 4_000) break;
     try {
       const answer = await notes.addNote(

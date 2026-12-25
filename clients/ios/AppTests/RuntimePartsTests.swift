@@ -96,9 +96,9 @@ final class RuntimePartsTests: XCTestCase {
         let widget = try XCTUnwrap(WidgetSurface(widgetId: "today", placementId: "p1", width: 4, height: 3))
         for (surface, offered) in [(nil, ["background-task"]), (widget, [])] as [(WidgetSurface?, [String])] {
             let runner = try NativeAppRunner(
-                package: package, running: Self.running(package), app: app, route: "", widget: surface,
-                instance: "https://hatch.example.test", origin: XCTUnwrap(URL(string: "https://hatch.example.test")), token: "test",
-                transport: NoNetwork(), accountDirectory: directory, cacheRoot: directory, offered: HatchHost.shared.glance.offered,
+                package: package, running: Self.running(package), app: app, route: "", widget: surface, instance: "https://hatch.example.test",
+                origin: XCTUnwrap(URL(string: "https://hatch.example.test")), token: "test", transport: NoNetwork(),
+                accountDirectory: directory, cacheRoot: directory, offered: HatchHost.shared.glance.offered,
                 shell: NativeAppRunner.Shell(
                     themeJSON: { nil }, unauthorized: {}, describe: { nil }, navigate: { _, _ in }),
                 tasks: surface == nil ? HatchHost.shared.tasks : nil)

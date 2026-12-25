@@ -31,7 +31,7 @@ public final class GlanceTaps {
     private let openWaits: TimeInterval
     /// One turn per App.
     private let turns = TurnGate()
-    private var running: [String: [UUID: Task<GlanceActionOutcome, Never>]] = [:]
+    private var running: [String: [UUID: (appId: String, task: Task<GlanceActionOutcome, Never>)]] = [:]
     /// The taps that run with no window, by instance and App.
     private var windowless: [String: Task<GlanceActionOutcome, Never>] = [:]
 
@@ -46,18 +46,25 @@ public final class GlanceTaps {
         self.openWaits = openWaits
     }
 
-    /// Runs the tap on `origin`.
-    public func run(_ tap: GlanceActionRequest, on origin: String) async -> GlanceActionOutcome {
+    /// Runs the tap on `origin` once `ready` returned. It counts as at work
+    /// from the start: a session that ends while `ready` waits ends it too,
+    /// and the wait is part of the tap's time.
+    public func run(
+        _ tap: GlanceActionRequest, on origin: String, ready: @escaping @MainActor () async -> Void = {}
+    ) async -> GlanceActionOutcome {
         let request = GlanceActionRequest(
             appId: tap.appId, actionId: tap.actionId, source: tap.source, instance: origin)
         let id = UUID()
-        let task = Task { await perform(request, on: origin) }
+        let task = Task {
+            await ready()
+            return await perform(request, on: origin)
+        }
         var late = false
         let timer = after(timeout) {
             late = true
             task.cancel()
         }
-        running[origin, default: [:]][id] = task
+        running[origin, default: [:]][id] = (tap.appId, task)
         defer {
             timer.cancel()
             running[origin]?[id] = nil
@@ -79,9 +86,14 @@ public final class GlanceTaps {
         timer.cancel()
     }
 
+    /// Whether a tap of the App waits or runs.
+    public func atWork(_ origin: String, appId: String) -> Bool {
+        (running[origin] ?? [:]).values.contains { $0.appId == appId }
+    }
+
     /// The instance's session ends.
     public func endAll(_ origin: String) {
-        for task in (running[origin] ?? [:]).values { task.cancel() }
+        for tap in (running[origin] ?? [:]).values { tap.task.cancel() }
     }
 
     private static func key(_ origin: String, _ appId: String) -> String { "\(origin)\n\(appId)" }

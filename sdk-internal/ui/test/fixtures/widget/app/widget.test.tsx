@@ -112,3 +112,25 @@ test('says so when the App has no such widget', async () => {
     ).toBe(true);
   }
 });
+
+test('draws the ground of the card on Windows alone, in the theme of the host', async () => {
+  // NSH gives a view in another program a ground of its own there, white
+  // under a dark theme.
+  for (const surface of ['widget:beds', 'widget:paths']) {
+    for (const [platform, ground] of [
+      ['windows', '#22242c'],
+      ['macos', ''],
+      ['web', ''],
+    ] as const) {
+      const app = await open(ENTRY, {
+        platform,
+        host: { params: { surface }, handlers: REPORTS },
+      });
+      await app.host.send('hatch.theme', {
+        theme: { cssVars: { light: { card: '#22242c' } } },
+      });
+      const drawn = app.viewStyle('id:hatch-widget')?.backgroundColor;
+      expect(drawn ?? '').toMatch(ground ? new RegExp(`^${ground}`) : /^$/);
+    }
+  }
+});

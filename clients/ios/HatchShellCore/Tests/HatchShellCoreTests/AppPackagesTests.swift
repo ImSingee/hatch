@@ -23,6 +23,8 @@ final class AppPackagesTests: XCTestCase {
         var timeouts: [TimeInterval] = []
         /// Deployed anew while the package downloads.
         var deployedMeanwhile: String?
+        /// Why the instance no longer describes the App once that happened.
+        var undescribed: Error?
         var grants = NativeGrants.parse(nil)
 
         var app: AppDescription {
@@ -34,6 +36,7 @@ final class AppPackagesTests: XCTestCase {
         func describe(_ appId: String, timeout: TimeInterval) async throws -> AppDescription {
             calls.append("describe")
             timeouts.append(timeout)
+            if let undescribed, deployment == deployedMeanwhile { throw undescribed }
             return app
         }
 
@@ -219,6 +222,20 @@ final class AppPackagesTests: XCTestCase {
         source.deployedMeanwhile = "d9"
         _ = try await packages.openHeadless("a1", capability: BackgroundTasks.capability, source: source)
         XCTAssertEqual(source.timeouts, [6, 6, 6])
+    }
+
+    /// An instance that stops answering within the load is as unreachable
+    /// as before it: its other tasks are left out.
+    func testAnInstanceThatStopsAnsweringWithinTheLoadIsUnreachable() async throws {
+        source.grants = NativeGrants.parse([["capability": BackgroundTasks.capability, "params": [String: Any]()]])
+        source.deployedMeanwhile = "d9"
+        source.undescribed = PlatformUiTimeout()
+        do {
+            _ = try await packages.openHeadless("a1", capability: BackgroundTasks.capability, source: source)
+            XCTFail("opened")
+        } catch {
+            XCTAssertEqual(BackgroundTaskResult(.refused(error), accepted: false), .unreachable)
+        }
     }
 
     func testNamesTheNshAppIdAsTheInstanceSigns() {
