@@ -18,6 +18,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 
 /**
@@ -49,6 +50,24 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
 
     fun requestNotifications() {
         notifications.launch(arrayOf(Glances.NOTIFICATIONS))
+    }
+
+    /** Who waits for the answer to the same question, asked as an App sets an alarm. */
+    private var asking: CompletableDeferred<Unit>? = null
+    private val alarmNotifications =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            asking?.complete(Unit)
+            asking = null
+            if (granted) shell.glances.syncSoon()
+        }
+
+    /** Asks for the notification permission, and returns once the question is gone, answered or not. */
+    suspend fun askForNotifications() {
+        val answer = asking ?: CompletableDeferred<Unit>().also {
+            asking = it
+            alarmNotifications.launch(Glances.NOTIFICATIONS)
+        }
+        answer.await()
     }
 
     /** Who waits for the files of the system's picker. */
@@ -173,6 +192,7 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
         // Before the window lets go of the views: the engine's view leaves its parent here, not inside the
         // parent's own detach.
         shell.detach(this)
+        asking?.complete(Unit)
         super.onDestroy()
     }
 
