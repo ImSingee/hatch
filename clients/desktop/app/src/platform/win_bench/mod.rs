@@ -439,20 +439,26 @@ pub fn chord(held: VIRTUAL_KEY, key: VIRTUAL_KEY) {
 
 fn keys(strokes: &[(VIRTUAL_KEY, KEYBD_EVENT_FLAGS)]) {
     for (key, flags) in strokes {
-        let input = INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: *key,
-                    dwFlags: *flags,
-                    ..Default::default()
-                },
-            },
-        };
-        // SAFETY: input for the test's own desktop.
-        unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
+        stroke(*key, *flags);
     }
     pump(200);
+}
+
+/// One half of a key's press, from any thread. The first half again repeats
+/// the key, as holding it does.
+pub fn stroke(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) {
+    let input = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: key,
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    };
+    // SAFETY: input for the test's own desktop.
+    unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
 }
 
 pub fn exists(window: HWND) -> bool {

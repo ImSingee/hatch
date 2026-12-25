@@ -244,6 +244,45 @@ fn the_keyboard_goes_into_an_app_and_out() {
             until("the platform UI has it", || focus() == desk.ui.hwnd());
             forget(&app, &said);
         }
+        // An App that takes every key for itself.
+        app.channel.send("captures", json!("all")).unwrap();
+        forget(&app, &said);
+        assert!(tabs_to(app.hwnd()), "Tab goes into the App");
+        key(VK_A);
+        until("it hears the key", || said.has("key a"));
+        key(VK_F6);
+        until("the platform UI has it", || focus() == desk.ui.hwnd());
+        let heard = said.take();
+        assert!(!heard.iter().any(|said| said.eq_ignore_ascii_case("key f6")));
+    });
+}
+
+/// Whether Tab gets the keyboard to `window`.
+fn tabs_to(window: HWND) -> bool {
+    (0..8).any(|_| {
+        key(VK_TAB);
+        focus() == window
+    })
+}
+
+/// Tab goes on past an App in which nothing takes the keyboard.
+#[test]
+fn tab_goes_past_an_app_that_takes_no_keyboard() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (first, said) = start("a");
+        let (second, _said) = start("b");
+        attach("a", "v1");
+        attach("b", "v2");
+        desk.channel.send("strip", json!(true)).unwrap();
+        desk.channel.send("views", json!(["v1", "v2"])).unwrap();
+        desk.shows(400, 80, "#00ffff");
+        desk.shows(400, 200, "#0000ff");
+        desk.shows(400, 500, "#0000ff");
+        first.channel.send("focusable", json!(false)).unwrap();
+        forget(&first, &said);
+        desk.click(400, 80);
+        assert!(tabs_to(second.hwnd()), "Tab goes past the first App");
     });
 }
 

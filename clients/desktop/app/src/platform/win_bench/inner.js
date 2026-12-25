@@ -14,7 +14,12 @@ mount(() => {
   const view = element('view');
   prop(view, 'class', 'flex-1');
   bindProp(view, 'style', () => ({ backgroundColor: color() }));
-  prop(view, 'focusable', true);
+  const focusable = signal(true);
+  host.on('focusable', (f) => focusable.set(f));
+  bindProp(view, 'focusable', focusable);
+  const captures = signal('none');
+  host.on('captures', (keys) => captures.set(keys));
+  bindProp(view, 'captureKeys', captures);
   prop(view, 'accessibilityLabel', 'Leaf');
   prop(view, 'onPress', () => say('press'));
   prop(view, 'onMouseEnter', () => say('in'));

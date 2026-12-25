@@ -85,9 +85,14 @@ impl<S: Shell> Host<S> {
                 ended = self.follow_once(engine, &session, &mut changes) => ended,
             };
             match ended {
+                // Without the session, the next round is the last.
                 Err(StatusError::Unauthorized) => {
-                    self.expire(origin, &session.token);
-                    return;
+                    if let Some(check) = self.ask_session(origin, &session.token) {
+                        let _ = check.await;
+                    }
+                    if self.state().store.session(origin).is_none() {
+                        return;
+                    }
                 }
                 Err(_) => {}
                 // It worked until it ended.
@@ -180,6 +185,7 @@ impl<S: Shell> Host<S> {
         let reader = Reader {
             origin: &session.origin,
             user: &session.user.id,
+            app: self.info.app.as_ref().map(|app| app.id.as_str()),
         };
         let (after, outcome) = Followed::deal(
             state.followed.get(&session.origin),
@@ -205,6 +211,13 @@ impl<S: Shell> Host<S> {
     /// the app's window. Any thread.
     pub fn notice_pressed(self: &Arc<Self>, tag: &Tag) -> bool {
         match press(tag) {
+            // The App's own application shows the App: the notification has
+            // its page in Hatch.
+            Press::Itself(_) if self.info.app.is_some() => true,
+            Press::Itself(link) => {
+                self.open_link_from(link, false);
+                true
+            }
             Press::Page(link, named) => {
                 self.open_link_from(link, named);
                 true
@@ -219,6 +232,8 @@ impl<S: Shell> Host<S> {
 
 #[derive(Debug, PartialEq, Eq)]
 enum Press {
+    /// The notification's own page.
+    Itself(Link),
     /// A page, and whether the notification's own link names an instance:
     /// its sender's word, so another one than shown asks first.
     Page(Link, bool),
@@ -238,7 +253,12 @@ fn press(tag: &Tag) -> Press {
             false,
         )
     };
-    let itself = || on_instance(format!("/notifications/log/{}", tag.position.id));
+    let itself = || {
+        Press::Itself(Link {
+            instance: Some(tag.origin.clone()),
+            path: format!("/notifications/log/{}", tag.position.id),
+        })
+    };
     let Some(url) = tag.url.as_deref().filter(|url| url.len() <= MAX_URL) else {
         return itself();
     };

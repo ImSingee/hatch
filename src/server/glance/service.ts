@@ -146,6 +146,8 @@ export type LiveActivityView = {
   startedAt: string;
   updatedAt: string;
   endedAt: string | null;
+  /** The time iOS orders its content by, not one to show. */
+  pushAt: string;
 };
 
 /**
@@ -161,7 +163,18 @@ type ActivityRow = typeof schema.appLiveActivities.$inferSelect;
 
 const iso = (date: Date | null) => date?.toISOString() ?? null;
 
-function activityView(row: ActivityRow): LiveActivityView {
+/**
+ * The push `timestamp` of the activity's current version when it goes out at
+ * `now`. An end may reach a device long after it was written (a late token);
+ * an update keeps its version's own time, so a later change's push is newer.
+ */
+function pushTime(row: ActivityRow, now: Date): Date {
+  return row.state === 'ended'
+    ? new Date(Math.max(now.getTime(), row.pushAt.getTime()))
+    : row.pushAt;
+}
+
+function activityView(row: ActivityRow, now: Date): LiveActivityView {
   return {
     id: row.id,
     appId: row.appId,
@@ -174,6 +187,7 @@ function activityView(row: ActivityRow): LiveActivityView {
     startedAt: row.startedAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     endedAt: iso(row.endedAt),
+    pushAt: pushTime(row, now).toISOString(),
   };
 }
 
@@ -876,7 +890,7 @@ export async function listLiveActivities(
     .limit(limit + 1);
   const page = rows.slice(0, limit);
   return {
-    activities: page.map(activityView),
+    activities: page.map((row) => activityView(row, now)),
     nextCursor: rows.length > limit ? page[page.length - 1].id : null,
   };
 }
@@ -898,7 +912,10 @@ export async function endLiveActivityAsOperator(
   const row = await db.query.appLiveActivities.findFirst({
     where: { id: result.activity.id },
   });
-  return { activity: activityView(row!), delivery: result.delivery };
+  return {
+    activity: activityView(row!, clock(deps)),
+    delivery: result.delivery,
+  };
 }
 
 /** ================== device registration ================== */
@@ -1086,11 +1103,7 @@ export async function registerLiveActivityToken(
   if (current.onlyAppId && current.onlyAppId !== activity.appId) return;
   const encoded = encodeLiveActivityPayload(
     liveActivityPayload(ended ? 'end' : 'update', pushState(activity), {
-      // Never before the version's own time: a later change's push must
-      // not be older.
-      now: ended
-        ? new Date(Math.max(now.getTime(), activity.pushAt.getTime()))
-        : activity.pushAt,
+      now: pushTime(activity, now),
     }),
   );
   if (!encoded.fits) return;

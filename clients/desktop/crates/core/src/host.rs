@@ -14,6 +14,7 @@ mod downloads;
 mod links;
 mod menu;
 mod notifications;
+mod standalone;
 mod updates;
 pub use downloads::{Download, Stop};
 pub use links::{Agreed, Question};
@@ -29,9 +30,11 @@ use crate::contract::*;
 use crate::downloads::Folders;
 use crate::ground::Ground;
 use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
+use crate::links::Link;
 use crate::notices::{Followed, Notice, Withdraw};
 use crate::origin::instance_origin;
 use crate::pages;
+use crate::standalone::StandaloneApp;
 use crate::store::{InstanceStore, Session};
 use crate::ui_package::PackageInfo;
 use crate::ui_packages::{ChosenPackage, InstanceSource, PlatformUiPackages, Refreshed};
@@ -142,6 +145,12 @@ pub trait Shell: Send + Sync + 'static {
     /// Takes away the notices `which` names, those of earlier runs and
     /// those that still wait for the permission included.
     fn withdraw(&self, which: Withdraw);
+    /// Hands a `hatch:` link to the Hatch this application of one App
+    /// belongs to, starting it if it does not run; whether it was told.
+    fn open_in_hatch(&self, link: &str) -> bool;
+    /// Brings the app's window to the front, from behind the browser the
+    /// user signed in with.
+    fn come_forward(&self);
     /// Quits the app, as the user would from its menu. It must not wait for
     /// that.
     fn quit(&self);
@@ -179,6 +188,9 @@ pub struct HostInfo {
     /// Whether [`Shell::notify`] shows anything: the host then follows the
     /// signed-in instance's notifications.
     pub notifications: bool,
+    /// The one App this process is the application of
+    /// (`host/standalone.rs`); `None` for Hatch itself.
+    pub app: Option<StandaloneApp>,
 }
 
 /// A cancellation a sleeping task wakes up for.
@@ -251,6 +263,8 @@ struct State {
     last_check: Option<Instant>,
     /// Tokens refused this run, so a refusal is acted on once.
     refused: Vec<String>,
+    /// Tokens the instance is being asked about.
+    asking: Vec<String>,
     /// The instance's package the engine runs (`None`: the built-in copy).
     running: Option<PackageInfo>,
     /// The engine whose package has not called `hello` yet.
@@ -260,6 +274,11 @@ struct State {
     /// The contract minor that UI said in `hello`.
     ui_minor: Option<u64>,
     opens: links::Opens,
+    /// In an application of one App: the slug the UI last opened it under.
+    app_slug: Option<String>,
+    /// The link the App got under the slug the application was made with,
+    /// before the UI said the one it has now.
+    guessed: Option<Link>,
     files: downloads::Running,
     update: updates::Update,
     announced: announcements::Announced,
@@ -369,11 +388,14 @@ impl<S: Shell> Host<S> {
                 language: None,
                 last_check: None,
                 refused: Vec::new(),
+                asking: Vec::new(),
                 running: None,
                 watch: None,
                 listening: None,
                 ui_minor: None,
                 opens: links::Opens::default(),
+                app_slug: None,
+                guessed: None,
                 files: downloads::Running::default(),
                 update: updates::Update::default(),
                 announced: announcements::Announced::default(),
@@ -549,7 +571,11 @@ impl<S: Shell> Host<S> {
             // The instance's package if one on this device passes every
             // check, else the built-in copy: the network is not waited for.
             let package = match (&storage, &self.packages) {
-                (Some(storage), Some(packages)) => packages.cache.choose(storage),
+                // An instance's copy may be one that shows the Desk
+                // whatever the host says.
+                (Some(storage), Some(packages)) if self.info.app.is_none() => {
+                    packages.cache.choose(storage)
+                }
                 _ => None,
             };
             for checks in [state.checks.take(), state.follower.take()]
@@ -589,8 +615,10 @@ impl<S: Shell> Host<S> {
             if let Role::SignedIn { origin } = &role {
                 self.follow_notifications(state, id, origin);
             }
-            if let (Role::SignedIn { origin }, Some(storage), Some(packages)) =
-                (role, storage, &self.packages)
+            // Each open of an App brings the trust it is checked with.
+            if self.info.app.is_none()
+                && let (Role::SignedIn { origin }, Some(storage), Some(packages)) =
+                    (role, storage, &self.packages)
             {
                 let checks = Arc::new(Checks::default());
                 state.checks = Some(checks.clone());
@@ -798,7 +826,7 @@ impl<S: Shell> Host<S> {
             Role::Picker => &PICKER_HANDLED,
             Role::SignedIn { .. } => &SIGNED_IN_HANDLED,
         };
-        if !handled.contains(&name) {
+        if !handled.contains(&name) || (self.info.app.is_some() && NOT_STANDALONE.contains(&name)) {
             reply(Err(format!("{name} is not handled here")));
             return;
         }
@@ -896,16 +924,19 @@ impl<S: Shell> Host<S> {
             Role::Picker => PICKER_CAPABILITIES.to_vec(),
             Role::SignedIn { .. } => SIGNED_IN_CAPABILITIES.to_vec(),
         };
+        if self.info.app.is_some() {
+            capabilities.retain(|capability| *capability != "instances.choose");
+        }
         if matches!(role, Role::SignedIn { .. })
             && let Some(apps) = self.apps.get()
         {
             capabilities.extend(APPS_CAPABILITIES);
             let runtimes = apps.runner.runtimes();
             // A page needs a web view, as a web App does.
-            if runtimes.contains(&Runtime::Web) {
+            if runtimes.contains(&Runtime::Web) && self.info.app.is_none() {
                 capabilities.push(PAGES_CAPABILITY);
             }
-            if runtimes.contains(&Runtime::Native) {
+            if runtimes.contains(&Runtime::Native) && self.info.app.is_none() {
                 capabilities.push(WIDGETS_CAPABILITY);
             }
         }
@@ -921,7 +952,7 @@ impl<S: Shell> Host<S> {
         if self.announcements.get().is_some() {
             capabilities.push(ANNOUNCEMENTS_CAPABILITY);
         }
-        json!({
+        let mut hello = json!({
             "contract": { "min": CONTRACT_MIN, "max": CONTRACT_MAX },
             "host": {
                 "name": self.info.name,
@@ -929,7 +960,11 @@ impl<S: Shell> Host<S> {
                 "platform": self.info.platform,
             },
             "capabilities": capabilities,
-        })
+        });
+        if let Some(app) = &self.info.app {
+            hello["app"] = json!(app);
+        }
+        hello
     }
 
     /// A signed-in engine's session: its own instance's, never another's.
@@ -959,7 +994,7 @@ impl<S: Shell> Host<S> {
 
     // ---- sessions ----
 
-    /// The instance refused `data.token` (a post, or the foreground check).
+    /// A request of the UI was refused `data.token`.
     fn session_refused(self: &Arc<Self>, origin: &str, data: &Value) {
         let Some(token) = data.get("token").and_then(Value::as_str) else {
             return;
@@ -974,7 +1009,7 @@ impl<S: Shell> Host<S> {
         {
             return;
         }
-        self.expire(origin, token);
+        self.ask_session(origin, token);
     }
 
     /// `origin` refused `token`: that session ends, whichever instance shows.
@@ -1018,7 +1053,7 @@ impl<S: Shell> Host<S> {
     }
 
     /// Checks the signed-in session when the app comes back to the
-    /// foreground: a 401 ends it as a refused token does; no answer keeps it.
+    /// foreground.
     pub fn foreground(self: &Arc<Self>) {
         {
             let mut state = self.state();
@@ -1033,8 +1068,7 @@ impl<S: Shell> Host<S> {
     }
 
     /// Asks the running engine's instance whether its session lives, at
-    /// most once per [`FOREGROUND_CHECK_GAP`], and ends it if refused; the
-    /// check under way, if one started.
+    /// most once per [`FOREGROUND_CHECK_GAP`]; the check, if one started.
     fn check_session(self: &Arc<Self>) -> Option<tokio::task::JoinHandle<()>> {
         let session = {
             let mut state = self.state();
@@ -1050,14 +1084,34 @@ impl<S: Shell> Host<S> {
             state.last_check = Some(Instant::now());
             state.store.session(&origin)?
         };
-        let host = self.clone();
+        self.ask_session(&session.origin, &session.token)
+    }
+
+    /// Asks `origin` whether the session of `token` lives, and ends it if
+    /// refused. Only that answer ends one: a 401 to anything else may be an
+    /// App's backend's or a proxy's own, and only makes the host ask. The
+    /// check, if one started: a token is asked about once at a time.
+    fn ask_session(
+        self: &Arc<Self>,
+        origin: &str,
+        token: &str,
+    ) -> Option<tokio::task::JoinHandle<()>> {
+        {
+            let mut state = self.state();
+            let kept = state.store.session(origin);
+            if kept.is_none_or(|kept| kept.token != token)
+                || state.asking.iter().any(|asking| asking == token)
+            {
+                return None;
+            }
+            state.asking.push(token.to_owned());
+        }
+        let (host, origin, token) = (self.clone(), origin.to_owned(), token.to_owned());
         Some(self.runtime.spawn(async move {
-            let answer = host
-                .instances
-                .session_user(&session.origin, &session.token)
-                .await;
+            let answer = host.instances.session_user(&origin, &token).await;
+            host.state().asking.retain(|asking| *asking != token);
             if answer == Err(StatusError::Unauthorized) {
-                host.expire(&session.origin, &session.token);
+                host.expire(&origin, &token);
             }
         }))
     }
@@ -1225,6 +1279,23 @@ impl<S: Shell> Host<S> {
             .answer()));
             return;
         };
+        let request = match (&self.info.app, request) {
+            (None, request) => request,
+            (Some(own), Asked::App(request)) if own.id == request.app_id => {
+                if let Some(slug) = &request.slug {
+                    self.app_is_now(own, slug);
+                }
+                Asked::App(request)
+            }
+            (Some(_), _) => {
+                reply(Ok(OpenFailure::new(
+                    OpenFailure::NOT_FOUND,
+                    "This application runs one App.",
+                )
+                .answer()));
+                return;
+            }
+        };
         let sessions = {
             let mut state = self.state();
             self.sessions_for(&mut state, apps, engine, origin)
@@ -1271,6 +1342,7 @@ impl<S: Shell> Host<S> {
             cache: account_dir.join(app_data::CACHE),
             storage: account_dir,
             platform: self.info.platform.clone(),
+            stays: self.info.app.is_some(),
         };
         let events = Arc::new(EngineEvents {
             host: Arc::downgrade(self),
@@ -1895,6 +1967,11 @@ impl<S: Shell> Host<S> {
                         origin: origin.to_owned(),
                     },
                 );
+                // The browser's page opens Hatch itself, not one of its
+                // applications.
+                if self.info.app.is_some() {
+                    self.shell.come_forward();
+                }
             }
             Err(None) => self.revoke_later(origin, token),
             Err(Some(Late)) => {
@@ -1984,7 +2061,9 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
     }
 
     fn navigate(&self, session: &str, slug: &str, route: &str) {
-        if let Some(host) = self.host.upgrade() {
+        if let Some(host) = self.host.upgrade()
+            && !host.leaves_for(&self.origin, slug, route)
+        {
             host.shell.send(
                 self.engine,
                 APPS_NAVIGATE,
@@ -2011,11 +2090,10 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
         host.shell.send(self.engine, event, data);
     }
 
-    /// An App's call was refused with 401: the session ended, as when the
-    /// UI reports it.
+    /// A call for an App was refused with 401.
     fn unauthorized(&self) {
         if let Some(host) = self.host.upgrade() {
-            host.expire(&self.origin, &self.token);
+            host.ask_session(&self.origin, &self.token);
         }
     }
 }

@@ -141,8 +141,7 @@ export function DeskWindow({
   // Only the window in front names the tab ('' leaves the title alone).
   useDocumentTitle(front ? documentTitle || title : '');
   const frame = useRef<HTMLElement>(null);
-  const frameKind = useWindowFrame();
-  const hosted = frameKind !== 'desk';
+  const hosted = useWindowFrame() === 'page';
   const maximizable = useWindowMaximize();
   // The shell maximizes every window on screen; the one in front holds the
   // button.
@@ -152,7 +151,7 @@ export function DeskWindow({
   // Inside a Hatch client the Desk and the App list are the client's own
   // screens, one back button away: the arrow leads to the web's pages only.
   const canLeave =
-    frameKind !== 'page' ||
+    !hosted ||
     isPagePath(
       router.buildLocation(target.link as never).href,
       window.location.origin,
@@ -214,15 +213,12 @@ export function DeskWindow({
       hidden={placement === 'hidden'}
       data-window-placement={placement}
       data-fill={fill || undefined}
-      data-frame={hosted ? frameKind : undefined}
+      data-frame={hosted ? 'page' : undefined}
       data-maximized={maximized || undefined}
       style={{ '--window-max-width': `${maxWidth}px` } as CSSProperties}
     >
       <header
         className={classes.titleBar}
-        // Tauri's drag script: the bar moves the native window, while its
-        // links and buttons stay clickable. Inert in a browser.
-        data-tauri-drag-region={frameKind === 'host' ? 'deep' : undefined}
         // As on a desktop, double-clicking the bar maximizes or restores.
         onDoubleClick={(event) => {
           if (!maximize) return;

@@ -1611,6 +1611,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "hatch-desktop-shell"
+version = "0.2.0"
+dependencies = [
+ "hatch-desktop",
+]
+
+[[package]]
+name = "hatch-launcher"
+version = "0.2.0"
+
+[[package]]
 name = "hex-simd"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

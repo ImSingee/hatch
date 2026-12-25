@@ -10,14 +10,26 @@ import PackageDescription
 let package = Package(
     name: "HatchShellCore",
     platforms: [.iOS("16.4"), .macOS(.v13)],
-    products: [.library(name: "HatchShellCore", targets: ["HatchShellCore"])],
-    dependencies: [.package(path: "../../../mobile/native/ios/HatchAppCore")],
+    products: [
+        .library(name: "HatchShellCore", targets: ["HatchShellCore"]),
+        // What the app shares with its widget extension: all of this package
+        // the extension links.
+        .library(name: "HatchGlanceStore", targets: ["HatchGlanceStore"]),
+    ],
+    dependencies: [
+        .package(path: "../../../mobile/native/ios/HatchAppCore"),
+        .package(path: "../../../mobile/native/ios/HatchGlance"),
+    ],
     targets: [
         .target(
-            name: "HatchShellCore",
-            dependencies: [.product(name: "HatchAppCore", package: "HatchAppCore")]
+            name: "HatchGlanceStore",
+            dependencies: [.product(name: "HatchGlance", package: "HatchGlance")]
         ),
-        .testTarget(name: "HatchShellCoreTests", dependencies: ["HatchShellCore"]),
+        .target(
+            name: "HatchShellCore",
+            dependencies: ["HatchGlanceStore", .product(name: "HatchAppCore", package: "HatchAppCore")]
+        ),
+        .testTarget(name: "HatchShellCoreTests", dependencies: ["HatchShellCore", "HatchGlanceStore"]),
         // The Notification Service Extension's own source
         // (`clients/ios/NotificationService`, linked here), against what the
         // app checks of the fields it writes.
