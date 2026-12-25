@@ -119,10 +119,10 @@ What a run came to:
   took all the time, no answer from an App that had under 10 s for its run,
   the system taking its time back, the user opening the App, no free engine.
 - The App's list is dropped when the App is archived, deleted (said by the
-  platform, not by a proxy), without a live deployment or a native frontend,
-  without the grant, when its package is refused (a revoked signing key), or
-  when its engine ran and never took the request. The App registers its tasks
-  again when it is next opened.
+  platform, not by a proxy), without a live deployment, a native frontend or
+  a package the platform can make, without the grant, when its package is
+  refused (a revoked signing key), or when its engine ran and never took the
+  request. The App registers its tasks again when it is next opened.
 
 ## The user's session
 

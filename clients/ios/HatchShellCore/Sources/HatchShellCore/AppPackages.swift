@@ -106,7 +106,9 @@ public final class AppPackages {
         } catch is InstanceTrust.Removed {
             throw CancellationError()
         } catch {
-            throw AppOpenFailure(AppOpenFailure.packageUnavailable, String(describing: error))
+            throw AppOpenFailure(
+                AppOpenFailure.packageUnavailable, String(describing: error),
+                publicCode: (error as? PlatformError)?.publicCode)
         }
     }
 

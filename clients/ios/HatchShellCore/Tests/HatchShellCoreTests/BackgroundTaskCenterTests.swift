@@ -20,6 +20,8 @@ final class BackgroundTaskCenterTests: XCTestCase {
         var checks: [TimeInterval] = []
         /// Holds the check's answer, cancelled or not, until it is opened.
         var checkGate: Gate?
+        /// Holds a run's end, cancelled or not, until it is opened.
+        var runGate: Gate?
         var ran: [BackgroundTaskRequest] = []
         /// Apps whose run lasts until it is cancelled, and those whose
         /// engine stopped.
@@ -48,7 +50,10 @@ final class BackgroundTaskCenterTests: XCTestCase {
                 stopped.append(request.appId)
                 return .failed
             }
-            return results[request.appId] ?? .done
+            let result = results[request.appId] ?? .done
+            let gate = runGate
+            await Task { try? await gate?.wait() }.value
+            return result
         }
     }
 
@@ -238,6 +243,30 @@ final class BackgroundTaskCenterTests: XCTestCase {
         await first.value
         XCTAssertEqual(apps.ran.count, ran)
         XCTAssertEqual(outcome("b"), "done")
+    }
+
+    /// The same for an engine that is slow to stop.
+    func testARunThatStopsLateHoldsUpNoLaterWindow() async {
+        set("a")
+        set("b")
+        passed(60)
+        apps.results["a"] = .failed
+        let gate = Gate()
+        apps.runGate = gate
+        let first = Task { await runDue() }
+        await gate.waiting()
+        center.expire()
+
+        apps.runGate = nil
+        apps.results = [:]
+        passed(15)
+        await runDue()
+        XCTAssertEqual(apps.ran.map(\.appId), ["a", "a", "b"])
+        gate.open()
+        await first.value
+        XCTAssertEqual(apps.ran.count, 3)
+        XCTAssertEqual(outcome("a"), "done")
+        XCTAssertEqual(task("a")?["failures"] as? Int, 0)
     }
 
     /// The failure a run is saved with before it starts is no failure yet.

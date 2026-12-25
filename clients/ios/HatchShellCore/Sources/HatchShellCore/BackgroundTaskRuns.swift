@@ -64,6 +64,10 @@ public enum BackgroundTaskResult: Equatable, Sendable {
             if error.publicCode == "APP_ARCHIVED" { return .gone }
             return ["not_found", "permission_denied", "invalid_argument"].contains(error.code) ? .gone : .unreachable
         case let error as AppOpenFailure:
+            // Only another deployment brings its package back.
+            if ["APP_PACKAGE_UNAVAILABLE", "APP_NOT_NATIVE", "APP_NOT_DEPLOYED"].contains(error.publicCode) {
+                return .gone
+            }
             switch error.code {
             case AppOpenFailure.untrustedPackage, AppOpenFailure.notDeployed, AppOpenFailure.unsupportedRuntime:
                 return .gone

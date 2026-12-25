@@ -91,19 +91,23 @@ final class BackgroundTaskAnswersTests: XCTestCase {
         await BackgroundTaskResult.behindFailure(of: "a1") { try await self.client.describeApp("a1") }
     }
 
-    /// `GetApp`'s answer; `frontend` nil: no live deployment.
+    /// `GetApp`'s answer as the platform writes it; with no runtime, that of
+    /// an App with no live deployment.
     private func described(
-        _ runtime: String?, grants: [String] = [BackgroundTasks.capability], status: String = "ready"
+        _ runtime: String?, grants: [String] = [BackgroundTasks.capability], status: String = "deployed"
     ) -> HTTPResponse {
-        var view: [String: Any] = ["id": "a1", "slug": "notes", "name": "Notes", "status": status, "capabilities": []]
-        if let runtime {
-            view["currentDeploymentId"] = "d1"
-            var frontend: [String: Any] = [
-                "runtime": runtime, "nativeGrants": grants.map { ["capability": $0, "params": [:]] },
+        let native = runtime == "native"
+        let frontend: [String: Any]? = runtime.map {
+            [
+                "runtime": $0, "nshVersion": native ? "0.11.0" : NSNull(), "packageBuild": native ? 3 : NSNull(),
+                "nativeGrants": native ? grants.map { ["capability": $0, "params": [:]] } : [],
             ]
-            if runtime == "native" { frontend["packageBuild"] = 3 }
-            view["frontend"] = frontend
         }
+        let view: [String: Any] = [
+            "id": "a1", "slug": "notes", "name": "Notes", "status": runtime == nil ? "draft" : status,
+            "capabilities": [], "currentDeploymentId": runtime == nil ? NSNull() : "d1",
+            "frontend": frontend ?? NSNull(),
+        ]
         return json(200, ["resource": ["view": view]])
     }
 
@@ -120,7 +124,14 @@ final class BackgroundTaskAnswersTests: XCTestCase {
     /// Such an App never registers again, so its list would stay for good,
     /// and have the device woken for it.
     func testAnAppThatIsNoLongerNativeOrNotLiveLosesItsList() async {
-        for (runtime, refusal) in [("web", "APP_NOT_NATIVE"), (nil, "APP_NOT_DEPLOYED")] {
+        for (runtime, refusal) in [
+            ("web", "APP_NOT_NATIVE"), (nil, "APP_NOT_DEPLOYED"),
+            // Native and live, without what its package is made from: only
+            // another deployment changes that.
+            ("native", "APP_PACKAGE_UNAVAILABLE"),
+            // Deployed anew between the two calls.
+            ("native", "APP_NOT_NATIVE"),
+        ] {
             instance.app = described(runtime)
             instance.package = refusedStream(refusal)
             let result = await run()
@@ -145,7 +156,7 @@ final class BackgroundTaskAnswersTests: XCTestCase {
     func testAFailureIsTheAppsOwnOnlyWhenThePlatformStillHasTheApp() async {
         for (answer, result) in [
             (described("native"), nil),
-            (json(404, error("not_found")), .gone),
+            (json(404, error("not_found", "NOT_FOUND")), .gone),
             (json(404, ["error": "no such page"]), .unreachable),
             (json(401, error("unauthenticated")), .unreachable),
             (nil, .unreachable),

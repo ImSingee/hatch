@@ -404,7 +404,7 @@ export function backgroundTasks(
   // that waits too long for it is refused when its turn comes.
   let last = Promise.resolve();
   host.on('hatch.background-task', (payload) => {
-    last = last.then(() => run(payload));
+    last = last.then(() => run(payload)).catch(() => undefined);
   });
   void native.supports(BACKGROUND_TASK).then((offered) => {
     if (offered) void set();
