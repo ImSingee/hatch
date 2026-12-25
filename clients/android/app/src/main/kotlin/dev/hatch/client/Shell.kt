@@ -199,7 +199,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 override fun onStart(owner: LifecycleOwner) {
                     glances.setForeground(true)
                     alarms.inFront()
-                    tasks.inFront()
+                    tasks.scheduleSoon()
                     announcements?.setActive(true)
                     if (launched) enteredForeground() else launched = true
                 }
@@ -440,6 +440,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         val screen = screen ?: return
         if (role !is Role.SignedIn) return run(role, screen, PlatformUiChoice.BuiltIn)
         glances.syncSoon()
+        // Those an expired session left wait for this sign-in.
+        tasks.scheduleSoon()
         // Another account's alarms on this instance end with this one's sign-in.
         signedInUser(role.origin)?.let { user -> scope.launch { alarms.host.signedOut(role.origin, except = user) } }
         scope.launch {

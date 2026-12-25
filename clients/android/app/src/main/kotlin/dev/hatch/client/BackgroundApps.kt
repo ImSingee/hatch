@@ -54,8 +54,8 @@ class BackgroundApps(private val app: HatchApplication, private val shell: Shell
     /** Answers `hatch.native.background-task.*` in an App of [account] that runs with the session [token]; [open]: in an engine that stays. */
     fun calls(account: DeviceAccount, token: String, open: OpenAppTask? = null) = BackgroundTaskCalls(host, shell.scope, account, token, open)
 
-    /** The app came to the front: after the user force-stopped it, say, nothing else asks for time again. */
-    fun inFront() {
+    /** Asks for time again as the app comes to the front (nothing else does after the user force-stopped it, say) or an account signs in. */
+    fun scheduleSoon() {
         shell.scope.launch { host.schedule() }
     }
 
