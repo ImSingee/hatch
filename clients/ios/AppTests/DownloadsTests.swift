@@ -95,6 +95,37 @@ final class DownloadsTests: XCTestCase {
         }
     }
 
+    /// The App can leave its window as the system asks where its file goes:
+    /// that picker is the user's, not one of the page's own.
+    func testTheAppLeavingKeepsThePickerThatSavesItsFile() async throws {
+        let path = "/app/notes/embed/"
+        let instance = try await LoopbackInstance(answering: path, with: 200, body: "<p>Notes")
+        defer { instance.close() }
+        let downloads = Self.downloads()
+        let runner = try WebAppRunnerTests().runner(
+            on: instance, opening: path, scope: .app(target: path), downloads: downloads)
+        defer { runner.stop() }
+        try await runner.start()
+        let web = try XCTUnwrap(runner.view as? WKWebView)
+        try await web.evaluateJavaScript(
+            """
+            {
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(new Blob(['hello'])); link.download = 'made.txt'; link.click();
+            }
+            true
+            """)
+        try await waitUntil { picker != nil }
+        let coming = try XCTUnwrap(picker)
+        XCTAssertTrue(coming.isBeingPresented, "it is still on its way up")
+        web.removeFromSuperview()
+        try await waitUntil { !coming.isBeingPresented }
+        // One taken away then is gone after its animation.
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertTrue(picker === coming)
+        XCTAssertEqual(held(downloads), ["made.txt": "hello"])
+    }
+
     /// A backend may take long to answer with its file, which WebKit takes
     /// for a page until then: the user sees that it is on its way, and can
     /// give it up.

@@ -410,7 +410,9 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private func leavesWindow(_ window: UIWindow) {
         guard mayPick || isOnScreen, let picker = window.topmost, picker.isBeingPresented,
             picker is UIDocumentPickerViewController || picker is UIImagePickerController
-                || picker is PHPickerViewController
+                || picker is PHPickerViewController,
+            // One that saves a download is the user's.
+            !((picker as? UIDocumentPickerViewController)?.delegate is Downloads)
         else { return }
         Task {
             while picker.isBeingPresented { try? await Task.sleep(nanoseconds: Self.arrivalCheck) }
