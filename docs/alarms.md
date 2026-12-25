@@ -11,11 +11,10 @@ offline. No App code runs as one rings, and the instance never hears of them.
 | Arguments, next ring time, what becomes of a kept alarm | `Alarms.kt` in `mobile/native/android/core`, `Alarms.swift` in `mobile/native/ios/HatchAppCore`                                                |
 | Shared cases, which every shell's core runs             | `mobile/native/fixtures/alarms/schedule.json`                                                                                                  |
 | What is kept, the limits, when alarms go                | `AlarmHost.kt`, `NativeStanding.kt` in `clients/android/shell-core`; `AlarmHost.swift`, `NativeStanding.swift` in `clients/ios/HatchShellCore` |
-| Setting, ringing, settings                              | `Alarms.kt`, `AlarmService.kt`, `AlarmSound.kt`, `AlarmActivity.kt` in `clients/android/app`                                                   |
+| Setting, ringing, settings                              | `Alarms.kt`, `AlarmService.kt`, `AlarmSound.kt`, `AlarmActivity.kt` in `clients/android/app`; `SystemAlarms.swift` in `clients/ios/App`        |
 
-Only the Android client offers it yet. The iOS client has the rules and the
-record, but not the part that has the system ring; desktop and the web player
-have nothing of it.
+The Android client offers it, and the iOS client on iOS 26 and later. Desktop
+and the web player do not.
 
 `alarm` is sensitive: besides the platform's grant, the phone's user allows
 it per App, when the App first sets one
@@ -155,3 +154,36 @@ Not covered:
 - Do Not Disturb silences alarms too when it is set to total silence, or to
   let no alarms through.
 - A maker's battery saver may stop the client as a force stop does.
+
+## iOS
+
+On iOS and iPadOS 26 and later the system rings the alarms (AlarmKit), with
+its own sound and screen; older versions offer none. It calls nobody as one
+rings, and draws Stop itself. The client gives it the title and an Open
+button, which ends the alarm and shows the App. The system names only Hatch,
+so the title starts with the App's: "Notes: Tea is ready".
+
+- iOS asks the user once, after the host's own question and only while the
+  App is on screen. `status` answers `unasked` until then, and `denied` with
+  `alarms-off` once they said no; the switch is in the Settings app, under
+  Hatch.
+- Each `set` gives the system a new alarm, and the one before it goes, unless
+  it rings: that one goes on until it is stopped or removed.
+- `at` is given as a moment, `time` as a time of day, which the system follows
+  into another zone.
+- Apple names no number for how many alarms an app may have. Where the system
+  takes no more, `set` answers `too_many`.
+- As the client starts or comes to the front, and whenever the system says
+  that its alarms or the permission changed, the client compares: an alarm
+  the system misses is set again, and one that is not in the record goes.
+- Nothing says that an alarm was missed, and `list` answers from the time it
+  is now.
+- An App that is renamed has its alarms set again under the new name.
+- While there are alarms, the client's background refresh asks the instances
+  whether their Apps still may have them, every 4 hours at most
+  (`StandingSchedule`). iOS decides when it runs, if at all.
+
+**Built, not proven.** The rules run in tests; what AlarmKit does with the
+alarms has not been tried yet, on a Simulator or a device: how long one
+rings, what outlives a restart, a force quit or an update, and how many it
+takes.

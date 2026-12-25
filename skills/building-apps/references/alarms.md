@@ -10,8 +10,8 @@ anything the user may read later, send a
 no permission on the phone.
 
 Declare `alarm` in `app.native`; the user grants it on the App's manage page
-(see [Native capabilities](native-capabilities.md)). Only Hatch's Android app
-offers it yet, so the App must work without it.
+(see [Native capabilities](native-capabilities.md)). Hatch's Android app offers
+it, and its iOS app on iOS 26 and later, so the App must work without it.
 
 ```tsx
 import { HostCallError, native } from '@hatch/app/native';
@@ -51,8 +51,9 @@ if (await native.supports('alarm')) {
 ## Asking the user
 
 The first `set` asks the phone's user whether the App may set alarms, and
-Android may then ask for notifications. Call it when the user does something
-that needs an alarm, never at startup. It waits for their answer.
+the system may then ask too: Android for notifications, iOS for alarms. Call
+it when the user does something that needs an alarm, never at startup. It
+waits for their answer.
 
 ```tsx
 try {

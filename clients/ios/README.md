@@ -169,9 +169,10 @@ the background minutes off screen, on sign-out and when the engine stops.
   uses a sensitive capability (`docs/app-native-runtime.md`, "Device
   consent"), and `NativeStanding` ends what the instance or the user takes
   back. `HatchHost.sensitive` names the capabilities the app offers that need
-  one: none yet, so nothing is asked and Me has no "App permissions".
-  `AlarmHost` keeps the Apps' alarms (`docs/alarms.md`), but the app does not
-  use it yet: nothing has the system ring them.
+  one: `alarm` on iOS 26 and later. Below that nothing is asked and Me has no
+  "App permissions".
+- **Alarms** (`docs/alarms.md`, "iOS"). `AlarmHost` keeps what the Apps set
+  and says when it ends; `SystemAlarms` hands it to AlarmKit, which rings.
 - **Push.** Push uses APNs and the Mobile app's encrypted payloads: the
   app keeps this device's push record (its key id and key) in its own
   Keychain items and the keys the extension decrypts with in the shared
