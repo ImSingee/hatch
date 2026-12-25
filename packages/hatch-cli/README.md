@@ -124,6 +124,8 @@ remove a stale lock only after confirming no live writer owns it.
 ```sh
 hatch app list --json
 hatch app get <id-or-slug> --json
+# also finds a renamed App by a slug it had before, as its old address does
+hatch app get <id-or-slug> --by-address --json
 # create.json: {"slug":"notes","name":"Notes","pin":false}
 hatch app create --file create.json --directory ./notes --json
 cat create.json | hatch app create --file - --workdir ./workspace --json

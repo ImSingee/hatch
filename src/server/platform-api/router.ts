@@ -63,6 +63,7 @@ import { registerAppPackageApi } from './app-packages';
 import { getPlatformUiPackage } from './platform-ui-package';
 import { registerAppNativeGrantApi } from './app-native-grants';
 import { registerAppGlanceApi } from './app-glance';
+import { appIdForSlug } from '~server/apps/access';
 import {
   deleteApp,
   renameAppSlug,
@@ -432,6 +433,13 @@ async function find(id: string) {
   return row;
 }
 
+/** As `find`, and by a slug the App left on a rename: what an address
+ * `/app/<slug>` reaches. */
+async function findByAddress(id: string) {
+  const row = await db.query.apps.findFirst({ where: { id }, columns });
+  return row ?? find((await appIdForSlug(id)) ?? id);
+}
+
 function files(value: { files: { path: string; contentBase64: string }[] }) {
   return value.files.map((file) => ({
     path: file.path,
@@ -471,8 +479,8 @@ const apps = {
     });
     return { ...created, files: files(created) };
   },
-  get: async (input: { id: string }) => {
-    const row = await find(input.id);
+  get: async (input: { id: string; byAddress: boolean }) => {
+    const row = await (input.byAddress ? findByAddress : find)(input.id);
     const detail = await getAppDetailForAgent(row.id);
     if (!detail) throw publicApiError('NOT_FOUND');
     const view = appDetailSchema.parse({

@@ -201,6 +201,50 @@ test('reads the Apps again when the instance says they changed', async () => {
   await app.waitFor('text:Harvest log');
 });
 
+test('opens the App a link names by a slug it had before a rename', async () => {
+  const usual = network() as Record<
+    string,
+    (request: StubRequest) => StubResponse
+  >;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'links'], {
+      'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+      'hatch.host.apps.attach': { attached: true },
+    }),
+    network: {
+      ...(network() as object),
+      [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
+        const body = JSON.parse(request.body ?? '{}') as {
+          id?: string;
+          byAddress?: boolean;
+        };
+        // As the instance: an old slug counts only where it is asked for.
+        return usual[`POST ${ORIGIN}/*`](
+          body.id === 'seed-exchange' && body.byAddress
+            ? { ...request, body: JSON.stringify({ id: 'a1' }) }
+            : request,
+        );
+      },
+    },
+  });
+  await app.waitFor('label:Apps');
+  // A cold start: the Apps were never listed under the old slug.
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/seed-exchange#plots/3',
+  });
+  await app.waitUntil(() => calls(app, 'apps.open').length === 1);
+  expect(calls(app, 'apps.open')[0].data).toMatchObject({
+    appId: 'a1',
+    route: 'plots/3',
+  });
+  // One no App ever had still says so.
+  await app.host.send('hatch.host.link.open', { path: '/app/never-was' });
+  await app.waitFor('text:Could not open never-was');
+});
+
 test('opens an App in the host view, shows it running, and closes it', async () => {
   let sessions = 0;
   const app = await openApps({

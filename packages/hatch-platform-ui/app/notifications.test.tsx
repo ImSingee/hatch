@@ -1967,6 +1967,21 @@ test('says push is not available where the host has none', async () => {
   await app.waitFor("text:Push isn't available here");
 });
 
+test('draws the unread count on the tabs at the top of a narrow window', async () => {
+  for (const platform of ['macos', 'windows'] as const) {
+    const app = await open('./main.tsx', {
+      platform,
+      width: 520,
+      height: 700,
+      network: instance(3).network,
+      host: host(),
+      clock: {},
+    });
+    await app.waitFor('label:Notifications, 3');
+    expect(app.texts()).toContain('3');
+  }
+});
+
 test('answers as the phone app, with the unread count on its tab', async () => {
   const server = instance(3);
   const app = await open('./main.tsx', {
