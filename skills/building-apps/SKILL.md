@@ -731,6 +731,10 @@ Read only the reference relevant to the requested capability:
   `@hatch/app/glance` (TSX with the `@jsxImportSource @hatch/app/glance`
   pragma), drawn by phones and Macs, and taps handled with
   `onGlanceAction`.
+- [Background tasks on the device](references/background-tasks.md): what a
+  native App runs on a phone while it is not open (`backgroundTasks`): an
+  offline outbox that sends nothing twice, fetching ahead, and when an App
+  task on the server is the right tool instead.
 - [Web frontend](references/frontend-web.md): React SPA (web runtime) with
   Router/Query, Connect clients and App-scoped browser storage; keyboard
   shortcuts.

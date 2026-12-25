@@ -25,6 +25,7 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
             await host.run(
                 GlanceActionRequest(appId: appId, actionId: actionId, source: source.tap, instance: instance))
         }
+        BackgroundRefresh.register()
         if HatchHost.ready() == nil {
             // Before the first unlock: once the device is unlocked.
             unlocked = NotificationCenter.default.addObserver(

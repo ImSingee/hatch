@@ -121,7 +121,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
             unauthorized: { [host] in host.expire(origin, token: apps.token) },
             openLink: { [weak self] url in self?.openURL(url) ?? false },
             offered: { [host] in host.glance.offered },
-            glanceActed: { [host] appId in host.glance.appActed(origin, appId) })
+            glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks)
     }
 
     @available(*, unavailable)
@@ -315,6 +315,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     /// the theme may have changed.
     func enteredBackground() {
         announcements?.setActive(false)
+        host.enteredBackground()
     }
 
     func enteredForeground() {
@@ -337,6 +338,12 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         let role = pending ?? started ?? instances.launchRole
         if case .signedIn(let origin) = role { return origin }
         return nil
+    }
+
+    /// The App sessions of `origin`, when its engine runs.
+    func sessions(of origin: String) -> AppSessions? {
+        guard let engine, case .signedIn(origin) = engine.role else { return nil }
+        return engine.apps
     }
 
     /// Opens a `hatch:` link the system or a web App handed the app (this
