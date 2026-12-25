@@ -3,15 +3,13 @@ package dev.hatch.client
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.os.Build
 import android.view.View
-import android.widget.FrameLayout
-import android.widget.RemoteViews
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import androidx.glance.ExperimentalGlanceApi
-import androidx.glance.appwidget.runComposition
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.longbridge.nsh.NshView
@@ -28,9 +26,7 @@ import dev.hatch.shell.GlanceNotification
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -54,29 +50,39 @@ class GlanceTest {
         notifications.shown(ORIGIN).forEach { notifications.cancel(ORIGIN, it) }
     }
 
-    /** One no App was chosen for: its words are the host's, in the language the user picks in Hatch, also while it is up. */
+    /** One on a home screen no App was chosen for: its words are the host's, in the language the user picks in Hatch. */
     @Test
-    @OptIn(ExperimentalGlanceApi::class)
     fun aWidgetSpeaksTheLanguageTheUserPicks() {
+        val home = AppWidgetHost(app, 1)
+        val id = home.allocateAppWidgetId()
         try {
             HostText.language = "en"
-            runBlocking {
-                withTimeout(30_000) {
-                    HatchWidget().runComposition(app, sizes = listOf(DpSize(200.dp, 200.dp))).first { views ->
-                        if (says(views, "Choose a widget")) HostText.language = "zh-CN"
-                        says(views, "选择小组件")
-                    }
-                }
-            }
+            instrumentation.uiAutomation.adoptShellPermissionIdentity(Manifest.permission.BIND_APPWIDGET)
+            val widgets = AppWidgetManager.getInstance(app)
+            assertTrue(widgets.bindAppWidgetIdIfAllowed(id, ComponentName(app, HatchWidgetReceiver::class.java)))
+            instrumentation.runOnMainSync { home.startListening() }
+            var view: AppWidgetHostView? = null
+            instrumentation.runOnMainSync { view = home.createView(app, id, widgets.getAppWidgetInfo(id)) }
+            reads(view!!, "Choose a widget")
+            HostText.language = "zh-CN"
+            reads(view!!, "选择小组件")
         } finally {
             HostText.language = null
+            instrumentation.uiAutomation.dropShellPermissionIdentity()
+            instrumentation.runOnMainSync { home.stopListening() }
+            home.deleteAppWidgetId(id)
         }
     }
 
-    private fun says(views: RemoteViews, words: String): Boolean {
+    private fun reads(widget: View, words: String) {
+        val deadline = System.currentTimeMillis() + 30_000
         val found = arrayListOf<View>()
-        instrumentation.runOnMainSync { views.apply(app, FrameLayout(app)).findViewsWithText(found, words, View.FIND_VIEWS_WITH_TEXT) }
-        return found.isNotEmpty()
+        while (true) {
+            instrumentation.runOnMainSync { widget.findViewsWithText(found, words, View.FIND_VIEWS_WITH_TEXT) }
+            if (found.isNotEmpty()) return
+            assertTrue(System.currentTimeMillis() < deadline, "The widget never read \"$words\".")
+            Thread.sleep(100)
+        }
     }
 
     /** With no activity at all, under the grant of a tap: its own answer and nothing of another capability. */

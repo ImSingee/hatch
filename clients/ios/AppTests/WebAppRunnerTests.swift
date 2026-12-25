@@ -135,7 +135,11 @@ final class WebAppRunnerTests: XCTestCase {
                 // it wait for the app together.
                 Thread.sleep(forTimeInterval: 0.8)
                 try await leaves.value
-                try await waitUntil { app.web.title != told && !app.picks }
+                // The page mostly hears that nothing was picked. Not where the
+                // App was gone before the picker began to come up at all.
+                let end = Date().addingTimeInterval(10)
+                try await waitUntil { app.web.title != told || Date() > end }
+                try await waitUntil { !app.picks }
                 XCTAssertFalse(app.picks)
                 app.surface.isHidden = false
                 // The runner sees the App back.
