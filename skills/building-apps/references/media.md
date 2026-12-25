@@ -8,6 +8,9 @@ Declare `media` in `app.native`; the user grants it on the App's manage page
 native iOS app plays: tell the user, and build the App so that it works
 without. It never works on the web.
 
+Playing on with the phone locked, and the lock screen's controls, are built but
+not yet seen on an iPhone: do not promise them, and ask the user to try.
+
 | The user wants                                                              | Use                                                          |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------ |
 | Sound or video that goes on off screen, a queue, the lock screen's controls | `media`, with files of the App's backend or public addresses |
