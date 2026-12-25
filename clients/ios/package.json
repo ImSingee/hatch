@@ -1,0 +1,8 @@
+{
+  "name": "@hatch/ios",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "eas": "pnpm --config.ignore-scripts=true dlx eas-cli@28.5.0"
+  }
+}

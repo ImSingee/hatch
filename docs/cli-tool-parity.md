@@ -199,6 +199,18 @@ screen to lay out:
   The App runs as when Apps opens it, and Apps stay reachable from the CLI
   with `app get` and their own commands.
 
+## Android widgets and Live Activities: device-bound exceptions
+
+What an App sends is on the instance, and the CLI covers it: `app glance
+widgets`, `app glance activities` and `app glance end`, with `app native
+grant` / `revoke` for who may send. Two choices exist only on the phone and
+have no CLI command:
+
+- Which App's widget a placed home-screen widget shows, chosen as it is
+  placed. The choice belongs to that launcher's widget and leaves with it.
+- Swiping an activity's notification away, which hides it on that phone and
+  does not end the activity.
+
 ## The desktop app's own updates: device-bound exception
 
 The desktop app (macOS and Windows) looks for a newer version of itself on the

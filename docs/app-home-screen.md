@@ -32,6 +32,9 @@ browser tab, it shows how to add it. Neither Apple nor Google promises that
 the jump happens without a question, so a later system may ask first; the
 button is then the way.
 
+Without Hatch on the phone the same buttons show. On an iPhone a second press
+may first bring up Safari's note that the address is invalid.
+
 - On Apple systems the page knows it was opened from its icon by
   `navigator.standalone`. iOS keeps the page in memory, so it goes to the App
   again each time it is shown. It asks the instance first, for at most two
