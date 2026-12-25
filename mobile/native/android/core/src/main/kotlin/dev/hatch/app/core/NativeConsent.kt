@@ -1,6 +1,7 @@
 package dev.hatch.app.core
 
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.time.Instant
@@ -90,7 +91,11 @@ class NativeConsentStore(directory: File, private val now: () -> Instant = Insta
         directory.mkdirs()
         val temporary = File.createTempFile("native-consent", ".tmp", directory)
         try {
-            temporary.writeText(Json.stringify(document))
+            FileOutputStream(temporary).use {
+                it.write(Json.stringify(document).toByteArray())
+                // The new name must not reach the disk before what is in it.
+                it.fd.sync()
+            }
             Files.move(
                 temporary.toPath(),
                 file.toPath(),
@@ -101,6 +106,13 @@ class NativeConsentStore(directory: File, private val now: () -> Instant = Insta
             temporary.delete()
         }
     }
+
+    /**
+     * False when there is a file, but not one that says who consented: nothing may be used then, but nothing says
+     * either that a consent ended, for which what an App keeps on the device goes.
+     */
+    fun isReadable(): Boolean =
+        synchronized(lock) { !file.exists() || runCatching { Json.parse(file.readText()) is Map<*, *> }.getOrDefault(false) }
 
     fun isConsented(appId: String, capability: String, scope: Map<String, List<String>>): Boolean =
         synchronized(lock) {

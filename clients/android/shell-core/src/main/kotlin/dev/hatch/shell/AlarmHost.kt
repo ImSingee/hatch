@@ -166,8 +166,8 @@ class AlarmHost(
     private val files: AlarmFiles,
     private val scope: CoroutineScope,
     private val session: (origin: String) -> Pair<String, HostUser>?,
-    /** Whether the user's consent stands. Blocks. */
-    private val consented: (DeviceAccount, appId: String) -> Boolean,
+    /** Whether the user's consent stands; null when that cannot be read now. Blocks. */
+    private val consented: (DeviceAccount, appId: String) -> Boolean?,
     private val system: AlarmSystem,
     private val now: () -> Long = System::currentTimeMillis,
     private val zone: () -> ZoneId = ZoneId::systemDefault,
@@ -195,7 +195,7 @@ class AlarmHost(
     private suspend fun dropWithoutConsent() {
         val held = books.flatMap { (account, alarms) -> alarms.map { it.key(account) } } + system.shown()
         val apps = held.map { it.account to it.appId }.toSet()
-        val without = withContext(io) { apps.filterNot { (account, app) -> consented(account, app) } }.toSet()
+        val without = withContext(io) { apps.filter { (account, app) -> consented(account, app) == false } }.toSet()
         if (without.isNotEmpty()) dropNow { it.account to it.appId in without }
     }
 
@@ -231,7 +231,7 @@ class AlarmHost(
             if (books.values.sumOf { it.size } - kept.size + others.size >= PER_DEVICE) {
                 throw PlatformException("too_many", message = "This device keeps no more alarms.")
             }
-            if (!withContext(io) { consented(account, app.appId) }) {
+            if (withContext(io) { consented(account, app.appId) } != true) {
                 throw PlatformException("not_consented", message = "The user of this device no longer allows alarms for this App.")
             }
             // Signed out while the user was asked: nothing is written for that account any more.

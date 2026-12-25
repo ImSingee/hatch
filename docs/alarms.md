@@ -58,12 +58,12 @@ it sets none.
 
 `status` answers `system`:
 
-| `system`  | Means                                               | `reasons`                                                                                                                                                                                          |
-| --------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ready`   | It rings                                            |                                                                                                                                                                                                    |
-| `limited` | Something keeps it from ringing as the user expects | `no-full-screen` (the screen may stay dark), `no-sound` (the alarm volume is 0), `do-not-disturb` (total silence is on now: until it is off, one that is due neither sounds nor lights the screen) |
-| `unasked` | The system asks the user as the first alarm is set  |                                                                                                                                                                                                    |
-| `denied`  | It would not ring, and `set` is refused             | `notifications-off`, `exact-alarms-off`, `alarms-off` (the system has a permission for alarms, and the user does not give it to Hatch)                                                             |
+| `system`  | Means                                               | `reasons`                                                                                                                                                                                                                            |
+| --------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ready`   | It rings                                            |                                                                                                                                                                                                                                      |
+| `limited` | Something keeps it from ringing as the user expects | `no-full-screen` (the screen may stay dark), `no-sound` (the alarm volume is 0), `do-not-disturb` (total silence is on now, or Do Not Disturb without alarms: until it is off, one that is due neither sounds nor lights the screen) |
+| `unasked` | The system asks the user as the first alarm is set  |                                                                                                                                                                                                                                      |
+| `denied`  | It would not ring, and `set` is refused             | `notifications-off`, `exact-alarms-off`, `alarms-off` (the system has a permission for alarms, and the user does not give it to Hatch)                                                                                               |
 
 ## What becomes of a kept alarm
 
@@ -72,7 +72,7 @@ account's directory, written before the system is told. An alarm that rang
 for the last time leaves it; a repeating one goes on. How long one rings, and
 what becomes of one that is late, is each system's own. A client that starts
 drops the alarms of an App without the user's consent, should their removal
-not have been written.
+not have been written; consents that cannot be read end nothing.
 
 An alarm at a time of day moves with the zone; one at a moment does not.
 Where that time has just passed in the new zone, one without weekdays rings,
