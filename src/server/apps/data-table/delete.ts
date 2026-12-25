@@ -2,6 +2,10 @@
 import { eq } from 'drizzle-orm';
 import { db, schema } from '~/db';
 import { AppError } from '~server/errors';
+import {
+  type DatabaseContents,
+  readDatabaseContents,
+} from '../database-contents';
 import { appDeployLock } from '../deploy-lock';
 import { waitForDataMigrationBarrier } from './migrate';
 import { dropAppDataDatabase, withAppDataCutoverLock } from './provision';
@@ -20,9 +24,9 @@ export const APP_DATA_DATABASE_NOT_PROVISIONED_ERROR =
  */
 export async function deleteAppDataDatabase(
   id: string,
-  expectedDbName: string,
-  expectedAppName: string,
-): Promise<{ ok: true }> {
+  /** What the person typed or saw; checked only when the caller asked. */
+  confirmation?: { dbName: string; appName: string },
+): Promise<{ ok: true; dbName: string; contents: DatabaseContents | null }> {
   return appDeployLock.withLock(id, () =>
     withAppDataCutoverLock(id, async () => {
       const app = await db.query.apps.findFirst({
@@ -63,7 +67,7 @@ export async function deleteAppDataDatabase(
           code: 'ops.dataTable.notProvisioned',
         });
       }
-      if (app.dataDbName !== expectedDbName) {
+      if (confirmation && app.dataDbName !== confirmation.dbName) {
         throw new AppError(
           'Data Table database name confirmation does not match.',
           400,
@@ -71,7 +75,7 @@ export async function deleteAppDataDatabase(
         );
       }
 
-      if (app.name !== expectedAppName) {
+      if (confirmation && app.name !== confirmation.appName) {
         throw new AppError('App name confirmation does not match.', 400, {
           code: 'ops.appNameMismatch',
         });
@@ -85,6 +89,8 @@ export async function deleteAppDataDatabase(
       if (app.dataDbPasswordCiphertext) {
         await waitForDataMigrationBarrier(id);
       }
+      const dbName = app.dataDbName;
+      const contents = await readDatabaseContents(dbName);
       await dropAppDataDatabase(id);
       await db
         .update(schema.apps)
@@ -95,7 +101,7 @@ export async function deleteAppDataDatabase(
           dataActivationId: null,
         })
         .where(eq(schema.apps.id, id));
-      return { ok: true };
+      return { ok: true, dbName, contents };
     }),
   );
 }

@@ -3,13 +3,13 @@
  * each declared AI role of an App uses, and the record of an App's AI calls.
  */
 import { parseArgs } from 'node:util';
-import { configPath, resolveCredential } from './config';
+import { configPath, type Profile, resolveCredential } from './config';
 import {
   type AppAiDefaultsView,
   type AppAiView,
   platformClient,
 } from './client';
-import { CliError, argumentsError } from './error';
+import { CliError, argumentsError, withDeadline } from './error';
 
 const ACTIONS = ['show', 'set-model', 'usage', 'defaults'] as const;
 type Action = (typeof ACTIONS)[number];
@@ -231,10 +231,16 @@ export async function runAi(
     configPath(process.env, command.config),
     command.profile,
   );
-  const deadline = AbortSignal.any([
-    signal,
-    AbortSignal.timeout(command.timeoutMs),
-  ]);
+  await withDeadline(signal, command.timeoutMs, (deadline) =>
+    requestAi(command, credential, deadline),
+  );
+}
+
+async function requestAi(
+  command: AiCommand,
+  credential: Profile,
+  deadline: AbortSignal,
+) {
   const { ai } = platformClient(credential, command.timeoutMs, deadline).apps;
   const write = (json: unknown, text: string) =>
     process.stdout.write(
