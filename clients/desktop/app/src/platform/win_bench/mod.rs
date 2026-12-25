@@ -439,20 +439,52 @@ pub fn chord(held: VIRTUAL_KEY, key: VIRTUAL_KEY) {
 
 fn keys(strokes: &[(VIRTUAL_KEY, KEYBD_EVENT_FLAGS)]) {
     for (key, flags) in strokes {
-        let input = INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: *key,
-                    dwFlags: *flags,
-                    ..Default::default()
-                },
-            },
-        };
-        // SAFETY: input for the test's own desktop.
-        unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
+        stroke(*key, *flags);
     }
     pump(200);
+}
+
+/// One half of a key's press, from any thread. The first half again repeats
+/// the key, as holding it does.
+pub fn stroke(key: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) {
+    let input = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: key,
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
+    };
+    // SAFETY: input for the test's own desktop.
+    unsafe { SendInput(&[input], size_of::<INPUT>() as i32) };
+}
+
+/// Another program with a file to drag: a small magenta window right of the
+/// main one, which goes with the end of the drag.
+pub fn file_source() -> std::process::Child {
+    const SOURCE: &str = "
+        Add-Type -AssemblyName System.Windows.Forms
+        $form = New-Object Windows.Forms.Form
+        $form.TopMost = $true
+        $form.FormBorderStyle = 'None'
+        $form.StartPosition = 'Manual'
+        $form.Bounds = '870, 80, 100, 100'
+        $form.BackColor = 'Magenta'
+        $form.Add_MouseDown({
+            $files = New-Object Collections.Specialized.StringCollection
+            [void]$files.Add((Get-Command powershell).Source)
+            $data = New-Object Windows.Forms.DataObject
+            $data.SetFileDropList($files)
+            [void]$form.DoDragDrop($data, 'Copy')
+            $form.Close()
+        })
+        [void]$form.ShowDialog()";
+    std::process::Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-Command", SOURCE])
+        .spawn()
+        .unwrap()
 }
 
 pub fn exists(window: HWND) -> bool {

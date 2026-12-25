@@ -2,7 +2,7 @@ use super::*;
 use crate::paths::Paths;
 use crate::platform::on_main;
 use crate::platform::win_apps::{ENDED, LEFT, LOST, show_web, stop_session, take_host};
-use crate::platform::win_bench::{Desk, key, mouse, on_ui, pump, send, until};
+use crate::platform::win_bench::{Desk, key, mouse, on_ui, pump, send, stroke, until};
 use crate::platform::win_open::tests::Scheme;
 use crate::shell::{DesktopHost, DesktopShell};
 use hatch_desktop_core::apps::web::WebHandoff;
@@ -21,7 +21,7 @@ use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
 use windows::Win32::UI::Controls::TDM_CLICK_BUTTON;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetFocus, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A,
+    GetFocus, KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A, VK_RETURN, VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetDlgItem, IDCANCEL, IDOK, IsWindow, IsWindowVisible, MESSAGEBOX_RESULT,
@@ -785,7 +785,24 @@ fn a_page_is_read_out() {
     });
 }
 
-/// The user allows a page to read the clipboard, and it reads at once.
+/// Reads the clipboard into `r`: what it reads does not matter, only that it
+/// may.
+const READS: &str = "window.r='';navigator.clipboard.readText()\
+    .then(()=>{r='read'},(e)=>{r=e.name+': '+e.message});0";
+
+#[track_caller]
+fn has_read(app: &WebApp) -> bool {
+    let mut said = String::new();
+    until("the page hears whether it may read", || {
+        said = script(app, "window.r");
+        said != "\"\""
+    });
+    assert!(said == "\"read\"" || said.contains("NotAllowed"), "{said}");
+    said == "\"read\""
+}
+
+/// The user allows a page to read the clipboard, and it reads at once. A key
+/// that was meant for the page allows nothing.
 #[test]
 fn a_page_reads_the_clipboard_once_allowed() {
     on_ui(|| {
@@ -796,25 +813,118 @@ fn a_page_reads_the_clipboard_once_allowed() {
         desk.shows(400, 330, "#00ff00");
         desk.click(160, 132);
         until("the page has the keyboard", || app.focused.get());
-        // What it reads does not matter, only that it may.
-        let reads = "window.r='';navigator.clipboard.readText()\
-            .then(()=>{r='read'},(e)=>{r=e.name+': '+e.message});0";
-        let read = || {
-            let said = script(&app, "r");
-            (said != "\"\"").then_some(said)
-        };
-        in_dialogs(vec![press(IDCANCEL)]);
-        script(&app, reads);
-        until("the page is refused", || read().is_some());
-        assert!(read().unwrap().contains("NotAllowed"), "{:?}", read());
+        // Held as the question comes, the key repeats in it.
+        stroke(VK_RETURN, Default::default());
+        let types = std::thread::spawn(|| {
+            let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
+            let end = std::time::Instant::now() + Duration::from_secs(20);
+            while dialog().is_none() && std::time::Instant::now() < end {
+                wait(20);
+            }
+            for _ in 0..8 {
+                stroke(VK_RETURN, Default::default());
+                wait(50);
+            }
+            stroke(VK_RETURN, KEYEVENTF_KEYUP);
+            wait(300);
+            let waits = dialog().is_some();
+            // Pressed in the dialog, before the user looked at it.
+            stroke(VK_RETURN, Default::default());
+            stroke(VK_RETURN, KEYEVENTF_KEYUP);
+            waits
+        });
+        script(&app, READS);
+        assert!(!has_read(&app), "the page may not read");
+        assert!(types.join().unwrap(), "a held key answers nothing");
+        desk.click(160, 132);
         in_dialogs(vec![press(IDOK)]);
-        script(&app, reads);
-        until("the page reads", || read().is_some());
-        assert_eq!(read().unwrap(), "\"read\"");
+        script(&app, READS);
+        assert!(has_read(&app));
         // Not asked again.
-        script(&app, reads);
-        until("the page reads again", || read().is_some());
-        assert_eq!(read().unwrap(), "\"read\"");
+        script(&app, READS);
+        assert!(has_read(&app));
+    });
+}
+
+/// A page that reads the clipboard whenever it gets the keyboard, as it does
+/// when a question closes, asks once and not without end.
+#[test]
+fn a_refused_page_asks_again_only_after_a_click() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let instance = Instance::new();
+        let (app, _) = open(instance.start(""));
+        super::super::win_apps::attach("web", "v1");
+        desk.shows(400, 330, "#00ff00");
+        desk.click(160, 132);
+        until("the page has the keyboard", || app.focused.get());
+        script(
+            &app,
+            &format!("window.f=0;addEventListener('focus',()=>{{f++;{READS}}});0"),
+        );
+        for _ in 0..2 {
+            let asked = std::thread::spawn(|| {
+                let mut asked = 0;
+                let mut last = 0;
+                for _ in 0..150 {
+                    let shows = dialog().map_or(0, |dialog| dialog.0 as isize);
+                    if shows != 0 && shows != last {
+                        asked += 1;
+                        on_main(Box::new(move || press(IDCANCEL)(HWND(shows as *mut _))));
+                    }
+                    last = shows;
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                asked
+            });
+            script(&app, READS);
+            until("the questions end", || asked.is_finished());
+            assert_eq!(asked.join().unwrap(), 1);
+            assert!(!has_read(&app));
+            assert_ne!(script(&app, "f"), "0", "the page has the keyboard again");
+            desk.click(160, 132);
+        }
+    });
+}
+
+/// A page the user reached with Tab and then clicked in keeps the keyboard,
+/// and has it again in a window that was minimized.
+#[test]
+fn a_page_has_the_keyboard_again_after_a_minimized_window() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let instance = Instance::new();
+        let (app, _) = open(instance.start(""));
+        super::super::win_apps::attach("web", "v1");
+        desk.channel.send("strip", json!(true)).unwrap();
+        desk.shows(400, 80, "#00ffff");
+        desk.shows(400, 330, "#00ff00");
+        desk.click(400, 80);
+        let tabs_in = (0..8).any(|_| {
+            key(VK_TAB);
+            app.focused.get()
+        });
+        assert!(tabs_in, "Tab goes into the page");
+        desk.click(120, 132);
+        assert!(app.focused.get(), "the page has the keyboard");
+        // SAFETY: plain calls on our own window.
+        unsafe {
+            let _ = ShowWindow(desk.window, SW_MINIMIZE);
+            pump(700);
+            let _ = ShowWindow(desk.window, SW_RESTORE);
+        }
+        desk.shows(400, 330, "#00ff00");
+        pump(500);
+        key(VK_A);
+        until("the page hears the key", || {
+            script(&app, "i.value") == "\"a\""
+        });
+        // It still gives the keyboard back as it leaves.
+        desk.channel.send("views", json!([])).unwrap();
+        until("the platform UI has it", || {
+            // SAFETY: a plain query.
+            unsafe { GetFocus() == desk.ui.hwnd() }
+        });
     });
 }
 

@@ -244,6 +244,94 @@ fn the_keyboard_goes_into_an_app_and_out() {
             until("the platform UI has it", || focus() == desk.ui.hwnd());
             forget(&app, &said);
         }
+        // An App that takes every key for itself.
+        app.channel.send("captures", json!("all")).unwrap();
+        forget(&app, &said);
+        assert!(tabs_to(app.hwnd()), "Tab goes into the App");
+        key(VK_A);
+        until("it hears the key", || said.has("key a"));
+        key(VK_F6);
+        until("the platform UI has it", || focus() == desk.ui.hwnd());
+        let heard = said.take();
+        assert!(!heard.iter().any(|said| said.eq_ignore_ascii_case("key f6")));
+    });
+}
+
+/// Whether Tab gets the keyboard to `window`.
+fn tabs_to(window: HWND) -> bool {
+    (0..8).any(|_| {
+        key(VK_TAB);
+        focus() == window
+    })
+}
+
+/// Tab goes on past an App in which nothing takes the keyboard.
+#[test]
+fn tab_goes_past_an_app_that_takes_no_keyboard() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (first, said) = start("a");
+        let (second, _said) = start("b");
+        attach("a", "v1");
+        attach("b", "v2");
+        desk.channel.send("strip", json!(true)).unwrap();
+        desk.channel.send("views", json!(["v1", "v2"])).unwrap();
+        desk.shows(400, 80, "#00ffff");
+        desk.shows(400, 200, "#0000ff");
+        desk.shows(400, 500, "#0000ff");
+        first.channel.send("focusable", json!(false)).unwrap();
+        forget(&first, &said);
+        desk.click(400, 80);
+        assert!(tabs_to(second.hwnd()), "Tab goes past the first App");
+    });
+}
+
+/// What moves under the resting mouse in an App hears it, as in any window.
+#[test]
+fn an_app_finds_the_mouse_over_it() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (app, said) = start("a");
+        attach("a", "v1");
+        desk.shows(400, 330, "#0000ff");
+        desk.point_at(400, 330);
+        until("the mouse is over it", || said.has("in"));
+        said.take();
+        app.channel.send("top", json!(400)).unwrap();
+        until("the mouse is no longer over it", || said.has("out"));
+        app.channel.send("top", json!(0)).unwrap();
+        until("the mouse is over it again", || said.has("in"));
+    });
+}
+
+/// A file dragged from another program is dropped in the App under the
+/// mouse, not under the platform UI's dialog.
+#[test]
+fn an_app_takes_a_dropped_file() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (_app, said) = start("a");
+        attach("a", "v1");
+        desk.shows(400, 330, "#0000ff");
+        let drop = || {
+            let mut source = bench::file_source();
+            desk.shows(900, 100, "#ff00ff");
+            desk.point_at(900, 100);
+            mouse(MOUSEEVENTF_LEFTDOWN, 0);
+            for x in [880, 850, 700, 500, 410, 400] {
+                desk.point_at(x, 330);
+            }
+            mouse(MOUSEEVENTF_LEFTUP, 0);
+            until("the drag ends", || source.try_wait().unwrap().is_some());
+            bench::pump(500);
+        };
+        drop();
+        assert!(said.has("files 1"), "{:?}", said.take());
+        said.take();
+        desk.channel.send("dialog", json!(true)).unwrap();
+        desk.shows(400, 300, "#ff0000");
+        drop();
+        assert!(!said.has("files 1"));
     });
 }
 
@@ -576,5 +664,110 @@ fn the_runner_starts_shows_and_stops_both_kinds() {
         assert_eq!(left, Some(0));
         desk.shows(200, 330, "#ffffff");
         desk.shows(600, 330, "#ffffff");
+    });
+}
+
+/// Trial only: what tells whether something in an App has the keyboard, and
+/// which window is under the mouse for others.
+#[test]
+fn zz_probe() {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Accessibility::{
+        CUIAutomation, IUIAutomation, TreeScope_Subtree, UIA_HasKeyboardFocusPropertyId,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+    fn class(hwnd: HWND) -> String {
+        let mut name = [0u16; 64];
+        // SAFETY: a plain query.
+        let length = unsafe { GetClassNameW(hwnd, &mut name) } as usize;
+        format!("{:?} {}", hwnd.0, String::from_utf16_lossy(&name[..length]))
+    }
+    on_ui(|| {
+        let desk = Desk::new();
+        let (app, said) = start("a");
+        attach("a", "v1");
+        desk.shows(400, 330, "#0000ff");
+        println!("engine {}", class(desk.ui.hwnd()));
+        println!("app {}", class(app.hwnd()));
+        // SAFETY: plain calls on windows of this thread.
+        let reader = unsafe { GetParent(app.hwnd()).unwrap() };
+        println!("reader {}", class(reader));
+        let exstyle = unsafe { GetWindowLongPtrW(reader, GWL_EXSTYLE) };
+        for (through, alpha) in [(true, 0), (false, 0), (false, 1)] {
+            let style = match through {
+                true => exstyle,
+                false => exstyle & !(0x20),
+            };
+            // SAFETY: as above.
+            unsafe {
+                SetWindowLongPtrW(reader, GWL_EXSTYLE, style);
+                SetLayeredWindowAttributes(reader, COLORREF(0), alpha, LWA_ALPHA).unwrap();
+            }
+            desk.point_at(400, 330);
+            bench::pump(300);
+            let mut at = POINT::default();
+            unsafe { GetCursorPos(&mut at).unwrap() };
+            let own = class(unsafe { WindowFromPoint(at) });
+            let (tx, rx) = channel();
+            std::thread::spawn(move || {
+                let found = unsafe { WindowFromPoint(at) };
+                tx.send(class(found)).unwrap();
+            });
+            let mut other = None;
+            until("the other thread looks", || {
+                other = rx.try_recv().ok();
+                other.is_some()
+            });
+            forget(&app, &said);
+            desk.click(400, 330);
+            bench::pump(300);
+            println!(
+                "through {through} alpha {alpha}: own {own}; other {}; color {}; click {:?}",
+                other.unwrap(),
+                desk.color(400, 330),
+                said.take()
+            );
+        }
+        for focusable in [true, false] {
+            app.channel.send("focusable", json!(focusable)).unwrap();
+            forget(&app, &said);
+            unsafe {
+                let _ = SetFocus(Some(desk.ui.hwnd()));
+                let _ = SetFocus(Some(app.hwnd()));
+            }
+            key(VK_TAB);
+            for _ in 0..2 {
+                let begins = std::time::Instant::now();
+                // SAFETY: COM calls on this thread.
+                unsafe {
+                    let uia: IUIAutomation =
+                        CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).unwrap();
+                    let made = begins.elapsed();
+                    let focused = uia.GetFocusedElement().map(|e| {
+                        (
+                            e.CurrentName().map(|n| n.to_string()),
+                            e.CurrentNativeWindowHandle().map(|w| w.0),
+                            e.CurrentClassName().map(|n| n.to_string()),
+                        )
+                    });
+                    let got = begins.elapsed();
+                    let has = uia
+                        .CreatePropertyCondition(
+                            UIA_HasKeyboardFocusPropertyId,
+                            &VARIANT::from(true),
+                        )
+                        .unwrap();
+                    let found = uia
+                        .ElementFromHandle(app.hwnd())
+                        .and_then(|e| e.FindFirst(TreeScope_Subtree, &has))
+                        .and_then(|e| e.CurrentName().map(|n| n.to_string()));
+                    println!(
+                        "focusable {focusable}: {focused:?} (made {made:?}, got {got:?}); found {found:?} in {:?}",
+                        begins.elapsed()
+                    );
+                }
+            }
+        }
     });
 }
