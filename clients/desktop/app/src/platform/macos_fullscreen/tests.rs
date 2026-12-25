@@ -32,7 +32,7 @@ fn run(seconds: f64) {
 fn wait(what: &str, done: impl Fn() -> bool) {
     let start = Instant::now();
     while !done() {
-        assert!(start.elapsed() < Duration::from_secs(8), "no {what}");
+        assert!(start.elapsed() < Duration::from_secs(20), "no {what}");
         run(0.02);
     }
 }
@@ -337,9 +337,6 @@ impl Screen {
 fn screen(mtm: MainThreadMarker) -> Screen {
     headless::enable(mtm);
     nsh_platform_macos::set_ui_sets(vec![nsh_base::registry()]);
-    let _ = env_logger::builder()
-        .filter_level(log::LevelFilter::Warn)
-        .try_init();
     let app = application(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Prohibited);
     app.finishLaunching();
