@@ -86,6 +86,11 @@ export const APP_SDK: SdkDefinition = {
     './glance/jsx-runtime': { source: 'glance-jsx-runtime.ts', runtime: 'web' },
     './native': { source: 'native.ts', runtime: 'native' },
     './native/rpc': { source: 'native-rpc.ts', runtime: 'native' },
+    // The whole screen for the App.
+    './native/fullscreen': {
+      source: 'native-fullscreen.ts',
+      runtime: 'native',
+    },
     // Hooks of a native widget: its size, grid units and refresh.
     './widget': { source: 'widget.ts', runtime: 'native' },
     // Not for App source: the platform bundles it as the native web player.

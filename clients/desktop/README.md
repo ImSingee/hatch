@@ -245,6 +245,16 @@ sidebar's are in the window's own menu (its icon, or Alt+Space) with `Ctrl+1`
 to `Ctrl+4`, `Ctrl+,`, `Ctrl+N`, `Alt+Left` and `Ctrl+Shift+O`, and closing the
 window quits.
 
+On macOS an App with the `fullscreen` capability can fill the window and the
+screen ("Full screen" in `docs/app-native-runtime.md`). When it may and what
+follows what is in `crates/core/src/apps/fullscreen.rs`, for every platform;
+`app/src/platform/macos_fullscreen.rs` puts the App's view over the platform
+UI's, asks the system for the change and shows the note. Esc has to work while an
+App hangs and before its views, so the app object is a class of ours that
+sees every event first (`HatchApplication`). Its test runs the window below
+the desktop picture and the app never active, so nothing shows on the screen;
+the system's space, the green button and VoiceOver are looked at by hand.
+
 On macOS the instance's Apps have their items in the menu bar, with the window
 open or closed ("The menu bar" in `docs/platform-ui-host.md`;
 `crates/core/src/menu_bar.rs`, `crates/core/src/host/menu_bar.rs`,

@@ -48,7 +48,8 @@ app: {
   and `app.native` in a web App.
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
-- Hatch for Mac implements `menu-bar`. No shell implements another one yet.
+- Hatch for Mac implements `menu-bar` and `fullscreen`
+  ([below](#full-screen)). No shell implements another one yet.
   Declare one only when the user asks for it, and build the App so it works
   without it (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
@@ -111,3 +112,54 @@ The answer stays on the device, per App and signed-in account (signing out
 removes it), and the user can revoke it in the shell's settings. A refusal makes the call fail; ask again only when the user
 acts again. The platform grant and the device consent are separate: neither
 replaces the other, and you cannot grant consent from the CLI.
+
+## Full screen
+
+For slides, a game, a picture or a video: something the user wants to see
+without the shell around it. An App does not need it to use its page's space.
+
+```tsx
+import { HostCallError, native } from '@hatch/app/native';
+import { fullscreen } from '@hatch/app/native/fullscreen';
+import { Button, Toast, signal } from '@hatch/ui';
+
+const can = signal(false);
+const full = signal(false);
+native.supports('fullscreen').then((yes) => can.set(yes));
+fullscreen.onChange((active) => full.set(active));
+
+async function present() {
+  try {
+    await fullscreen.enter();
+  } catch (cause) {
+    if (!(cause instanceof HostCallError)) throw cause;
+    Toast.error('Could not fill the screen', cause.message);
+  }
+}
+
+// In the page:
+{
+  can() ? (
+    <Button
+      label={full() ? 'Leave full screen' : 'Present'}
+      onPress={() => (full() ? fullscreen.exit() : present())}
+    />
+  ) : null;
+}
+```
+
+- Call `enter()` as the user presses something. It fails with `needs_touch`
+  more than five seconds after their last touch, or when they left full
+  screen and touched nothing since: never go back in from `onChange`. It
+  fails with `not_in_front` while the App is not on screen or has a dialog
+  open, and with `failed` when the system does not make the change.
+- The user leaves by going back on a phone and with Esc on a Mac, and the App
+  hears neither: with a dialog of its own open, too, the first Esc leaves full
+  screen. The shell also leaves by itself, for example when a phone's client
+  goes to the background or asks the user something. Take the state from `onChange`, never from what the App
+  asked for.
+- Still show a way out in the App.
+- `Page` keeps its content clear of a camera at the top. Nothing keeps clear
+  of one at the side, as on a phone turned sideways, and a component in
+  `app/custom/` has to keep clear by itself.
+- NSH's `statusBar` prop does nothing in an App.

@@ -849,7 +849,12 @@ test('marks nothing read while the app is not in use', async () => {
   await app.waitUntil(() => server.rpc('ListNotifications').length >= 2);
   await app.wait(2_000);
   expect(server.rpc('MarkNotificationsRead')).toHaveLength(1);
+  // In use again, but with an App over the whole UI.
+  await app.host.send('hatch.host.covered', { covered: true });
   await app.setLifecycle('active');
+  await app.wait(2_000);
+  expect(server.rpc('MarkNotificationsRead')).toHaveLength(1);
+  await app.host.send('hatch.host.covered', { covered: false });
   await app.waitUntil(() => server.rpc('MarkNotificationsRead').length === 2);
 });
 

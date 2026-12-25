@@ -719,8 +719,9 @@ Read only the reference relevant to the requested capability:
   `@hatch/ui/card`.
 - [Native capabilities](references/native-capabilities.md): device features
   a native App declares in `app.native` (background work, widgets, media,
-  health data, alarms, Siri and more), granting them with `hatch app native`,
-  `native.supports(id)`, and the device consent sensitive ones need.
+  full screen, health data, alarms, Siri and more), granting them with
+  `hatch app native`, `native.supports(id)`, and the device consent sensitive
+  ones need.
 - [Home-screen widgets, Live Activities and the macOS menu
   bar](references/glance.md): layouts a native App's backend sends with
   `@hatch/app/glance` (TSX with the `@jsxImportSource @hatch/app/glance`

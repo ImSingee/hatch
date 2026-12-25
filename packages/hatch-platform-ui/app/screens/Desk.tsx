@@ -507,8 +507,10 @@ function DeskHome(props: {
     return current ? `/dashboard/${encodeURIComponent(current.id)}` : null;
   });
   const seen = onScreen();
-  /** On screen, and the app is not in the background. */
-  const visible = () => seen() && lifecycle() !== 'background';
+  /** On screen, with no App over it, and the app is not in the
+   * background. */
+  const visible = () =>
+    seen() && !ctx.host.covered() && lifecycle() !== 'background';
   /** Widgets run while this holds: it turns off a moment after the Desk
    * leaves the screen. */
   const awake = signal(untracked(visible));

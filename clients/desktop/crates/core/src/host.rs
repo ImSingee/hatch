@@ -11,6 +11,7 @@
 
 mod announcements;
 mod downloads;
+mod fullscreen;
 mod links;
 mod menu;
 mod menu_bar;
@@ -25,7 +26,7 @@ pub use updates::{Ending, UpdateItem};
 
 use crate::applications::Applications;
 use crate::apps::bridge::{MAX_REQUEST_ID, WidgetReport};
-use crate::apps::sessions::{Account, AccountEvents, AppSessions, Ended, Runner};
+use crate::apps::sessions::{Account, AccountEvents, AppSessions, Ended, Leaves, Runner};
 use crate::apps::{
     OpenFailure, OpenRequest, Runtime, WidgetUnits, data as app_data, packages::AppPackages,
 };
@@ -303,6 +304,8 @@ struct State {
     settle: Duration,
     /// The App sessions of the signed-in engine, once it opened one.
     apps: Option<(EngineId, Arc<AppSessions>)>,
+    /// An App is full screen: it covers the platform UI.
+    covered: bool,
     /// The instance a sign-out is under way for: until it forgot the
     /// token, no engine gets the session, and no sign-in to it and no App
     /// open begins ("Signing out").
@@ -425,6 +428,7 @@ impl<S: Shell> Host<S> {
                 bar: menu_bar::Bar::default(),
                 settle: notifications::SETTLE,
                 apps: None,
+                covered: false,
                 signing_out: None,
                 sign_out_deadline: SIGN_OUT_DEADLINE,
             }),
@@ -584,6 +588,7 @@ impl<S: Shell> Host<S> {
             state.watch = package.is_some().then_some(id);
             state.listening = None;
             state.ui_minor = None;
+            state.covered = false;
             state.announced.engine = None;
             if role == Role::Picker {
                 state.opens.left_instance();
@@ -1341,7 +1346,7 @@ impl<S: Shell> Host<S> {
             cache: account_dir.join(app_data::CACHE),
             storage: account_dir,
             platform: self.info.platform.clone(),
-            offered: self.offered(),
+            offered: self.offered(state),
             stays: self.info.app.is_some(),
         };
         let events = Arc::new(EngineEvents {
@@ -2066,6 +2071,7 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
         if let Some(host) = self.host.upgrade()
             && !host.leaves_for(&self.origin, slug, route)
         {
+            host.uncover(Leaves::If(session));
             host.shell.send(
                 self.engine,
                 APPS_NAVIGATE,

@@ -181,10 +181,12 @@ impl<S: Shell> Host<S> {
         self.tell_failed();
     }
 
-    fn tell_failed(self: &Arc<Self>) {
+    pub(super) fn tell_failed(self: &Arc<Self>) {
         let question = {
-            let files = &mut self.state().files;
-            if files.telling || files.hidden || files.failed.is_empty() {
+            let mut state = self.state();
+            let covered = state.covered;
+            let files = &mut state.files;
+            if files.telling || files.hidden || covered || files.failed.is_empty() {
                 return;
             }
             files.telling = true;

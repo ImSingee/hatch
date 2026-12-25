@@ -44,6 +44,11 @@ pub const MENU_BAR_SET: &str = "hatch.host.menuBar.set";
 pub const MENU_BAR_LOGIN: &str = "hatch.host.menuBar.openAtLogin";
 pub const MENU_BAR_CHANGED: &str = "hatch.host.menuBar.changed";
 pub const COMMAND: &str = "hatch.host.command";
+/// Whether an App covers the platform UI, full screen: what the UI shows
+/// meanwhile, nobody sees.
+pub const COVERED: &str = "hatch.host.covered";
+/// The first contract whose UI hears [`COVERED`].
+pub const COVERED_MINOR: u32 = 19;
 
 /// `@hatch/ui`'s own calls (not versioned), which every engine may make.
 pub const THEME_GET: &str = "hatch.theme.get";

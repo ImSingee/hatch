@@ -210,6 +210,13 @@ the App's name and icon, opens it and removes it (`hatch.host.standalone.*`,
 one App"). It is a bundle in that user's `~/Applications`, signed there for
 that Mac alone. No instance knows of it, so there is no RPC and no CLI command.
 
+## An App in full screen: device-bound exception
+
+Whether an App fills the screen (`docs/app-native-runtime.md`, "Full screen")
+is a state of the screen it is on, entered by a touch there and never sent to
+the instance, so there is no command for it. Whether an App may do it at all
+is its `fullscreen` grant: `hatch app native list / grant / revoke`.
+
 ## Notification center: CLI only, no Agent Tool
 
 `hatch notification ...` (history, test/send/update/recall/delete/respond/retry, sources, APNs status and keys,

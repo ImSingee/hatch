@@ -644,7 +644,8 @@ generic feature; no App ever needs a shell build of its own.
   missing or malformed field is no grant; the open fails only when `GetApp`
   itself fails.
 - **Offering.** Each shell has the set of capabilities it implements: Hatch
-  for Mac `menu-bar`, the others none yet. `hatch.native.supports` answers
+  for Mac `menu-bar` and `fullscreen` ([below](#full-screen)), the others none
+  yet. `hatch.native.supports` answers
   `capabilities` (offered and granted), `offered`, `granted` and
   `catalogVersion`; the web player offers none and answers no version. A capability call the shell does not offer
   answers `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`. A capability's native
@@ -673,6 +674,65 @@ generic feature; no App ever needs a shell build of its own.
   (`NativeConsentStore`, `NativeConsentGate`); the prompt and the settings
   list come with the first sensitive capability, since nothing reaches the
   gate before then.
+
+### Full screen
+
+An App with `fullscreen` can fill the screen, without the shell around it
+and the system's bars. The way out belongs to the shell, not to the App.
+
+| Call or event                   | What it is                                       |
+| ------------------------------- | ------------------------------------------------ |
+| `hatch.native.fullscreen.enter` | Enters it; answers once the App fills the screen |
+| `hatch.native.fullscreen.exit`  | Leaves it; no error when the App is not in it    |
+| `hatch.fullscreen` `{ active }` | The App entered or left it, whoever ended it     |
+
+`@hatch/app/native/fullscreen` wraps them (`enter`, `exit`, `onChange`).
+`enter` is refused with:
+
+- `needs_touch`: the user did not touch the App in the last five seconds, or
+  not since they last left its full screen. Without the second half an App
+  could go back in each time and hold the user there. A key pressed in the App
+  is a touch too. A screen reader's press is not: NSH runs it inside its own
+  view, and the shell hears nothing. So while one runs no touch is needed,
+  but the App may not enter in the five seconds after its full screen ended.
+  Every shell that offers it runs the cases of
+  `mobile/native/fixtures/fullscreen/enter.json`.
+- `not_in_front`: the App is not on screen, or a dialog is over it.
+- `failed`: the system did not make the change, or full screen ended before it
+  was complete.
+
+The shell moves the App's view into a layer of its own above the platform
+UI, and puts it back as full screen ends; the App keeps running. The host tells
+the platform UI that it is covered (`hatch.host.covered`,
+[platform-ui-host.md](platform-ui-host.md)), so that it takes nothing under the
+App for read; leaving does not depend on the UI, and works also when it does
+not answer.
+
+It ends when the App calls `exit`, the user leaves, the App's session ends,
+the page the App was opened on goes away, or, on a phone, the client goes to
+the background, the device locks or the shell asks the user something (a
+consent, for example). It does not come back by itself.
+
+In Hatch for Mac the App fills the window, which becomes full screen the
+system's way, with its animation and in a space of its own. Hatch for Windows
+does not offer it yet.
+
+- Esc leaves it, before the App, its dialogs and its menus hear of it, whether
+  or not the App answers. The input method takes Esc first while it has text
+  that is not entered yet, and so does a dialog of the host's own.
+- So do the green button, "Exit Full Screen" and closing the window, and
+  anything the user does in Hatch that is about its page: a command of the
+  menu, a `hatch:` link, a menu bar action that opens an App.
+- It does not end as the user goes to another app or space.
+- On each entry the host names the App and says how to leave, for three
+  seconds and to a screen reader.
+- The platform UI's views are hidden meanwhile, from the pointer, the
+  keyboard and screen readers too. A dialog the host shows because of
+  something the user did is over the App; one nobody asked for (an update) waits.
+- A window the user made full screen before the App did stays so.
+
+NSH's own `statusBar` prop does nothing in an App: it needs a grant of NSH's
+that Hatch never gives, and a page that asks to hide the bar keeps it.
 
 ## Surface channel
 

@@ -11,6 +11,7 @@ use crate::test_server::{Gate, Reply as Answer, StubInstance};
 use std::sync::mpsc;
 
 mod announcements;
+mod fullscreen;
 mod menu_bar;
 mod updates;
 
@@ -1918,6 +1919,8 @@ mod apps {
         pub(super) bridges: Mutex<HashMap<String, Arc<Bridge>>>,
         /// What each native session was started with.
         pub(super) params: Mutex<HashMap<String, serde_json::Map<String, Value>>>,
+        /// Which App was to leave full screen.
+        pub(super) left: Mutex<Vec<String>>,
     }
 
     impl Runner for FakeRunner {
@@ -1946,6 +1949,12 @@ mod apps {
         fn send(&self, session: &str, name: &str, data: Value) {
             let sent = (session.to_owned(), name.to_owned(), data);
             self.sent.lock().unwrap().push(sent);
+        }
+        fn has_fullscreen(&self) -> bool {
+            true
+        }
+        fn leave_fullscreen(&self, which: Leaves<'_>) {
+            self.left.lock().unwrap().push(format!("{which:?}"));
         }
         fn settle(&self, done: Box<dyn FnOnce() + Send>) {
             if self.hold.load(std::sync::atomic::Ordering::SeqCst) {
