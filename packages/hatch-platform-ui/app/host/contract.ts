@@ -165,7 +165,7 @@ export type HostCapability =
    * `push.get`, `push.set` and `push.openSettings` and sends
    * `push.changed` and `push.opened`. */
   | 'push'
-  /** 1.14: the host takes back the pushes it shows of deleted
+  /** 1.16: the host takes back the pushes it shows of deleted
    * notifications (`notifications.deleted`). */
   | 'notifications.deleted'
   /** The host signs out when the user asks here
