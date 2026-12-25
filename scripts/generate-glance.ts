@@ -6,6 +6,8 @@
  *
  * - `mobile/native/ios/HatchGlance/Sources/HatchGlance/GlanceIcons.swift`
  * - `mobile/native/android/core/src/main/kotlin/dev/hatch/app/core/glance/GlanceIcons.kt`
+ * - `clients/desktop/crates/core/src/glance-icons.json` (icons only: the menu
+ *   bar has the system's colors)
  *
  * `--check` fails when a written file differs instead of writing it.
  */
@@ -108,6 +110,11 @@ export function glanceIconFiles(): Record<string, string> {
       swift,
     'mobile/native/android/core/src/main/kotlin/dev/hatch/app/core/glance/GlanceIcons.kt':
       kotlin,
+    'clients/desktop/crates/core/src/glance-icons.json': `${JSON.stringify(
+      Object.fromEntries(icons),
+      null,
+      2,
+    )}\n`,
   };
 }
 

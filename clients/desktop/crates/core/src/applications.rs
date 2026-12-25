@@ -73,6 +73,9 @@ pub trait Applications: Send + Sync + 'static {
     /// is gone from this computer: where it is not, the instance still
     /// takes it.
     fn remove(&self, origin: &str, id: &str) -> Result<bool, Trouble>;
+    /// Whether it runs and has the App's item in the menu bar
+    /// ([`crate::menu_bar::claimed`]).
+    fn has_menu_bar_item(&self, origin: &str, id: &str) -> bool;
 }
 
 /// Ends the session an application has with `origin`, in that application's

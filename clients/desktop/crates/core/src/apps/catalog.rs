@@ -27,9 +27,11 @@ pub const IDS: [&str; 11] = [
     "health",
 ];
 
-/// The capabilities this host implements. None yet: each adds its id when
-/// its implementation lands.
-pub const OFFERED: [&str; 0] = [];
+/// The App's item in the menu bar ([`crate::menu_bar`]).
+pub const MENU_BAR: &str = "menu-bar";
+/// The capabilities a host that draws the Apps' menu bar items implements.
+/// The ones without a menu bar implement none yet.
+pub const WITH_MENU_BAR: [&str; 1] = [MENU_BAR];
 
 /// Sensitive whatever their params.
 pub const ALWAYS_SENSITIVE: [&str; 3] = ["device-http", "alarm", "health"];
@@ -61,6 +63,10 @@ pub fn host_calls(widget: bool) -> impl Iterator<Item = &'static str> {
     let of_widgets: &[&str] = if widget { &WIDGET_HOST_CALLS } else { &[] };
     HOST_CALLS.iter().chain(of_widgets).copied()
 }
+
+/// How an App answers an action of its menu bar item: the only call of the
+/// capability.
+pub const ACTION_DONE: &str = "hatch.native.menu-bar.actionDone";
 
 pub fn is_catalog_id(id: &str) -> bool {
     IDS.contains(&id)
@@ -161,14 +167,22 @@ pub fn grant(grants: &NativeGrants, widget: bool) -> Value {
     serde_json::json!({ "host": host })
 }
 
-/// `hatch.native.supports`: what the App can use here.
-pub fn supports(grants: &NativeGrants) -> Value {
+/// The grant of an engine started for one action of the App's menu bar item:
+/// the base calls and the one that answers it.
+pub fn action_grant() -> Value {
+    let host: Vec<&str> = host_calls(false).chain([ACTION_DONE]).collect();
+    serde_json::json!({ "host": host })
+}
+
+/// `hatch.native.supports`: what the App can use here, where the host has
+/// `offered`.
+pub fn supports(grants: &NativeGrants, offered: &[&str]) -> Value {
     let granted: Vec<&str> = grants.ids().collect();
-    let usable = ordered(granted.iter().copied().filter(|id| OFFERED.contains(id)));
+    let usable = ordered(granted.iter().copied().filter(|id| offered.contains(id)));
     serde_json::json!({
         "ok": true,
         "capabilities": usable,
-        "offered": ordered(OFFERED),
+        "offered": ordered(offered.iter().copied()),
         "granted": ordered(granted),
         "catalogVersion": CATALOG_VERSION,
     })

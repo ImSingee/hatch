@@ -11,6 +11,7 @@ use crate::test_server::{Gate, Reply as Answer, StubInstance};
 use std::sync::mpsc;
 
 mod announcements;
+mod menu_bar;
 mod updates;
 
 #[derive(Default)]
@@ -27,6 +28,8 @@ struct Recorded {
     downloaded: Vec<PathBuf>,
     notices: Vec<Notice>,
     withdrawn: Vec<Withdraw>,
+    /// The menu bar's items, each time they changed.
+    bars: Vec<Vec<MenuBarItem>>,
     quit: bool,
     /// The links an application of one App gave to Hatch.
     handed: Vec<String>,
@@ -80,6 +83,9 @@ impl Shell for FakeShell {
     }
     fn withdraw(&self, which: Withdraw) {
         self.0.lock().unwrap().withdrawn.push(which);
+    }
+    fn show_menu_bar(&self, items: Vec<MenuBarItem>) {
+        self.0.lock().unwrap().bars.push(items);
     }
 
     fn open_in_hatch(&self, link: &str) -> bool {
@@ -1898,7 +1904,7 @@ mod apps {
 
     /// Runs every App at once, and records what the host asks of it.
     #[derive(Default)]
-    struct FakeRunner {
+    pub(super) struct FakeRunner {
         started: Mutex<Vec<String>>,
         stopped: Mutex<Vec<String>>,
         /// Windows without the WebView2 runtime.
@@ -1907,9 +1913,11 @@ mod apps {
         hold: std::sync::atomic::AtomicBool,
         held: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         /// What each session was sent: its id, the event, the data.
-        sent: Mutex<Vec<(String, String, Value)>>,
+        pub(super) sent: Mutex<Vec<(String, String, Value)>>,
         /// Each native session's bridge: what its engine calls.
-        bridges: Mutex<HashMap<String, Arc<Bridge>>>,
+        pub(super) bridges: Mutex<HashMap<String, Arc<Bridge>>>,
+        /// What each native session was started with.
+        pub(super) params: Mutex<HashMap<String, serde_json::Map<String, Value>>>,
     }
 
     impl Runner for FakeRunner {
@@ -1920,6 +1928,8 @@ mod apps {
         fn start_native(&self, start: NativeStart, started: Started) {
             let mut bridges = self.bridges.lock().unwrap();
             bridges.insert(start.session.clone(), start.bridge);
+            let mut params = self.params.lock().unwrap();
+            params.insert(start.session.clone(), start.params);
             self.started.lock().unwrap().push(start.session);
             started(Ok(()));
         }
@@ -2040,6 +2050,16 @@ mod apps {
         saved: InstanceStore,
         root: &std::path::Path,
     ) -> (Fixture, Arc<FakeRunner>) {
+        launch_with(app, saved, root, |_| {})
+    }
+
+    /// The same once `prepare` gave the host what it runs with.
+    pub(super) fn launch_with(
+        app: Option<StandaloneApp>,
+        saved: InstanceStore,
+        root: &std::path::Path,
+        prepare: impl FnOnce(&Host<FakeShell>),
+    ) -> (Fixture, Arc<FakeRunner>) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -2070,6 +2090,7 @@ mod apps {
             data: root.join("apps/data"),
             packages: root.join("apps/packages"),
         });
+        prepare(&host);
         host.launch();
         let fixture = Fixture {
             host,
@@ -3491,6 +3512,9 @@ mod standalone {
             let mut made = self.made.lock().unwrap();
             made.retain(|(app, _)| app.origin != origin || app.id != id);
             Ok(true)
+        }
+        fn has_menu_bar_item(&self, _: &str, _: &str) -> bool {
+            false
         }
     }
 

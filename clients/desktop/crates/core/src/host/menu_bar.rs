@@ -1,0 +1,476 @@
+//! The Apps' items in the menu bar (`docs/platform-ui-host.md`, "The menu
+//! bar"): which of them show, and what pressing them does. Hatch draws the
+//! items of the instance on the screen, window or not; the application of
+//! one App draws that App's while it runs signed in, and Hatch leaves it to
+//! that one.
+
+use super::{EngineId, Host, Reply, Role, Shell, State, error};
+use crate::apps::OpenFailure;
+use crate::apps::catalog;
+use crate::contract::{MENU_BAR_CHANGED, MENU_BAR_GET, MENU_BAR_LOGIN, MENU_BAR_MINOR};
+use crate::instance::StatusError;
+use crate::links::{self, Link};
+use crate::menu_bar::{
+    Claims, Hidden, Item, ItemTag, LoginItems, MenuBarItem, Press, Row, RowItem, SHOWN, Whose, read,
+};
+use crate::store::Session;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+/// How long a change of the items waits for more of them: an App that writes
+/// its item often is read this often.
+pub(super) const SETTLE: Duration = Duration::from_millis(250);
+
+/// The menu bar of a platform that has one.
+pub struct MenuBar {
+    /// Where the items the user hid are kept.
+    pub hidden: PathBuf,
+    /// In the application of one App: how it takes its App's item.
+    pub claims: Option<Arc<dyn Claims>>,
+    /// Where this copy of the app can open at login.
+    pub login: Option<Arc<dyn LoginItems>>,
+}
+
+/// The Apps' items as an account of an instance had them last.
+struct Known {
+    origin: String,
+    storage: String,
+    user: String,
+    items: Vec<Item>,
+}
+
+impl Known {
+    fn whose(&self, app: &str) -> Whose {
+        Whose {
+            storage: self.storage.clone(),
+            user: self.user.clone(),
+            app: app.to_owned(),
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Bar {
+    hidden: Hidden,
+    known: Option<Known>,
+    /// The instance does not answer: the items may be old.
+    offline: bool,
+    /// The label of the action that failed last, by App.
+    failed: HashMap<String, String>,
+    /// The Apps whose own application draws their item.
+    elsewhere: HashSet<String>,
+    claimed: bool,
+    /// What the shell draws.
+    drawn: Vec<MenuBarItem>,
+    /// [`SETTLE`], shorter in tests.
+    pub(super) settle: Option<Duration>,
+}
+
+impl<S: Shell> Host<S> {
+    /// Draws the Apps' items from now on: set once, before
+    /// [`Self::launch`].
+    pub fn serve_menu_bar(&self, menu_bar: MenuBar) {
+        self.state().bar.hidden = Hidden::open(menu_bar.hidden.clone());
+        let _ = self.menu_bar.set(menu_bar);
+    }
+
+    /// The native capabilities an App can use here.
+    pub(super) fn offered(&self) -> &'static [&'static str] {
+        match self.menu_bar.get() {
+            Some(_) => &catalog::WITH_MENU_BAR,
+            None => &[],
+        }
+    }
+
+    /// Reads the items anew. Any failure but a refused session only marks
+    /// them as old.
+    pub(super) async fn read_menu_bar(
+        &self,
+        engine: EngineId,
+        session: &Session,
+    ) -> Result<bool, StatusError> {
+        let method = "AppService/ListMenuBarItems";
+        let (origin, token) = (&session.origin, &session.token);
+        let body = json!({});
+        let answer = self.instances.unary(origin, token, method, &body);
+        let items = match answer.await {
+            Ok(answer) => read(&answer),
+            Err(why) => match why.code.as_str() {
+                "unauthenticated" => return Err(StatusError::Unauthorized),
+                // An instance older than the menu bar.
+                "unimplemented" | "not_found" => Some(vec![]),
+                _ => {
+                    log::warn!("hatch: the menu bar items were not read: {why}");
+                    None
+                }
+            },
+        };
+        let elsewhere = items.as_ref().map(|items| {
+            let apps = items.iter().map(|item| item.app_id.clone());
+            self.drawn_elsewhere(origin, apps)
+        });
+        // Under the lock, as `deal` does: a sign-out that began before keeps
+        // the items from showing, and one after it takes them away.
+        let mut state = self.state();
+        let runs = matches!(&state.engine, Some((id, Role::SignedIn { .. })) if *id == engine);
+        let kept = state.store.session(origin);
+        let held = kept.is_some_and(|kept| kept.token == *token);
+        if !runs || !held || state.shown().as_deref() != Some(origin) {
+            return Ok(true);
+        }
+        let answered = items.is_some();
+        state.bar.offline = !answered;
+        if let (Some(items), Some(elsewhere), Some(storage)) =
+            (items, elsewhere, state.store.storage(origin))
+        {
+            let bar = &mut state.bar;
+            bar.failed
+                .retain(|app, _| items.iter().any(|item| item.app_id == *app));
+            bar.elsewhere = elsewhere;
+            bar.known = Some(Known {
+                origin: origin.clone(),
+                storage,
+                user: session.user.id.clone(),
+                items,
+            });
+        }
+        self.show_menu_bar(&mut state);
+        Ok(answered)
+    }
+
+    /// The connection that says when they change is lost, and did not come
+    /// back at once.
+    pub(super) fn menu_bar_offline(&self) {
+        let mut state = self.state();
+        if state.bar.known.is_some() && !state.bar.offline {
+            state.bar.offline = true;
+            self.show_menu_bar(&mut state);
+        }
+    }
+
+    /// The user leaves `origin`: its items go at once.
+    pub(super) fn forget_menu_bar(&self, state: &mut State, origin: &str) {
+        if state
+            .bar
+            .known
+            .take_if(|known| known.origin == origin)
+            .is_some()
+        {
+            state.bar.failed.clear();
+            state.bar.elsewhere.clear();
+        }
+        self.show_menu_bar(state);
+    }
+
+    /// Has the shell draw what shows now, if that changed.
+    pub(super) fn show_menu_bar(&self, state: &mut State) {
+        let Some(menu_bar) = self.menu_bar.get() else {
+            return;
+        };
+        let shown = state.shown();
+        let hides = self.info.app.is_some()
+            || state
+                .ui_minor
+                .is_some_and(|minor| minor >= u64::from(MENU_BAR_MINOR));
+        let bar = &mut state.bar;
+        let known = bar
+            .known
+            .as_ref()
+            .filter(|known| shown.as_ref() == Some(&known.origin));
+        let has_own = match (&self.info.app, known) {
+            (Some(app), Some(known)) => known.items.iter().any(|item| item.app_id == app.id),
+            _ => false,
+        };
+        // Its own before it draws, so that Hatch's goes first; and drawn no
+        // more before Hatch draws it.
+        let claims = menu_bar.claims.as_deref();
+        let claimed = std::mem::replace(&mut bar.claimed, has_own);
+        if let (Some(claims), true, false) = (claims, has_own, claimed) {
+            claims.claim(true);
+        }
+        let drawn: Vec<MenuBarItem> = known
+            .into_iter()
+            .flat_map(|known| known.items.iter().map(move |item| (known, item)))
+            .filter(|(known, item)| self.draws(bar, known, item))
+            .take(SHOWN)
+            .map(|(known, item)| bar.draw(known, item, hides))
+            .collect();
+        let changed = drawn != bar.drawn;
+        if changed {
+            bar.drawn.clone_from(&drawn);
+            self.shell.show_menu_bar(drawn);
+        }
+        if let (Some(claims), false, true) = (claims, has_own, claimed) {
+            claims.claim(false);
+        }
+        if changed && let Some(engine) = state.listening {
+            self.shell.send(engine, MENU_BAR_CHANGED, Value::Null);
+        }
+    }
+
+    /// Whether this process is the one that draws `item`, and the user wants
+    /// it.
+    fn draws(&self, bar: &Bar, known: &Known, item: &Item) -> bool {
+        self.has(item)
+            && !bar.elsewhere.contains(&item.app_id)
+            && !bar.hidden.has(&known.whose(&item.app_id))
+    }
+
+    /// Whether `item` is one this process may draw at all.
+    fn has(&self, item: &Item) -> bool {
+        self.info
+            .app
+            .as_ref()
+            .is_none_or(|app| app.id == item.app_id)
+    }
+
+    /// The ones of `apps` whose own application draws their item now.
+    fn drawn_elsewhere(&self, origin: &str, apps: impl Iterator<Item = String>) -> HashSet<String> {
+        match self.applications.get() {
+            Some(applications) => apps
+                .filter(|app| applications.has_menu_bar_item(origin, app))
+                .collect(),
+            None => HashSet::new(),
+        }
+    }
+
+    /// An application of one App took its item, left it, started or ended.
+    /// Any thread.
+    pub fn applications_changed(self: &Arc<Self>) {
+        let known = {
+            let state = self.state();
+            let Some(known) = &state.bar.known else {
+                return;
+            };
+            let apps: Vec<String> = known.items.iter().map(|item| item.app_id.clone()).collect();
+            (known.origin.clone(), apps)
+        };
+        let host = self.clone();
+        self.runtime.spawn_blocking(move || {
+            let (origin, apps) = known;
+            // One look at a time: a later one has the later answer.
+            let _turn = host.looking.lock().unwrap_or_else(|e| e.into_inner());
+            let elsewhere = host.drawn_elsewhere(&origin, apps.into_iter());
+            let mut state = host.state();
+            if state
+                .bar
+                .known
+                .as_ref()
+                .is_some_and(|known| known.origin == origin)
+            {
+                state.bar.elsewhere = elsewhere;
+                host.show_menu_bar(&mut state);
+            }
+        });
+    }
+
+    /// The user pressed a row of the item `tag` names. Any thread.
+    pub fn menu_bar_pressed(self: &Arc<Self>, tag: &ItemTag, press: Press) {
+        let app = &tag.app_id;
+        let (engine, slug) = {
+            let mut state = self.state();
+            // The menu may have stood open while the item went.
+            let shown = state.shown();
+            let (Some((engine, _)), true) =
+                (state.engine.clone(), shown.as_ref() == Some(&tag.origin))
+            else {
+                return;
+            };
+            let known = state.bar.known.as_ref();
+            let Some(item) = known.and_then(|it| it.items.iter().find(|it| it.app_id == *app))
+            else {
+                return;
+            };
+            let slug = item.slug.clone();
+            if state.bar.failed.remove(app).is_some() {
+                self.show_menu_bar(&mut state);
+            }
+            (engine, slug)
+        };
+        match press {
+            Press::Hide => self.set_menu_bar_item(app, false),
+            Press::Route(route) => {
+                self.shell.come_forward();
+                self.open_link_from(app_link(&tag.origin, &slug, &route), false);
+            }
+            Press::Action { id, label } => {
+                let host = self.clone();
+                let ItemTag { origin, app_id } = tag.clone();
+                self.runtime.spawn(async move {
+                    let sessions = {
+                        let Some(apps) = host.apps.get() else { return };
+                        let mut state = host.state();
+                        host.sessions_for(&mut state, apps, engine, &origin)
+                    };
+                    let result = match sessions {
+                        Some(sessions) => sessions.act(&app_id, &id).await,
+                        None => Err(OpenFailure::signed_out()),
+                    };
+                    let Err(why) = result else { return };
+                    log::warn!("hatch: an action of App {app_id}'s menu bar item failed: {why}");
+                    let mut state = host.state();
+                    let known = state.bar.known.as_ref();
+                    if known.is_some_and(|it| it.origin == origin) {
+                        state.bar.failed.insert(app_id, label);
+                        host.show_menu_bar(&mut state);
+                    }
+                });
+            }
+        }
+    }
+
+    /// Shows or hides the item of App `app` on this computer. Any thread.
+    pub fn set_menu_bar_item(&self, app: &str, shown: bool) {
+        let mut state = self.state();
+        let Some(known) = &state.bar.known else {
+            return;
+        };
+        let whose = known.whose(app);
+        state.bar.hidden.set(whose, !shown);
+        self.show_menu_bar(&mut state);
+    }
+
+    /// In the application of one App: whether its item shows; `None` while
+    /// the App has none.
+    pub fn own_menu_bar_item(&self) -> Option<bool> {
+        let app = self.info.app.as_ref()?;
+        let state = self.state();
+        let known = state.bar.known.as_ref()?;
+        let item = known.items.iter().find(|item| item.app_id == app.id)?;
+        Some(!state.bar.hidden.has(&known.whose(&item.app_id)))
+    }
+
+    /// The `menuBar.*` calls of the signed-in engine; each answers what the
+    /// settings page shows.
+    pub(super) fn menu_bar_call(
+        self: &Arc<Self>,
+        name: &str,
+        origin: &str,
+        data: &Value,
+        reply: Reply,
+    ) {
+        let Some(login) = self.menu_bar.get().map(|it| it.login.clone()) else {
+            reply(Err(format!("{name} is not handled here")));
+            return;
+        };
+        let mut opens = None;
+        match name {
+            MENU_BAR_GET => {}
+            MENU_BAR_LOGIN => match (data.get("open").and_then(Value::as_bool), &login) {
+                (Some(open), Some(_)) => opens = Some(open),
+                (Some(_), None) => {
+                    let why = "This copy of Hatch cannot open at login.";
+                    return reply(Ok(error("not_offered", why)));
+                }
+                (None, _) => return reply(Err(format!("{name} needs {{ open }}"))),
+            },
+            _ => {
+                let app = data.get("appId").and_then(Value::as_str);
+                let (Some(app), Some(shown)) = (app, data.get("shown").and_then(Value::as_bool))
+                else {
+                    return reply(Err(format!("{name} needs {{ appId, shown }}")));
+                };
+                self.set_menu_bar_item(app, shown);
+            }
+        }
+        let items = self.menu_bar_list(origin);
+        // The system's list is another process's, which may take its time.
+        self.runtime.spawn_blocking(move || {
+            let state = login.as_deref().map(|login| match opens {
+                Some(opens) => login.set(opens),
+                None => login.get(),
+            });
+            reply(Ok(match state {
+                Some(Err(why)) if opens.is_some() => {
+                    log::warn!("hatch: opening at login was not changed: {why}");
+                    error("failed", &why)
+                }
+                state => {
+                    let login = state.and_then(Result::ok).map(|state| state.as_str());
+                    json!({ "items": items, "openAtLogin": login })
+                }
+            }));
+        });
+    }
+
+    fn menu_bar_list(&self, origin: &str) -> Vec<Value> {
+        let state = self.state();
+        let bar = &state.bar;
+        let known = bar.known.as_ref().filter(|known| known.origin == origin);
+        let mut room = SHOWN;
+        let list = known
+            .into_iter()
+            .flat_map(|known| known.items.iter().map(move |item| (known, item)))
+            .filter(|(_, item)| self.has(item))
+            .map(|(known, item)| {
+                let drawn = self.draws(bar, known, item);
+                let fits = !drawn || room > 0;
+                if drawn && fits {
+                    room -= 1;
+                }
+                json!({
+                    "appId": item.app_id,
+                    "name": item.name,
+                    "shown": !bar.hidden.has(&known.whose(&item.app_id)),
+                    "fits": fits,
+                })
+            });
+        list.collect()
+    }
+}
+
+impl Bar {
+    /// The instance under `storage` was removed: a later one hides nothing.
+    pub(super) fn forget(&mut self, storage: &str) {
+        self.hidden.forget(storage);
+    }
+
+    fn draw(&self, known: &Known, item: &Item, hides: bool) -> MenuBarItem {
+        let mut menu = item.rows.clone();
+        if !menu.is_empty() {
+            menu.push(Row::Divider);
+        }
+        if self.offline {
+            menu.push(RowItem::text("Not connected".into()));
+        }
+        if let Some(label) = self.failed.get(&item.app_id) {
+            menu.push(RowItem::text(format!("“{label}” failed")));
+        }
+        menu.push(RowItem::button(
+            format!("Open {}", item.name),
+            Press::Route(item.route.clone()),
+        ));
+        if hides {
+            menu.push(RowItem::button("Hide from Menu Bar".into(), Press::Hide));
+        }
+        MenuBarItem {
+            tag: ItemTag {
+                origin: known.origin.clone(),
+                app_id: item.app_id.clone(),
+            },
+            place: format!("{}-{}", known.storage, item.app_id),
+            name: item.name.clone(),
+            icon: item.icon,
+            text: item.text.clone(),
+            menu,
+            hides,
+        }
+    }
+}
+
+/// The App `slug` of `origin` at `route`; at its home where no link can
+/// carry the route.
+fn app_link(origin: &str, slug: &str, route: &str) -> Link {
+    let home = format!("/app/{slug}");
+    let path = match route {
+        "" => home.clone(),
+        route => format!("{home}#{route}"),
+    };
+    links::parse(&links::write(origin, &path)).unwrap_or(Link {
+        instance: Some(origin.to_owned()),
+        path: home,
+    })
+}
