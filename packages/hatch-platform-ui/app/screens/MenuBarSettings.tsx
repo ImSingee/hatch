@@ -24,7 +24,7 @@ import {
 } from '@hatch/ui';
 import { oneAtATime } from '../core/promises';
 import type { HostMenuBar } from '../host/api';
-import type { MenuBarState } from '../host/contract';
+import type { MenuBarApp, MenuBarState } from '../host/contract';
 import type { Ctx } from './context';
 import { errorText } from './context';
 import { RetryNote } from './notification-parts';
@@ -66,6 +66,33 @@ function following(menuBar: HostMenuBar) {
   return { state, failed, show, read };
 }
 
+/** Why an App's switch does not do what it says, if it does not. */
+function note(item: MenuBarApp): string | undefined {
+  if (item.elsewhere) return t('menuBar.elsewhere');
+  return item.fits ? undefined : t('menuBar.full');
+}
+
+function NoApps() {
+  return (
+    <EmptyState
+      icon={IconMenu2}
+      title={t('menuBar.emptyTitle')}
+      description={t('menuBar.emptyDescription')}
+    />
+  );
+}
+
+/** The host goes on trying, and says when it has them. */
+function NotLoaded() {
+  return (
+    <EmptyState
+      icon={IconMenu2}
+      title={t('menuBar.notLoadedTitle')}
+      description={t('menuBar.notLoadedDescription')}
+    />
+  );
+}
+
 function Settings(props: { menuBar: HostMenuBar }) {
   const { menuBar } = props;
   const { state, failed, show, read } = following(menuBar);
@@ -105,45 +132,40 @@ function Settings(props: { menuBar: HostMenuBar }) {
       </If>
       <If when={state()} else={failed() ? null : <Skeleton />}>
         {(current) => (
-          <If
-            when={current().items.length > 0}
-            else={
-              <EmptyState
-                icon={IconMenu2}
-                title={t('menuBar.emptyTitle')}
-                description={t('menuBar.emptyDescription')}
-              />
-            }
-          >
-            <Section
-              title={t('menuBar.apps')}
-              description={t('menuBar.appsDescription')}
-            >
-              <List
-                items={current().items}
-                getKey={(item) => item.appId}
-                renderItem={(item) => (
-                  <ListItem
-                    title={item().name}
-                    description={item().fits ? undefined : t('menuBar.full')}
-                    control={
-                      <Switch
-                        label={t('menuBar.label', { name: item().name })}
-                        labelHidden
-                        checked={item().shown}
-                        disabled={saving()}
-                        onChange={(checked) =>
-                          void save(
-                            () => menuBar.set(item().appId, checked),
-                            t('menuBar.changeFailed'),
-                          )
+          <If when={current().items} else={<NotLoaded />}>
+            {(items) => (
+              <If when={items().length > 0} else={<NoApps />}>
+                <Section
+                  title={t('menuBar.apps')}
+                  description={t('menuBar.appsDescription')}
+                >
+                  <List
+                    items={items()}
+                    getKey={(item) => item.appId}
+                    renderItem={(item) => (
+                      <ListItem
+                        title={item().name}
+                        description={note(item())}
+                        control={
+                          <Switch
+                            label={t('menuBar.label', { name: item().name })}
+                            labelHidden
+                            checked={item().shown}
+                            disabled={saving() || item().elsewhere}
+                            onChange={(checked) =>
+                              void save(
+                                () => menuBar.set(item().appId, checked),
+                                t('menuBar.changeFailed'),
+                              )
+                            }
+                          />
                         }
                       />
-                    }
+                    )}
                   />
-                )}
-              />
-            </Section>
+                </Section>
+              </If>
+            )}
           </If>
         )}
       </If>

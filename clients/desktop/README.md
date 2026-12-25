@@ -255,7 +255,13 @@ that does not run gets an engine without a window for at most 25 seconds, two
 at a time. While an item shows the app asks the system not to slow it down
 (App Nap). What the user hid is in `menu-bar.json` in the app's data; where
 each item is, the system keeps in the preferences of the bundle id
-(`NSStatusItem …`). `HATCH_DESKTOP_SMOKE` shows none.
+(`NSStatusItem …`). Up to macOS 26 it forgets that when an item is taken out:
+hidden, signed out, or left to the App's own application, an item comes back at
+the place of a new one. An item that goes counts as hidden by the user only if
+Command was held or just let go, as for dragging it out: macOS 26 takes all of
+an app's items out when "Allow in Menu Bar" is turned off for it in System
+Settings, and Hatch has those ask to show again whenever the user goes to
+another app. `HATCH_DESKTOP_SMOKE` shows none.
 
 "Open Hatch at login", off by default, is `SMAppService.mainApp`
 (`app/src/platform/macos_login.rs`), which System Settings lists under Login

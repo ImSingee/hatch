@@ -712,9 +712,12 @@ describe('host contract', () => {
   });
 
   it('reads the menu bar', () => {
-    const items = [{ appId: 'a1', name: 'Water', shown: true, fits: false }];
+    const flags = { shown: true, fits: false, elsewhere: true };
+    const items = [{ appId: 'a1', name: 'Water', ...flags }];
     const state = { items, openAtLogin: 'needsApproval' };
     expect(readMenuBar(state)).toEqual(state);
+    // The host has not read the Apps yet: not the same as none.
+    expect(readMenuBar({ items: null, openAtLogin: null }).items).toBeNull();
     // A state this UI does not know is no switch.
     expect(readMenuBar({ items, openAtLogin: 'later' }).openAtLogin).toBeNull();
     expect(readMenuBarOpenAtLogin(state)).toEqual(state);

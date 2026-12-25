@@ -48,12 +48,13 @@ app: {
   and `app.native` in a web App.
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
-- No capability is implemented in the shells yet. Declare one only when the
-  user asks for it, and build the App so it works without it (below).
+- Hatch for Mac implements `menu-bar`. No shell implements another one yet.
+  Declare one only when the user asks for it, and build the App so it works
+  without it (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
-  [Home-screen widgets, Live Activities and the menu bar](glance.md). The
-  platform side works today; phones and Macs draw them once the shells ship
-  their part.
+  [Home-screen widgets, Live Activities and the menu bar](glance.md). Hatch for
+  Mac draws the menu bar item; the platform side of the other two works today,
+  and phones draw them once the shells ship their part.
 
 ## Granting
 

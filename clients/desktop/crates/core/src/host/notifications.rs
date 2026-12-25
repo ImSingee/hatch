@@ -119,15 +119,34 @@ impl<S: Shell> Host<S> {
         let mut lines = EventLines::default();
         let mut heard = Instant::now();
         let mut due: Option<Instant> = None;
-        // The menu bar's items are read apart from the notifications: one
-        // that fails keeps nothing from the other.
+        // The menu bar's items are read beside this loop: one that fails or
+        // takes long keeps nothing from the notifications.
         let mut bar_due: Option<Instant> = None;
+        let mut bar_read = None;
         let mut bar_retry = FIRST_RETRY;
         let mut dealt = false;
         loop {
-            let wait = [due, bar_due].into_iter().flatten();
+            if bar_read.is_none() && bar_due.take_if(|due| *due <= Instant::now()).is_some() {
+                bar_read = Some(Box::pin(self.read_menu_bar(engine, session)));
+            }
+            // One read at a time: what is due meanwhile follows it.
+            let bar_wait = bar_due.filter(|_| bar_read.is_none());
+            let wait = [due, bar_wait].into_iter().flatten();
             let wait = wait.fold(heard + IDLE, Instant::min);
             tokio::select! {
+                answered = async { bar_read.as_mut().expect("it is read").await },
+                    if bar_read.is_some() =>
+                {
+                    bar_read = None;
+                    if answered? {
+                        bar_retry = FIRST_RETRY;
+                        dealt = true;
+                    } else {
+                        let again = Instant::now() + bar_retry;
+                        bar_due = Some(bar_due.map_or(again, |due| due.min(again)));
+                        bar_retry = (bar_retry * 2).min(LONGEST_RETRY);
+                    }
+                }
                 chunk = events.chunk() => {
                     let Some(new) = chunk.ok().flatten().and_then(|chunk| lines.push(&chunk)) else {
                         break;
@@ -152,24 +171,16 @@ impl<S: Shell> Host<S> {
                 }
                 _ = tokio::time::sleep_until(wait) => {
                     let now = Instant::now();
-                    if bar_due.take_if(|due| *due <= now).is_some() {
-                        if self.read_menu_bar(engine, session).await? {
-                            bar_retry = FIRST_RETRY;
-                            dealt = true;
-                        } else {
-                            bar_due = Some(Instant::now() + bar_retry);
-                            bar_retry = (bar_retry * 2).min(LONGEST_RETRY);
-                        }
-                    } else if due.take_if(|due| *due <= now).is_some() {
+                    if due.take_if(|due| *due <= now).is_some() {
                         self.deal(engine, session, changes).await?;
                         *changes = Changes::default();
                         dealt = true;
-                    } else {
+                        // The stream waited meanwhile.
+                        heard = Instant::now();
+                    } else if bar_wait.is_none_or(|due| due > now) {
                         // Silent for too long.
                         break;
                     }
-                    // The stream waited meanwhile.
-                    heard = Instant::now();
                 }
             }
         }

@@ -184,6 +184,9 @@ impl OpenFailure {
     pub const UNTRUSTED_PACKAGE: &str = "untrusted_package";
     pub const INCOMPATIBLE_PACKAGE: &str = "incompatible_package";
     pub const TOO_MANY: &str = "too_many";
+    /// An action only, none of the contract's: the App runs since before it
+    /// was granted the capability, and has to be opened again.
+    pub const OPENED_BEFORE: &str = "opened_before";
 
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {

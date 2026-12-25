@@ -17,6 +17,8 @@ const EVENTS: &str = "GET /api/events";
 struct Others {
     /// The Apps whose application has their item.
     drawing: Mutex<BTreeSet<String>>,
+    /// An application that takes its item right after Hatch looked.
+    late: Mutex<Option<(String, Arc<Host<FakeShell>>)>>,
     claims: Mutex<Vec<(bool, usize)>>,
     shell: OnceLock<FakeShell>,
 }
@@ -35,7 +37,15 @@ impl Applications for Others {
         Ok(true)
     }
     fn has_menu_bar_item(&self, _: &str, id: &str) -> bool {
-        self.drawing.lock().unwrap().contains(id)
+        let has = self.drawing.lock().unwrap().contains(id);
+        let mut late = self.late.lock().unwrap();
+        if let Some((app, host)) = late.take_if(|(app, _)| app == id) {
+            self.drawing.lock().unwrap().insert(app);
+            host.applications_changed();
+            // Time for a look that would not wait for this one.
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        has
     }
 }
 
@@ -200,6 +210,23 @@ impl Bars {
         });
     }
 
+    /// The instance says that App `water` holds the grant.
+    fn grant(&self) {
+        self.stub.route(
+            "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
+            Answer::json(
+                200,
+                json!({ "resource": { "view": {
+                    "id": "water", "slug": "water-slug", "name": "Water", "currentDeploymentId": "d4",
+                    "frontend": {
+                        "runtime": "native", "packageBuild": 4,
+                        "nativeGrants": [{ "capability": "menu-bar" }],
+                    },
+                } } }),
+            ),
+        );
+    }
+
     /// The UI says `hello`, as one of contract 1.`minor`.
     fn ui(&self, minor: u32) -> Value {
         let hello = json!({ "contract": { "major": 1, "minor": minor } });
@@ -360,8 +387,10 @@ fn the_user_hides_an_item_and_brings_it_back() {
     assert_eq!(it.f.shell.sent(MENU_BAR_CHANGED).len(), told + 1);
     let listed = |shown: bool| {
         json!([
-            { "appId": "water", "name": "WATER", "shown": shown, "fits": true },
-            { "appId": "train", "name": "TRAIN", "shown": true, "fits": true },
+            { "appId": "water", "name": "WATER", "shown": shown, "fits": true,
+              "elsewhere": false },
+            { "appId": "train", "name": "TRAIN", "shown": true, "fits": true,
+              "elsewhere": false },
         ])
     };
     assert_eq!(it.call(MENU_BAR_GET, Value::Null)["items"], listed(false));
@@ -436,19 +465,7 @@ fn a_press_runs_the_action_and_says_when_it_failed() {
     it.f.wait_until("the failure", |_| {
         it.own_rows() == ["“Add” failed", "Open WATER"]
     });
-    it.stub.route(
-        "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
-        Answer::json(
-            200,
-            json!({ "resource": { "view": {
-                "id": "water", "slug": "water-slug", "name": "Water", "currentDeploymentId": "d4",
-                "frontend": {
-                    "runtime": "native", "packageBuild": 4,
-                    "nativeGrants": [{ "capability": "menu-bar" }],
-                },
-            } } }),
-        ),
-    );
+    it.grant();
     it.action();
     // The next try is under way: what the last one came to is over.
     assert_eq!(it.own_rows(), ["Open WATER"]);
@@ -474,6 +491,21 @@ fn a_press_runs_the_action_and_says_when_it_failed() {
     assert_eq!(it.own_rows(), ["Open WATER"]);
     let sent = it.runner.sent.lock().unwrap();
     assert!(sent.iter().all(|(_, name, _)| name != ACTION_EVENT));
+}
+
+#[test]
+fn an_app_open_since_before_the_grant_is_to_be_opened_again() {
+    let it = Bars::with(answers(&[item("water", "5")]));
+    it.shows(&["5"]);
+    let keys = crate::trust::tests::Keys::new();
+    keys.serve_app(&it.stub, "water", 4);
+    let opened = it.call(APPS_OPEN, json!({ "appId": "water", "slug": "water", "runtime": "native", "surface": "app", "route": "" }));
+    assert!(opened["sessionId"].is_string(), "{opened}");
+    it.grant();
+    it.action();
+    it.f.wait_until("the failure", |_| {
+        it.own_rows() == ["“Add” failed: close WATER and open it again", "Open WATER"]
+    });
 }
 
 /// The application of one App has its App's item while it runs signed in.
@@ -506,11 +538,16 @@ fn an_application_draws_its_own_item_and_hatch_leaves_it_out() {
 
     let hatch = Bars::with(answers(&items));
     hatch.shows(&["5", "T"]);
+    hatch.ui(MENU_BAR_MINOR);
+    let told = hatch.f.shell.sent(MENU_BAR_CHANGED).len();
     hatch.others.drawing.lock().unwrap().insert("train".into());
     hatch.f.host.applications_changed();
     hatch.shows(&["5"]);
+    // Whose switch here would do nothing.
     let list = hatch.call(MENU_BAR_GET, Value::Null);
-    assert_eq!(list["items"][1]["shown"], true);
+    let elsewhere = |at: usize| list["items"][at]["elsewhere"].clone();
+    assert_eq!([elsewhere(0), elsewhere(1)], [false, true]);
+    assert_eq!(hatch.f.shell.sent(MENU_BAR_CHANGED).len(), told + 1);
     // Also for a list read while that one runs.
     hatch.list(&[item("water", "6"), item("train", "U")]);
     hatch.event("menu-bar.updated");
@@ -518,6 +555,87 @@ fn an_application_draws_its_own_item_and_hatch_leaves_it_out() {
     hatch.others.drawing.lock().unwrap().clear();
     hatch.f.host.applications_changed();
     hatch.shows(&["6", "U"]);
+
+    // One that takes its item while Hatch reads the list.
+    let hatch = Bars::with(answers(&[]));
+    hatch.f.wait_until("the list", |_| {
+        !hatch.call(MENU_BAR_GET, Value::Null)["items"].is_null()
+    });
+    *hatch.others.late.lock().unwrap() = Some(("train".into(), hatch.f.host.clone()));
+    hatch.list(&items);
+    hatch.event("menu-bar.updated");
+    hatch.shows(&["5"]);
+}
+
+#[test]
+fn a_list_that_was_not_read_is_no_empty_one() {
+    let it = Bars::with(Answer::json(503, json!({})));
+    it.ui(MENU_BAR_MINOR);
+    it.f.wait_until("the list to be asked for", |_| {
+        it.stub.requests().iter().any(|one| one == LIST)
+    });
+    let items = || it.call(MENU_BAR_GET, Value::Null)["items"].clone();
+    assert_eq!(items(), Value::Null);
+    assert!(it.f.shell.sent(MENU_BAR_CHANGED).is_empty());
+    it.list(&[]);
+    it.event("menu-bar.updated");
+    it.f.wait_until("the page is told", |f| {
+        !f.shell.sent(MENU_BAR_CHANGED).is_empty()
+    });
+    assert_eq!(items(), json!([]));
+}
+
+/// What else the events say does not wait for the list.
+#[test]
+fn a_slow_list_holds_nothing_up() {
+    let it = Bars::with(answers(&[item("water", "5")]));
+    it.shows(&["5"]);
+    let gate = Gate::new();
+    it.stub
+        .route(LIST, answers(&[item("water", "6")]).gated(&gate));
+    it.event("menu-bar.updated");
+    gate.wait_reached();
+    let themes = || {
+        let requests = it.stub.requests();
+        requests.iter().filter(|one| one.contains("theme")).count()
+    };
+    let before = themes();
+    let asked = std::time::Instant::now();
+    it.event("themes.updated");
+    it.f.wait_until("the theme to be read", |_| themes() > before);
+    // Not once the read of the list was given up.
+    assert!(asked.elapsed() < Duration::from_secs(5));
+    // An event during the read calls for another.
+    let lists = || {
+        let requests = it.stub.requests();
+        requests.iter().filter(|one| *one == LIST).count()
+    };
+    let before = lists();
+    it.event("menu-bar.updated");
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(lists(), before);
+    it.list(&[item("water", "7")]);
+    gate.open();
+    it.shows(&["7"]);
+}
+
+/// The user looked at the system's settings and comes back.
+#[test]
+fn the_page_hears_of_a_login_item_changed_elsewhere() {
+    let it = Bars::with(answers(&[]));
+    it.ui(MENU_BAR_MINOR);
+    it.f.wait_until("the list", |_| {
+        !it.call(MENU_BAR_GET, Value::Null)["items"].is_null()
+    });
+    it.call(MENU_BAR_LOGIN, json!({ "open": true }));
+    let told = || it.f.shell.sent(MENU_BAR_CHANGED).len();
+    let before = told();
+    it.f.host.foreground();
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(told(), before);
+    it.login.0.lock().unwrap().0 = Some(LoginItem::On);
+    it.f.host.foreground();
+    it.f.wait_until("the page is told", |_| told() == before + 1);
 }
 
 #[test]

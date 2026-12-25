@@ -11,7 +11,7 @@ use crate::paths::Paths;
 use crate::shell::DesktopHost;
 use block2::RcBlock;
 use hatch_desktop_core::host::MenuBar;
-use hatch_desktop_core::menu_bar::{Claims, MenuBarItem, Press, Row, claim};
+use hatch_desktop_core::menu_bar::{Claims, MenuBarItem, Press, Row, claim, spoken};
 use hatch_desktop_core::standalone::{StandaloneApp, owner_of};
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::{AnyObject, NSObject, ProtocolObject};
@@ -19,28 +19,34 @@ use nsh_platform_macos::objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use nsh_platform_macos::objc2_app_kit::{
-    NSAccessibility, NSCellImagePosition, NSControlStateValueOn, NSImage, NSMenu, NSMenuItem,
-    NSRunningApplication, NSStatusBar, NSStatusItem, NSStatusItemBehavior,
-    NSVariableStatusItemLength, NSWorkspace, NSWorkspaceApplicationKey,
-    NSWorkspaceDidTerminateApplicationNotification,
+    NSAccessibility, NSCellImagePosition, NSControlStateValueOn, NSEvent, NSEventModifierFlags,
+    NSImage, NSMenu, NSMenuItem, NSRunningApplication, NSStatusBar, NSStatusItem,
+    NSStatusItemBehavior, NSVariableStatusItemLength, NSWorkspace, NSWorkspaceApplicationKey,
+    NSWorkspaceDidActivateApplicationNotification, NSWorkspaceDidTerminateApplicationNotification,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSActivityOptions, NSData, NSDistributedNotificationCenter, NSKeyValueObservingOptions,
     NSNotification, NSNotificationSuspensionBehavior, NSObjectNSKeyValueObserverRegistration,
     NSObjectProtocol, NSProcessInfo, NSSize, NSString,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs::File;
 use std::path::PathBuf;
 use std::ptr::NonNull;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The sides of an icon in the bar and in a menu, in points.
 const BAR_ICON: f64 = 18.0;
 const ROW_ICON: f64 = 16.0;
-/// What becomes false when the user drags an item out of the bar.
+/// What becomes false when the user drags an item out of the bar, and when
+/// the system takes the items of an app out that it does not allow there.
 const VISIBLE: &str = "visible";
+/// How long after Command was let go an item that goes was still dragged:
+/// the system says so a moment after the user dropped it.
+const LET_GO: Duration = Duration::from_secs(1);
+/// How long after an item was asked to show its going is the system's answer.
+const ANSWER: Duration = Duration::from_secs(3);
 
 /// Where this copy keeps what the user hid, and what else it can do there.
 /// `app` is the App it is the application of.
@@ -207,15 +213,44 @@ struct Bar {
     /// Held while an item shows: the system slows down an app without a
     /// window in view, and the items would be late.
     awake: Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>,
+    /// Hears when the user goes to another app, from the first item on.
+    watching: bool,
 }
 
 thread_local! {
     static BAR: RefCell<Bar> = RefCell::default();
 }
 
+/// Whether an item that is not visible any more was dragged out by the user,
+/// which they do with Command held. The system also takes items out: all of
+/// an app's, when "Allow in Menu Bar" is turned off for it in System Settings
+/// (macOS 26), and again whenever one asks to show meanwhile. The user hid
+/// none of those. `let_go`: since a modifier key was last pressed or let go;
+/// `asked`: since the item was asked to show.
+fn dragged_out(command: bool, let_go: Duration, asked: Duration) -> bool {
+    asked >= ANSWER && (command || let_go < LET_GO)
+}
+
+/// How long ago a modifier key was last pressed or let go, in any app.
+fn since_modifiers() -> Duration {
+    // `CGEventSource.h`, which needs no permission for it.
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceSecondsSinceLastEventType(state: i32, event: u32) -> f64;
+    }
+    const COMBINED_SESSION_STATE: i32 = 0;
+    const FLAGS_CHANGED: u32 = 12;
+    // SAFETY: the documented function, which takes any two of its numbers.
+    let seconds =
+        unsafe { CGEventSourceSecondsSinceLastEventType(COMBINED_SESSION_STATE, FLAGS_CHANGED) };
+    Duration::try_from_secs_f64(seconds).unwrap_or(Duration::MAX)
+}
+
 struct TargetIvars {
     /// What the rows do, by tag.
     presses: RefCell<Vec<Press>>,
+    /// When the item was last asked to show.
+    asked: Cell<Instant>,
     pressed: Box<dyn Fn(Press)>,
 }
 
@@ -249,8 +284,15 @@ define_class!(
             _context: *mut std::ffi::c_void,
         ) {
             let status = status.and_then(|it| it.downcast_ref::<NSStatusItem>());
-            if status.is_some_and(|status| !status.isVisible()) {
+            if status.is_none_or(|status| status.isVisible()) {
+                return;
+            }
+            let command = NSEvent::modifierFlags_class().contains(NSEventModifierFlags::Command);
+            let asked = self.ivars().asked.get().elapsed();
+            if dragged_out(command, since_modifiers(), asked) {
                 (self.ivars().pressed)(Press::Hide);
+            } else {
+                log::info!("hatch: the system took a menu bar item out");
             }
         }
     }
@@ -260,6 +302,7 @@ impl Target {
     fn new(mtm: MainThreadMarker, pressed: impl Fn(Press) + 'static) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(TargetIvars {
             presses: RefCell::default(),
+            asked: Cell::new(Instant::now()),
             pressed: Box::new(pressed),
         });
         // SAFETY: `NSObject`'s `init`.
@@ -299,6 +342,9 @@ impl Bar {
             }
         }
         self.stay_awake();
+        if !self.shown.is_empty() && !std::mem::replace(&mut self.watching, true) {
+            watch_apps();
+        }
     }
 
     fn stay_awake(&mut self) {
@@ -316,6 +362,31 @@ impl Bar {
             (true, None) => {}
         }
     }
+}
+
+/// Has the items the system took out ask to show again whenever the user
+/// goes to another app, as from System Settings, where they may have allowed
+/// them again.
+fn watch_apps() {
+    let activated = RcBlock::new(|_: NonNull<NSNotification>| {
+        // Not from within a drawing.
+        on_main(Box::new(|| {
+            BAR.with_borrow(|bar| bar.shown.iter().for_each(Shown::ask_again));
+        }));
+    });
+    // SAFETY: the block takes the notification and keeps nothing; the center
+    // keeps it for as long as the app runs.
+    let observer = unsafe {
+        NSWorkspace::sharedWorkspace()
+            .notificationCenter()
+            .addObserverForName_object_queue_usingBlock(
+                Some(NSWorkspaceDidActivateApplicationNotification),
+                None,
+                None,
+                &activated,
+            )
+    };
+    std::mem::forget(observer);
 }
 
 impl Shown {
@@ -348,6 +419,14 @@ impl Shown {
             );
         }
         shown
+    }
+
+    /// Shows, if the system lets it, an item that it took out.
+    fn ask_again(&self) {
+        if !self.status.isVisible() {
+            self.target.ivars().asked.set(Instant::now());
+            self.status.setVisible(true);
+        }
     }
 
     fn change(&mut self, mtm: MainThreadMarker, item: MenuBarItem) {
@@ -383,10 +462,7 @@ impl Shown {
         });
         button.setTitle(&NSString::from_str(title));
         button.setToolTip(Some(&NSString::from_str(name)));
-        let said = match text.is_empty() {
-            true => name.clone(),
-            false => format!("{name}, {text}"),
-        };
+        let said = spoken(name, text);
         button.setAccessibilityLabel(Some(&NSString::from_str(&said)));
     }
 
@@ -538,6 +614,20 @@ pub(super) mod tests {
         assert_eq!(menu.numberOfItems(), 1);
         menu.performActionForItemAtIndex(0);
         assert_eq!(pressed.take(), [action("other")]);
+    }
+
+    #[test]
+    fn only_a_drag_hides_an_item() {
+        let (long, now) = (Duration::from_secs(60), Duration::ZERO);
+        assert!(dragged_out(true, long, long));
+        // Command let go with the button.
+        assert!(dragged_out(false, now, long));
+        // The switch in System Settings, and its answer to an item that asks
+        // to show while the user goes to another app with Command and Tab.
+        assert!(!dragged_out(false, long, long));
+        assert!(!dragged_out(true, now, now));
+        // The system answers, whatever it says.
+        since_modifiers();
     }
 
     /// The system draws them from a format it says little about.

@@ -1350,13 +1350,15 @@ null
 { open: boolean }
 // Each answers what is true now:
 {
-  // Every App the instance lets have an item, those granted first first.
+  // Every App that is granted `menu-bar` and sent an item, those granted
+  // first first. null: not read from the instance yet.
   items: {
     appId: string;
     name: string;
     shown: boolean; // The user has not hidden it here.
     fits: boolean; // false: it shows once another leaves (12 are drawn).
-  }[];
+    elsewhere: boolean; // The App's own application runs and has the item.
+  }[] | null;
   // null: this copy of the app cannot open at login, and the UI does not
   // offer it.
   openAtLogin: 'off' | 'on' | 'needsApproval' | null;
@@ -1365,9 +1367,12 @@ null
 | { error: { code: 'not_offered' | 'failed'; message: string } }
 ```
 
-- **Which show.** An item shows once the App is granted `menu-bar`, until the
-  user hides it: here, with "Hide from Menu Bar" in its menu, or by dragging it
-  out of the bar. The choice is kept on the Mac, per instance, account and App,
+- **Which show.** An item shows once the App is granted `menu-bar` and sent
+  one, until the user hides it: here, with "Hide from Menu Bar" in its menu, or
+  by dragging it out of the bar with Command held. An item the system takes out
+  (macOS 26 does so to all of an app's when "Allow in Menu Bar" is turned off in
+  System Settings) is not hidden: it asks to show again whenever the user goes
+  to another app. The choice is kept on the Mac, per instance, account and App,
   over a sign-out; removing the instance forgets it.
 - **How it follows.** Over the connection of the notifications, whether or not
   the system shows those: the host reads the list when it connects and after
@@ -1375,13 +1380,16 @@ null
   instance does not answer, the items stay with a "Not connected" row. They go
   at once on a sign-out, a refused session, a switch or a removal.
 - **`hatch.host.menuBar.changed`** (no payload) says that `get` may answer
-  something else.
+  something else: also when the app comes to the front and opening at login was
+  changed in System Settings meanwhile.
 - **An action** goes to the App's own engine when it runs, on screen or not,
   else to an engine without a window; a row with a route opens the App in the
   window. "Taps" in `docs/glance.md` has the rules. One that fails leaves a row
-  that says so until the next press.
+  that says so until the next press. An App that runs since before the grant
+  refuses its actions, and the row says to close it and open it again.
 - **An application of one App** draws its App's item while it runs signed in,
-  and Hatch leaves that item to it: it holds a lock in its data directory, which
+  and Hatch leaves that item to it (`elsewhere`, and the UI's switch for it is
+  disabled): it holds a lock in its data directory, which
   ends with the process however that ends. Its own menu has "Show in Menu Bar",
   so `hello` there lists no `menuBar` and the calls are refused.
 - **`openAtLogin`** is the system's list of login items, which the user changes

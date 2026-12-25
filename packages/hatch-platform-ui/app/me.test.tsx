@@ -804,10 +804,8 @@ test('offers no application of an App that does not open', async () => {
 
 test('chooses the Apps in the menu bar, and whether Hatch opens at login', async () => {
   const { network } = instance();
-  let items = [
-    { appId: 'a1', name: 'Garden desk', shown: true, fits: true },
-    { appId: 'a2', name: 'Seed swap', shown: true, fits: false },
-  ];
+  const row = { shown: true, fits: true, elsewhere: false };
+  let items: (typeof row & { appId: string; name: string })[] | null = null;
   let openAtLogin = 'off';
   let refused = false;
   const state = () => ({ items, openAtLogin });
@@ -820,7 +818,7 @@ test('chooses the Apps in the menu bar, and whether Hatch opens at login', async
       'hatch.host.menuBar.get': state,
       'hatch.host.menuBar.set': (data: unknown) => {
         const { appId, shown } = data as { appId: string; shown: boolean };
-        items = items.map((item) => ({
+        items = (items ?? []).map((item) => ({
           ...item,
           shown: item.appId === appId ? shown : item.shown,
           fits: true,
@@ -839,6 +837,15 @@ test('chooses the Apps in the menu bar, and whether Hatch opens at login', async
   });
   await app.press('label:Me');
   await app.press('text:Menu bar');
+  // Not read from the instance yet, which is not the same as none.
+  await app.waitFor('text:Apps not loaded yet');
+  expect(app.shows('text:No Apps for the menu bar')).toBe(false);
+  items = [
+    { ...row, appId: 'a1', name: 'Garden desk' },
+    { ...row, appId: 'a2', name: 'Seed swap', fits: false },
+    { ...row, appId: 'a3', name: 'Water', elsewhere: true },
+  ];
+  await app.host.send('hatch.host.menuBar.changed', null);
   await app.waitFor(
     'text:The menu bar has no more room. Hide another App to see this one.',
   );
@@ -854,6 +861,13 @@ test('chooses the Apps in the menu bar, and whether Hatch opens at login', async
     appId: 'a1',
     shown: false,
   });
+
+  // Its own application draws it: the switch here would do nothing.
+  await app.waitFor(
+    'text:Its own application is open and has the item. Change it there, with Show in Menu Bar in its menu.',
+  );
+  await app.press('label:Show Water in the menu bar').catch(() => undefined);
+  expect(calls(app, 'menuBar.set')).toHaveLength(1);
 
   refused = true;
   await app.press('label:Open Hatch at login');

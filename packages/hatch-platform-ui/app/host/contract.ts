@@ -401,20 +401,22 @@ export type StandaloneRemoveResponse =
 /** `menuBar.set`: the App, of the instance the UI is signed in to. */
 export type MenuBarSetRequest = { appId: string; shown: boolean };
 export type MenuBarOpenAtLoginRequest = { open: boolean };
-/** An App the instance lets have an item. `shown`: the user has not hidden
- * it on this computer. `fits` is false for one that shows once another
- * leaves: the host draws only so many. */
+/** An App that may have an item and sent one. `shown`: the user has not
+ * hidden it on this computer. `fits` is false for one that shows once
+ * another leaves: the host draws only so many. `elsewhere`: the App's own
+ * application runs and has the item, so `shown` counts once it has quit. */
 export type MenuBarApp = {
   appId: string;
   name: string;
   shown: boolean;
   fits: boolean;
+  elsewhere: boolean;
 };
-/** What every `menuBar.*` call answers. `openAtLogin` is `null` where the
- * host offers no such setting; `needsApproval` waits for the user in the
- * system's settings. */
+/** What every `menuBar.*` call answers. `items` is `null` until the host read
+ * them from the instance, `openAtLogin` where the host offers no such
+ * setting; `needsApproval` waits for the user in the system's settings. */
 export type MenuBarState = {
-  items: MenuBarApp[];
+  items: MenuBarApp[] | null;
   openAtLogin: 'off' | 'on' | 'needsApproval' | null;
 };
 /** `menuBar.openAtLogin` was refused: `not_offered` or `failed`. */
@@ -891,21 +893,25 @@ export function readStandaloneRemove(value: unknown): StandaloneRemoveResponse {
 
 /** Reads the answer of `menuBar.get` and `menuBar.set`. */
 export function readMenuBar(value: unknown): MenuBarState {
-  if (!record(value) || !Array.isArray(value.items))
+  if (!record(value) || !(value.items === null || Array.isArray(value.items)))
     throw invalid('menuBar answer');
+  const items: unknown[] | null = value.items;
   return {
-    items: value.items.map((item: unknown) => {
-      if (
-        !record(item) ||
-        !text(item.appId, 200) ||
-        !text(item.name, 1000) ||
-        typeof item.shown !== 'boolean' ||
-        typeof item.fits !== 'boolean'
-      )
-        throw invalid('menuBar answer');
-      const { appId, name, shown, fits } = item;
-      return { appId, name, shown, fits };
-    }),
+    items:
+      items &&
+      items.map((item) => {
+        if (
+          !record(item) ||
+          !text(item.appId, 200) ||
+          !text(item.name, 1000) ||
+          typeof item.shown !== 'boolean' ||
+          typeof item.fits !== 'boolean' ||
+          typeof item.elsewhere !== 'boolean'
+        )
+          throw invalid('menuBar answer');
+        const { appId, name, shown, fits, elsewhere } = item;
+        return { appId, name, shown, fits, elsewhere };
+      }),
     openAtLogin:
       OPEN_AT_LOGIN.find((known) => known === value.openAtLogin) ?? null,
   };

@@ -1076,6 +1076,7 @@ impl<S: Shell> Host<S> {
         }
         self.check_session();
         self.refresh_theme();
+        self.check_login_item();
     }
 
     /// Asks the running engine's instance whether its session lives, at

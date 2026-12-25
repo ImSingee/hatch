@@ -17,7 +17,7 @@ use crate::store::Session;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard};
 use std::time::Duration;
 
 /// How long a change of the items waits for more of them: an App that writes
@@ -52,21 +52,30 @@ impl Known {
     }
 }
 
+struct Failed {
+    /// Its row's.
+    label: String,
+    /// The App has to be opened again before it can work.
+    opened_before: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Bar {
     hidden: Hidden,
     known: Option<Known>,
     /// The instance does not answer: the items may be old.
     offline: bool,
-    /// The label of the action that failed last, by App.
-    failed: HashMap<String, String>,
+    /// The action that failed last, by App.
+    failed: HashMap<String, Failed>,
     /// The Apps whose own application draws their item.
     elsewhere: HashSet<String>,
     claimed: bool,
     /// What the shell draws.
     drawn: Vec<MenuBarItem>,
     /// What the settings page was last told to read.
-    listed: Vec<Value>,
+    listed: Option<Vec<Value>>,
+    /// Whether Hatch opens at login, as the page heard last.
+    login: Option<Option<&'static str>>,
     /// [`SETTLE`], shorter in tests.
     pub(super) settle: Option<Duration>,
 }
@@ -110,10 +119,12 @@ impl<S: Shell> Host<S> {
                 }
             },
         };
-        let elsewhere = items.as_ref().map(|items| {
-            let apps = items.iter().map(|item| item.app_id.clone());
-            self.drawn_elsewhere(origin, apps)
-        });
+        // One look at a time, until it is written: an application that
+        // takes its item meanwhile is looked for after this.
+        let _turn = self.look();
+        let elsewhere = items
+            .as_ref()
+            .map(|items| self.drawn_elsewhere(origin, items));
         // Under the lock, as `deal` does: a sign-out that began before keeps
         // the items from showing, and one after it takes them away.
         let mut state = self.state();
@@ -173,9 +184,7 @@ impl<S: Shell> Host<S> {
             return;
         };
         let shown = state.shown();
-        let has_page = state
-            .ui_minor
-            .is_some_and(|minor| minor >= u64::from(MENU_BAR_MINOR));
+        let has_page = has_page(state);
         let hides = self.info.app.is_some() || has_page;
         let bar = &mut state.bar;
         let known = bar
@@ -207,13 +216,35 @@ impl<S: Shell> Host<S> {
         if let (Some(claims), false, true) = (claims, has_own, claimed) {
             claims.claim(false);
         }
-        let listed = shown.map_or(vec![], |origin| self.menu_bar_list(bar, &origin));
+        let listed = shown.and_then(|origin| self.menu_bar_list(bar, &origin));
         if listed != bar.listed {
             bar.listed = listed;
-            if let (true, None, Some(engine)) = (has_page, &self.info.app, state.listening) {
-                self.shell.send(engine, MENU_BAR_CHANGED, Value::Null);
-            }
+            self.tell_page(state);
         }
+    }
+
+    /// Has the settings page, if the UI has one, read anew.
+    fn tell_page(&self, state: &State) {
+        if let (true, None, Some(engine)) = (has_page(state), &self.info.app, state.listening) {
+            self.shell.send(engine, MENU_BAR_CHANGED, Value::Null);
+        }
+    }
+
+    /// The user comes back, maybe from the system's settings, where they
+    /// can change whether Hatch opens at login.
+    pub(super) fn check_login_item(self: &Arc<Self>) {
+        let login = self.menu_bar.get().and_then(|it| it.login.clone());
+        let (Some(login), true) = (login, self.state().bar.login.is_some()) else {
+            return;
+        };
+        let host = self.clone();
+        self.runtime.spawn_blocking(move || {
+            let now = login.get().ok().map(|state| state.as_str());
+            let mut state = host.state();
+            if state.bar.login.replace(now) != Some(now) {
+                host.tell_page(&state);
+            }
+        });
     }
 
     /// Whether this process is the one that draws `item`, and the user wants
@@ -232,33 +263,38 @@ impl<S: Shell> Host<S> {
             .is_none_or(|app| app.id == item.app_id)
     }
 
-    /// The ones of `apps` whose own application draws their item now.
-    fn drawn_elsewhere(&self, origin: &str, apps: impl Iterator<Item = String>) -> HashSet<String> {
-        match self.applications.get() {
-            Some(applications) => apps
-                .filter(|app| applications.has_menu_bar_item(origin, app))
-                .collect(),
-            None => HashSet::new(),
-        }
+    /// Taken before a look at who draws the items, and held until what it
+    /// found is written: a later look has the later answer.
+    fn look(&self) -> MutexGuard<'_, ()> {
+        self.looking.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The Apps of `items` whose own application draws their item now.
+    fn drawn_elsewhere(&self, origin: &str, items: &[Item]) -> HashSet<String> {
+        let Some(applications) = self.applications.get() else {
+            return HashSet::new();
+        };
+        let apps = items.iter().map(|item| &item.app_id);
+        apps.filter(|app| applications.has_menu_bar_item(origin, app))
+            .cloned()
+            .collect()
     }
 
     /// An application of one App took its item, left it, started or ended.
     /// Any thread.
     pub fn applications_changed(self: &Arc<Self>) {
-        let known = {
-            let state = self.state();
-            let Some(known) = &state.bar.known else {
-                return;
-            };
-            let apps: Vec<String> = known.items.iter().map(|item| item.app_id.clone()).collect();
-            (known.origin.clone(), apps)
-        };
         let host = self.clone();
         self.runtime.spawn_blocking(move || {
-            let (origin, apps) = known;
-            // One look at a time: a later one has the later answer.
-            let _turn = host.looking.lock().unwrap_or_else(|e| e.into_inner());
-            let elsewhere = host.drawn_elsewhere(&origin, apps.into_iter());
+            // Before the items are read: a list may be on its way in.
+            let _turn = host.look();
+            let (origin, items) = {
+                let state = host.state();
+                let Some(known) = &state.bar.known else {
+                    return;
+                };
+                (known.origin.clone(), known.items.clone())
+            };
+            let elsewhere = host.drawn_elsewhere(&origin, &items);
             let mut state = host.state();
             if state
                 .bar
@@ -319,7 +355,12 @@ impl<S: Shell> Host<S> {
                     let mut state = host.state();
                     let known = state.bar.known.as_ref();
                     if known.is_some_and(|it| it.origin == origin) {
-                        state.bar.failed.insert(app_id, label);
+                        let opened_before = why.code == OpenFailure::OPENED_BEFORE;
+                        let failed = Failed {
+                            label,
+                            opened_before,
+                        };
+                        state.bar.failed.insert(app_id, failed);
                         host.show_menu_bar(&mut state);
                     }
                 });
@@ -382,6 +423,7 @@ impl<S: Shell> Host<S> {
             }
         }
         let items = self.menu_bar_list(&self.state().bar, origin);
+        let host = self.clone();
         // The system's list is another process's, which may take its time.
         self.runtime.spawn_blocking(move || {
             let state = login.as_deref().map(|login| match opens {
@@ -395,21 +437,23 @@ impl<S: Shell> Host<S> {
                 }
                 state => {
                     let login = state.and_then(Result::ok).map(|state| state.as_str());
+                    host.state().bar.login = Some(login);
                     json!({ "items": items, "openAtLogin": login })
                 }
             }));
         });
     }
 
-    /// The `items` of what the calls answer.
-    fn menu_bar_list(&self, bar: &Bar, origin: &str) -> Vec<Value> {
-        let known = bar.known.as_ref().filter(|known| known.origin == origin);
+    /// The `items` of what the calls answer; `None` until the instance named
+    /// them.
+    fn menu_bar_list(&self, bar: &Bar, origin: &str) -> Option<Vec<Value>> {
+        let known = bar.known.as_ref().filter(|known| known.origin == origin)?;
         let mut room = SHOWN;
         let list = known
-            .into_iter()
-            .flat_map(|known| known.items.iter().map(move |item| (known, item)))
-            .filter(|(_, item)| self.has(item))
-            .map(|(known, item)| {
+            .items
+            .iter()
+            .filter(|item| self.has(item))
+            .map(|item| {
                 let drawn = self.draws(bar, known, item);
                 let fits = !drawn || room > 0;
                 if drawn && fits {
@@ -420,10 +464,18 @@ impl<S: Shell> Host<S> {
                     "name": item.name,
                     "shown": !bar.hidden.has(&known.whose(&item.app_id)),
                     "fits": fits,
+                    "elsewhere": bar.elsewhere.contains(&item.app_id),
                 })
             });
-        list.collect()
+        Some(list.collect())
     }
+}
+
+/// Whether the UI has the page that shows an item again.
+fn has_page(state: &State) -> bool {
+    state
+        .ui_minor
+        .is_some_and(|minor| minor >= u64::from(MENU_BAR_MINOR))
 }
 
 impl Bar {
@@ -440,8 +492,16 @@ impl Bar {
         if self.offline {
             menu.push(RowItem::text("Not connected".into()));
         }
-        if let Some(label) = self.failed.get(&item.app_id) {
-            menu.push(RowItem::text(format!("“{label}” failed")));
+        if let Some(Failed {
+            label,
+            opened_before,
+        }) = self.failed.get(&item.app_id)
+        {
+            let help = match opened_before {
+                true => format!(": close {} and open it again", item.name),
+                false => String::new(),
+            };
+            menu.push(RowItem::text(format!("“{label}” failed{help}")));
         }
         menu.push(RowItem::button(
             format!("Open {}", item.name),

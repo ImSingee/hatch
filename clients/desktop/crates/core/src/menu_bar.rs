@@ -35,7 +35,8 @@ pub struct ItemTag {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MenuBarItem {
     pub tag: ItemTag,
-    /// What the system remembers its place by: the same in every run.
+    /// What the system remembers its place by: the same in every run. Up to
+    /// macOS 26 it forgets the place of an item that is taken out.
     pub place: String,
     /// The App's name, which the system reads out.
     pub name: String,
@@ -232,6 +233,15 @@ fn route(value: &Value) -> Option<String> {
 fn line(text: &str) -> String {
     let words: Vec<&str> = text.split_whitespace().collect();
     words.join(" ")
+}
+
+/// What a screen reader says for the item of App `name` that shows `text`:
+/// the name once, also where it is the text.
+pub fn spoken(name: &str, text: &str) -> String {
+    match text.is_empty() || text == cut(name, BAR_TEXT) {
+        true => name.to_owned(),
+        false => format!("{name}, {text}"),
+    }
 }
 
 fn cut(text: &str, most: usize) -> String {
@@ -484,6 +494,12 @@ mod tests {
         );
         let long = "0123456789".repeat(3);
         assert_eq!(bar(text(&long)).1, format!("{}\u{2026}", &long[..24]));
+
+        // Said once.
+        let name = "Water the plants of the garden";
+        assert_eq!(spoken(name, &cut(name, BAR_TEXT)), name);
+        assert_eq!(spoken("Water", ""), "Water");
+        assert_eq!(spoken("Water", "5"), "Water, 5");
 
         // A bound value the data does not have, or of another type.
         let bound = |data: Value| {

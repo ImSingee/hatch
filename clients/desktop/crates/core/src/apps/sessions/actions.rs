@@ -162,7 +162,10 @@ impl AppSessions {
             if !running.answers {
                 // Opened before the user granted the capability: its engine
                 // keeps the grant it started with.
-                return Err(unfinished("The App runs without the capability."));
+                return Err(OpenFailure::new(
+                    OpenFailure::OPENED_BEFORE,
+                    "The App runs without the capability.",
+                ));
             }
             let (answer, answered) = oneshot::channel();
             running.waits.insert(request_id.to_owned(), answer);

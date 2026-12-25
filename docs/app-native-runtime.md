@@ -643,10 +643,10 @@ generic feature; no App ever needs a shell build of its own.
   already running keeps its grant until then. There is no pushed event. A
   missing or malformed field is no grant; the open fails only when `GetApp`
   itself fails.
-- **Offering.** Each shell has the set of capabilities it implements (none
-  yet). `hatch.native.supports` answers `capabilities` (offered and
-  granted), `offered`, `granted` and `catalogVersion`; the web player offers
-  none and answers no version. A capability call the shell does not offer
+- **Offering.** Each shell has the set of capabilities it implements: Hatch
+  for Mac `menu-bar`, the others none yet. `hatch.native.supports` answers
+  `capabilities` (offered and granted), `offered`, `granted` and
+  `catalogVersion`; the web player offers none and answers no version. A capability call the shell does not offer
   answers `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`. A capability's native
   components register through a gate that renders an empty view in an App
   without the grant or a shell without the capability.
