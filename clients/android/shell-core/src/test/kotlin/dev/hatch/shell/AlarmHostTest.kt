@@ -35,7 +35,7 @@ class AlarmHostTest {
         val set = mutableMapOf<AlarmKey, Long>()
         val rang = mutableListOf<String>()
         val missed = mutableListOf<String>()
-        val silenced = mutableSetOf<AlarmKey>()
+        val up = mutableSetOf<AlarmKey>()
         var outcome = AlarmSystem.Outcome.SET
         var state = AlarmReadiness.State.READY
         var asked: CompletableDeferred<Unit>? = null
@@ -53,14 +53,18 @@ class AlarmHostTest {
 
         override fun ring(key: AlarmKey, alarm: KeptAlarm) {
             rang += "${alarm.appName}: ${alarm.record.alarm.title}"
+            up += key
         }
 
         override fun missed(key: AlarmKey, alarm: KeptAlarm, at: Long) {
             missed += "${alarm.record.alarm.id} $at"
+            up += key
         }
 
+        override fun shown() = up.toSet()
+
         override fun silence(key: AlarmKey) {
-            silenced += key
+            up -= key
         }
     }
 
@@ -158,8 +162,9 @@ class AlarmHostTest {
         assertEquals(1, host.list(avery, "notes").size)
         time += 9 * MINUTE
         host.fired(key("tea"))
+        assertEquals(setOf(key("tea")), system.up)
         host.remove(avery, "notes", "tea")
-        assertEquals(setOf(key("tea")), system.silenced)
+        assertEquals(emptySet(), system.up)
         assertEquals("invalid_argument", code { host.set(Alarm("past", "Past", time, null, emptyList())) })
     }
 
@@ -212,6 +217,8 @@ class AlarmHostTest {
         assertEquals(listOf("Notes: tea"), system.rang)
         host.signedOut(ORIGIN)
         assertEquals(emptyMap(), system.set)
+        // The one that rings, or was missed, goes from the screen too.
+        assertEquals(emptySet(), system.up)
         assertEquals(emptyList(), apps.walk().filter { it.name == "alarms.json" }.toList())
     }
 

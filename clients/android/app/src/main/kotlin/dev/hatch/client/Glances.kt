@@ -180,30 +180,42 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
     /** Whether the periodic work is there. */
     private val scheduled = LatestSetting(shell.scope) { withContext(Dispatchers.Default) { GlanceRefreshWorker.schedule(app, it) } }
 
-    override fun refreshNeeded(needed: Boolean) = scheduled.set(needed)
+    private var needed = false
+
+    override fun refreshNeeded(needed: Boolean) {
+        this.needed = needed
+        schedule()
+    }
+
+    /** The same work learns whether the Apps with alarms may still have them. */
+    fun schedule() = scheduled.set(needed || shell.alarms.host.any)
 
     // The notification permission
 
-    val ask =
-        NotificationAsk(
-            object : NotificationAsk.Device {
-                private val kept = app.getSharedPreferences("glances", Context.MODE_PRIVATE)
+    private val device =
+        object : NotificationAsk.Device {
+            private val kept = app.getSharedPreferences("glances", Context.MODE_PRIVATE)
 
-                override val settled: Boolean
-                    get() = Build.VERSION.SDK_INT < 33 || app.checkSelfPermission(NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+            override val settled: Boolean
+                get() = Build.VERSION.SDK_INT < 33 || app.checkSelfPermission(NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-                override var asked: Boolean
-                    get() = kept.getBoolean(ASKED, false)
-                    set(value) = kept.edit().putBoolean(ASKED, value).apply()
+            override var asked: Boolean
+                get() = kept.getBoolean(ASKED, false)
+                set(value) = kept.edit().putBoolean(ASKED, value).apply()
 
-                override fun ask(): Boolean {
-                    // Not one stopped behind another app: the question would be over nothing the user sees.
-                    val screen = shell.shownScreen?.takeIf { it.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) } ?: return false
-                    screen.requestNotifications()
-                    return true
-                }
+            override fun ask(): Boolean {
+                // Not one stopped behind another app: the question would be over nothing the user sees.
+                val screen = shell.shownScreen?.takeIf { it.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) } ?: return false
+                screen.requestNotifications()
+                return true
             }
-        )
+        }
+
+    val ask = NotificationAsk(device)
+
+    /** Whether the user answered the question for notifications once. */
+    val askedForNotifications: Boolean
+        get() = device.asked
 
     companion object {
         const val NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
@@ -227,11 +239,15 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
     }
 }
 
-/** Reads the widgets and activities again while the app is closed. */
+/** Reads the widgets and activities again while the app is closed, and whether the Apps with alarms still may have them. */
 class GlanceRefreshWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
     override suspend fun doWork(): Result {
-        val glances = (applicationContext as HatchApplication).shell.glances
-        val done = withContext(Dispatchers.Main) { glances.syncAll(retry = runAttemptCount > 0) }
+        val shell = (applicationContext as HatchApplication).shell
+        val done =
+            withContext(Dispatchers.Main) {
+                shell.alarms.check()
+                shell.glances.syncAll(retry = runAttemptCount > 0)
+            }
         return if (done == GlanceSync.Incomplete && runAttemptCount < RETRIES) Result.retry() else Result.success()
     }
 

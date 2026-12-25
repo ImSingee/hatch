@@ -169,6 +169,25 @@ this prints it:
 adb shell "run-as app.hatch.mobile.next.dev sh -c 'cat files/glances/*/glances.json'"
 ```
 
+## Alarms
+
+The Apps' alarms (`docs/alarms.md`, with what Android allows from version to
+version). `AlarmHost` in `shell-core` keeps them and says when they go;
+`NativeStanding` there learns that an App may not have them any more.
+
+| File                  | What it is                                                                                  |
+| --------------------- | ------------------------------------------------------------------------------------------- |
+| `Alarms.kt`           | Setting them in the system, the ringing notification, what the phone's settings allow       |
+| `AlarmActivity.kt`    | The ring screen over the lock, and opening an App from its alarm                            |
+| `ConsentQuestions.kt` | Asks the phone's user before an App first uses a sensitive capability; alarms are the first |
+
+In a Debug build, this prints what is kept, and what the system has:
+
+```sh
+adb shell "run-as app.hatch.mobile.next.dev sh -c 'cat files/apps/*/accounts/*/alarms.json'"
+adb shell dumpsys alarm | grep -A3 ALARM_DUE
+```
+
 ## Announcements
 
 The app asks the central server (`docs/central-server-protocol.md`) for

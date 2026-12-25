@@ -71,6 +71,9 @@ interface AlarmSystem {
     /** Nothing could ring it at [at]: the user is told, without a sound. */
     fun missed(key: AlarmKey, alarm: KeptAlarm, at: Long)
 
+    /** Those that ring, or were said to be missed. They may not be kept any more. */
+    fun shown(): Set<AlarmKey>
+
     /** Ends its ringing, and takes back what was said of it. */
     fun silence(key: AlarmKey)
 }
@@ -240,8 +243,8 @@ class AlarmHost(
 
     /** Removes the alarm, also one that rings now. */
     suspend fun remove(account: DeviceAccount, appId: String, id: String) {
-        loaded()
-        drop(account, listOf(AlarmKey(account, appId, id))) { it.appId == appId && it.record.alarm.id == id }
+        val key = AlarmKey(account, appId, id)
+        drop { it == key }
     }
 
     suspend fun ready(): AlarmReadiness = system.ready(asking = false)
@@ -250,14 +253,12 @@ class AlarmHost(
 
     /** The App's grant or the user's consent ended. */
     suspend fun withdrawn(account: DeviceAccount, appId: String) {
-        loaded()
-        drop(account) { it.appId == appId }
+        drop { it.account == account && it.appId == appId }
     }
 
     /** Every account of [origin], but for [except] who signed in to it now: a sign-out, or another account's sign-in. */
     suspend fun signedOut(origin: String, except: String? = null) {
-        loaded()
-        for (account in books.keys.filter { it.origin == origin && it.user != except }) drop(account) { true }
+        drop { it.account.origin == origin && it.account.user != except }
     }
 
     /** The App is called [name] now, at [slug]. */
@@ -270,14 +271,16 @@ class AlarmHost(
         }
     }
 
-    private suspend fun drop(account: DeviceAccount, also: List<AlarmKey> = emptyList(), gone: (KeptAlarm) -> Boolean) {
+    private suspend fun drop(gone: (AlarmKey) -> Boolean) {
+        loaded()
         turn.withLock {
-            val (dropped, left) = books[account].orEmpty().partition(gone)
-            for (key in (dropped.map { it.key(account) } + also).toSet()) {
-                system.cancel(key)
-                system.silence(key)
+            // Also one that rang for the last time, and is kept no more.
+            system.shown().filter(gone).forEach(system::silence)
+            for ((account, kept) in books.toMap()) {
+                val (dropped, left) = kept.partition { gone(it.key(account)) }
+                dropped.forEach { system.cancel(it.key(account)) }
+                if (dropped.isNotEmpty()) keep(account, left)
             }
-            if (dropped.isNotEmpty()) keep(account, left)
         }
     }
 
