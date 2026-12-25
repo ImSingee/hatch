@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use tokio::sync::watch;
 
 use super::catalog::{self, NativeGrants};
 
@@ -520,8 +521,14 @@ pub struct Bridge {
     runtime: tokio::runtime::Handle,
     /// Holds the session weakly: a bridge outlives nothing.
     shell: Arc<dyn BridgeShell>,
+    /// Closed when the session ends.
+    session: watch::Receiver<()>,
     /// Its widget has reported [`WidgetReport::Started`].
     started: AtomicBool,
+}
+
+fn session_over() -> Value {
+    Refusal::new("unavailable", "The App's session ended.").envelope()
 }
 
 impl Bridge {
@@ -532,6 +539,7 @@ impl Bridge {
         http: reqwest::Client,
         runtime: tokio::runtime::Handle,
         shell: Arc<dyn BridgeShell>,
+        session: watch::Receiver<()>,
     ) -> Arc<Self> {
         Arc::new(Self {
             scope,
@@ -540,6 +548,7 @@ impl Bridge {
             http,
             runtime,
             shell,
+            session,
             started: AtomicBool::new(false),
         })
     }
@@ -569,7 +578,7 @@ impl Bridge {
                 reply(if self.shell.navigate(&slug, &route) {
                     json!({ "ok": true })
                 } else {
-                    Refusal::new("unavailable", "The App's session ended.").envelope()
+                    session_over()
                 });
             }
             Ok(Planned::Report(report)) => {
@@ -579,7 +588,15 @@ impl Bridge {
             Ok(Planned::Instance(request)) => {
                 let bridge = self.clone();
                 self.runtime.spawn(async move {
-                    let (status, answer) = bridge.send(request).await;
+                    // What the App saves is saved, though it closes at once:
+                    // only a wait for changes ends with the session.
+                    let waits = request.endpoint == Endpoint::DataEvents;
+                    let mut session = bridge.session.clone();
+                    let over = async { while session.changed().await.is_ok() {} };
+                    let (status, answer) = tokio::select! {
+                        answered = bridge.send(request) => answered,
+                        () = over, if waits => (0, session_over()),
+                    };
                     match status {
                         401 => bridge.shell.unauthorized(),
                         409 => bridge.shell.deployment_stale(),
@@ -815,10 +832,11 @@ mod tests {
     }
 
     /// A change stream that breaks off before any event is a failure the
-    /// SDK backs off from, not "nothing changed".
+    /// SDK backs off from, not "nothing changed"; and the session's end ends
+    /// the wait.
     #[test]
     fn a_change_stream_that_breaks_off_is_unavailable() {
-        use crate::test_server::{Reply, StubInstance};
+        use crate::test_server::{Gate, Reply, StubInstance};
         struct Shell;
         impl BridgeShell for Shell {
             fn theme(&self, _: Box<dyn FnOnce(Option<Value>) + Send>) {}
@@ -831,6 +849,7 @@ mod tests {
         }
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let stub = StubInstance::start();
+        let (alive, session) = watch::channel(());
         let bridge = Bridge::new(
             scope(),
             stub.origin(),
@@ -838,8 +857,10 @@ mod tests {
             reqwest::Client::new(),
             runtime.handle().clone(),
             Arc::new(Shell),
+            session,
         );
-        let request = instance("hatch.data.events", json!({ "table": "t", "since": 1 }));
+        let waits = json!({ "table": "t", "since": 1 });
+        let request = instance("hatch.data.events", waits.clone());
         let route = format!("GET {}", request.path.split('?').next().unwrap());
         let quiet = Reply::bytes(200, "text/event-stream", b": hello\n\n".to_vec());
         stub.route(&route, quiet.clone());
@@ -847,10 +868,32 @@ mod tests {
             runtime.block_on(bridge.send(request.clone())).1,
             json!({ "ok": true, "events": [] })
         );
-        stub.route(&route, quiet.cut_short());
+        stub.route(&route, quiet.clone().cut_short());
         assert_eq!(
             runtime.block_on(bridge.send(request)).1["code"],
             "unavailable"
         );
+
+        // A wait ends with the session, and a call an App made goes on.
+        let (held, saves) = (Gate::new(), Gate::new());
+        stub.route(&route, quiet.gated(&held));
+        let call = |name: &str, args: &Value| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            bridge.call(name, args, Box::new(move |answer| tx.send(answer).unwrap()));
+            rx
+        };
+        let wait = call("hatch.data.events", &waits);
+        held.wait_reached();
+        let query = json!({ "body": { "table": "notes" } });
+        let path = instance("hatch.data.query", query.clone()).path;
+        let rows = Reply::json(200, json!({ "rows": [] })).gated(&saves);
+        stub.route(&format!("POST {path}"), rows);
+        let saved = call("hatch.data.query", &query);
+        saves.wait_reached();
+        drop(alive);
+        let limit = Duration::from_secs(10);
+        assert_eq!(wait.recv_timeout(limit).unwrap(), session_over());
+        saves.open();
+        assert_eq!(saved.recv_timeout(limit).unwrap()["ok"], true);
     }
 }

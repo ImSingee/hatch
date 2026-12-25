@@ -23,7 +23,7 @@ use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
-    CallDevToolsProtocolMethodCompletedHandler,
+    CallDevToolsProtocolMethodCompletedHandler, ContentLoadingEventHandler,
     CreateCoreWebView2CompositionControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, CursorChangedEventHandler,
     DownloadStartingEventHandler, FocusChangedEventHandler, FrameChildFrameCreatedEventHandler,
@@ -832,6 +832,18 @@ impl WebApp {
                 this.navigated(&web, &args)?;
             }
         });
+        let shows = hear!(ContentLoadingEventHandler, |this, web, args| {
+            if let (Some(web), Some(args)) = (web, args) {
+                // SAFETY: WebView2 calls on the event's live arguments.
+                let (own, url) = unsafe {
+                    let own = !flag(|out| args.IsErrorPage(out));
+                    (own, text(|out| web.Source(out))?)
+                };
+                if own {
+                    this.surface.borrow_mut().committed(&url);
+                }
+            }
+        });
         let moved = hear!(SourceChangedEventHandler, |this, web, _args| {
             if let Some(web) = web {
                 this.landed(&web)?;
@@ -984,6 +996,7 @@ impl WebApp {
             web.add_WebResourceRequested(&requests, &mut token)?;
             web.add_NavigationStarting(&top, &mut token)?;
             web.add_FrameNavigationStarting(&frame, &mut token)?;
+            web.add_ContentLoading(&shows, &mut token)?;
             web.add_NavigationCompleted(&completed, &mut token)?;
             web.add_SourceChanged(&moved, &mut token)?;
             web.add_NewWindowRequested(&window, &mut token)?;
@@ -1087,19 +1100,17 @@ impl WebApp {
                 flag(|out| args.IsRedirected(out)),
             )
         };
-        let (decision, ready) = {
+        let (decision, ends) = {
             let surface = self.surface.borrow();
             let decision = surface.decide_load(&url, top, kind);
+            let ends = surface.refusal_ends_open(&decision, top, redirected);
             // An address of the instance that may be a file: WebView2 shows
             // what it answers before anyone can look at it, and the App's
             // page gives way to nothing else. So it is asked for as a file.
             let stays = top
                 && decision == Decision::Load
                 && surface.answer(&url, true, 200, false, true) == Loaded::Drop;
-            (
-                if stays { Decision::Download } else { decision },
-                surface.ready,
-            )
+            (if stays { Decision::Download } else { decision }, ends)
         };
         if decision == Decision::Download {
             // SAFETY: WebView2 calls on the event's live arguments, with a
@@ -1122,8 +1133,8 @@ impl WebApp {
         self.refused.borrow_mut().push(url);
         // SAFETY: as above.
         unsafe { args.SetCancel(true)? };
-        if top && redirected && !ready {
-            self.failed(unavailable("The view was led to a page it may not show."));
+        if ends {
+            self.failed(OpenFailure::page_refused());
         }
         Ok(())
     }
@@ -1330,10 +1341,12 @@ impl WebApp {
     }
 
     /// The view's browser session ended, and so does the App's or the
-    /// page's: from now on the page leads nowhere.
+    /// page's, or its open: from now on the page leads nowhere.
     fn close(&self) {
         self.surface.borrow_mut().signed_in = false;
-        ended(&self.session, Ended::Closed);
+        if !self.failed(unavailable("The view could not sign in.")) {
+            ended(&self.session, Ended::Closed);
+        }
     }
 
     /// Does what `decision` says beyond loading; whether the view loads.

@@ -398,16 +398,16 @@ host's side; the UI waits up to two minutes:
   in logs. Errors go in the answer because NSH's `host.call` passes only a
   message, under one fixed code, when a handler throws.
 
-| Code                   | When                                                                                                                                                                                                       |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `not_found`            | The instance has no such App for the signed-in user.                                                                                                                                                       |
-| `not_deployed`         | The App has no live deployment.                                                                                                                                                                            |
-| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser.                                                                                                     |
-| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                                                                                                                           |
-| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                                                                                                                           |
-| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version), is older than it runs, or is larger than the host takes (Android and desktop: 64 MiB).                                            |
-| `page_refused`         | A `web` App or a page was led to one the host may not show before its own came, such as the sign-in page of a proxy in front of the instance (iOS and Android, since minor 13). The UI offers the browser. |
-| `too_many`             | The host runs as many sessions of the kind asked for as it allows: widgets (12 on iOS and Android). An App past the limit ends another instead (`evicted`).                                                |
+| Code                   | When                                                                                                                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not_found`            | The instance has no such App for the signed-in user.                                                                                                                                      |
+| `not_deployed`         | The App has no live deployment.                                                                                                                                                           |
+| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser.                                                                                    |
+| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                                                                                                          |
+| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                                                                                                          |
+| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version), is older than it runs, or is larger than the host takes (Android and desktop: 64 MiB).                           |
+| `page_refused`         | A `web` App or a page was led to one the host may not show before its own came, such as the sign-in page of a proxy in front of the instance (since minor 13). The UI offers the browser. |
+| `too_many`             | The host runs as many sessions of the kind asked for as it allows: widgets (12 on iOS and Android). An App past the limit ends another instead (`evicted`).                               |
 
 There is no "grant needed" error. Native capability grants are not a
 condition of opening: the host grants NSH what the live deployment
@@ -573,7 +573,7 @@ nothing on disk for the next), signed in with a handoff of its own and
 kept on the App's page. A runner that ends before its open finished (a
 page that crashed as it loaded) never becomes a session: the open answers
 `package_unavailable`. The open of a `web` App or a page answers
-`page_refused`, at once, on iOS and Android, when its view is led to a page it may not show before the App's
+`page_refused`, at once, when its view is led to a page it may not show before the App's
 page is there (a proxy's sign-in page on another site, by a redirect or by
 a page of its own), or when the App's page, still loading, goes to one of
 the App's own paths and the instance redirects that to such a page. A page
@@ -791,7 +791,8 @@ Hatch's own dialog. An Allow holds until the App closes; after a Cancel the page
 is refused without a question until the user clicks or taps in it again (or opens
 the App anew), since one that reads whenever it gets the keyboard would ask
 again as the dialog closes. Cancel has the keyboard in that dialog, and what
-is typed or held as it opens answers nothing. A page's other permission requests are
+is typed, held or clicked in its first half second answers nothing (a finger's
+or a pen's press counts as it lifts: in its first second). A page's other permission requests are
 denied, but it may save several files. Its `alert`, `confirm` and `prompt` are
 dialogs on the window under the same rules as macOS's sheets, but for one: the
 window does not close while a dialog shows, so a page that asks without end
@@ -1530,8 +1531,8 @@ signing in, and each time the user picks another in Me. The UI has shown
 itself in that language already (`showLanguage`); the host may show its own
 screens (menus, sign-in) in it. The iOS and Android hosts show their dialogs
 and the title of the notices in it (Android also what it words itself on
-widgets and notifications), keep it on the device, and give it to the
-next engine in `hello`. The system's own prompts (iOS's reason for the
+widgets and notifications). Every host keeps it on the device and gives it to
+the next engine in `hello`. The system's own prompts (iOS's reason for the
 camera) go by the device always. Signing out returns the UI to the
 device's language. It then posts `null` to a host that gives no `language` in
 `hello`, so that host's screens follow the device again; one that gives it
@@ -2378,13 +2379,13 @@ revocation the App's open applied stops the package even when the
 instance does not answer the check that follows; a package it can no
 longer check there (its file was purged) stops too, as in a refresh.
 
-The iOS and Android hosts check the native Apps and widgets that run whenever
+The hosts check the native Apps and widgets that run whenever
 they apply a newer revocation list or drop a root, against the store on the
 device: one whose package is refused, or can no longer be checked, ends with
 `closed`. Opening it again downloads the re-signed package, or says that the
 signature check failed. A newer build does not end the one that runs.
 
-**Calls under way when an App ends.** On iOS and Android, a call an App made
+**Calls under way when an App ends.** A call an App made
 before its session ended still finishes on the instance, though its answer
 reaches no one: the user may have closed the App right after they saved in it.
 The token is gone from the App at once, so it can start no other. A wait for
@@ -2577,9 +2578,9 @@ approved the sign-in (the host then revokes that session). A saved
 instance that becomes too new later, after an upgrade, runs the host's
 built-in copy (the fallback table above) without saying so.
 
-On a host whose `hello` gives no `language` (the desktop's), the UI shows the
-device's language in the picker and until `GetInterfacePreferences` answers
-after sign-in: it keeps no copy of the user's language itself. A user
+On a host whose `hello` gives no `language` (one older than minor 13), the UI
+shows the device's language in the picker and until `GetInterfacePreferences`
+answers after sign-in: it keeps no copy of the user's language itself. A user
 cannot go back to following the device once they picked a language, as
 on the Web: the instance has no call to clear it.
 

@@ -585,7 +585,17 @@ define_class!(
                 4 => NavigationType::FormResubmit,
                 _ => NavigationType::Other,
             };
-            let decision = self.ivars().surface.borrow().decide_load(&url, top, kind);
+            let (decision, ends) = {
+                let surface = self.ivars().surface.borrow();
+                let decision = surface.decide_load(&url, top, kind);
+                // WebKit does not say whether the load was sent on here; it
+                // reports that one as `LoadError::Refused`.
+                let ends = surface.refusal_ends_open(&decision, top, false);
+                (decision, ends)
+            };
+            if ends {
+                self.failed(OpenFailure::page_refused());
+            }
             // WKNavigationActionPolicyCancel = 0, Allow = 1.
             decide.call((self.act(decision) as isize,));
         }
@@ -694,6 +704,8 @@ define_class!(
         /// before, and does not change again.
         #[unsafe(method(webView:didCommitNavigation:))]
         fn did_commit(&self, web: &AnyObject, _navigation: Option<&AnyObject>) {
+            let url = page_of(web);
+            self.ivars().surface.borrow_mut().committed(&url);
             self.landed(web);
         }
 
@@ -982,10 +994,12 @@ impl WebDelegate {
     }
 
     /// The view's browser session ended, and so does the App's or the
-    /// page's: from now on the page leads nowhere.
+    /// page's, or its open: from now on the page leads nowhere.
     fn close(&self) {
         self.ivars().surface.borrow_mut().signed_in = false;
-        ended(&self.ivars().session, Ended::Closed);
+        if !self.failed(unavailable("The view could not sign in.")) {
+            ended(&self.ivars().session, Ended::Closed);
+        }
     }
 
     fn load_failed(&self, error: &NSError) {
@@ -993,7 +1007,7 @@ impl WebDelegate {
         match LoadError::of(&domain, error.code() as i64) {
             LoadError::Replaced => {}
             LoadError::Refused => {
-                self.failed(unavailable("The view was led to a page it may not show."));
+                self.failed(OpenFailure::page_refused());
             }
             LoadError::Failed => {
                 self.failed(unavailable(&error.localizedDescription().to_string()));
@@ -1267,6 +1281,11 @@ mod tests {
         pub(super) static TOLD: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     }
 
+    /// Tickets answered by leading elsewhere: with a redirect, and with a
+    /// page that goes there, as a proxy in front of the instance may.
+    const LED: &str = "led-elsewhere-0123456789";
+    const PROXY: &str = "proxy-0123456789abcdef";
+
     /// An instance: the handoff, its pages, and `/hop`, which it answers
     /// with an App's screen.
     fn instance() -> String {
@@ -1289,18 +1308,36 @@ mod tests {
                         }
                     }
                     // Unread, it would reset the connection.
-                    asked.read_exact(&mut vec![0; length]).unwrap();
+                    let mut body = vec![0; length];
+                    asked.read_exact(&mut body).unwrap();
+                    let asked_with = String::from_utf8_lossy(&body);
+                    let asked_with = asked_with.trim_start_matches("ticket=");
                     let first = String::from_utf8_lossy(&head).into_owned();
-                    let to = match first.split(' ').nth(1) {
-                        Some("/api/auth/handoffs/consume") => Some("/api/auth/handoffs/complete"),
-                        Some("/hop") => Some("/app/notes"),
-                        _ => None,
+                    let path = first.split(' ').nth(1).unwrap_or_default();
+                    let to = match path {
+                        "/api/auth/handoffs/consume" if asked_with == LED => Some("/apps"),
+                        "/api/auth/handoffs/consume" if asked_with == PROXY => None,
+                        "/api/auth/handoffs/consume" => Some("/api/auth/handoffs/complete"),
+                        "/hop" => Some("/app/notes"),
+                        // An App's page that leads to what follows.
+                        _ => path.strip_prefix("/app/notes/embed/leaves?"),
                     };
                     let head = match to {
                         Some(to) => format!("303 See Other\r\nLocation: {to}"),
                         None => "200 OK\r\nContent-Type: text/html".into(),
                     };
-                    let page = "<a href=/hop>Open</a>";
+                    if path == "/app/notes/embed/slow" {
+                        std::thread::sleep(Duration::from_millis(500));
+                    }
+                    let page = match path {
+                        "/app/notes/embed/goes" => {
+                            "<script>setTimeout(()=>location.href='/apps')</script><img src=slow>"
+                        }
+                        "/api/auth/handoffs/consume" => {
+                            "<script>location.href='http://sign-in.example.test/'</script>"
+                        }
+                        _ => "<a href=/hop>Open</a>",
+                    };
                     let _ = write!(
                         stream,
                         "HTTP/1.1 {head}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{page}",
@@ -1405,11 +1442,50 @@ mod tests {
         shown.stop();
     }
 
+    /// What the UI hears of an App whose page cannot come, and that no
+    /// session ended with it. A page that is there and only asks to go
+    /// elsewhere stays, and its App opens.
+    fn an_app_led_elsewhere_does_not_open(mtm: MainThreadMarker) {
+        let origin = instance();
+        for (page, ticket, told) in [
+            ("leaves?/apps", "t", "page_refused"),
+            ("leaves?http://sign-in.example.test/", "t", "page_refused"),
+            ("", LED, "page_refused"),
+            ("", PROXY, "page_refused"),
+            ("leaves?/login", "t", "package_unavailable"),
+            ("goes", "t", "started"),
+        ] {
+            let view = web(
+                mtm,
+                WebStart {
+                    session: "s1".into(),
+                    name: "Notes".into(),
+                    origin: origin.clone(),
+                    handoff: WebHandoff {
+                        consume_url: format!("{origin}/api/auth/handoffs/consume"),
+                        completion_url: format!("{origin}/api/auth/handoffs/complete"),
+                        ticket: ticket.into(),
+                    },
+                    scope: Scope::App {
+                        target: "/app/notes/embed/".into(),
+                    },
+                    page: format!("{origin}/app/notes/embed/{page}"),
+                },
+                Box::new(|started| {
+                    let heard = started.map_or_else(|why| why.code, |()| "started");
+                    TOLD.with_borrow_mut(|told| told.push(heard.into()));
+                }),
+            );
+            assert_eq!(settle(|told| !told.is_empty()), [told], "{page}");
+            view.stop();
+        }
+    }
+
     /// WebKit runs on the main thread, which the test harness gives to no
-    /// test: this program runs again, and with `ALONE` set it runs the check
+    /// test: this program runs again, and with `ALONE` set it runs the checks
     /// before `main`.
     #[test]
-    fn a_page_leaves_for_a_screen_once() {
+    fn a_view_shows_its_pages_and_no_other() {
         let run = std::process::Command::new(std::env::current_exe().unwrap())
             .env(ALONE, "1")
             .output()
@@ -1427,7 +1503,10 @@ mod tests {
         extern "C" fn before_main() {
             if std::env::var_os(ALONE).is_some() {
                 let mtm = MainThreadMarker::new().unwrap();
-                let run = std::panic::catch_unwind(|| a_page_leaves_for_a_screen(mtm));
+                let run = std::panic::catch_unwind(|| {
+                    a_page_leaves_for_a_screen(mtm);
+                    an_app_led_elsewhere_does_not_open(mtm);
+                });
                 println!("checked");
                 std::process::exit(run.is_err().into());
             }
