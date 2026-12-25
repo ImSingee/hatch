@@ -191,6 +191,9 @@ public protocol AppSessionRunner: AnyObject {
     var package: RunningPackage? { get }
     /// Ends it for good; the session's view goes with it.
     func stop()
+    /// The user closes the App: `stop` follows, as it also does for other
+    /// reasons.
+    func userCloses()
     /// The host's NSH theme, as `hatch.theme` sends it.
     func theme(_ theme: Any)
     /// Whether the user can see it, or the app went to the background.
@@ -207,6 +210,7 @@ public protocol AppSessionRunner: AnyObject {
 
 extension AppSessionRunner {
     public var package: RunningPackage? { nil }
+    public func userCloses() {}
     public func widgetUnits(_ units: WidgetUnits) {}
     public func widgetRefresh(requestId: String) {}
     public func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult { .skipped }
@@ -247,14 +251,18 @@ public struct AppSessionEvents {
     public let widget: @MainActor (WidgetReport) -> Void
     /// The App asked to open an App (`hatch.nav.open`): `apps.navigate`.
     public let navigate: @MainActor (_ slug: String, _ route: String) -> OpenAppResult
+    /// Whether the user sees the App, or just opened it.
+    public let inFront: @MainActor () -> Bool
 
     public init(
         end: @escaping @MainActor (String) -> Void, widget: @escaping @MainActor (WidgetReport) -> Void = { _ in },
-        navigate: @escaping @MainActor (String, String) -> OpenAppResult = { _, _ in .unavailable }
+        navigate: @escaping @MainActor (String, String) -> OpenAppResult = { _, _ in .unavailable },
+        inFront: @escaping @MainActor () -> Bool = { false }
     ) {
         self.end = end
         self.widget = widget
         self.navigate = navigate
+        self.inFront = inFront
     }
 }
 
@@ -444,7 +452,8 @@ public final class AppSessions {
             widget: { [weak self] report in self?.report(id, report) },
             navigate: { [weak self] slug, route in
                 self?.navigate(id, widget: widget, slug: slug, route: route) ?? .unavailable
-            })
+            },
+            inFront: { [weak self] in self?.inFront(id, widget: widget) ?? false })
         starting.insert(id)
         defer {
             starting.remove(id)
@@ -510,6 +519,7 @@ public final class AppSessions {
     /// `apps.close`: ends the session; one that ended changes nothing. The
     /// UI asked, so no `apps.closed` goes back.
     public func close(sessionId: String) {
+        sessions[sessionId]?.runner.userCloses()
         end(sessionId, reason: nil)
     }
 
@@ -542,21 +552,28 @@ public final class AppSessions {
     }
 
     /// The App asked to open another. One the user does not see would pull
-    /// them out of what they do, so it is refused; one that was not shown
-    /// yet may, as when it moves on at once: they just opened it. A widget
-    /// has no such start.
+    /// them out of what they do, so it is refused.
     private func navigate(_ sessionId: String, widget: Bool, slug: String, route: String) -> OpenAppResult {
-        // What shows may have changed inside the UI, which says nothing.
-        refreshVisibility()
-        guard !stopped, sessions[sessionId] != nil || starting.contains(sessionId),
-            endedWhileStarting[sessionId] == nil
-        else { return .unavailable }
-        guard visible.contains(sessionId) || !(widget || sessions[sessionId]?.wasShown == true) else {
-            return .notInFront
-        }
+        guard runs(sessionId) else { return .unavailable }
+        guard inFront(sessionId, widget: widget) else { return .notInFront }
         if leaves(slug, route) { return .opened }
         send(HostContract.Event.appsNavigate.rawValue, ["sessionId": sessionId, "slug": slug, "route": route])
         return .opened
+    }
+
+    private func runs(_ sessionId: String) -> Bool {
+        !stopped && (sessions[sessionId] != nil || starting.contains(sessionId))
+            && endedWhileStarting[sessionId] == nil
+    }
+
+    /// Whether the user sees the session. One that was not shown yet counts,
+    /// as when an App moves on at once: they just opened it. A widget has no
+    /// such start.
+    private func inFront(_ sessionId: String, widget: Bool) -> Bool {
+        // What shows may have changed inside the UI, which says nothing.
+        refreshVisibility()
+        guard runs(sessionId) else { return false }
+        return visible.contains(sessionId) || !(widget || sessions[sessionId]?.wasShown == true)
     }
 
     // MARK: - Background tasks

@@ -13,7 +13,7 @@ import UIKit
 /// activity runs the app with no scene, so none of it belongs to one; the
 /// screen (`ShellController`) is told what concerns it.
 @MainActor
-final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps {
+final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps, MediaApps {
     nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "host")
     #if DEBUG
         static let loopbackHTTP = true
@@ -60,6 +60,9 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
     private lazy var taps = GlanceTaps(dispatcher: GlanceActionDispatcher(runs: runs))
     private let refresh = BackgroundRefresh()
     private(set) lazy var tasks = BackgroundTaskCenter(apps: self, system: refresh)
+    private(set) lazy var media = AppMedia(apps: self, transport: transport)
+    /// Keeps the app awake while the player loads with no sound yet.
+    private var mediaLoad = UIBackgroundTaskIdentifier.invalid
     /// The App whose background task runs in an engine of its own.
     private var taskEngine: (id: UUID, origin: String, appId: String)?
     private var launched = false
@@ -266,6 +269,33 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
         }
     }
 
+    // MARK: - Sound and video
+
+    func mediaAccount(_ origin: String) -> MediaAccount? {
+        apps(origin).map { MediaAccount(token: $0.token, directory: $0.accountDirectory) }
+    }
+
+    func mediaGrant(_ origin: String, appId: String) async -> MediaGrant {
+        guard let apps = apps(origin) else { return .unknown }
+        let client = PlatformClient(origin: apps.url, credential: { apps.token }, transport: transport)
+        // Short: the next item waits for it.
+        return await MediaGrant.ask(within: 5, refused: { refused(origin, token: apps.token) }) {
+            try await client.describeApp(appId, timeout: 5)
+        }
+    }
+
+    func mediaRefused(_ origin: String, token: String) { refused(origin, token: token) }
+
+    func mediaLoads(_ loads: Bool) {
+        let app = UIApplication.shared
+        if loads, mediaLoad == .invalid {
+            mediaLoad = app.beginBackgroundTask(withName: "media") { [weak self] in self?.mediaLoads(false) }
+        } else if !loads, mediaLoad != .invalid {
+            app.endBackgroundTask(mediaLoad)
+            mediaLoad = .invalid
+        }
+    }
+
     // MARK: - Glance
 
     /// Runs a tap's action in its App, on the instance it belongs to, then
@@ -377,8 +407,10 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
         }
     }
 
-    /// Those that wait for their turn too, and their engines at once.
+    /// Those that wait for their turn too, and their engines at once. What
+    /// an App plays needs no engine, and ends as well.
     private func endHeadless(_ origin: String) {
+        media.center.ended(origin, accounts: AppStorage.accountDirectories(directories.instance(origin)))
         tasks.endAll(origin)
         taps.endAll(origin)
         headless.endAll(origin)

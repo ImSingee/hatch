@@ -1,5 +1,5 @@
 import Foundation
-import HatchAppCore
+@testable import HatchAppCore
 import XCTest
 
 @testable import HatchShellCore
@@ -382,7 +382,7 @@ final class MediaCenterTests: XCTestCase {
             switch event["kind"] as! String {
             case "offScreen": app.visible = false
             case "engineEnded": app.end()
-            case "appClosed": center.appClosed(origin, appId: appId)
+            case "appClosed": engine(appId, on: origin).calls.userClosed()
             case "played": await play(engine(appId, on: origin).calls)
             case "signedOut", "sessionEnded":
                 center.ended(origin, accounts: [directory(origin, account)])
@@ -420,6 +420,36 @@ final class MediaCenterTests: XCTestCase {
         await play(app)
         let playing = await last(app)
         XCTAssertNil(playing)
+    }
+
+    func testWhatAnInstanceSaysOfTheGrant() async {
+        func app(_ grants: [String], archived: Bool = false) -> AppDescription {
+            var app = AppDescription(
+                appId: "a1", slug: "a", name: "A", runtime: "native", packageBuild: 1, deploymentId: "d", rpcMethods: [:],
+                hasData: false)
+            app.archived = archived
+            app.nativeGrants = NativeGrants.parse(grants.map { ["capability": $0, "params": [String: Any]()] })
+            return app
+        }
+        func refusal(_ code: String, _ publicCode: String? = nil, fromPlatform: Bool = true) -> PlatformError {
+            PlatformError(code: code, publicCode: publicCode, message: "", fromPlatform: fromPlatform)
+        }
+        let answers: [(Result<AppDescription, Error>, MediaGrant)] = [
+            (.success(app(["media"])), .held),
+            (.success(app(["widget"])), .gone),
+            (.success(app(["media"], archived: true)), .gone),
+            (.failure(refusal("not_found")), .gone),
+            (.failure(refusal("failed_precondition", "APP_ARCHIVED")), .gone),
+            (.failure(refusal("not_found", fromPlatform: false)), .unknown),
+            (.failure(refusal("unauthenticated")), .unknown),
+            (.failure(URLError(.notConnectedToInternet)), .unknown),
+        ]
+        var refused = 0
+        for (answer, expected) in answers {
+            let grant = await MediaGrant.ask(within: 5, refused: { refused += 1 }) { try answer.get() }
+            XCTAssertEqual(grant, expected, "\(answer)")
+        }
+        XCTAssertEqual(refused, 1)
     }
 
     func testAnEngineOfAnEndedSessionMovesNothing() async {

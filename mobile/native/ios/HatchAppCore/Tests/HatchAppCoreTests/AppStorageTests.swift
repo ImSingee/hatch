@@ -27,6 +27,17 @@ final class AppStorageTests: XCTestCase {
         XCTAssertNotEqual(first.standardizedFileURL.path, next.standardizedFileURL.path)
     }
 
+    /// A sign-out ends what each of them plays by these: they are the URLs
+    /// the accounts were opened with.
+    func testTheAccountsOfAnInstance() throws {
+        XCTAssertEqual(AppStorage.accountDirectories(instance), [])
+        try save("account-a")
+        try save("account-b")
+        XCTAssertEqual(
+            Set(AppStorage.accountDirectories(instance)),
+            Set(["account-a", "account-b"].map { AppStorage.accountDirectory(instance, accountKey: $0) }))
+    }
+
     func testADeletionThatFailedLeavesNothingTheNextAccountOpens() throws {
         // Permissions are how the deletion is made to fail; root ignores them.
         try XCTSkipIf(getuid() == 0, "root ignores file permissions")

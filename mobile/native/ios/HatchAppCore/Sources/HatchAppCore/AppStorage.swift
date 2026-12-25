@@ -14,6 +14,13 @@ public enum AppStorage {
         instanceDirectory.appendingPathComponent("\(accounts)/\(accountKey)", isDirectory: true)
     }
 
+    /// The directory of every account that has one on this instance.
+    public static func accountDirectories(_ instanceDirectory: URL) -> [URL] {
+        let all = instanceDirectory.appendingPathComponent(accounts).path
+        return ((try? FileManager.default.contentsOfDirectory(atPath: all)) ?? [])
+            .map { accountDirectory(instanceDirectory, accountKey: $0) }
+    }
+
     /// Deletes what Apps saved for the instance; false when some of it is still there.
     @discardableResult
     public static func forget(_ instanceDirectory: URL) -> Bool {

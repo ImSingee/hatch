@@ -29,6 +29,7 @@ final class AppLauncher: AppSessionLauncher {
     /// An App that holds `widget` or `live-activity` called its backend.
     private let glanceActed: (String) -> Void
     private let tasks: BackgroundTaskCenter
+    private let media: AppMedia
     weak var sessions: AppSessions?
 
     struct Source: AppPackageSource {
@@ -46,10 +47,11 @@ final class AppLauncher: AppSessionLauncher {
     init(
         apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
         openLink: @escaping (URL) -> Bool, downloads: Downloads, offered: @escaping () -> Set<String>,
-        glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter
+        glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, media: AppMedia
     ) {
         self.downloads = downloads
         self.tasks = tasks
+        self.media = media
         self.offered = offered
         self.glanceActed = glanceActed
         self.openLink = openLink
@@ -148,7 +150,8 @@ final class AppLauncher: AppSessionLauncher {
                 package: package, running: opened.running, app: opened.app, route: route, widget: widget, instance: origin,
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
                 offered: offered(), shell: shell, report: events.widget,
-                acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil)
+                acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
+                media: media, inFront: events.inFront)
         } catch let failure as AppOpenFailure {
             throw failure
         } catch {

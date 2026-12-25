@@ -20,6 +20,25 @@ public enum MediaGrant: Sendable {
     case gone
     /// It did not answer, or not as Hatch does.
     case unknown
+
+    /// What `describe`, which has `seconds`, says of the App. `refused` runs
+    /// when the instance refused the session.
+    public static func ask(
+        within seconds: TimeInterval, refused: @MainActor () -> Void,
+        describe: @escaping @Sendable () async throws -> AppDescription
+    ) async -> MediaGrant {
+        do {
+            let app = try await HatchShellCore.within(seconds) { try await describe() }
+            return !app.archived && app.nativeGrants.holds(Media.capability) ? .held : .gone
+        } catch let error as PlatformError {
+            if error.code == "unauthenticated" { await refused() }
+            // A proxy's answer is no word on the App.
+            let gone = ["not_found", "permission_denied"].contains(error.code) || error.publicCode == "APP_ARCHIVED"
+            return error.fromPlatform && gone ? .gone : .unknown
+        } catch {
+            return .unknown
+        }
+    }
 }
 
 /// What the player asks of the app.
@@ -244,6 +263,7 @@ public final class MediaCenter {
         return state(owner)
     }
 
+    /// The App stopped it, or the user closed the App.
     func stop(_ owner: Owner) {
         guard queue?.owner == owner else { return }
         readPosition()
@@ -270,12 +290,6 @@ public final class MediaCenter {
     }
 
     // MARK: - What ends it
-
-    /// The user closed the App.
-    public func appClosed(_ origin: String, appId: String) {
-        guard let owner = queue?.owner, owner.origin == origin, owner.appId == appId else { return }
-        stop(owner)
-    }
 
     /// The sessions of these accounts on `origin` ended (a sign-out, or the
     /// instance said so): their queue stops, and what it left goes.

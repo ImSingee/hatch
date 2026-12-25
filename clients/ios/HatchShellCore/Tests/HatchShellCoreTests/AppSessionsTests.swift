@@ -19,6 +19,8 @@ final class AppSessionsTests: XCTestCase {
         var refreshes: [String] = []
         var package: RunningPackage?
         init(appId: String) { self.appId = appId }
+        var userClosed = false
+        func userCloses() { userClosed = !stopped }
         func stop() { stopped = true }
         func theme(_ theme: Any) { themes.append(theme as? String ?? "") }
         func visibilityChanged(_ visible: Bool) { visibility.append(visible) }
@@ -318,6 +320,31 @@ final class AppSessionsTests: XCTestCase {
         sessions.setAppActive(false)
         XCTAssertEqual(events.navigate("notes", ""), .notInFront)
         XCTAssertEqual(sent.count, 4)
+    }
+
+    /// What an App may start only while the user sees it, by the same rule.
+    func testAnAppIsInFrontWhileTheUserSeesIt() async {
+        _ = await sessions.open(AppOpenRequest(appId: "a1"))
+        _ = await sessions.open(widget("a1", "p1"))
+        let app = launcher.events[0], placed = launcher.events[1]
+        XCTAssertTrue(app.inFront(), "they just opened it")
+        XCTAssertFalse(placed.inFront())
+        launcher.runners[0].isOnScreen = true
+        XCTAssertTrue(app.inFront())
+        sessions.setAppActive(false)
+        XCTAssertFalse(app.inFront())
+        sessions.endAll(reason: AppSessions.Reason.signedOut)
+        XCTAssertFalse(app.inFront())
+    }
+
+    /// Only that ends what the App plays.
+    func testOnlyACloseIsTheUsers() async {
+        sessions = makeSessions(limit: 1)
+        _ = await sessions.open(AppOpenRequest(appId: "a1"))
+        let kept = id(await sessions.open(AppOpenRequest(appId: "a2")))!
+        sessions.close(sessionId: kept)
+        XCTAssertEqual(launcher.runners.map(\.stopped), [true, true])
+        XCTAssertEqual(launcher.runners.map(\.userClosed), [false, true])
     }
 
     /// The app made for one App: another App opens outside it, by the same

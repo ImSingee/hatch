@@ -43,6 +43,11 @@ public final class MediaCalls: NativeCapabilityHandler {
     /// The engine ended: what it plays goes on.
     public func end() { owner = nil }
 
+    /// The user closed the App.
+    public func userClosed() {
+        if case .app = surface, let owner { center.stop(owner) }
+    }
+
     /// Shows the App's video in `picture`.
     public func add(_ picture: MediaPicture) {
         if let owner { center.add(picture, for: owner) }
