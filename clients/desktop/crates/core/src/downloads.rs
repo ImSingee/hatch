@@ -1,12 +1,11 @@
 //! What the user downloads, as files: their names, and the way into the
 //! Downloads folder. A download is written to a staging directory of the
-//! host's first, so the folder never holds half a file, and moves out of it
-//! under a name nothing else has.
+//! host's first, and goes into the folder once it is whole, under a name
+//! nothing else has.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use url::Url;
 
 /// The longest file name the systems take, in bytes, with room for the
@@ -114,8 +113,15 @@ fn numbered(name: &str, n: u32) -> String {
 /// Moves `staged` into `folder` as `name`, or as the first numbered copy of
 /// it that is free: a file already there is never replaced, also by one that
 /// appears meanwhile. `mark` gets the file (as a download, for the system)
-/// before it has a name there. A copy to another volume, which may take long,
-/// ends once `goes_on` says no.
+/// before it has that name. It ends early once `goes_on` says no.
+///
+/// It is written there as a new file, never linked or moved from elsewhere,
+/// and the folder is never listed: macOS lets an app create files in the
+/// user's Downloads folder, but asks the user before it does either.
+///
+/// The copy is written under a hidden name of its own and gets `name` once
+/// it is whole. Nothing is left of one that failed; what a run that stopped
+/// left goes with [`stopped`].
 pub fn place(
     staged: &Path,
     folder: &Path,
@@ -124,17 +130,67 @@ pub fn place(
     goes_on: impl Fn() -> bool,
 ) -> io::Result<PathBuf> {
     fs::create_dir_all(folder)?;
-    mark(staged);
-    let to = match first_free(folder, name, |to| fs::hard_link(staged, to)) {
-        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
-            copied(staged, folder, name, mark, goes_on)?
+    let mut source = While(fs::File::open(staged)?, goes_on);
+    let partial = partial(staged, folder);
+    let mut target = fs::File::create_new(&partial)?;
+    let written = io::copy(&mut source, &mut target).and_then(|_| target.sync_all());
+    drop(target);
+    let placed = written.and_then(|()| {
+        mark(&partial);
+        match first_free(folder, name, |to| rename_new(&partial, to)) {
+            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => renamed(&partial, folder, name),
+            placed => placed,
         }
-        placed => placed?,
-    };
+    });
+    let _ = fs::remove_file(&partial);
+    let to = placed?;
     if let Err(e) = fs::remove_file(staged) {
         log::warn!("hatch: a downloaded file's staged copy stays: {e}");
     }
     Ok(to)
+}
+
+/// The hidden name in `folder` of the copy of `staged` under way.
+fn partial(staged: &Path, folder: &Path) -> PathBuf {
+    let own = staged.file_name().unwrap_or_default().to_string_lossy();
+    folder.join(format!(".{own}.hatch-part"))
+}
+
+/// Deletes the staged files a run that stopped left. The copies of them that
+/// may be in the Downloads folder, for the caller to delete: it may wait on
+/// the user, whom the system can ask about that.
+pub fn stopped(folders: &Folders) -> Vec<PathBuf> {
+    let left = fs::read_dir(&folders.staging).into_iter().flatten();
+    left.flatten()
+        .map(|staged| {
+            if let Err(e) = fs::remove_file(staged.path()) {
+                log::warn!("hatch: an unfinished download stays: {e}");
+            }
+            partial(&staged.path(), &folders.downloads)
+        })
+        .collect()
+}
+
+/// Renames `from` to `to`, an [`io::ErrorKind::AlreadyExists`] if something
+/// is there; any other error where the volume cannot do that.
+#[cfg(target_os = "macos")]
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    // SAFETY: two strings that end in a zero and live through the call.
+    match unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// See the other one: a link takes no name that is taken, and the caller
+/// deletes the first name.
+#[cfg(not(target_os = "macos"))]
+fn rename_new(from: &Path, to: &Path) -> io::Result<()> {
+    fs::hard_link(from, to)
 }
 
 /// Puts the file at `name`, or at its first numbered copy that `put` does
@@ -170,40 +226,7 @@ impl<R: io::Read, F: Fn() -> bool> io::Read for While<R, F> {
     }
 }
 
-/// How the name of a copy under way ends.
-const PARTIAL: &str = ".hatch-part";
-
-/// Copies `staged` into a `folder` that takes no link to it: on another
-/// volume, one without links, or one the user did not let the app use when
-/// macOS asked (it may still create files there). The copy is written under a
-/// hidden name of its own and gets `name` once it is whole. A copy has none
-/// of the marks `staged` has. Nothing is left of one that failed.
-fn copied(
-    staged: &Path,
-    folder: &Path,
-    name: &str,
-    mark: impl Fn(&Path),
-    goes_on: impl Fn() -> bool,
-) -> io::Result<PathBuf> {
-    clear_partials(folder);
-    let mut source = While(fs::File::open(staged)?, goes_on);
-    let own = staged.file_name().unwrap_or_default().to_string_lossy();
-    let partial = folder.join(format!(".{own}{PARTIAL}"));
-    let mut target = fs::File::create_new(&partial)?;
-    let written = io::copy(&mut source, &mut target).and_then(|_| target.sync_all());
-    drop(target);
-    let placed = written.and_then(|()| {
-        mark(&partial);
-        match first_free(folder, name, |to| fs::hard_link(&partial, to)) {
-            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => renamed(&partial, folder, name),
-            linked => linked,
-        }
-    });
-    let _ = fs::remove_file(&partial);
-    placed
-}
-
-/// Renames `whole` in its `folder`, on a volume without links. A rename
+/// Renames `whole` in its `folder`, where [`rename_new`] cannot. A rename
 /// replaces what is there, so it goes over an empty file only this call can
 /// have made.
 fn renamed(whole: &Path, folder: &Path, name: &str) -> io::Result<PathBuf> {
@@ -213,23 +236,6 @@ fn renamed(whole: &Path, folder: &Path, name: &str) -> io::Result<PathBuf> {
             let _ = fs::remove_file(to);
         })
     })
-}
-
-/// Deletes the copies a run that stopped left in `folder`. One under way,
-/// also another profile's, was written to a moment ago.
-fn clear_partials(folder: &Path) {
-    const LEFT: Duration = Duration::from_secs(60 * 60);
-    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        let left = || {
-            let written = entry.metadata().and_then(|file| file.modified());
-            written.is_ok_and(|at| at.elapsed().is_ok_and(|since| since > LEFT))
-        };
-        if name.starts_with('.') && name.ends_with(PARTIAL) && left() {
-            let _ = fs::remove_file(entry.path());
-        }
-    }
 }
 
 /// The address of a file `origin` serves to a signed-in user (`url.open`
@@ -377,20 +383,21 @@ mod tests {
         let place_one = |text: &str| {
             let staged = root.path().join("staged");
             fs::write(&staged, text).unwrap();
-            let marked = Cell::new(None);
+            let marked = Cell::new(false);
             let placed = place(
                 &staged,
                 &folder,
                 "report.pdf",
                 |file| {
-                    assert_eq!(file, staged);
-                    marked.set(Some(fs::read_dir(&folder).unwrap().count()));
+                    assert_eq!(fs::read(file).unwrap(), text.as_bytes());
+                    let hidden = file.file_name().unwrap().to_str().unwrap();
+                    assert!(hidden.starts_with('.'), "marked before it is there");
+                    marked.set(true);
                 },
                 || true,
             )
             .unwrap();
-            let there = fs::read_dir(&folder).unwrap().count();
-            assert_eq!(marked.get(), Some(there - 1), "marked before it is there");
+            assert!(marked.get());
             assert!(!staged.exists());
             placed
         };
@@ -429,7 +436,7 @@ mod tests {
         let copy = std::thread::spawn({
             let (staged, folder) = (staged.clone(), folder.clone());
             move || {
-                copied(
+                place(
                     &staged,
                     &folder,
                     "report.pdf",
@@ -465,28 +472,50 @@ mod tests {
         assert_eq!(fs::read(folder.join("report (2).pdf")).unwrap(), b"marked");
     }
 
+    /// macOS asks the user before an app reads the Downloads folder, or
+    /// links a file into it, and lets it create one: here the folder cannot
+    /// be read, and what is there is another file than the staged one.
+    #[cfg(unix)]
     #[test]
-    fn a_copy_clears_what_a_stopped_run_left() {
+    fn a_file_goes_into_a_folder_that_is_only_written_to() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
         let root = tempfile::tempdir().unwrap();
         let folder = root.path().join("Downloads");
         fs::create_dir(&folder).unwrap();
+        fs::write(folder.join("a.txt"), "one").unwrap();
         let staged = root.path().join("staged");
-        fs::write(&staged, "whole").unwrap();
-        let hours_ago = std::time::SystemTime::now() - Duration::from_secs(2 * 60 * 60);
-        for (name, old) in [
-            (".1-a.hatch-part", true),
-            (".2-b.hatch-part", false),
-            ("mine.hatch-part", true),
-        ] {
-            let file = fs::File::create_new(folder.join(name)).unwrap();
-            if old {
-                file.set_modified(hours_ago).unwrap();
-            }
+        fs::write(&staged, "two").unwrap();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o300)).unwrap();
+        let own = fs::metadata(&staged).unwrap().ino();
+        let placed = place(&staged, &folder, "a.txt", |_| {}, || true);
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(placed.unwrap(), folder.join("a (2).txt"));
+        assert_ne!(fs::metadata(folder.join("a (2).txt")).unwrap().ino(), own);
+        assert_eq!(fs::read_dir(&folder).unwrap().count(), 2);
+        assert_eq!(fs::read(folder.join("a (2).txt")).unwrap(), b"two");
+    }
+
+    #[test]
+    fn what_a_stopped_run_left_is_known_by_name() {
+        let root = tempfile::tempdir().unwrap();
+        let folders = Folders {
+            downloads: root.path().join("Downloads"),
+            staging: root.path().join("staging"),
+        };
+        assert_eq!(stopped(&folders), [""; 0].map(PathBuf::from));
+        for dir in [&folders.downloads, &folders.staging] {
+            fs::create_dir(dir).unwrap();
         }
-        copied(&staged, &folder, "a.txt", |_| {}, || true).unwrap();
-        assert!(!folder.join(".1-a.hatch-part").exists());
-        assert!(folder.join(".2-b.hatch-part").exists());
-        assert!(folder.join("mine.hatch-part").exists());
+        let staged = folders.staging.join("1-ab");
+        fs::write(&staged, "whole").unwrap();
+        // The run stops as it marks the copy.
+        let stops = std::panic::AssertUnwindSafe(|| {
+            place(&staged, &folders.downloads, "a.txt", |_| panic!(), || true)
+        });
+        assert!(std::panic::catch_unwind(stops).is_err());
+        let left = stopped(&folders);
+        assert_eq!(left, [folders.downloads.join(".1-ab.hatch-part")]);
+        assert!(left[0].exists() && !staged.exists());
     }
 
     #[test]
@@ -511,7 +540,7 @@ mod tests {
         fs::write(&staged, vec![7; 1 << 20]).unwrap();
         let reads = Cell::new(0);
         let goes_on = || reads.replace(reads.get() + 1) < 3;
-        copied(&staged, &folder, "a.bin", |_| {}, goes_on).unwrap_err();
+        place(&staged, &folder, "a.bin", |_| {}, goes_on).unwrap_err();
         assert_eq!(fs::read_dir(&folder).unwrap().count(), 0);
     }
 
