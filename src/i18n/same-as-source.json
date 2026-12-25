@@ -28,6 +28,8 @@
     "appManage.section.ai",
     "ops.ai.title",
     "ops.appAccess.kind.rpc",
-    "ops.appAccess.kind.webhook"
+    "ops.appAccess.kind.webhook",
+    "notifications.apns.column.app",
+    "notifications.apns.topic"
   ]
 }
