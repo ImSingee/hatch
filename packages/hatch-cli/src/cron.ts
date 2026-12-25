@@ -4,8 +4,8 @@
  */
 import { parseArgs } from 'node:util';
 import { type AppCronRunView, platformClient } from './client';
-import { configPath, resolveCredential } from './config';
-import { CliError, argumentsError } from './error';
+import { configPath, type Profile, resolveCredential } from './config';
+import { CliError, argumentsError, withDeadline } from './error';
 
 export type CronCommand = {
   /** App id or current slug. */
@@ -132,11 +132,17 @@ export async function runCron(
     configPath(process.env, command.config),
     command.profile,
   );
-  const { cron } = platformClient(
-    credential,
-    command.timeoutMs,
-    AbortSignal.any([signal, AbortSignal.timeout(command.timeoutMs)]),
-  ).apps;
+  await withDeadline(signal, command.timeoutMs, (deadline) =>
+    requestCron(command, credential, deadline),
+  );
+}
+
+async function requestCron(
+  command: CronCommand,
+  credential: Profile,
+  deadline: AbortSignal,
+) {
+  const { cron } = platformClient(credential, command.timeoutMs, deadline).apps;
   const write = (json: unknown, text: string) =>
     process.stdout.write(
       command.json ? `${JSON.stringify(json)}\n` : `${text}\n`,

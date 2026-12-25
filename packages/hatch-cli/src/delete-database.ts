@@ -5,7 +5,7 @@
 import { parseArgs } from 'node:util';
 import { type AppDeletedDatabaseView, platformClient } from './client';
 import { configPath, resolveCredential } from './config';
-import { CliError, argumentsError } from './error';
+import { CliError, argumentsError, withDeadline } from './error';
 
 const COMMANDS = {
   sql: {
@@ -138,14 +138,16 @@ export async function runDeleteDatabase(
     configPath(process.env, command.config),
     command.profile,
   );
-  const { apps } = platformClient(
-    credential,
+  const view = await withDeadline(
+    signal,
     command.timeoutMs,
-    AbortSignal.any([signal, AbortSignal.timeout(command.timeoutMs)]),
+    async (deadline) => {
+      const { apps } = platformClient(credential, command.timeoutMs, deadline);
+      return command.kind === 'sql'
+        ? apps.deleteSqlDatabase({ id: command.id })
+        : apps.deleteDataTableDatabase({ id: command.id });
+    },
   );
-  const view = await (command.kind === 'sql'
-    ? apps.deleteSqlDatabase({ id: command.id })
-    : apps.deleteDataTableDatabase({ id: command.id }));
   process.stdout.write(
     `${command.json ? JSON.stringify(view) : deletedDatabaseText(view)}\n`,
   );
