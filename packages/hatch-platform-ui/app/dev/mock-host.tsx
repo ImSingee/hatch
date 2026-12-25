@@ -468,6 +468,9 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
     themeChanged() {
       void followTheme();
     },
+    notificationsDeleted(ids) {
+      console.info(`platform-ui dev: notifications deleted: ${ids.join(', ')}`);
+    },
     languageChanged(language) {
       console.info(`platform-ui dev: language ${language ?? 'of the device'}`);
     },

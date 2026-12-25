@@ -247,7 +247,7 @@ const readState = (unreadCount: number): NotificationReadState => ({
 });
 
 function state(instance: Record<string, unknown>, token = () => 't1') {
-  const ctx = { instance, token } as unknown as Ctx;
+  const ctx = { host: {}, instance, token } as unknown as Ctx;
   return createNotifications(ctx, 'desktop');
 }
 

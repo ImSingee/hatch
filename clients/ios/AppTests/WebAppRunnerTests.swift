@@ -84,6 +84,22 @@ final class WebAppRunnerTests: XCTestCase {
         }
     }
 
+    /// A swipe from the edge goes back through the App's own pages, and never
+    /// to the sign-in's.
+    func testGoesBackThroughTheAppsPagesOnly() async throws {
+        let instance = try await LoopbackInstance(answering: Self.page, with: 200, body: "<p>Notes")
+        defer { instance.close() }
+        let runner = try runner(on: instance, opening: Self.page, scope: .app(target: Self.page))
+        defer { runner.stop() }
+        try await runner.start()
+        let web = try XCTUnwrap(runner.view as? WKWebView)
+        XCTAssertTrue(web.allowsBackForwardNavigationGestures)
+        XCTAssertFalse(web.canGoBack)
+        try await web.evaluateJavaScript("history.pushState(null, '', '#two'); true")
+        try await waitUntil { web.canGoBack }
+        XCTAssertEqual(web.backForwardList.backList.map(\.url.path), [Self.page])
+    }
+
     /// A page that does not come in time ends the open.
     func testAnOpenEndsAtItsLimit() async throws {
         let instance = try await LoopbackInstance(answering: Self.page, with: 200, body: "<p>Late")

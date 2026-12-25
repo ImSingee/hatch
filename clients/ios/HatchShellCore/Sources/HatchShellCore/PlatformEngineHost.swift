@@ -35,6 +35,9 @@ public protocol ShellServices: AnyObject {
     func pushSet(_ origin: String, enabled: Bool) async -> [String: Any]
     /// Opens this app's notification settings.
     func pushOpenSettings() async -> Bool
+    /// `origin` no longer has these notifications: their pushes leave
+    /// Notification Center.
+    func notificationsDeleted(_ ids: Set<String>, from origin: String)
 }
 
 /// Answers the `hatch.host.*` calls of one engine of the platform UI, for
@@ -53,7 +56,7 @@ public final class PlatformEngineHost {
     /// The optional capabilities this host implements in every build;
     /// `announcements` only in one with a central server.
     public static let implemented: Set<HostContract.Capability> = [
-        .urlOpen, .appsOpen, .appsAttach, .appsClose, .widgets, .push, .sessionSignOut, .theme, .language, .licenses,
+        .urlOpen, .appsOpen, .appsAttach, .appsClose, .widgets, .push, .notificationsDeleted, .sessionSignOut, .theme, .language, .licenses,
         .instances, .instancesChoose, .links, .window, .downloads, .pages,
     ]
 
@@ -250,6 +253,10 @@ public final class PlatformEngineHost {
             return await services.pushSet(origin, enabled: enabled)
         case .pushOpenSettings:
             return ["opened": await services?.pushOpenSettings() ?? false]
+        case .notificationsDeleted:
+            let ids = (input["notificationIds"] as? [Any])?.compactMap { $0 as? String } ?? []
+            if let origin, !ids.isEmpty { services?.notificationsDeleted(Set(ids), from: origin) }
+            return nil
         case .cameraCapture:
             throw Refusal(message: "\(call.rawValue) is not handled here.")
         }

@@ -14,7 +14,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 12;
+export const HOST_CONTRACT_MINOR = 14;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -45,6 +45,8 @@ export const HOST_CALLS = {
   pushSet: 'hatch.host.push.set',
   /** Shows the system's notification settings for the app. */
   pushOpenSettings: 'hatch.host.push.openSettings',
+  /** A post: notifications the instance no longer has. */
+  notificationsDeleted: 'hatch.host.notifications.deleted',
   /** Signs out: the host ends every App session, forgets the
    * session and sends `session.changed` with `null`. */
   sessionSignOut: 'hatch.host.session.signOut',
@@ -151,6 +153,9 @@ export type HostCapability =
    * `push.get`, `push.set` and `push.openSettings` and sends
    * `push.changed` and `push.opened`. */
   | 'push'
+  /** 1.14: the host takes back the pushes it shows of deleted
+   * notifications (`notifications.deleted`). */
+  | 'notifications.deleted'
   /** The host signs out when the user asks here
    * (`session.signOut`). */
   | 'session.signOut'
@@ -198,6 +203,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'widgets',
   'camera.capture',
   'push',
+  'notifications.deleted',
   'session.signOut',
   'theme',
   'language',
@@ -453,6 +459,9 @@ export type PushErrorCode =
 export type PushSetResponse =
   | PushState
   | { error: { code: PushErrorCode; message: string } };
+
+/** `notifications.deleted`'s payload. */
+export type NotificationsDeletedPost = { notificationIds: string[] };
 
 /** `session.signOut`'s answer: whether the host signed out here
  * (whether or not the instance could be told), or why it could not. */

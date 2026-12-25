@@ -208,6 +208,12 @@ export interface HostApi {
   /** Tells the host the user's theme changed on the instance;
    * `null` where the host applies no theme of the user's (no `theme`). */
   readonly themeChanged: (() => void) | null;
+  /** Tells the host of notifications the instance no longer has, whose
+   * pushes it takes off the screen; `null` without
+   * `notifications.deleted`. */
+  readonly notificationsDeleted:
+    | ((notificationIds: readonly string[]) => void)
+    | null;
   /** Hands the host the user's language; `null` without
    * `language`. */
   readonly languageChanged: ((language: string | null) => void) | null;

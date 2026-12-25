@@ -80,6 +80,7 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
             client: client, allowLoopbackHTTP: Self.loopbackHTTP)
         super.init(nibName: nil, bundle: nil)
         instances.delegate = self
+        carryOverExpoInstances()
         // What a run that stopped was downloading goes.
         _ = downloads
         announcements = makeAnnouncements(support)
@@ -122,6 +123,29 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
         }
         network.start(queue: .global(qos: .utility))
     }
+
+    /// A Release build that replaced the Expo app lists the instances that
+    /// app knew, once: the user signs in again without typing an address.
+    /// Before the picker first reads the list, and before the app deletes
+    /// the Expo app's own. A launch that cannot read or keep them (the
+    /// device is locked) leaves it to the next one.
+    private func carryOverExpoInstances() {
+        #if !DEBUG
+            let defaults = UserDefaults.standard
+            guard !defaults.bool(forKey: Self.expoInstancesDone), UIApplication.shared.isProtectedDataAvailable
+            else { return }
+            do {
+                if instances.carryOver(try ExpoSessions.origins(keychain: SecurityKeychain())) {
+                    defaults.set(true, forKey: Self.expoInstancesDone)
+                }
+            } catch {
+                Self.log.error("cannot read the Expo app's instances: \(String(describing: error), privacy: .public)")
+            }
+        #endif
+    }
+
+    /// Set once the Expo app's instances are in the list.
+    static let expoInstancesDone = "expoInstancesCarriedOver"
 
     /// The feed of the central server this build names, if any. Its record
     /// is the app's, not an instance's: removing one keeps it.
@@ -587,6 +611,10 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     func pushOpenSettings() async -> Bool {
         guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else { return false }
         return await UIApplication.shared.open(url)
+    }
+
+    func notificationsDeleted(_ ids: Set<String>, from origin: String) {
+        PushController.shared.removeDelivered(for: origin, ids: ids)
     }
 
     // MARK: - InstanceHostDelegate

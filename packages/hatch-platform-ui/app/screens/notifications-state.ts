@@ -259,13 +259,14 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
     void refreshMarker();
   };
 
-  /** Takes notifications known to be deleted out of the stream: whether
-   * any was not known yet. */
+  /** Takes notifications known to be deleted out of the stream, and their
+   * pushes off the device: whether any was not known yet. */
   const forget = (ids: readonly string[]): boolean => {
     const known = untracked(deleted);
     const fresh = ids.filter((id) => !known.has(id));
     if (fresh.length === 0) return false;
     deleted.set(new Set([...known, ...fresh]));
+    ctx.host.notificationsDeleted?.(fresh);
     const gone = new Set(fresh);
     if (untracked(list).some((item) => gone.has(item.id)))
       setList(untracked(list).filter((item) => !gone.has(item.id)));

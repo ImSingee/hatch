@@ -103,6 +103,20 @@ final class InstanceHostTests: XCTestCase {
         return (attempt, delegate.ended.last!.1)
     }
 
+    func testCarriesInstancesOverSignedOutAfterItsOwn() async throws {
+        let first = host()
+        _ = await first.add(Self.origin)
+        XCTAssertTrue(
+            first.carryOver([Self.origin, "https://old.example.test", "http://127.0.0.1:3000", "https://old.example.test/x"]))
+        // Kept for the next launch, with nobody signed in.
+        let next = host()
+        XCTAssertEqual(next.origins, [Self.origin, "https://old.example.test"])
+        let carried = try XCTUnwrap((next.list()["instances"] as? [[String: Any]])?.last)
+        XCTAssertTrue(carried["user"] is NSNull)
+        XCTAssertEqual(carried["expired"] as? Bool, false)
+        guard case .picker = next.launchRole else { return XCTFail("a session came along") }
+    }
+
     func testAddsOnlyAnAddressWhoseAnonymousStatusIsRefused() async throws {
         let host = host()
         // Not an instance address, or plain HTTP where the token would cross

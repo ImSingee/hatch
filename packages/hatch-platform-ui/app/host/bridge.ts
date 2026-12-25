@@ -48,6 +48,7 @@ import type {
   InstanceRequest,
   InstancesAddRequest,
   LanguageChangedPost,
+  NotificationsDeletedPost,
   PushSetRequest,
   SessionExpired,
   SignInBeginRequest,
@@ -374,6 +375,12 @@ export async function connectHost(): Promise<HostApi> {
       : null,
     themeChanged: can('theme')
       ? () => host.post(HOST_CALLS.themeChanged, null)
+      : null,
+    notificationsDeleted: can('notifications.deleted')
+      ? (notificationIds) =>
+          host.post(HOST_CALLS.notificationsDeleted, {
+            notificationIds: [...notificationIds],
+          } satisfies NotificationsDeletedPost)
       : null,
     languageChanged: can('language')
       ? (language) =>

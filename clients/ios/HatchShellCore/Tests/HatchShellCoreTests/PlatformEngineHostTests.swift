@@ -48,6 +48,9 @@ final class PlatformEngineHostTests: XCTestCase {
             pushCalls.append("settings")
             return true
         }
+        func notificationsDeleted(_ ids: Set<String>, from origin: String) {
+            pushCalls.append("deleted \(ids.sorted().joined(separator: ",")) \(origin)")
+        }
     }
 
     let origin = InstanceHostTests.origin
@@ -170,14 +173,18 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual(
             signedInHello["capabilities"] as? [String],
             [
-                "url.open", "apps.open", "apps.attach", "apps.close", "widgets", "push", "session.signOut", "theme",
-                "language", "licenses", "instances.choose", "links", "window", "downloads", "pages",
+                "url.open", "apps.open", "apps.attach", "apps.close", "widgets", "push", "notifications.deleted",
+                "session.signOut", "theme", "language", "licenses", "instances.choose", "links", "window", "downloads", "pages",
             ])
         // Push is the signed-in instance's, and the switch a boolean.
         _ = try await signedIn.answer(.pushGet, nil)
         _ = try await signedIn.answer(.pushSet, ["enabled": true])
         _ = try await signedIn.answer(.pushOpenSettings, nil)
-        XCTAssertEqual(services.pushCalls, ["get \(origin)", "set \(origin) true", "settings"])
+        // Of its own instance only, whatever else the message says.
+        _ = try await signedIn.answer(
+            .notificationsDeleted, ["notificationIds": ["n1", 7], "origin": "https://other.example.test"])
+        XCTAssertEqual(
+            services.pushCalls, ["get \(origin)", "set \(origin) true", "settings", "deleted n1 \(origin)"])
         do {
             _ = try await signedIn.answer(.pushSet, ["enabled": 1])
             XCTFail("push.set took a number")

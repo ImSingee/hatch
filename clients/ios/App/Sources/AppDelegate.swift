@@ -78,6 +78,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             let done = "expoSessionsRetired", attempts = "expoSessionsAttempts", keysDone = "expoPushKeysRetired"
             let defaults = UserDefaults.standard
             guard UIApplication.shared.isProtectedDataAvailable else { return }
+            // Its list of instances goes with them, so only once it is kept.
+            guard defaults.bool(forKey: ShellController.expoInstancesDone) else { return }
             func removeKeys() {
                 if PushDevice().removeForeignSharedKeys() {
                     defaults.set(true, forKey: keysDone)

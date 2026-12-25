@@ -23,6 +23,7 @@ public enum HostContract {
         case pushGet = "hatch.host.push.get"
         case pushSet = "hatch.host.push.set"
         case pushOpenSettings = "hatch.host.push.openSettings"
+        case notificationsDeleted = "hatch.host.notifications.deleted"
         case sessionSignOut = "hatch.host.session.signOut"
         case themeChanged = "hatch.host.theme.changed"
         case languageChanged = "hatch.host.language.changed"
@@ -63,6 +64,7 @@ public enum HostContract {
             case .widgetsUnits, .widgetsRefresh: return .widgets
             case .cameraCapture: return .cameraCapture
             case .pushGet, .pushSet, .pushOpenSettings: return .push
+            case .notificationsDeleted: return .notificationsDeleted
             case .sessionSignOut: return .sessionSignOut
             case .themeChanged: return .theme
             case .languageChanged: return .language
@@ -102,6 +104,9 @@ public enum HostContract {
         case widgets
         case cameraCapture = "camera.capture"
         case push
+        /// The host takes the pushes of deleted notifications off the
+        /// screen.
+        case notificationsDeleted = "notifications.deleted"
         case sessionSignOut = "session.signOut"
         case theme
         case language
@@ -146,7 +151,8 @@ public enum HostContract {
             // An engine without a session has nothing to sign out of, run
             // or receive.
             case (.sessionSignOut, .picker), (.appsOpen, .picker), (.appsAttach, .picker),
-                (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.theme, .picker),
+                (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.notificationsDeleted, .picker),
+                (.theme, .picker),
                 (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker),
                 (.commands, .picker):
                 return false

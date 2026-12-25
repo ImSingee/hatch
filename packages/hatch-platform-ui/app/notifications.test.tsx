@@ -1264,7 +1264,9 @@ test('deletes a notification from its detail after asking, and unmarks it', asyn
   // It is the first of two unread.
   const server = instance(2);
   const app = await openNotifications(server, {
-    host: host(['commands']),
+    host: host(['commands', 'notifications.deleted'], {
+      'hatch.host.notifications.deleted': null,
+    }),
   });
   await app.press('label:More for “Pick the beans?”');
   // The menu's, after the four notifications' own buttons.
@@ -1286,6 +1288,15 @@ test('deletes a notification from its detail after asking, and unmarks it', asyn
   await app.waitUntil(() => !app.shows('text:Pick the beans?'));
   // The one left unread is marked, and counted, alone.
   await app.waitFor('text:1 unread below');
+  // The host hears of it once, and of one deleted elsewhere, for the pushes
+  // the device still shows.
+  await deleteElsewhere(app, server, 'n2');
+  expect(
+    app.host
+      .posts()
+      .filter((post) => post.name === 'hatch.host.notifications.deleted')
+      .map((post) => post.data),
+  ).toEqual([{ notificationIds: ['n3'] }, { notificationIds: ['n2'] }]);
 });
 
 test('offers no Delete on a detail deleted elsewhere', async () => {

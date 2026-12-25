@@ -159,7 +159,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 12** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 14** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -215,7 +215,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 12 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 14 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1000,6 +1000,15 @@ returns there. A push that launched the app is sent once the UI is up:
 the event waits until the UI listens, which it does as soon as it is
 signed in, before the Notifications section has ever shown. A
 notification deleted meanwhile shows as gone.
+
+`hatch.host.notifications.deleted` (post, capability
+`notifications.deleted`, since minor 14). Payload
+`{ notificationIds: string[] }`: notifications the instance no longer has,
+because the user deleted them here or the UI learned that somebody else did.
+The host takes the pushes it still shows of them off the screen, of the
+engine's own instance only. The instance sends no push to say so, so a
+deletion the UI has not heard of leaves the push where it is; opening it then
+shows the notification as gone. The iOS host lists it.
 
 The mock host (`app/dev/mock-host.tsx`) keeps push in memory: on after a
 `set`, which grants the permission, and never opening settings. To play
@@ -2537,5 +2546,4 @@ Not in this slice:
   none to the host, so only the page's own CSP rules them;
 - screens of the UI's own for managing an App (deployments, grants, data)
   and for the account itself (name, picture, password, passkeys, API keys,
-  sessions, users): both are pages of the web;
-- reloading a running App.
+  sessions, users): both are pages of the web.

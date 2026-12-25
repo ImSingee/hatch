@@ -294,6 +294,16 @@ public final class InstanceHost {
         ["instances": saved.instances.map(shown), "current": saved.current as Any? ?? NSNull()]
     }
 
+    /// Saves the instances another app knew, signed out, after those saved
+    /// here; one it cannot use is left out. False when they could not be
+    /// written.
+    public func carryOver(_ origins: [String]) -> Bool {
+        let new = origins.filter { InstanceOrigin.normalize($0) == $0 && takes($0) && index($0) == nil }
+        guard !new.isEmpty else { return true }
+        saved.instances += new.map { Entry(origin: $0, user: nil, expired: false) }
+        return persist()
+    }
+
     /// Checks an address and saves it.
     public func add(_ typed: String) async -> [String: Any] {
         guard let origin = InstanceOrigin.normalize(typed), takes(origin)

@@ -8,7 +8,8 @@ keeps working until this client covers everything it does.
 Release builds use the Expo app's bundle id `app.hatch.mobile` (the shared
 APNs credentials are issued for it), so they install over the Expo app;
 sessions are not carried over, and the user signs in once after updating.
-On its first launch a Release build signs the Expo app's sessions out on
+On its first launch a Release build takes over the addresses of the
+instances the Expo app knew, each signed out, then signs the Expo app's sessions out on
 their instances and deletes that app's Keychain items, retrying at later
 launches while an instance does not answer.
 Debug builds are `app.hatch.mobile.next.dev` ("Hatch Dev"), with Keychain
