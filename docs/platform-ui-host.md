@@ -492,14 +492,14 @@ refused: one with an escaped slash, backslash or percent sign (`%2f`, `%5c`,
 `%25`), or with a `.` or `..` segment written with an escape (`%2e%2e`). The
 browser and the routes read those each in their own way, and no page has one.
 
-| Place       | Addresses                                                                                                                                            | The view                                                                   |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `page`      | any page not below: `/settings…`, `/executions`, `/app/<slug>/manage…`, `/app/<slug>/tasks…`, `/agent?prompt=` or `?appId=`                          | shows it, in place, a link to a new window too                             |
-| `screen`    | what the UI shows itself: `/`, `/dashboard…`, `/apps`, `/app/<slug>` and its `/embed`, `/agent`, `/agent/<id>`, `/notifications…`                    | leaves it as a `hatch:` link (`link.open`), and the UI closes the page     |
-| `signIn`    | `/login`                                                                                                                                             | its session ended: `apps.closed` with `closed`                             |
-| `download`  | `/api/app/<id>/download`, `/api/agent/attachments/<id>`                                                                                              | saves it on the desktop, as a web App's; iOS and Android offer the browser |
-| `refused`   | `/api`, `/cli`, `/mobile`, every first segment that starts with `.` or `_`, an App's other paths, ids no route takes, an address that hides its path | stays where it was                                                         |
-| `elsewhere` | another origin                                                                                                                                       | opens the system browser when the user follows it                          |
+| Place       | Addresses                                                                                                                                            | The view                                                               |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `page`      | any page not below: `/settings…`, `/executions`, `/app/<slug>/manage…`, `/app/<slug>/tasks…`, `/agent?prompt=` or `?appId=`                          | shows it, in place, a link to a new window too                         |
+| `screen`    | what the UI shows itself: `/`, `/dashboard…`, `/apps`, `/app/<slug>` and its `/embed`, `/agent`, `/agent/<id>`, `/notifications…`                    | leaves it as a `hatch:` link (`link.open`), and the UI closes the page |
+| `signIn`    | `/login`                                                                                                                                             | its session ended: `apps.closed` with `closed`                         |
+| `download`  | `/api/app/<id>/download`, `/api/agent/attachments/<id>`                                                                                              | saves it, as a web App's                                               |
+| `refused`   | `/api`, `/cli`, `/mobile`, every first segment that starts with `.` or `_`, an App's other paths, ids no route takes, an address that hides its path | stays where it was                                                     |
+| `elsewhere` | another origin                                                                                                                                       | opens the system browser when the user follows it                      |
 
 - An App never runs in a page's view, not in a frame either
   (`/app/<slug>/embed/…`, and its web build's files under
@@ -548,8 +548,7 @@ that the user was signed out, not that a page closed.
 
 **What a page cannot do on a phone.** Add a passkey: the web says to open
 Hatch in a supported browser (existing ones can be renamed and deleted).
-Save a file: the host asks "Downloads do not work here. Open this page in the
-browser?". Open a window: the Tailscale sign-in shows its link instead, which
+Open a window: the Tailscale sign-in shows its link instead, which
 opens the browser. Choosing files works; on Android the host hands the page
 only the files the user picked in the system's picker, and the page counts as
 shown while that picker, an app of its own, is open. A page's script gets no
@@ -589,8 +588,9 @@ page process dies ends with `crashed`. A `web` App's `alert`, `confirm` or
 link, another instance) goes within half a second, and the page gets the
 answer of one dismissed, on Android too (there also when the app goes to
 the background). So does the system's picker for `<input type="file">` on
-iOS: the page gets `cancel` and may open another one. The Android host offers
-an App no picker. It runs each `native` widget as an engine of its own, with
+iOS: the page gets `cancel` and may open another one. On Android it is an app
+of its own and stays, and the App counts as shown while it is open. The host
+runs each `native` widget as an engine of its own, with
 a 32 MB JS heap (an App's has 96), up to 12 at once (`too_many` past them),
 never evicted and never ended by the background minutes: the UI closes them.
 An `apps.open` for a `web` App's widget surface answers `unsupported_runtime`;
@@ -1151,37 +1151,80 @@ forgets it.
 
 Capability `downloads`. The UI asks the host to save a file of the
 instance: `url.open` with `{ url, mode: 'download' }`. The host fetches it
-with the instance's session, which it holds, and saves it to the user's
-Downloads folder; the UI never sees the bytes. It takes only the instance's
-own files, on the instance's origin, and refuses any other address with an
-error:
+with the instance's session, which it holds, and saves it: on the desktop to
+the user's Downloads folder, on a phone where the user picks. The UI never
+sees the bytes. It takes only the instance's own files, on the instance's
+origin, and refuses any other address with an error:
 
 | Address                                       | File                                     |
 | --------------------------------------------- | ---------------------------------------- |
 | `/api/agent/attachments/<id>`                 | a file sent with a chat message          |
 | `/api/app/<id>/download?mode=source\|repo\|…` | an App's files, its Git repository, etc. |
 
-It answers `{ opened: true }` as the download begins. The name is the one the
-instance's `Content-Disposition` gives, reduced to one plain file name. A file
-of that name stays, and the new one is numbered (`beds (2).csv`,
-`beds (2).tar.gz`). The file shows in the folder only once it is whole,
-already marked as one from the network. The host itself says when a download
-fails, and why; the UI hears nothing more of it. While its window is out of
+It answers `{ opened: true }` as the download begins, and `{ opened: false }`
+when the host starts none now (on a phone, with 20 of the UI's under way or
+waiting to be saved); the UI says so. The name is the one the
+instance's `Content-Disposition` gives, reduced to one plain file name. The
+session goes to that address only: a redirect is an answer that is no file.
+The host itself says when a download fails, and why; the UI hears nothing more
+of it. Signing out of the instance, or removing it, stops its downloads
+without a word.
+
+On the desktop, a file of that name stays, and the new one is numbered
+(`beds (2).csv`, `beds (2).tar.gz`). The file shows in the folder only once it
+is whole, already marked as one from the network. While its window is out of
 view (closed, in the Dock, covered whole) the failures wait, and are told
-together once it shows. Signing out of the instance, or removing it, stops its
-downloads without a word, also one whose file is on its way to the folder.
+together once it shows. Signing out also stops a file on its way to the
+folder.
+
+On a phone, the file waits in the app's own temporary files until it is whole.
+Then the system's file picker asks where it goes, and may rename it: iOS asks
+once for all the files that came together, Android for one after another. It
+asks only while the app is on screen; until then the file waits. Canceling the
+picker discards the file, as does the app's end before the user picked. On
+Android the picker may still come back with a document then, and the host says
+that the file is gone. A document the user picked to write over is theirs: only
+one that held nothing is deleted when the file cannot be saved.
+"Downloading…" with Cancel shows for a download that takes longer than a
+moment. Signing out also discards a file still waiting to be saved.
 
 The UI offers a chat's files (a button per file on the message) and, in an
 App's details, its source and its Git repository. Without the capability a
-message only names its files and the details offer no download. The iOS and Android hosts do not list it.
+message only names its files and the details offer no download.
 
 What a web App's page downloads (`<a download>`, or an answer that is an
-attachment or that the page cannot show) ends in the same folder by the same
-rules. The page may save what it made itself (`blob:`, `data:`) and the
-instance's files; a link to another site opens in the browser. A plain link
+attachment or that the page cannot show) is saved by the same rules. The page
+may save what it made itself (`blob:`, `data:`) and the instance's files; a link to another site opens in the browser. A plain link
 to the App's backend (`/api/app/…`) saves a file, says when the instance
 refused it, and otherwise leaves the page as it is. Such a download goes on
-after the App closes. An App whose page has not shown yet downloads nothing.
+after the App closes (on iOS once the backend has answered: until then it is a
+load of the App's page). On Android a file the page made needs the page until
+it is handed over; when the App closes first, the host says that it did not
+come. An App whose page has not shown yet downloads nothing.
+
+On a phone a page may start downloads without a tap, so they stay within
+bounds. What it starts while its App is off screen runs, but shows nothing (no
+picker, no progress, one failure at most) until the user sees the App again,
+and goes with the App. When the user cancels a picker or "Downloading…", the
+page's files that wait to be saved go too. Each page has room for 20 files
+under way or waiting; the host says once that another did not start. A new
+window (`target="_blank"`, `window.open`) downloads nothing: it always leaves
+for the browser.
+
+On a phone an answer of the backend is a file when it is an attachment, or of
+any type but a page, JSON or plain text, which is what an action answers. An
+Android WebView hands no answer over: the host fetches the file itself, with
+the cookies of the view's session, so the backend of an `<a download>` is
+asked twice. The host sends `Sec-Fetch-Site: same-origin`, without which an
+App's webhook refuses a cookie, only when the WebView's own request named a
+page of the instance as its `Referer`: not for a frame without an origin, for
+a link with `noreferrer`, or once a redirect left the instance. The answer of
+a form's POST is not saved there, and a page's own `blob:` file needs a
+WebView that takes document-start scripts, as every current one does; the
+page hands it over in parts, so its size is bounded by the device only. On iOS WebKit
+says `same-origin` for a load but not for a download, so the view loads an
+`<a download>` of the App's own page to a webhook (`/api/app/<id>/hook…`) and
+saves its answer; the name is then the answer's, not the link's.
 
 #### Folds: `hatch.host.window.changed`
 
@@ -2631,7 +2674,7 @@ Not in this slice:
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
   it but pages, commands and `standalone`, the iOS host (`clients/ios`) serves it all but camera capture
-  and downloads, the Android host (`clients/android`) all but those
+  and `consents`, the Android host (`clients/android`) all but camera capture
   and push so far (neither has a menu for `commands`, nor makes
   applications of one App, `standalone`), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
@@ -2647,10 +2690,6 @@ Not in this slice:
   share), so it cannot read the Expo app's tokens; users sign out in the
   Expo app before uninstalling it (the iOS app revokes them, it replaces
   the Expo app in place);
-- choosing or downloading files in a web App on Android: its web view
-  opens no file chooser and starts no download (a page of the instance
-  takes files);
-- saving a file from a page of the instance on iOS and Android;
 - navigations inside a frame of a web App on Android: WebView reports
   none to the host, so only the page's own CSP rules them;
 - screens of the UI's own for managing an App (deployments, grants, data)

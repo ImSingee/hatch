@@ -94,12 +94,4 @@ final class InstancePagesTests: XCTestCase {
         // Not while the page loads: it cannot send the user away.
         XCTAssertEqual(surface(ready: false).decideLoad(app, isTopFrame: true, type: .other), .block)
     }
-
-    func testAFileIsOfferedToTheBrowserOnlyWhenTheUserAsksForIt() {
-        let file = "\(Self.origin)/api/app/a1/download?mode=source"
-        XCTAssertEqual(surface().decideLoad(file, isTopFrame: true, type: .click), .download)
-        XCTAssertEqual(surface().decideNewWindow(file), .download)
-        XCTAssertEqual(surface(ready: false).decideLoad(file, isTopFrame: true, type: .other), .block)
-        XCTAssertEqual(surface().decideLanded(file), .block)
-    }
 }
