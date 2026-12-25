@@ -24,9 +24,7 @@ another browser behaves has not been tried.
 ## What the page does
 
 `GET /s/<token>` answers without a session (`src/server/shortcut-page.ts`). It
-is not part of the Web UI, whose web manifest would name the icon after Hatch,
-and it has no manifest of its own: with one, Chrome installs the page as a web
-app and asks before each jump.
+is not part of the Web UI, whose web manifest would name the icon after Hatch.
 
 Opened from its icon, the page goes to
 `hatch://app/<slug>?instance=<origin>`. If it is still there after four
@@ -46,13 +44,18 @@ may first bring up Safari's note that the address is invalid.
 - Only Apple systems get the tag `apple-mobile-web-app-capable`. Before iOS 26
   it is what makes the icon open the page like an app; Chrome on Android may
   read it too and ask before each jump.
-- On Android the page puts `?home` into its own address while it is on screen,
-  so the browser saves it with the icon, and takes it out when it is left. An
-  open tab with the icon's address would make Chrome ask first. A reload is
-  not taken for a press on the icon.
+- On Android the icon has an address of its own, the page's with `?home`. It
+  comes from a manifest at `GET /s/<token>/manifest.json`, whose `display` is
+  `browser`: with any other value Chrome installs the page as a web app and asks
+  before each jump. The page takes the mark out of its tab at once, because
+  Chrome shows a tab that has the icon's address again instead of opening the
+  icon, also after Android ended Chrome, and that tab does not go to the App.
+  Only Android gets the manifest, because Safari reads one too. An Android
+  browser that does not read it makes an icon that shows the steps and buttons.
 
 The link and every address on the page come from the instance's configured
-public origin (`APP_URL`), never from the request's `Host` header.
+public origin (`APP_URL`), never from the request's `Host` header. The manifest
+holds paths only, so the icon opens the address it was added from.
 
 ## Address, name and picture
 
