@@ -108,9 +108,10 @@ if (await native.supports('health')) {
 Sensitive capabilities (see the table) have a second gate: the first time the
 App uses one on a device, the shell asks that device's user, naming the App.
 A yes stays on the device, per App and signed-in account (signing out
-removes it). A refusal makes the call fail with `not_consented`, and the App
-is not asked again until it is next opened. The user is asked only while the
-App is on screen, so make the first call when they do something that needs
-it; a background task fails with `not_in_front` until they allowed it in the
-App. The platform grant and the device consent are separate: neither
+removes it). A refusal makes the call fail with `not_consented`, and that run
+of the App is not asked again: only one that starts anew is, after the user
+closed or reloaded the App, not when they come back to one that still runs.
+The user is asked only while the App is on screen, so make the first call
+when they do something that needs it; a Desk widget fails with
+`not_in_front` until they allowed it in the App. The platform grant and the device consent are separate: neither
 replaces the other, and you cannot grant consent from the CLI.

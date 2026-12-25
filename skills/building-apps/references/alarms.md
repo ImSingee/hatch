@@ -65,16 +65,30 @@ try {
     // The phone's settings silence Hatch: ask them to allow notifications
     // and alarms for Hatch there.
   } else {
-    // 'not_in_front', 'too_many', 'invalid_argument': the App's own mistake.
+    // Whatever the reason, no alarm is set: always tell the user.
+    // 'not_in_front': the question went away unanswered.
+    // 'invalid_argument': also a short timer whose time passed meanwhile.
+    // 'too_many', 'internal', 'unavailable': the phone did not take it.
+    showError('The alarm is not set. Try again.');
   }
 }
 ```
 
-`alarms.status()` never asks. Show a hint when `system` is `denied` or
-`limited`, or when `consent` is false while the App counts on alarms.
+After `not_consented` the same run of the App is refused without a question,
+and going to another App and back is still the same run. Tell the user to
+close the App and open it again if they change their mind.
 
-A background task may set alarms only after the user allowed them in the App;
-before that it fails with `not_in_front`.
+`alarms.status()` never asks. Show a hint when `system` is `denied` or
+`limited`, or when `consent` is false while the App counts on alarms. Among
+the reasons for `limited`, `do-not-disturb` means that an alarm would not
+ring at all while the phone stays in total silence.
+
+Only the App itself, on screen, can ask. A Desk widget may set alarms once
+the user allowed them in the App; before that `set` fails with
+`not_in_front`, so have the widget open the App instead. A button on a
+[glance](glance.md) has no alarms at all: `native.supports('alarm')` is false
+in its handler, also after the user allowed them, and so it is in a
+background task that runs while the App is closed. Open the App from there.
 
 ## When an alarm does not ring
 

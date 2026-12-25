@@ -178,6 +178,8 @@ version). `AlarmHost` in `shell-core` keeps them and says when they go;
 | File                  | What it is                                                                                  |
 | --------------------- | ------------------------------------------------------------------------------------------- |
 | `Alarms.kt`           | Setting them in the system, the ringing notification, what the phone's settings allow       |
+| `AlarmService.kt`     | Keeps the process while one rings                                                           |
+| `AlarmSound.kt`       | The sound and vibration of all that ring                                                    |
 | `AlarmActivity.kt`    | The ring screen over the lock, and opening an App from its alarm                            |
 | `ConsentQuestions.kt` | Asks the phone's user before an App first uses a sensitive capability; alarms are the first |
 
