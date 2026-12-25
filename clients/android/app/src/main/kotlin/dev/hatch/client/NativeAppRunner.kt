@@ -10,6 +10,7 @@ import com.longbridge.nsh.NshPackage
 import com.longbridge.nsh.NshView
 import dev.hatch.app.core.AppDescription
 import dev.hatch.app.core.AppScope
+import dev.hatch.app.core.BackgroundTasks
 import dev.hatch.app.core.BridgeShell
 import dev.hatch.app.core.EngineSetup
 import dev.hatch.app.core.HostBridge
@@ -20,7 +21,10 @@ import dev.hatch.app.core.NativeConsentGate
 import dev.hatch.app.core.NativeConsentPrompt
 import dev.hatch.app.core.NativeConsentStore
 import dev.hatch.app.core.WidgetSurface
+import dev.hatch.shell.BackgroundTaskRequest
+import dev.hatch.shell.BackgroundTaskResult
 import dev.hatch.shell.HostContract
+import dev.hatch.shell.OpenAppTask
 import dev.hatch.shell.WidgetReport
 import dev.hatch.shell.WidgetUnits
 import dev.hatch.shell.hostCallExecutor
@@ -84,6 +88,8 @@ class NativeAppRunner(
         val questions: (onScreen: () -> Boolean) -> ConsentQuestions.Run,
         val consents: NativeConsentStore,
         val handlers: (onScreen: () -> Boolean) -> Map<String, NativeCapabilityHandler>,
+        /** The App's background tasks, for an engine that runs them; not offered to a Desk widget's. */
+        val tasks: (OpenAppTask) -> NativeCapabilityHandler,
     )
 
     private val engine = NshView(activity)
@@ -110,6 +116,9 @@ class NativeAppRunner(
     /** What it asks the user; a Desk widget's engine asks nothing. */
     private val questions = if (widget == null) shell.device.questions(::asksOnScreen) else null
 
+    /** The background task it runs. */
+    private val task = OpenAppTask()
+
     init {
         val scope =
             AppScope.of(app.appId, app.deploymentId ?: "", app.rpcMethods, app.hasData, app.nativeGrants, app.name)
@@ -122,8 +131,10 @@ class NativeAppRunner(
                 { this.token },
                 transport,
                 Bridge(),
-                offered = shown + shell.device.offered,
-                capabilityHandlers = shell.device.handlers(::asksOnScreen),
+                offered = shown + shell.device.offered + if (widget == null) setOf(BackgroundTasks.CAPABILITY) else emptySet(),
+                capabilityHandlers =
+                    shell.device.handlers(::asksOnScreen) +
+                        if (widget == null) mapOf(BackgroundTasks.CAPABILITY to shell.device.tasks(task)) else emptyMap(),
                 consent = NativeConsentGate(shell.device.consents, questions ?: NativeConsentPrompt.NEVER),
             )
         val glances = shown.any(app.nativeGrants::holds)
@@ -151,11 +162,10 @@ class NativeAppRunner(
                     try {
                         pool.execute {
                             // A call queued before the session ended is not made.
-                            reply.resolve(
-                                if (this.token == null) HostBridge.refuse("unavailable", "The App stopped.")
-                                else bridge.call(name, data)
-                            )
-                            if (glances && name == "hatch.rpc" && this.token != null) shell.glancesChanged()
+                            val answer = if (this.token == null) HostBridge.refuse("unavailable", "The App stopped.") else bridge.call(name, data)
+                            reply.resolve(answer)
+                            // A call its session is refused for changed nothing, and in a task must not end the session by a read of the glances.
+                            if (glances && name == "hatch.rpc" && this.token != null && answer["code"] != "unauthenticated") shell.glancesChanged()
                         }
                     } catch (_: RejectedExecutionException) {
                         reply.resolve(HostBridge.refuse("resource_exhausted", "Too many requests are waiting."))
@@ -212,6 +222,8 @@ class NativeAppRunner(
         }
 
         override fun unauthorized() {
+            // Nobody may be there to sign in again; the next call outside a task says it too.
+            if (task.running) return
             main.post { if (token != null) shell.unauthorized() }
         }
 
@@ -226,6 +238,7 @@ class NativeAppRunner(
         if (token == null) return
         token = null
         questions?.end()
+        task.end()
         release(engine)
         // The engine closes the package it runs.
         engine.destroy()
@@ -245,6 +258,9 @@ class NativeAppRunner(
 
     override val isOnScreen: Boolean
         get() = engine.isOnScreen
+
+    override suspend fun backgroundTask(request: BackgroundTaskRequest): BackgroundTaskResult =
+        if (token == null || widget != null) BackgroundTaskResult.SKIPPED else task.run(request) { engine.send(BackgroundTasks.EVENT, it) }
 
     override fun widgetUnits(units: WidgetUnits) {
         if (token != null && widget != null) engine.send(HostEvents.WIDGET_UNITS, units.json)

@@ -48,6 +48,7 @@ import dev.hatch.shell.RefreshSchedule
 import dev.hatch.shell.Role
 import dev.hatch.shell.ShellServices
 import dev.hatch.shell.SystemClock
+import dev.hatch.shell.TaskEngine
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -113,6 +114,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     /** The Apps' alarms, of every instance, and what the device's user lets the Apps use. */
     val alarms = Alarms(app, this)
     val questions = ConsentQuestions(this)
+
+    /** The Apps' background tasks, of every instance. */
+    val tasks = BackgroundApps(app, this)
     private val localNetwork = LocalNetwork()
     private val main = Handler(Looper.getMainLooper())
 
@@ -195,6 +199,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 override fun onStart(owner: LifecycleOwner) {
                     glances.setForeground(true)
                     alarms.inFront()
+                    tasks.inFront()
                     announcements?.setActive(true)
                     if (launched) enteredForeground() else launched = true
                 }
@@ -391,6 +396,10 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 if ((engine?.role as? Role.SignedIn)?.origin == origin) schedule?.recheck()
             }
         }
+
+    /** Where a background task of the App runs now. */
+    fun taskEngine(origin: String, appId: String): TaskEngine =
+        engine?.takeIf { (it.role as? Role.SignedIn)?.origin == origin }?.taskEngine(appId) ?: TaskEngine.Own
 
     /** An App's call was refused the session's [token]: the session ended, and the picker starts. */
     fun appsUnauthorized(origin: String, token: String) {
@@ -590,6 +599,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         opens.drop(origin)
         // Here too: [appsSignedOut] does not run where the start of the sign-out could not be saved.
         glances.headless.stop(origin)
+        tasks.host.signedOut(origin)
         alarms.host.signedOut(origin)
         try {
             glances.host.signedOut(origin)
@@ -612,11 +622,13 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     override fun expired(origin: String) {
         opens.drop(origin)
         glances.expired(origin)
+        scope.launch { tasks.host.expired(origin) }
     }
 
     override suspend fun removed(origin: String) {
         // A check or App load under way is given up first, so nothing writes the files back.
         glances.headless.stop(origin)
+        tasks.host.signedOut(origin)
         packages?.remove(origin)
         appPackages.remove(origin)?.remove()
         trusts.remove(origin)?.remove()
@@ -666,8 +678,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     }
 
     override suspend fun appsSignedOut(origin: String) {
-        // An App running for a widget's tap ends like those on screen.
+        // An App running with no window ends like those on screen.
         glances.headless.stop(origin)
+        tasks.host.signedOut(origin)
         // While their record is where they look for it.
         alarms.host.signedOut(origin)
         val apps = BuiltInPlatformUi.apps(app, origin)

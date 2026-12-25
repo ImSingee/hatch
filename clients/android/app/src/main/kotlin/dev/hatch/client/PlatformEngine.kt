@@ -24,6 +24,7 @@ import dev.hatch.shell.PlatformGrant
 import dev.hatch.shell.PlatformUiChoice
 import dev.hatch.shell.Role
 import dev.hatch.shell.StartWatch
+import dev.hatch.shell.TaskEngine
 import dev.hatch.shell.WindowFolds
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowInfoTracker
@@ -241,9 +242,14 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                         { onScreen -> shell.questions.Run(origin, onScreen) },
                         shell.alarms.consents(account),
                         { onScreen -> mapOf(AlarmHost.CAPABILITY to shell.alarms.calls(account, slug, onScreen)) },
+                        { task -> shell.tasks.calls(account, token, task) },
                     )
                 },
-                described = { shell.alarms.standing.learned(account, it) },
+                opens = { shell.tasks.host.userOpens(origin, it) },
+                described = {
+                    shell.alarms.standing.learned(account, it)
+                    shell.tasks.host.described(account, it)
+                },
             )
         val sessions =
             AppSessions(
@@ -262,6 +268,9 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
         this.launcher = launcher
         readBackgroundMinutes()
     }
+
+    /** Where a background task of the App runs, while this engine has the Apps. */
+    fun taskEngine(appId: String): TaskEngine? = apps?.taskEngine(appId)
 
     /** The Apps' limit for the window now: a tablet's from 600 dp on its shorter side. */
     private fun appLimit() =

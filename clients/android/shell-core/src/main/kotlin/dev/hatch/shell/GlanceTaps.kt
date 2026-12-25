@@ -38,9 +38,26 @@ class GlanceTaps(
         // Too old to be what the user still wants, or the clock was set back since.
         if (left !in 1..GlanceActionDispatcher.TIMEOUT_MILLIS) return GlanceActionResult.TimedOut
         return withTimeoutOrNull(left) {
-            turns.getOrPut("$origin ${request.appId}") { Mutex() }.withLock { engines.withPermit { act(origin, account, request) } }
+            turn(origin, request.appId).withLock { engines.withPermit { act(origin, account, request) } }
         } ?: GlanceActionResult.TimedOut
     }
+
+    /**
+     * Runs [body], which starts the App in an engine of its own, as if it
+     * were a tap: null while one runs or waits. It does not count as one of
+     * the engines, which are for what the user asked.
+     */
+    suspend fun <T : Any> unlessTapped(origin: String, appId: String, body: suspend () -> T): T? {
+        val turn = turn(origin, appId)
+        if (!turn.tryLock()) return null
+        return try {
+            body()
+        } finally {
+            turn.unlock()
+        }
+    }
+
+    private fun turn(origin: String, appId: String) = turns.getOrPut("$origin $appId") { Mutex() }
 
     companion object {
         const val ENGINES = 2
@@ -74,12 +91,14 @@ class GlanceTaps(
          * for [spec]: an archived App keeps its records but no longer runs,
          * and one without the capability gets no tap.
          */
-        fun check(app: AppDescription, spec: HeadlessEngineSpec) {
-            if (app.appId != spec.appId) throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "The instance described another App.")
+        fun check(app: AppDescription, spec: HeadlessEngineSpec) = check(app, spec.appId, spec.capability)
+
+        fun check(app: AppDescription, appId: String, capability: String) {
+            if (app.appId != appId) throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "The instance described another App.")
             if (app.archived) throw PlatformException("failed_precondition", "APP_ARCHIVED", "This App is archived.")
             if (AppOpenFailure.runtime(app) != "native") throw AppOpenFailure(AppOpenFailure.UNSUPPORTED_RUNTIME, "This is not a native App.")
-            if (!app.nativeGrants.holds(spec.capability)) {
-                throw PlatformException("permission_denied", "ERR_ACCESS_DENIED", "This App does not hold the native capability ${spec.capability}.")
+            if (!app.nativeGrants.holds(capability)) {
+                throw PlatformException("permission_denied", "ERR_ACCESS_DENIED", "This App does not hold the native capability $capability.")
             }
         }
     }

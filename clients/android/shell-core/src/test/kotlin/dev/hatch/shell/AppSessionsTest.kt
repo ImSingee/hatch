@@ -151,6 +151,25 @@ class AppSessionsTest {
         assertEquals(1, launcher.launched.size)
     }
 
+    /** Only one engine of an App runs: a background task goes to the open one. */
+    @Test
+    fun aBackgroundTaskRunsInTheOpenApp() = runTest {
+        val sessions = sessions()
+        assertEquals(TaskEngine.Own, sessions.taskEngine("a1"))
+        launcher.gate = CompletableDeferred()
+        val open = backgroundScope.async { sessions.open(AppOpenRequest("a1")) }
+        runCurrent()
+        assertEquals(TaskEngine.Busy, sessions.taskEngine("a1"))
+        launcher.gate!!.complete(Unit)
+        open.await()
+        assertEquals(TaskEngine.Open(launcher.runners[0]), sessions.taskEngine("a1"))
+        assertEquals(TaskEngine.Own, sessions.taskEngine("a2"))
+        // Its background minutes passed while nothing looked: it is not open any more.
+        clock += 24 * 3_600_000
+        assertEquals(TaskEngine.Own, sessions.taskEngine("a1"))
+        assertTrue(launcher.runners[0].stopped)
+    }
+
     @Test
     fun anOpenThatFailedAnswersItsCodeAndStartsNothing() = runTest {
         val sessions = sessions()

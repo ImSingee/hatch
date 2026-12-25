@@ -206,6 +206,20 @@ interface AppSessionRunner {
 
     /** The user refreshed a widget session (`hatch.widget.refresh`). */
     fun widgetRefresh(requestId: String) {}
+
+    /** Runs a background task in the App's engine, as it is open. */
+    suspend fun backgroundTask(request: BackgroundTaskRequest): BackgroundTaskResult = BackgroundTaskResult.SKIPPED
+}
+
+/** Where a background task of an App runs, for only one engine of an App may. */
+sealed class TaskEngine {
+    /** The App is not open. */
+    data object Own : TaskEngine()
+
+    /** The App opens now. */
+    data object Busy : TaskEngine()
+
+    data class Open(val runner: AppSessionRunner) : TaskEngine()
 }
 
 /** What a widget engine said, for the `widgets.*` events. */
@@ -457,6 +471,16 @@ class AppSessions(
         val answer = CompletableDeferred<Boolean>()
         waiting.getOrPut(viewId) { mutableListOf() } += Waiter(sessionId, answer)
         return answer.await()
+    }
+
+    /** Where a background task of the App would run now. One whose background minutes passed is not open any more. */
+    fun taskEngine(appId: String): TaskEngine {
+        refreshVisibility()
+        val key = "$appId\napp"
+        return when {
+            key in opening -> TaskEngine.Busy
+            else -> byKey[key]?.let(sessions::get)?.let { TaskEngine.Open(it.runner) } ?: TaskEngine.Own
+        }
     }
 
     /** `apps.close`: ends the session; one that ended changes nothing. The UI asked, so no `apps.closed` goes back. */
