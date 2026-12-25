@@ -603,6 +603,8 @@ final class ShellController: UIViewController, InstanceHostDelegate, ShellServic
     }
 
     func instanceHost(signInEnded attemptId: String, outcome: String) {
+        // One that failed may have dropped the session it was to replace.
+        forgetLanguage()
         engine?.host.signInEnded(attemptId, outcome: outcome)
     }
 

@@ -549,8 +549,12 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     }
 
     override fun signInEnded(attemptId: String, outcome: String) {
+        // One that failed may have dropped the session it was to replace.
+        forgetLanguage()
         engine?.host?.signInEnded(attemptId, outcome)
     }
+
+    override fun signedOut(origin: String) = forgetLanguage()
 
     override suspend fun willSignOut(origin: String, token: String?) {
         opens.drop(origin)
@@ -572,7 +576,6 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     }
 
     override suspend fun removed(origin: String) {
-        forgetLanguage()
         // A check or App load under way is given up first, so nothing writes the files back.
         packages?.remove(origin)
         appPackages.remove(origin)?.remove()

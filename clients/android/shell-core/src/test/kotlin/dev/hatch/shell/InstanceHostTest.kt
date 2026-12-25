@@ -520,8 +520,10 @@ class InstanceHostTest {
         }
         assertTrue(host.expire(other, "token-2"))
         assertTrue(host.anySignedIn)
+        val heard = mutableListOf<Boolean>()
+        delegate.onSignedOut = { heard += host.anySignedIn }
         host.signOut(origin)
-        assertFalse(host.anySignedIn)
+        assertEquals(listOf(false), heard)
     }
 
     /**
