@@ -83,7 +83,7 @@ pub(super) struct Opens {
 }
 
 impl Opens {
-    fn put(&mut self, instance: Option<String>, path: String) {
+    pub(super) fn put(&mut self, instance: Option<String>, path: String) {
         self.waiting = Some(Waiting {
             instance,
             path,
@@ -156,6 +156,10 @@ impl<S: Shell> Host<S> {
     /// Opens `link`; one for another instance than shown `asks` first,
     /// unless it is the host's own word that the user means that one.
     pub(super) fn open_link_from(self: &Arc<Self>, link: Link, asks: bool) {
+        if let Some(app) = &self.info.app {
+            self.open_for_app(app, link);
+            return;
+        }
         let mut state = self.state();
         if state.engine.is_none() {
             state.opens.early = Some((link, asks));
