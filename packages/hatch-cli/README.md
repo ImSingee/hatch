@@ -815,11 +815,12 @@ prepares the build.
 - `--force` replaces the two files.
 
 Errors: a missing or malformed flag, a bundle id under `app.hatch`, an icon that
-is not a square PNG, an App without an icon when `--icon` is missing, and an
-address a phone cannot open exit 2 with `invalid_arguments`. Existing files exit
-6 with `output_exists`, an unknown App exits 5 with `NOT_FOUND`, and an icon
-that could not be downloaded exits 7 with `download_failed`. None of them writes
-anything.
+is not a square PNG, an App without an icon when `--icon` is missing, an address
+a phone cannot open, and an `--out` that cannot be written exit 2 with
+`invalid_arguments`. Existing files exit 6 with `output_exists`, an unknown App
+exits 5 with `NOT_FOUND`, an instance that does not answer within `--timeout`
+exits 7 with `outcome_unknown`, and an icon that could not be downloaded exits 7
+with `download_failed`. None of them writes anything.
 
 ## Native App packages
 

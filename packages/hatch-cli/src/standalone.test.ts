@@ -1,4 +1,11 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
@@ -16,10 +23,16 @@ import { parseStandaloneCommand, runStandalone } from './standalone';
 const get = vi.hoisted(() =>
   vi.fn<() => Promise<{ id: string; slug: string; name: string }>>(),
 );
-vi.mock('./client', async (original) => ({
-  ...(await original<typeof import('./client')>()),
-  platformClient: () => ({ apps: { get } }),
-}));
+/** Whether the command has the real client, over the stubbed `fetch`. */
+const real = vi.hoisted(() => ({ client: false }));
+vi.mock('./client', async (original) => {
+  const client = await original<typeof import('./client')>();
+  return {
+    ...client,
+    platformClient: (...args: Parameters<typeof client.platformClient>) =>
+      real.client ? client.platformClient(...args) : { apps: { get } },
+  };
+});
 
 /** The header of a PNG of this size, which is all the command reads. */
 function png(width: number, height = width) {
@@ -56,6 +69,7 @@ beforeEach(async () => {
   stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
 });
 afterEach(async () => {
+  real.client = false;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -134,6 +148,49 @@ describe('hatch app standalone', () => {
     });
     expect(request).not.toHaveBeenCalled();
     expect(JSON.parse(String(stdout.mock.calls[0][0])).warnings).toEqual([]);
+  });
+
+  it('tells an instance that takes too long from Ctrl-C', async () => {
+    real.client = true;
+    request.mockImplementation(
+      (_url, init) =>
+        new Promise((_resolve, reject) => {
+          const stopped = init!.signal!;
+          const stop = () => reject(stopped.reason as Error);
+          if (stopped.aborted) stop();
+          else stopped.addEventListener('abort', stop);
+        }),
+    );
+    const outcome = (signal: AbortSignal, seconds: string) =>
+      runStandalone(
+        ['app', 'standalone', 'todo', ...ID, '--out', 'out'].concat(
+          ['--workdir', dir],
+          ['--timeout', seconds],
+        ),
+        0,
+        signal,
+      );
+    await expect(
+      outcome(new AbortController().signal, '1'),
+    ).rejects.toMatchObject({ code: 'outcome_unknown', exitCode: 7 });
+    await expect(outcome(AbortSignal.abort(), '30')).rejects.toMatchObject({
+      code: 'cancelled',
+      exitCode: 130,
+    });
+  });
+
+  it('names --out when nothing can be written there', async () => {
+    await writeFile(path.join(dir, 'file'), '');
+    await mkdir(path.join(dir, 'closed'), { mode: 0o555 });
+    for (const out of ['file', 'file/below', 'closed', 'closed/below'])
+      for (const force of [[], ['--force']])
+        await expect(
+          run('todo', ...ID, '--out', out, ...force),
+          `${out} ${force.join()}`,
+        ).rejects.toMatchObject({
+          code: 'invalid_arguments',
+          message: expect.stringContaining('--out'),
+        });
   });
 
   it('keeps existing files unless --force replaces them', async () => {

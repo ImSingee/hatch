@@ -25,7 +25,7 @@ import {
   type Flags,
 } from './command-session';
 import type { Profile } from './config';
-import { CliError, fetchFailure } from './error';
+import { CliError, fetchFailure, withDeadline } from './error';
 import { exists, writeWhole } from './native-package';
 
 /** What iOS asks of an app's icon. The platform stores up to 256 px. */
@@ -173,9 +173,15 @@ export async function runStandalone(
     config: path.join(out, APP_CONFIG_FILE),
     icon: path.join(out, ICON_FILE),
   };
+  const unwritable = () =>
+    invalid(`--out ${out} is not a folder that can be written.`);
   if (!command.force)
     for (const file of Object.values(files))
-      if (await exists(file))
+      if (
+        await exists(file).catch(() => {
+          throw unwritable();
+        })
+      )
         throw new CliError(
           'output_exists',
           `${file} already exists; pass --force to replace it.`,
@@ -186,18 +192,26 @@ export async function runStandalone(
 
   const { credential, timeoutMs } = await resolveSession(flags);
   const origin = appOrigin(command, credential);
-  const deadline = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
-  const app = await platformClient(credential, timeoutMs, deadline).apps.get({
-    id: command.app,
-  });
-  const appName = typeof app.name === 'string' ? app.name : app.slug;
-  const name = command.name ?? appName;
-  const nameProblem = appNameProblem(name);
-  if (nameProblem)
-    throw invalid(
-      `The App's name cannot be the new app's: it ${nameProblem}. Supply --name.`,
-    );
-  const icon = chosen || (await storedIcon(credential, app.id, deadline));
+  const { app, appName, name, icon } = await withDeadline(
+    signal,
+    timeoutMs,
+    async (deadline) => {
+      const app = await platformClient(
+        credential,
+        timeoutMs,
+        deadline,
+      ).apps.get({ id: command.app });
+      const appName = typeof app.name === 'string' ? app.name : app.slug;
+      const name = command.name ?? appName;
+      const nameProblem = appNameProblem(name);
+      if (nameProblem)
+        throw invalid(
+          `The App's name cannot be the new app's: it ${nameProblem}. Supply --name.`,
+        );
+      const icon = chosen || (await storedIcon(credential, app.id, deadline));
+      return { app, appName, name, icon };
+    },
+  );
   if (!icon)
     throw invalid(
       `${appName} has no icon and iOS needs one. Supply --icon <file> (a square PNG, ${ICON_SIZE} px).`,
@@ -225,11 +239,13 @@ export async function runStandalone(
   )}\n`;
   // What the build reads must pass what the build checks.
   const config = parseAppConfig(text);
-  await mkdir(out, { recursive: true }).catch(() => {
-    throw invalid(`--out ${out} is not a folder that can be written.`);
-  });
-  await writeWhole(files.icon, icon, command.force);
-  await writeWhole(files.config, Buffer.from(text, 'utf8'), command.force);
+  try {
+    await mkdir(out, { recursive: true });
+    await writeWhole(files.icon, icon, command.force);
+    await writeWhole(files.config, Buffer.from(text, 'utf8'), command.force);
+  } catch (error) {
+    throw error instanceof CliError ? error : unwritable();
+  }
 
   const warnings: string[] = [];
   if (size.width < ICON_SIZE)

@@ -19,7 +19,12 @@ hoc. The platform holds no signing certificate and signs for nobody.
 - A link to this App opens here, with the scheme below; anything else of the
   instance opens in Hatch, or on the web when the phone has no Hatch. So does
   another App that this one opens.
-- The App keeps running in the background for as long as iOS lets it.
+- After the App was renamed its links open here still, without a new build. Only
+  a notification's link with the new slug may go to Hatch, when it is pressed
+  before this app has read the App from the instance again.
+- The App keeps running in the background for as long as iOS lets it. One that
+  is archived or deleted while it runs stays open until the app starts again.
+- To sign in, the browser asks to approve "Hatch Mobile", not this app's name.
 - It always runs the platform UI it was built with, not the instance's newer one.
 
 ## Make the folder
@@ -94,6 +99,9 @@ Then archive (Product → Archive) and distribute:
   days.
 - **Ad hoc** needs each phone's UDID registered, up to 100 iPhones a year.
 
+What was tried is a Debug build in the Simulator. A signed build on a phone and
+an upload to TestFlight **were not**.
+
 EAS can run the same `prepare`, with an `app.json`, `eas.json` and workflow of
 your own: those in `clients/ios` name Hatch's project, team and bundle id. The
 folder must lie where `.easignore` uploads it, which `clients/ios/build` is not.
@@ -114,6 +122,9 @@ registers for its one App only (`app_id`), so it gets that App's notifications
 and Live Activities and no others. On an instance too old to limit a device to
 one App it leaves notifications off, and once the App was deleted it turns them
 off.
+
+A push through Apple's servers to such an app **was not tried**: only what the
+app does with one, in the Simulator.
 
 The app asks for permission when the App first runs. With Hatch on the same
 phone a notification can show in both; pressing it here shows the App, as the
