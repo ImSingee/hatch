@@ -111,4 +111,10 @@ public enum GlanceIcons {
             "pink": "#D8749E",
         ],
     ]
+
+    /// The backgrounds those colors are drawn on, by appearance.
+    public static let defaultSurfaces: [String: String] = [
+        "light": "#EDEBE6",
+        "dark": "#17191F",
+    ]
 }

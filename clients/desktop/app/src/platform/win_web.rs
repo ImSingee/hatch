@@ -8,7 +8,7 @@
 //! window passes that on. The keyboard is its own once it has the focus.
 
 use super::win_apps::{Slot, ended, host, leave_app, on_screen, open_link, origin, parked};
-use super::win_dialog::{self, Dialog};
+use super::win_dialog::{self, Answer, Dialog};
 use super::win_downloads;
 use hatch_desktop_core::apps::OpenFailure;
 use hatch_desktop_core::apps::sessions::{Ended, Started, WebStart};
@@ -17,12 +17,13 @@ use hatch_desktop_core::apps::web::{
     replace_with,
 };
 use hatch_desktop_core::pages;
-use nsh_platform_windows::{ComponentContext, FocusDirection, Placement};
+use nsh_platform_windows::{Appearance, ComponentContext, FocusDirection, Placement};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use webview2_com::{
+    CallDevToolsProtocolMethodCompletedHandler,
     CreateCoreWebView2CompositionControllerCompletedHandler,
     CreateCoreWebView2EnvironmentCompletedHandler, CursorChangedEventHandler,
     DownloadStartingEventHandler, FocusChangedEventHandler, FrameChildFrameCreatedEventHandler,
@@ -33,9 +34,12 @@ use webview2_com::{
     ScriptDialogOpeningEventHandler, SourceChangedEventHandler, WebResourceRequestedEventHandler,
     take_pwstr,
 };
-use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::DirectComposition::IDCompositionVisual2;
 use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::UI::Accessibility::{
+    IRawElementProviderSimple, UiaReturnRawElementProvider, UiaRootObjectId,
+};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
@@ -286,6 +290,9 @@ pub struct WebApp {
     name: String,
     /// The dialog the page waits on.
     question: Question,
+    /// What the user last answered to the page's asking to read the clipboard
+    /// ([`Self::asks_for_clipboard`]).
+    clipboard: Cell<Option<bool>>,
     surface: RefCell<WebSurface>,
     /// The addresses refused in [`Self::navigates`] that WebView2 has not
     /// asked for yet.
@@ -324,6 +331,7 @@ impl WebApp {
             session: start.session,
             name: start.name,
             question: Question::default(),
+            clipboard: Cell::new(None),
             page: start.page,
             sign_in: (start.handoff.consume_url.clone(), start.handoff.body()),
             started: RefCell::new(Some(started)),
@@ -517,6 +525,35 @@ impl WebApp {
         }
     }
 
+    /// Answers `WM_GETOBJECT`, asked of the window `reader`, for the page.
+    pub fn read(&self, reader: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+        if lparam.0 as i32 != UiaRootObjectId {
+            return None;
+        }
+        let view = self.view()?;
+        // SAFETY: a WebView2 call on the live view, and the answer to a
+        // message of a window of this thread.
+        unsafe {
+            let page = view
+                .composition
+                .cast::<ICoreWebView2CompositionController2>()
+                .and_then(|view| view.AutomationProvider())
+                .and_then(|page| page.cast::<IRawElementProviderSimple>())
+                .inspect_err(|error| log::warn!("hatch: a page is not read out: {error}"))
+                .ok()?;
+            Some(UiaReturnRawElementProvider(reader, wparam, lparam, &page))
+        }
+    }
+
+    /// The page's `prefers-color-scheme` is the window's.
+    pub fn follow_ground(&self) {
+        if let Some(view) = self.view()
+            && let Err(error) = view.follow_ground()
+        {
+            log::warn!("hatch: a web App does not follow the theme: {error}");
+        }
+    }
+
     pub fn window_moved(&self) {
         if let Some(view) = self.view() {
             // SAFETY: a WebView2 call on the live controller.
@@ -555,7 +592,9 @@ impl WebApp {
 
     /// Gives the keyboard back to the platform UI when the page has it.
     pub fn yield_focus(&self, engine: HWND) {
-        if self.focused.replace(false) {
+        // NSH takes the keyboard from the view on each press, which changes
+        // nothing for an App: `LostFocus` tells when it goes to another.
+        if !super::win_apps::app_is_pressed(engine) && self.focused.replace(false) {
             // SAFETY: a window of this thread.
             let _ = unsafe { SetFocus(Some(engine)) };
         }
@@ -579,11 +618,22 @@ impl WebApp {
         let began = buttons != 0 && !self.pressed.replace(buttons != 0);
         self.pressed.set(buttons != 0);
         self.hovered.set(true);
-        if began && !self.focused.get() {
-            self.take_focus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        if began {
+            self.touched();
         }
         // The high word says which of the extra buttons it is.
         self.send_mouse(msg, wparam, (wparam.0 >> 16) as u32 & 0xffff, point);
+    }
+
+    /// The user pressed the page: it takes the keyboard, and may ask again
+    /// for what they refused.
+    fn touched(&self) {
+        if !self.focused.get() {
+            self.take_focus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+        }
+        if self.clipboard.get() == Some(false) {
+            self.clipboard.set(None);
+        }
     }
 
     pub fn mouse_left(&self) {
@@ -642,8 +692,8 @@ impl WebApp {
                 self.send_mouse(msg, wparam, turned as u32, point);
             }
             _ => {
-                if msg == WM_POINTERDOWN && !self.focused.get() {
-                    self.take_focus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+                if msg == WM_POINTERDOWN {
+                    self.touched();
                 }
                 let id = wparam.0 as u32 & 0xffff;
                 if let Err(error) = self.touch(engine, msg, id) {
@@ -822,15 +872,16 @@ impl WebApp {
                 },
             }
         }));
-        let permission = hear!(PermissionRequestedEventHandler, |_t, _s, args| {
+        let permission = hear!(PermissionRequestedEventHandler, |this, _s, args| {
             if let Some(args) = args {
                 let mut kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
                 // SAFETY: WebView2 calls on the event's live arguments.
                 unsafe {
                     args.PermissionKind(&mut kind)?;
                     match kind {
-                        // Asked of the user, by WebView2 itself.
-                        COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ => {}
+                        COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ => {
+                            this.asks_for_clipboard(args)?;
+                        }
                         // The host decides on each download.
                         COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS => {
                             args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
@@ -1344,6 +1395,76 @@ impl WebApp {
         self.placed() && win_dialog::free()
     }
 
+    /// The user decides whether the page may read the clipboard. To allow it
+    /// holds until the App closes. To refuse holds until the user presses the
+    /// page: one that reads as it gets the keyboard, which it does as the
+    /// question closes, would ask without end.
+    ///
+    /// What they allow is kept in the profile, which is this view's alone and
+    /// goes with it: without a kept permission, a page reads an empty text
+    /// from 5 seconds after the user's last click or key in it.
+    ///
+    /// WebView2's own prompt leaves the page without the keyboard, and a page
+    /// without it may not read the clipboard, allowed or not.
+    fn asks_for_clipboard(
+        self: &Rc<Self>,
+        args: ICoreWebView2PermissionRequestedEventArgs,
+    ) -> WinResult<()> {
+        // SAFETY: WebView2 calls on the event's live arguments.
+        let (url, saves, waits) = unsafe {
+            let saves = args.cast::<ICoreWebView2PermissionRequestedEventArgs3>()?;
+            saves.SetSavesInProfile(false)?;
+            (text(|out| args.Uri(out))?, saves, args.GetDeferral()?)
+        };
+        // Of a frame, WebView2 tells the origin.
+        let can = self.may_show() && self.surface.borrow().may_ask(&url, true);
+        let me = self.me.clone();
+        let answer = Box::new(move |agreed: bool| {
+            let state = if agreed {
+                COREWEBVIEW2_PERMISSION_STATE_ALLOW
+            } else {
+                COREWEBVIEW2_PERMISSION_STATE_DENY
+            };
+            if agreed && let Some(this) = me.upgrade() {
+                this.take_focus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            }
+            // SAFETY: WebView2 calls on the event's arguments, which its
+            // deferral keeps, and completed once.
+            let told = unsafe {
+                saves
+                    .SetSavesInProfile(agreed)
+                    .and(args.SetState(state))
+                    .and(waits.Complete())
+            };
+            if let Err(error) = told {
+                log::warn!("hatch: a page did not hear whether it may read: {error}");
+            }
+        });
+        if let Some(allowed) = self.clipboard.get() {
+            answer(allowed && can);
+            return Ok(());
+        }
+        self.question.ask(can, answer, || {
+            let this = self.clone();
+            win_dialog::show(Dialog {
+                title: self.name.clone(),
+                text: format!("Allow {} to read the clipboard?", self.name),
+                field: None,
+                agree: "Allow",
+                cancels: true,
+                guards: true,
+                done: Box::new(move |answer| {
+                    let agreed = matches!(answer, Answer::Agreed(_));
+                    if answer != Answer::Unseen {
+                        this.clipboard.set(Some(agreed));
+                    }
+                    this.question.answered(agreed);
+                }),
+            })
+        });
+        Ok(())
+    }
+
     /// `alert`, `confirm` and `prompt`: the page waits until its dialog is
     /// answered.
     fn asks_dialog(
@@ -1397,10 +1518,14 @@ impl WebApp {
                 title: self.name.clone(),
                 text: dialog_text(&message).to_owned(),
                 field: (kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_PROMPT).then_some(preset),
+                agree: "OK",
                 cancels: kind != COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT,
+                guards: false,
                 done: Box::new(move |answer| {
-                    let agreed = answer.is_some();
-                    typed.replace(answer.unwrap_or_default());
+                    let agreed = matches!(answer, Answer::Agreed(_));
+                    if let Answer::Agreed(text) = answer {
+                        typed.replace(text);
+                    }
                     this.question.answered(agreed);
                 }),
             })
@@ -1414,9 +1539,45 @@ fn unavailable(why: impl Into<String>) -> OpenFailure {
 }
 
 impl View {
+    /// The page's `prefers-color-scheme` is the window's. A recent WebView2
+    /// (seen in 158 and 159) takes the profile's scheme, but the pages of an
+    /// InPrivate one follow the system all the same. So the page is told
+    /// directly too, which holds for what it loads later and for its frames.
+    fn follow_ground(&self) -> WinResult<()> {
+        let (scheme, name) = match super::win::appearance() {
+            Appearance::Dark => (COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK, "dark"),
+            _ => (COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT, "light"),
+        };
+        let media =
+            format!(r#"{{"features":[{{"name":"prefers-color-scheme","value":"{name}"}}]}}"#);
+        let told = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|told, _| {
+            if let Err(error) = told {
+                log::warn!("hatch: a page does not follow the theme: {error}");
+            }
+            Ok(())
+        }));
+        // SAFETY: WebView2 calls on the live view, with strings that live
+        // through them.
+        unsafe {
+            self.web
+                .cast::<ICoreWebView2_13>()?
+                .Profile()?
+                .SetPreferredColorScheme(scheme)?;
+            self.web.CallDevToolsProtocolMethod(
+                w!("Emulation.setEmulatedMedia"),
+                &HSTRING::from(media),
+                &told,
+            )
+        }
+    }
+
     /// Nothing of a browser around the page; the web draws a page of the
     /// instance (`is_page`) alone.
     fn configure(&self, folder: &Path, is_page: bool) -> WinResult<()> {
+        // One in the wrong colours is still the App.
+        if let Err(error) = self.follow_ground() {
+            log::warn!("hatch: a page does not follow the theme: {error}");
+        }
         // SAFETY: WebView2 calls on the live view.
         unsafe {
             self.controller.SetIsVisible(false)?;

@@ -424,8 +424,8 @@ export function aiUrl(id: string): string {
 }
 
 /**
- * Per-app glance endpoint base (widgets and Live Activities), called by the
- * backend with HMAC.
+ * Per-app glance endpoint base (widgets, Live Activities and the menu bar
+ * item), called by the backend with HMAC.
  */
 export function glanceUrl(id: string): string {
   return `${appBasePath(id)}/glance`;
@@ -640,14 +640,6 @@ export function normalizeManifest(src: SourceManifest): NormalizedManifest {
  * Chords the live deployment reserves for the App itself. Historical
  * deployments recorded none, so every platform shortcut stays active there.
  */
-/** How a deployment's frontend runs; null when it has none. */
-export function frontendRuntime(
-  manifest: Pick<NormalizedManifest, 'app'> | null | undefined,
-): 'web' | 'native' | null {
-  if (!manifest?.app) return null;
-  return manifest.app.runtime === 'native' ? 'native' : 'web';
-}
-
 export function reservedShortcuts(
   manifest: Pick<NormalizedManifest, 'keyboard'> | null | undefined,
 ): string[] {

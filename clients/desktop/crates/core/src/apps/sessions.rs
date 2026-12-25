@@ -144,7 +144,7 @@ pub trait AccountEvents: Send + Sync + 'static {
     fn closed(&self, session: &str, reason: Ended);
     /// The signed-in user's theme.
     fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>);
-    /// The instance refused the session.
+    /// A call was refused the session: it may have ended.
     fn unauthorized(&self);
     /// `session`'s App asked to open the App `slug` (`apps.navigate`).
     fn navigate(&self, session: &str, slug: &str, route: &str);
@@ -1258,8 +1258,8 @@ mod tests {
         assert!(!fx.runtime.block_on(fx.sessions.settled()));
     }
 
-    /// An open the instance answers with 401 tells the host the session
-    /// ended, as an App's own call does; another failure does not.
+    /// An open answered with 401 is reported to the host, as an App's own
+    /// call is; another failure is not.
     #[test]
     fn a_session_refused_while_an_app_opens_is_reported() {
         for method in ["AppService/GetApp", "AuthService/CreateHandoff"] {
@@ -1278,8 +1278,8 @@ mod tests {
         }
     }
 
-    /// A running App's call the instance answers with 401 tells the host
-    /// the session ended; another failure does not.
+    /// A running App's call answered with 401 is reported to the host;
+    /// another failure is not.
     #[test]
     fn a_session_refused_to_a_running_app_is_reported() {
         let app = "01m8f6110hdf7rm7hbgrh239ae";

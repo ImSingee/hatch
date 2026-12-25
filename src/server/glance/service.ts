@@ -1,9 +1,10 @@
 /**
  * Server-only: an App's glance surfaces (`docs/glance.md`). Its backend
- * stores widget layouts and starts, updates and ends Live Activities, which
- * the platform pushes to every signed-in iOS device; devices register the
- * tokens those pushes need. The App runtime API, the public AppService and
- * NotificationService RPCs, and the CLI all call these functions.
+ * stores widget layouts and a macOS menu bar item, and starts, updates and
+ * ends Live Activities, which the platform pushes to every signed-in iOS
+ * device; devices register the tokens those pushes need. The App runtime API,
+ * the public AppService and NotificationService RPCs, and the CLI all call
+ * these functions.
  */
 import {
   and,
@@ -22,8 +23,13 @@ import {
 import { z } from 'zod';
 import { db, schema } from '~/db';
 import type { JsonObject } from '~/db/schema';
-import { effectiveNativeGrants } from '~server/apps/native/grants';
+import {
+  effectiveGrants,
+  effectiveNativeGrants,
+  nativeDeclaration,
+} from '~server/apps/native/grants';
 import { AppError } from '~server/errors';
+import { publishPlatformEvent } from '~server/platform-events';
 import { sameApnsApp } from '~server/notifications/apns/store';
 import {
   GLANCE_ACTIVITY_KEY,
@@ -32,8 +38,12 @@ import {
   GLANCE_WIDGET_ID,
   glanceIssuesText,
   validateGlanceDocument,
+  validateGlanceMenuBar,
+  type GlanceCapability,
   type GlanceDocument,
+  type GlanceMenuBarDocument,
   type GlanceSurface,
+  type GlanceValidation,
 } from '../../../packages/hatch-platform-api/glance';
 import {
   sendLiveActivityPushes,
@@ -82,8 +92,6 @@ async function lockTokens(tx: Tx, values: (string | null | undefined)[]) {
     );
   }
 }
-
-export type GlanceCapability = 'widget' | 'live-activity';
 
 /**
  * The App's standing for `capability` now: null when it is missing,
@@ -146,11 +154,14 @@ export type LiveActivityView = {
   startedAt: string;
   updatedAt: string;
   endedAt: string | null;
+  /** The time iOS orders its content by, not one to show. */
+  pushAt: string;
 };
 
 /**
  * Where a push went: iOS devices addressed, accepted by APNs and refused.
- * Android has no Live Activity, and the platform no FCM.
+ * Nothing is pushed to Android (the platform has no FCM): its app reads the
+ * activities itself.
  */
 export type GlanceDelivery = {
   ios: { devices: number; sent: number; failed: number };
@@ -161,7 +172,18 @@ type ActivityRow = typeof schema.appLiveActivities.$inferSelect;
 
 const iso = (date: Date | null) => date?.toISOString() ?? null;
 
-function activityView(row: ActivityRow): LiveActivityView {
+/**
+ * The push `timestamp` of the activity's current version when it goes out at
+ * `now`. An end may reach a device long after it was written (a late token);
+ * an update keeps its version's own time, so a later change's push is newer.
+ */
+function pushTime(row: ActivityRow, now: Date): Date {
+  return row.state === 'ended'
+    ? new Date(Math.max(now.getTime(), row.pushAt.getTime()))
+    : row.pushAt;
+}
+
+function activityView(row: ActivityRow, now: Date): LiveActivityView {
   return {
     id: row.id,
     appId: row.appId,
@@ -174,6 +196,7 @@ function activityView(row: ActivityRow): LiveActivityView {
     startedAt: row.startedAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     endedAt: iso(row.endedAt),
+    pushAt: pushTime(row, now).toISOString(),
   };
 }
 
@@ -219,6 +242,12 @@ const widgetUpdateSchema = z.strictObject({
 const widgetRemoveSchema = z.strictObject({
   id: z.string().regex(GLANCE_WIDGET_ID, 'must be a widget id'),
 });
+const menuBarUpdateSchema = z.strictObject({
+  layouts: z.unknown(),
+  data: z.unknown().optional(),
+  route: z.unknown().optional(),
+});
+const menuBarRemoveSchema = z.strictObject({});
 const startSchema = z.strictObject({
   key: refShape.key,
   layouts: z.unknown(),
@@ -253,11 +282,11 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   throw glanceError('GLANCE_INVALID_REQUEST', message);
 }
 
-/** A whole document for `surface`, or a 400 naming every problem. */
-function checkedDocument(
-  surface: GlanceSurface,
+/** A whole document `validate` accepts, or a 400 naming every problem. */
+function checkedParts<T>(
+  validate: (candidate: unknown) => GlanceValidation<T>,
   parts: { layouts: unknown; data?: unknown; route?: unknown },
-): GlanceDocument {
+): T {
   const candidate: Record<string, unknown> = {
     v: GLANCE_VERSION,
     layouts: parts.layouts,
@@ -266,7 +295,7 @@ function checkedDocument(
   if (parts.route !== undefined && parts.route !== null) {
     candidate.route = parts.route;
   }
-  const result = validateGlanceDocument(candidate, surface);
+  const result = validate(candidate);
   if (!result.ok) {
     throw glanceError(
       'GLANCE_INVALID_DOCUMENT',
@@ -275,6 +304,16 @@ function checkedDocument(
   }
   return result.document;
 }
+
+/** A whole document for `surface`. */
+const checkedDocument = (
+  surface: GlanceSurface,
+  parts: Parameters<typeof checkedParts>[1],
+): GlanceDocument =>
+  checkedParts(
+    (candidate) => validateGlanceDocument(candidate, surface),
+    parts,
+  );
 
 export async function updateGlanceWidget(
   appId: string,
@@ -314,6 +353,53 @@ export async function removeGlanceWidget(
     )
     .returning({ widgetId: schema.appGlanceWidgets.widgetId });
   return { removed: removed.length > 0 };
+}
+
+/**
+ * Store the App's menu bar item, replacing the one it had. Hosts are told
+ * only when the document changed, so a backend may store it as often as it
+ * likes.
+ */
+export async function updateMenuBarItem(
+  appId: string,
+  input: unknown,
+): Promise<{ item: { updatedAt: string } }> {
+  const document = checkedParts(
+    validateGlanceMenuBar,
+    parse(menuBarUpdateSchema, input),
+  ) as JsonObject;
+  const items = schema.appMenuBarItems;
+  const { row, changed } = await db.transaction(async (tx) => {
+    const [stored] = await tx
+      .insert(items)
+      .values({ appId, document })
+      .onConflictDoUpdate({
+        target: items.appId,
+        set: { document, updatedAt: new Date() },
+        setWhere: sql`${items.document} is distinct from excluded.document`,
+      })
+      .returning();
+    if (stored) return { row: stored, changed: true };
+    // Unchanged: the refused update still holds the row.
+    const [kept] = await tx.select().from(items).where(eq(items.appId, appId));
+    return { row: kept, changed: false };
+  });
+  if (changed) publishPlatformEvent({ type: 'menu-bar.updated', appId });
+  return { item: { updatedAt: row.updatedAt.toISOString() } };
+}
+
+export async function removeMenuBarItem(
+  appId: string,
+  input: unknown,
+): Promise<{ removed: boolean }> {
+  parse(menuBarRemoveSchema, input);
+  const removed = await db
+    .delete(schema.appMenuBarItems)
+    .where(eq(schema.appMenuBarItems.appId, appId))
+    .returning({ appId: schema.appMenuBarItems.appId });
+  if (removed.length === 0) return { removed: false };
+  publishPlatformEvent({ type: 'menu-bar.updated', appId });
+  return { removed: true };
 }
 
 /**
@@ -842,6 +928,67 @@ export async function listGlanceWidgets(
   };
 }
 
+export type MenuBarItemView = {
+  appId: string;
+  slug: string;
+  name: string;
+  document: GlanceMenuBarDocument;
+  updatedAt: string;
+};
+
+/**
+ * The menu bar items hosts draw: of every App (or `appId` alone) that may
+ * have one now, that is, deployed with the capability declared and granted.
+ * The App granted it first comes first; a host with too little room draws
+ * the first ones.
+ */
+export async function listMenuBarItems(
+  options: { appId?: string } = {},
+): Promise<MenuBarItemView[]> {
+  const { apps, appMenuBarItems, appNativeGrants, deployments } = schema;
+  const rows = await db
+    .select({
+      appId: apps.id,
+      slug: apps.slug,
+      name: apps.name,
+      document: appMenuBarItems.document,
+      updatedAt: appMenuBarItems.updatedAt,
+      manifest: deployments.manifestNormalized,
+      capability: appNativeGrants.capability,
+      params: appNativeGrants.params,
+    })
+    .from(appMenuBarItems)
+    .innerJoin(apps, eq(apps.id, appMenuBarItems.appId))
+    .innerJoin(deployments, eq(deployments.id, apps.currentDeploymentId))
+    .innerJoin(
+      appNativeGrants,
+      and(
+        eq(appNativeGrants.appId, apps.id),
+        eq(appNativeGrants.capability, 'menu-bar'),
+      ),
+    )
+    .where(
+      and(
+        ne(apps.status, 'archived'),
+        options.appId ? eq(apps.id, options.appId) : undefined,
+      ),
+    )
+    .orderBy(asc(appNativeGrants.grantedAt), asc(apps.id));
+  return rows
+    .filter((row) =>
+      effectiveGrants(nativeDeclaration(row.manifest).declared, [row]).some(
+        (grant) => grant.capability === 'menu-bar',
+      ),
+    )
+    .map((row) => ({
+      appId: row.appId,
+      slug: row.slug,
+      name: row.name,
+      document: row.document as GlanceMenuBarDocument,
+      updatedAt: row.updatedAt.toISOString(),
+    }));
+}
+
 /**
  * An App's Live Activities, newest first. `cursor` is the last id of the
  * previous page.
@@ -876,7 +1023,7 @@ export async function listLiveActivities(
     .limit(limit + 1);
   const page = rows.slice(0, limit);
   return {
-    activities: page.map(activityView),
+    activities: page.map((row) => activityView(row, now)),
     nextCursor: rows.length > limit ? page[page.length - 1].id : null,
   };
 }
@@ -898,7 +1045,10 @@ export async function endLiveActivityAsOperator(
   const row = await db.query.appLiveActivities.findFirst({
     where: { id: result.activity.id },
   });
-  return { activity: activityView(row!), delivery: result.delivery };
+  return {
+    activity: activityView(row!, clock(deps)),
+    delivery: result.delivery,
+  };
 }
 
 /** ================== device registration ================== */
@@ -1086,11 +1236,7 @@ export async function registerLiveActivityToken(
   if (current.onlyAppId && current.onlyAppId !== activity.appId) return;
   const encoded = encodeLiveActivityPayload(
     liveActivityPayload(ended ? 'end' : 'update', pushState(activity), {
-      // Never before the version's own time: a later change's push must
-      // not be older.
-      now: ended
-        ? new Date(Math.max(now.getTime(), activity.pushAt.getTime()))
-        : activity.pushAt,
+      now: pushTime(activity, now),
     }),
   );
   if (!encoded.fits) return;

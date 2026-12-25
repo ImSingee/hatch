@@ -27,6 +27,9 @@ import {
   type AppNativeGrants,
   type NativeCapabilityParam,
   type AppAiDefault,
+  type AppCronRun,
+  type DeleteAppDataTableDatabaseResponse,
+  type DeleteAppSqlDatabaseResponse,
   type AppAiDefaults,
   type AppAiModel,
   type AppBackend,
@@ -92,6 +95,7 @@ import { PreferenceService } from '../../hatch-platform-api/gen/hatch/platform/v
 import {
   type AppDeployment,
   type AppIcon,
+  type AppShortcut,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/app_pb';
 import { SdkService } from '../../hatch-platform-api/gen/hatch/platform/v1/sdk_pb';
 import { PublicErrorSchema } from '../../hatch-platform-api/gen/hatch/platform/v1/error_pb';
@@ -275,6 +279,15 @@ const icon = (app: string, value: AppIcon | undefined) => ({
   path: required(value).path ?? null,
   sizes: required(value).sizes,
 });
+const shortcut = (app: string, value: AppShortcut | undefined) => ({
+  // The id or slug the caller passed.
+  app,
+  enabled: required(value).enabled,
+  url: required(value).url ?? null,
+  iconSource: required(value).iconSource,
+  iconPath: required(value).iconPath ?? null,
+});
+export type AppShortcutView = ReturnType<typeof shortcut>;
 const providerModel = (value: ProviderModel | undefined) => {
   const model = required(value);
   return {
@@ -743,6 +756,7 @@ function liveActivityView(value: AppLiveActivity | undefined) {
     startedAt: activity.startedAt,
     updatedAt: activity.updatedAt,
     endedAt: activity.endedAt ?? null,
+    pushAt: activity.pushAt || null,
   };
 }
 export type LiveActivityView = ReturnType<typeof liveActivityView>;
@@ -766,6 +780,84 @@ export type AppRenameView = {
   previousSlug: string;
   changed: boolean;
 };
+
+/** `app archive` and `app unarchive`: the App and its status now. */
+export type AppArchiveView = {
+  id: string;
+  slug: string;
+  status: string;
+  changed: boolean;
+};
+
+/** One run of a manifest cron job. */
+export type AppCronRunView = {
+  id: string | null;
+  job: string;
+  trigger: string;
+  ok: boolean;
+  status: number | null;
+  target: string | null;
+  detail: string | null;
+  durationMs: number | null;
+  createdAt: string;
+};
+
+/** A deleted App database and what it held; null when that is unknown. */
+export type AppDeletedDatabaseView = {
+  id: string;
+  slug: string;
+  database: string;
+  contents: {
+    sizeBytes: number;
+    tables: { name: string; sizeBytes: number }[];
+  } | null;
+};
+
+function appCronRunView(run: AppCronRun): AppCronRunView {
+  return {
+    id: run.id ?? null,
+    job: run.job,
+    trigger: run.trigger,
+    ok: run.ok,
+    status: run.status ?? null,
+    target: run.target ?? null,
+    detail: run.detail ?? null,
+    durationMs: run.durationMs === undefined ? null : Number(run.durationMs),
+    createdAt: run.createdAt,
+  };
+}
+
+function appDeletedDatabaseView(
+  value: DeleteAppSqlDatabaseResponse | DeleteAppDataTableDatabaseResponse,
+): AppDeletedDatabaseView {
+  const { id, slug, database, contents } = value;
+  return {
+    id,
+    slug,
+    database,
+    contents: contents
+      ? {
+          sizeBytes: Number(contents.sizeBytes),
+          tables: contents.tables.map((table) => ({
+            name: table.name,
+            sizeBytes: Number(table.sizeBytes),
+          })),
+        }
+      : null,
+  };
+}
+
+/** `app delete`: the App that is gone. */
+export type AppDeleteView = { id: string; slug: string; name: string };
+
+function appArchiveView(value: AppArchiveView): AppArchiveView {
+  return {
+    id: value.id,
+    slug: value.slug,
+    status: value.status,
+    changed: value.changed,
+  };
+}
 
 function appAiDefaultView(value: AppAiDefault | undefined) {
   const entry = required(value);
@@ -1702,6 +1794,36 @@ export function cliClient(transport: Transport) {
         clear: async (input: { id: string }) =>
           icon(input.id, (await apps.clearAppIcon(input)).icon),
       },
+      shortcut: {
+        get: async (input: { id: string }) =>
+          shortcut(input.id, (await apps.getAppShortcut(input)).shortcut),
+        enable: async (input: { id: string }) =>
+          shortcut(input.id, (await apps.enableAppShortcut(input)).shortcut),
+        rotate: async (input: { id: string }) =>
+          shortcut(input.id, (await apps.rotateAppShortcut(input)).shortcut),
+        disable: async (input: { id: string }) =>
+          shortcut(input.id, (await apps.disableAppShortcut(input)).shortcut),
+        setIcon: async (
+          input: { id: string } & (
+            | { image: Uint8Array }
+            | { candidateId: string }
+          ),
+        ) =>
+          shortcut(
+            input.id,
+            (
+              await apps.setAppShortcutIcon({
+                id: input.id,
+                source:
+                  'image' in input
+                    ? { case: 'image', value: input.image }
+                    : { case: 'candidateId', value: input.candidateId },
+              })
+            ).shortcut,
+          ),
+        clearIcon: async (input: { id: string }) =>
+          shortcut(input.id, (await apps.clearAppShortcutIcon(input)).shortcut),
+      },
       ...lifecycle({
         list: apps.listApps,
         create: (input) =>
@@ -1893,6 +2015,38 @@ export function cliClient(transport: Transport) {
           changed: result.changed,
         };
       },
+      archive: async (input: { id: string }) =>
+        appArchiveView(await apps.archiveApp(input)),
+      unarchive: async (input: { id: string }) =>
+        appArchiveView(await apps.unarchiveApp(input)),
+      deleteSqlDatabase: async (input: { id: string }) =>
+        appDeletedDatabaseView(await apps.deleteAppSqlDatabase(input)),
+      deleteDataTableDatabase: async (input: { id: string }) =>
+        appDeletedDatabaseView(await apps.deleteAppDataTableDatabase(input)),
+      cron: {
+        run: async (input: { id: string; job: string }) => {
+          const { run } = await apps.runAppCronJob(input);
+          if (!run)
+            throw new CliError('invalid_response', 'The platform sent no run.');
+          return appCronRunView(run);
+        },
+        runs: async (input: {
+          id: string;
+          job?: string;
+          limit?: number;
+          cursor?: string;
+        }) => {
+          const page = await apps.listAppCronRuns(input);
+          return {
+            runs: page.runs.map(appCronRunView),
+            nextCursor: page.nextCursor ?? null,
+          };
+        },
+      },
+      delete: async (input: { id: string }): Promise<AppDeleteView> => {
+        const result = await apps.deleteApp(input);
+        return { id: result.id, slug: result.slug, name: result.name };
+      },
       native: {
         list: async (input: { id: string }) =>
           nativeGrantsView((await apps.listNativeGrants(input)).grants),
@@ -1936,6 +2090,20 @@ export function cliClient(transport: Transport) {
               updatedAt: widget.updatedAt,
             })),
             nextCursor: page.nextCursor ?? null,
+          };
+        },
+        menuBar: async (input: { id: string }) => {
+          const [item] = (await apps.listMenuBarItems(input)).items;
+          return {
+            item: item
+              ? {
+                  appId: item.appId,
+                  slug: item.slug,
+                  name: item.name,
+                  document: item.document ?? null,
+                  updatedAt: item.updatedAt,
+                }
+              : null,
           };
         },
         activities: async (input: {

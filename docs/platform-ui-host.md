@@ -288,8 +288,8 @@ normalizing its own the same way (for example Rust's `url` crate,
 may answer Connect's `unauthenticated` for a reason of its own, which the
 instance passes on as it is, and a reverse proxy may refuse a request the
 instance never saw. So this post, a 401 to an App's call (`hatch.rpc`, its
-data, storage and events), to an App's open or to a download only makes the
-host ask `AuthService.GetStatus` with the token, once for those that come
+data, storage and events; also of an App a widget's tap runs without a
+window), to an App's open or to a download only makes the host ask `AuthService.GetStatus` with the token, once for those that come
 together. The session ended when that answers HTTP 401 with
 `"code": "unauthenticated"` in its JSON body, and the token is still the
 instance's saved one. Any other answer (a 401 without that code, a 5xx) and
@@ -615,8 +615,8 @@ tells the host nothing when a module ran. Unlike the web player, where a
 widget shares its App's `Storage`, each placement keeps a `Storage` of its
 own, so what one placement saves does not show in another. No entry would be
 lost if they shared one: NSH 0.11.0 gives the engines of one process that name
-the same directory one set of entries (measured on iOS by
-`SharedStorageTests`, not on Android or the desktop). The host is not
+the same directory one set of entries (measured on both phones, by
+`SharedStorageTests` and `SharedStorageTest`, not on the desktop). The host is not
 told when a placement goes, so its `Storage` stays until the instance is
 removed, as an App's does. It answers a `native` App's `hatch.nav.open`
 with `apps.navigate`. It lists `push` (APNs, with the Notification Service
@@ -815,13 +815,18 @@ GET counts as a followed link, and so does any address a frame that already
 shows something goes to within seconds of a click. An address for another app
 opens only when an app registered its scheme for links and it is none of the
 system's own (`shell:`, `search-ms:`, every `ms-` one and those Chromium
-refuses): Windows would start programs with the rest. A page may ask the user
-to read the clipboard; its other permission requests are denied, but it may save
-several files. Its `alert`, `confirm` and `prompt` are dialogs on the window
-under the same rules as macOS's sheets, but for one: the window does not close
-while a dialog shows, so a page that asks without end keeps Hatch open until
-the user ends it in the Task Manager. WebView2 opens its own panel for
-`<input type="file">`.
+refuses): Windows would start programs with the rest. A page of
+the instance's own address may read the clipboard once the user agreed in
+Hatch's own dialog. An Allow holds until the App closes; after a Cancel the page
+is refused without a question until the user clicks or taps in it again (or opens
+the App anew), since one that reads whenever it gets the keyboard would ask
+again as the dialog closes. Cancel has the keyboard in that dialog, and what
+is typed or held as it opens answers nothing. A page's other permission requests are
+denied, but it may save several files. Its `alert`, `confirm` and `prompt` are
+dialogs on the window under the same rules as macOS's sheets, but for one: the
+window does not close while a dialog shows, so a page that asks without end
+keeps Hatch open until the user ends it in the Task Manager. WebView2 opens its
+own panel for `<input type="file">`.
 
 A session shows in the `HatchAppSurface` the UI attached it to last; a surface
 that goes away only takes its view out of the window, and a session counts as
@@ -833,13 +838,24 @@ windows cover Hatch's, so there a covered one counts as seen.
 On Windows the UI's own sheets, dialogs and toasts are drawn over an App as
 elsewhere: the host shows an App's window through a DirectComposition visual in
 the UI's own composition, and passes the mouse, touches and the wheel on to it
-where the UI's hit test ends at the surface. NSH takes the mouse's Back button
-before that test, so pressed over an App it also goes back in the UI's sections
-beside it.
+where the UI's hit test ends at the surface. The mouse's Back button does what
+Alt+Left does, over an App too.
 
 On the desktop the Tab key stays among a native App's controls once it is in
-the App: NSH tells no host that the last one was passed. On Windows a web App
-hands it on.
+the App: NSH tells no host that the last one was passed. On Windows Tab goes
+into an App from the UI, F6 and Shift+F6 lead out of a native one, to what
+follows it and what comes before it, and a web App hands Tab on. An App with
+nothing that takes the keyboard is one stop, which the next Tab leaves.
+
+NSH asks Windows which window is under the mouse for two things, and on Windows
+that is the UI's window over an App too: a file dragged from another program
+is not dropped in a native App, and what a scroll brings under a resting mouse
+has its hover and cursor only once the mouse moves. A native App that F6 left
+keeps drawing its focus ring: NSH has no way to tell it.
+
+Screen readers on Windows find an App where it shows: an unseen window stands
+in the surface's place, holds a native App's window and answers for a web App's
+page.
 
 Signing out keeps the order of "Signing out" below, and moves the Apps' data
 aside only once their engines stopped (a stopping NSH engine writes its
@@ -1405,6 +1421,56 @@ sections, no list, no Desk.
 The host always runs its built-in UI there, never the instance's package,
 so no older UI meets `app` or `reload` and neither needs a gate.
 
+#### Making one: `hatch.host.standalone.*` (capability `standalone`)
+
+Hatch itself makes such an application, for a signed-in engine. The App's
+details show it: create, open, create again, remove. A host lists
+`standalone` only where it can make them (the macOS app, from a bundle with
+its library and in its own place), and an application of one App never does.
+
+```ts
+// hatch.host.standalone.get, create, open and remove all take:
+{
+  appId: string; // The App's id, never its slug.
+}
+// get
+{ made: boolean }
+// create
+{ made: true } | { error: { code: string; message: string } }
+// open
+{ opened: boolean }
+// remove
+{ signedOut: boolean } | { error: { code: string; message: string } }
+```
+
+- The App is one of the engine's own instance. The host reads its name, slug
+  and icon there (`GetApp`, the icon route) and takes nothing else from the
+  call. An App that would not open here is refused with the code `apps.open`
+  uses (`not_found`, `not_deployed`, `unsupported_runtime`,
+  `package_unavailable`).
+- `running`: the application is open and did not quit within ten seconds of
+  being asked. `not_writable`: the user may not write to the folder it goes
+  in. `not_signed`: the system did not sign it. `failed`: anything else. The UI
+  words each code itself; `message` is for logs.
+- A call the instance refuses with `unauthenticated` ends no session by
+  itself: the host asks `AuthService/GetStatus` first, and a session refused
+  there ends as any does.
+- `get`, `open` and `remove` need only the id, so the UI offers them for an
+  App that is gone too, or while the instance does not answer. Show in Hatch in
+  the application opens `/app/<id>/manage` for that: by the App's id, which
+  `GetApp` takes as it takes a slug.
+- `create` for an App that has an application puts it in the same place, with
+  the App's current name and icon. Where neither changed, nothing is damaged
+  and it is for this Mac's processor, the host leaves it as it is. Otherwise it first ends the
+  application's session, so the user signs in to it again.
+- `signedOut` is `false` when the application could not end its own session
+  (it does not start, say). It is deleted all the same, and the UI says where
+  that session is ended. An instance out of reach does not make it `false`:
+  the token is gone from the Mac, and the instance keeps the session until it
+  expires or the user ends it, as after signing out of Hatch offline.
+- These calls answer after the instance did, and after an application that
+  runs has quit: the UI waits two minutes for `create` and `remove`.
+
 #### Announcements: `hatch.host.announcements.changed`
 
 Capability `announcements`. The central server
@@ -1557,7 +1623,8 @@ follows its device. The UI posts it once it reads the language after
 signing in, and each time the user picks another in Me. The UI has shown
 itself in that language already (`showLanguage`); the host may show its own
 screens (menus, sign-in) in it. The iOS and Android hosts show their dialogs
-and the title of the notices in it, keep it on the device, and give it to the
+and the title of the notices in it (Android also what it words itself on
+widgets and notifications), keep it on the device, and give it to the
 next engine in `hello`. The system's own prompts (iOS's reason for the
 camera) go by the device always. Signing out returns the UI to the
 device's language. It then posts `null` to a host that gives no `language` in
@@ -1867,7 +1934,10 @@ known only at run time; the host may narrow it to the signed-in origin.
 - The platform events (`GET /api/events`, server-sent events): a `resync`
   when the stream connects, then `notification.*` events by id. They keep
   the stream, the unread count and an open notification current, and the
-  UI connects again after a failure, waiting longer each time.
+  UI connects again after a failure, waiting longer each time. On
+  `apps.updated` (an App was archived, restored, deleted or renamed, or a
+  native capability granted or revoked) and `app.deployment.activated` it
+  reads the App list again.
 - The run routes under `/api/agent/*`, which the Web and Mobile apps also
   use: start a run, cancel it, answer a question, upload attachments, and
   follow the event stream (`GET /api/agent/runs/:id/events?after=<seq>`),
@@ -2619,9 +2689,6 @@ after sign-in: it keeps no copy of the user's language itself. A user
 cannot go back to following the device once they picked a language, as
 on the Web: the instance has no call to clear it.
 
-The desktop host still ends a session on any 401 it meets, and asks
-`AuthService.GetStatus` nothing first ("Only the instance ends a session").
-
 A link to another page of a running App starts the App again, and what the
 user typed in it is lost. Moving inside the running App instead, as the Expo
 app did, needs a call of its own that every host serves.
@@ -2632,12 +2699,13 @@ Not in this slice:
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
-  it but pages and commands, the iOS host (`clients/ios`) serves it all but camera capture,
+  it but pages, commands and `standalone`, the iOS host (`clients/ios`) serves it all but camera capture,
   the Android host (`clients/android`) all but that
-  and push so far (neither has a menu for `commands`), and the desktop host (`clients/desktop`) the
+  and push so far (neither has a menu for `commands`, nor makes
+  applications of one App, `standalone`), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
-  widgets, links, downloads, notifications, pages of the instance and
-  the menu (the Expo app will not
+  widgets, links, downloads, notifications, pages of the instance,
+  the menu and, on macOS, applications of one App (the Expo app will not
   host the platform UI);
 - keeping each web widget's website data in its own view on Android
   (NSH's `incognito` does not there): the host clears WebView's default

@@ -2,7 +2,7 @@ use super::*;
 use crate::paths::Paths;
 use crate::platform::on_main;
 use crate::platform::win_apps::{ENDED, LEFT, LOST, attach, show_web, stop_session, take_host};
-use crate::platform::win_bench::{Desk, key, mouse, on_ui, pump, send, until};
+use crate::platform::win_bench::{Desk, key, mouse, on_ui, pump, send, stroke, until};
 use crate::platform::win_open::tests::Scheme;
 use crate::shell::{DesktopHost, DesktopShell};
 use hatch_desktop_core::apps::web::WebHandoff;
@@ -21,7 +21,8 @@ use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
 use windows::Win32::UI::Controls::TDM_CLICK_BUTTON;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetFocus, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A,
+    GetFocus, KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A, VK_RETURN, VK_SPACE,
+    VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetDlgItem, IDCANCEL, IDOK, IsWindow, IsWindowVisible, MESSAGEBOX_RESULT,
@@ -137,7 +138,7 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
         "/app/plants/embed/" => (
             "200 OK",
             "",
-            "<body style='margin:0;background:#00ff00'><input id=i style='position:fixed;left:20px;top:20px;width:200px'><script>if(location.search=='?opens')open('https://example.com/a0')</script>",
+            "<body style='margin:0;background:#00ff00'><input id=i aria-label=Leaf style='position:fixed;left:20px;top:20px;width:200px'><script>if(location.search=='?opens')open('https://example.com/a0')</script>",
         ),
         "/api/app/plants/report" => (
             "200 OK",
@@ -369,7 +370,8 @@ fn a_page_downloads_files() {
         pump(500);
         RELEASED.store(true, Ordering::SeqCst);
         holds("slow.csv", "halfhalf");
-        assert_eq!(saved(), before + 2);
+        // Its copy in the making goes after the file has its name.
+        until("nothing else is left", || saved() == before + 2);
     });
 }
 
@@ -618,6 +620,32 @@ fn ground(app: &WebApp) -> COREWEBVIEW2_COLOR {
     color
 }
 
+/// The page is told the window's ground, whatever the system is set to.
+#[test]
+fn a_page_is_dark_on_a_dark_ground() {
+    use crate::platform::win::show_ground;
+    use hatch_desktop_core::ground::Ground;
+    on_ui(|| {
+        let _desk = Desk::new();
+        let ground = |color: &str| {
+            let theme = json!({ "cssVars": { "light": { "background": color } } });
+            show_ground(Ground::of(&theme));
+        };
+        let dark = |app: &WebApp| script(app, "matchMedia('(prefers-color-scheme: dark)').matches");
+        ground("#101820");
+        let instance = Instance::new();
+        let (app, _outcome) = open(instance.start(""));
+        until("dark from the start", || dark(&app) == "true");
+        script(&app, "window.before=1;location.reload();0");
+        until("the page loads again", || {
+            script(&app, "!window.before&&document.readyState=='complete'") == "true"
+        });
+        assert_eq!(dark(&app), "true");
+        ground("#edebe6");
+        until("light again", || dark(&app) == "false");
+    });
+}
+
 /// A page of the instance moves by its own routing, which loads nothing:
 /// what the platform UI has a screen for opens there, and the sign-in page
 /// ends the session.
@@ -759,6 +787,179 @@ fn a_download_ends_with_the_browser_after_its_app_closed() {
     });
 }
 
+/// Screen readers find what a page has.
+#[test]
+fn a_page_is_read_out() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let instance = Instance::new();
+        let (_app, _) = open(instance.start(""));
+        super::super::win_apps::attach("web", "v1");
+        desk.shows(400, 330, "#00ff00");
+        assert!(desk.reads_out("Leaf"));
+        stop_session("web");
+        assert!(!desk.reads_out("Leaf"));
+    });
+}
+
+/// Reads the clipboard into `r`.
+const READS: &str = "window.r='';navigator.clipboard.readText()\
+    .then((text)=>{r='read '+text},(e)=>{r=e.name+': '+e.message});0";
+
+#[track_caller]
+fn has_read(app: &WebApp) -> bool {
+    let mut said = String::new();
+    until("the page hears whether it may read", || {
+        said = script(app, "window.r");
+        said != "\"\""
+    });
+    // Chromium gives an empty text where it takes the page to have no right.
+    let read = said == "\"read copied\"";
+    assert!(read || said.contains("NotAllowed"), "{said}");
+    read
+}
+
+/// The user allows a page to read the clipboard, and it reads at once,
+/// however long they took. A key that was meant for the page allows nothing.
+#[test]
+fn a_page_reads_the_clipboard_once_allowed() {
+    let copies = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", "Set-Clipboard copied"])
+        .status();
+    assert!(copies.unwrap().success());
+    on_ui(|| {
+        let desk = Desk::new();
+        let instance = Instance::new();
+        let (app, _) = open(instance.start(""));
+        super::super::win_apps::attach("web", "v1");
+        desk.shows(400, 330, "#00ff00");
+        desk.click(160, 132);
+        until("the page has the keyboard", || app.focused.get());
+        // Held as the question comes, the key repeats in it.
+        stroke(VK_RETURN, Default::default());
+        let types = std::thread::spawn(|| {
+            let wait = |ms| std::thread::sleep(Duration::from_millis(ms));
+            let end = std::time::Instant::now() + Duration::from_secs(20);
+            while dialog().is_none() && std::time::Instant::now() < end {
+                wait(20);
+            }
+            // Typed on: these would go to Allow and press it.
+            for key in [VK_TAB, VK_SPACE] {
+                stroke(key, Default::default());
+                stroke(key, KEYEVENTF_KEYUP);
+            }
+            for _ in 0..16 {
+                stroke(VK_RETURN, Default::default());
+                wait(50);
+            }
+            stroke(VK_RETURN, KEYEVENTF_KEYUP);
+            wait(300);
+            let waits = dialog().is_some();
+            // Pressed in the dialog itself, it is Cancel's.
+            stroke(VK_RETURN, Default::default());
+            stroke(VK_RETURN, KEYEVENTF_KEYUP);
+            waits
+        });
+        script(&app, READS);
+        until("the keys are pressed", || types.is_finished());
+        assert!(types.join().unwrap(), "typing answers nothing");
+        assert!(!has_read(&app), "the page may not read");
+        desk.click(160, 132);
+        // For 5 seconds after a click, a page may read without a permission.
+        in_dialogs(vec![Box::new(|dialog| {
+            std::thread::sleep(Duration::from_secs(6));
+            press(IDOK)(dialog);
+        })]);
+        script(&app, READS);
+        assert!(has_read(&app));
+        // Not asked again.
+        script(&app, READS);
+        assert!(has_read(&app));
+    });
+}
+
+/// A page that reads the clipboard whenever it gets the keyboard, as it does
+/// when a question closes, asks once and not without end.
+#[test]
+fn a_refused_page_asks_again_only_after_a_click() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let instance = Instance::new();
+        let (app, _) = open(instance.start(""));
+        super::super::win_apps::attach("web", "v1");
+        desk.shows(400, 330, "#00ff00");
+        desk.click(160, 132);
+        until("the page has the keyboard", || app.focused.get());
+        script(
+            &app,
+            &format!("window.f=0;addEventListener('focus',()=>{{f++;{READS}}});0"),
+        );
+        for _ in 0..2 {
+            let asked = std::thread::spawn(|| {
+                let mut asked = 0;
+                let mut last = 0;
+                for _ in 0..150 {
+                    let shows = dialog().map_or(0, |dialog| dialog.0 as isize);
+                    if shows != 0 && shows != last {
+                        asked += 1;
+                        on_main(Box::new(move || press(IDCANCEL)(HWND(shows as *mut _))));
+                    }
+                    last = shows;
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                asked
+            });
+            script(&app, READS);
+            until("the questions end", || asked.is_finished());
+            assert_eq!(asked.join().unwrap(), 1);
+            assert!(!has_read(&app));
+            assert_ne!(script(&app, "f"), "0", "the page has the keyboard again");
+            desk.click(160, 132);
+        }
+    });
+}
+
+/// A page the user reached with Tab and then clicked in keeps the keyboard,
+/// and has it again in a window that was minimized.
+#[test]
+fn a_page_has_the_keyboard_again_after_a_minimized_window() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let instance = Instance::new();
+        let (app, _) = open(instance.start(""));
+        super::super::win_apps::attach("web", "v1");
+        desk.channel.send("strip", json!(true)).unwrap();
+        desk.shows(400, 80, "#00ffff");
+        desk.shows(400, 330, "#00ff00");
+        desk.click(400, 80);
+        let tabs_in = (0..8).any(|_| {
+            key(VK_TAB);
+            app.focused.get()
+        });
+        assert!(tabs_in, "Tab goes into the page");
+        desk.click(120, 132);
+        assert!(app.focused.get(), "the page has the keyboard");
+        // SAFETY: plain calls on our own window.
+        unsafe {
+            let _ = ShowWindow(desk.window, SW_MINIMIZE);
+            pump(700);
+            let _ = ShowWindow(desk.window, SW_RESTORE);
+        }
+        desk.shows(400, 330, "#00ff00");
+        pump(500);
+        key(VK_A);
+        until("the page hears the key", || {
+            script(&app, "i.value") == "\"a\""
+        });
+        // It still gives the keyboard back as it leaves.
+        desk.channel.send("views", json!([])).unwrap();
+        until("the platform UI has it", || {
+            // SAFETY: a plain query.
+            unsafe { GetFocus() == desk.ui.hwnd() }
+        });
+    });
+}
+
 /// A page's dialogs: answered by the user while the App is on show, and
 /// dismissed when it is not.
 #[test]
@@ -824,7 +1025,9 @@ fn a_page_asks_the_user() {
             title: "Plants".into(),
             text: "Sure?".into(),
             field: None,
+            agree: "OK",
             cancels: true,
+            guards: false,
             done: Box::new(move |answer| tells.send(answer).unwrap()),
         });
         minimize(SW_MINIMIZE);
@@ -833,7 +1036,7 @@ fn a_page_asks_the_user() {
             answer = told.try_recv().ok();
             answer.is_some()
         });
-        assert_eq!(answer, Some(None));
+        assert_eq!(answer, Some(Answer::Unseen));
         assert!(dialog().is_none());
         minimize(SW_RESTORE);
         desk.shows(400, 330, "#00ff00");

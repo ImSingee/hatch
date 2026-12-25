@@ -6,8 +6,13 @@ public struct PlatformError: Error, Equatable, CustomStringConvertible {
     public let code: String
     public let publicCode: String?
     public let message: String
+    /// Whether the platform gave the code. False for one read off the HTTP
+    /// status of an answer that is not the platform's: a proxy's 404 while
+    /// the instance restarts is no word on what was asked for.
+    public let fromPlatform: Bool
 
-    public init(code: String, publicCode: String? = nil, message: String) {
+    public init(code: String, publicCode: String? = nil, message: String, fromPlatform: Bool = true) {
+        self.fromPlatform = fromPlatform
         self.code = code
         self.publicCode = publicCode
         self.message = message
@@ -107,7 +112,7 @@ public final class PlatformClient: @unchecked Sendable {
             code: error["code"] as? String
                 ?? (status == 401 || status == 404 ? "unavailable" : HostBridge.code(forStatus: status)),
             publicCode: publicCode,
-            message: error["message"] as? String ?? "HTTP \(status)")
+            message: error["message"] as? String ?? "HTTP \(status)", fromPlatform: error["code"] is String)
     }
 
     /// A unary call; throws [`PlatformError`].

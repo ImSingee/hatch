@@ -183,18 +183,30 @@ export async function nativeSupports(): Promise<string[]> {
   return (await nativeSupport()).capabilities;
 }
 
-/** Where a glance button was tapped. */
+/** Where a glance button was tapped, or a menu bar item's row chosen. */
 export type GlanceActionSource =
   | { kind: 'widget'; widgetId: string }
-  | { kind: 'activity'; activityId: string };
+  | { kind: 'activity'; activityId: string }
+  | { kind: 'menu-bar' };
 
-/** A tap on a widget's or Live Activity's button (`@hatch/app/glance`). */
+/**
+ * A tap on a widget's or Live Activity's button, or a choice in the menu of
+ * the App's menu bar item (`@hatch/app/glance`).
+ */
 export type GlanceAction = {
   requestId: string;
-  /** The button's `action`. */
+  /** The button's or the menu item's `action`. */
   actionId: string;
   source: GlanceActionSource;
 };
+
+const GLANCE_ACTION = 'glance-action';
+
+const GLANCE_SOURCE_CAPABILITIES = {
+  widget: 'widget',
+  activity: 'live-activity',
+  'menu-bar': 'menu-bar',
+} as const satisfies Record<GlanceActionSource['kind'], string>;
 
 function glanceSource(value: unknown): GlanceActionSource | null {
   const source = value as Record<string, unknown> | null;
@@ -202,16 +214,12 @@ function glanceSource(value: unknown): GlanceActionSource | null {
     return { kind: 'widget', widgetId: source.widgetId };
   if (source?.kind === 'activity' && typeof source.activityId === 'string')
     return { kind: 'activity', activityId: source.activityId };
+  if (source?.kind === 'menu-bar') return { kind: 'menu-bar' };
   return null;
 }
 
-/**
- * The glance button tap this engine was started for, or `null`. The shell
- * starts a fresh engine without a window for each tap.
- */
-export function glanceAction(): GlanceAction | null {
-  if (host.params.surface !== 'glance-action') return null;
-  const action = host.params.glanceAction as Record<string, unknown> | null;
+function readGlanceAction(value: unknown): GlanceAction | null {
+  const action = value as Record<string, unknown> | null;
   const source = glanceSource(action?.source);
   return action &&
     typeof action.requestId === 'string' &&
@@ -222,31 +230,60 @@ export function glanceAction(): GlanceAction | null {
 }
 
 /**
- * When this engine was started for a glance button tap, runs `handler` and
- * then tells the shell it is done, which stops the engine (the shell stops
- * it anyway after 25 seconds). Returns whether it was started for one: call
- * it first thing, and skip rendering when it returns `true`. A handler that
- * throws reports the tap as failed.
+ * The action this engine was started for, or `null`. The shell starts an
+ * engine without a window for an action while the App is not open.
+ */
+export function glanceAction(): GlanceAction | null {
+  return host.params.surface === GLANCE_ACTION
+    ? readGlanceAction(host.params.glanceAction)
+    : null;
+}
+
+/**
+ * Runs `handler` for each action a user chose outside the App: a button of
+ * its widgets and Live Activities, a row of its menu bar item. Call it once,
+ * first thing in the App's entry, and skip rendering when it returns `true`:
+ * this engine was then started for one action and stops after it.
+ *
+ * While the App is open the action may come to its own engine instead: it
+ * returns `false`, the App renders, and `handler` runs beside the screen,
+ * which can follow what it changed.
+ *
+ * `handler` has 25 seconds. One that throws reports the action as failed. In
+ * an engine started for something else (a Desk widget, a background task) it
+ * does nothing and returns `false`.
  */
 export function onGlanceAction(
   handler: (action: GlanceAction) => void | Promise<void>,
 ): boolean {
-  const action = glanceAction();
-  if (!action) return false;
-  const capability =
-    action.source.kind === 'widget' ? 'widget' : 'live-activity';
-  const done = (ok: boolean) =>
-    callHost(`hatch.native.${capability}.actionDone`, {
+  const run = async (action: GlanceAction) => {
+    let ok = true;
+    try {
+      // Not before this module has run: it may define what the handler uses.
+      await Promise.resolve().then(() => handler(action));
+    } catch (error) {
+      ok = false;
+      console.error(`Glance action ${action.actionId} failed:`, error);
+    }
+    const capability = GLANCE_SOURCE_CAPABILITIES[action.source.kind];
+    await callHost(`hatch.native.${capability}.actionDone`, {
       requestId: action.requestId,
       ok,
     }).catch(() => undefined);
-  void Promise.resolve()
-    .then(() => handler(action))
-    .then(
-      () => done(true),
-      () => done(false),
-    );
-  return true;
+  };
+  const started = glanceAction();
+  if (started) {
+    void run(started);
+    return true;
+  }
+  // The App itself names no surface, or `app`.
+  const { surface } = host.params;
+  if (surface === undefined || surface === 'app')
+    host.on('hatch.glance-action', (payload) => {
+      const action = readGlanceAction(payload);
+      if (action) void run(action);
+    });
+  return false;
 }
 
 /** NSH's code for a feature this platform does not provide. */

@@ -182,6 +182,7 @@ function Signed(props: {
   const notifications = createNotifications(
     ctx,
     platform.desktop ? 'desktop' : 'mobile',
+    () => void apps.made()?.state.refresh(),
   );
   // The user's language on every client; the device's until it is read.
   const language = createLanguage(ctx, props.showIn, props.kept);

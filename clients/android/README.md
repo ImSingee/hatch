@@ -24,9 +24,10 @@ once in this app, then signs out in the Expo app before uninstalling it.
 Uninstalling the Expo app deletes its session tokens on the device without
 revoking them, and this app does not revoke them for it (as the iOS client
 does, `ExpoSessions`): it cannot read another app's data. While both are
-installed, Android asks which one opens a `hatch:` link. Each Release given
-to devices needs a higher version code than the last
-(`HATCH_ANDROID_VERSION_CODE`, 1 by default).
+installed, Android asks which one opens a `hatch:` link. A Release's
+version code follows from its version (1.2.3 is 1002003), so each release
+updates the one before; set `HATCH_ANDROID_VERSION_CODE` to a higher number
+for another build of the same version.
 Debug builds are `app.hatch.mobile.next.dev` ("Hatch Dev"), with data of
 their own, signed with this machine's debug key, so a development or
 acceptance build never replaces the Release app on an emulator or device.
@@ -58,9 +59,10 @@ matches the engine) and NSH's notice into `build/assets/notices`. The
 build adds the notice of every library the APK bundles: it lists the
 modules of the Release runtime classpath with the license their POM names,
 and fails on a license it does not know, so a new dependency never ships
-without one (all are Apache-2.0 today, whose text NSH's notice carries). The
-notice of code copied into a library, such as Tink's Protocol Buffers, is
-committed in `app/src/main/assets/notices`.
+without one (all but Glance's Protocol Buffers are Apache-2.0, whose text
+NSH's notice carries). The notice of a library under another license
+(`ownNotice` in `app/build.gradle`) or of code copied into a library, such as
+Tink's Protocol Buffers, is committed in `app/src/main/assets/notices`.
 Open
 `clients/android` in Android Studio, or run `clients/android/scripts/build.sh`
 to build the debug APK (`HATCH_ANDROID_VARIANT=release` builds Release). Run
@@ -145,6 +147,28 @@ which the platform UI opens in a view of the same kind, may move between the
 instance's pages: `docs/platform-ui-host.md`, "Pages of the instance".) A web
 App and such a page take files from the system's picker, and save what they
 download where the user picks ("Downloads" in the same document).
+
+## Widgets and Live Activities
+
+The Apps' home-screen widgets and Live Activities (`docs/glance.md`,
+"Android", says what they do and when they change). There is no push: the
+host reads them (`GlanceHost` in `shell-core`, with what it keeps and when
+it clears it) and `app` shows them.
+
+| File                     | What it is                                                                               |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| `Glances.kt`             | When they are read: in front, after an App's call or a tap, and every 15 minutes at best |
+| `HatchWidget.kt`         | The widget, the screen that chooses what it shows, and opening an App from it            |
+| `GlanceNotifications.kt` | A Live Activity as an ongoing notification, which Android 16 and later may promote       |
+| `HeadlessApps.kt`        | The work a tapped button starts, and the App's engine with no window                     |
+
+What the Apps sent is in `files/glances/<instance>/glances.json`. In a Debug
+build,
+this prints it:
+
+```sh
+adb shell "run-as app.hatch.mobile.next.dev sh -c 'cat files/glances/*/glances.json'"
+```
 
 ## Announcements
 
@@ -231,6 +255,9 @@ update only when it is signed with the same key: with the key lost, the
 next Release cannot update the app on any device, and every user has to
 uninstall it (losing what it saved on the device) to install the new one.
 Anyone who holds the key can sign an update the devices take.
+
+With the key in place, `docs/mobile-release.md` has the commands that build a
+released version's APK.
 
 `-Phatch.android.release.unsigned=true` builds an unsigned Release APK
 instead (`app-release-unsigned.apk`), which no device installs; CI builds

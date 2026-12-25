@@ -408,6 +408,22 @@ the live deployment declares and the App holds, with the params in effect.
 See [Native capabilities](app-native-runtime.md#native-capabilities) and
 `hatch app native` in the [CLI README](../packages/hatch-cli/README.md).
 
+### App home-screen page
+
+`AppService` adds `GetAppShortcut`, `EnableAppShortcut`, `RotateAppShortcut`,
+`DisableAppShortcut`, `SetAppShortcutIcon` and `ClearAppShortcutIcon`, the
+manage page's Home screen section. Every credential type may call them. Each
+names the App by id or current slug and answers the resulting `shortcut`:
+`enabled`, `url` (the page's address, unset while it is off), `icon_source`
+(`shortcut`, `app` or `monogram`) and `icon_path` (a 256-pixel PNG, unset while
+the page is off). Enabling a page that is on keeps its address; `rotate`
+replaces it and answers `APP_SHORTCUT_OFF` (`failed_precondition`, logical
+status 409) when the page is off; `disable` forgets it. The address is not a
+secret, so `GetAppShortcut` returns it again. `SetAppShortcutIcon` takes what
+`SetAppIcon` takes, whether the page is on or off. See
+[An App on the home screen](app-home-screen.md) and `hatch app shortcut` in the
+[CLI README](../packages/hatch-cli/README.md).
+
 ### App slug rename
 
 `AppService` adds `RenameApp`, which changes an App's slug (the name in its
@@ -432,6 +448,40 @@ follow this history. `RenameApp` and every other RPC that names an App match
 its id or current slug only, so an old slug answers `NOT_FOUND`, and an old
 slug is free for another App to take. See `hatch app rename` in the
 [CLI README](../packages/hatch-cli/README.md).
+
+### App cron jobs
+
+`AppService/RunAppCronJob` runs one job of the live manifest's `cron` list and
+waits for the backend, up to 5 minutes. A run that failed is an answer with
+`ok: false`, also when the backend never responded (`status` absent, the reason
+in `detail`); an unknown job answers `NOT_FOUND`. `ListAppCronRuns` pages
+scheduled and manual runs newest first with `job`, `limit` (1-200) and
+`next_cursor`. Task schedules are `ListAppTaskRuns`.
+
+### Deleting a retained App database
+
+`AppService/DeleteAppSqlDatabase` and `DeleteAppDataTableDatabase` permanently
+delete a database whose capability the live deployment has turned off, and keep
+the App. Otherwise they answer `CONFLICT`. `DeleteAppSqlDatabase` and
+`QueryAppDb` answer `APP_DATABASE_NOT_PROVISIONED` (`failed_precondition`, 409)
+when the App has no SQL database. The answer has the database name
+and, when it could be read just before, its size and tables. When the drop
+fails the App keeps its record and the call can be repeated.
+
+### App archive and delete
+
+`AppService/ArchiveApp`, `UnarchiveApp` and `DeleteApp` take an App's `id` or
+current slug and run the same domain functions as the manage page
+(`src/server/apps/manage.ts`). All three wait for a release of that App in
+progress, so a client needs a generous deadline.
+
+`ArchiveApp` and `UnarchiveApp` answer `id`, `slug`, `status` and `changed`;
+an App already in the asked state keeps its status. `DeleteApp` cannot be
+undone and answers the deleted App's `id`, `slug` and `name`. It archives the
+App first, then drops its Data Table database; when that fails the call fails,
+the App stays archived and the call can be repeated. Notifications the App
+sent stay in the history under its name. An unknown or already deleted App
+answers `NOT_FOUND`.
 
 ## Errors and recovery
 

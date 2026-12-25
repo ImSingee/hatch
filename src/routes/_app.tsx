@@ -13,9 +13,7 @@ import {
 } from '~components/desk/app-sessions';
 import { DeskShell } from '~components/desk/desk-shell';
 import type { DockOpenItem } from '~components/desk/dock-item';
-import { LivePins } from '~components/desk/use-live-pins';
-import { DesktopShell } from '~components/desktop-host/desktop-shell';
-import { isDesktopHost } from '~components/desktop-host/host';
+import { LiveLists } from '~components/desk/live-lists';
 import { isPageHost } from '~components/page-host/host';
 import { PageShell } from '~components/page-host/page-shell';
 import { PlatformEventsProvider } from '~components/system/platform-events';
@@ -37,9 +35,6 @@ export const Route = createFileRoute('/_app')({
   component: AppLayout,
 });
 
-/** Inside the macOS app the sidebar layout replaces the desk's bars. */
-const DESKTOP_HOST = isDesktopHost();
-
 /** Inside a Hatch client's page view only the page itself is drawn. */
 const PAGE_HOST = isPageHost();
 
@@ -49,12 +44,9 @@ const TAB_DESTINATIONS = ['/apps', '/settings'];
 function AppLayout() {
   return (
     <PlatformEventsProvider>
-      {/* The macOS app runs as many Apps as the desk, side by side too: its
-          sidebar marks them and quits them, and it runs `native` Apps in
-          native views of its own. */}
       <AppSessionsProvider limit={WEB_RUNNING_APP_LIMIT} besideEnabled>
         {/* A page shows pins too: an App's Manage page. */}
-        <LivePins />
+        <LiveLists />
         {PAGE_HOST ? (
           <PageShell>
             <Outlet />
@@ -73,28 +65,20 @@ function AppLayoutShell() {
   // them and hands them down.
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const { dashboardId } = useParams({ strict: false });
-  const { sessions, front } = useAppSessions();
+  const { sessions } = useAppSessions();
 
-  // The dock marks every running App. The macOS sidebar highlights the row
-  // of the page on screen and marks the others it runs itself, so it gets
-  // only the App in front.
+  // The dock marks every running App.
   const openItems = useMemo<DockOpenItem[]>(
     () =>
-      sessions
-        .filter((session) => !DESKTOP_HOST || session.slug === front)
-        .map((session) => ({
-          kind: 'app',
-          slug: session.slug,
-          route: session.route,
-        })),
-    [sessions, front],
+      sessions.map((session) => ({
+        kind: 'app',
+        slug: session.slug,
+        route: session.route,
+      })),
+    [sessions],
   );
 
-  return DESKTOP_HOST ? (
-    <DesktopShell openItems={openItems}>
-      <Outlet />
-    </DesktopShell>
-  ) : (
+  return (
     <DeskShell
       view={dashboardId ? 'home' : 'window'}
       tabDestination={TAB_DESTINATIONS.some(

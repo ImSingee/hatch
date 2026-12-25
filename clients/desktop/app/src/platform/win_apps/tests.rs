@@ -1,12 +1,19 @@
 use super::*;
-use crate::platform::win_bench::{self as bench, Desk, Said, key, mouse, on_ui, settle, until};
+use crate::platform::win_bench::{
+    self as bench, Desk, Said, key, mouse, on_ui, pump, settle, until,
+};
 use hatch_desktop_core::apps::bridge::{AppScope, Bridge, BridgeShell, Navigated, WidgetReport};
 use hatch_desktop_core::apps::catalog::{self, NativeGrants};
 use serde_json::json;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
-use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A};
-use windows::Win32::UI::WindowsAndMessaging::{GetParent, SetForegroundWindow};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEEVENTF_XDOWN, MOUSEEVENTF_XUP, VK_A, VK_F6,
+    VK_SHIFT, VK_TAB,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetParent, SW_MINIMIZE, SW_RESTORE, SetForegroundWindow, WM_NCCALCSIZE,
+};
 
 fn start(session: &str) -> (Rc<NativeApp>, Said) {
     let (options, channel, bundle, said) = bench::app(&format!("com.example.{session}"));
@@ -124,6 +131,278 @@ fn an_app_hears_the_mouse_and_the_keyboard() {
             "{:?}",
             said.take()
         );
+    });
+}
+
+/// What stands beside a surface that clips nothing takes its own clicks: the
+/// button that closes the open App is in a strip above it.
+#[test]
+fn a_surface_takes_the_mouse_only_where_it_is() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (app, said) = start("a");
+        attach("a", "v1");
+        desk.channel.send("strip", json!(true)).unwrap();
+        desk.shows(400, 80, "#00ffff");
+        desk.shows(400, 330, "#0000ff");
+        desk.point_at(400, 30);
+        forget(&app, &said);
+
+        desk.click(400, 80);
+        desk.said.hears(&["strip"]);
+        desk.wheel(400, 80);
+        forget(&app, &said);
+        desk.click(400, 330);
+        said.hears(&["in", "focus", "press"]);
+        assert!(desk.said.take().is_empty());
+    });
+}
+
+/// The platform UI is seen after the last surface went, its App stopped
+/// already: Server 2022 shows a blank window then ([`recompose`]). Others do
+/// not, so the change of the frame that cures it is looked for too.
+#[test]
+fn the_ui_is_seen_after_the_last_surface() {
+    thread_local! {
+        static FRAMED: Cell<u32> = const { Cell::new(0) };
+    }
+    unsafe extern "system" fn heard(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        if msg == WM_NCCALCSIZE {
+            FRAMED.set(FRAMED.get() + 1);
+        }
+        // SAFETY: the message as it came.
+        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+    }
+    on_ui(|| {
+        let desk = Desk::new();
+        // SAFETY: a window of this thread, with a procedure that stays.
+        unsafe { SetWindowSubclass(desk.window, Some(heard), 7, 0).unwrap() };
+        let (app, _said) = start("a");
+        attach("a", "v1");
+        desk.shows(400, 330, "#0000ff");
+        desk.shows(400, 30, "#ffff00");
+        stop_session("a");
+        drop(app);
+        bench::pump(300);
+        FRAMED.set(0);
+        desk.channel.send("views", json!([])).unwrap();
+        until("the surface is gone", || slots().is_empty());
+        settle();
+        assert_eq!(FRAMED.get(), 1);
+        for _ in 0..10 {
+            bench::pump(100);
+            assert_eq!(desk.color(400, 30), "#ffff00");
+        }
+    });
+}
+
+/// Screen readers find what an App has, while it shows.
+#[test]
+fn an_app_is_read_out() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (_app, _said) = start("a");
+        attach("a", "v1");
+        desk.shows(400, 330, "#0000ff");
+        assert!(desk.reads_out("Leaf"));
+        stop_session("a");
+        assert!(!desk.reads_out("Leaf"));
+    });
+}
+
+/// Tab goes into a native App and among its controls; F6 leads out.
+#[test]
+fn the_keyboard_goes_into_an_app_and_out() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (app, said) = start("a");
+        attach("a", "v1");
+        desk.channel.send("strip", json!(true)).unwrap();
+        desk.shows(400, 80, "#00ffff");
+        desk.shows(400, 330, "#0000ff");
+        desk.click(400, 80);
+        forget(&app, &said);
+        for (held, stops) in [(None, 2), (Some(VK_SHIFT), 3)] {
+            let press = |stroke| match held {
+                Some(held) => bench::chord(held, stroke),
+                None => key(stroke),
+            };
+            for _ in 0..stops {
+                if focus() != app.hwnd() {
+                    press(VK_TAB);
+                }
+            }
+            assert_eq!(focus(), app.hwnd(), "Tab goes into the App");
+            key(VK_A);
+            until("a control of the App's hears it", || said.has("key a"));
+            press(VK_F6);
+            until("the platform UI has it", || focus() == desk.ui.hwnd());
+            forget(&app, &said);
+        }
+        // An App that takes every key for itself.
+        app.channel.send("captures", json!("all")).unwrap();
+        forget(&app, &said);
+        assert!(tabs_to(app.hwnd()), "Tab goes into the App");
+        key(VK_A);
+        until("it hears the key", || said.has("key a"));
+        key(VK_F6);
+        until("the platform UI has it", || focus() == desk.ui.hwnd());
+        let heard = said.take();
+        assert!(!heard.iter().any(|said| said.eq_ignore_ascii_case("key f6")));
+    });
+}
+
+/// Whether Tab gets the keyboard to `window`.
+fn tabs_to(window: HWND) -> bool {
+    (0..8).any(|_| {
+        key(VK_TAB);
+        // An App that has no use for it gives it back a little later.
+        pump(200);
+        focus() == window
+    })
+}
+
+/// Tab goes on past an App in which nothing takes the keyboard.
+#[test]
+fn tab_goes_past_an_app_that_takes_no_keyboard() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (first, said) = start("a");
+        let (second, _said) = start("b");
+        attach("a", "v1");
+        attach("b", "v2");
+        desk.channel.send("strip", json!(true)).unwrap();
+        desk.channel.send("views", json!(["v1", "v2"])).unwrap();
+        desk.shows(400, 80, "#00ffff");
+        desk.shows(400, 200, "#0000ff");
+        desk.shows(400, 500, "#0000ff");
+        first.channel.send("focusable", json!(false)).unwrap();
+        forget(&first, &said);
+        desk.click(400, 80);
+        assert!(tabs_to(second.hwnd()), "Tab goes past the first App");
+    });
+}
+
+/// The App that had the keyboard has it again in a window that was
+/// minimized.
+#[test]
+fn an_app_has_the_keyboard_again_after_a_minimized_window() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (app, said) = start("a");
+        attach("a", "v1");
+        desk.shows(400, 330, "#0000ff");
+        desk.click(400, 330);
+        assert_eq!(focus(), app.hwnd());
+        for _ in 0..2 {
+            // SAFETY: plain calls on a window of this thread.
+            unsafe {
+                let _ = ShowWindow(desk.window, SW_MINIMIZE);
+                bench::pump(700);
+                let _ = ShowWindow(desk.window, SW_RESTORE);
+            }
+            desk.shows(400, 330, "#0000ff");
+            until("the App has the keyboard", || focus() == app.hwnd());
+            forget(&app, &said);
+            key(VK_A);
+            said.hears(&["key a"]);
+        }
+    });
+}
+
+/// The title bar is dark on a dark ground, whatever the system is set to. An
+/// App is not: where it draws nothing NSH draws white, since Apps are built
+/// `light`. What fills an App's window or a widget's card is for `@hatch/ui`
+/// to draw (`sdk-internal/ui/src/core/mount.tsx`), and covers the white.
+#[test]
+fn the_window_follows_the_ground_and_an_app_draws_its_own() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (app, _said) = start("a");
+        app.channel.send("color", json!("transparent")).unwrap();
+        attach("a", "v1");
+        let ground = |color: &str| {
+            let theme = json!({ "cssVars": { "light": { "background": color } } });
+            crate::platform::win::show_ground(hatch_desktop_core::ground::Ground::of(&theme));
+        };
+        let bar = |dark: bool| {
+            until("the title bar follows", || {
+                let color = desk.color(400, -14);
+                let channel = u8::from_str_radix(&color[1..3], 16).unwrap();
+                if dark { channel < 0x40 } else { channel > 0xc0 }
+            });
+        };
+        ground("#101820");
+        bar(true);
+        desk.shows(400, 330, "#ffffff");
+        app.channel.send("color", json!("#22242c")).unwrap();
+        desk.shows(400, 330, "#22242c");
+        ground("#f4f0e8");
+        bar(false);
+        desk.shows(400, 330, "#22242c");
+        ground("#edebe6");
+    });
+}
+
+/// The host draws the card around a widget, in the theme's `card`. NSH's view
+/// is not see-through here, so a widget draws it too.
+#[test]
+fn a_widget_has_the_colour_of_its_card() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (options, channel, bundle) = bench::widget();
+        let app = Rc::new(NativeApp::new(options, channel).unwrap());
+        app.view.load(bundle.into());
+        add_session("w".into(), Shown::Native(app.clone()));
+        attach("w", "v1");
+        for card in ["#22242c", "#fdf6e3"] {
+            let theme = json!({ "cssVars": { "light": { "card": card } } });
+            app.channel
+                .send("hatch.theme", json!({ "theme": theme }))
+                .unwrap();
+            desk.shows(400, 500, card);
+        }
+    });
+}
+
+/// The mouse's Back button is the platform UI's, over an App too.
+#[test]
+fn the_back_button_goes_back_over_an_app() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let went = Rc::new(Cell::new(0));
+        let back = went.clone();
+        win_menu::serve(
+            desk.window,
+            win_menu::Serves {
+                does: Box::new(move |command| {
+                    assert_eq!(command, MenuCommand::Back);
+                    back.set(back.get() + 1);
+                }),
+                takes: Box::new(|_| true),
+                update: Box::new(|| None),
+                updates: Box::new(|| {}),
+            },
+        );
+        let (app, said) = start("a");
+        attach("a", "v1");
+        desk.shows(400, 330, "#0000ff");
+        for (times, y) in [(1, 30), (2, 330)] {
+            desk.point_at(400, y);
+            forget(&app, &said);
+            mouse(MOUSEEVENTF_XDOWN, XBUTTON1.into());
+            mouse(MOUSEEVENTF_XUP, XBUTTON1.into());
+            until("it goes back", || went.get() == times);
+            forget(&app, &said);
+        }
+        assert!(desk.said.take().is_empty());
     });
 }
 

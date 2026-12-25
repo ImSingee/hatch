@@ -63,7 +63,12 @@ import { registerAppPackageApi } from './app-packages';
 import { getPlatformUiPackage } from './platform-ui-package';
 import { registerAppNativeGrantApi } from './app-native-grants';
 import { registerAppGlanceApi } from './app-glance';
-import { renameAppSlug, rollbackAppToVersion } from '~server/apps/manage';
+import {
+  deleteApp,
+  renameAppSlug,
+  rollbackAppToVersion,
+  setAppArchived,
+} from '~server/apps/manage';
 import {
   type AppBackendView,
   getAppBackend,
@@ -86,6 +91,13 @@ import {
 import { queryAppKv } from '~server/apps/query-kv';
 import { queryAppDataTable } from '~server/apps/query-data-table';
 import { queryAppDatabase } from '~server/apps/query-db';
+import { deleteAppDatabase } from '~server/apps/database';
+import { deleteAppDataDatabase } from '~server/apps/data-table/delete';
+import {
+  type AppCronRunView,
+  listCronRunsPage,
+  runCronJob,
+} from '~server/apps/scheduler';
 import { associateAgentSessionApp } from '~server/agent-session-apps';
 import { WorkspaceService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/workspace_pb';
 import { readWorkspace } from '~server/workspace-read';
@@ -114,6 +126,16 @@ import {
   type AppIconView,
   MAX_APP_ICON_BYTES,
 } from '~server/apps/icon';
+import {
+  type AppShortcutView,
+  clearAppShortcutIcon,
+  disableAppShortcut,
+  enableAppShortcut,
+  getAppShortcut,
+  rotateAppShortcut,
+  setAppShortcutIcon,
+  setAppShortcutIconFromCandidate,
+} from '~server/apps/shortcut';
 import { generateImages } from '~server/images/generate';
 import {
   createImageModel,
@@ -280,6 +302,20 @@ const iconMessage = (icon: AppIconView) => ({
     sizes: icon.sizes,
   },
 });
+// Room for the largest accepted image plus message framing. Connect's JSON
+// encoding carries `bytes` as base64, four characters per three bytes; the
+// decoded image is still capped by the domain service.
+const ICON_UPLOAD = {
+  readMaxBytes: Math.ceil(MAX_APP_ICON_BYTES / 3) * 4 + ORDINARY_FRAMING_BYTES,
+};
+const shortcutMessage = (shortcut: AppShortcutView) => ({
+  shortcut: {
+    enabled: shortcut.enabled,
+    url: shortcut.url ?? undefined,
+    iconSource: shortcut.iconSource,
+    iconPath: shortcut.iconPath ?? undefined,
+  },
+});
 const pinMessage = (pin: SidebarItem) => ({
   id: pin.id,
   appId: pin.appId,
@@ -426,6 +462,20 @@ function files(value: { files: { path: string; contentBase64: string }[] }) {
     content: Buffer.from(file.contentBase64, 'base64'),
   }));
 }
+function cronRunMessage(run: AppCronRunView) {
+  return {
+    id: run.id ?? undefined,
+    job: run.jobName,
+    trigger: run.trigger,
+    ok: run.ok,
+    status: run.status ?? undefined,
+    target: run.target ?? undefined,
+    detail: run.detail ?? undefined,
+    durationMs: run.durationMs === null ? undefined : BigInt(run.durationMs),
+    createdAt: run.createdAt,
+  };
+}
+
 const apps = {
   list: async () => ({ resources: await list() }),
   create: async (
@@ -479,6 +529,82 @@ const apps = {
     } catch (error) {
       throw publicError(error);
     }
+  },
+  // The same domain service as the manage page's menu.
+  setArchived: async (input: { id: string }, archived: boolean) => {
+    const row = await find(input.id);
+    try {
+      return {
+        id: row.id,
+        slug: row.slug,
+        ...(await setAppArchived(row.id, archived)),
+      };
+    } catch (error) {
+      throw publicError(error);
+    }
+  },
+  deleteDatabase: async (
+    input: { id: string },
+    run: typeof deleteAppDatabase | typeof deleteAppDataDatabase,
+  ) => {
+    const row = await find(input.id);
+    try {
+      const { dbName, contents } = await run(row.id);
+      return {
+        id: row.id,
+        slug: row.slug,
+        database: dbName,
+        contents: contents
+          ? {
+              sizeBytes: BigInt(contents.sizeBytes),
+              tables: contents.tables.map(({ name, sizeBytes }) => ({
+                name,
+                sizeBytes: BigInt(sizeBytes),
+              })),
+            }
+          : undefined,
+      };
+    } catch (error) {
+      throw publicError(error);
+    }
+  },
+  runCronJob: async (input: { id: string; job: string }) => {
+    const row = await find(input.id);
+    try {
+      return { run: cronRunMessage((await runCronJob(row.id, input.job)).run) };
+    } catch (error) {
+      throw publicError(error);
+    }
+  },
+  listCronRuns: async (input: {
+    id: string;
+    job?: string;
+    limit?: number;
+    cursor?: string;
+  }) => {
+    const row = await find(input.id);
+    try {
+      const page = await listCronRunsPage(row.id, {
+        jobName: input.job,
+        limit: input.limit,
+        cursor: input.cursor,
+      });
+      return {
+        runs: page.runs.map(cronRunMessage),
+        nextCursor: page.nextCursor ?? undefined,
+      };
+    } catch (error) {
+      throw publicError(error);
+    }
+  },
+  delete: async (input: { id: string }) => {
+    const row = await find(input.id);
+    try {
+      await deleteApp(row.id);
+    } catch (error) {
+      throw publicError(error);
+    }
+    return { id: row.id, slug: row.slug, name: row.name };
   },
 };
 
@@ -761,16 +887,41 @@ export function registerPlatformApi(
         );
       throw publicApiError('BAD_REQUEST');
     },
-    // Room for the largest accepted image plus message framing. Connect's
-    // JSON encoding carries `bytes` as base64, four characters per three
-    // bytes; the decoded image is still capped by the domain service.
-    {
-      readMaxBytes:
-        Math.ceil(MAX_APP_ICON_BYTES / 3) * 4 + ORDINARY_FRAMING_BYTES,
-    },
+    ICON_UPLOAD,
   );
   router.rpc(AppService.method.clearAppIcon, async (input) =>
     iconMessage(await clearAppIcon((await find(input.id)).id)),
+  );
+  router.rpc(AppService.method.getAppShortcut, async (input) =>
+    shortcutMessage(await getAppShortcut((await find(input.id)).id)),
+  );
+  router.rpc(AppService.method.enableAppShortcut, async (input) =>
+    shortcutMessage(await enableAppShortcut((await find(input.id)).id)),
+  );
+  router.rpc(AppService.method.rotateAppShortcut, async (input) =>
+    shortcutMessage(await rotateAppShortcut((await find(input.id)).id)),
+  );
+  router.rpc(AppService.method.disableAppShortcut, async (input) =>
+    shortcutMessage(await disableAppShortcut((await find(input.id)).id)),
+  );
+  router.rpc(
+    AppService.method.setAppShortcutIcon,
+    async (input) => {
+      const { id } = await find(input.id);
+      if (input.source.case === 'image')
+        return shortcutMessage(
+          await setAppShortcutIcon(id, Buffer.from(input.source.value)),
+        );
+      if (input.source.case === 'candidateId')
+        return shortcutMessage(
+          await setAppShortcutIconFromCandidate(id, input.source.value),
+        );
+      throw publicApiError('BAD_REQUEST');
+    },
+    ICON_UPLOAD,
+  );
+  router.rpc(AppService.method.clearAppShortcutIcon, async (input) =>
+    shortcutMessage(await clearAppShortcutIcon((await find(input.id)).id)),
   );
   router.rpc(AppService.method.listAppTasks, async (input) => {
     try {
@@ -1266,6 +1417,21 @@ export function registerPlatformApi(
   router.rpc(AppService.method.getApp, apps.get);
   router.rpc(AppService.method.rollbackApp, apps.rollback);
   router.rpc(AppService.method.renameApp, apps.rename);
+  router.rpc(AppService.method.archiveApp, (input) =>
+    apps.setArchived(input, true),
+  );
+  router.rpc(AppService.method.unarchiveApp, (input) =>
+    apps.setArchived(input, false),
+  );
+  router.rpc(AppService.method.deleteApp, apps.delete);
+  router.rpc(AppService.method.deleteAppSqlDatabase, (input) =>
+    apps.deleteDatabase(input, deleteAppDatabase),
+  );
+  router.rpc(AppService.method.deleteAppDataTableDatabase, (input) =>
+    apps.deleteDatabase(input, deleteAppDataDatabase),
+  );
+  router.rpc(AppService.method.runAppCronJob, apps.runCronJob);
+  router.rpc(AppService.method.listAppCronRuns, apps.listCronRuns);
   registerAppDeploymentApi(router, deployBodyLimit);
   registerAppPackageApi(router);
   registerAppNativeGrantApi(router);

@@ -6,7 +6,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { errorFromJson } from '@connectrpc/connect/protocol-connect';
 import { configPath, resolveCredential } from './config';
 import { credentialHeaders, platformClient, publicError } from './client';
-import { CliError, fetchFailure } from './error';
+import { CliError, fetchFailure, withDeadline } from './error';
 import { readTextInput } from './input';
 import { RPC_METHOD_PATH_RE } from '../../hatch-manifest/src/identifiers.js';
 
@@ -98,15 +98,34 @@ export async function runBackendInvocation(
       '--timeout must be between 0 and 3600 seconds.',
     );
   const timeout = Math.ceil(seconds * 1000);
-  const callSignal = AbortSignal.any([signal, AbortSignal.timeout(timeout)]);
+  await withDeadline(signal, timeout, (deadline) =>
+    invokeBackend({ ...values, id, method }, timeout, signal, deadline),
+  );
+}
+
+async function invokeBackend(
+  command: {
+    id: string;
+    method: string;
+    file?: string;
+    workdir?: string;
+    config?: string;
+    profile?: string;
+    json?: boolean;
+  },
+  timeout: number,
+  signal: AbortSignal,
+  deadline: AbortSignal,
+) {
+  const { id, method } = command;
   const body =
-    values.file === undefined
+    command.file === undefined
       ? '{}'
       : await readTextInput(
-          values.file === '-'
+          command.file === '-'
             ? '-'
-            : resolve(values.workdir ?? '.', values.file),
-          callSignal,
+            : resolve(command.workdir ?? '.', command.file),
+          deadline,
           1024 * 1024,
           { preserveBOM: true },
         );
@@ -117,10 +136,10 @@ export async function runBackendInvocation(
   }
   const credential = await resolveCredential(
     process.env,
-    configPath(process.env, values.config),
-    values.profile,
+    configPath(process.env, command.config),
+    command.profile,
   );
-  const app = await platformClient(credential, timeout, callSignal).apps.get({
+  const app = await platformClient(credential, timeout, deadline).apps.get({
     id,
   });
   // Encode even the management-resolved ID; it can never supply a path segment.
@@ -148,7 +167,7 @@ export async function runBackendInvocation(
         'connect-timeout-ms': String(timeout),
       },
       body,
-      signal: callSignal,
+      signal: deadline,
     });
     const media = response.headers
       .get('content-type')
@@ -171,7 +190,7 @@ export async function runBackendInvocation(
     try {
       result = await response.json();
     } catch {
-      if (callSignal.aborted) throw callSignal.reason;
+      if (deadline.aborted) throw deadline.reason;
       throw new CliError(
         'invalid_response',
         'The backend returned invalid JSON.',
@@ -205,7 +224,7 @@ export async function runBackendInvocation(
       );
     }
     process.stdout.write(
-      `${JSON.stringify(result, null, values.json ? undefined : 2)}\n`,
+      `${JSON.stringify(result, null, command.json ? undefined : 2)}\n`,
     );
   } catch (error) {
     if (error instanceof CliError) throw error;

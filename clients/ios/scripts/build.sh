@@ -4,7 +4,8 @@
 #   clients/ios/scripts/build.sh prepare   # SDK, built-in platform UI, Hatch.xcodeproj
 #   clients/ios/scripts/build.sh           # prepare, then build for the Simulator
 #   clients/ios/scripts/build.sh build     # build for the Simulator after a prepare
-#   clients/ios/scripts/build.sh test      # run the app's own tests after a prepare
+#   HATCH_IOS_SIMULATOR=<name or UDID> clients/ios/scripts/build.sh test
+#                                          # run the app's own tests after a prepare
 #
 # HATCH_IOS_CONFIGURATION picks Debug (the default) or Release.
 #
@@ -45,19 +46,21 @@ if [ "${1:-}" = "" ] || [ "$1" = prepare ]; then
     cat "$native/cli/nsh/LICENSE-APACHE"
   } > "$ios/build/Notices/nativeshell.txt"
 
-  # The tests' App package (mobile/native/fixtures/parts-probe), signed
-  # under a root of its own that nothing but the test trusts.
+  # The tests' App packages (mobile/native/fixtures), signed under a root
+  # of their own that nothing but the tests trusts.
   fixtures="$ios/build/TestFixtures"
   work="$ios/build/test-fixtures-work"
   rm -rf "$fixtures" "$work"
   mkdir -p "$fixtures" "$work"
-  cp -R "$native/fixtures/parts-probe" "$work/"
+  cp -R "$native/fixtures/parts-probe" "$native/fixtures/storage-probe" "$work/"
   "$nsh" keygen "$work/root" > /dev/null
   "$nsh" keygen "$work/release" > /dev/null
   "$nsh" certify --root "$work/root.secret" --key "$work/release.pub" \
     --apps 'dev.hatch.test.*' --days 365 --out "$work/release.cert" > /dev/null
-  (cd "$work/parts-probe" && "$nsh" publish --key "$work/release.secret" --cert "$work/release.cert" \
-    --source-map none --out "$fixtures/parts-probe.nshpkg" .)
+  for probe in parts-probe storage-probe; do
+    (cd "$work/$probe" && "$nsh" publish --key "$work/release.secret" --cert "$work/release.cert" \
+      --source-map none --out "$fixtures/$probe.nshpkg" .)
+  done
   cp "$work/root.pub" "$fixtures/"
   # And pages made with the platform UI's own components.
   for page in early-pages a11y-tree; do
@@ -76,11 +79,16 @@ if [ "${1:-}" = "" ] || [ "$1" = prepare ]; then
 fi
 [ "${1:-}" = prepare ] && exit 0
 
-# Any Simulator, or the one HATCH_IOS_SIMULATOR names (by name or UDID); a
-# test needs one to run on: by default an iPhone with the newest iOS the
-# selected Xcode can use.
+# Any Simulator, or the one HATCH_IOS_SIMULATOR names (by name or UDID). A
+# test installs the app on the one it runs on, over what is there, so it has
+# to be named; only CI, whose Simulators are nobody's, picks an iPhone with
+# the newest iOS the selected Xcode can use.
 simulator="${HATCH_IOS_SIMULATOR:-}"
 if [ "${1:-}" = test ] && [ -z "$simulator" ]; then
+  if [ -z "${CI:-}" ]; then
+    echo "Name the Simulator to test on in HATCH_IOS_SIMULATOR (its name or UDID): the tests install the app on it." >&2
+    exit 2
+  fi
   picked="$(xcrun simctl list -j |
     node "$ios/scripts/simulator.mjs" "$(xcrun --sdk iphonesimulator --show-sdk-version)")"
   [ -n "$picked" ] || { echo "No iPhone Simulator to test on; name one in HATCH_IOS_SIMULATOR." >&2; exit 1; }

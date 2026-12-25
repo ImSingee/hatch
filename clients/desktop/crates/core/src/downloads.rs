@@ -71,7 +71,7 @@ fn windows_name(name: &str) -> String {
 
 /// Control characters, and those that change the order the others show in
 /// (`photo<RLO>gpj.exe` would read as `photoexe.jpg`).
-fn unseen(c: char) -> bool {
+pub(crate) fn unseen(c: char) -> bool {
     c.is_control()
         || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }

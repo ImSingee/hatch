@@ -509,7 +509,7 @@ pub enum Navigated {
 pub trait BridgeShell: Send + Sync {
     /// The signed-in user's theme, `None` when it could not be read.
     fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>);
-    /// The instance refused the session (HTTP 401).
+    /// A call was refused with HTTP 401: the session may have ended.
     fn unauthorized(&self);
     /// The Data API says the deployment is no longer live (HTTP 409).
     fn deployment_stale(&self);

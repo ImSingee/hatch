@@ -23,4 +23,17 @@
     <string name="download_no_picker">This device has no app to save files with.</string>
     <string name="not_signed_in_title">Not signed in to %1$s</string>
     <string name="not_signed_in_message">Sign in to that instance in Hatch, then open the link again.</string>
+    <string name="widget_name">App widget</string>
+    <string name="widget_description">Shows a widget of one of your Hatch Apps.</string>
+    <string name="widget_choose">Choose a widget</string>
+    <string name="widget_refused">This App can\'t show widgets now. Tap to choose another.</string>
+    <string name="widget_signed_out">Tap to sign in to %1$s again.</string>
+    <string name="widget_empty">Nothing to show yet</string>
+    <string name="widget_config_signed_out">Sign in to an instance in Hatch first.</string>
+    <string name="widget_open_hatch">Open Hatch</string>
+    <string name="widget_config_failed">This instance didn\'t answer.</string>
+    <string name="widget_config_none">No App here has a widget. An App needs “Home widgets” granted under “Native capabilities” on its manage page, and shows up once it has sent a widget.</string>
+    <string name="retry">Try again</string>
+    <string name="live_activities">Live Activities</string>
+    <string name="activity_stale">%1$s · Out of date</string>
 </resources>

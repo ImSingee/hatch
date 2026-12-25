@@ -11,7 +11,7 @@ import UIKit
 ///
 /// ```swift
 /// let dispatcher = GlanceActionDispatcher(launcher: GlanceHeadlessLauncher(manager: .shared))
-/// GlanceActionCenter.handler = { appId, actionId, source in
+/// GlanceActionCenter.handler = { appId, actionId, source, instance in
 ///     _ = await dispatcher.run(GlanceActionRequest(appId: appId, actionId: actionId, source: ...))
 /// }
 /// ```
@@ -23,8 +23,8 @@ public struct GlanceHeadlessLauncher: HeadlessEngineLauncher {
     }
 
     public func start(
-        appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
-        runApp: @escaping HeadlessAppStart, failed: @escaping HeadlessEngineFailure
+        instance: String?, appId: String, capability: String, params: [String: Any],
+        handlers: [String: HeadlessHostCall], runApp: @escaping HeadlessAppStart, failed: @escaping HeadlessEngineFailure
     ) async throws -> HeadlessEngineHandle {
         // Params are JSON values: carried across the actor hop as such.
         let box = UncheckedParams(params)

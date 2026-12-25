@@ -236,7 +236,13 @@ class PlatformEngineHost(
                 push().set(signedIn(), enabled).json
             }
             HostCall.PushOpenSettings -> mapOf("opened" to push().openSettings())
-            HostCall.NotificationsDeleted, HostCall.CameraCapture -> throw Refusal("${call.wire} is not handled here.")
+            HostCall.NotificationsDeleted,
+            HostCall.CameraCapture,
+            HostCall.StandaloneGet,
+            HostCall.StandaloneCreate,
+            HostCall.StandaloneOpen,
+            HostCall.StandaloneRemove,
+            -> throw Refusal("${call.wire} is not handled here.")
         }
     }
 
@@ -440,7 +446,15 @@ class PlatformEngineHost(
                 listOfNotNull(Capability.Push.takeIf { push }, Capability.Announcements.takeIf { announcements })
 
         /** Calls this host does not serve yet: no engine gets them, whatever its role, and `hello` lists no capability for them. */
-        val NOT_SERVED: Set<HostCall> = setOf(HostCall.CameraCapture, HostCall.NotificationsDeleted)
+        val NOT_SERVED: Set<HostCall> =
+            setOf(
+                HostCall.CameraCapture,
+                HostCall.NotificationsDeleted,
+                HostCall.StandaloneGet,
+                HostCall.StandaloneCreate,
+                HostCall.StandaloneOpen,
+                HostCall.StandaloneRemove,
+            )
 
         private val OPENABLE = setOf("https", "http", "mailto", "tel")
 

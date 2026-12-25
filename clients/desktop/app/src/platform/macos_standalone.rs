@@ -5,6 +5,7 @@
 
 use super::macos::bundle_id;
 use crate::paths::{BUNDLE_ID, Paths};
+use hatch_desktop_core::applications::{APP_ID, APP_NAME, APP_SLUG, ORIGIN, OWNER};
 use hatch_desktop_core::links::DEVELOPMENT_SCHEME;
 use hatch_desktop_core::standalone::{StandaloneApp, owner_of};
 use nsh_platform_macos::objc2::rc::Retained;
@@ -16,14 +17,6 @@ use nsh_platform_macos::objc2_foundation::{
 use std::ffi::{CStr, OsStr, c_char, c_int, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
-
-/// The `Info.plist` keys that say what an application is of; the launcher
-/// reads the first.
-pub const OWNER: &str = "HatchOwner";
-pub const ORIGIN: &str = "HatchOrigin";
-pub const APP_ID: &str = "HatchAppId";
-pub const APP_SLUG: &str = "HatchAppSlug";
-pub const APP_NAME: &str = "HatchAppName";
 
 /// The App this application is of, held to the bundle id made of it.
 pub fn own_app() -> Result<StandaloneApp, String> {

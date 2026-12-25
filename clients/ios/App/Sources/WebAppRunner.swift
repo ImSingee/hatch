@@ -1,6 +1,7 @@
 import Foundation
 import HatchShellCore
 import OSLog
+import PhotosUI
 import UIKit
 import WebKit
 
@@ -17,8 +18,10 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     /// How often the App checks that it is still in the UI, which says
     /// nothing when a link or the user's instance takes it away.
     private static let screenCheck: UInt64 = 500_000_000
+    /// How often it checks whether a picker on its way up is there.
+    private static let arrivalCheck: UInt64 = 100_000_000
 
-    private let webView: WKWebView
+    private let webView: WindowedWebView
     var view: UIView { webView }
     private var policy: WebSurface
     private let handoff: WebHandoff
@@ -41,6 +44,9 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     /// The page's `alert`, `confirm` or `prompt` on show, and how it ends
     /// unanswered.
     private var dialog: (alert: UIAlertController, cancel: () -> Void)?
+    /// The App was on screen, and what it may have left over the UI was not
+    /// taken away since.
+    private var mayPick = false
 
     init(
         origin: String, handoff: WebHandoff, scope: WebSurface.Scope, page: String, end: @escaping (String) -> Void,
@@ -55,7 +61,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             // WebKit's own name for the app, which this property replaces.
             configuration.applicationNameForUserAgent = "Mobile/15E148 \(InstancePages.userAgentToken)"
         }
-        webView = WKWebView(frame: .zero, configuration: configuration)
+        webView = WindowedWebView(frame: .zero, configuration: configuration)
         policy = WebSurface(origin: origin, scope: scope, ticket: handoff.ticket, completionUrl: handoff.completionUrl)
         self.handoff = handoff
         self.page = page
@@ -67,6 +73,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         super.init()
         webView.navigationDelegate = self
         webView.uiDelegate = self
+        webView.leavesWindow = { [weak self] window in self?.leavesWindow(window) }
         // Through the App's own pages: the sign-in's are never in the history.
         webView.allowsBackForwardNavigationGestures = true
         observation = webView.observe(\.url, options: [.new]) { [weak self] view, _ in
@@ -349,10 +356,8 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         guard frame.isMainFrame, policy.ownPath(frame.request.url?.absoluteString ?? "") != nil else {
             return done(false, nil)
         }
-        guard !stopped, dialog == nil, isOnScreen,
-            var top = webView.window?.rootViewController
+        guard !stopped, dialog == nil, isOnScreen, let top = webView.window?.topmost
         else { return done(false, nil) }
-        while let presented = top.presentedViewController { top = presented }
         let alert = UIAlertController(title: nil, message: String(message.prefix(2000)), preferredStyle: .alert)
         if case .some(let text) = field { alert.addTextField { $0.text = text } }
         // Once: the App can leave while a tapped button's alert still goes.
@@ -373,15 +378,28 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     /// longer on its screen.
     private func watchScreen() {
         Task { [weak self] in
-            var wasOnScreen = false
+            // What was up when a picker was last taken away.
+            weak var left: UIViewController?
             while let self, !self.stopped {
-                let onScreen = self.isOnScreen
-                if !onScreen {
+                var pause = Self.screenCheck
+                if self.isOnScreen {
+                    self.mayPick = true
+                } else {
                     if self.dialog?.alert.presentedViewController == nil { self.cancelDialog() }
-                    if wasOnScreen { self.cancelPicker() }
+                    let top = self.webView.window?.topmost
+                    // One the page asked for before the App left may come up
+                    // after it.
+                    let isNew = top?.presentingViewController != nil && top !== left
+                    if top?.isBeingPresented == true {
+                        // UIKit may drop the dismissal of one on its way up.
+                        pause = Self.arrivalCheck
+                    } else if self.mayPick || isNew {
+                        self.mayPick = false
+                        left = top
+                        self.cancelPicker()
+                    }
                 }
-                wasOnScreen = onScreen
-                try? await Task.sleep(nanoseconds: Self.screenCheck)
+                try? await Task.sleep(nanoseconds: pause)
             }
         }
     }
@@ -397,6 +415,22 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         else { return }
         webView.removeFromSuperview()
         surface.insertSubview(webView, at: place)
+    }
+
+    /// The view leaves its window with the App's surface, or as the App
+    /// ends: WebKit takes the picker away. One still coming up may stay all
+    /// the same, and is WebKit's no more: it goes once it is up.
+    private func leavesWindow(_ window: UIWindow) {
+        guard mayPick || isOnScreen, let picker = window.topmost, picker.isBeingPresented,
+            picker is UIDocumentPickerViewController || picker is UIImagePickerController
+                || picker is PHPickerViewController,
+            // One that saves a download is the user's.
+            !((picker as? UIDocumentPickerViewController)?.delegate is Downloads)
+        else { return }
+        Task {
+            while picker.isBeingPresented { try? await Task.sleep(nanoseconds: Self.arrivalCheck) }
+            if picker.presentingViewController != nil { picker.dismiss(animated: false) }
+        }
     }
 
     /// Takes the waiting dialog away, answered as one dismissed.
@@ -474,5 +508,24 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             let target = String(data: try! JSONSerialization.data(withJSONObject: [page]), encoding: .utf8)!
             webView.evaluateJavaScript("location.replace(\(target)[0]); true;")
         }
+    }
+}
+
+/// A web view that says when it leaves its window.
+private final class WindowedWebView: WKWebView {
+    var leavesWindow: ((UIWindow) -> Void)?
+
+    override func willMove(toWindow newWindow: UIWindow?) {
+        if let window, newWindow !== window { leavesWindow?(window) }
+        super.willMove(toWindow: newWindow)
+    }
+}
+
+extension UIWindow {
+    /// What the user sees on top in this window.
+    fileprivate var topmost: UIViewController? {
+        var top = rootViewController
+        while let presented = top?.presentedViewController { top = presented }
+        return top
     }
 }

@@ -155,13 +155,109 @@ final class WebAppRunnerTests: XCTestCase {
     /// by a link or a notification also while a file picker is up. The page
     /// is told, and its next picker opens.
     func testAFilePickerGoesWithTheAppAndTheNextOneOpens() async throws {
+        try await withPickingApp { app in
+            try await app.pick()
+            try await waitUntil { app.picks }
+            XCTAssertTrue(app.picks)
+            app.surface.isHidden = true
+            try await waitUntil { !app.picks }
+            XCTAssertFalse(app.picks)
+            let cancelled = try await app.web.evaluateJavaScript("cancelled") as? Int
+            XCTAssertEqual(cancelled, 1)
+
+            app.surface.isHidden = false
+            try await app.pick()
+            try await waitUntil { app.picks }
+            XCTAssertTrue(app.picks)
+        }
+    }
+
+    /// The App leaves at the moment the picker comes up, and the runner sees
+    /// it in the same turn, as when the app stood still for a while: UIKit
+    /// then mostly drops WebKit's dismissal, not always.
+    func testAFilePickerStillComingUpGoesWithTheApp() async throws {
+        try await withPickingApp { app in
+            for _ in 1...5 {
+                let told = app.web.title
+                app.web.evaluateJavaScript("input.click()", completionHandler: nil)
+                let leaves = Task.detached {
+                    try await Task.sleep(nanoseconds: 200_000_000)
+                    await MainActor.run { app.surface.isHidden = true }
+                }
+                // The page's call, the App leaving and the runner's look at
+                // it wait for the app together.
+                Thread.sleep(forTimeInterval: 0.8)
+                try await leaves.value
+                // The page mostly hears that nothing was picked. Not where the
+                // App was gone before the picker began to come up at all.
+                let end = Date().addingTimeInterval(10)
+                try await waitUntil { app.web.title != told || Date() > end }
+                try await waitUntil { !app.picks }
+                XCTAssertFalse(app.picks)
+                app.surface.isHidden = false
+                // The runner sees the App back.
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+    }
+
+    /// One the page asked for as the App left can come up when the user is
+    /// elsewhere already: here it asks once the runner has seen the App gone.
+    func testAFilePickerThatComesAfterTheAppLeftGoesToo() async throws {
+        try await withPickingApp { app in
+            app.surface.isHidden = true
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+            try await app.pick()
+            // Up only for a moment: the page says that it was.
+            try await waitUntil { app.web.title == "1" && !app.picks }
+            XCTAssertEqual(app.web.title, "1")
+            XCTAssertFalse(app.picks)
+        }
+    }
+
+    /// The same as the App's surface goes, or the App ends.
+    func testAFilePickerStillComingUpGoesWithTheAppsSurface() async throws {
+        try await withPickingApp { app in
+            for _ in 1...3 {
+                try await app.pickUntilItComesUp()
+                app.surface.removeFromSuperview()
+                try await waitUntil { !app.picks }
+                XCTAssertFalse(app.picks)
+                app.window.addSubview(app.surface)
+            }
+        }
+    }
+
+    /// An App whose page can ask for a file, on a surface as the UI's.
+    private struct PickingApp {
+        let web: WKWebView
+        let window: UIWindow
+        let surface: UIView
+
+        @MainActor var picks: Bool {
+            window.rootViewController?.presentedViewController is UIDocumentPickerViewController
+        }
+
+        /// The user taps the page's file field.
+        @MainActor func pick() async throws { try await web.evaluateJavaScript("input.click()") }
+
+        /// Back in the turn its picker is first there, not yet on show.
+        @MainActor func pickUntilItComesUp() async throws {
+            try await pick()
+            let end = Date().addingTimeInterval(patience)
+            while !picks, Date() < end { await Task.yield() }
+            XCTAssertTrue(picks)
+        }
+    }
+
+    private func withPickingApp(_ body: (PickingApp) async throws -> Void) async throws {
         let path = "/app/notes"
         let instance = try await LoopbackInstance(
             answering: path, with: 200,
             body: """
-                <input type=file accept=application/pdf><script>
+                <title>0</title><input type=file accept=application/pdf><script>
                 let cancelled = 0; const input = document.querySelector('input');
-                input.addEventListener('cancel', () => { cancelled += 1 })
+                input.addEventListener('cancel', () => { document.title = cancelled += 1 })
                 </script>
                 """)
         defer { instance.close() }
@@ -174,21 +270,7 @@ final class WebAppRunnerTests: XCTestCase {
         window.addSubview(surface)
         defer { surface.removeFromSuperview() }
         surface.addSubview(web)
-        func picks() -> Bool { window.rootViewController?.presentedViewController is UIDocumentPickerViewController }
-
-        try await web.evaluateJavaScript("input.click()")
-        try await waitUntil { picks() }
-        XCTAssertTrue(picks())
-        surface.isHidden = true
-        try await waitUntil { !picks() }
-        XCTAssertFalse(picks())
-        let cancelled = try await web.evaluateJavaScript("cancelled") as? Int
-        XCTAssertEqual(cancelled, 1)
-
-        surface.isHidden = false
-        try await web.evaluateJavaScript("input.click()")
-        try await waitUntil { picks() }
-        XCTAssertTrue(picks())
+        try await body(PickingApp(web: web, window: window, surface: surface))
     }
 
     /// The code the open fails with when the instance answers `path` with

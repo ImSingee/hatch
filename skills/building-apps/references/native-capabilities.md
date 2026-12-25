@@ -3,8 +3,7 @@
 Read this reference when a native App (`app.runtime: 'native'`) needs a
 device feature the web cannot give it: work in the background, a menu bar
 item, a Live Activity, audio and video or recording, full screen, home
-widgets, a home-screen shortcut, HTTP from other devices, Siri and
-Shortcuts, alarms, or health data.
+widgets, HTTP from other devices, Siri and Shortcuts, alarms, or health data.
 
 Hatch's Mobile and Desktop apps (the shells) implement each capability once,
 for every App. An App asks for a capability by declaring it; it can use the
@@ -29,30 +28,36 @@ app: {
 },
 ```
 
-| Id                | What it is                                          | Params                                                                                                                                                                                    | Sensitive         |
-| ----------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `background-task` | Work the device runs while the App is not open      |                                                                                                                                                                                           | no                |
-| `menu-bar`        | An item in the macOS menu bar                       |                                                                                                                                                                                           | no                |
-| `live-activity`   | A Live Activity on the lock screen                  |                                                                                                                                                                                           | no                |
-| `media`           | Native audio and video; `capture` records           | `capture`: `camera`, `microphone`                                                                                                                                                         | only with capture |
-| `fullscreen`      | The App fills the screen without the shell's chrome |                                                                                                                                                                                           | no                |
-| `widget`          | Home-screen and desktop widgets                     |                                                                                                                                                                                           | no                |
-| `shortcut`        | A home-screen shortcut that opens the App           |                                                                                                                                                                                           | no                |
-| `device-http`     | HTTP requests other devices make to this device     |                                                                                                                                                                                           | yes               |
-| `siri`            | Siri and Shortcuts actions                          |                                                                                                                                                                                           | no                |
-| `alarm`           | Alarms that ring when the device is silenced        |                                                                                                                                                                                           | yes               |
-| `health`          | Health data of the declared `types`                 | `types`: `steps`, `distance`, `active-energy`, `heart-rate`, `resting-heart-rate`, `blood-oxygen`, `respiratory-rate`, `sleep`, `mindfulness`, `workouts`, `weight`, `height`, `body-fat` | yes               |
+| Id                | What it is                                                      | Params                                                                                                                                                                                    | Sensitive         |
+| ----------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
+| `background-task` | Work the device runs while the App is not open                  |                                                                                                                                                                                           | no                |
+| `menu-bar`        | An item in the macOS menu bar                                   |                                                                                                                                                                                           | no                |
+| `live-activity`   | A Live Activity on the lock screen, or its Android notification |                                                                                                                                                                                           | no                |
+| `media`           | Native audio and video; `capture` records                       | `capture`: `camera`, `microphone`                                                                                                                                                         | only with capture |
+| `fullscreen`      | The App fills the screen without the shell's chrome             |                                                                                                                                                                                           | no                |
+| `widget`          | Home-screen and desktop widgets                                 |                                                                                                                                                                                           | no                |
+| `device-http`     | HTTP requests other devices make to this device                 |                                                                                                                                                                                           | yes               |
+| `siri`            | Siri and Shortcuts actions                                      |                                                                                                                                                                                           | no                |
+| `alarm`           | Alarms that ring when the device is silenced                    |                                                                                                                                                                                           | yes               |
+| `health`          | Health data of the declared `types`                             | `types`: `steps`, `distance`, `active-energy`, `heart-rate`, `resting-heart-rate`, `blood-oxygen`, `respiratory-rate`, `sleep`, `mindfulness`, `workouts`, `weight`, `height`, `body-fat` | yes               |
 
 - Declare only what the App uses, and the fewest param values. A deploy
   rejects an unknown id, a repeated id, a param or value outside this table,
   and `app.native` in a web App.
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
-- No capability is implemented in the shells yet. Declare one only when the
-  user asks for it, and build the App so it works without it (below).
-- `widget` and `live-activity` are used from the backend:
-  [Home-screen widgets and Live Activities](glance.md). The platform side
-  works today; phones draw them once the shells ship their interpreters.
+- Hatch's native iOS app (iOS 17 and later) and its Android app offer
+  `widget` and `live-activity`; no shell offers any other capability yet.
+  Declare one only when the user asks for it, and build the App so it works
+  without it (below).
+- `widget`, `live-activity` and `menu-bar` are used from the backend:
+  [Home-screen widgets, Live Activities and the menu bar](glance.md). The
+  platform side of `menu-bar` works today; Macs draw the item once Hatch for
+  Mac ships its part.
+
+An icon on a phone's home screen that opens the App is no capability and needs
+nothing from the App: any App with a UI can have one. Run
+`hatch app shortcut enable <app>` and give the user the address it prints.
 
 ## Granting
 

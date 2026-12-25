@@ -18,6 +18,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.launch
 
 /**
  * The app's one screen: the engine the shell runs, edge to edge (the
@@ -34,6 +35,21 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             shell.localNetworkAnswered(granted)
         }
+
+    /**
+     * Android 13's notification permission, asked once a Live Activity is
+     * there to show (`Glances`). Its answer is empty when the system closed
+     * the question unanswered, as when the app is opened by its icon again.
+     */
+    private val notifications =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answer ->
+            shell.glances.ask.answered(seen = answer.isNotEmpty())
+            if (answer[Glances.NOTIFICATIONS] == true) shell.glances.syncSoon()
+        }
+
+    fun requestNotifications() {
+        notifications.launch(arrayOf(Glances.NOTIFICATIONS))
+    }
 
     /** Who waits for the files of the system's picker. */
     private var picking: ((List<Uri>?) -> Unit)? = null
@@ -145,6 +161,12 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
         // Reopened from recent apps, the intent is the one that first launched it: its link opened then.
         if (intent.action != Intent.ACTION_VIEW || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         intent.dataString?.let(shell::openUrl)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // On a later turn: the screen counts as resumed then.
+        shell.scope.launch { shell.glances.ask.inFront() }
     }
 
     override fun onDestroy() {

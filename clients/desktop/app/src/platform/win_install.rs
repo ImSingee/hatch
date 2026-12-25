@@ -1,6 +1,7 @@
 //! The installed app on Windows: a directory of its own that holds what
-//! `scripts/bundle-windows.ps1` puts there, the program and a file that
-//! names the app. An update replaces everything in it.
+//! `scripts/bundle-windows.ps1` puts there: the program, a picture for its
+//! notifications and a file that names the app. An update replaces everything in it but the uninstaller's
+//! files (`scripts/installer-windows.iss`).
 
 use hatch_desktop_core::updates::App;
 use nsh_core::restart::{WAIT_FOR_ENV, WAIT_LIMIT, wait_for_pid};
@@ -9,13 +10,48 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
+use windows_registry::{CURRENT_USER, Key};
 
 /// What macOS has in the bundle's `Info.plist`: `{"id": "<bundle id>"}`.
 const NAMES: &str = "hatch.json";
 
+/// The app's icon, as notifications want it (`win_notices.rs`).
+pub const ICON: &str = "Hatch.png";
+
+/// Where Windows lists what is installed for the user.
+const INSTALLED: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
+
+/// Before anything of the app starts.
+pub fn begin() {
+    wait_for_earlier();
+    let Some(app) = installation() else {
+        return;
+    };
+    let entry = id_in(&app.root).map(|id| format!(r"{INSTALLED}\{id}_is1"));
+    // An app that was only unpacked has no entry.
+    let entry = entry.and_then(|entry| CURRENT_USER.options().read().write().open(entry).ok());
+    if let Some(entry) = entry
+        && let Err(error) = tell_version(&entry, &app.root, env!("CARGO_PKG_VERSION"))
+    {
+        log::warn!("hatch: Windows lists another version of the app: {error}");
+    }
+}
+
+/// An update replaces the program, not what its installer told Windows.
+fn tell_version(entry: &Key, root: &Path, version: &str) -> windows_registry::Result<()> {
+    let place = entry.get_string("InstallLocation")?;
+    let ours = place
+        .trim_end_matches('\\')
+        .eq_ignore_ascii_case(&root.to_string_lossy());
+    if ours && entry.get_string("DisplayVersion")? != version {
+        entry.set_string("DisplayVersion", version)?;
+    }
+    Ok(())
+}
+
 /// Waits for the process this one takes the place of, whose program is
 /// still in use until it ended.
-pub fn begin() {
+fn wait_for_earlier() {
     let Some(process) = wait_for_pid() else {
         return;
     };
@@ -62,6 +98,7 @@ fn holds_only_the_app(app: &App) -> Result<(), String> {
         // What an earlier update left goes in any case. The updater knows it
         // by these letters, not by capitals.
         let ours = name == NAMES
+            || name.eq_ignore_ascii_case(ICON)
             || name == program
             || shown.contains(".nsh-updater-old-")
             || is_uninstaller(&name);
@@ -120,6 +157,25 @@ mod tests {
     use super::*;
     use std::fs;
 
+    /// Windows lists the version that runs, of this copy alone.
+    #[test]
+    fn an_updated_app_tells_windows_its_version() {
+        let key = format!(r"Software\hatch-test-installed-{}", std::process::id());
+        let entry = CURRENT_USER.create(&key).unwrap();
+        entry
+            .set_string("InstallLocation", r"C:\Users\Ada\Programs\Hatch\")
+            .unwrap();
+        entry.set_string("DisplayVersion", "1.0.0").unwrap();
+        for (root, told) in [
+            (r"D:\Hatch", "1.0.0"),
+            (r"c:\users\Ada\Programs\Hatch", "1.1.0"),
+        ] {
+            tell_version(&entry, Path::new(root), "1.1.0").unwrap();
+            assert_eq!(entry.get_string("DisplayVersion").unwrap(), told);
+        }
+        CURRENT_USER.remove_tree(&key).unwrap();
+    }
+
     /// An update replaces the whole directory, so it must be the app's.
     #[test]
     fn only_an_app_alone_in_its_folder_is_replaced() {
@@ -134,6 +190,7 @@ mod tests {
         assert_eq!((&app.root, &app.executable), (&root, &program));
         assert_eq!(id_in(&root).as_deref(), Some("app.hatch.desktop"));
         for name in [
+            ICON,
             "unins000.dat",
             "UNINS001.EXE",
             ".nsh-updater-old-7-hatch-desktop.exe",

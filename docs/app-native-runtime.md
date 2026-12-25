@@ -575,8 +575,7 @@ so a shell without widgets never refuses a call from an App session.
   `ios` or `android` when the web player runs inside the Mobile app (its
   WebView opens `/app/<slug>/embed/?platform=<os>`), and `macos` or
   `windows` inside the desktop app, whose web views load the page the same way.
-  (The web Desk's App surfaces still add `?platform=macos` for installed copies
-  of the earlier macOS app, by its `HatchDesktop` user agent token.) The player
+  The player
   passes the value on (any other value is dropped). `@hatch/ui` takes that
   platform's look from it; NSH's own `platform.os` wins in a native NSH host,
   and a browser (phones and Macs included) keeps the web look. When the page
@@ -599,8 +598,8 @@ using the JSON codec over `hatch.rpc`; its `stream` method fails with
 ## Native capabilities
 
 Device features (background tasks, a menu bar item, Live Activities, native
-media, full screen, widgets, shortcuts, inbound device HTTP, Siri, alarms,
-health data) are native capabilities. Each is built once in the shells as a
+media, full screen, widgets, inbound device HTTP, Siri, alarms, health
+data) are native capabilities. Each is built once in the shells as a
 generic feature; no App ever needs a shell build of its own.
 
 - **Catalog.** `packages/hatch-manifest/src/native-capabilities.ts` defines
@@ -608,8 +607,8 @@ generic feature; no App ever needs a shell build of its own.
   (`NATIVE_CAPABILITY_CATALOG_VERSION`, 1). The shells keep copies of the ids
   and version (`NativeCapabilities` in `HatchAppCore` and the Android core,
   `apps/catalog.rs` in the desktop host's core);
-  `native-shell-host-calls.test.ts` keeps them equal. Ids and values are only
-  ever added, with a new version.
+  `native-shell-host-calls.test.ts` keeps them equal. From the first release
+  with the catalog on, ids and values are only ever added, with a new version.
 - **Declaring.** `app.native` lists ids, or `{ id, params }`; a deploy
   rejects unknown ids, repeated ids, params outside the catalog and
   `app.native` in a `web` App. The normalized manifest keeps the list as
@@ -646,8 +645,10 @@ generic feature; no App ever needs a shell build of its own.
   already running keeps its grant until then. There is no pushed event. A
   missing or malformed field is no grant; the open fails only when `GetApp`
   itself fails.
-- **Offering.** Each shell has the set of capabilities it implements (none
-  yet). `hatch.native.supports` answers `capabilities` (offered and
+- **Offering.** Each shell has the set of capabilities it implements: the
+  native iOS client offers `widget` and `live-activity` on iOS 17 and later
+  ([glance.md](glance.md#the-ios-client)), the native Android client both
+  ([glance.md](glance.md#android)), the other shells none yet. `hatch.native.supports` answers `capabilities` (offered and
   granted), `offered`, `granted` and `catalogVersion`; the web player offers
   none and answers no version. A capability call the shell does not offer
   answers `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`. A capability's native
@@ -697,8 +698,7 @@ then use only that port (`sdk-internal/app/src/native-surface.ts`):
 
 The Desk's native widget cards use the same channel
 (`src/components/dashboard/native-widget-frame.ts`): each card's frame loads
-`/app/<slug>/embed/?surface=widget:<id>` (plus `&platform=macos` in
-installed copies of the earlier macOS app), sends `init` with the card's units
+`/app/<slug>/embed/?surface=widget:<id>`, sends `init` with the card's units
 and `widget-units` when they change, offers a refresh only after
 `widget-refreshable { supported: true }` and shows it running until the
 matching `widget-refreshed`. A card loads its frame only while it is on screen
@@ -747,7 +747,10 @@ deployment the package names. It has no list of the App's unary methods:
 `hatch.rpc` checks the names and posts to the App's own RPC path, and the
 backend refuses a method it does not serve. The Desk's native widgets run the
 same way, each in an engine of its own that may also make the widget reports.
-`platform.os` is `macos` or `windows`.
+`platform.os` is `macos` or `windows`. On Windows a widget's root draws the
+card's background itself (`WIDGET_ROOT`, `sdk-internal/ui/src/core/mount.tsx`):
+an NSH view in another program is opaque there, and white, since `nsh.json`
+pins `appearance` to light under a dark theme too.
 
 ## Theme
 

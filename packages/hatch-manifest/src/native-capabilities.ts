@@ -12,7 +12,9 @@
  * Changing the catalog: add ids and param values, never rename or remove
  * them (stored grants and deployed manifests name them), and increment the
  * version with every change. Keep the shells' copies equal (a repository
- * test compares them).
+ * test compares them). The rule holds from the first release that has the
+ * catalog; `shortcut` was removed before it (see
+ * `DROPPED_NATIVE_CAPABILITY_IDS`).
  */
 
 export const NATIVE_CAPABILITY_CATALOG_VERSION = 1;
@@ -66,8 +68,6 @@ export const NATIVE_CAPABILITIES = {
   fullscreen: { params: {}, sensitive: false },
   /** Home-screen and desktop widgets. */
   widget: { params: {}, sensitive: false },
-  /** A home-screen shortcut that opens the App. */
-  shortcut: { params: {}, sensitive: false },
   /** HTTP requests other devices on the network make to this device. */
   'device-http': { params: {}, sensitive: true },
   /** Siri and Shortcuts actions. */
@@ -83,6 +83,15 @@ export type NativeCapabilityId = keyof typeof NATIVE_CAPABILITIES;
 export const NATIVE_CAPABILITY_IDS = Object.keys(
   NATIVE_CAPABILITIES,
 ) as NativeCapabilityId[];
+
+/**
+ * Ids that left the catalog before its first release. An App still declaring
+ * one deploys as if it did not: `shortcut` became a page of the platform
+ * (`hatch app shortcut`), which needs nothing from the App.
+ */
+export const DROPPED_NATIVE_CAPABILITY_IDS: ReadonlySet<string> = new Set([
+  'shortcut',
+]);
 
 /** Static params: param name to a sorted list of distinct values. */
 export type NativeCapabilityParams = Record<string, string[]>;

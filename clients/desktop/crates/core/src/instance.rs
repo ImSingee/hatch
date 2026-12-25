@@ -39,6 +39,8 @@ const EVENTS_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
 /// The longest answer read from a unary call: one App's description alone
 /// can pass 1 MiB (every host takes this much).
 const MAX_ANSWER: usize = 32 * 1024 * 1024;
+/// The largest icon of an App: the instance keeps small PNGs.
+const MAX_ICON: usize = 4 * 1024 * 1024;
 /// A platform UI package download ends here.
 const PACKAGE_TIMEOUT: Duration = Duration::from_secs(120);
 /// The largest package accepted (the platform's are a few MB).
@@ -146,7 +148,9 @@ pub enum Poll {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StatusError {
-    /// HTTP 401: the session ended.
+    /// HTTP 401. The session ended when it is the instance's own answer to
+    /// [`Instances::session_user`]; to anything else it says only that the
+    /// session may have.
     Unauthorized,
     /// No answer, or one the host cannot read: the session is kept.
     Unavailable,
@@ -241,7 +245,7 @@ pub struct FileError {
     /// Its name, when the instance gave it.
     pub name: Option<String>,
     pub why: String,
-    /// The instance refused the session.
+    /// With HTTP 401: the session may have ended.
     pub refused: bool,
 }
 
@@ -308,7 +312,7 @@ impl Instances {
         };
         let status = response.status().as_u16();
         let body = small_json(response).await;
-        if status == 401 && body.get("code").and_then(Value::as_str) == Some("unauthenticated") {
+        if refuses(status, &body) {
             Probe::Hatch
         } else {
             Probe::NotHatch
@@ -716,6 +720,46 @@ impl Instances {
         Err(RpcError::of(&small_json(response).await, status))
     }
 
+    /// The icon the instance serves at `path` (`GetApp`'s `iconPath`), at its
+    /// largest.
+    pub async fn app_icon(
+        &self,
+        origin: &str,
+        token: &str,
+        path: &str,
+    ) -> Result<Vec<u8>, RpcError> {
+        let unusable = |why: &str| RpcError {
+            code: "invalid_argument".into(),
+            message: why.into(),
+        };
+        if !path.starts_with("/api/app/") {
+            return Err(unusable("it is not the instance's"));
+        }
+        let response = self
+            .client(origin)
+            .get(format!("{origin}{path}&size=256"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .map_err(|e| RpcError::unavailable(e.to_string()))?;
+        let status = response.status().as_u16();
+        // The route is no RPC: this is all it says of an icon it has not.
+        if status == 404 {
+            return Err(RpcError {
+                code: "not_found".into(),
+                message: "HTTP 404".into(),
+            });
+        }
+        if !(200..300).contains(&status) {
+            return Err(RpcError::of(&small_json(response).await, status));
+        }
+        match body_up_to(response, MAX_ICON).await {
+            Ok(bytes) => Ok(bytes),
+            Err(Body::TooLarge) => Err(unusable("it is too large")),
+            Err(Body::Failed(why)) => Err(RpcError::unavailable(why)),
+        }
+    }
+
     /// The live package of App `id` (`AppService.GetAppPackage`): its
     /// description and its bytes, whole. One larger than [`MAX_PACKAGE`] is
     /// refused as soon as its description says so, before its bytes come.
@@ -878,7 +922,12 @@ impl RpcError {
             .get("code")
             .and_then(Value::as_str)
             .map(str::to_owned)
-            .unwrap_or_else(|| crate::apps::bridge::code_for_status(status).to_owned());
+            // A 404 without a code is not the instance's word that the
+            // thing asked for is gone.
+            .unwrap_or_else(|| match status {
+                404 => "unknown".to_owned(),
+                _ => crate::apps::bridge::code_for_status(status).to_owned(),
+            });
         let message = error
             .get("message")
             .and_then(Value::as_str)
@@ -1058,8 +1107,14 @@ fn read_poll(status: u16, body: &Value) -> Poll {
     }
 }
 
+/// Whether an answer is the instance's own refusal of a token, and not that
+/// of a proxy before it.
+fn refuses(status: u16, body: &Value) -> bool {
+    status == 401 && body.get("code").and_then(Value::as_str) == Some("unauthenticated")
+}
+
 fn read_status(status: u16, body: &Value) -> Result<User, StatusError> {
-    if status == 401 {
+    if refuses(status, body) {
         return Err(StatusError::Unauthorized);
     }
     if !(200..300).contains(&status) || !body.is_object() {
@@ -1338,8 +1393,11 @@ mod tests {
         .unwrap();
         assert_eq!(user.id, "u1");
         assert_eq!(user.email.as_deref(), Some("ada@example.com"));
-        assert_eq!(read_status(401, &json!({})), Err(StatusError::Unauthorized));
-        assert_eq!(read_status(503, &json!({})), Err(StatusError::Unavailable));
+        let refusal = json!({ "code": "unauthenticated" });
+        assert_eq!(read_status(401, &refusal), Err(StatusError::Unauthorized));
+        for (status, body) in [(401, &Value::Null), (401, &json!({})), (503, &refusal)] {
+            assert_eq!(read_status(status, body), Err(StatusError::Unavailable));
+        }
         assert_eq!(
             read_status(200, &json!({ "apiKey": {} })),
             Err(StatusError::NotASession)

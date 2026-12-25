@@ -50,7 +50,7 @@ interface InstanceHostDelegate {
      */
     suspend fun willSignOut(origin: String, token: String?)
 
-    /** The session is gone after a sign-out, whether or not an engine runs. */
+    /** The session is gone after a sign-out, or after a sign-in that could not replace it, whether or not an engine runs. */
     fun signedOut(origin: String) {}
 
     /** The instance refused the session: what waited for it (a link) goes with it. */
@@ -244,6 +244,10 @@ class InstanceHost(
     val launchRole: Role
         get() = current?.takeIf { session(it) != null }?.let { Role.SignedIn(it) } ?: Role.Picker
 
+    /** The saved instances, the one used last first. */
+    val origins: List<String>
+        get() = instances.map { it.origin }
+
     /** The instance's session: its token and user, while it has one. */
     fun session(origin: String): Pair<String, HostUser>? {
         if (origin in signingOutOf) return null
@@ -271,6 +275,14 @@ class InstanceHost(
         entry.user = user
         persist()
     }
+
+    /**
+     * Something was refused [token] with HTTP 401, which an App's backend or
+     * a reverse proxy may have said: asks the instance whether it refuses the
+     * token too. False for a token that is not the saved session's.
+     */
+    suspend fun confirmsRefusal(origin: String, token: String): Boolean =
+        session(origin)?.first == token && client.checkSession(origin, token) == InstanceClient.SessionCheck.Refused
 
     /** The instance refused [token]: the session ended. Answers whether it was the saved session. */
     fun expire(origin: String, token: String): Boolean {
@@ -541,6 +553,8 @@ class InstanceHost(
         storage.setToken(token, origin)
         // A session the device cannot keep (the Keystore refused it) is given back rather than run once and lost.
         if (storage.token(origin) != token) {
+            // Said at once: a cancel while the instance answers would leave it unsaid.
+            if (previous != null) delegate?.signedOut(origin)
             client.revoke(origin, token)
             revokeRetired(origin)
             return ended(id, "failed")
