@@ -287,7 +287,8 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
     private fun rings(all: List<Shown>) {
         mutableRinging.value = all
         ends.keys.retainAll(all.map { it.key }.toSet())
-        kept.edit().putString(RINGS, Json.stringify(all.map(::encode))).apply()
+        // At once: the host's own record lets go of one that rings right after.
+        kept.edit().putString(RINGS, Json.stringify(all.map(::encode))).commit()
         if (all.isNotEmpty()) return
         sound.stop()
         awake?.release()
