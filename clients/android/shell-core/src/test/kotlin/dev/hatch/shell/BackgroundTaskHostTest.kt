@@ -442,6 +442,7 @@ class BackgroundTaskHostTest {
         assertEquals(BackgroundTaskResult.FAILED, of(HeadlessOutcome.Answered(false)))
         assertEquals(BackgroundTaskResult.FAILED, of(HeadlessOutcome.Failed(HeadlessRuns.APP_ERROR, "")))
         assertEquals(BackgroundTaskResult.SKIPPED, of(HeadlessOutcome.Failed("unauthenticated", "The session ended.")))
+        assertEquals(BackgroundTaskResult.SKIPPED, of(HeadlessOutcome.Failed(AppOpenFailure.UNTRUSTED_PACKAGE, "Its key was revoked as it ran.")))
         assertEquals(BackgroundTaskResult.TIMED_OUT, of(HeadlessOutcome.TimedOut(10_000, accepted = true)))
         assertEquals(BackgroundTaskResult.GONE, of(HeadlessOutcome.TimedOut(10_000, accepted = false)))
         assertEquals(BackgroundTaskResult.SKIPPED, of(HeadlessOutcome.TimedOut(9_999, accepted = true)))
