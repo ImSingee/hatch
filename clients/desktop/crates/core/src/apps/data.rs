@@ -16,8 +16,9 @@ const FORGOTTEN: &str = "accounts-forgotten-";
 pub const CACHE: &str = ".cache";
 
 /// Where the Desk's widgets keep what they save, `<App id>/<placement>/`
-/// each: NSH writes an engine's storage back whole, so no two engines share
-/// a directory. A name no App id takes, as [`CACHE`].
+/// each, so what one placement saves does not show in another. Whether two
+/// engines on one directory would lose entries was measured on iOS only (they
+/// do not). A name no App id takes, as [`CACHE`].
 pub const WIDGETS: &str = ".widgets";
 
 /// The directory of the account `user_id` signs in as on the instance

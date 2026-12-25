@@ -27,18 +27,20 @@ import {
   IconLayoutSidebar,
   IconLoader2,
   IconPlayerPlay,
+  IconPlus,
   IconRefresh,
   IconRocket,
   IconButton,
   IconX,
   ListDetailPage,
   NavStack,
+  Row,
   Toast,
   createNavStack,
   signal,
 } from '@hatch/ui';
 import type { BadgeProps, ListItemProps } from '@hatch/ui';
-import { sessionOf } from '../core/app-sessions';
+import { elsewhere, sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
 import { appPageUrl, shownApps, targetApp } from '../core/apps';
 import type { AppSummary, AppTarget } from '../core/apps';
@@ -99,6 +101,9 @@ export type AppActions = {
   /** Resolves whether the App closed: when the host could not close it,
    * it runs as before, and the user was told. */
   close: (app: AppSummary) => Promise<boolean>;
+  /** Starts the App afresh at `route` (`''` its home), as its live build:
+   * closed, then opened. One the host could not close runs as before. */
+  reload: (app: AppSummary, route?: string) => Promise<void>;
   showAgain: (app: AppSummary) => void;
   inBrowser: (app: Pick<AppSummary, 'slug'>) => void;
 };
@@ -294,18 +299,30 @@ export function appActions(
   ctx: Pick<Ctx, 'host' | 'instance'>,
   state: AppsState,
 ): AppActions {
+  const close = (app: AppSummary) =>
+    state.close(app).then(
+      () => true,
+      (error) => {
+        if (!isCancelled(error))
+          Toast.error(t('apps.closeFailed'), errorText(error));
+        return false;
+      },
+    );
   return {
     state,
     open: (app) => state.open(app),
-    close: (app) =>
-      state.close(app).then(
-        () => true,
-        (error) => {
-          if (!isCancelled(error))
-            Toast.error(t('apps.closeFailed'), errorText(error));
-          return false;
-        },
-      ),
+    close,
+    reload: async (app, route = '') => {
+      const closed = close(app);
+      // At once, so the App shows as opening. It waits for the close, and
+      // gives way when the host could not close the App.
+      state.open(app, route, async () => {
+        await state.refresh();
+        const live = untracked(state.apps).find((one) => one.id === app.id);
+        return { app: live ?? app, route };
+      });
+      await closed;
+    },
     showAgain: (app) => {
       state
         .showAgain(app)
@@ -360,6 +377,8 @@ export function Apps(props: {
    * takes either): kept until Apps takes it; `at` as `request`'s. */
   details?: () => { appId: string | null; at: number } | null;
   onDetails?: () => void;
+  /** Starts a chat with the Agent, which builds Apps. */
+  newApp: () => void;
 }) {
   const shared = props.apps();
   const nav = createNavStack<Route>([{ name: 'apps' }]);
@@ -433,6 +452,7 @@ export function Apps(props: {
             home={home}
             onAppShown={(shown) => appShown.set(shown)}
             details={(appId) => nav.push({ name: 'app', appId })}
+            newApp={props.newApp}
           />
         )
       }
@@ -451,6 +471,7 @@ function AppList(props: {
   home: () => number;
   onAppShown: (shown: boolean) => void;
   details: (appId: string) => void;
+  newApp: () => void;
 }) {
   const { state, actions, beside } = props;
   const { apps, departed, loading, loadFailed, sessions, icons, refresh } =
@@ -487,17 +508,24 @@ function AppList(props: {
   cleanup(() => {
     gone = true;
   });
-  const openWanted = (wanted: AppTarget): boolean => {
+  /** Whether the App asked for shows now. One that is not in the list, or
+   * not live in it, does only once the list was `read` for it: it may have
+   * been deployed since. */
+  const openWanted = (wanted: AppTarget, read: boolean): boolean => {
     const app = targetApp([...untracked(apps), ...untracked(departed)], wanted);
-    if (!app) return false;
+    if (!app || !(app.live || read)) return false;
     // A search that leaves it out would hide it.
     query.set('');
     selected.set(app.id);
-    // One that runs in a window of its own comes to the front, as Show
-    // again brings it; one that runs here is shown. Either stays where
-    // it is: the contract has no call to move a session to a route.
+    // The contract has no call to move a session to a route, so an App that
+    // runs starts again on another page than it was opened at. Asked for
+    // that page, or for none, one that runs in a window of its own comes to
+    // the front, as Show again brings it, and one that runs here is shown
+    // where it is, with what the user typed.
     const now = sessionOf(untracked(sessions), app.id);
-    if (
+    if (elsewhere(untracked(sessions), app.id, wanted.route))
+      void actions.reload(app, wanted.route);
+    else if (
       now?.kind === 'running' &&
       (now.presentation === 'external' || !state.hostApps?.attach)
     )
@@ -509,14 +537,23 @@ function AppList(props: {
     const wanted = props.request();
     if (!wanted || wanted.at === handled || loading()) return;
     handled = wanted.at;
-    if (untracked(() => openWanted(wanted))) return;
+    if (untracked(() => openWanted(wanted, false))) return;
     // Deployed or renamed since the list was read: once more, unless
     // something else is asked for or picked meanwhile.
     const before = untracked(selected);
-    void refresh().then(() => {
-      if (gone || untracked(props.request)?.at !== wanted.at) return;
-      if (untracked(selected) !== before) return;
-      if (openWanted(wanted)) return;
+    const passed = () =>
+      gone ||
+      untracked(props.request)?.at !== wanted.at ||
+      untracked(selected) !== before;
+    void refresh().then(async () => {
+      if (passed() || openWanted(wanted, true)) return;
+      // An old link names the slug the App had before it was renamed.
+      const renamed =
+        wanted.appId === null
+          ? await props.ctx.instance.app(wanted.slug).catch(() => null)
+          : null;
+      if (passed()) return;
+      if (renamed && openWanted({ ...wanted, appId: renamed.id }, true)) return;
       Toast.error(
         t('apps.openFailedTitle', { name: wanted.slug }),
         t('apps.error.notFound'),
@@ -576,6 +613,19 @@ function AppList(props: {
         ...(running || opening
           ? [
               'separator' as const,
+              ...(running
+                ? [
+                    {
+                      label: t('apps.reload'),
+                      icon: IconRefresh,
+                      onSelect: () => {
+                        if (untracked(beside.appId) !== app.id)
+                          selected.set(app.id);
+                        void actions.reload(app);
+                      },
+                    },
+                  ]
+                : []),
               {
                 label: running ? t('apps.close') : t('apps.cancelOpening'),
                 icon: IconX,
@@ -604,11 +654,18 @@ function AppList(props: {
     <ListDetailPage
       title={t('apps.title')}
       actions={
-        <IconButton
-          icon={IconRefresh}
-          label={t('apps.refresh')}
-          onPress={() => void refresh()}
-        />
+        <Row gap="xs">
+          <IconButton
+            icon={IconRefresh}
+            label={t('apps.refresh')}
+            onPress={() => void refresh()}
+          />
+          <IconButton
+            icon={IconPlus}
+            label={t('apps.newApp')}
+            onPress={props.newApp}
+          />
+        </Row>
       }
       search={{
         value: query(),
@@ -655,6 +712,7 @@ function AppList(props: {
                 icon: IconApps,
                 title: t('apps.emptyTitle'),
                 description: t('apps.emptyDescription'),
+                action: { label: t('apps.newApp'), onPress: props.newApp },
               }
       }
       renderItem={(app) => {

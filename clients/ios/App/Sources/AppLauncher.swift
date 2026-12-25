@@ -147,7 +147,7 @@ final class AppLauncher: AppSessionLauncher {
             themeJSON: { [weak self] in self?.themeJSON },
             unauthorized: { [weak self] in self?.unauthorized() },
             describe: { try? await client.describeApp(appId) },
-            navigate: { [leaves] slug, route in if !leaves(slug, route) { events.navigate(slug, route) } })
+            navigate: { [leaves] slug, route in leaves(slug, route) ? .opened : events.navigate(slug, route) })
         do {
             return try NativeAppRunner(
                 package: package, running: opened.running, app: opened.app, route: route, widget: widget, instance: origin,

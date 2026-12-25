@@ -7,7 +7,7 @@
 //! WebView2 has no window of ours to give it the mouse, so the engine's
 //! window passes that on. The keyboard is its own once it has the focus.
 
-use super::win_apps::{Slot, ended, host, leave_app, open_link, origin, parked};
+use super::win_apps::{Slot, ended, host, leave_app, on_screen, open_link, origin, parked};
 use super::win_dialog::{self, Answer, Dialog};
 use super::win_downloads;
 use hatch_desktop_core::apps::OpenFailure;
@@ -1341,6 +1341,11 @@ impl WebApp {
         match decision {
             Decision::Load => true,
             Decision::Block | Decision::Download => false,
+            Decision::External(_) | Decision::Link(_)
+                if !self.surface.borrow().leads_away(on_screen(&self.session)) =>
+            {
+                false
+            }
             Decision::External(url) => {
                 leave_app(&url);
                 false

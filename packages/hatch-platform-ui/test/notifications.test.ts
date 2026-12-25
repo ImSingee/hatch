@@ -247,7 +247,7 @@ const readState = (unreadCount: number): NotificationReadState => ({
 });
 
 function state(instance: Record<string, unknown>, token = () => 't1') {
-  const ctx = { instance, token } as unknown as Ctx;
+  const ctx = { host: {}, instance, token } as unknown as Ctx;
   return createNotifications(ctx, 'desktop');
 }
 
@@ -746,7 +746,28 @@ describe('the section state', () => {
     expect(vias).toEqual(['desktop', 'mobile', 'desktop', 'mobile']);
   });
 
-  it('follows the events again only once the host replaced a refused token', async () => {
+  // The host keeps a session whose refusal was not the instance's.
+  it('follows the events again after a while with a token the host kept', async () => {
+    vi.useFakeTimers();
+    let asked = 0;
+    const notifications = state({
+      followEvents: async (options: { signal: AbortSignal }) => {
+        asked += 1;
+        if (asked === 1) throw new UiError('unauthenticated', 'Refused.');
+        await new Promise((done) =>
+          options.signal.addEventListener('abort', done),
+        );
+      },
+    });
+    const stop = notifications.follow();
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(asked).toBe(1);
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(asked).toBe(2);
+    stop();
+  });
+
+  it('follows the events again at once when the host replaced a refused token', async () => {
     vi.useFakeTimers();
     let token = 't1';
     const tokens: string[] = [];

@@ -11,7 +11,14 @@ import {
   signal,
   untracked,
 } from 'nsh';
-import type { InputRef, JSX, PasteEvent, ViewRef } from 'nsh';
+import type {
+  Bounds,
+  InputRef,
+  JSX,
+  PasteEvent,
+  ScrollRef,
+  ViewRef,
+} from 'nsh';
 import { Button as BaseButton, Input } from 'nsh/base';
 import { Each, If } from '../core/control';
 import {
@@ -24,6 +31,7 @@ import {
   webRuntime,
 } from '../core/env';
 import { COMPOSER_MAX_HEIGHT } from '../core/metrics';
+import { rowScroll } from '../core/row-scroll';
 import { SurfaceContext } from '../core/surface';
 import { FOCUS_RING } from '../core/styles';
 import type { IconData } from '../core/types';
@@ -802,26 +810,61 @@ const CHIP_TEXT = byLook({
 /**
  * The attachments of a message being written, as a row of chips that
  * scrolls sideways: each with its icon, name, size or progress, and a
- * remove button. A failed one says why in red.
+ * remove button. A failed one says why in red, and comes into view.
  */
 export function AttachmentStrip(props: AttachmentStripProps): JSX.Element {
+  const scroll = rowScroll();
+  /** Where each chip sits in the row. */
+  const chips = new Map<string, { x: number; width: number }>();
+  const failed = new Set<string>();
+  /** The one that failed last, until its chip is laid out with its reason. */
+  const awaited = new Set<string>();
+  effect(() => {
+    const now = props.attachments
+      .filter((attachment) => attachment.error !== undefined)
+      .map((attachment) => attachment.id);
+    const fresh = now.filter((id) => !failed.has(id)).at(-1);
+    failed.clear();
+    for (const id of now) failed.add(id);
+    if (fresh === undefined) return;
+    awaited.clear();
+    awaited.add(fresh);
+    const chip = chips.get(fresh);
+    if (chip) scroll.center(chip, true);
+  });
   return (
     <Scroll
+      ref={(ref: ScrollRef) => scroll.bind(ref)}
       horizontal
       scrollbar={false}
       keyboardShouldPersistTaps="handled"
       class="self-stretch grow-0"
+      onLayout={(event) => scroll.sized(event.bounds.size.width)}
     >
-      <View role={UNNAMED_LIST} class="flex-row gap-2">
+      <View
+        role={UNNAMED_LIST}
+        class="flex-row items-start gap-2"
+        onLayout={(event) => scroll.filled(event.bounds.size.width)}
+      >
         <Each of={props.attachments} key={(attachment) => attachment.id}>
-          {(attachment) => (
-            <AttachmentChip
-              attachment={attachment()}
-              onRemove={props.onRemove}
-              removeLabel={props.removeLabel}
-              disabled={props.disabled}
-            />
-          )}
+          {(attachment) => {
+            const { id } = untracked(attachment);
+            cleanup(() => chips.delete(id));
+            return (
+              <AttachmentChip
+                attachment={attachment()}
+                onRemove={props.onRemove}
+                removeLabel={props.removeLabel}
+                disabled={props.disabled}
+                onPlace={(bounds) => {
+                  const chip = { x: bounds.origin.x, width: bounds.size.width };
+                  chips.set(id, chip);
+                  if (!awaited.delete(id)) return;
+                  scroll.center(chip, false);
+                }}
+              />
+            );
+          }}
         </Each>
       </View>
     </Scroll>
@@ -833,6 +876,7 @@ function AttachmentChip(props: {
   onRemove?: (id: string) => void;
   removeLabel?: (name: string) => string;
   disabled?: boolean;
+  onPlace: (bounds: Bounds) => void;
 }): JSX.Element {
   const failed = () => props.attachment.error !== undefined;
   const uploading = () => attachmentUploading(props.attachment);
@@ -843,6 +887,7 @@ function AttachmentChip(props: {
       : props.attachment.detail);
   return (
     <View
+      onLayout={(event) => props.onPlace(event.bounds)}
       class={`max-w-64 flex-row items-center gap-2 rounded-(--radius-md) border py-1.5 pl-2 pr-1 ${failed() ? 'border-danger bg-danger-tint' : 'border-hairline bg-card'}`}
     >
       <View
@@ -879,7 +924,7 @@ function AttachmentChip(props: {
           <If when={detail()}>
             {(text) => (
               <Text
-                class={`${CHIP_TEXT.detail} truncate ${failed() ? 'text-danger-strong' : 'text-muted-foreground'}`}
+                class={`${CHIP_TEXT.detail} ${failed() ? 'text-danger-strong' : 'text-muted-foreground truncate'}`}
               >
                 {text()}
               </Text>

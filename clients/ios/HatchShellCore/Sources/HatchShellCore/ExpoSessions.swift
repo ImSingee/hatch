@@ -13,8 +13,9 @@ public protocol LegacyKeychain {
 }
 
 /// The sessions the Expo app (`mobile/`) left in the Keychain when this app
-/// replaced it under the same identifier. They are never adopted: each
-/// session is revoked on its instance and its item deleted, with the rest of
+/// replaced it under the same identifier. The addresses of its instances are
+/// carried over (`origins`), each signed out; the sessions are never adopted:
+/// each is revoked on its instance and its item deleted, with the rest of
 /// that app's items, so no live session stays behind on a server with
 /// nothing on the device to end it.
 ///
@@ -41,6 +42,33 @@ public enum ExpoSessions {
 
     static func variants(_ service: String) -> [String] { ["\(service):no-auth", service, "\(service):auth"] }
 
+    /// The instances the Expo app knew, the one it showed first, for this
+    /// app's list. Throws when the Keychain cannot be read.
+    public static func origins(keychain: LegacyKeychain) throws -> [String] {
+        var origins: [String] = []
+        for origin in try written(keychain).compactMap(InstanceOrigin.normalize) where !origins.contains(origin) {
+            origins.append(origin)
+        }
+        return origins
+    }
+
+    /// The origins as the Expo app wrote them: the active one, then those it
+    /// used last.
+    private static func written(_ keychain: LegacyKeychain) throws -> [String] {
+        var active: [String] = [], recent: [String] = []
+        for service in variants(lists) {
+            for item in try keychain.items(service: service) {
+                if item.account == recentKey {
+                    let value = try? JSONSerialization.jsonObject(with: item.value)
+                    recent += (value as? [Any])?.compactMap { $0 as? String } ?? []
+                } else if item.account == activeKey, let origin = String(data: item.value, encoding: .utf8) {
+                    active.append(origin)
+                }
+            }
+        }
+        return active + recent
+    }
+
     /// Revokes and deletes what the Expo app left. A token whose instance
     /// did not answer stays for a later launch, unless this is the `last`
     /// attempt; a token whose instance is unknown cannot be revoked and is
@@ -48,19 +76,8 @@ public enum ExpoSessions {
     public static func retire(keychain: LegacyKeychain, client: InstanceClient, last: Bool = false) async throws
         -> Bool
     {
-        var origins: [String] = []
-        for service in variants(lists) {
-            for item in try keychain.items(service: service) {
-                if item.account == recentKey {
-                    let value = try? JSONSerialization.jsonObject(with: item.value)
-                    origins += (value as? [Any])?.compactMap { $0 as? String } ?? []
-                } else if item.account == activeKey, let origin = String(data: item.value, encoding: .utf8) {
-                    origins.append(origin)
-                }
-            }
-        }
         var byKey: [String: String] = [:]
-        for origin in origins {
+        for origin in try written(keychain) {
             for written in [origin, InstanceOrigin.normalize(origin)].compactMap({ $0 }) {
                 byKey[tokenPrefix + sha256(written)] = written
             }

@@ -35,6 +35,9 @@ public protocol ShellServices: AnyObject {
     func pushSet(_ origin: String, enabled: Bool) async -> [String: Any]
     /// Opens this app's notification settings.
     func pushOpenSettings() async -> Bool
+    /// `origin` no longer has these notifications: their pushes leave
+    /// Notification Center.
+    func notificationsDeleted(_ ids: Set<String>, from origin: String)
 }
 
 /// Answers the `hatch.host.*` calls of one engine of the platform UI, for
@@ -53,10 +56,12 @@ public final class PlatformEngineHost {
     /// The optional capabilities this host implements in every build;
     /// `announcements` only in one with a central server.
     public static let implemented: Set<HostContract.Capability> = [
-        .urlOpen, .appsOpen, .appsAttach, .appsClose, .widgets, .push, .sessionSignOut, .theme, .language, .licenses,
+        .urlOpen, .appsOpen, .appsAttach, .appsClose, .widgets, .push, .notificationsDeleted, .sessionSignOut, .theme, .language, .licenses,
         .instances, .instancesChoose, .links, .window, .downloads, .pages,
     ]
 
+    /// How many notifications one `notifications.deleted` names at most.
+    private static let mostDeleted = 100
     /// Calls this host does not serve yet: no engine gets them, whatever
     /// its role, and `hello` lists no capability for them.
     public static let notServed: Set<HostContract.Call> = [
@@ -65,6 +70,8 @@ public final class PlatformEngineHost {
     ]
 
     public let role: HostContract.Role
+    /// The check of the session that is out, and the token it asks about.
+    private var checking: (token: String, task: Task<Void, Never>)?
     private let instances: InstanceHost
     private let client: InstanceClient
     private weak var events: EngineEvents?
@@ -265,6 +272,11 @@ public final class PlatformEngineHost {
             return await services.pushSet(origin, enabled: enabled)
         case .pushOpenSettings:
             return ["opened": await services?.pushOpenSettings() ?? false]
+        case .notificationsDeleted:
+            let ids = (input["notificationIds"] as? [Any])?.compactMap { $0 as? String }
+                .prefix(Self.mostDeleted) ?? []
+            if let origin, !ids.isEmpty { services?.notificationsDeleted(Set(ids), from: origin) }
+            return nil
         case .cameraCapture, .consentsList, .consentsWithdraw, .standaloneGet, .standaloneCreate, .standaloneOpen,
             .standaloneRemove:
             throw Refusal(message: "\(call.rawValue) is not handled here.")
@@ -282,10 +294,18 @@ public final class PlatformEngineHost {
     /// compared once written the same way.
     private func sessionExpired(_ input: [String: Any]) {
         guard let origin, let token = input["token"] as? String,
-            let reported = (input["origin"] as? String).flatMap(InstanceOrigin.normalize), reported == origin,
-            instances.expire(origin: origin, token: token)
+            let reported = (input["origin"] as? String).flatMap(InstanceOrigin.normalize), reported == origin
         else { return }
-        instances.delegate?.instanceHost(start: .picker)
+        refused(token: token)
+    }
+
+    /// Something was refused the session's `token` with HTTP 401: the
+    /// platform UI's request, an App's call or open, a download. An App's
+    /// backend or a reverse proxy may have said it, so the instance is
+    /// asked; only its own refusal ends the session.
+    public func refused(token: String) {
+        guard running, let origin, instances.session(for: origin)?.token == token else { return }
+        Task { await checkSession() }
     }
 
     /// `session.signOut`: the App sessions (each with `apps.closed`
@@ -353,11 +373,21 @@ public final class PlatformEngineHost {
         events?.send(HostContract.Event.signInEnded.rawValue, ["attemptId": attemptId, "outcome": outcome])
     }
 
-    /// The app came back to the foreground: asks the instance whether the
-    /// session still stands. A refusal ends it (the picker starts); no
-    /// answer keeps it; a renamed user is sent along.
+    /// Asks the instance whether the session still stands: when the app
+    /// came back to the foreground, and when something was refused its token
+    /// (`refused`). A refusal ends it (the picker starts); no answer keeps
+    /// it; a renamed user is sent along. Who asks while a check of the same
+    /// token is out waits for that one.
     public func checkSession() async {
         guard running, let origin, let token = instances.session(for: origin)?.token else { return }
+        if let checking, checking.token == token { return await checking.task.value }
+        let task = Task { await check(origin, token: token) }
+        checking = (token, task)
+        await task.value
+        if checking?.token == token { checking = nil }
+    }
+
+    private func check(_ origin: String, token: String) async {
         let check = await client.checkSession(origin, token: token)
         guard running, instances.session(for: origin)?.token == token else { return }
         switch check {

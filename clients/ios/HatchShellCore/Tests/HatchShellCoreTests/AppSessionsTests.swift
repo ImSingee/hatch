@@ -47,6 +47,9 @@ final class AppSessionsTests: XCTestCase {
         /// The runner ends with this reason before the launch returns it,
         /// as a web App's page that dies right after it loaded.
         var endsAsItStarts: String?
+        /// The App opens another before the launch returns it; what it heard.
+        var movesOnAsItStarts = false
+        var movedOn: [OpenAppResult] = []
 
         func launch(_ request: AppOpenRequest, events: AppSessionEvents) async throws -> AppSessionRunner {
             launched.append(request)
@@ -69,6 +72,7 @@ final class AppSessionsTests: XCTestCase {
             runners.append(runner)
             self.events.append(events)
             if let reason = endsAsItStarts { events.end(reason) }
+            if movesOnAsItStarts { movedOn.append(events.navigate("notes", "")) }
             return runner
         }
     }
@@ -279,7 +283,7 @@ final class AppSessionsTests: XCTestCase {
         events.widget(.started)
         events.widget(.refreshable(true))
         events.widget(.refreshed(requestId: "r1", ok: false))
-        launcher.events[0].navigate("notes", "/n/1")
+        XCTAssertEqual(launcher.events[0].navigate("notes", "/n/1"), .opened)
         XCTAssertEqual(
             sent.map(\.0),
             [
@@ -294,8 +298,37 @@ final class AppSessionsTests: XCTestCase {
         XCTAssertEqual(sent[3].1["route"] as? String, "/n/1")
         // An ended session reports nothing more.
         sessions.close(sessionId: app)
-        launcher.events[0].navigate("notes", "")
+        XCTAssertEqual(launcher.events[0].navigate("notes", ""), .unavailable)
         XCTAssertEqual(sent.count, 4)
+    }
+
+    /// An App may move on as it opens, before it shows. Once the user saw
+    /// it, only while they see it: the UI hides a surface without a word.
+    func testAnAppOffScreenOpensNoOther() async {
+        launcher.movesOnAsItStarts = true
+        let app = id(await sessions.open(AppOpenRequest(appId: "a1")))!
+        XCTAssertEqual(launcher.movedOn, [.opened])
+        let events = launcher.events[0], runner = launcher.runners[0]
+        XCTAssertEqual(events.navigate("notes", ""), .opened)
+        XCTAssertEqual(sent.compactMap { $0.1["sessionId"] as? String }, [app, app])
+        for (onScreen, result) in [(true, OpenAppResult.opened), (false, .notInFront), (true, .opened)] {
+            runner.isOnScreen = onScreen
+            XCTAssertEqual(events.navigate("notes", ""), result)
+        }
+        sessions.setAppActive(false)
+        XCTAssertEqual(events.navigate("notes", ""), .notInFront)
+        XCTAssertEqual(sent.count, 4)
+    }
+
+    /// A widget is on the Desk or nowhere: it never moves on as it starts.
+    func testAWidgetOpensAnAppOnlyOnScreen() async {
+        launcher.movesOnAsItStarts = true
+        _ = await sessions.open(widget("a1", "p1"))
+        XCTAssertEqual(launcher.movedOn, [.notInFront])
+        XCTAssertEqual(launcher.events[0].navigate("notes", ""), .notInFront)
+        launcher.runners[0].isOnScreen = true
+        XCTAssertEqual(launcher.events[0].navigate("notes", ""), .opened)
+        XCTAssertEqual(sent.count, 1)
     }
 
     func testAnAttachBeforeItsSurfaceHasItsViewIdWaitsForIt() async {

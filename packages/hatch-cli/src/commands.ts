@@ -60,8 +60,9 @@ const definitions: readonly CliCommandDefinition[] = [
   },
   {
     path: ['app', 'get'],
-    usage: 'app get <id>',
-    description: 'Inspect an App.',
+    usage: 'app get <id-or-slug> [--by-address] [--json]',
+    description:
+      'Inspect an App. --by-address also finds the App by a slug it had before a rename, as an old /app/<slug> link does.',
   },
   {
     path: ['app', 'package'],
