@@ -17,7 +17,7 @@ mount(() => (
     {() =>
       shown() ? (
         <Image
-          source={leaf}
+          src={leaf}
           style={{ width: 80, height: 80 }}
           onLoad={() => said(true)}
           onError={() => said(false)}
