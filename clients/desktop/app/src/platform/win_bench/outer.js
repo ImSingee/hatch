@@ -1,5 +1,6 @@
 // The platform UI's part: a yellow header over surfaces with round corners,
-// side by side, and a red dialog over them all.
+// side by side, and a red dialog over them all. `strip`: a surface that clips
+// nothing, under a strip of the same parent, as the Apps screen has it.
 import { target } from 'nsh:rt';
 import { append, component, element, insert, prop, setup } from 'nsh:rt';
 import { host, mount, nativeComponent, signal } from 'nsh';
@@ -13,8 +14,10 @@ const Surface = nativeComponent('HatchAppSurface', { props: ['viewId'] });
 mount(() => {
   const views = signal(['v1']);
   const open = signal(false);
+  const strip = signal(false);
   host.on('views', (v) => views.set(v));
   host.on('dialog', (o) => open.set(o));
+  host.on('strip', (s) => strip.set(s));
   const say = (what) => host.post('said', what);
 
   const root = element('view');
@@ -32,9 +35,22 @@ mount(() => {
     borderRadius: 40,
     overflow: 'hidden',
   };
-  insert(row, () =>
-    views().map((viewId) => component(Surface, { viewId, style })),
-  );
+  insert(row, () => {
+    if (!strip())
+      return views().map((viewId) => component(Surface, { viewId, style }));
+    const pane = element('view');
+    prop(pane, 'style', { flex: 1 });
+    const bar = element('view');
+    prop(bar, 'style', { height: 40, backgroundColor: '#00ffff' });
+    prop(bar, 'onPress', () => say('strip'));
+    insert(pane, [
+      bar,
+      ...views().map((viewId) =>
+        component(Surface, { viewId, style: { flex: 1 } }),
+      ),
+    ]);
+    return pane;
+  });
   append(root, row);
   insert(root, [
     component(Dialog, {

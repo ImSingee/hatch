@@ -23,6 +23,7 @@ Expo app on a Simulator or device.
 | `NotificationService/` | The Notification Service Extension that decrypts pushes, shared with the Mobile app (its config plugin copies this file).                                                                                                                        |
 | `project.yml`          | The Xcode project, generated with xcodegen (`Hatch.xcodeproj` is not committed).                                                                                                                                                                 |
 | `scripts/build.sh`     | Fetches the NSH SDK, builds the built-in platform UI, generates the project and builds for the Simulator.                                                                                                                                        |
+| `.eas/`, `eas.json`, … | The TestFlight build on EAS (`docs/mobile-release.md`): its workflow, the Expo project it belongs to (`app.json`) and where it is submitted.                                                                                                     |
 
 The App runtime it embeds (`HatchAppCore`, `HatchAppRuntime`) still lives
 in `mobile/native/ios` and is referenced from there.

@@ -338,8 +338,17 @@ class UrlConnectionTransport : HttpTransport {
     }
 }
 
-/** A failed platform request: a Connect code and the platform's own (`APP_NOT_NATIVE`). */
-class PlatformException(val code: String, val publicCode: String? = null, message: String) : Exception(message)
+/**
+ * A failed platform request: a Connect code and the platform's own
+ * (`APP_NOT_NATIVE`). [guessed]: the answer held no error of the instance's,
+ * so [code] only stands for its HTTP status. A proxy in front of the
+ * instance answers like that, with a 404 while the instance restarts.
+ */
+class PlatformException(val code: String, val publicCode: String? = null, message: String, val guessed: Boolean = false) :
+    Exception(message) {
+    /** The instance itself said [code]. */
+    fun says(code: String): Boolean = !guessed && this.code == code
+}
 
 /** An answer longer than its request takes ([HttpRequest.maxBodyBytes]); [prefix] is what was read of it. */
 class ResponseTooLargeException(val prefix: ByteArray) : IOException("The response is too large.")
@@ -446,10 +455,12 @@ class PlatformClient(
             val publicCode =
                 (error["details"] as? List<*>)
                     ?.firstNotNullOfOrNull { ((it as? Map<*, *>)?.get("debug") as? Map<*, *>)?.get("code") as? String }
+            val code = error["code"] as? String
             return PlatformException(
-                error["code"] as? String ?: HostBridge.codeForStatus(status),
+                code ?: HostBridge.codeForStatus(status),
                 publicCode,
                 error["message"] as? String ?: "HTTP $status",
+                guessed = code == null,
             )
         }
 

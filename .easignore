@@ -1,4 +1,5 @@
-# EAS archives the monorepo root. Include only the mobile build inputs.
+# EAS archives the monorepo root. Include only what the iOS client's archive
+# (clients/ios, docs/mobile-release.md) is built from, and the Expo app.
 /*
 !/package.json
 !/pnpm-lock.yaml
@@ -8,15 +9,13 @@
 /packages/*
 !/packages/hatch-platform-api
 !/packages/hatch-design-tokens
+# The platform UI the iOS client ships, and the SDK sources it builds from.
+!/packages/hatch-platform-ui
+!/sdk-internal
 !/patches
-# The Notification Service Extension's source, which the iOS client shares.
 !/clients
 /clients/*
 !/clients/ios
-/clients/ios/*
-!/clients/ios/NotificationService
-/clients/ios/NotificationService/*
-!/clients/ios/NotificationService/NotificationService.swift
 !/public
 /public/*
 !/public/logo512.png
@@ -24,6 +23,18 @@
 # .easignore replaces nested .gitignore files; keep generated native projects,
 # local credentials, and development artifacts out of the upload explicitly.
 node_modules/
+clients/ios/build/
+clients/ios/Hatch.xcodeproj/
+mobile/native/cli/
+mobile/native/ios/vendor/
+mobile/native/android/
+packages/hatch-platform-ui/.hatch/
+packages/hatch-platform-ui/nsh.json
+packages/hatch-platform-ui/app/tsconfig.json
+packages/hatch-platform-ui/app/dev/*.gen.ts
+**/.build/
+**/.swiftpm/
+**/.nsh/
 mobile/ios/
 mobile/android/
 mobile/.expo/

@@ -143,6 +143,9 @@ hatch app deployments logs <id-or-slug> <deployment-id> --follow
 hatch app deployments cancel <id-or-slug> <deployment-id> --yes --json
 hatch app rollback <id-or-slug> --version 1 --json
 hatch app rename <id-or-slug> --slug <new-slug> --json
+hatch app archive <id-or-slug> --json
+hatch app unarchive <id-or-slug> --json
+hatch app delete <id-or-slug> --delete-all-data --json
 ```
 
 `--workdir` resolves relative checkout paths (default cwd); no `chdir` to the
@@ -277,6 +280,24 @@ is rejected with `workspace_instance_mismatch`.
   letters, digits and hyphens, starting with a letter or digit) exit 2 with
   `invalid_arguments` before any request. A slug another App holds exits 6
   with `APP_SLUG_TAKEN`.
+- **Archive:** `app archive <id-or-slug>` takes an App out of use and keeps
+  everything it has; `app unarchive <id-or-slug>` brings it back at its
+  current deployment (`AppService/ArchiveApp`, `UnarchiveApp`, as the manage
+  page does). Unarchiving does not start the backend: the next request does,
+  or `app backend start`. Deploying or rolling back an archived App also
+  brings it back. Output: `{id, slug, status, changed}`; `changed` is false
+  when the App already was in that state.
+- **Delete:** `app delete <id-or-slug> --delete-all-data` permanently removes
+  the App with its source, deployments, databases and stored files
+  (`AppService/DeleteApp`); `hatch help app delete` lists everything that goes
+  and what stays. Without the flag, also with `--yes`, it exits 2 before any
+  request. The App is archived first; when its Data Table database cannot be
+  dropped the command fails, the App stays archived and the command can be
+  run again. Output: `{id, slug, name}` of the deleted App.
+
+  All three wait for a release in progress, so `--timeout` defaults to 300s.
+  After `outcome_unknown` run `app get <id>`: `NOT_FOUND` means the App was
+  deleted, otherwise `status` tells whether it is archived.
 
 ### Plain Git
 
@@ -480,7 +501,8 @@ description); follow a group's `path` to list its commands.
 `--json` writes a single JSON result or `{ok:false,error:{code,message}}` to
 stdout; progress/device instructions use stderr. Branch on code, not prose.
 Secrets are redacted; raw exception/auth response diagnostics are not printed.
-Auth timeout defaults: login 600s, status/logout 15s; lifecycle requests 30s,
+Auth timeout defaults: login 600s, status/logout 15s; lifecycle requests 30s
+(300s for `app archive`, `unarchive` and `delete`),
 push and deploy 600s. Git source transfers in `clone` / `update` get 300s by
 default and exactly `--timeout` when it is given. `--timeout` accepts at most
 3600s; subprocess preparation is bounded. Git transfer errors: `non_fast_forward` (6), `git_remote_not_found`
@@ -966,8 +988,10 @@ is never before the time of the answer; `updatedAt` is when it changed).
 at most 100). `app glance end` ends an active activity on every signed-in iOS
 device that holds its update token, and prints `{ activity, delivery }` with
 `delivery.ios` `{ devices, sent, failed }` and `delivery.android` `unsupported`
-(Android has no Live Activity). Ending needs no grant. Device tokens are never
-printed.
+(nothing is pushed to Android; its app shows the end when it next reads the
+App's activities, and removes the notification 15 minutes after it, or 8 hours
+after the activity started if that is sooner). Ending
+needs no grant. Device tokens are never printed.
 
 Errors: a missing App or activity id, a malformed activity id or cursor, an
 unknown `--state`, a `--limit` outside 1-100, `--state` outside `activities`
