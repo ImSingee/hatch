@@ -700,7 +700,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
                 ? now.token
                 : session.token;
             };
-            const expired = oncePerToken((refused) =>
+            const expired = reportTogether((refused) =>
               host.sessionExpired({ origin: session.origin, token: refused }),
             );
             return host.hello.app ? (
