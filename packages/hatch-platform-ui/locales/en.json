@@ -342,6 +342,7 @@
       "notFound": "This App no longer exists, or you cannot open it.",
       "notDeployed": "This App has no live deployment.",
       "unsupportedRuntime": "This app cannot show this kind of App. Open it in your browser instead.",
+      "noWebView": "This App needs Microsoft Edge WebView2, which this computer does not have. Get it from developer.microsoft.com/microsoft-edge/webview2 and start Hatch again, or open the App in your browser.",
       "packageUnavailable": "The App could not be downloaded. Check your connection and try again.",
       "pageRefused": "Another site answered in place of the App, such as a sign-in page in front of the instance. Open it in your browser instead.",
       "untrustedPackage": "The App failed its signature check, so it was not started.",

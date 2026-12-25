@@ -94,9 +94,6 @@ function darkSchemeRamp(theme: ResolvedTheme): MantineColorsTuple {
   ]);
 }
 
-/** Tile fills for monogram glyphs; every one carries white text at AA. */
-export const TILE_COLORS: readonly string[] = tokens.tiles;
-
 const CONTAINER_SIZES: Record<string, string> = {
   xxs: rem(200),
   xs: rem(300),
