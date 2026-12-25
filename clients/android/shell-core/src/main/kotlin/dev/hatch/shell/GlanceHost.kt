@@ -141,6 +141,9 @@ class GlanceHost(
 
     /** Counts what is read, to tell which of two answers is the later one. */
     private var clock = 0
+
+    /** One choice at a time: a widget moves between instances in several steps. */
+    private val placing = Mutex()
     private val mutableViews = MutableStateFlow<Map<Int, GlanceWidgetView>>(emptyMap())
     private val loading: Deferred<Unit> =
         scope.async {
@@ -221,35 +224,37 @@ class GlanceHost(
      */
     suspend fun place(id: Int, choice: GlanceChoice): Boolean {
         loaded()
-        val user = choice.account
-        if (!holds(choice)) return false
-        // Taken from the instance it leaves first, on the device too: one stopped half way is nobody's, never two instances'.
-        for ((origin, line) in lines.toMap() - choice.origin) {
-            val here = line.state?.placements?.containsKey(id) == true
-            if (here) change(origin) { it.without(setOf(id)) }
-            if (here || line.unsaved) save(origin)
+        return placing.withLock {
+            val user = choice.account
+            if (!holds(choice)) return@withLock false
+            // Taken from the instance it leaves first, on the device too: one stopped half way is nobody's, never two instances'.
+            for ((origin, line) in lines.toMap() - choice.origin) {
+                val here = line.state?.placements?.containsKey(id) == true
+                if (here) change(origin) { it.without(setOf(id)) }
+                if (here || line.unsaved) save(origin)
+            }
+            if (!holds(choice)) return@withLock false
+            change(choice.origin) { kept ->
+                val state = kept.takeIf { it.user == user } ?: GlanceState(choice.origin, user)
+                val content = state.apps[choice.app.id]
+                state.copy(
+                    placements = state.placements + (id to GlancePlacement(choice.app.id, choice.widget.id)),
+                    apps =
+                        state.apps +
+                            (choice.app.id to
+                                GlanceAppContent(
+                                    choice.app.name,
+                                    choice.app.slug,
+                                    content?.documents.orEmpty() + (choice.widget.id to choice.widget.document),
+                                )),
+                    refused = state.refused - choice.app.id,
+                )
+            }
+            save(choice.origin)
+            // The theme, and anything that changed while the user chose.
+            scope.launch { sync(choice.origin) }
+            true
         }
-        if (!holds(choice)) return false
-        change(choice.origin) { kept ->
-            val state = kept.takeIf { it.user == user } ?: GlanceState(choice.origin, user)
-            val content = state.apps[choice.app.id]
-            state.copy(
-                placements = state.placements + (id to GlancePlacement(choice.app.id, choice.widget.id)),
-                apps =
-                    state.apps +
-                        (choice.app.id to
-                            GlanceAppContent(
-                                choice.app.name,
-                                choice.app.slug,
-                                content?.documents.orEmpty() + (choice.widget.id to choice.widget.document),
-                            )),
-                refused = state.refused - choice.app.id,
-            )
-        }
-        save(choice.origin)
-        // The theme, and anything that changed while the user chose.
-        scope.launch { sync(choice.origin) }
-        return true
     }
 
     private fun holds(choice: GlanceChoice): Boolean =

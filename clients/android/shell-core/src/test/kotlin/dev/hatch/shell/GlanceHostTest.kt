@@ -4,6 +4,7 @@ import dev.hatch.app.core.PlatformException
 import java.io.File
 import java.io.IOException
 import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,6 +15,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -100,7 +102,7 @@ class GlanceHostTest {
     private val refused = mutableListOf<String>()
     private var time = 1_800_000_000_000L
 
-    private fun TestScope.host(vararg origins: String = arrayOf(ORIGIN)) =
+    private fun TestScope.host(vararg origins: String = arrayOf(ORIGIN), io: CoroutineContext = coroutineContext[ContinuationInterceptor]!!) =
         GlanceHost(
             GlanceFiles(directory),
             backgroundScope,
@@ -109,7 +111,7 @@ class GlanceHostTest {
             system,
             { _, token -> refused += token },
             now = { time },
-            io = coroutineContext[ContinuationInterceptor]!!,
+            io = io,
         )
 
     private fun document(text: String) = mapOf("v" to 1, "layouts" to mapOf("small" to mapOf("type" to "text", "text" to text)))
@@ -523,6 +525,21 @@ class GlanceHostTest {
         assertTrue(host.place(7, choice))
         assertEquals(1, kept().split("\"placements\":[{").size - 1)
         assertEquals(OTHER, host.placement(7)?.first)
+    }
+
+    @Test
+    fun `of two choices made at once for a widget the later one is kept`() = runTest {
+        widgetApp()
+        val third = "https://third.example.test"
+        // Writes on a dispatcher of their own, so that a choice waits for its writes as on a device.
+        val host = host(ORIGIN, OTHER, third, io = StandardTestDispatcher(testScheduler))
+        // The first choice's instance is looked at before the one the widget leaves.
+        host.sync(OTHER)
+        host.placeFirst()
+        val (first, second) = host.choices(listOf(OTHER, third)).map { it.choices.first() }
+        listOf(async { host.place(7, first) }, async { host.place(7, second) }).forEach { assertTrue(it.await()) }
+        assertEquals(1, kept().split("\"placements\":[{").size - 1)
+        assertEquals(third, host.placement(7)?.first)
     }
 
     @Test
