@@ -920,7 +920,10 @@ instance.
 Capability `push`. Push belongs to the device: the host holds the system
 permission, the push token and this device's registration with the
 instance (`NotificationService.RegisterDevice`, bound to its native login
-session), as the Mobile app does. The UI shows the switch, the system's
+session), as the Mobile app does. An app built under its own bundle id sends
+that id with the registration (`apns_topic`), since it picks the instance's
+APNs key ([notifications.md](notifications.md#keys-for-other-ios-apps)). The UI
+shows the switch, the system's
 answer and this device's name on the instance; which notifications reach
 the device is set with routes on the web. Without the capability, the
 Notifications settings say that push is not available in this app.

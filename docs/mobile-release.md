@@ -71,6 +71,10 @@ Do not revoke credentials that work. A local `.p8`, `.p12` or
 The shared APNs keys the instances use are separate from all this: see
 `docs/notifications.md`.
 
+A build under another bundle ID cannot use those shared keys, which Apple limits
+to `app.hatch.mobile`. Its instance needs an APNs key of the team that signs it:
+see "Keys for other iOS apps" in `docs/notifications.md`.
+
 ## The Android APK
 
 `app.hatch.mobile.next` is signed with the user's own key, which is in neither

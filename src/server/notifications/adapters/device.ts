@@ -10,7 +10,6 @@ import {
   type ApnsSendRequest,
   type ApnsSendResult,
 } from '../apns/client';
-import { getApnsCredentials } from '../apns/credentials';
 import {
   MAX_ANSWERED_SUMMARY,
   RECALLED_TITLE,
@@ -19,6 +18,7 @@ import {
   type PushPriority,
   type PushReply,
 } from '../apns/payload';
+import { apnsSender, loadApnsCredentials } from '../apns/store';
 import {
   notificationSourceId,
   notificationText,
@@ -239,24 +239,11 @@ export function createDeviceAdapter(
       };
     }
 
-    let credentials;
-    try {
-      credentials = getApnsCredentials();
-    } catch (error) {
-      return {
-        kind: 'fail',
-        error: `APNs is misconfigured: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      };
-    }
-    const key = credentials.keys[destination.apnsEnvironment];
-    if (!credentials.teamId || !key) {
-      return {
-        kind: 'fail',
-        error: `No APNs ${destination.apnsEnvironment} key is configured on this instance.`,
-      };
-    }
+    const sender = apnsSender(await loadApnsCredentials(), {
+      topic: destination.apnsTopic,
+      environment: destination.apnsEnvironment,
+    });
+    if ('error' in sender) return { kind: 'fail', error: sender.error };
 
     const payload = buildEncryptedApnsPayload(
       decryptDeviceKey(destination.id, destination.e2eKeyCiphertext),
@@ -274,9 +261,7 @@ export function createDeviceAdapter(
     try {
       result = await send({
         origin: origins[destination.apnsEnvironment],
-        teamId: credentials.teamId,
-        key,
-        topic: credentials.topic,
+        ...sender,
         deviceToken: destination.apnsToken,
         payload,
         collapseId: notification.id,
@@ -291,17 +276,17 @@ export function createDeviceAdapter(
       };
     }
     if (result.reason === 'ExpiredProviderToken') {
-      invalidateProviderToken(credentials.teamId, key);
+      invalidateProviderToken(sender.teamId, sender.key);
     }
     const outcome = classifyApnsResult(result);
-    // The verdict is about the token we sent; the phone may have registered a
-    // new one on this destination while the request was in flight.
+    // The verdict is about the token and app we sent; the phone may have
+    // registered others on this destination while the request was in flight.
     return outcome.destination
       ? {
           ...outcome,
           destination: {
             ...outcome.destination,
-            ifApnsToken: destination.apnsToken,
+            ifApns: { token: destination.apnsToken, topic: sender.topic },
           },
         }
       : outcome;
