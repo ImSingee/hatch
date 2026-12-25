@@ -572,8 +572,7 @@ so a shell without widgets never refuses a call from an App session.
   `ios` or `android` when the web player runs inside the Mobile app (its
   WebView opens `/app/<slug>/embed/?platform=<os>`), and `macos` or
   `windows` inside the desktop app, whose web views load the page the same way.
-  (The web Desk's App surfaces still add `?platform=macos` for installed copies
-  of the earlier macOS app, by its `HatchDesktop` user agent token.) The player
+  The player
   passes the value on (any other value is dropped). `@hatch/ui` takes that
   platform's look from it; NSH's own `platform.os` wins in a native NSH host,
   and a browser (phones and Macs included) keeps the web look. When the page
@@ -694,8 +693,7 @@ then use only that port (`sdk-internal/app/src/native-surface.ts`):
 
 The Desk's native widget cards use the same channel
 (`src/components/dashboard/native-widget-frame.ts`): each card's frame loads
-`/app/<slug>/embed/?surface=widget:<id>` (plus `&platform=macos` in
-installed copies of the earlier macOS app), sends `init` with the card's units
+`/app/<slug>/embed/?surface=widget:<id>` , sends `init` with the card's units
 and `widget-units` when they change, offers a refresh only after
 `widget-refreshable { supported: true }` and shows it running until the
 matching `widget-refreshed`. A card loads its frame only while it is on screen

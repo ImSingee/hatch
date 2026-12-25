@@ -61,7 +61,7 @@ type AppPin = { appId: string; appSlug: string; entryHash: string | null };
  * App is; an App pinned several times marks only the pin whose entry point
  * matches the open route.
  */
-export function isAppPinOpen(
+function isAppPinOpen(
   pin: AppPin,
   pins: readonly AppPin[],
   openItems: readonly DockOpenItem[],

@@ -207,18 +207,8 @@ export type TranslationResource = {
   'library.pinToDock': 'Pin to dock';
   'library.continueWithAgent': 'Continue with the Agent';
   'desktop.skipToContent': 'Skip to content';
-  'desktop.sidebar': 'Sidebar';
-  'desktop.search': 'Search';
   'desktop.primary': 'Primary';
-  'desktop.appsHeading': 'Apps';
-  'desktop.pinnedApps': 'Pinned apps';
-  'desktop.pinHint': 'Pin apps from All apps';
-  'desktop.accountFallback': 'Account';
   'desktop.runnerOffline': 'Runner offline';
-  'desktop.runnerAttention': 'Runner needs attention';
-  'desktop.runnersOnline_one': '{{count}} runner online';
-  'desktop.runnersOnline_other': '{{count}} runners online';
-  'desktop.runnerStatus': 'Agent Runner status';
   'api.stream': 'stream';
   'api.methods_one': '{{count}} method';
   'api.methods_other': '{{count}} methods';
@@ -2352,7 +2342,4 @@ export type TranslationResource = {
   'notifications.versions.openRecalled': 'View original';
   'notifications.versions.sectionTitle': 'Version history';
   'notifications.versions.loadFailed': 'Couldn’t load earlier versions.';
-  'desktop.nativeApp.failed': 'This App could not start: {{message}}';
-  'desktop.nativeApp.runtimeOutdated': 'This App needs a newer version of the Hatch app (NSH runtime {{needs}}; this app has {{runtime}}). Update Hatch to open it.';
-  'desktop.pinApp': 'Pin to sidebar';
 };
