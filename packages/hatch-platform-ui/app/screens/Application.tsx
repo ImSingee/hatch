@@ -177,7 +177,11 @@ export function ApplicationSection(props: {
                     ? t('application.removing')
                     : t('application.remove')
                 }
-                description={t('application.removeDescription')}
+                description={
+                  props.app.name
+                    ? t('application.removeDescription')
+                    : undefined
+                }
                 disabled={own.busy() !== null}
                 onPress={() => void own.remove()}
               />
