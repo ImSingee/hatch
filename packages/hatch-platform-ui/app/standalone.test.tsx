@@ -60,6 +60,8 @@ function start(options: {
   phone?: { permission: string; enabled?: boolean };
   /** The system does not say what it allows. */
   pushFails?: boolean;
+  /** The instance does not answer a change of notifications. */
+  pushRefused?: boolean;
   /** What this device kept from before. */
   storage?: Record<string, string>;
 }): Promise<App> {
@@ -117,6 +119,8 @@ function start(options: {
           return { ...push };
         },
         'hatch.host.push.set': (request: unknown) => {
+          if (options.pushRefused)
+            return { error: { code: 'registration_failed', message: '' } };
           push.enabled = (request as { enabled: boolean }).enabled;
           push.permission = 'granted';
           return { ...push };
@@ -291,7 +295,7 @@ test('shows Settings over the App on a phone, which keeps running', async () => 
   await app.waitUntil(() => calls(app, 'push.set').length === 1);
   expect(calls(app, 'push.set')).toEqual([{ enabled: true }]);
   await app.waitFor(
-    'text:Settings are behind a long press on the Seed swap icon.',
+    'text:Settings are behind a long press on this app’s icon.',
   );
   // The App has the whole screen.
   expect(app.shows('label:Settings')).toBe(false);
@@ -326,7 +330,7 @@ test('shows Settings over the App on a phone, which keeps running', async () => 
 test('asks nothing of a user who does not allow notifications', async () => {
   const app = await start({ phone: { permission: 'denied' } });
   await app.waitFor(
-    'text:Settings are behind a long press on the Seed swap icon.',
+    'text:Settings are behind a long press on this app’s icon.',
   );
   expect(calls(app, 'push.set')).toEqual([]);
 });
@@ -334,7 +338,7 @@ test('asks nothing of a user who does not allow notifications', async () => {
 test('says where Settings is although notifications fail', async () => {
   const app = await start({ phone: { permission: 'prompt' }, pushFails: true });
   await app.waitFor(
-    'text:Settings are behind a long press on the Seed swap icon.',
+    'text:Settings are behind a long press on this app’s icon.',
   );
 });
 
@@ -394,6 +398,41 @@ test('says why there is no App in the middle of the screen', async () => {
   }
 });
 
+test('brings the App back when Reload is pressed over Settings', async () => {
+  let version = 4;
+  const app = await start({
+    own: () => ({ status: 'deployed', version }),
+    phone: { permission: 'denied' },
+    still: true,
+  });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.host.send('hatch.host.command', { command: 'settings' });
+  await app.waitFor('text:Signed in as');
+  version = 5;
+  await app.clock?.runFor(30_000);
+  await app.waitFor('text:A new version of Seed swap is available');
+  await app.press('text:Reload');
+  await app.waitUntil(() => calls(app, 'apps.open').length === 2);
+  expect(app.shows('text:Signed in as')).toBe(false);
+});
+
+test('keeps what the user chose, whether the instance answers or not', async () => {
+  for (const pushRefused of [false, true]) {
+    const app = await start({
+      phone: { permission: 'granted', enabled: true },
+      pushRefused,
+    });
+    await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+    await app.host.send('hatch.host.command', { command: 'settings' });
+    await app.press('text:Notifications');
+    await app.press('label:Push notifications from this instance');
+    await app.waitUntil(() => calls(app, 'push.set').length === 1);
+    expect(calls(app, 'push.set')).toEqual([{ enabled: false }]);
+    // The host finishes it later: the next start must not undo it.
+    await app.waitUntil(() => app.storage()['standalone.push.u1'] === 'off');
+  }
+});
+
 test('leaves notifications off that this user turned off', async () => {
   const app = await start({
     phone: { permission: 'granted' },
@@ -404,6 +443,6 @@ test('leaves notifications off that this user turned off', async () => {
   await app.waitFor('text:Signed in as');
   expect(calls(app, 'push.set')).toEqual([]);
   expect(
-    app.shows('text:Settings are behind a long press on the Seed swap icon.'),
+    app.shows('text:Settings are behind a long press on this app’s icon.'),
   ).toBe(false);
 });

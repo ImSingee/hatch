@@ -724,7 +724,7 @@
     "goneTitle": "%{name} isn’t on your instance",
     "goneDescription": "It may have been deleted, or your account cannot open it.",
     "settings": "Settings",
-    "settingsNote": "Settings are behind a long press on the %{name} icon.",
+    "settingsNote": "Settings are behind a long press on this app’s icon.",
     "signedInAs": "Signed in as",
     "signOutDescription": "%{name} closes, and this device is signed out of %{address}.",
     "notificationsNote": "This device gets every notification from %{name}, and no others."

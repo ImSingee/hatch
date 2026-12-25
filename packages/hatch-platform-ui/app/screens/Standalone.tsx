@@ -88,15 +88,15 @@ export function StandaloneSignIn(props: {
 const pushKey = (userId: string) => `standalone.push.${userId}`;
 const NOTED = 'standalone.settingsNoted';
 
-/** The host's push for Settings, which keeps what the user chose there. */
+/** The host's push for Settings, which keeps what the user chose there, also
+ * when the instance does not answer: the host turns notifications off later
+ * then, and the next start must not turn them on again. */
 function keepingChoice(push: HostPush, userId: string): HostPush {
   return {
     ...push,
     async set(enabled) {
-      const answer = await push.set(enabled);
-      if (!('error' in answer))
-        await Storage.setItem(pushKey(userId), enabled ? 'on' : 'off');
-      return answer;
+      await Storage.setItem(pushKey(userId), enabled ? 'on' : 'off');
+      return push.set(enabled);
     },
   };
 }
@@ -104,7 +104,7 @@ function keepingChoice(push: HostPush, userId: string): HostPush {
 /** On a phone, once the App runs. Its notifications are on unless this user
  * turned them off, also after signing in again; the system asks the user the
  * first time. Then, once: where Settings is, as nothing on screen shows it. */
-async function welcome(host: HostApi, userId: string, name: string) {
+async function welcome(host: HostApi, userId: string) {
   const { push } = host;
   try {
     if (push && (await Storage.getItem(pushKey(userId))) !== 'off') {
@@ -116,7 +116,7 @@ async function welcome(host: HostApi, userId: string, name: string) {
     console.warn(`platform-ui: notifications not on: ${String(error)}`);
   }
   if (await Storage.getItem(NOTED)) return;
-  Toast.show({ title: t('standalone.settingsNote', { name }), duration: 12 });
+  Toast.show({ title: t('standalone.settingsNote'), duration: 12 });
   await Storage.setItem(NOTED, '1');
 }
 
@@ -201,7 +201,10 @@ function createStandalone(
         title: t('standalone.newVersion', { name: now.name }),
         action: {
           label: t('standalone.reload'),
-          onPress: () => void reload(),
+          onPress: () => {
+            toApp();
+            void reload();
+          },
         },
         // Later there is Reload in the menu (on a phone, behind the app's
         // icon), or the next start.
@@ -275,7 +278,7 @@ export function Standalone(props: {
   effect(() => {
     if (welcomed || !running() || !host.commands) return;
     welcomed = true;
-    welcome(host, props.session.user.id, own.name).catch((error) =>
+    welcome(host, props.session.user.id).catch((error) =>
       console.warn(`platform-ui: no welcome: ${String(error)}`),
     );
   });

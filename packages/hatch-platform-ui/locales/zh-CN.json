@@ -724,7 +724,7 @@
     "goneTitle": "你的实例上没有 %{name}",
     "goneDescription": "它可能已被删除，或你的账号无法打开它。",
     "settings": "设置",
-    "settingsNote": "长按 %{name} 的图标即可打开设置。",
+    "settingsNote": "长按此应用的图标即可打开设置。",
     "signedInAs": "登录账户",
     "signOutDescription": "%{name} 会关闭，这台设备将退出 %{address}。",
     "notificationsNote": "这台设备会收到 %{name} 的所有通知，不会收到其他 App 的通知。"
