@@ -18,12 +18,20 @@ final class HeadlessApps: HeadlessEngineLauncher {
 
     private unowned let host: HatchHost
     private var engines: [String: HeadlessEngines] = [:]
+    private var packages: [String: HeadlessPackages] = [:]
 
     init(host: HatchHost) { self.host = host }
 
     /// The instance's session ends: so do its engines and their runs.
     func endAll(_ origin: String) {
         engines[origin]?.endAll(code: "unauthenticated", message: "This session ended.")
+    }
+
+    /// The instance revoked a key: the engines whose package `revoked`
+    /// refuses end.
+    func endRevoked(_ origin: String, _ revoked: @escaping (RunningPackage) async -> Bool) {
+        guard let packages = packages[origin] else { return }
+        Task { await packages.endRevoked(revoked) }
     }
 
     nonisolated func start(
@@ -50,12 +58,17 @@ final class HeadlessApps: HeadlessEngineLauncher {
         }
         let owner = engines[origin] ?? HeadlessEngines()
         engines[origin] = owner
-        let engine = HeadlessEngine(owner: owner, failed: failed)
+        let packages = packages[origin] ?? HeadlessPackages()
+        self.packages[origin] = packages
+        let engine = HeadlessEngine(owner: owner, packages: packages, failed: failed)
+        let revocations = packages.revocations
         do {
             let transport = host.transport
             let client = PlatformClient(origin: apps.url, credential: { apps.token }, transport: transport)
-            let (opened, app) = try await apps.packages.openHeadless(
+            let (opened, app, runs) = try await apps.packages.openHeadless(
                 appId, capability: capability, source: AppLauncher.Source(client: client))
+            engine.runs(runs)
+            guard !(await packages.isRevoked(runs, since: revocations)) else { throw AppOpenFailure.revokedAsItStarted }
             guard let package = opened.handle as? NshPackage else {
                 throw AppOpenFailure(AppOpenFailure.untrustedPackage, "The package was not opened by NSH.")
             }
@@ -128,13 +141,25 @@ private final class HeadlessEngine: HeadlessEngineHandle {
     private var view: NshAppView?
     private var token: TokenBox?
     private var life: HeadlessEngines.Engine!
+    private let packages: HeadlessPackages
+    private var kept: UUID?
 
-    init(owner: HeadlessEngines, failed: @escaping HeadlessEngineFailure) {
+    init(owner: HeadlessEngines, packages: HeadlessPackages, failed: @escaping HeadlessEngineFailure) {
+        self.packages = packages
         // Held until released: then the view goes, and the engine with it.
         life = owner.begin(failed: failed) {
+            if let kept = self.kept { packages.remove(kept) }
             self.token?.value = nil
             self.view?.onError = nil
             self.view = nil
+        }
+    }
+
+    /// Ends with `package`, once its key is revoked.
+    func runs(_ package: RunningPackage) {
+        guard running else { return }
+        kept = packages.add(package) { [weak self] in
+            self?.life.end(code: AppOpenFailure.untrustedPackage, message: "The App's package was revoked.")
         }
     }
 

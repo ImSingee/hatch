@@ -56,8 +56,11 @@ class AppPackages(
      */
     private val trustChanged: () -> Unit = {},
 ) {
-    /** An opened package (the caller closes it) and the description of the deployment it came from. */
-    class Opened(val pkg: OpenedPackage, val app: AppDescription)
+    /**
+     * An opened package (the caller closes it), the description of the
+     * deployment it came from, and what to check while it runs ([revoked]).
+     */
+    class Opened(val pkg: OpenedPackage, val app: AppDescription, val running: RunningPackage)
 
     private var removed = false
     private var underway = 0
@@ -119,18 +122,10 @@ class AppPackages(
 
     private suspend fun load(appId: String, app: AppDescription, source: AppPackageSource): Opened {
         // A newer revocation list applies before any package opens.
-        val changed =
-            trust.refresh({ source.runtimeTrust() }) { material ->
-                ensure()
-                try {
-                    trust.apply(material)
-                } catch (error: Exception) {
-                    // It may have taken the list before it failed to keep it: the platform UI is checked anyway.
-                    trustChanged()
-                    throw error
-                }
-            }
-        if (changed) trustChanged()
+        trust.refresh({ source.runtimeTrust() }) { material ->
+            ensure()
+            trust.apply(material, trustChanged)
+        }
         ensure()
         val packages = File(directory, appId)
         val expected = nshAppId(appId)
@@ -143,20 +138,22 @@ class AppPackages(
             throw PackageRefusedException("package signed for `${opened.id}`, not `$expected`")
         }
 
-        suspend fun open(file: File): OpenedPackage {
+        suspend fun open(file: File, app: AppDescription): Opened {
             ensure()
+            val sha256 = withContext(io) { PlatformUiPackages.sha256(file) }
             // Read in a copy of the store first: the store records the build of
             // what it opens, and another identity's build must not land there.
             trust.probe(file).also(::signedFor).close()
             ensure()
-            return trust.open(file).also(::signedFor)
+            val opened = trust.open(file).also(::signedFor)
+            return Opened(opened, app, RunningPackage(appId, opened.build.toInt(), sha256))
         }
 
         // A cached package the store refuses now (its key was revoked, a
         // newer build was accepted) is replaced by the live one, once.
         if (cached != null) {
             try {
-                return Opened(open(cached), app)
+                return open(cached, app)
             } catch (refused: PackageRefusedException) {
                 withContext(io) { cached.delete() }
             }
@@ -172,7 +169,7 @@ class AppPackages(
             }
         val opened =
             try {
-                open(file)
+                open(file, live)
             } catch (refused: PackageRefusedException) {
                 withContext(io) { file.delete() }
                 throw refused
@@ -186,7 +183,7 @@ class AppPackages(
                 runCatching { for (old in packages.listFiles().orEmpty()) if (old.name != file.name) old.delete() }
             }
         }
-        return Opened(opened, live)
+        return opened
     }
 
     private fun tooLarge() =
@@ -228,6 +225,29 @@ class AppPackages(
             throw AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The App changed while it opened. Try again.")
         }
         return kept.first to live
+    }
+
+    /**
+     * Whether the trust store, as it stands on this device, revokes the
+     * package a session runs. The builds accepted since do not count: a newer
+     * one does not stop it. A package that cannot be checked (its file went
+     * with a newer build or was replaced by one signed again, the store
+     * failed) counts as revoked, as the platform UI's does. [revocations]: the list just applied, which the
+     * store may have taken without keeping it.
+     */
+    suspend fun revoked(running: RunningPackage, revocations: String? = null): Boolean {
+        if (removed || !AppScope.isAppId(running.appId)) return true
+        val file = File(File(directory, running.appId), "${running.build}.nshpkg")
+        return try {
+            if (withContext(io) { PlatformUiPackages.sha256(file) } != running.sha256) return true
+            val opened = trust.probe(file, acceptedBuilds = false, revocations = revocations)
+            opened.close()
+            opened.id != nshAppId(running.appId)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            true
+        }
     }
 
     /**

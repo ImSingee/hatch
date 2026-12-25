@@ -75,6 +75,14 @@ export const HOST_CALLS = {
   signInBegin: 'hatch.host.signIn.begin',
   /** A post, in the picker only: stops a sign-in. */
   signInCancel: 'hatch.host.signIn.cancel',
+  /** Whether this computer has an application of one App. */
+  standaloneGet: 'hatch.host.standalone.get',
+  /** Makes that application, or makes it again. */
+  standaloneCreate: 'hatch.host.standalone.create',
+  /** Opens it. */
+  standaloneOpen: 'hatch.host.standalone.open',
+  /** Ends its session and deletes it with its data. */
+  standaloneRemove: 'hatch.host.standalone.remove',
 } as const;
 
 /** The events of version 1 (`host.on`). */
@@ -194,7 +202,10 @@ export type HostCapability =
   | 'pages'
   /** The app has a menu, and sends `command` for what the user
    * chooses there. */
-  | 'commands';
+  | 'commands'
+  /** The host makes an application of one App on this computer: it answers
+   * `standalone.get`, `create`, `open` and `remove`. */
+  | 'standalone';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -217,6 +228,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'announcements',
   'pages',
   'commands',
+  'standalone',
 ];
 
 /** What the UI sends with `hello`. */
@@ -233,6 +245,10 @@ export type HelloResponse = {
   host: { name: string; version: string; platform: string };
   /** The optional calls it answers; names it does not know are dropped. */
   capabilities: HostCapability[];
+  /** The language the user picked, as `language.changed` said last: shown
+   * until the UI read it from the instance, and by the picker. `null`: the
+   * device's. Absent: the host keeps none (before minor 13). */
+  language?: string | null;
   /** In the application of one App: that App, the only one the host runs
    * there. */
   app?: StandaloneApp;
@@ -343,6 +359,9 @@ export type AppsOpenErrorCode =
   | 'incompatible_package'
   /** The host runs as many App sessions as it allows. */
   | 'too_many'
+  /** A web App or a page was led to one the host may not show, such as the
+   * sign-in page of a proxy in front of the instance. */
+  | 'page_refused'
   | (string & {});
 
 export type AppsOpenResponse =
@@ -354,6 +373,33 @@ export type AppsOpenResponse =
       presentation: 'embedded' | 'external';
     }
   | { error: { code: AppsOpenErrorCode; message: string } };
+
+/** `standalone.*`: the App, of the instance the UI is signed in to. */
+export type StandaloneRequest = { appId: string };
+/** `standalone.get`: whether this computer has its application. */
+export type StandaloneGetResponse = { made: boolean };
+/** Why the host did not make or remove an application: one of `apps.open`'s
+ * codes, `running` (it is open and did not quit), `not_writable` (the user
+ * may not write to its folder), `not_signed` (the system did not sign it) or
+ * `failed`. */
+export type StandaloneError = {
+  code:
+    | 'running'
+    | 'not_writable'
+    | 'not_signed'
+    | 'failed'
+    | AppsOpenErrorCode;
+  message: string;
+};
+export type StandaloneCreateResponse =
+  | { made: true }
+  | { error: StandaloneError };
+export type StandaloneOpenResponse = { opened: boolean };
+/** `signedOut`: whether its session is gone from this computer. When it is
+ * not, the instance still takes that session. */
+export type StandaloneRemoveResponse =
+  | { signedOut: boolean }
+  | { error: StandaloneError };
 
 /** `apps.attach`: shows a running App session in the view the UI names:
  * the `viewId` of a `HatchAppSurface` native component the UI renders
@@ -689,6 +735,7 @@ export function readHello(value: unknown): HelloResponse {
   const { name, version, platform } = value.host;
   if (!text(name, 200) || !text(version, 200) || !text(platform, 50))
     throw invalid('host description');
+  const language = value.language;
   if (!Array.isArray(value.capabilities)) throw invalid('capability list');
   if (
     HOST_CONTRACT_MAJOR < (min as number) ||
@@ -704,6 +751,9 @@ export function readHello(value: unknown): HelloResponse {
     capabilities: CAPABILITIES.filter((capability) =>
       (value.capabilities as unknown[]).includes(capability),
     ),
+    ...(language === undefined
+      ? {}
+      : { language: text(language, 35) ? language : null }),
     ...(value.app === undefined ? {} : { app: readStandaloneApp(value.app) }),
   };
 }
@@ -803,6 +853,39 @@ export function readAppsAttach(value: unknown): AppsAttachResponse {
   if (!record(value) || typeof value.attached !== 'boolean')
     throw invalid('apps.attach answer');
   return { attached: value.attached };
+}
+
+/** Reads `standalone.get`'s answer. */
+export function readStandaloneGet(value: unknown): StandaloneGetResponse {
+  if (!record(value) || typeof value.made !== 'boolean')
+    throw invalid('standalone.get answer');
+  return { made: value.made };
+}
+
+/** Reads `standalone.create`'s answer. */
+export function readStandaloneCreate(value: unknown): StandaloneCreateResponse {
+  if (!record(value)) throw invalid('standalone.create answer');
+  const error = readError(value, 'standalone.create');
+  if (error) return { error };
+  if (value.made !== true) throw invalid('standalone.create answer');
+  return { made: true };
+}
+
+/** Reads `standalone.open`'s answer. */
+export function readStandaloneOpen(value: unknown): StandaloneOpenResponse {
+  if (!record(value) || typeof value.opened !== 'boolean')
+    throw invalid('standalone.open answer');
+  return { opened: value.opened };
+}
+
+/** Reads `standalone.remove`'s answer. */
+export function readStandaloneRemove(value: unknown): StandaloneRemoveResponse {
+  if (!record(value)) throw invalid('standalone.remove answer');
+  const error = readError(value, 'standalone.remove');
+  if (error) return { error };
+  if (typeof value.signedOut !== 'boolean')
+    throw invalid('standalone.remove answer');
+  return { signedOut: value.signedOut };
 }
 
 /** Reads `apps.closed`'s payload; `null` when it names no session. */

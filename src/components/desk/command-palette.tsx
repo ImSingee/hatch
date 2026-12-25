@@ -111,11 +111,7 @@ export function CommandPalette() {
   );
 }
 
-/**
- * The palette itself, without the menu bar's trigger. Other shells (the macOS
- * app's sidebar) mount it with a trigger of their own and open it with
- * `spotlight.open()`.
- */
+/** The palette itself, without the menu bar's trigger. */
 function SearchPalette() {
   const { t } = useI18n();
   const navigate = useNavigate();

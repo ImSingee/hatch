@@ -334,6 +334,12 @@ const definitions: readonly CliCommandDefinition[] = [
       "List the home-screen widget layouts the App's backend stored with @hatch/app/glance (widgets.update), one per widget id in id order, with the glance document devices draw (its layouts per size: small, medium, large; data; route) and updatedAt. Pages hold --limit widgets (default 50); pass the printed nextCursor as --cursor for the next page. Read-only. The App changes them itself; it needs the widget native capability declared and granted. The list is empty while the App is archived or that grant is not in effect; the layouts are kept and listed again once it is.",
   },
   {
+    path: ['app', 'glance', 'menu-bar'],
+    usage: 'app glance menu-bar <id-or-slug> [--json]',
+    description:
+      "Print the App's item in the macOS menu bar, which its backend stored with @hatch/app/glance (menuBar.update): the glance document signed-in Macs draw (layouts bar and menu; data; route) and updatedAt, when it last changed. An App has at most one. With --json, item is null when it has none: also while the App is archived or its menu-bar capability is not declared and granted; the item is kept and printed again once it is. Read-only: the App changes it itself. Whether a Mac hides an item is that Mac's own setting and is not shown.",
+  },
+  {
     path: ['app', 'glance', 'activities'],
     usage:
       'app glance activities <id-or-slug> [--state active|ended|all] [--limit <1-100>] [--cursor <next-cursor>] [--json]',
@@ -459,6 +465,43 @@ const definitions: readonly CliCommandDefinition[] = [
     usage: 'app icon clear <id-or-slug>',
     description:
       'Delete the App icon so the App shows its monogram again. Succeeds when there is none.',
+  },
+  {
+    path: ['app', 'shortcut', 'get'],
+    usage: 'app shortcut get <id-or-slug>',
+    description:
+      "Show the App's home-screen page: whether it is on, its address (open it in Safari or Chrome on the phone to add the icon) and which picture the icon shows (iconSource: shortcut, app or monogram). Anyone who can reach the instance may open the page; it shows the App's name and picture and opens the App in Hatch, which still asks for a sign-in.",
+  },
+  {
+    path: ['app', 'shortcut', 'enable'],
+    usage: 'app shortcut enable <id-or-slug>',
+    description:
+      "Turn on the App's home-screen page and print its address. A page that is on already keeps its address.",
+  },
+  {
+    path: ['app', 'shortcut', 'rotate'],
+    usage: 'app shortcut rotate <id-or-slug>',
+    description:
+      'Give the home-screen page a new address. Icons already on a home screen stop working for good and must be added again. Fails when the page is off.',
+  },
+  {
+    path: ['app', 'shortcut', 'disable'],
+    usage: 'app shortcut disable <id-or-slug>',
+    description:
+      'Turn off the home-screen page. Icons already on a home screen stop working for good: enabling it again gives a new address. Its picture is kept.',
+  },
+  {
+    path: ['app', 'shortcut', 'icon', 'set'],
+    usage:
+      'app shortcut icon set <id-or-slug> (--file <path|-> | --candidate <id>)',
+    description:
+      "Give the home-screen icon a picture of its own instead of the App's icon: a PNG, JPEG or WebP file (at most 4 MB, sides 64 to 4096 px) or a candidate from image generate, cropped to a centred square. The previous one is deleted. Phones copy the picture when the icon is added, so icons already there may keep the old one.",
+  },
+  {
+    path: ['app', 'shortcut', 'icon', 'clear'],
+    usage: 'app shortcut icon clear <id-or-slug>',
+    description:
+      "Delete the home-screen icon's own picture so it shows the App's icon again. Succeeds when there is none.",
   },
   {
     path: ['provider', 'list'],
@@ -1092,12 +1135,14 @@ export const commandGroups: Readonly<Record<string, string>> = {
   'app native':
     'List, grant and revoke the native capabilities an App declares.',
   'app glance':
-    "Inspect an App's widget layouts and Live Activities, and end an activity.",
+    "Inspect an App's widget layouts, menu bar item and Live Activities, and end an activity.",
   'app kv': 'Read and write App key-value data.',
   'app data-table':
     'Inspect and change App data tables and delete a retained database.',
   'app db': 'Query App databases and delete a retained one.',
   'app icon': 'Show, set or clear an App icon.',
+  'app shortcut': "The page an App's icon on a phone's home screen opens.",
+  'app shortcut icon': 'Set or clear the picture of that icon.',
   'app release-key':
     'Rotate or revoke the release key that signs native App packages.',
   provider: 'Manage AI providers, their API keys and connection tests.',

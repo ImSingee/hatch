@@ -309,6 +309,29 @@ final class GlanceActionTests: XCTestCase {
         XCTAssertEqual(launcher.handle.stops, 1)
     }
 
+    /// The App the user opens starts once its task's run returned: its
+    /// engine must not run then.
+    func testARunThatOwnsItsAppReturnsOnceTheEngineStopped() async {
+        let appStarted = FakeLauncher.Latch()
+        let handOver = FakeLauncher.Latch()
+        let launcher = FakeLauncher(handOver: handOver)
+        launcher.starting = { _ in appStarted.release() }
+        let request = HeadlessRun(
+            instance: nil, appId: "app1", capability: "background-task", doneCall: "done", params: { _ in [:] })
+        let run = Task {
+            let outcome = await HeadlessRuns(launcher: launcher).run(request, timeout: 30, untilStopped: true)
+            return (outcome, launcher.handle.stops)
+        }
+        let began = await appStarted.opens(within: 5)
+        XCTAssertTrue(began, "the App never started")
+        run.cancel()
+        await Self.pause(0.1)
+        handOver.release()
+        let (outcome, stops) = await run.value
+        guard case .cancelled = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(stops, 1)
+    }
+
     /// The App can answer before `start` returns; the run ends then, not
     /// when `start` does, and the engine still stops once it is handed over.
     func testAnAnswerWhileTheEngineIsStillStartingEndsTheRunAtOnce() async {
@@ -433,7 +456,9 @@ final class GlanceActionTests: XCTestCase {
         XCTAssertFalse(runs.gate.tryAcquire("a"))
         first.cancel()
         _ = await first.value
-        XCTAssertTrue(runs.gate.tryAcquire("a"))
+        // The engine may still be handed over when the run returns.
+        let free = await Self.eventually(within: 2) { runs.gate.tryAcquire("a") }
+        XCTAssertTrue(free)
     }
 
     func testATapGivenUpWhileItWaitsNeverStartsAndTakesNoTurn() async {

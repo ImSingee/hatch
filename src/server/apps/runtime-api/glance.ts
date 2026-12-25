@@ -11,11 +11,13 @@ import {
   endLiveActivity,
   glanceCapabilityStanding,
   removeGlanceWidget,
-  type GlanceCapability,
+  removeMenuBarItem,
   startLiveActivity,
   updateGlanceWidget,
   updateLiveActivity,
+  updateMenuBarItem,
 } from '~server/glance/service';
+import type { GlanceCapability } from '../../../../packages/hatch-platform-api/glance';
 import { parseAppApiPath } from './path';
 
 /** Glance documents are small; the widget document itself stops at 16 KiB. */
@@ -36,6 +38,8 @@ const ACTIONS = {
     capability: 'live-activity',
     run: endLiveActivity,
   },
+  '/glance/menu-bar/update': { capability: 'menu-bar', run: updateMenuBarItem },
+  '/glance/menu-bar/remove': { capability: 'menu-bar', run: removeMenuBarItem },
 } as const satisfies Record<
   string,
   {
@@ -56,12 +60,14 @@ function failure(status: number, code: string, message: string): Response {
  *   POST /api/app/<id>/glance/live-activities/start  → 200 { activity, delivery }
  *   POST /api/app/<id>/glance/live-activities/update → 200 { activity, delivery }
  *   POST /api/app/<id>/glance/live-activities/end    → 200 { activity, delivery }
+ *   POST /api/app/<id>/glance/menu-bar/update        → 200 { item }
+ *   POST /api/app/<id>/glance/menu-bar/remove        → 200 { removed }
  *
  * Called by the App's own backend and authenticated like notifications: an
  * HMAC over `<timestamp>.<rawBody>` with the per-app signing secret. Each
  * request needs the native capability in effect for the live deployment
- * (`widget` or `live-activity`: declared and granted), checked per request
- * so a revoked grant stops the App at once. Failures are
+ * (`widget`, `live-activity` or `menu-bar`: declared and granted), checked
+ * per request so a revoked grant stops the App at once. Failures are
  * `{ error: { code, message } }`.
  */
 export async function handleGlanceRequest({

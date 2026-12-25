@@ -14,6 +14,22 @@ extension AppPackageSource {
     func describe(_ appId: String) async throws -> AppDescription { try await describe(appId, timeout: 30) }
 }
 
+/// The same source for a background task, which shares its time with those
+/// of other instances: a description has `limit` seconds in all.
+private struct TaskPackageSource: AppPackageSource {
+    let source: AppPackageSource
+    let limit = Double(BackgroundSchedule.answerLimit) / 1000
+
+    func describe(_ appId: String, timeout: TimeInterval) async throws -> AppDescription {
+        // The request's own timeout starts again with every byte.
+        try await within(limit) { try await source.describe(appId, timeout: limit) }
+    }
+    func runtimeTrust() async throws -> RuntimeTrust { try await source.runtimeTrust() }
+    func download(_ appId: String, to file: URL) async throws -> AppPackageInfo {
+        try await source.download(appId, to: file)
+    }
+}
+
 extension AppDescription {
     /// Throws why an engine with no window must not run this App, asked for
     /// as `appId`, by what the platform says of it now; `loaded` is the
@@ -70,13 +86,39 @@ public final class AppPackages {
 
     /// The live package of the App `appId` (described by `GetApp` as `app`),
     /// opened in the trust store, and the description of the deployment it
-    /// came from. The id is the one the caller asked for: a description of
+    /// came from, with what to check while it runs (`revoked`). The id is the one the caller asked for: a description of
     /// another App, an id that is not a plain one or a package signed for
     /// another NSH app id never opens. Throws `AppOpenFailure`, or
     /// `CancellationError` once the task was cancelled or the instance
     /// removed.
     public func open(_ appId: String, _ app: AppDescription, source: AppPackageSource) async throws
-        -> (package: OpenedPackage, app: AppDescription)
+        -> (package: OpenedPackage, app: AppDescription, running: RunningPackage)
+    {
+        do {
+            return try await openDescribed(appId, app, source: source)
+        } catch let error as Undescribed {
+            throw Self.failure(error.cause)
+        }
+    }
+
+    /// The instance did not describe the App again within the load.
+    private struct Undescribed: Error { let cause: Error }
+
+    private static func failure(_ error: Error) -> Error {
+        switch error {
+        case let error as PackageRefused: return AppOpenFailure.refused(error.description)
+        case let error as AppOpenFailure: return error
+        case is CancellationError, is InstanceTrust.Removed: return CancellationError()
+        default:
+            return AppOpenFailure(
+                AppOpenFailure.packageUnavailable, String(describing: error),
+                publicCode: (error as? PlatformError)?.publicCode)
+        }
+    }
+
+    /// `open`, which throws `Undescribed` too.
+    private func openDescribed(_ appId: String, _ app: AppDescription, source: AppPackageSource) async throws
+        -> (package: OpenedPackage, app: AppDescription, running: RunningPackage)
     {
         guard !removed else { throw CancellationError() }
         // The id names a directory of the cache: it is checked before any
@@ -97,39 +139,36 @@ public final class AppPackages {
         defer { endTurn(appId) }
         do {
             return try await load(appId, app, source: source)
-        } catch let error as PackageRefused {
-            throw AppOpenFailure.refused(error.description)
-        } catch let error as AppOpenFailure {
+        } catch let error as Undescribed {
             throw error
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch is InstanceTrust.Removed {
-            throw CancellationError()
         } catch {
-            throw AppOpenFailure(
-                AppOpenFailure.packageUnavailable, String(describing: error),
-                publicCode: (error as? PlatformError)?.publicCode)
+            throw Self.failure(error)
         }
     }
 
     /// The live package of the App `appId` for an engine with no window, and
-    /// the App as it is once the package loaded. Throws why the App must not
-    /// run, or cannot: `PlatformError` or `AppOpenFailure`.
+    /// the App as it is once the package loaded, with what to check while it
+    /// runs (`revoked`). Throws why the App must not run, or cannot:
+    /// `PlatformError` or `AppOpenFailure`.
     public func openHeadless(_ appId: String, capability: String, source: AppPackageSource) async throws
-        -> (package: OpenedPackage, app: AppDescription)
+        -> (package: OpenedPackage, app: AppDescription, running: RunningPackage)
     {
-        // A task shares its time with those of other instances.
-        let isTask = capability == BackgroundTasks.capability
-        let timeout = isTask ? Double(BackgroundSchedule.answerLimit) / 1000 : 30
+        let source = capability == BackgroundTasks.capability ? TaskPackageSource(source: source) : source
         // Before its package: an App that is not native has none.
-        let described = try await source.describe(appId, timeout: timeout)
+        let described = try await source.describe(appId)
         try described.checkHeadless(appId, capability: capability, loaded: described.deploymentId)
-        let opened = try await open(appId, described, source: source)
+        let opened: (package: OpenedPackage, app: AppDescription, running: RunningPackage)
+        do {
+            opened = try await openDescribed(appId, described, source: source)
+        } catch let error as Undescribed {
+            // Says the same as when it is asked before and after the load.
+            throw error.cause
+        }
         // The package may have taken a while to load: the App's grants
         // are those it has now.
-        let app = try await source.describe(appId, timeout: timeout)
+        let app = try await source.describe(appId)
         try app.checkHeadless(appId, capability: capability, loaded: opened.app.deploymentId)
-        return (opened.package, app)
+        return (opened.package, app, opened.running)
     }
 
     private func takeTurn(_ appId: String) async {
@@ -153,7 +192,7 @@ public final class AppPackages {
     }
 
     private func load(_ appId: String, _ app: AppDescription, source: AppPackageSource) async throws
-        -> (package: OpenedPackage, app: AppDescription)
+        -> (package: OpenedPackage, app: AppDescription, running: RunningPackage)
     {
         // A newer revocation list applies before any package opens.
         try await trust.refresh({ try await source.runtimeTrust() }) { material in
@@ -168,6 +207,8 @@ public final class AppPackages {
         let expected = Self.nshAppId(appId)
         // The file a download kept, once the store took it.
         var downloadedFile: URL?
+        // Of the file opened last.
+        var sha256 = ""
         // A cached package the store refuses now (its key was revoked, a
         // newer build was accepted) is replaced by the live one, once.
         let loaded = try await PackageLoad.open(
@@ -191,7 +232,7 @@ public final class AppPackages {
                 // The package is the live one: describe that deployment.
                 var live = app
                 if downloaded.deploymentId != app.deploymentId {
-                    live = try await source.describe(appId)
+                    do { live = try await source.describe(appId) } catch { throw Undescribed(cause: error) }
                     try self.ensure()
                     guard live.appId == appId, live.deploymentId == downloaded.deploymentId else {
                         throw AppOpenFailure(
@@ -202,6 +243,7 @@ public final class AppPackages {
             },
             open: { file in
                 try self.ensure()
+                sha256 = await Self.sha256(file) ?? ""
                 let opened = try await trust.open(file)
                 // A package signed for another App (or the platform UI)
                 // would run with this App's scope.
@@ -221,7 +263,31 @@ public final class AppPackages {
                 try? FileManager.default.removeItem(at: old)
             }
         }
-        return (loaded.package, loaded.downloaded ?? app)
+        return (
+            loaded.package, loaded.downloaded ?? app,
+            RunningPackage(appId: appId, build: Int(loaded.package.build), sha256: sha256)
+        )
+    }
+
+    /// Whether the trust store, as it stands on this device, revokes the
+    /// package a session runs. The builds accepted since do not count: a
+    /// newer one does not stop it. A package that cannot be checked (its
+    /// file went with a newer build or was replaced by one signed again, the
+    /// store failed) counts as revoked, as the platform UI's does. `revocations` is the list a check follows,
+    /// which the store may have taken without saving it.
+    public func revoked(_ running: RunningPackage, revocations: String? = nil) async -> Bool {
+        guard !removed, AppScope.isAppId(running.appId) else { return true }
+        let file = directory.appendingPathComponent(running.appId, isDirectory: true)
+            .appendingPathComponent("\(running.build).nshpkg")
+        guard !running.sha256.isEmpty, await Self.sha256(file) == running.sha256,
+            let opened = try? await trust.probe(file, acceptedBuilds: false, revocations: revocations)
+        else { return true }
+        return opened.id != Self.nshAppId(running.appId)
+    }
+
+    /// Read off the main thread.
+    private nonisolated static func sha256(_ file: URL) async -> String? {
+        await Task.detached { PlatformUiPackages.digest(of: file)?.sha256 }.value
     }
 
     /// Ends every load (it throws `CancellationError` at its next step),

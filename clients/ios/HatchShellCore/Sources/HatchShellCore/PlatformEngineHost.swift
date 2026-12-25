@@ -16,8 +16,11 @@ public protocol ShellServices: AnyObject {
     func open(_ url: URL, inApp: Bool) async -> Bool
     /// Shows the open source notices of what the app bundles.
     func showLicenses() -> Bool
-    /// The user's language as the instance stores it, nil to follow the device.
+    /// The user's language as the instance stores it, nil to follow the
+    /// device: kept for the engines after this one (`language`).
     func languageChanged(_ language: String?)
+    /// The language `languageChanged` gave last, for `hello`.
+    var language: String? { get }
     /// The running engine's theme was read: whether it is a dark one.
     func themeRead(isDark: Bool)
     /// The account signed out of `origin` and its App sessions ended: what
@@ -53,7 +56,10 @@ public final class PlatformEngineHost {
 
     /// Calls this host does not serve yet: no engine gets them, whatever
     /// its role, and `hello` lists no capability for them.
-    public static let notServed: Set<HostContract.Call> = [.cameraCapture, .consentsList, .consentsWithdraw]
+    public static let notServed: Set<HostContract.Call> = [
+        .cameraCapture, .consentsList, .consentsWithdraw, .standaloneGet, .standaloneCreate, .standaloneOpen,
+        .standaloneRemove,
+    ]
 
     public let role: HostContract.Role
     private let instances: InstanceHost
@@ -149,7 +155,7 @@ public final class PlatformEngineHost {
             events?.helloReceived(contractMajor: (contract?["major"] as? NSNumber)?.intValue)
             return HostContract.hello(
                 role: role, implemented: announcements ? Self.implemented.union([.announcements]) : Self.implemented,
-                hostName: "Hatch", hostVersion: hostVersion)
+                hostName: "Hatch", hostVersion: hostVersion, language: services?.language)
         case .sessionGet:
             return origin.map { instances.sessionAnswer(for: $0) } ?? NSNull()
         case .sessionExpired:
@@ -242,7 +248,8 @@ public final class PlatformEngineHost {
             return await services.pushSet(origin, enabled: enabled)
         case .pushOpenSettings:
             return ["opened": await services?.pushOpenSettings() ?? false]
-        case .cameraCapture, .consentsList, .consentsWithdraw:
+        case .cameraCapture, .consentsList, .consentsWithdraw, .standaloneGet, .standaloneCreate, .standaloneOpen,
+            .standaloneRemove:
             throw Refusal(message: "\(call.rawValue) is not handled here.")
         }
     }

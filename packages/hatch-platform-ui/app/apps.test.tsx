@@ -170,6 +170,72 @@ async function openApps(options: OpenOptions): Promise<App> {
   return app;
 }
 
+test('reads the Apps again when the instance says they changed', async () => {
+  let listed: readonly unknown[] = APPS;
+  let changed = false;
+  let resync = false;
+  const app = await openApps({
+    host: host(['apps.open']),
+    network: {
+      [`GET ${ORIGIN}/api/events`]: (): StubResponse => {
+        const event = changed ? { type: 'apps.updated' } : { type: 'other' };
+        const body = resync
+          ? 'event: resync\ndata: {}\n\n'
+          : `event: platform\ndata: ${JSON.stringify(event)}\n\n`;
+        changed = resync = false;
+        return { headers: { 'content-type': 'text/event-stream' }, body };
+      },
+      ...(network(undefined, () => listed) as object),
+    },
+  });
+  expect(app.shows('text:Harvest log')).toBe(true);
+  // Deleted elsewhere: gone well before the list's own next read.
+  listed = [APPS[0]];
+  changed = true;
+  await app.waitUntil(() => !app.shows('text:Harvest log'));
+  expect(app.shows('text:Seed swap')).toBe(true);
+  // One that changed while the stream was down: it only says that it is
+  // connected again.
+  listed = APPS;
+  resync = true;
+  await app.waitFor('text:Harvest log');
+});
+
+test('hears on a phone of the theme and of the Apps over one connection', async () => {
+  let listed: readonly unknown[] = APPS;
+  let sent = '';
+  const app = await openApps({
+    platform: 'ios',
+    width: 390,
+    height: 844,
+    host: host(['apps.open', 'theme'], { 'hatch.host.theme.changed': null }),
+    network: {
+      [`GET ${ORIGIN}/api/events`]: (): StubResponse => {
+        const body = sent;
+        sent = '';
+        return { headers: { 'content-type': 'text/event-stream' }, body };
+      },
+      ...(network(undefined, () => listed) as object),
+    },
+  });
+  const told = () =>
+    app.host.posts().filter((post) => post.name === 'hatch.host.theme.changed')
+      .length;
+  expect(app.shows('text:Harvest log')).toBe(true);
+  const before = told();
+  // Both at once, then a stream that was down for both.
+  listed = [APPS[0]];
+  sent = ['theme.updated', 'apps.updated']
+    .map((type) => `event: platform\ndata: ${JSON.stringify({ type })}\n\n`)
+    .join('');
+  await app.waitUntil(() => !app.shows('text:Harvest log'));
+  expect(told()).toBe(before + 1);
+  listed = APPS;
+  sent = 'event: resync\ndata: {}\n\n';
+  await app.waitFor('text:Harvest log');
+  expect(told()).toBe(before + 2);
+});
+
 test('opens an App in the host view, shows it running, and closes it', async () => {
   let sessions = 0;
   const app = await openApps({
@@ -266,6 +332,27 @@ test('follows the host ending a session, and opens it again', async () => {
   expect(app.shows('label:Harvest log, Running')).toBe(false);
 });
 
+test('names WebView2 only where the Windows host shows no web at all', async () => {
+  for (const [platform, shown, text] of [
+    ['windows', [], /needs Microsoft Edge WebView2/],
+    // An App with a frontend this host does not know.
+    ['windows', ['apps.attach', 'pages'], /cannot show this kind of App/],
+    ['macos', [], /cannot show this kind of App/],
+  ] as const) {
+    const app = await openApps({
+      platform,
+      host: host(['apps.open', 'apps.close', 'url.open', ...shown], {
+        'hatch.host.apps.open': {
+          error: { code: 'unsupported_runtime', message: 'No.' },
+        },
+      }),
+    });
+    await app.press('text:Seed swap');
+    await app.waitFor('text:Could not open Seed swap');
+    expect(app.texts().filter((line) => text.test(line)).length).toBe(1);
+  }
+});
+
 test('says why the host could not open an App, and tries again', async () => {
   let refuse = true;
   const app = await openApps({
@@ -288,6 +375,21 @@ test('says why the host could not open an App, and tries again', async () => {
   await app.press('text:Show again');
   await app.waitUntil(() => calls(app, 'apps.open').length === 3);
   expect(calls(app, 'apps.close')).toEqual([]);
+});
+
+test('points to the browser when another site answered in place of an App', async () => {
+  const app = await openApps({
+    host: host(['apps.open', 'apps.close', 'url.open'], {
+      'hatch.host.apps.open': {
+        error: { code: 'page_refused', message: 'Led to another site.' },
+      },
+      'hatch.host.url.open': { opened: true },
+    }),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor(
+    'text:Another site answered in place of the App, such as a sign-in page in front of the instance. Open it in your browser instead.',
+  );
 });
 
 test('tells an App an old instance cannot show here from one without a page', async () => {

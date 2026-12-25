@@ -100,11 +100,14 @@ public final class GlanceActionDispatcher: Sendable {
             timeout: timeout)
     }
 
-    public func run(_ request: GlanceActionRequest) async -> GlanceActionOutcome {
+    /// `waited`: the seconds since the tap that its host already used.
+    public func run(_ request: GlanceActionRequest, waited: TimeInterval = 0) async -> GlanceActionOutcome {
+        let left = timeout - waited
+        guard left > 0 else { return Task.isCancelled ? .failed : .timedOut }
         let run = HeadlessRun(
             instance: request.instance, appId: request.appId, capability: request.source.capability,
             doneCall: request.doneCall, params: { request.engineParams(requestId: $0) })
-        switch await runs.run(run, timeout: timeout) {
+        switch await runs.run(run, timeout: left) {
         case .answered(true): return .ok
         case .timedOut: return .timedOut
         case .answered(false), .failed, .refused, .cancelled, .busy: return .failed

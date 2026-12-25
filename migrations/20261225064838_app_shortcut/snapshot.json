@@ -1,0 +1,101 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "a85c4873-db19-41ea-a35d-74cd7f3cd66b",
+  "prevIds": ["1f44939e-dd45-4bf6-8bf4-0c0e7a70762f"],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "apps", "shortcut_token"],
+      "writes": [
+        "s|col|public.apps.shortcut_token",
+        "n|col|public.apps.shortcut_token",
+        "e|col|public.apps.shortcut_token"
+      ],
+      "reads": ["n|tbl|public.apps", "n|sch|public"]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": ["column", "public", "apps", "shortcut_icon"],
+      "writes": [
+        "s|col|public.apps.shortcut_icon",
+        "n|col|public.apps.shortcut_icon",
+        "e|col|public.apps.shortcut_icon"
+      ],
+      "reads": ["n|tbl|public.apps", "n|sch|public"]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": ["index", "public", "apps", "apps_shortcut_token_idx"],
+      "writes": [
+        "s|idx|public.apps_shortcut_token_idx",
+        "n|idx|public.apps_shortcut_token_idx",
+        "e|idx|public.apps_shortcut_token_idx",
+        "n|rel|public.apps_shortcut_token_idx"
+      ],
+      "reads": [
+        "n|tbl|public.apps",
+        "n|sch|public",
+        "n|col|public.apps.shortcut_token"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apps",
+        "name": "shortcut_token",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apps",
+        "name": "shortcut_icon",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "apps",
+        "name": "apps_shortcut_token_idx",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "shortcut_token",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": true,
+        "where": null,
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

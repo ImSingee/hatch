@@ -39,6 +39,8 @@ const EVENTS_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
 /// The longest answer read from a unary call: one App's description alone
 /// can pass 1 MiB (every host takes this much).
 const MAX_ANSWER: usize = 32 * 1024 * 1024;
+/// The largest icon of an App: the instance keeps small PNGs.
+const MAX_ICON: usize = 4 * 1024 * 1024;
 /// A platform UI package download ends here.
 const PACKAGE_TIMEOUT: Duration = Duration::from_secs(120);
 /// The largest package accepted (the platform's are a few MB).
@@ -716,6 +718,46 @@ impl Instances {
                 .ok_or_else(|| RpcError::unavailable("the instance's answer could not be read"));
         }
         Err(RpcError::of(&small_json(response).await, status))
+    }
+
+    /// The icon the instance serves at `path` (`GetApp`'s `iconPath`), at its
+    /// largest.
+    pub async fn app_icon(
+        &self,
+        origin: &str,
+        token: &str,
+        path: &str,
+    ) -> Result<Vec<u8>, RpcError> {
+        let unusable = |why: &str| RpcError {
+            code: "invalid_argument".into(),
+            message: why.into(),
+        };
+        if !path.starts_with("/api/app/") {
+            return Err(unusable("it is not the instance's"));
+        }
+        let response = self
+            .client(origin)
+            .get(format!("{origin}{path}&size=256"))
+            .bearer_auth(token)
+            .send()
+            .await
+            .map_err(|e| RpcError::unavailable(e.to_string()))?;
+        let status = response.status().as_u16();
+        // The route is no RPC: this is all it says of an icon it has not.
+        if status == 404 {
+            return Err(RpcError {
+                code: "not_found".into(),
+                message: "HTTP 404".into(),
+            });
+        }
+        if !(200..300).contains(&status) {
+            return Err(RpcError::of(&small_json(response).await, status));
+        }
+        match body_up_to(response, MAX_ICON).await {
+            Ok(bytes) => Ok(bytes),
+            Err(Body::TooLarge) => Err(unusable("it is too large")),
+            Err(Body::Failed(why)) => Err(RpcError::unavailable(why)),
+        }
     }
 
     /// The live package of App `id` (`AppService.GetAppPackage`): its

@@ -40,9 +40,11 @@ import dev.hatch.shell.BackgroundTaskRequest
 import dev.hatch.shell.BackgroundTaskResult
 import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.GlanceTaps
+import dev.hatch.shell.HeadlessPackages
 import dev.hatch.shell.await
 import dev.hatch.shell.headless
 import dev.hatch.shell.InstanceAppSource
+import dev.hatch.shell.RunningPackage
 import dev.hatch.shell.hostCallExecutor
 import java.util.concurrent.RejectedExecutionException
 import kotlinx.coroutines.CancellationException
@@ -137,14 +139,28 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
     private inner class Engine(
         val origin: String,
         @Volatile var token: String?,
-        /** Tells the run its engine was stopped from here. */
-        val sessionEnded: () -> Unit,
+        private val packages: HeadlessPackages,
+        /** Tells the run its engine was stopped from here, and why. */
+        val failed: (String, String) -> Unit,
     ) {
         /** Completed once it is stopped. */
         val gone = CompletableDeferred<Unit>()
         var loading: Job? = null
         var view: NshView? = null
         val calls = hostCallExecutor(threads = 4, queued = 64)
+
+        private var release: () -> Unit = {}
+
+        /** Ends with [running], once its key is revoked. */
+        fun runs(running: RunningPackage) {
+            // Ended already: nothing would release it.
+            if (token == null) return
+            release =
+                packages.add(running) {
+                    end()
+                    failed(AppOpenFailure.UNTRUSTED_PACKAGE, "The App's package was revoked.")
+                }
+        }
 
         /** At once, from any thread: no call goes out any more. */
         fun end() {
@@ -154,6 +170,7 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
 
         private fun destroy() {
             running.remove(this)
+            release()
             loading?.cancel()
             view?.destroy()
             view = null
@@ -164,6 +181,7 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
 
     private val main = Handler(Looper.getMainLooper())
     private val running = mutableSetOf<Engine>()
+    private val packages = mutableMapOf<String, HeadlessPackages>()
 
     /** Runs the App of [request] for [account]'s tap, until it answered. */
     suspend fun act(origin: String, account: String, request: GlanceActionRequest): GlanceActionResult {
@@ -211,8 +229,13 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
     fun stop(origin: String) {
         for (engine in running.filter { it.origin == origin }) {
             engine.end()
-            engine.sessionEnded()
+            engine.failed("unauthenticated", "The session ended.")
         }
+    }
+
+    /** [origin] revoked a key: the engines whose package [revoked] refuses end. */
+    suspend fun endRevoked(origin: String, revoked: suspend (RunningPackage) -> Boolean) {
+        packages[origin]?.endRevoked(revoked)
     }
 
     private fun start(
@@ -223,7 +246,9 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
     ): HeadlessEngine {
         val origin = purpose.origin
         val (token, user) = GlanceTaps.session(shell.instances.session(origin), purpose.account)
-        val engine = Engine(origin, token) { failed("unauthenticated", "The session ended.") }
+        val packages = packages.getOrPut(origin) { HeadlessPackages() }
+        val engine = Engine(origin, token, packages, failed)
+        val revocations = packages.revocations
         running += engine
         purpose.started(engine)
         engine.loading =
@@ -239,10 +264,14 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
                                 opened.pkg.close()
                                 throw AppOpenFailure(AppOpenFailure.UNTRUSTED_PACKAGE, "The package was not opened by NSH.")
                             }
+                    engine.runs(opened.running)
                     // The download can take a while: the grant is decided on the App as it is now.
                     val current = source.describe(spec.appId).also { GlanceTaps.check(it, spec) }
                     if (current.deploymentId != opened.app.deploymentId) {
                         throw AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The App changed while it opened. Try again.")
+                    }
+                    if (packages.isRevoked(opened.running, revocations)) {
+                        throw AppOpenFailure.revokedAsItStarted()
                     }
                     val pkg = unclaimed!!
                     unclaimed = null

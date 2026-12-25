@@ -36,6 +36,11 @@ public enum HostContract {
         case instancesSelect = "hatch.host.instances.select"
         case signInBegin = "hatch.host.signIn.begin"
         case signInCancel = "hatch.host.signIn.cancel"
+        // The application of one App: the macOS app's alone.
+        case standaloneGet = "hatch.host.standalone.get"
+        case standaloneCreate = "hatch.host.standalone.create"
+        case standaloneOpen = "hatch.host.standalone.open"
+        case standaloneRemove = "hatch.host.standalone.remove"
         // `@hatch/ui`'s own calls, granted to the UI as to every App.
         case themeGet = "hatch.theme.get"
         case navSetTitle = "hatch.nav.setTitle"
@@ -71,6 +76,7 @@ public enum HostContract {
             case .licensesShow: return .licenses
             case .consentsList, .consentsWithdraw: return .consents
             case .instancesChoose: return .instancesChoose
+            case .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove: return .standalone
             case .instancesList, .instancesAdd, .instancesRemove, .instancesSelect, .signInBegin, .signInCancel:
                 return .instances
             }
@@ -129,6 +135,8 @@ public enum HostContract {
         /// The host sends `hatch.host.command` for what the user chose in
         /// the app's menu. A phone has none.
         case commands
+        /// The host makes an application of one App. A phone does not.
+        case standalone
     }
 
     /// What started an engine. Only the host's own record of it decides
@@ -154,7 +162,7 @@ public enum HostContract {
             case (.sessionSignOut, .picker), (.appsOpen, .picker), (.appsAttach, .picker),
                 (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.theme, .picker),
                 (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker),
-                (.commands, .picker), (.consents, .picker):
+                (.commands, .picker), (.consents, .picker), (.standalone, .picker):
                 return false
             default: return true
             }
@@ -171,12 +179,13 @@ public enum HostContract {
 
     /// The `hello` answer.
     public static func hello(
-        role: Role, implemented: Set<Capability>, hostName: String, hostVersion: String
+        role: Role, implemented: Set<Capability>, hostName: String, hostVersion: String, language: String? = nil
     ) -> [String: Any] {
         [
             "contract": ["min": major, "max": major],
             "host": ["name": hostName, "version": hostVersion, "platform": "ios"],
             "capabilities": capabilities(for: role, implemented: implemented),
+            "language": language as Any? ?? NSNull(),
         ]
     }
 }

@@ -316,6 +316,52 @@ final class BackgroundTaskCenterTests: XCTestCase {
         XCTAssertNil(outcome("a"))
     }
 
+    /// The list changed after the wake was asked for: the skipped task waits
+    /// its 15 minutes instead of having iOS wake the app at once again.
+    func testTheEndOfTheSystemsTimeAsksForTheNextWakeAnew() async {
+        set("a")
+        passed(60)
+        apps.lasting = ["a"]
+        let window = Task { await runDue() }
+        await waitUntil { apps.ran.count == 1 }
+        clock += 5_000
+        center.expire()
+        XCTAssertEqual(system.wakes.last, Date(timeIntervalSince1970: Double(clock + 15 * minute) / 1000))
+        await window.value
+    }
+
+    /// An open App took its task back during the run and registered the name
+    /// again: a task of its own, which has not run yet.
+    func testARunSaysNothingOfATaskRegisteredAnewMeanwhile() async {
+        set("a")
+        passed(60)
+        apps.results["a"] = .failed
+        apps.during = { _ in
+            self.clock += 1_000
+            self.set("a", [])
+            self.set("a")
+        }
+        await runDue()
+        XCTAssertNil(outcome("a"))
+        XCTAssertEqual(task("a")?["failures"] as? Int, 0)
+        XCTAssertEqual(task("a")?["dueAt"] as? Int, clock + 60 * minute)
+    }
+
+    /// A file that is there and cannot be read holds the other Apps' tasks:
+    /// one App's list must not replace them.
+    func testAListThatCannotBeReadNowIsNotReplaced() async throws {
+        set("a")
+        let file = apps.accounts[one]!.directory.appendingPathComponent("background-tasks.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        XCTAssertEqual(set("b")["ok"] as? Bool, false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        XCTAssertNotNil(task("a"))
+        XCTAssertEqual(set("b")["ok"] as? Bool, true)
+
+        try Data("{".utf8).write(to: file)
+        XCTAssertEqual(set("b")["ok"] as? Bool, true, "a damaged one never reads again")
+    }
+
     /// Two engines of one App at once could send its outbox twice.
     func testAnAppTheUserOpensWaitsUntilItsTasksEngineStopped() async {
         set("a")
@@ -394,6 +440,9 @@ final class BackgroundTaskCenterTests: XCTestCase {
         XCTAssertEqual(of(.failed(code: "unauthenticated")), .skipped)
         XCTAssertEqual(of(.busy), .skipped)
         XCTAssertEqual(of(.cancelled), .skipped)
+        // Its key was revoked while it ran: the next run opens the package
+        // the instance signed again, or is refused.
+        XCTAssertEqual(of(.failed(code: AppOpenFailure.untrustedPackage)), .skipped)
         // Its package took all the time.
         XCTAssertEqual(of(.timedOut(ran: 0), accepted: false), .skipped)
         XCTAssertEqual(of(.timedOut(ran: 3), accepted: false), .skipped)
@@ -409,6 +458,7 @@ final class BackgroundTaskCenterTests: XCTestCase {
             (PlatformError(code: "unauthenticated", message: ""), .unreachable),
             (PlatformError(code: "internal", message: ""), .unreachable),
             (URLError(.notConnectedToInternet), .unreachable), (CancellationError(), .skipped),
+            (AppOpenFailure.revokedAsItStarted, .skipped),
             // Its key was revoked, or the package is damaged.
             (AppOpenFailure(AppOpenFailure.untrustedPackage, ""), .gone),
             (AppOpenFailure(AppOpenFailure.unsupportedRuntime, ""), .gone),
@@ -446,15 +496,42 @@ final class BackgroundTaskCenterTests: XCTestCase {
     /// Reading its widgets with the session just refused would end the
     /// session, and a run ends none.
     func testACallRefusedInARunHasNoGlanceReadAgain() async {
-        let open = OpenAppTask()
         let refused = HostBridge.refuse("unauthenticated", "Unauthorized")
-        XCTAssertTrue(open.mayHaveActed(refused), "the user is there")
+        XCTAssertTrue(OpenAppCall.mayHaveActed(refused), "the user is there")
+        await OpenAppCall.$inTask.withValue(true) {
+            XCTAssertFalse(OpenAppCall.mayHaveActed(refused))
+            for other in [["ok": true], HostBridge.refuse("unavailable", "")] {
+                XCTAssertTrue(OpenAppCall.mayHaveActed(other))
+            }
+        }
+    }
+
+    /// The instance's 401 can come after the run it belongs to timed out,
+    /// and that of a call the user caused while one is under way.
+    func testACallStaysTheRunsOrTheUsersUntilItsAnswer() async throws {
+        let open = OpenAppTask()
+        let answers = Gate()
+        func call() -> Task<Bool, Never> {
+            Task {
+                await open.call {
+                    try? await answers.wait()
+                    return OpenAppCall.inTask
+                }
+            }
+        }
+        let users = call()
+        for _ in 0..<50 { await Task.yield() }
         let run = Task { await open.run(request()) { _ in } }
         await waitUntil { open.running }
-        XCTAssertFalse(open.mayHaveActed(refused))
-        for other in [["ok": true], HostBridge.refuse("unavailable", "")] { XCTAssertTrue(open.mayHaveActed(other)) }
+        let tasks = call()
+        for _ in 0..<50 { await Task.yield() }
         run.cancel()
         _ = await run.value
+        XCTAssertFalse(open.running)
+        let later = call()
+        answers.open()
+        let inTask = [await users.value, await tasks.value, await later.value]
+        XCTAssertEqual(inTask, [false, true, false])
     }
 
     func testAnOpenAppThatSaysNothingOrEndsIsSkipped() async {

@@ -33,6 +33,8 @@ function isFor(event: PlatformEvent, userId: string): boolean {
     case 'notification.delivery.updated':
     case 'themes.updated':
     case 'dashboards.updated':
+    case 'apps.updated':
+    case 'menu-bar.updated':
       return true;
     default: {
       const unknown: never = event;

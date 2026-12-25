@@ -26,6 +26,7 @@ final class PlatformEngineHostTests: XCTestCase {
         }
         func showLicenses() -> Bool { true }
         func languageChanged(_ language: String?) { languages.append(language) }
+        var language: String? { languages.last ?? nil }
         var dark: [Bool] = []
         func themeRead(isDark: Bool) { dark.append(isDark) }
         var signedOut: [String] = []
@@ -160,6 +161,7 @@ final class PlatformEngineHostTests: XCTestCase {
         } catch {}
         let hello = try await object(picker, .hello, nil)
         XCTAssertEqual(hello["capabilities"] as? [String], ["url.open", "language", "licenses", "instances", "window"])
+        XCTAssertTrue(hello["language"] is NSNull)
         let signedInHello = try await object(signedIn, .hello, nil)
         XCTAssertEqual(
             signedInHello["capabilities"] as? [String],

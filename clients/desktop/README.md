@@ -53,11 +53,12 @@ open -a "clients/desktop/target/bundle/Hatch Next (dev).app" 'hatch-next-dev://a
 ```
 
 On Windows `clients\desktop\scripts\bundle-windows.ps1` (`-Profile dev`) lays
-the app out in a directory of its own: the program and `hatch.json`, which
-names its id as the bundle does on macOS. The released app registers `hatch:`
-for the user at each start (`HKEY_CURRENT_USER\Software\Classes\hatch`), and a
-copy with a profile registers no scheme. The uninstaller takes the key away;
-where the app was only unpacked, deleting it leaves the key: take it away with
+the app out in a directory of its own: the program, `Hatch.png` (the icon of its
+notifications) and `hatch.json`, which names its id as the bundle does on macOS.
+The released app registers `hatch:` for the user at each start
+(`HKEY_CURRENT_USER\Software\Classes\hatch`), and a copy with a profile
+registers no scheme. The uninstaller takes the key away; where the app was only
+unpacked, deleting it leaves the key: take it away with
 `Remove-Item HKCU:\Software\Classes\hatch -Recurse`, or start the copy that
 shall have the links. For the debug build a script registers `hatch-next-dev:`
 (`-Remove` undoes it).
@@ -68,7 +69,9 @@ Start-Process 'hatch-next-dev://agent'
 ```
 
 Checks, as CI runs them (`.github/workflows/desktop-host.yml`, on macOS and
-Windows):
+Windows). On Windows the tests show a widget built with `@hatch/ui`:
+`node_modules/.bin/tsx clients/desktop/scripts/build-test-widget.ts` first, in
+the root of the repository.
 
 ```bash
 cargo fmt --all --check
@@ -110,12 +113,14 @@ clients\desktop\scripts\installer-windows.ps1
 
 It installs for the user alone, without an administrator, in
 `%LOCALAPPDATA%\Programs\Hatch`, with an entry in the Start menu and one in
-Settings › Apps, and registers `hatch:`. A newer installer takes the place of
-the installed version, and asks the app to close if it runs. An update of the
-app itself leaves the uninstaller where it is, and the next start tells
-Windows the new version. The uninstaller closes the app too and takes away
-what the installer and the app registered. What Hatch saved ("What it keeps")
-stays, sessions included: sign out first to end those. `/VERYSILENT
+Settings › Apps, and registers `hatch:`. Where the WebView2 runtime is missing
+(Windows 10 may lack it) it installs that too, with Microsoft's own setup, which
+downloads it; without the network Hatch installs all the same. A newer installer
+takes the place of the installed version, and asks the app to close if it runs.
+An update of the app itself leaves the uninstaller where it is, and the next
+start tells Windows the new version. The uninstaller closes the app too and
+takes away what the installer and the app registered. What Hatch saved ("What it
+keeps") stays, sessions included: sign out first to end those. `/VERYSILENT
 /SUPPRESSMSGBOXES` does either without a question.
 
 `test-installer-windows.ps1` checks all this on a computer that has no Hatch,
@@ -226,7 +231,8 @@ its own), signed in with a handoff of its own, whose `alert`, `confirm`, `prompt
 run at once: one more ends the one shown least recently, once it started.
 Signing out ends them and moves what they saved aside before the session is
 revoked, then deletes it; a launch deletes what a stopped sign-out left.
-Windows without the WebView2 runtime opens no `web` App.
+Windows without the WebView2 runtime opens no `web` App, and says where to get
+it; the app looks for it as it starts.
 
 It runs the Desk's `native` widgets too (`apps.open` with a `widget:<id>`
 surface, `widgets.*`): each placement in an NSH engine of its own with a
@@ -281,7 +287,10 @@ Not yet: the capabilities of `hatch.native.*`.
 
 The title bar has the colour of the theme's `background` and goes dark or light
 with it, whatever the system is set to; so does a web App's
-`prefers-color-scheme` on macOS. Windows 10 cannot colour it, only darken it.
+`prefers-color-scheme`. Windows 10 cannot colour it, only darken it. A web App's
+widget on the Desk is NSH's own web view, which sets the scheme of its InPrivate
+profile only: WebView2 158 and 159 ignore that, so there the widget follows the
+system.
 
 ## The application of one App
 
@@ -321,6 +330,41 @@ often its application is made, and no two share data. A bundle whose id does
 not fit what it names does not start, and neither does one with an id this app
 does not know. Everything under "What it keeps" uses that id: the data
 directory, the Keychain service, `host.lock` and the window's place.
+
+Hatch makes one from the App's details in the platform UI
+(`crates/core/src/applications.rs`, `app/src/platform/macos_applications.rs`,
+`macos_icon.rs`):
+
+- It writes the bundle from nothing: `Info.plist`, an icon file drawn from the
+  App's icon or its monogram, and the bytes of the launcher Hatch itself runs.
+  Then it signs the whole bundle ad hoc with the system's `codesign`, which
+  needs no developer tools, and moves it to `~/Applications` in one rename. No
+  file is copied with its attributes, so a quarantined Hatch makes
+  applications that are not.
+- macOS knows an ad hoc signed application by the digest of its contents:
+  Keychain access and the permission to notify hold for that digest. So the
+  bundle has no date and no version of Hatch in it, and making it again
+  changes nothing unless the App's name or icon did, it is damaged, its
+  launcher is for another processor than Hatch's, or `FORM` was raised.
+- Nothing lists the applications. One is found by its bundle id and
+  `HatchOwner`, in `~/Applications` and where LaunchServices knows it, so the
+  user may rename or move it. Hatch replaces and deletes only what passes that
+  check, and follows no link.
+- It is put together in a hidden directory beside its place
+  (`.hatch-making-*`), locked while Hatch works in it. One that a Hatch which
+  ended left behind is cleared the next time one is made, and an application
+  that was aside in it goes back to its place.
+- Only the application itself can read or delete its Keychain items. Before
+  Hatch replaces or removes it, it has it quit and starts its program with
+  `HATCH_DESKTOP_END_SESSION=1`: no window, no question of the system's; it
+  revokes the session, deletes the token and any an unfinished sign-in left,
+  and exits. Hatch starts no program with a quarantine mark so: that one was
+  downloaded, whatever its bundle id says. What its App saved on the
+  Mac stays for the next sign-in, unless the application is removed: then
+  Hatch deletes its data, WebKit storage, caches and preferences too.
+- An application put in the Trash by hand is no longer there for Hatch. Its
+  session and data stay, as those of any app do, and are used again if it is
+  made again; the session can be ended in the web's account settings.
 
 What differs from Hatch itself (`docs/platform-ui-host.md`, "The application
 of one App"):

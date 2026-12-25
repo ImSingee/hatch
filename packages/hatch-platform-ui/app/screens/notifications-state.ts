@@ -114,7 +114,13 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 
 export type NotificationsState = ReturnType<typeof createNotifications>;
 
-export function createNotifications(ctx: Ctx, via: AnswerVia) {
+/** `onAppsChanged` hears from the same event stream that the instance's
+ * Apps may have changed. */
+export function createNotifications(
+  ctx: Ctx,
+  via: AnswerVia,
+  onAppsChanged?: () => void,
+) {
   /** Newest first, as the instance pages them. */
   const list = signal<NotificationSummary[]>([]);
   /** The cursor past the last page read, `null` when none is left. */
@@ -486,7 +492,7 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
    * the host replaced it. Each connection starts with a `resync`, which
    * reads everything again.
    */
-  const follow = () => {
+  const follow = (options: { onThemeChanged?: () => void } = {}) => {
     const controller = new AbortController();
     const stopped = controller.signal;
     void (async () => {
@@ -494,8 +500,10 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
       while (!stopped.aborted) {
         const token = ctx.token();
         try {
-          await ctx.instance.followNotificationEvents({
+          await ctx.instance.followEvents({
             signal: stopped,
+            onThemeChanged: options.onThemeChanged,
+            onAppsChanged,
             onEvent: (event) => {
               wait = RETRY_MS;
               handle(event);

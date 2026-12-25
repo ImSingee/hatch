@@ -24,6 +24,8 @@ import type {
   PushState,
   SessionExpired,
   SessionSignOutResponse,
+  StandaloneCreateResponse,
+  StandaloneRemoveResponse,
   SignInBeginResponse,
   SignInEndedEvent,
   WidgetRefreshableEvent,
@@ -135,6 +137,18 @@ export interface HostCommands {
   onCommand(listener: (event: CommandEvent) => void): () => void;
 }
 
+/** Applications of one App on this computer (capability `standalone`). */
+export interface HostStandalone {
+  /** Whether there is one of the App. */
+  made(appId: string): Promise<boolean>;
+  /** Makes it, or makes it again with the App's current name and icon. */
+  create(appId: string): Promise<StandaloneCreateResponse>;
+  /** Opens it; whether there was one to open. */
+  open(appId: string): Promise<boolean>;
+  /** Signs out of it and deletes it with its data. */
+  remove(appId: string): Promise<StandaloneRemoveResponse>;
+}
+
 /** The display's folds (capability `window`). */
 export interface HostWindow {
   /** The folds across the surface: the host sends them once after `hello`
@@ -203,6 +217,9 @@ export interface HostApi {
   readonly links: HostLinks | null;
   /** The app's menu; `null` where it has none (no `commands`). */
   readonly commands: HostCommands | null;
+  /** Applications of one App; `null` where the host makes none (no
+   * `standalone`). */
+  readonly standalone: HostStandalone | null;
   /** The display's folds; `null` where the host reports none (no
    * `window`): the UI then lays out as on a display that does not fold. */
   readonly window: HostWindow | null;

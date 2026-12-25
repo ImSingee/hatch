@@ -144,9 +144,12 @@ public final class HeadlessRuns: Sendable {
     }
 
     /// `waits` is false for a run that ends `busy` rather than wait for its
-    /// turn.
+    /// turn. With `untilStopped` a run whose App started returns only once
+    /// its engine is stopped, also when it ends while the launcher still
+    /// hands the engine over.
     public func run(
-        _ request: HeadlessRun, timeout: TimeInterval = HeadlessRuns.timeout, waits: Bool = true
+        _ request: HeadlessRun, timeout: TimeInterval = HeadlessRuns.timeout, waits: Bool = true,
+        untilStopped: Bool = false
     ) async -> HeadlessOutcome {
         let requestId = makeRequestId()
         let waiter = Waiter()
@@ -226,6 +229,7 @@ public final class HeadlessRuns: Sendable {
             // loading from running the App at all; cancelling the launch
             // ends its loading early.
             launch?.cancel()
+            if untilStopped, waiter.ran { await launch?.value }
         }
         return outcome
     }
@@ -268,6 +272,9 @@ public final class HeadlessRuns: Sendable {
         var answered: Bool {
             lock.withLock { if case .answered = result { return true } else { return false } }
         }
+
+        /// Whether the App started.
+        var ran: Bool { lock.withLock { ranAt != nil } }
 
         /// True while the App's start runs: an outcome meanwhile is held
         /// back until it returns.

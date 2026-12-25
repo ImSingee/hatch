@@ -84,16 +84,32 @@ extension BackgroundTaskResult {
     /// What was behind a failed run of the App: nil when it is the App's own
     /// failure, `unreachable` when its instance does not answer now, with
     /// this session, and `gone` when it says that the App may run no tasks.
-    public static func behindFailure(of appId: String, describe: () async throws -> AppDescription) async
-        -> BackgroundTaskResult?
-    {
+    /// `describe` has `seconds`.
+    public static func behindFailure(
+        of appId: String, within seconds: TimeInterval, describe: @escaping @Sendable () async throws -> AppDescription
+    ) async -> BackgroundTaskResult? {
         do {
-            let app = try await describe()
+            let app = try await HatchShellCore.within(seconds) { try await describe() }
             try app.checkHeadless(appId, capability: BackgroundTasks.capability, loaded: app.deploymentId)
             return nil
         } catch {
             return refused(error)
         }
+    }
+}
+
+/// A call of an App that is open: whether it began while the App ran a
+/// background task. It keeps that until its answer, which can come after the
+/// run ended.
+public enum OpenAppCall {
+    @TaskLocal public static var inTask = false
+
+    /// Whether a call to the App's backend may have changed what its widgets
+    /// and Live Activities show, so that they are read again. Not one of a
+    /// run that was refused with the session: that read would end the
+    /// session, and a run ends none.
+    public static func mayHaveActed(_ answer: [String: Any]) -> Bool {
+        !(inTask && answer["code"] as? String == "unauthenticated")
     }
 }
 
@@ -161,12 +177,9 @@ public final class OpenAppTask {
         return true
     }
 
-    /// Whether a call to the App's backend may have changed what its widgets
-    /// and Live Activities show, so that they are read again. Not one refused
-    /// with the session while the App runs a task: that read would end the
-    /// session, and a run ends none.
-    public func mayHaveActed(_ answer: [String: Any]) -> Bool {
-        !(running && answer["code"] as? String == "unauthenticated")
+    /// Answers a host call of the App as `OpenAppCall`.
+    public func call<T>(_ answer: @MainActor () async -> T) async -> T {
+        await OpenAppCall.$inTask.withValue(running) { await answer() }
     }
 
     /// The App's session ends.

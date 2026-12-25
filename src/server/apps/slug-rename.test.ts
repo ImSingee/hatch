@@ -46,6 +46,9 @@ describe('renameAppSlug', () => {
     expect(mocks.publishPlatformEvent).toHaveBeenCalledWith({
       type: 'dashboards.updated',
     });
+    expect(mocks.publishPlatformEvent).toHaveBeenCalledWith({
+      type: 'apps.updated',
+    });
   });
 
   it('changes and publishes nothing when the slug stays the same', async () => {

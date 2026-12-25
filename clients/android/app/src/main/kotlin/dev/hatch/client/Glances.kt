@@ -39,6 +39,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -70,6 +71,8 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
     private val called = mutableMapOf<String, Job>()
 
     init {
+        // Glance follows a widget only for a while after it drew it: the host's words on it are drawn anew.
+        shell.scope.launch { HostText.languages.drop(1).collect { widgetsChanged(widgets()) } }
         GlanceActionCenter.handler = { context, glanceId, request, owner ->
             val id = GlanceAppWidgetManager(context).getAppWidgetId(glanceId)
             withContext(Dispatchers.Main) {

@@ -160,7 +160,13 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
         if let trust = trusts[origin] { return trust }
         let trust = InstanceTrust(
             directory: directories.instance(origin), makeStore: { try NshStore(directory: $0) })
-        trust.revoking = { [weak self] in self?.shell?.trustRevoked(origin) }
+        trust.revoking = { [weak self] revocations in
+            guard let self else { return }
+            let packages = appPackages(for: origin)
+            let revoked = { (running: RunningPackage) in await packages.revoked(running, revocations: revocations) }
+            headless.endRevoked(origin, revoked)
+            shell?.trustRevoked(origin, revocations: revocations, app: revoked)
+        }
         trusts[origin] = trust
         return trust
     }
@@ -201,6 +207,8 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
             case .none: break
             }
         }
+        // The user goes first, also while the tap has no engine yet.
+        guard !taps.atWork(request.origin, appId: request.appId) else { return .skipped }
         // One that still stops does not take the next one's place.
         let id = UUID()
         taskEngine = (id, request.origin, request.appId)
@@ -221,7 +229,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
                     return ["ok": true]
                 }
             ])
-        let outcome = await runs.run(run, timeout: request.limit, waits: false)
+        let outcome = await runs.run(run, timeout: request.limit, waits: false, untilStopped: true)
         return BackgroundTaskResult(outcome, accepted: accepted.value)
     }
 
@@ -234,7 +242,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
     func behindFailure(_ origin: String, appId: String, within seconds: TimeInterval) async -> BackgroundTaskResult? {
         guard let apps = apps(origin) else { return .unreachable }
         let client = PlatformClient(origin: apps.url, credential: { apps.token }, transport: transport)
-        return await BackgroundTaskResult.behindFailure(of: appId) {
+        return await BackgroundTaskResult.behindFailure(of: appId, within: seconds) {
             try await client.describeApp(appId, timeout: seconds)
         }
     }
@@ -249,10 +257,11 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
             return
         }
         // The user goes first: the tap's engine would wait for the task's.
-        if let taskEngine, taskEngine.origin == origin, taskEngine.appId == tap.appId {
-            await tasks.userOpens(origin, appId: tap.appId)
+        let outcome = await taps.run(tap, on: origin) { [self] in
+            if let taskEngine, taskEngine.origin == origin, taskEngine.appId == tap.appId {
+                await tasks.userOpens(origin, appId: tap.appId)
+            }
         }
-        let outcome = await taps.run(tap, on: origin)
         if outcome != .ok {
             Self.log.notice("a glance tap ended: \(String(describing: outcome), privacy: .public)")
         }
@@ -295,7 +304,15 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
         if case .signedIn(let origin) = role { Task { await glance.sync(origin) } }
     }
 
+    /// The language the last user chose is kept while someone is signed in
+    /// to a saved instance; the next user's screens follow the device.
+    func forgetLanguage() {
+        if !instances.anySignedIn { HostText.language = nil }
+    }
+
     func instanceHost(signInEnded attemptId: String, outcome: String) {
+        // One that failed may have dropped the session it was to replace.
+        forgetLanguage()
         shell?.signInEnded(attemptId, outcome: outcome)
     }
 
@@ -310,6 +327,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
     }
 
     func instanceHost(signedOut origin: String) {
+        forgetLanguage()
         let instance = directories.instance(origin)
         let apps = directories.apps(origin)
         Task.detached(priority: .utility) {
@@ -320,9 +338,16 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
         }
     }
 
-    func instanceHost(expired origin: String) { ended(origin) }
+    func instanceHost(expired origin: String) {
+        forgetLanguage()
+        ended(origin)
+    }
 
-    func instanceHost(replaced origin: String) { ended(origin) }
+    func instanceHost(replaced origin: String) {
+        // The new session may not have been kept: nobody is signed in then.
+        forgetLanguage()
+        ended(origin)
+    }
 
     private func ended(_ origin: String) {
         shell?.sessionEnding(origin)

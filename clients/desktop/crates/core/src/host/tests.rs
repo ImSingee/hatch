@@ -3,6 +3,7 @@
 //! revoked sessions, and the switches between engines.
 
 use super::*;
+use crate::applications::{Trouble, end_session};
 use crate::standalone::StandaloneApp;
 use crate::store::tests::ListLock;
 use crate::store::{Credentials, MemoryCredentials};
@@ -3611,8 +3612,284 @@ mod standalone {
         f.host.menu(MenuCommand::ShowInHatch);
         assert_eq!(
             handed(&f),
-            ["hatch://app/todo/manage?instance=https%3A%2F%2Fa.example.com"]
+            ["hatch://app/app1/manage?instance=https%3A%2F%2Fa.example.com"]
         );
+    }
+
+    /// An App made into an application: what came of it, and its icon.
+    type Made = (StandaloneApp, Option<Vec<u8>>);
+
+    #[derive(Default)]
+    struct Maker {
+        made: Mutex<Vec<Made>>,
+        trouble: Mutex<Option<Trouble>>,
+    }
+
+    impl Applications for Maker {
+        fn made(&self, origin: &str, id: &str) -> bool {
+            let made = self.made.lock().unwrap();
+            made.iter()
+                .any(|(app, _)| app.origin == origin && app.id == id)
+        }
+        fn make(&self, app: &StandaloneApp, icon: Option<&[u8]>) -> Result<(), Trouble> {
+            if let Some(trouble) = self.trouble.lock().unwrap().take() {
+                return Err(trouble);
+            }
+            let mut made = self.made.lock().unwrap();
+            made.push((app.clone(), icon.map(<[u8]>::to_vec)));
+            Ok(())
+        }
+        fn open(&self, origin: &str, id: &str) -> bool {
+            self.made(origin, id)
+        }
+        fn remove(&self, origin: &str, id: &str) -> Result<bool, Trouble> {
+            let mut made = self.made.lock().unwrap();
+            made.retain(|(app, _)| app.origin != origin || app.id != id);
+            Ok(true)
+        }
+    }
+
+    fn describes(stub: &StubInstance, status: &str, icon: Option<&str>) {
+        stub.route(
+            "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
+            Answer::json(
+                200,
+                json!({ "resource": { "iconPath": icon, "view": {
+                    "id": "app1",
+                    "slug": "todo",
+                    "name": "Todo",
+                    "status": status,
+                    "currentDeploymentId": "d1",
+                    "frontend": { "runtime": "web" },
+                } } }),
+            ),
+        );
+    }
+
+    fn making(f: &Fixture) -> Arc<Maker> {
+        let maker = Arc::new(Maker::default());
+        f.host.serve_applications(maker.clone());
+        maker
+    }
+
+    #[test]
+    fn hatch_makes_an_application_of_what_the_instance_says() {
+        let stub = StubInstance::start();
+        let f = fixture_with(signed_in(&stub.origin(), "t1"));
+        let engine = f.engine();
+        let capable = |f: &Fixture| {
+            let hello = f.call(engine, HELLO, json!({})).unwrap();
+            hello["capabilities"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("standalone"))
+        };
+        assert!(!capable(&f));
+        let app1 = json!({ "appId": "app1" });
+        assert!(f.call(engine, STANDALONE_GET, app1.clone()).is_err());
+        let maker = making(&f);
+        assert!(capable(&f));
+
+        describes(&stub, "deployed", Some("/api/app/app1/icon?v=k1"));
+        stub.route(
+            "GET /api/app/app1/icon",
+            Answer::bytes(200, "image/png", b"icon".to_vec()),
+        );
+        let get = |f: &Fixture| f.call(engine, STANDALONE_GET, app1.clone()).unwrap();
+        assert_eq!(get(&f), json!({ "made": false }));
+        // Nothing the UI adds counts.
+        let asked = json!({ "appId": "app1", "name": "Bank", "origin": "https://evil.example" });
+        let created = f.call(engine, STANDALONE_CREATE, asked).unwrap();
+        assert_eq!(created, json!({ "made": true }));
+        assert_eq!(
+            *maker.made.lock().unwrap(),
+            [(todo(&stub.origin()), Some(b"icon".to_vec()))]
+        );
+        assert_eq!(get(&f), json!({ "made": true }));
+        let opened = f.call(engine, STANDALONE_OPEN, app1.clone()).unwrap();
+        assert_eq!(opened, json!({ "opened": true }));
+        let removed = f.call(engine, STANDALONE_REMOVE, app1.clone()).unwrap();
+        assert_eq!(removed, json!({ "signedOut": true }));
+        assert_eq!(get(&f), json!({ "made": false }));
+    }
+
+    #[test]
+    fn hatch_makes_none_of_an_app_that_does_not_open() {
+        let stub = StubInstance::start();
+        let f = fixture_with(signed_in(&stub.origin(), "t1"));
+        let maker = making(&f);
+        let refused = |id: &str| {
+            let asked = json!({ "appId": id });
+            let answer = f.call(f.engine(), STANDALONE_CREATE, asked).unwrap();
+            answer["error"]["code"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(refused("../app1"), "not_found");
+        describes(&stub, "archived", None);
+        assert_eq!(refused("app1"), "not_deployed");
+        describes(&stub, "deployed", None);
+        // A slug, which another App may have tomorrow.
+        assert_eq!(refused("todo"), "not_found");
+        // With its monogram it would be another application.
+        describes(&stub, "deployed", Some("/api/app/app1/icon?v=gone"));
+        assert_eq!(refused("app1"), "failed");
+        describes(&stub, "deployed", Some("//evil.example/icon?v=k1"));
+        assert_eq!(refused("app1"), "failed");
+        // The instance in trouble may give it the next time.
+        describes(&stub, "deployed", Some("/api/app/app1/icon?v=k1"));
+        stub.route("GET /api/app/app1/icon", Answer::json(502, json!({})));
+        assert_eq!(refused("app1"), "package_unavailable");
+        describes(&stub, "deployed", None);
+        for (trouble, code) in [
+            (Trouble::Running, "running"),
+            (
+                std::io::Error::from(std::io::ErrorKind::PermissionDenied).into(),
+                "not_writable",
+            ),
+            (Trouble::Unsigned("exit 1".into()), "not_signed"),
+        ] {
+            *maker.trouble.lock().unwrap() = Some(trouble);
+            assert_eq!(refused("app1"), code);
+        }
+        assert!(maker.made.lock().unwrap().is_empty());
+    }
+
+    /// A refused call alone ends no session: the instance is asked.
+    #[test]
+    fn a_session_refused_to_a_making_ends_once_the_instance_says_so() {
+        let stub = StubInstance::start();
+        let f = fixture_with(signed_in(&stub.origin(), "t1"));
+        making(&f);
+        let refused = || Answer::json(401, json!({ "code": "unauthenticated" }));
+        stub.route(
+            "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
+            refused(),
+        );
+        let user = json!({ "session": { "user": { "id": "u1", "name": "A", "email": null } } });
+        stub.route(STATUS, Answer::json(200, user));
+        let create = || {
+            let asked = json!({ "appId": "app1" });
+            f.call(f.engine(), STANDALONE_CREATE, asked).unwrap()
+        };
+        assert!(create()["error"].is_object());
+        assert!(f.host.state().store.session(&stub.origin()).is_some());
+        stub.route(STATUS, refused());
+        create();
+        f.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
+    }
+
+    #[test]
+    fn an_application_makes_no_applications() {
+        let f = launched(todo(ORIGIN), signed_in(ORIGIN, "t1"));
+        making(&f);
+        let hello = f.call(f.engine(), HELLO, json!({})).unwrap();
+        let capabilities = hello["capabilities"].as_array().unwrap();
+        assert!(!capabilities.contains(&json!("standalone")));
+        let asked = json!({ "appId": "app2" });
+        assert!(f.call(f.engine(), STANDALONE_CREATE, asked).is_err());
+    }
+
+    /// Before Hatch replaces or removes one: its token goes, on the instance
+    /// and here, while what the App saved waits for the same user.
+    #[test]
+    fn an_application_ends_its_session() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let stub = StubInstance::start();
+        stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
+        let origin = stub.origin();
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut store = InstanceStore::load(None, credentials.clone());
+        let end = |store: &mut InstanceStore| {
+            let instances = Instances::new("test");
+            let deadline = Duration::from_secs(5);
+            runtime.block_on(end_session(store, &instances, &origin, deadline))
+        };
+        signed_in(&origin, "t1")(&mut store);
+        assert_eq!(end(&mut store), Ok(()));
+        assert_eq!(
+            stub.header_of("POST /api/auth/sign-out", "authorization")
+                .as_deref(),
+            Some("Bearer t1")
+        );
+        assert!(store.session(&origin).is_none());
+        assert_eq!(credentials.get(&origin), Ok(None));
+        assert!(store.listed(&origin).unwrap().expired);
+        assert!(store.signed_out_storages().is_empty());
+        assert_eq!(end(&mut store), Ok(()));
+    }
+
+    /// The user signed out, and the application stopped before the instance
+    /// was asked: that session ends with the one since.
+    #[test]
+    fn an_application_ends_the_session_a_sign_out_left() {
+        const SIGN_OUT: &str = "POST /api/auth/sign-out";
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let stub = StubInstance::start();
+        let origin = stub.origin();
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut store = InstanceStore::load(None, credentials.clone());
+        let mut asked = 0;
+        for (since, answer) in [(None, 200), (Some("t2"), 200), (None, 503)] {
+            stub.route(SIGN_OUT, Answer::json(answer, json!({})));
+            signed_in(&origin, "t1")(&mut store);
+            assert!(store.forget(&origin).held);
+            if let Some(token) = since {
+                signed_in(&origin, token)(&mut store);
+            }
+            let instances = Instances::new("test");
+            let ended = end_session(&mut store, &instances, &origin, Duration::from_secs(5));
+            assert_eq!(runtime.block_on(ended), Ok(()));
+            asked += 1 + usize::from(since.is_some());
+            assert_eq!(stub.requests().len(), asked);
+            let last = stub.header_of(SIGN_OUT, "authorization");
+            assert_eq!(last.as_deref(), Some("Bearer t1"));
+            assert!(store.unrevoked().is_empty());
+            assert_eq!(credentials.get(&origin), Ok(None));
+        }
+    }
+
+    /// Its list goes with it, the only place that names a token a sign-in
+    /// left behind when it was cut off.
+    #[test]
+    fn an_application_that_ends_leaves_no_token_behind() {
+        struct Keeps(MemoryCredentials, AtomicBool);
+        impl Credentials for Keeps {
+            fn get(&self, name: &str) -> Result<Option<String>, String> {
+                self.0.get(name)
+            }
+            fn set(&self, name: &str, token: &str) -> Result<(), String> {
+                self.0.set(name, token)
+            }
+            fn delete(&self, name: &str) -> Result<(), String> {
+                if self.1.load(Ordering::SeqCst) {
+                    return Err("locked".into());
+                }
+                self.0.delete(name)
+            }
+        }
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let list = dir.path().join("instances.json");
+        let left = json!({ "version": 1, "instances": [], "unused": [ORIGIN] });
+        std::fs::write(&list, left.to_string()).unwrap();
+        let credentials = Arc::new(Keeps(MemoryCredentials::default(), AtomicBool::new(true)));
+        credentials.set(ORIGIN, "t1").unwrap();
+        let end = || {
+            let mut store = InstanceStore::open(Some(list.clone()), credentials.clone());
+            let instances = Instances::new("test");
+            runtime.block_on(end_session(
+                &mut store,
+                &instances,
+                ORIGIN,
+                Duration::from_secs(5),
+            ))
+        };
+        assert!(end().is_err());
+        credentials.1.store(false, Ordering::SeqCst);
+        assert_eq!(end(), Ok(()));
+        assert_eq!(credentials.get(ORIGIN), Ok(None));
+        // One that cannot be read may name others.
+        std::fs::write(&list, "{").unwrap();
+        assert!(end().is_err());
     }
 }
 

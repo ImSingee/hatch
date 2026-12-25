@@ -95,6 +95,7 @@ import { PreferenceService } from '../../hatch-platform-api/gen/hatch/platform/v
 import {
   type AppDeployment,
   type AppIcon,
+  type AppShortcut,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/app_pb';
 import { SdkService } from '../../hatch-platform-api/gen/hatch/platform/v1/sdk_pb';
 import { PublicErrorSchema } from '../../hatch-platform-api/gen/hatch/platform/v1/error_pb';
@@ -278,6 +279,15 @@ const icon = (app: string, value: AppIcon | undefined) => ({
   path: required(value).path ?? null,
   sizes: required(value).sizes,
 });
+const shortcut = (app: string, value: AppShortcut | undefined) => ({
+  // The id or slug the caller passed.
+  app,
+  enabled: required(value).enabled,
+  url: required(value).url ?? null,
+  iconSource: required(value).iconSource,
+  iconPath: required(value).iconPath ?? null,
+});
+export type AppShortcutView = ReturnType<typeof shortcut>;
 const providerModel = (value: ProviderModel | undefined) => {
   const model = required(value);
   return {
@@ -1784,6 +1794,36 @@ export function cliClient(transport: Transport) {
         clear: async (input: { id: string }) =>
           icon(input.id, (await apps.clearAppIcon(input)).icon),
       },
+      shortcut: {
+        get: async (input: { id: string }) =>
+          shortcut(input.id, (await apps.getAppShortcut(input)).shortcut),
+        enable: async (input: { id: string }) =>
+          shortcut(input.id, (await apps.enableAppShortcut(input)).shortcut),
+        rotate: async (input: { id: string }) =>
+          shortcut(input.id, (await apps.rotateAppShortcut(input)).shortcut),
+        disable: async (input: { id: string }) =>
+          shortcut(input.id, (await apps.disableAppShortcut(input)).shortcut),
+        setIcon: async (
+          input: { id: string } & (
+            | { image: Uint8Array }
+            | { candidateId: string }
+          ),
+        ) =>
+          shortcut(
+            input.id,
+            (
+              await apps.setAppShortcutIcon({
+                id: input.id,
+                source:
+                  'image' in input
+                    ? { case: 'image', value: input.image }
+                    : { case: 'candidateId', value: input.candidateId },
+              })
+            ).shortcut,
+          ),
+        clearIcon: async (input: { id: string }) =>
+          shortcut(input.id, (await apps.clearAppShortcutIcon(input)).shortcut),
+      },
       ...lifecycle({
         list: apps.listApps,
         create: (input) =>
@@ -2050,6 +2090,20 @@ export function cliClient(transport: Transport) {
               updatedAt: widget.updatedAt,
             })),
             nextCursor: page.nextCursor ?? null,
+          };
+        },
+        menuBar: async (input: { id: string }) => {
+          const [item] = (await apps.listMenuBarItems(input)).items;
+          return {
+            item: item
+              ? {
+                  appId: item.appId,
+                  slug: item.slug,
+                  name: item.name,
+                  document: item.document ?? null,
+                  updatedAt: item.updatedAt,
+                }
+              : null,
           };
         },
         activities: async (input: {

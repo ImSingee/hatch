@@ -106,6 +106,11 @@ class VirtualClock : HostClock {
 }
 
 class RecordingDelegate : InstanceHostDelegate {
+    /** Asked as a sign-out ended: nothing else says so without an engine. */
+    var onSignedOut: () -> Unit = {}
+
+    override fun signedOut(origin: String) = onSignedOut()
+
     val started = mutableListOf<Role>()
     val ended = mutableListOf<Pair<String, String>>()
     val signedOut = mutableListOf<String>()
@@ -153,6 +158,9 @@ class PlayedInstance(val origin: String = ORIGIN) {
     var uiMajor: Int? = null
     var verificationUrl = "$ORIGIN/cli/authorize?user_code=ABCD-EFGH"
     val revoked = mutableListOf<String>()
+
+    /** Runs as the instance is asked to revoke a session. */
+    var onRevoke: () -> Unit = {}
     val statusFor = mutableMapOf<String, HttpResponse>()
     var theme: HttpResponse? = json(200, mapOf("appearance" to "light", "key" to "k1", "theme" to theme("#111111")))
 
@@ -195,6 +203,7 @@ class PlayedInstance(val origin: String = ORIGIN) {
             "/api/theme/native" -> theme
             "/api/auth/sign-out" -> {
                 revoked.add((auth ?: "").removePrefix("Bearer "))
+                onRevoke()
                 json(200, mapOf("success" to true))
             }
             else -> json(404, emptyMap<String, Any?>())

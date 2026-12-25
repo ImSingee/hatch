@@ -457,6 +457,7 @@ class BackgroundTaskHostTest {
         }
         assertEquals(BackgroundTaskResult.GONE, refused(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "", "APP_PACKAGE_UNAVAILABLE")))
         assertEquals(BackgroundTaskResult.FAILED, refused(AppOpenFailure(AppOpenFailure.INCOMPATIBLE_PACKAGE, "")))
+        assertEquals(BackgroundTaskResult.SKIPPED, refused(AppOpenFailure.revokedAsItStarted()))
         assertEquals(BackgroundTaskResult.SKIPPED, refused(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "")))
     }
 

@@ -35,6 +35,10 @@ import {
   readSessionSignOut,
   readSignInBegin,
   readSignInEnded,
+  readStandaloneCreate,
+  readStandaloneGet,
+  readStandaloneOpen,
+  readStandaloneRemove,
   readWidgetRefreshable,
   readWidgetRefreshed,
   readWidgetStarted,
@@ -106,6 +110,17 @@ describe('host contract', () => {
       { ...hello({ min: 1, max: 1 }), host: { name: '', version: '1' } },
     ])
       expect(() => readHello(value)).toThrow(HostContractError);
+  });
+
+  it('tells a host that keeps no language from one whose user picked none', () => {
+    const answer = hello({ min: 1, max: 1 });
+    expect(readHello(answer)).not.toHaveProperty('language');
+    for (const [language, read] of [
+      [null, null],
+      ['zh-CN', 'zh-CN'],
+      [7, null],
+    ])
+      expect(readHello({ ...answer, language }).language).toBe(read);
   });
 
   it('knows the application of one App by the App it names, whole', () => {
@@ -729,6 +744,23 @@ describe('host contract', () => {
     expect(read.announcements[0]?.actions).toHaveLength(3);
     for (const bad of [null, [], {}, { announcements: {} }])
       expect(() => readAnnouncementsChanged(bad)).toThrow(HostContractError);
+  });
+
+  it('reads what the host did with an application of one App', () => {
+    expect(readStandaloneGet({ made: false })).toEqual({ made: false });
+    expect(readStandaloneCreate({ made: true })).toEqual({ made: true });
+    expect(readStandaloneOpen({ opened: false })).toEqual({ opened: false });
+    expect(readStandaloneRemove({ signedOut: false })).toEqual({
+      signedOut: false,
+    });
+    const error = { code: 'running', message: 'It is open.' };
+    expect(readStandaloneCreate({ error })).toEqual({ error });
+    expect(readStandaloneRemove({ error })).toEqual({ error });
+    // Never taken for done.
+    for (const bad of [null, {}, { made: false }, { signedOut: 'yes' }]) {
+      expect(() => readStandaloneCreate(bad)).toThrow(HostContractError);
+      expect(() => readStandaloneRemove(bad)).toThrow(HostContractError);
+    }
   });
 
   it('grants every host call the UI and @hatch/ui make', () => {
