@@ -5,7 +5,11 @@ import { AppError } from '~server/errors';
 import { appDeployLock } from './deploy-lock';
 import { withAppDataCutoverLock } from './data-table/provision';
 import {
-  APP_DATABASE_NOT_PROVISIONED_ERROR,
+  type DatabaseContents,
+  readDatabaseContents,
+} from './database-contents';
+import {
+  appDatabaseNotProvisioned,
   withAppDatabaseLifecycle,
 } from './provision';
 
@@ -19,9 +23,9 @@ import {
  */
 export async function deleteAppDatabase(
   id: string,
-  expectedDbName: string,
-  expectedAppName: string,
-): Promise<{ ok: true }> {
+  /** What the person typed or saw; checked only when the caller asked. */
+  confirmation?: { dbName: string; appName: string },
+): Promise<{ ok: true; dbName: string; contents: DatabaseContents | null }> {
   return appDeployLock.withLock(id, () =>
     withAppDataCutoverLock(id, () =>
       withAppDatabaseLifecycle(id, async (database) => {
@@ -50,11 +54,9 @@ export async function deleteAppDatabase(
           );
         }
         if (!app.dbName) {
-          throw new AppError(APP_DATABASE_NOT_PROVISIONED_ERROR, 409, {
-            code: 'ops.database.notProvisioned',
-          });
+          throw appDatabaseNotProvisioned();
         }
-        if (app.dbName !== expectedDbName) {
+        if (confirmation && app.dbName !== confirmation.dbName) {
           throw new AppError(
             'Database name confirmation does not match.',
             400,
@@ -64,18 +66,20 @@ export async function deleteAppDatabase(
           );
         }
 
-        if (app.name !== expectedAppName) {
+        if (confirmation && app.name !== confirmation.appName) {
           throw new AppError('App name confirmation does not match.', 400, {
             code: 'ops.appNameMismatch',
           });
         }
 
+        const { dbName } = app;
+        const contents = await readDatabaseContents(dbName);
         await database.drop();
         await db
           .update(schema.apps)
           .set({ dbName: null, dbPasswordCiphertext: null })
           .where(eq(schema.apps.id, id));
-        return { ok: true };
+        return { ok: true, dbName, contents };
       }),
     ),
   );

@@ -1,0 +1,68 @@
+{
+  "v": 1,
+  "layouts": {
+    "bar": {
+      "type": "stack",
+      "axis": "h",
+      "children": [
+        {
+          "type": "image",
+          "icon": "droplet"
+        },
+        {
+          "type": "text",
+          "text": "0",
+          "bind": "glasses"
+        }
+      ]
+    },
+    "menu": {
+      "type": "menu",
+      "children": [
+        {
+          "type": "menu-item",
+          "label": "5 of 8 glasses",
+          "disabled": true
+        },
+        {
+          "type": "menu-divider"
+        },
+        {
+          "type": "menu-item",
+          "label": "Add a glass",
+          "icon": "plus",
+          "action": "add-glass"
+        },
+        {
+          "type": "menu-item",
+          "label": "Remind me",
+          "action": "toggle-reminders",
+          "checked": true
+        },
+        {
+          "type": "menu-item",
+          "label": "History",
+          "children": [
+            {
+              "type": "menu-item",
+              "label": "This week",
+              "route": "/week"
+            },
+            {
+              "type": "menu-divider"
+            },
+            {
+              "type": "menu-item",
+              "label": "Everything",
+              "route": "/history"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "data": {
+    "glasses": "5"
+  },
+  "route": "/today"
+}

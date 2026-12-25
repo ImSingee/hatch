@@ -52,8 +52,10 @@ app: {
   `live-activity` on iOS 17 and later. Its Android app offers `widget` and
   `live-activity`. No shell offers any other capability yet. Declare one only
   when the user asks for it, and build the App so it works without it (below).
-- `widget` and `live-activity` are used from the backend:
-  [Home-screen widgets and Live Activities](glance.md).
+- `widget`, `live-activity` and `menu-bar` are used from the backend:
+  [Home-screen widgets, Live Activities and the menu bar](glance.md). The
+  platform side of `menu-bar` works today; Macs draw the item once Hatch for
+  Mac ships its part.
 - `background-task` is for work that lives on the device: sending what was
   saved offline, or fetching ahead. The phone decides when it runs. Work that
   can run on the server belongs in an App task:

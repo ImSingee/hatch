@@ -13,7 +13,7 @@ import {
 } from '~components/desk/app-sessions';
 import { DeskShell } from '~components/desk/desk-shell';
 import type { DockOpenItem } from '~components/desk/dock-item';
-import { LivePins } from '~components/desk/use-live-pins';
+import { LiveLists } from '~components/desk/live-lists';
 import { isPageHost } from '~components/page-host/host';
 import { PageShell } from '~components/page-host/page-shell';
 import { PlatformEventsProvider } from '~components/system/platform-events';
@@ -46,7 +46,7 @@ function AppLayout() {
     <PlatformEventsProvider>
       <AppSessionsProvider limit={WEB_RUNNING_APP_LIMIT} besideEnabled>
         {/* A page shows pins too: an App's Manage page. */}
-        <LivePins />
+        <LiveLists />
         {PAGE_HOST ? (
           <PageShell>
             <Outlet />

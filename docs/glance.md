@@ -1,12 +1,13 @@
-# Glance layouts: widgets and Live Activities
+# Glance layouts: widgets, Live Activities and the menu bar
 
 A native App can show a small layout outside its own window: a home-screen
-widget and a Live Activity (the lock screen and the Dynamic Island; on
-Android an ongoing notification). The App
+widget, a Live Activity (the lock screen and the Dynamic Island; on
+Android an ongoing notification) and an item in the macOS menu bar
+([below](#the-macos-menu-bar)). The App
 describes the layout as a **glance document**, a small JSON view tree that
 every shell draws with its own interpreter, without running the App. The App
-needs the `widget` or `live-activity` native capability, declared in
-`app.native` and granted on the platform
+needs the `widget`, `live-activity` or `menu-bar` native capability, declared
+in `app.native` and granted on the platform
 ([native capabilities](app-native-runtime.md)).
 
 | Piece                  | Where                                                                                         |
@@ -71,9 +72,10 @@ the hues `red`, `orange`, `amber`, `green`, `teal`, `blue`, `violet`,
 `pink`. Icons are a fixed subset of `@hatch/ui`'s Tabler outline icons.
 
 Limits (the platform refuses a document beyond them): 64 nodes per layout,
-200 in all, depth 8, 200 characters of text or data string, 64 of a label,
-32 data keys, a widget document of 16 KiB as JSON, and a Live Activity push
-of 4096 bytes (the whole APNs payload, checked before sending).
+200 in all, depth 8, 200 characters of text, menu item label or data string,
+64 of any other label, 32 data keys, a widget document of 16 KiB as JSON, and
+a Live Activity push of 4096 bytes (the whole APNs payload, checked before
+sending).
 
 ### How interpreters draw it
 
@@ -170,14 +172,16 @@ await glance.liveActivities.end({ key: 'order-1042' });
 ```
 
 Components: `Text`, `Image`, `Stack` (and `HStack`, `VStack`, `ZStack`),
-`Spacer`, `Progress`, `Gauge` and `Button` (its label between the tags);
+`Spacer`, `Progress`, `Gauge` and `Button` (its label between the tags), and
+for a menu `Menu`, `MenuItem` and `MenuDivider`;
 `<>…</>` puts its children into the parent stack. Text between a stack's tags
 becomes a `text` node.
 
 The calls go to the signed App runtime endpoints
-`/api/app/<id>/glance/widgets/update|remove` and
-`/glance/live-activities/start|update|end` (`HATCH_GLANCE_URL`, injected
-while the live deployment declares `widget` or `live-activity`). Each call
+`/api/app/<id>/glance/widgets/update|remove`,
+`/glance/live-activities/start|update|end` and
+`/glance/menu-bar/update|remove` (`HATCH_GLANCE_URL`, injected while the live
+deployment declares `widget`, `live-activity` or `menu-bar`). Each call
 needs the capability in effect: declared by the live deployment and granted
 (`hatch app native grant`), checked on every call, so revoking stops the App
 at once. Failures are `{ error: { code, message } }` (`GlanceError` in the
@@ -209,20 +213,95 @@ SDK): `GLANCE_NOT_GRANTED` (403), `GLANCE_INVALID_REQUEST` and
   says. From then on its id answers `GLANCE_ACTIVITY_NOT_FOUND` (404) instead
   of `GLANCE_ACTIVITY_ENDED`.
 
-Operators read and end them with `hatch app glance widgets|activities|end`
+Operators read widgets and activities, and end the latter, with
+`hatch app glance widgets|activities|end`
 (`AppService/ListAppGlanceWidgets`, `ListAppLiveActivities`,
 `EndAppLiveActivity`). Ending needs no grant. Widget layouts are listed (and
 will be served to devices) only while the App may use widgets: an archived
 App's, or one whose `widget` grant is revoked or no longer declared, are
 kept but not listed, and come back with the grant.
 
+## The macOS menu bar
+
+An App has at most one item in the menu bar. It is a glance document with
+parts of its own, which its backend stores like a widget's, so it needs no
+running App and phones never meet it. The format, its validator
+(`validateGlanceMenuBar`) and a shared fixture
+(`packages/hatch-platform-api/fixtures/menu-bar.json`) are beside the others:
+
+```tsx
+await glance.menuBar.update({
+  bar: (
+    <HStack>
+      <Image icon="droplet" />
+      <Text bind="glasses">0</Text>
+    </HStack>
+  ),
+  menu: (
+    <Menu>
+      <MenuItem disabled>5 of 8 glasses</MenuItem>
+      <MenuDivider />
+      <MenuItem icon="plus" action="add-glass">
+        Add a glass
+      </MenuItem>
+      <MenuItem checked action="toggle-reminders">
+        Remind me
+      </MenuItem>
+      <MenuItem label="History">
+        <MenuItem route="/week">This week</MenuItem>
+      </MenuItem>
+    </Menu>
+  ),
+  data: { glasses: '5' },
+  route: '/today',
+});
+await glance.menuBar.remove();
+```
+
+- **`layouts.bar`** (required): an `image`, a `text`, or an `h` stack of an
+  `image` and then a `text`, with no color, size, style or spacing: the
+  menu bar follows the wallpaper behind it, and theme colors are checked
+  only against the theme's surfaces. Hosts draw 24 characters.
+- **`layouts.menu`**: `{ "type": "menu", "children": [...] }` of `menu-item`
+  and `menu-divider`, which only a menu has. A `menu-item` has a `label`
+  (required, up to 200 characters, since it may show what a user wrote;
+  hosts draw it shorter, with an ellipsis), `icon`, `checked` and
+  `disabled`, and one of `action` (an action id), `route` (an App route) and
+  `children` (a submenu, one level deep). With none of the three it is a
+  line of text. At most 50 rows, dividers and submenus included.
+- The document's `route` is what the host's own row that opens the App opens.
+  `v`, `data` and the 16 KiB limit are as for a widget.
+- The host adds its own rows below the App's: open the App, hide the item,
+  and what is wrong when something is. The App cannot change them.
+
+`update` replaces the whole item, and changes nothing when it is equal to the
+stored one. What an App author should know of this model:
+
+- Every user of the instance sees the same item.
+- An App without a backend has none.
+- Data that exists only on the Mac cannot show, and a Mac that is offline
+  when Hatch starts shows no items.
+- There is no running clock: a time stands still until the next `update`.
+
+`AppService/ListMenuBarItems` lists the items hosts draw: of every App that is
+not archived and whose live deployment declares `menu-bar` and holds the
+grant, the App granted it first first. An item whose App loses that is kept
+and comes back with it. Hosts follow the platform events
+(`GET /api/events`) and read the list again after `menu-bar.updated`
+(`{ appId }`: an item was stored, changed or removed), `apps.updated` (an App
+was archived, restored, deleted or renamed, or a capability granted or
+revoked), `app.deployment.activated` and each `resync`.
+
+`hatch app glance menu-bar <app>` prints an App's item.
+
 ## Taps
 
 A button's tap runs the App on the device without opening it. The shell
 receives `(appId, actionId, source)`, and in the iOS client the instance a
 widget's tap came from, where `source` is
-`{ "kind": "widget", "widgetId": … }` or `{ "kind": "activity",
-"activityId": … }`, and starts a fresh engine for the App with no window:
+`{ "kind": "widget", "widgetId": … }`, `{ "kind": "activity",
+"activityId": … }` or, for a row of its menu bar item, `{ "kind":
+"menu-bar" }`, and starts a fresh engine for the App with no window:
 
 - `host.params.surface` is `"glance-action"` and `host.params.glanceAction`
   is `{ requestId, actionId, source }`.
@@ -232,15 +311,30 @@ widget's tap came from, where `source` is
   `lifecycle()` is not a headless signal (Android reports `active`); the
   params are.
 - The App answers with `host.call('hatch.native.<capability>.actionDone',
-  { requestId, ok })`, where the capability is `widget` for a widget's tap
-  and `live-activity` for an activity's. The shell grants that one name to
+  { requestId, ok })`, where the capability is `widget` for a widget's tap,
+  `live-activity` for an activity's and `menu-bar` for a menu bar item's. The shell grants that one name to
   that engine only, and stops the engine when the App answers, when it
   fails, or after 25 s; calls the App queued before it stopped are refused.
 - The App must still hold that capability when it starts: the shell reads
   the App again after loading its package and refuses the tap if the grant
   was revoked, the App was archived or its deployment changed meanwhile.
-- In the App, `onGlanceAction(handler)` from `@hatch/app/native` runs the
-  handler when the engine was started for a tap and answers for it.
+- **An App that is open.** A shell may send the action to the App's own
+  engine instead, as the event `hatch.glance-action` with the value of
+  `host.params.glanceAction` as its payload, so only one engine of the App
+  changes its data and its screen follows. The App answers with the same
+  `actionDone`, which that engine must be granted; there is no other
+  answer, and an action without one fails after the same 25 s. The shell
+  cannot stop a handler there as it stops an engine of its own, so an action
+  reported as failed may still take effect. Before it sends the event the
+  shell reads the App's grant again (an open App keeps the one it started
+  with), and it takes `actionDone` only for a request it waits for. The desktop
+  host is to do so for the menu bar; the phones start an engine for every
+  tap.
+- In the App, `onGlanceAction(handler)` from `@hatch/app/native` does all of
+  this: it runs the handler for the action the engine was started for (and
+  returns `true`) or for each event in the App's own engine (and returns
+  `false`), and answers for it. In a Desk widget's or a background task's
+  engine it does nothing.
 - A tap runs App code with the signed-in user's credentials, so no tap runs
   on a locked device: whoever holds the phone would act as its user. A
   [background task](background-tasks.md#the-users-session) does run there,

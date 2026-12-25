@@ -13,6 +13,35 @@ export class CliError extends Error {
 }
 
 /**
+ * Run `work` with one deadline of `timeoutMs` for all its requests. Connect
+ * reports a signal that aborts as a cancellation whatever the reason, so a
+ * deadline that passed is told from the caller's own cancellation here.
+ */
+export async function withDeadline<T>(
+  signal: AbortSignal,
+  timeoutMs: number,
+  work: (deadline: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const timer = AbortSignal.timeout(timeoutMs);
+  try {
+    return await work(AbortSignal.any([signal, timer]));
+  } catch (error) {
+    if (
+      timer.aborted &&
+      !signal.aborted &&
+      error instanceof CliError &&
+      error.code === 'cancelled'
+    )
+      throw new CliError(
+        'outcome_unknown',
+        'The platform did not respond in time. Inspect platform state before retrying mutations.',
+        7,
+      );
+    throw error;
+  }
+}
+
+/**
  * A preparation failure, named by `code` unless `error` is a missing tool or a
  * timeout (exit 7). Those say nothing about the source, so they keep their own
  * code and exit status and gain only the stage in the message.

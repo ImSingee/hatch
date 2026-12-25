@@ -675,9 +675,12 @@ While the current deployment has Data Tables enabled, use
 `inspect` on an unknown schema first, then prefer structured `query` and atomic
 `mutate`.
 Disabling the capability retains its managed database and schema but blocks App,
-Agent, and Realtime access. The user may permanently delete the retained Data
-Table data from Operations; a later Data Table-capable release then provisions
-an empty database and applies its schema. `hatch app data-table sql` is a
+Agent, and Realtime access. The retained data can be permanently deleted from
+Operations or with `hatch app data-table delete-database <id>
+--delete-table-data`, for a SQL database `hatch app db delete <id>
+--delete-sql-data`; run these only when the user asked to delete that data. A
+later Data Table-capable release then provisions an empty database and applies
+its schema. `hatch app data-table sql` is a
 dangerous last resort for joins, aggregates, or complex data repair that
 structured commands cannot express. Raw SQL may query or modify rows in existing `data`
 tables, but it must not perform DDL, `TRUNCATE`, maintenance, transaction
@@ -721,10 +724,11 @@ Read only the reference relevant to the requested capability:
   a native App declares in `app.native` (background work, widgets, media,
   health data, alarms, Siri and more), granting them with `hatch app native`,
   `native.supports(id)`, and the device consent sensitive ones need.
-- [Home-screen widgets and Live Activities](references/glance.md): layouts
-  a native App's backend sends with `@hatch/app/glance` (TSX with the
-  `@jsxImportSource @hatch/app/glance` pragma), pushed to phones, and taps
-  handled with `onGlanceAction`.
+- [Home-screen widgets, Live Activities and the macOS menu
+  bar](references/glance.md): layouts a native App's backend sends with
+  `@hatch/app/glance` (TSX with the `@jsxImportSource @hatch/app/glance`
+  pragma), drawn by phones and Macs, and taps handled with
+  `onGlanceAction`.
 - [Background tasks on the device](references/background-tasks.md): what a
   native App runs on a phone while it is not open (`backgroundTasks`): an
   offline outbox that sends nothing twice, fetching ahead, and when an App
