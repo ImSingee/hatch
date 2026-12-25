@@ -279,6 +279,7 @@ revoked), `app.deployment.activated` and each `resync`.
 
 Hatch for Mac draws them (`docs/platform-ui-host.md`, "The menu bar"): 12 at
 most, of the instance it shows, while it runs, with its window open or closed.
+A menu item is drawn with at most 64 characters, then an ellipsis.
 An App with an application of its own that runs signed in has its item there
 instead. Windows shows none.
 

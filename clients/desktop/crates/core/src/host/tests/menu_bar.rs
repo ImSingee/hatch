@@ -226,6 +226,10 @@ fn the_items_follow_the_instance() {
     it.list(&[]);
     it.event("apps.updated");
     it.shows(&[]);
+    // A deployment may begin or cease to declare the capability.
+    it.list(&[item("water", "7")]);
+    it.event("app.deployment.activated");
+    it.shows(&["7"]);
 }
 
 #[test]
@@ -240,6 +244,8 @@ fn a_connection_lost_leaves_the_items_and_says_so() {
     it.f.wait_until("the row that says so", |_| {
         it.own_rows() == ["Not connected", "Open WATER"]
     });
+    // What changed meanwhile is not told again.
+    it.list(&[item("water", "6")]);
     let events = b"event: resync\ndata: {}\n\n".to_vec();
     it.stub.route(
         EVENTS,
@@ -247,6 +253,7 @@ fn a_connection_lost_leaves_the_items_and_says_so() {
     );
     it.f.host.network_changed();
     it.f.wait_until("the connection", |_| it.own_rows() == ["Open WATER"]);
+    it.shows(&["6"]);
 
     // The events come, and the items do not.
     it.stub.route(LIST, Answer::json(503, json!({})));

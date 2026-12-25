@@ -16,9 +16,11 @@ use std::sync::OnceLock;
 pub const SHOWN: usize = 12;
 /// The most characters drawn in the bar.
 const BAR_TEXT: usize = 24;
-/// The most rows a menu has (`GLANCE_MENU_ITEMS`), and characters a row.
+/// The most rows a menu has (`GLANCE_LIMITS.menuRows`).
 const ROWS: usize = 50;
-const ROW_TEXT: usize = 200;
+/// The most characters drawn in a row; a document may have 200, since a row
+/// may show what a user wrote.
+const ROW_TEXT: usize = 64;
 /// The document version this host reads.
 const VERSION: u64 = 1;
 
@@ -507,6 +509,25 @@ mod tests {
                 { "type": "menu-item", "label": "On", "action": "a" },
             ])),
             [RowItem::text("Off".into()), Row::Item(action("On", "a"))]
+        );
+        // What a user wrote is drawn shorter, a submenu's name too.
+        let title = "Water the tomatoes and the basil on the balcony, ".repeat(4);
+        let short = "Water the tomatoes and the basil on the balcony, Water the tomat\u{2026}";
+        let long = menu(json!([
+            { "type": "menu-item", "label": title, "action": "a" },
+            { "type": "menu-item", "label": title, "children": [
+                { "type": "menu-item", "label": title }] },
+        ]));
+        assert_eq!(
+            long,
+            [
+                Row::Item(action(short, "a")),
+                Row::Item(RowItem {
+                    label: short.into(),
+                    children: vec![RowItem::text(short.into())],
+                    ..RowItem::default()
+                }),
+            ]
         );
         let many: Vec<Value> = (0..60)
             .map(|n| json!({ "type": "menu-item", "label": format!("{n}") }))

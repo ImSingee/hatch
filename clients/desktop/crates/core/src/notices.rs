@@ -166,7 +166,7 @@ pub fn changes_theme(event: &Value, user: &str) -> bool {
 pub fn changes_menu_bar(event: &Value) -> bool {
     matches!(
         event["type"].as_str(),
-        Some("menu-bar.updated" | "apps.updated") | None
+        Some("menu-bar.updated" | "apps.updated" | "app.deployment.activated") | None
     )
 }
 
