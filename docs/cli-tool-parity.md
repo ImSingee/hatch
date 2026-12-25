@@ -638,6 +638,10 @@ Activities with state, content and times, both lists paged, and ending one. Sess
 API keys and Run JWTs have the same authority, and ending needs no native
 grant. No Agent Tool is added.
 
+`ListMenuBarItems` without an App lists every App's item in one answer, for a
+Mac that draws them all; the CLI reads one App's, with every field, and
+`hatch app native list` tells when each was granted, which is their order.
+
 Whether a Mac hides an App's menu bar item is kept on that Mac and changed
 only there: it is bound to the device, so it has no RPC and no CLI command.
 
