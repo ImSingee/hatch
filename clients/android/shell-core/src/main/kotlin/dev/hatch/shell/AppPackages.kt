@@ -6,9 +6,9 @@ import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.PackageRefusedException
 import dev.hatch.app.core.PackageTooLargeException
 import dev.hatch.app.core.PlatformClient
+import dev.hatch.app.core.PlatformException
 import dev.hatch.app.core.RuntimeTrust
 import dev.hatch.app.core.TooLargePackages
-import dev.hatch.app.core.PlatformException
 import java.io.File
 import java.io.IOException
 import java.util.UUID
