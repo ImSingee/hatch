@@ -17,9 +17,12 @@ neither: the system decides when it runs, and whether.
 | `BackgroundTasks.swift` (`HatchAppCore`)  | That rule in Swift, the records and what `set` accepts                  |
 | `BackgroundTaskCenter` (`HatchShellCore`) | The iOS client: keeps the lists, runs what is due, clears               |
 | `App/Sources/BackgroundRefresh.swift`     | `BGAppRefreshTask` behind it                                            |
+| `BackgroundTasks.kt` (`hatch-app-core`)   | The same rule, records and `set` in Kotlin                              |
+| `BackgroundTaskHost` (`shell-core`)       | The Android client: keeps the lists, runs what is due, clears           |
+| `BackgroundApps.kt` (`clients/android`)   | WorkManager behind it, and where a run gets its engine                  |
 
-The iOS client offers it. The Android client, the desktop app, the web
-player and the Expo app in `mobile/` do not yet.
+The iOS and the Android client offer it. The desktop app, the web player and
+the Expo app in `mobile/` do not yet.
 
 **On iOS it is built, not proven.** iOS never starts a background refresh on
 a Simulator, so that iOS wakes the app at all, how often, on a locked device
@@ -132,3 +135,36 @@ saved as skipped before the client calls the work complete.
 A Simulator never starts one. A Debug build launched there with
 `HATCH_RUN_BACKGROUND_TASKS=1` runs what is due whenever it goes to the
 background; what it runs is what iOS would, and only the launch differs.
+
+## The Android client
+
+One periodic work of WorkManager, whose next run is moved to when the first
+task is due (Android may run it later) and which waits for a network. It is
+moved at each `set`, when the client comes to the front, and after each time
+the system gave; with no task left it is cancelled. If the app ends before it
+can move it, it runs again after 15 minutes. It survives a restart of the
+phone.
+
+Each time, tasks run for up to 2 minutes, so several fit where iOS runs one.
+They run whether or not Hatch is in front: an App that is not open gets an
+engine with no window beside what the user looks at. That engine does not
+count among the two for taps ([glance.md](glance.md#taps)). While one of the
+App's glance buttons is worked on, or waits, its task is left out.
+
+What `status` gives as `reason`:
+
+| Reason        | On Android                                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------------- |
+| `refresh-off` | The user restricted Hatch's use of the battery in the background (Android 9 and later)                        |
+| `low-power`   | Battery Saver is on, and Hatch is not among the apps the user left out of battery optimization                |
+| `restricted`  | Never                                                                                                         |
+| null          | Also where Android gives little: Data Saver on a metered network, or an app the user has not opened for weeks |
+
+In a Debug build, the first command prints the lists kept, the second what
+became of each run, the third when the system runs them next:
+
+```sh
+adb shell "run-as app.hatch.mobile.next.dev sh -c 'cat files/apps/*/accounts/*/background-tasks.json'"
+adb logcat -s HatchTasks
+adb shell dumpsys jobscheduler app.hatch.mobile.next.dev
+```

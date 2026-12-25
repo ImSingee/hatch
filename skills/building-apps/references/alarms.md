@@ -76,8 +76,8 @@ try {
 can take the consent back in Hatch (Me, "App permissions"), which removes the
 App's alarms from that phone.
 
-A background task may set alarms only after the user allowed them in the App;
-before that it fails with `not_in_front`.
+A background task cannot set alarms: usually it runs with no window, where the
+App has no `alarm`. Set them while the App is open.
 
 ## When an alarm does not ring
 

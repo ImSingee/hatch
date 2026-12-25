@@ -655,8 +655,8 @@ generic feature; no App ever needs a shell build of its own.
   ([background-tasks.md](background-tasks.md)), and `widget` and
   `live-activity` on iOS 17 and later
   ([glance.md](glance.md#the-ios-client)); the native Android client offers
-  `widget` and `live-activity` ([glance.md](glance.md#android)) and `alarm`;
-  the other shells none yet. `hatch.native.supports` answers `capabilities` (offered and
+  `background-task`, `widget` and `live-activity`
+  ([glance.md](glance.md#android)) and `alarm`; the other shells none yet. `hatch.native.supports` answers `capabilities` (offered and
   granted), `offered`, `granted` and `catalogVersion`; the web player offers
   none and answers no version. A capability call the shell does not offer
   answers `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`. A capability's native
@@ -685,10 +685,11 @@ generic feature; no App ever needs a shell build of its own.
     consent a call answers `not_consented`.
   - A no is not kept, but the same run of the App is refused without asking
     again. One question at a time: calls made meanwhile share its answer.
-  - The user is asked only while the App itself is on screen. An engine with
-    no window (a background task) and a Desk widget's never ask: they may use
-    what the user allowed before, and get `not_in_front` otherwise. So does a
-    call whose question went away unanswered.
+  - The user is asked only while the App itself is on screen. An App off
+    screen (where it may run a background task) and a Desk widget's engine
+    never ask: they may use what the user allowed before, and get
+    `not_in_front` otherwise. So does a call whose question went away
+    unanswered. An engine with no window holds no sensitive capability.
   - Withdrawing it, or the end of the App's grant or of the App, tells the
     capability, which clears what it kept for the App; a later grant asks
     again. A device that did not hear of the end before the App was granted

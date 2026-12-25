@@ -49,10 +49,10 @@ is not asked again), `not_in_front` (the user would have to be asked, and is
 only while the App is on screen), `system_denied` (it would not ring),
 `too_many` or `invalid_argument`.
 
-An engine with no window (a background task) never asks the user, but may
-set alarms once they allowed them. A Desk widget's engine is the same. The
-engine that answers a tap on a glance has no capability but the one it was
-started for, so it sets none.
+An App off screen never asks the user, but may set alarms once they allowed
+them. A Desk widget's engine is the same. An engine with no window, which
+answers a tap on a glance or runs a background task, has no capability but the
+one it was started for, so it sets none.
 
 `status` answers `system`:
 

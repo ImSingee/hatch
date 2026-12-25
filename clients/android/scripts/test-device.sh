@@ -58,8 +58,10 @@ cp -R "$native/fixtures/parts-probe" "$work/parts-probe"
 publish "$work/parts-probe" parts-probe
 
 # An App started for a tap on its widget.
-cp -R "$android/app/src/androidTest/fixtures/glance-action" "$work/glance-action"
-publish "$work/glance-action" glance-action
+for app in glance-action background-task; do
+  cp -R "$android/app/src/androidTest/fixtures/$app" "$work/$app"
+  publish "$work/$app" "$app"
+done
 
 # Pages made with the platform UI's own components.
 for page in first-frame a11y-tree; do
