@@ -127,6 +127,30 @@ fn an_app_hears_the_mouse_and_the_keyboard() {
     });
 }
 
+/// What stands beside a surface that clips nothing takes its own clicks: the
+/// button that closes the open App is in a strip above it.
+#[test]
+fn a_surface_takes_the_mouse_only_where_it_is() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (app, said) = start("a");
+        attach("a", "v1");
+        desk.channel.send("strip", json!(true)).unwrap();
+        desk.shows(400, 80, "#00ffff");
+        desk.shows(400, 330, "#0000ff");
+        desk.point_at(400, 30);
+        forget(&app, &said);
+
+        desk.click(400, 80);
+        desk.said.hears(&["strip"]);
+        desk.wheel(400, 80);
+        forget(&app, &said);
+        desk.click(400, 330);
+        said.hears(&["in", "focus", "press"]);
+        assert!(desk.said.take().is_empty());
+    });
+}
+
 /// A session's view moves between surfaces and engines, and runs on while
 /// none shows it.
 #[test]

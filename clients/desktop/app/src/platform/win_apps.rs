@@ -876,12 +876,15 @@ impl NativeComponent for Surface {
     }
 
     /// NSH's hit test ended here: the message it answers is the App's too.
-    fn hit(&self, _x: f32, _y: f32, _size: (f32, f32)) -> bool {
-        let shows = self.slot.shown.borrow().is_some();
-        if shows {
+    /// NSH asks about points beside the surface as well, which are those of
+    /// what stands there.
+    fn hit(&self, x: f32, y: f32, (width, height): (f32, f32)) -> bool {
+        let inside = x >= 0.0 && y >= 0.0 && x < width && y < height;
+        let takes = inside && self.slot.shown.borrow().is_some();
+        if takes {
             HIT.replace(Some(self.slot.clone()));
         }
-        shows
+        takes
     }
 
     /// The App gets the message itself ([`engine_proc`]).
