@@ -58,7 +58,7 @@ final class DownloadsTests: XCTestCase {
             answering: path, with: 200, body: "<p>Notes",
             files: [
                 "/api/app/a1/app/export": (
-                    "200 OK\r\nContent-Type: text/csv\r\nContent-Disposition: attachment; filename=\"b.csv\"", "a,b"
+                    "200 OK\r\nContent-Type: text/csv\r\nContent-Disposition: attachment; filename=\"../b.csv\"", "a,b"
                 ),
                 "/api/app/a1/hook/beds.json": ("200 OK\r\nContent-Type: application/json", "[]"),
             ])
@@ -85,7 +85,10 @@ final class DownloadsTests: XCTestCase {
         ] {
             try await web.evaluateJavaScript("{\(script)}; true")
             try await waitUntil { picker != nil }
-            XCTAssertEqual(held(downloads), saved)
+            // What WebKit makes of the `../` differs between its versions.
+            let files = held(downloads)
+            XCTAssertEqual(Dictionary(uniqueKeysWithValues: files.map { ($0.replacing(/^_/, with: ""), $1) }), saved)
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: downloads.staging.path).count, 1)
             XCTAssertEqual(web.url?.path, "/app/notes/embed")
             try await close(XCTUnwrap(picker))
             XCTAssertEqual(held(downloads), [:])
