@@ -764,6 +764,11 @@ Read only the reference relevant to the requested capability:
   model and let the user choose, upload a user-supplied file, or remove the
   icon (`hatch app icon`). Read it whenever the user asks for an App icon or
   logo, and after the user accepts the icon offer from Core workflow step 8.
+- An icon on a phone's home screen that opens the App in Hatch needs no change
+  to the App: `hatch app shortcut enable <app> --json` prints an address to
+  open in Safari or Chrome on the phone, which shows how to add the icon. The
+  phone must be able to reach the instance each time. `hatch help app
+  shortcut` lists the rest.
 - [AI](references/ai.md): call the platform's chat and image models from the
   backend with `@hatch/app/ai` through roles declared in `ai.roles`
   (`capabilities.ai`, requires `backend`): streaming, tool loops with the App's

@@ -31,6 +31,7 @@ import { runWebhook } from './webhook';
 import { parsePreferencesCommand, runPreferences } from './preferences';
 import { runNotification } from './notifications';
 import { runImage } from './image';
+import { parseShortcutCommand, runShortcut } from './shortcut';
 import { runTheme } from './theme';
 import { parseServerCommand, runServer } from './server';
 import { parseModelCommand, runModel } from './model';
@@ -109,6 +110,8 @@ try {
     parseNativeGrantsCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'glance')
     parseGlanceCommand(args, offset);
+  if (!showHelp && name === 'app' && args[offset + 1] === 'shortcut')
+    parseShortcutCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'deployments')
     parseDeploymentsCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'rename')
@@ -193,6 +196,8 @@ try {
     (name === 'app' && operation === 'icon')
   )
     await runImage(args, offset, controller.signal);
+  else if (name === 'app' && operation === 'shortcut')
+    await runShortcut(args, offset, controller.signal);
   else if (name === 'app' && NATIVE_PACKAGE_OPERATIONS.includes(operation))
     await runNativePackage(args, offset, controller.signal);
   else if (name === 'app' && ['kv', 'data-table', 'db'].includes(operation))
