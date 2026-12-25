@@ -14,8 +14,8 @@ use hatch_desktop_core::host::{Agreed, EngineStart, Question, Role};
 use hatch_desktop_core::standalone::StandaloneApp;
 use hatch_desktop_core::store::Credentials;
 use nsh_engine::HostChannel;
-use nsh_platform_windows::{AppOptions, AppView};
-use std::cell::RefCell;
+use nsh_platform_windows::{AppOptions, AppView, Appearance};
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::ffi::c_void;
 use std::path::PathBuf;
@@ -47,13 +47,13 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CW_USEDEFAULT, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    GetClientRect, GetMessageW, IDC_ARROW, IDCANCEL, IDOK, LoadCursorW, LoadIconW, MB_ICONERROR,
-    MB_OK, MINMAXINFO, MSG, MessageBoxW, MoveWindow, PostMessageW, PostQuitMessage,
-    RegisterClassExW, SIZE_MINIMIZED, SW_SHOW, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, WINDOW_EX_STYLE,
+    GetClientRect, GetForegroundWindow, GetMessageW, IDC_ARROW, IDCANCEL, IDOK, LoadCursorW,
+    LoadIconW, MB_ICONERROR, MB_OK, MINMAXINFO, MSG, MessageBoxW, MoveWindow, PostMessageW,
+    PostQuitMessage, RegisterClassExW, SIZE_MINIMIZED, SW_SHOW, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, WINDOW_EX_STYLE,
     WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CLOSE, WM_COMMAND, WM_COPYDATA, WM_DESTROY,
-    WM_DPICHANGED, WM_ENDSESSION, WM_GETMINMAXINFO, WM_INITMENU, WM_MOVE, WM_SETFOCUS, WM_SIZE,
-    WM_SYSCOMMAND, WNDCLASSEXW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
+    WM_DPICHANGED, WM_ENDSESSION, WM_GETMINMAXINFO, WM_INITMENU, WM_MOVE, WM_NCACTIVATE,
+    WM_SETFOCUS, WM_SIZE, WM_SYSCOMMAND, WNDCLASSEXW, WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR, w};
 
@@ -92,13 +92,15 @@ static EXIT_CODE: AtomicU8 = AtomicU8::new(0);
 struct MainWindow {
     hwnd: HWND,
     host: Arc<DesktopHost>,
-    engine: Option<Rc<AppView>>,
     /// Where its place is kept.
     place: Option<PathBuf>,
 }
 
 thread_local! {
     static WINDOW: RefCell<Option<MainWindow>> = const { RefCell::new(None) };
+    /// The running engine's view, which fills the window.
+    static ENGINE: RefCell<Option<Rc<AppView>>> = const { RefCell::new(None) };
+    static GROUND: Cell<Ground> = Cell::new(Ground::default());
 }
 
 pub(super) fn main_hwnd() -> Option<HWND> {
@@ -152,10 +154,10 @@ pub(super) fn fit(parent: HWND, view: HWND) {
 pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
     // No borrow is held across the Win32 calls below, which send messages
     // to the window.
-    let Some((parent, old)) = with_window(|shown| (shown.hwnd, shown.engine.take())) else {
+    let Some(parent) = with_window(|shown| shown.hwnd) else {
         return;
     };
-    if let Some(old) = old {
+    if let Some(old) = ENGINE.take() {
         // Its window takes its children along: the App sessions leave it.
         win_apps::leave_engine();
         old.stop();
@@ -190,6 +192,7 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
     if matches!(start.role, Role::SignedIn { .. }) {
         win_apps::register_surface(&view);
     }
+    view.set_appearance(appearance());
     fit(parent, view.hwnd());
     view.load(bundle.into());
     // SAFETY: plain calls on windows of this thread.
@@ -197,12 +200,15 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
         let _ = ShowWindow(view.hwnd(), SW_SHOW);
         let _ = SetFocus(Some(view.hwnd()));
     }
-    with_window(|shown| shown.engine = Some(view));
+    set_engine(Some(view));
 }
 
-/// The running engine's view.
+pub(super) fn set_engine(view: Option<Rc<AppView>>) {
+    ENGINE.set(view);
+}
+
 fn engine_hwnd() -> Option<HWND> {
-    with_window(|shown| shown.engine.as_ref().map(|e| e.hwnd())).flatten()
+    ENGINE.with_borrow(|engine| engine.as_ref().map(|view| view.hwnd()))
 }
 
 pub fn quit(code: u8) {
@@ -431,12 +437,16 @@ unsafe extern "system" fn main_proc(
             LRESULT(0)
         }
         WM_SIZE => {
-            if let Some(view) = engine_hwnd() {
+            // A minimized window has no content area. Laid out in none, the
+            // platform UI would hide the App on screen, which then loses the
+            // keyboard it is to have when the window is back.
+            let minimized = wparam.0 == SIZE_MINIMIZED as usize;
+            if let Some(view) = engine_hwnd().filter(|_| !minimized) {
                 fit(hwnd, view);
             }
             let host = with_window(|shown| shown.host.clone());
             if let Some(host) = host {
-                host.window_shown(wparam.0 != SIZE_MINIMIZED as usize);
+                host.window_shown(!minimized);
             }
             LRESULT(0)
         }
@@ -530,7 +540,7 @@ unsafe extern "system" fn main_proc(
             win_links::leave();
             // While the windows their views are in are still there.
             win_apps::stop_all();
-            if let Some(engine) = with_window(|shown| shown.engine.take()).flatten() {
+            if let Some(engine) = ENGINE.take() {
                 engine.stop();
             }
             MAIN.store(0, Ordering::SeqCst);
@@ -550,8 +560,24 @@ fn keep_place() {
 }
 
 pub fn show_ground(ground: Ground) {
+    GROUND.set(ground);
     if let Some(hwnd) = main_hwnd() {
         draw_on(hwnd, ground);
+    }
+    let engine = ENGINE.with_borrow(Clone::clone);
+    if let Some(engine) = engine {
+        engine.set_appearance(appearance());
+    }
+    win_apps::follow_ground();
+}
+
+/// What the views in the window are told the system is set to: dark on a dark
+/// ground, and light on another, as the title bar is.
+pub(super) fn appearance() -> Appearance {
+    if GROUND.get().is_dark() {
+        Appearance::Dark
+    } else {
+        Appearance::Light
     }
 }
 
@@ -572,19 +598,15 @@ fn draw_on(hwnd: HWND, ground: Ground) {
     };
     set(DWMWA_USE_IMMERSIVE_DARK_MODE, ground.is_dark().into());
     set(DWMWA_CAPTION_COLOR, blue << 16 | green << 8 | red);
-    // Windows 10 paints the caption again only with the frame.
-    // SAFETY: plain call on our own window, which stays where it is.
-    let _ = unsafe {
-        SetWindowPos(
-            hwnd,
-            None,
-            0,
-            0,
-            0,
-            0,
-            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
-        )
-    };
+    // Windows 10 paints the caption again only as the window comes to the
+    // front or leaves it: it is told so, and then what is true.
+    // SAFETY: messages of plain values to our own window.
+    unsafe {
+        let active = GetForegroundWindow() == hwnd;
+        for active in [!active, active] {
+            SendMessageW(hwnd, WM_NCACTIVATE, Some(WPARAM(active.into())), None);
+        }
+    }
 }
 
 pub(super) fn make_window() -> Result<HWND, String> {
@@ -696,7 +718,6 @@ fn run_window(host: Arc<DesktopHost>) -> ExitCode {
     WINDOW.set(Some(MainWindow {
         hwnd,
         host: host.clone(),
-        engine: None,
         place: host.shell().window_file(),
     }));
     draw_on(hwnd, Ground::default());

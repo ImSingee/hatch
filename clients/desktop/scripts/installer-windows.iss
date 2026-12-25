@@ -8,6 +8,7 @@
   #error Run scripts\installer-windows.ps1
 #endif
 #define Exe "hatch-desktop.exe"
+#define WebViewKey "Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
 
 [Setup]
 AppId={#AppId}
@@ -32,6 +33,10 @@ SetupMutex={#AppId}.setup
 ; also one of Windows that only looks at them (the Start menu's was seen, and
 ; CI lost whole machines). `CloseApp` closes the app alone.
 CloseApplications=no
+; Only for what [Run] starts, which is WebView2's setup: that leaves old files
+; of its own to the next start of Windows, and Hatch does not wait for it.
+; Files of Hatch's never wait for one (`restartreplace`).
+RestartIfNeededByRun=no
 ChangesAssociations=yes
 Compression=lzma2/max
 SolidCompression=yes
@@ -40,6 +45,7 @@ OutputBaseFilename={#SetupFile}
 
 [Files]
 Source: "{#AppDir}\*"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#WebView}"; DestDir: "{tmp}"; Flags: deleteafterinstall; Check: LacksWebView
 
 [Icons]
 ; The app gives its windows and notifications this id too, so the taskbar
@@ -57,6 +63,9 @@ Root: HKCU; Subkey: "Software\Classes\hatch\shell\open\command"; ValueType: stri
 #endif
 
 [Run]
+; For the user alone, as the app. Without the network it installs nothing and
+; Hatch goes on: only web Apps need it, and Hatch says where to get it.
+Filename: "{tmp}\MicrosoftEdgeWebview2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Installing Microsoft Edge WebView2, which shows web Apps..."; Check: LacksWebView
 Filename: "{app}\{#Exe}"; Description: "Start {#AppTitle}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
@@ -82,6 +91,23 @@ function CloseHandle(Handle: THandle): BOOL;
 function ProgramPath: String;
 begin
   Result := ExpandConstant('{app}\{#Exe}');
+end;
+
+{ Whether `Root` names a WebView2 runtime. One that is gone may leave an empty
+  version or 0.0.0.0. }
+function NamesWebView(Root: Integer): Boolean;
+var
+  Version: String;
+begin
+  Result := RegQueryStringValue(Root, '{#WebViewKey}', 'pv', Version) and
+    (Version <> '') and (Version <> '0.0.0.0');
+end;
+
+{ Whether there is no WebView2 runtime, for all users or this one, as
+  Microsoft says to look for it. }
+function LacksWebView: Boolean;
+begin
+  Result := not (NamesWebView(HKLM32) or NamesWebView(HKCU));
 end;
 
 { The program of the process `Window` is of; empty where it is not told. }
