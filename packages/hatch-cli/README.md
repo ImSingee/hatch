@@ -992,38 +992,44 @@ declare it), `APP_NOT_DEPLOYED` and `APP_NOT_NATIVE` exit 6;
 `NATIVE_CAPABILITY_PARAMS_NOT_DECLARED` (params beyond the declared ones) and
 `NATIVE_CAPABILITY_UNKNOWN` exit 2.
 
-## App widgets and Live Activities
+## App widgets, menu bar item and Live Activities
 
 ```sh
 hatch app glance widgets my-app --json
+hatch app glance menu-bar my-app --json
 hatch app glance activities my-app --state all --limit 20 --json
 hatch app glance end my-app <activity-id>
 ```
 
-A native App's backend stores home-screen widget layouts and starts,
-updates and ends Live Activities with `@hatch/app/glance`, once it declares
-the `widget` or `live-activity` native capability and it is granted (see
+A native App's backend stores home-screen widget layouts and a macOS menu
+bar item, and starts, updates and ends Live Activities with
+`@hatch/app/glance`, once it declares the `widget`, `menu-bar` or
+`live-activity` native capability and it is granted (see
 `docs/glance.md`). These commands are the operator's view.
 
 `app glance widgets` prints `{ appId, widgets, nextCursor }` in widget id order;
 each widget has `widgetId`, `document` (the glance document devices draw: `v`,
 `layouts` per size, `data`, `route`) and `updatedAt`. The list is empty while
 the App is archived or its `widget` grant is not in effect; the layouts are kept
-and listed again once it is. `app glance activities` prints `{ activities,
-nextCursor }`, newest first; each activity has `id`, `key`, `state` (`active` or
-`ended`; iOS ends an activity 8 hours after it started), `document`, `staleAt`,
-`relevance`, `dismissAt`, `startedAt`, `updatedAt`, `endedAt` and `pushAt` (the
-time iOS orders its content by, which can be ahead of the clock and, once ended,
-is never before the time of the answer; `updatedAt` is when it changed).
-`--state` defaults to `active` (`all` lists both). Both lists page: pass
-`nextCursor` as `--cursor` for the next page of `--limit` entries (default 50,
-at most 100). `app glance end` ends an active activity on every signed-in iOS
-device that holds its update token, and prints `{ activity, delivery }` with
-`delivery.ios` `{ devices, sent, failed }` and `delivery.android` `unsupported`
-(nothing is pushed to Android; its app shows the end when it next reads the
-App's activities, and removes the notification 15 minutes after it, or 8 hours
-after the activity started if that is sooner). Ending
-needs no grant. Device tokens are never printed.
+and listed again once it is. `app glance menu-bar` prints `{ item }`, the one
+item an App can have: `appId`, `slug`, `name`, `document` (its `bar` and `menu`
+in `layouts`, `data`, `route`) and `updatedAt`, when it last changed. `item` is
+`null` when the App stored none, is archived or its `menu-bar` grant is not in
+effect; a stored item is kept and printed again once it is. `app glance
+activities` prints `{ activities, nextCursor }`, newest first; each activity has
+`id`, `key`, `state` (`active` or `ended`; iOS ends an activity 8 hours after it
+started), `document`, `staleAt`, `relevance`, `dismissAt`, `startedAt`,
+`updatedAt`, `endedAt` and `pushAt` (the time iOS orders its content by, which
+can be ahead of the clock and, once ended, is never before the time of the
+answer; `updatedAt` is when it changed). `--state` defaults to `active` (`all`
+lists both). Both lists page: pass `nextCursor` as `--cursor` for the next page
+of `--limit` entries (default 50, at most 100). `app glance end` ends an active
+activity on every signed-in iOS device that holds its update token, and prints
+`{ activity, delivery }` with `delivery.ios` `{ devices, sent, failed }` and
+`delivery.android` `unsupported` (nothing is pushed to Android; its app shows
+the end when it next reads the App's activities, and removes the notification
+15 minutes after it, or 8 hours after the activity started if that is sooner).
+Ending needs no grant. Device tokens are never printed.
 
 Errors: a missing App or activity id, a malformed activity id or cursor, an
 unknown `--state`, a `--limit` outside 1-100, `--state` outside `activities`

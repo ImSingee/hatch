@@ -114,7 +114,13 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 
 export type NotificationsState = ReturnType<typeof createNotifications>;
 
-export function createNotifications(ctx: Ctx, via: AnswerVia) {
+/** `onAppsChanged` hears from the same event stream that the instance's
+ * Apps may have changed. */
+export function createNotifications(
+  ctx: Ctx,
+  via: AnswerVia,
+  onAppsChanged?: () => void,
+) {
   /** Newest first, as the instance pages them. */
   const list = signal<NotificationSummary[]>([]);
   /** The cursor past the last page read, `null` when none is left. */
@@ -494,8 +500,9 @@ export function createNotifications(ctx: Ctx, via: AnswerVia) {
       while (!stopped.aborted) {
         const token = ctx.token();
         try {
-          await ctx.instance.followNotificationEvents({
+          await ctx.instance.followEvents({
             signal: stopped,
+            onAppsChanged,
             onEvent: (event) => {
               wait = RETRY_MS;
               handle(event);

@@ -1771,6 +1771,20 @@ export const appGlanceWidgets = snakeCase.table(
   (table) => [primaryKey({ columns: [table.appId, table.widgetId] })],
 );
 
+/**
+ * An App's item in the macOS menu bar: the glance document its backend
+ * stored (`docs/glance.md`), which every signed-in Mac draws.
+ */
+export const appMenuBarItems = snakeCase.table('app_menu_bar_items', {
+  appId: text()
+    .primaryKey()
+    .references(() => apps.id, { onDelete: 'cascade' }),
+  document: jsonb().$type<JsonObject>().notNull(),
+  createdAt,
+  /** When the document last changed; storing an equal one leaves it. */
+  updatedAt: msTimestamp('updated_at').notNull().defaultNow(),
+});
+
 export type AppLiveActivityState = 'active' | 'ended';
 
 /**

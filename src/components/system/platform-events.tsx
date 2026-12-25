@@ -82,6 +82,7 @@ function parsePlatformEvent(message: MessageEvent<string>) {
         type,
         dashboardId: stringField(value, 'dashboardId') ?? undefined,
       } satisfies PlatformEvent;
+    if (type === 'apps.updated') return { type } satisfies PlatformEvent;
     return null;
   } catch {
     return null;

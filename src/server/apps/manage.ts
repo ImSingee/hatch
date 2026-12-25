@@ -275,6 +275,7 @@ async function setAppArchivedInner(
         ? 'deployed'
         : 'draft';
     await db.update(schema.apps).set({ status }).where(eq(schema.apps.id, id));
+    publishPlatformEvent({ type: 'apps.updated' });
   }
 
   // Also for an app archived before: an earlier attempt may have failed
@@ -379,6 +380,7 @@ export async function renameAppSlug(
   // page lives under it: an open desk re-reads them, or its widgets would
   // restart at the old address, which no longer resolves.
   publishPlatformEvent({ type: 'dashboards.updated' });
+  publishPlatformEvent({ type: 'apps.updated' });
   return { slug, previousSlug };
 }
 
@@ -530,12 +532,14 @@ async function rollbackAppInner(
   // advisory lock deploy holds for its version→tag→record step, so a concurrent
   // deploy on another process blocks until we finish (and vice versa).
   let previousDeploymentId = app.currentDeploymentId ?? null;
+  let wasArchived = false;
   const performCutover = () =>
     db.transaction(async (tx) => {
       await appDeployLock.acquire(tx, id);
       const current = await tx.query.apps.findFirst({
         where: { id },
         columns: {
+          status: true,
           currentDeploymentId: true,
           dbName: true,
           dataDbName: true,
@@ -546,6 +550,7 @@ async function rollbackAppInner(
       const blocked = deploymentRollbackBlockedCode(current, manifest);
       if (blocked) throw rollbackBlockedError(deployment.version, blocked);
       previousDeploymentId = current.currentDeploymentId ?? null;
+      wasArchived = current.status === 'archived';
       const live = appBuildDir(id);
       await fs.rm(live, { recursive: true, force: true });
       await fs.mkdir(live, { recursive: true });
@@ -607,6 +612,8 @@ async function rollbackAppInner(
       deploymentRevision: deployment.id,
     });
   }
+  // The rollback restored it, also when it kept the deployment.
+  if (wasArchived) publishPlatformEvent({ type: 'apps.updated' });
 
   // Retire instances of the replaced build (they finish the requests they
   // hold), then re-apply the keep-alive contract for the *restored* manifest:
@@ -710,6 +717,9 @@ async function deleteAppInner(id: string): Promise<{ ok: true }> {
     .update(schema.apps)
     .set({ status: 'archived' })
     .where(eq(schema.apps.id, id));
+  // Said now too: cleaning up the databases may take long or fail, and the
+  // App is out of use meanwhile.
+  publishPlatformEvent({ type: 'apps.updated' });
   killApp(id);
   if (hasManagedData) {
     await closeDataRealtime(id);
@@ -732,6 +742,7 @@ async function deleteAppInner(id: string): Promise<{ ok: true }> {
   }
   // Cascades to deployments, dashboard widgets, and sidebar items.
   await db.delete(schema.apps).where(eq(schema.apps.id, id));
+  publishPlatformEvent({ type: 'apps.updated' });
   await Promise.all([
     fs.rm(appSrcDir(id), { recursive: true, force: true }),
     fs.rm(appBuildDir(id), { recursive: true, force: true }),
