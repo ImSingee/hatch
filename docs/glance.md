@@ -369,7 +369,9 @@ they showed at the last read, and an activity the App's backend starts,
 updates or ends meanwhile appears, changes or goes away only at the next one.
 `alert` is not shown: a new activity's notification sounds instead. An
 activity's own end (8 hours, or its `dismissAt`) needs no read: the system
-takes the notification down on time. An activity ended without a `dismissAt`
+takes the notification down on time. A `dismissAt` counts up to 12 hours
+after the activity's start (8 hours, and the 4 that iOS shows an ended one
+for), which is also how far back ended ones are read. One ended without it
 shows what it ended with for 15 minutes after its end, but never past the 8
 hours, so that the App's last update is seen; one that began and ended
 between two reads is shown without a sound.

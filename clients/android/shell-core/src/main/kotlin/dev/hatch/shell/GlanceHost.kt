@@ -580,17 +580,28 @@ class GlanceHost(
         /** How long iOS shows an activity; the platform ends it then. */
         const val ACTIVITY_MILLIS = 8 * 60 * 60 * 1000L
 
+        /**
+         * The longest an activity is on the screen from its start, whatever
+         * time its App named: iOS shows an ended one for up to 4 hours more.
+         * Ended ones are read as far back as this ([InstanceGlanceSource]).
+         */
+        const val LONGEST_MILLIS = ACTIVITY_MILLIS + 4 * 60 * 60 * 1000L
+
         /** How long an ended activity shows what it ended with, when its App named no time. */
         const val ENDED_MILLIS = 15 * 60 * 1000L
 
         /**
          * When [activity] leaves the screen if nothing changes it: within 8
-         * hours of its start (iOS's own limit) unless its App named a later
-         * time to dismiss it.
+         * hours of its start (iOS's own limit), or at the time its App named
+         * to dismiss it, within [LONGEST_MILLIS].
          */
         fun endsAt(activity: GlanceActivity): Long =
             (activity.startedAt + ACTIVITY_MILLIS).let { limit ->
-                if (activity.active) limit else activity.dismissAt ?: minOf(activity.updatedAt + ENDED_MILLIS, limit)
+                when {
+                    activity.active -> limit
+                    activity.dismissAt != null -> minOf(activity.dismissAt, activity.startedAt + LONGEST_MILLIS)
+                    else -> minOf(activity.updatedAt + ENDED_MILLIS, limit)
+                }
             }
 
         /** The document of a widget view, null when this app cannot read it. */

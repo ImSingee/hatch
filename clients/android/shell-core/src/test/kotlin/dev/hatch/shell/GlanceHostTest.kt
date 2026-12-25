@@ -215,6 +215,14 @@ class GlanceHostTest {
     }
 
     @Test
+    fun `an ended activity is not shown for longer than its instance is asked about it`() {
+        val hour = 60 * MINUTE
+        val ended = activity("01A", active = false, dismissAt = time + 24 * hour)
+        assertEquals(time + 12 * hour, GlanceHost.endsAt(ended))
+        assertEquals(time + 10 * hour, GlanceHost.endsAt(ended.copy(dismissAt = time + 10 * hour)))
+    }
+
+    @Test
     fun `an instance is unfinished until a sync read all of it`() = runTest {
         widgetApp()
         val host = host()
