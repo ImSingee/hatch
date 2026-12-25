@@ -786,10 +786,9 @@ fn a_page_is_read_out() {
     });
 }
 
-/// Reads the clipboard into `r`: what it reads does not matter, only that it
-/// may.
+/// Reads the clipboard into `r`.
 const READS: &str = "window.r='';navigator.clipboard.readText()\
-    .then(()=>{r='read'},(e)=>{r=e.name+': '+e.message});0";
+    .then((text)=>{r='read '+text},(e)=>{r=e.name+': '+e.message});0";
 
 #[track_caller]
 fn has_read(app: &WebApp) -> bool {
@@ -798,14 +797,20 @@ fn has_read(app: &WebApp) -> bool {
         said = script(app, "window.r");
         said != "\"\""
     });
-    assert!(said == "\"read\"" || said.contains("NotAllowed"), "{said}");
-    said == "\"read\""
+    // Chromium gives an empty text where it takes the page to have no right.
+    let read = said == "\"read copied\"";
+    assert!(read || said.contains("NotAllowed"), "{said}");
+    read
 }
 
-/// The user allows a page to read the clipboard, and it reads at once. A key
-/// that was meant for the page allows nothing.
+/// The user allows a page to read the clipboard, and it reads at once,
+/// however long they took. A key that was meant for the page allows nothing.
 #[test]
 fn a_page_reads_the_clipboard_once_allowed() {
+    let copies = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", "Set-Clipboard copied"])
+        .status();
+    assert!(copies.unwrap().success());
     on_ui(|| {
         let desk = Desk::new();
         let instance = Instance::new();
@@ -844,7 +849,11 @@ fn a_page_reads_the_clipboard_once_allowed() {
         assert!(types.join().unwrap(), "typing answers nothing");
         assert!(!has_read(&app), "the page may not read");
         desk.click(160, 132);
-        in_dialogs(vec![press(IDOK)]);
+        // For 5 seconds after a click, a page may read without a permission.
+        in_dialogs(vec![Box::new(|dialog| {
+            std::thread::sleep(Duration::from_secs(6));
+            press(IDOK)(dialog);
+        })]);
         script(&app, READS);
         assert!(has_read(&app));
         // Not asked again.
