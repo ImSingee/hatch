@@ -20,6 +20,7 @@ vi.mock('~/db', async () => {
 });
 
 // An instance with its own APNs key, so no shared credential is involved.
+vi.stubEnv('SECRET', 'platform-secret');
 vi.stubEnv('HATCH_APNS_TEAM_ID', 'TEAM123456');
 vi.stubEnv('HATCH_APNS_TOPIC', 'app.hatch.mobile');
 vi.stubEnv('HATCH_APNS_SANDBOX_KEY_ID', 'KEY1234567');
@@ -43,6 +44,7 @@ const { handleGlanceRequest } = await import('../apps/runtime-api/glance');
 const glance = await import('./service');
 const { liveActivityPayload } = await import('./payload');
 const { closeApnsSessions } = await import('../notifications/apns/client');
+const { createApnsCredential } = await import('../notifications/apns/store');
 
 const APP = 'glance-app';
 const SECRET = 'glance-signing-secret';
@@ -238,6 +240,7 @@ beforeEach(async () => {
   await db.delete(schema.notificationDestinations);
   await db.delete(schema.session);
   await db.delete(schema.user);
+  await db.delete(schema.apnsCredentials);
   pushes = [];
   refuse = {};
 });
@@ -291,6 +294,74 @@ describe('glance pushes', () => {
         ),
       ),
     ).toBe(JSON.stringify(end));
+  });
+});
+
+describe('an app with its own APNs key', () => {
+  const TODO = 'com.example.todo';
+  const topics = () =>
+    pushes.map(({ deviceToken, topic, teamId }) => [
+      deviceToken,
+      topic,
+      teamId,
+    ]);
+
+  it('gets its Live Activities on its own topic; one without a key fails alone', async () => {
+    await seed(['live-activity'], ['live-activity']);
+    await db
+      .update(schema.notificationDestinations)
+      .set({ apnsTopic: TODO })
+      .where(eq(schema.notificationDestinations.id, 'd2'));
+    await glance.registerGlanceTokens('s1', { pushToStartToken: TOKEN.start1 });
+    await glance.registerGlanceTokens('s2', { pushToStartToken: TOKEN.start2 });
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const without = await glance.startLiveActivity(APP, startInput(), deps);
+    expect(without.delivery.ios).toEqual({ devices: 2, sent: 1, failed: 1 });
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining(`No APNs key for ${TODO}.`),
+    );
+    warn.mockRestore();
+
+    await createApnsCredential({
+      topic: TODO,
+      teamId: 'TEAMTODO01',
+      keyId: 'TODOKEY001',
+      privateKey: process.env.HATCH_APNS_SANDBOX_PRIVATE_KEY!,
+      production: true,
+      sandbox: false,
+    });
+    pushes = [];
+    const { activity } = await glance.startLiveActivity(
+      APP,
+      startInput(),
+      deps,
+    );
+    const own = `${TODO}.push-type.liveactivity`;
+    const official = 'app.hatch.mobile.push-type.liveactivity';
+    expect(topics().sort()).toEqual([
+      [TOKEN.start1, official, 'TEAM123456'],
+      [TOKEN.start2, own, 'TEAMTODO01'],
+    ]);
+
+    // Updates, and the catch-up of a token registered after one.
+    await glance.updateLiveActivity(
+      APP,
+      { id: activity.id, data: DELIVERY.data },
+      deps,
+    );
+    pushes = [];
+    await glance.registerLiveActivityToken(
+      's2',
+      { activityId: activity.id, token: TOKEN.b },
+      deps,
+    );
+    expect(topics()).toEqual([[TOKEN.b, own, 'TEAMTODO01']]);
+    pushes = [];
+    refuse = { [TOKEN.b]: { status: 410, reason: 'Unregistered' } };
+    await glance.endLiveActivity(APP, { id: activity.id }, deps);
+    expect(topics()).toEqual([[TOKEN.b, own, 'TEAMTODO01']]);
+    expect(await db.query.appLiveActivityTokens.findMany()).toEqual([]);
   });
 });
 
@@ -908,6 +979,22 @@ describe('Live Activities', () => {
     );
     const updateTokens = await db.query.appLiveActivityTokens.findMany();
     expect(updateTokens.map((row) => row.token)).toEqual([TOKEN.a]);
+  });
+
+  it('forget a dead token when its device starts to name the default app meanwhile', async () => {
+    await seed(['live-activity'], ['live-activity']);
+    await glance.registerGlanceTokens('s1', { pushToStartToken: TOKEN.start1 });
+    await glance.startLiveActivity(APP, startInput(), {
+      send: async () => {
+        await db
+          .update(schema.notificationDestinations)
+          .set({ apnsTopic: 'app.hatch.mobile' })
+          .where(eq(schema.notificationDestinations.id, 'd1'));
+        return { status: 410, reason: 'Unregistered' };
+      },
+    });
+    const [row] = await db.query.notificationGlanceTokens.findMany();
+    expect(row.pushToStartToken).toBeNull();
   });
 
   it('report the delivery when forgetting a dead token fails', async () => {

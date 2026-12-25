@@ -1,7 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 import type { NotificationSourceType } from '~/db/schema';
 import {
-  getApnsStatusFn,
+  listApnsCredentialsFn,
   getNotificationFn,
   getNotificationReadStateFn,
   listNotificationRevisionsFn,
@@ -74,9 +74,9 @@ export const notificationChannelsQueryOptions = queryOptions({
   queryFn: () => listChannelsFn(),
 });
 
-export const apnsStatusQueryOptions = queryOptions({
+export const apnsCredentialsQueryOptions = queryOptions({
   queryKey: [...NOTIFICATIONS_KEY, 'apns'],
-  queryFn: () => getApnsStatusFn(),
+  queryFn: () => listApnsCredentialsFn(),
 });
 
 /**
