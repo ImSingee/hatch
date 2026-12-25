@@ -136,8 +136,8 @@ if (
 }
 ```
 
-Keep what a tap changes in the backend: an App open on the phone holds its
-`Storage` in memory and may overwrite what a tap wrote there.
+Keep what a tap changes in the backend: the App may be open at the same time,
+and if it writes back a `Storage` value it read earlier, the tap's is lost.
 Await everything the handler does (storage writes included) before it
 returns: the tap ends when it returns, and the engine stops right after.
 A tap has 25 s; a repeated tap of the same App waits for the one before it

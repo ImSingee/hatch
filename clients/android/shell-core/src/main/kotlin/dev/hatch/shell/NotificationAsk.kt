@@ -43,6 +43,8 @@ class NotificationAsk(private val device: Device) {
 
     private fun ask() {
         if (asking || unshown.isEmpty() || device.settled || device.asked) return
-        asking = device.ask()
+        // Before the call: over another question the system answers this one within it.
+        asking = true
+        if (!device.ask()) asking = false
     }
 }

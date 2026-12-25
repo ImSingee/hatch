@@ -10,8 +10,12 @@ class NotificationAskTest {
         var front = false
         var questions = 0
 
+        /** What the system does within the call. */
+        var atOnce: () -> Unit = {}
+
         override fun ask(): Boolean {
             if (front) questions += 1
+            if (front) atOnce()
             return front
         }
     }
@@ -59,5 +63,15 @@ class NotificationAskTest {
         device.settled = true
         ask.missed("o", "01B")
         assertEquals(0, device.questions)
+    }
+
+    @Test
+    fun `a question the system drops at once, over another one, is asked again`() {
+        device.front = true
+        device.atOnce = { ask.answered(seen = false) }
+        ask.missed("o", "01A")
+        device.atOnce = {}
+        ask.inFront()
+        assertEquals(2, device.questions)
     }
 }
