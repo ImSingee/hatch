@@ -261,7 +261,7 @@ class WebSurface(
         // The link grammar decides what a link is (java.net.URI refuses `hatch:` and `hatch://app/x##y`);
         // like any address leaving the view, it never carries the handoff ticket.
         if (carriesTicket(value)) return Decision.Block
-        // One to what is no page stays where it is: the UI opens nothing.
+        // A link that leads to no page is not followed: the UI could open nothing.
         val link = HatchLinks.parse(value, allowLoopbackHttp = origin.startsWith("http://")) ?: return Decision.Block
         val opens = HatchLinks.hasScreen(link.path) || InstancePages.opens(link.path, origin)
         return if (opens) Decision.Link(value) else Decision.Block

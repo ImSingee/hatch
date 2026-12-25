@@ -410,7 +410,7 @@ impl WebSurface {
             return Decision::Block;
         }
         match self.external_url(value) {
-            // One to what is no page stays closed: the UI opens nothing.
+            // A link that leads to no page is not followed: the UI could open nothing.
             Some(url) if links::is_link(&url) => {
                 match links::parse(value).is_some_and(|link| {
                     links::has_screen(&link.path) || pages::opens(&link.path, &self.origin)

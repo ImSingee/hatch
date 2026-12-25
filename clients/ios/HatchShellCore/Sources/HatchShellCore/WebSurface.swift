@@ -335,7 +335,7 @@ public struct WebSurface: Sendable {
     private func leave(_ value: String) -> Decision {
         guard signedIn, let url = externalUrl(value) else { return .block }
         guard value.range(of: "hatch:", options: [.anchored, .caseInsensitive]) != nil else { return .external(url) }
-        // One to what is no page stays where it is: the UI opens nothing.
+        // A link that leads to no page is not followed: the UI could open nothing.
         guard let link = HatchLinks.parse(url, allowLoopbackHTTP: origin.hasPrefix("http://")),
             HatchLinks.hasScreen(link.path) || InstancePages.opens(link.path, origin: origin)
         else { return .block }
