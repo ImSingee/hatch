@@ -78,8 +78,10 @@ export function Permissions(props: { ctx: Ctx; consents: HostConsents }) {
     if (shown()) untracked(() => void read().then(readApps));
   });
 
+  /** An App is unknown only once the Apps were read, or could not be. */
   const appName = (consent: HostConsent) =>
-    apps()?.get(consent.appId)?.name ?? t('me.permissions.unknownApp');
+    apps()?.get(consent.appId)?.name ??
+    (apps() || appsFailed() ? t('me.permissions.unknownApp') : '…');
 
   const withdraw = async (consent: HostConsent) => {
     if (untracked(withdrawing) !== null) return;
@@ -186,7 +188,7 @@ export function Permissions(props: { ctx: Ctx; consents: HostConsents }) {
             </If>
           )}
         </If>
-        <If when={appsFailed()}>
+        <If when={list()?.length ? appsFailed() : null}>
           {(error) => (
             <RetryNote
               title={t('me.permissions.namesFailed')}

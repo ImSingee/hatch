@@ -616,7 +616,7 @@
       "unknownApp": "Unknown App",
       "withdraw": "Withdraw",
       "withdrawTitle": "Withdraw “%{permission}” from %{app}?",
-      "withdrawAlarm": "The alarms it set on this device are removed, also one that rings now. It can ask you again.",
+      "withdrawAlarm": "The alarms it set on this device are removed, including any that is ringing now. It can ask you again.",
       "withdrawOther": "What it kept on this device with this permission is removed. It can ask you again.",
       "withdrawFailed": "Could not withdraw the permission",
       "readFailed": "Could not load the permissions",
