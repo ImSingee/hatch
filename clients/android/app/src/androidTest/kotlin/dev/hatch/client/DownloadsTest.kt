@@ -122,6 +122,16 @@ class DownloadsTest {
         assertEquals("the app's", document.readText())
     }
 
+    /** Android takes a user's id before the authority off, before it looks who serves an address. */
+    @Test
+    fun anAddressWithAUsersIdIsStillTheAppsOwn() {
+        val own = "${context.packageName}.files"
+        for (authority in listOf(own, "0@$own", "0%40$own", "1@0@$own")) {
+            assertFalse(Uri.parse("content://$authority/a").isAnotherApps(context), authority)
+        }
+        assertTrue(Uri.parse("content://10@com.example.documents/a").isAnotherApps(context))
+    }
+
     /** Each page's user hears that no more start, once. */
     @Test
     fun tooManyIsSaidOncePerPage() = onMain {

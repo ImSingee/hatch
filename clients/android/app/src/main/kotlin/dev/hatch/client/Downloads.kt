@@ -369,6 +369,6 @@ class Downloads(
     }
 }
 
-/** Whether another app serves what this address of a picker names. */
+/** Whether another app serves what this address of a picker names. Android drops a user's id before the last `@`. */
 internal fun Uri.isAnotherApps(context: Context): Boolean =
-    scheme == "content" && authority?.startsWith(context.packageName) != true
+    scheme == "content" && authority?.substringAfterLast('@')?.startsWith(context.packageName) != true
