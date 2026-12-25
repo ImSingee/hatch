@@ -1250,6 +1250,32 @@ test('starts a running App again on the page a link names, and from its menu', a
   expect(calls(app, 'apps.open')[2].data).toMatchObject({ route: '' });
 });
 
+test('shows an App reloaded from the list on a phone', async () => {
+  let sessions = 0;
+  const app = await open('./main.tsx', {
+    platform: 'android',
+    network: network(),
+    host: host(['apps.open', 'apps.attach', 'apps.close'], {
+      'hatch.host.apps.open': () => ({
+        sessionId: `s${++sessions}`,
+        presentation: 'embedded',
+      }),
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': null,
+    }),
+  });
+  await app.waitFor('label:Apps');
+  await app.press('label:Apps');
+  await app.waitFor('text:Seed swap');
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => attached(app, 's1').length === 1);
+  await app.press('label:Back');
+  await app.waitUntil(() => app.shows('label:Seed swap, Running'));
+  await app.longPress('text:Seed swap');
+  await app.press('text:Reload');
+  await app.waitUntil(() => attached(app, 's2').length === 1);
+});
+
 test('reads the details of an App again when they are pulled down on a phone', async () => {
   for (const platform of ['ios', 'android'] as const) {
     const app = await open('./main.tsx', {

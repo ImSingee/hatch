@@ -1919,6 +1919,18 @@ beside the sidebar, keeps its place. An inset that something further
 down the side reaches into as far, or with no such region, stays clear
 from top to bottom.
 
+The Apps list has New App, which opens a new chat with the Agent, and a
+running App's row menu Reload, which closes the App and opens its live
+build at its home. The lists read themselves again (Apps every 30 seconds,
+chats every 10, notifications as events tell). The Desk, whose interval may be
+off, and an App's details do not, so on a phone pulling them down does what
+their Refresh does.
+
+A chat keeps its draft (text, mentions, files) while the user is signed in,
+whichever chat or section they go to; values asked for the environment are
+not kept. It shows the pictures the user sent, and ends with a card for each
+App built in it, which opens the App.
+
 An App's details, as the Mobile app's App page shows them, are pushed from
 a pinned App's menu on the Desk and from an App's row menu: its icon, name
 and description, a Pinned mark, Open, its status, when it was updated and
@@ -1950,8 +1962,9 @@ rows of widgets it no longer shows), page
 dots and a switcher between dashboards, a refresh of every widget and the
 dashboard's automatic refresh interval (the presets the Web offers), and
 the pinned Apps as icon tiles (`IconTileGrid`, as a phone's home screen
-lays out Apps), which open in the Apps section (at their route, unless
-the App runs already: it is shown where it is), and whose menu (a right
+lays out Apps), which open in the Apps section (at their route: one that
+runs already starts again there, or is shown where it is when the pin
+names no route), and whose menu (a right
 click, or a held finger on touch screens) opens them, shows their
 details or unpins them; Apps can be added (the Apps offered to pin show once both the Apps and the pins are
 read, as only then is it known which are pinned). Making dashboards, adding and removing widgets and

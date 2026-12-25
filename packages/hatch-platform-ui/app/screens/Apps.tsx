@@ -582,7 +582,11 @@ function AppList(props: {
                     {
                       label: t('apps.reload'),
                       icon: IconRefresh,
-                      onSelect: () => void actions.reload(app),
+                      onSelect: () => {
+                        if (untracked(beside.appId) !== app.id)
+                          selected.set(app.id);
+                        void actions.reload(app);
+                      },
                     },
                   ]
                 : []),
