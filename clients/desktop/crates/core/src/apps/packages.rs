@@ -344,7 +344,7 @@ pub async fn describe(
         .await
         .map_err(OpenFailure::describing)?;
     AppDescription::read(&answer)
-        .ok_or_else(|| OpenFailure::new(OpenFailure::NOT_FOUND, "GetApp named no App."))
+        .ok_or_else(|| OpenFailure::new(OpenFailure::PACKAGE_UNAVAILABLE, "GetApp named no App."))
 }
 
 #[cfg(test)]
@@ -761,7 +761,19 @@ mod tests {
                 Reply::bytes(200, "application/json", b"<html>".to_vec()),
                 Some(OpenFailure::PACKAGE_UNAVAILABLE),
             ),
-            (Reply::json(200, json!({})), Some(OpenFailure::NOT_FOUND)),
+            // An App is gone only when the instance says so.
+            (
+                Reply::json(404, json!({ "code": "not_found" })),
+                Some(OpenFailure::NOT_FOUND),
+            ),
+            (
+                Reply::bytes(404, "text/html", b"<html>".to_vec()),
+                Some(OpenFailure::PACKAGE_UNAVAILABLE),
+            ),
+            (
+                Reply::json(200, json!({})),
+                Some(OpenFailure::PACKAGE_UNAVAILABLE),
+            ),
         ] {
             stub.route(get_app, reply);
             assert_eq!(
