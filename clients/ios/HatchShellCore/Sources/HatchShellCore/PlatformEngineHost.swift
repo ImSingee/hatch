@@ -65,6 +65,8 @@ public final class PlatformEngineHost {
     private weak var services: ShellServices?
     private let hostVersion: String
     private let announcements: Bool
+    /// In the app made for one App.
+    private let standalone: StandaloneLinks?
     /// The contract minor the UI said in `hello`, nil before it and for one
     /// that said none: what a UI older than this host does not know is held
     /// back by it ("Contract version"). Nothing is yet.
@@ -82,8 +84,9 @@ public final class PlatformEngineHost {
 
     public init(
         role: HostContract.Role, instances: InstanceHost, client: InstanceClient, events: EngineEvents,
-        services: ShellServices, hostVersion: String, announcements: Bool = false
+        services: ShellServices, hostVersion: String, announcements: Bool = false, standalone: StandaloneLinks? = nil
     ) {
+        self.standalone = standalone
         self.role = role
         self.instances = instances
         self.client = client
@@ -95,12 +98,14 @@ public final class PlatformEngineHost {
 
     /// The calls the engine may make: the app registers handlers for these
     /// only, and its grant names no other (`PlatformGrant`).
-    public var handled: [HostContract.Call] { Self.handled(for: role) }
+    public var handled: [HostContract.Call] { Self.handled(for: role, standalone: standalone != nil) }
 
     /// The calls an engine of `role` may make.
-    public static func handled(for role: HostContract.Role) -> [HostContract.Call] {
-        HostContract.Call.allCases.filter {
-            !notServed.contains($0) && HostContract.allows($0, role: role, implemented: implemented)
+    public static func handled(for role: HostContract.Role, standalone: Bool = false) -> [HostContract.Call] {
+        let implemented = standalone ? StandaloneApp.capabilities(of: implemented) : implemented
+        return HostContract.Call.allCases.filter {
+            !notServed.contains($0) && !(standalone && StandaloneApp.refused.contains($0))
+                && HostContract.allows($0, role: role, implemented: implemented)
         }
     }
 
@@ -150,9 +155,12 @@ public final class PlatformEngineHost {
             let contract = input["contract"] as? [String: Any]
             uiMinor = (contract?["minor"] as? NSNumber)?.intValue
             events?.helloReceived(contractMajor: (contract?["major"] as? NSNumber)?.intValue)
-            return HostContract.hello(
-                role: role, implemented: announcements ? Self.implemented.union([.announcements]) : Self.implemented,
+            let hatch = announcements ? Self.implemented.union([.announcements]) : Self.implemented
+            var hello = HostContract.hello(
+                role: role, implemented: standalone == nil ? hatch : StandaloneApp.capabilities(of: hatch),
                 hostName: "Hatch", hostVersion: hostVersion, language: services?.language)
+            if let app = standalone?.app { hello["app"] = app.json }
+            return hello
         case .sessionGet:
             return origin.map { instances.sessionAnswer(for: $0) } ?? NSNull()
         case .sessionExpired:
@@ -210,6 +218,12 @@ public final class PlatformEngineHost {
             // as one, as the UI handles every open's answer.
             guard let request = AppOpenRequest.read(input) else {
                 return AppSessions.answer(AppOpenFailure(AppOpenFailure.notFound, "apps.open needs an App id."))
+            }
+            if let standalone {
+                guard request.appId == standalone.app.id else {
+                    return AppSessions.answer(AppOpenFailure(AppOpenFailure.notFound, "This app runs one App."))
+                }
+                if let slug = request.slug { standalone.opened(as: slug) }
             }
             guard let apps else {
                 return AppSessions.answer(AppOpenFailure.signedOut("No App runs here."))

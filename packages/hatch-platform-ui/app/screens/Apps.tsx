@@ -93,7 +93,7 @@ export type AppActions = {
 
 /** What there is to show of an App, as `<kind>:<what it is about>`: the App
  * itself (`embedded`), or why it does not show here. */
-function viewOf(state: AppsState, app: AppSummary): string {
+export function viewOf(state: AppsState, app: AppSummary): string {
   const { hostApps, sessions, ended, unattached } = state;
   if (!app.live) return `undeployed:${app.status}`;
   if (!hostApps) return 'no-runtime';

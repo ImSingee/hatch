@@ -14,7 +14,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 13;
+export const HOST_CONTRACT_MINOR = 15;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -911,8 +911,14 @@ export function readLinkOpen(value: unknown): LinkOpenEvent {
 /** What `command` asks: `back`, what the back button of the page on
  * screen does; `openInBrowser`, that page in the browser; `toggleSidebar`,
  * what the sidebar's button does; `reload`, in the application of one App,
- * closes the App and opens it in its newest version. */
-export type HostCommand = 'back' | 'openInBrowser' | 'toggleSidebar' | 'reload';
+ * closes the App and opens it in its newest version; `settings`, there too,
+ * shows its Settings, where the application has no menu for what is in them. */
+export type HostCommand =
+  | 'back'
+  | 'openInBrowser'
+  | 'toggleSidebar'
+  | 'reload'
+  | 'settings';
 
 /** `command`'s payload. */
 export type CommandEvent = { command: HostCommand };
@@ -922,6 +928,7 @@ const COMMANDS: readonly HostCommand[] = [
   'openInBrowser',
   'toggleSidebar',
   'reload',
+  'settings',
 ];
 
 /** Reads `command`'s payload; `null`: a command this UI does not

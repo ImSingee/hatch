@@ -348,6 +348,11 @@ public final class PushRegistrar {
         let limitedTo: String?
         do {
             limitedTo = try await account.register(fields)
+        } catch let error as PlatformError where onlyApp != nil && error.fromPlatform && error.code == "not_found" {
+            // The App is gone from the instance: nothing will ever be sent
+            // here, and no later launch asks again.
+            forget(origin, record)
+            throw PushFailure(code: "registration_failed", message: error.message, settled: true)
         } catch {
             throw PushFailure(code: "registration_failed", message: String(describing: error))
         }

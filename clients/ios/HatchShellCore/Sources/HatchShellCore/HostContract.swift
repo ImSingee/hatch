@@ -90,6 +90,8 @@ public enum HostContract {
         case windowChanged = "hatch.host.window.changed"
         /// The central server's announcements (`announcements`).
         case announcementsChanged = "hatch.host.announcements.changed"
+        /// A quick action of the app made for one App (`commands`).
+        case command = "hatch.host.command"
         /// `@hatch/ui`'s theme event, as every App gets it.
         case theme = "hatch.theme"
     }
@@ -121,7 +123,8 @@ public enum HostContract {
         /// `apps.open` takes a page of the instance (`InstancePages`).
         case pages
         /// The host sends `hatch.host.command` for what the user chose in
-        /// the app's menu. A phone has none.
+        /// the app's menu: on a phone, the quick actions of the app made for
+        /// one App, signed out too.
         case commands
     }
 
@@ -147,8 +150,7 @@ public enum HostContract {
             // or receive.
             case (.sessionSignOut, .picker), (.appsOpen, .picker), (.appsAttach, .picker),
                 (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.theme, .picker),
-                (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker),
-                (.commands, .picker):
+                (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker):
                 return false
             default: return true
             }

@@ -37,8 +37,8 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
         KeychainStorage(directory: instancesDirectory).isReadable ? shared : nil
     }
 
-    /// The one App this app is made for; nil in Hatch itself.
-    let standalone = StandaloneApp.bundled(in: .main)
+    /// What is different in the app made for one App; nil in Hatch itself.
+    let standalone = StandaloneShell()
     let transport: HTTPTransport = URLSessionTransport()
     let client: InstanceClient
     let instances: InstanceHost
@@ -49,11 +49,11 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
     /// Each instance's native App packages, opened in its one trust store.
     private var appPackages: [String: AppPackages] = [:]
     private let pushDevice = PushDevice()
-    private(set) lazy var push = PushRegistrar(platform: pushDevice, onlyApp: standalone?.id)
+    private(set) lazy var push = PushRegistrar(platform: pushDevice, onlyApp: standalone?.app.id)
     private let glanceDevice = GlanceDeviceKit()
     private(set) lazy var glance = GlanceCenter(
         store: KeychainGlanceStore(group: KeychainGlanceStore.sharedGroup()), device: glanceDevice, sessions: self,
-        onlyApp: standalone?.id)
+        onlyApp: standalone?.app.id)
     private lazy var headless = HeadlessApps(host: self)
     private lazy var taps = GlanceTaps(dispatcher: GlanceActionDispatcher(launcher: headless))
     private var launched = false
@@ -67,6 +67,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
             storage: KeychainStorage(directory: Self.instancesDirectory), client: client,
             allowLoopbackHTTP: Self.loopbackHTTP)
         instances.delegate = self
+        if let standalone { instances.keepOnly(standalone.app.origin) }
         push.registered = { [weak self] origin in Task { await self?.glance.deviceRegistered(origin) } }
         // What a sign-out moved aside and did not delete (the app stopped
         // first, or the deletion failed): only those, so it runs beside the
@@ -90,7 +91,11 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
                 }
             }
         }
-        if let grant = BuiltInPlatformUI.grant.flatMap({ try? StrictJSON.read($0) }),
+        // The app made for one App runs its built-in platform UI alone: an
+        // instance's copy may be one that shows the Desk whatever `hello` says.
+        if standalone != nil {
+            packages = nil
+        } else if let grant = BuiltInPlatformUI.grant.flatMap({ try? StrictJSON.read($0) }),
             let hostGrant = try? PlatformUiGrant(reading: grant)
         {
             packages = PlatformUiPackages(

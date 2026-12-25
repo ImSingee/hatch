@@ -158,6 +158,16 @@ public final class InstanceHost {
         saved.current = origin
     }
 
+    /// The app made for one App has its instance alone, saved before anyone
+    /// signs in. Any other, which a build made for another address saved,
+    /// is signed out and removed.
+    public func keepOnly(_ origin: String) {
+        if index(origin) == nil { saved.instances.insert(Entry(origin: origin, user: nil, expired: false), at: 0) }
+        saved.current = origin
+        persist()
+        for other in origins where other != origin { run { [weak self] in _ = await self?.remove(other) } }
+    }
+
     /// The instance's signed-in engine could not start: it is no longer the
     /// one the host runs, at launch or in the picker's list, and keeps its
     /// session for the user to try again.

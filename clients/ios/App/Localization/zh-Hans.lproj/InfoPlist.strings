@@ -1,2 +1,2 @@
-"NSCameraUsageDescription" = "用于拍摄照片或视频，并上传到 Hatch 实例的页面或 App。";
-"NSMicrophoneUsageDescription" = "用于在拍摄视频时录制声音，并上传到 Hatch 实例的页面或 App。";
+"NSCameraUsageDescription" = "用于拍摄要上传的照片或视频。";
+"NSMicrophoneUsageDescription" = "用于为要上传的视频录制声音。";

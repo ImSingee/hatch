@@ -343,7 +343,7 @@
       "packageUnavailable": "App 下载失败。请检查网络后重试。",
       "pageRefused": "打开 App 时被带到了另一个网站，例如实例前面的登录页。请改在浏览器中打开。",
       "untrustedPackage": "App 没有通过签名校验，因此没有启动。",
-      "incompatiblePackage": "这个 App 需要其他版本的 Hatch 应用。请更新 Hatch，或重新部署这个 App。",
+      "incompatiblePackage": "当前版本的应用无法运行此 App。请更新应用，或重新部署该 App。",
       "tooMany": "打开的 App 太多了。请先关闭一个再试。",
       "noFrontend": "这个 App 没有可以打开的界面。",
       "instanceOutdated": "这个实例的版本太旧，无法在这里显示它的 App。请在浏览器中打开，或更新实例。",
@@ -503,8 +503,8 @@
       "pushDescription": "对这台设备端到端加密：推送服务无法读取通知内容。",
       "pushLabel": "来自此实例的推送通知",
       "deniedTitle": "通知已关闭",
-      "deniedDescription": "请在系统设置中允许 Hatch 发送通知，然后重试。",
-      "deniedNote": "Hatch 的通知已在系统设置中关闭。",
+      "deniedDescription": "请在系统设置中允许本应用发送通知，然后重试。",
+      "deniedNote": "系统设置已关闭本应用的通知。",
       "openSettings": "打开设置",
       "settingsNotOpened": "无法打开系统设置。",
       "changeFailed": "无法更改通知设置",
@@ -676,8 +676,8 @@
     "deniedBody": "请求在 %{instance} 上被拒绝。",
     "expiredTitle": "登录已过期",
     "expiredBody": "请求没有在有效期内获得批准。",
-    "tooNewTitle": "请更新 Hatch",
-    "tooNewBody": "%{instance} 需要更新版本的 Hatch 应用。更新 Hatch 后再登录。",
+    "tooNewTitle": "请更新应用",
+    "tooNewBody": "%{instance} 需要更新版本的应用。请更新本应用，然后重新登录。",
     "tooOldTitle": "请更新实例",
     "tooOldBody": "%{instance} 运行的 Hatch 版本对本应用来说太旧。在实例上更新 Hatch 后再登录。",
     "refusedTitle": "无法登录",
@@ -722,6 +722,11 @@
     "archivedDescription": "在 Hatch 中恢复它，就能重新在这里打开。",
     "unreachableTitle": "无法加载 %{name}",
     "goneTitle": "你的实例上没有 %{name}",
-    "goneDescription": "它可能已被删除，或你的账号无法打开它。"
+    "goneDescription": "它可能已被删除，或你的账号无法打开它。",
+    "settings": "设置",
+    "settingsNote": "长按 %{name} 的图标即可打开设置。",
+    "signedInAs": "登录账户",
+    "signOutDescription": "%{name} 会关闭，这台设备将退出 %{address}。",
+    "notificationsNote": "这台设备会收到 %{name} 的所有通知，不会收到其他 App 的通知。"
   }
 }

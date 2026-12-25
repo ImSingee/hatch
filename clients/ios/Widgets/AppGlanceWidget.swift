@@ -206,15 +206,15 @@ struct AppWidgetView: View {
     }
 }
 
-/// What a widget says when it has no document to draw; a tap opens Hatch.
+/// What a widget says when it has no document to draw; a tap opens the app.
 struct WidgetNote: View {
     let note: LocalizedStringKey?
     let accessory: GlanceAccessoryShape?
 
     var body: some View {
         switch accessory {
-        case .circular: Image(systemName: "square.dashed").accessibilityLabel(Text(verbatim: "Hatch"))
-        case .inline: Text(verbatim: "Hatch")
+        case .circular: Image(systemName: "square.dashed").accessibilityLabel(Text(verbatim: Glances.appName))
+        case .inline: Text(verbatim: Glances.appName)
         case .rectangular: text.font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
         case nil:
             text.font(.footnote).foregroundStyle(.secondary)
@@ -223,5 +223,5 @@ struct WidgetNote: View {
         }
     }
 
-    private var text: Text { note.map { Text($0) } ?? Text(verbatim: "Hatch") }
+    private var text: Text { note.map { Text($0) } ?? Text(verbatim: Glances.appName) }
 }

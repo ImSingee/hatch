@@ -83,6 +83,7 @@ export function appProject(config: AppConfig, build: string) {
         settings: {
           configs: per((c) => ({
             PRODUCT_BUNDLE_IDENTIFIER: `${id(c)}.NotificationService`,
+            HATCH_DISPLAY_NAME: name(c),
           })),
         },
       },

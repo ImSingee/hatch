@@ -303,6 +303,8 @@ public final class AppSessions {
     private let closed: (String, String) -> Void
     private let send: (String, [String: Any]) -> Void
     private let ledger: RunLedger
+    /// Whether an App off screen keeps running, for as long as iOS lets it.
+    private let stays: Bool
     private let now: () -> ContinuousClock.Instant
     private let sleep: @Sendable (TimeInterval) async throws -> Void
     private var sessions: [String: Session] = [:]
@@ -329,10 +331,11 @@ public final class AppSessions {
     public private(set) var theme: Any?
 
     /// `closed` sends `apps.closed` (session id, reason), `send` the
-    /// sessions' other events (`widgets.*`, `apps.navigate`). `sleep` and
+    /// sessions' other events (`widgets.*`, `apps.navigate`). `stays`: no App
+    /// ends for its time off screen (the app made for one App). `sleep` and
     /// `now` are the clock of the background time.
     public init(
-        launcher: AppSessionLauncher, limit: Int, closed: @escaping (String, String) -> Void,
+        launcher: AppSessionLauncher, limit: Int, stays: Bool = false, closed: @escaping (String, String) -> Void,
         send: @escaping (String, [String: Any]) -> Void = { _, _ in },
         now: @escaping () -> ContinuousClock.Instant = { .now },
         sleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
@@ -343,6 +346,7 @@ public final class AppSessions {
         self.closed = closed
         self.send = send
         ledger = RunLedger(limit: limit)
+        self.stays = stays
         self.now = now
         self.sleep = sleep
     }
@@ -662,7 +666,7 @@ public final class AppSessions {
             Set(shown.compactMap { id in sessions[id].flatMap { $0.widget ? nil : $0.key } }), now: at)
         if !returning { endOverdue(at) }
         guard !stopped else { return }
-        let nextDue = ledger.stopWaiting(now: at).nextDue
+        let nextDue = stays ? nil : ledger.stopWaiting(now: at).nextDue
         timer?.cancel()
         timer = nil
         guard !sessions.isEmpty else { return }
@@ -679,6 +683,7 @@ public final class AppSessions {
     }
 
     private func endOverdue(_ at: ContinuousClock.Instant) {
+        guard !stays else { return }
         for key in ledger.stopWaiting(now: at).stopped {
             if let id = byKey[key] { end(id, reason: Reason.closed) }
         }

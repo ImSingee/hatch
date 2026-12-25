@@ -58,6 +58,21 @@ Debug builds take plain `http://` for an instance on this Mac's loopback
 configuration) carries App Transport Security's local networking
 exception.
 
+## The app of one App
+
+Built from a folder with `hatch-app.json` (`docs/standalone-ios.md`), the same
+code is the app of one App. `HatchHost.standalone` is nil in Hatch itself; what
+differs is in files of its own:
+
+- `StandaloneApp.swift` (HatchShellCore) reads `hatch-app.json` from the bundle.
+- `StandaloneHost.swift` (HatchShellCore): which calls and capabilities its
+  engines get, and which links are the App's, as `standalone.rs` of the desktop.
+- `StandaloneShell.swift` (App): the quick actions, and handing a link to Hatch
+  or the web.
+
+It saves its instance before anyone signs in and removes any other, runs the
+built-in platform UI only, and ends no App for its time in the background.
+
 ## Announcements
 
 The app asks the central server (`docs/central-server-protocol.md`) for

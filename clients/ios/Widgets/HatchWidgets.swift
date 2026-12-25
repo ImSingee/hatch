@@ -28,6 +28,9 @@ enum Glances {
     /// The app's URL scheme: a development build has its own.
     static let scheme = Bundle.main.object(forInfoDictionaryKey: "HatchUrlScheme") as? String ?? "hatch"
 
+    /// The app's name: Hatch, or the one App it is made for.
+    static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Hatch"
+
     /// Opens the App `appId` of `instance` at a route.
     static func route(_ instance: GlanceInstance?, _ appId: String) -> (String) -> URL? {
         guard let instance, let app = instance.apps.first(where: { $0.id == appId }) else { return { _ in nil } }

@@ -11,6 +11,8 @@ enum HostText: String, CaseIterable {
     case downloadQuestion, openInBrowser
     case answerNotNeeded, answerNotSent, answerInApp
     case noticesTitle
+    /// The quick actions of the app made for one App.
+    case reload, settings
 
     private static let languageKey = "hatch.language"
 

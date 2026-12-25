@@ -96,7 +96,7 @@ describe.skipIf(!nsh)('platform UI with NSH', () => {
       /^ok\n[\s\S]*\b10 passed/,
     );
     expect(run(['test', 'app/standalone.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b6 passed/,
+      /^ok\n[\s\S]*\b10 passed/,
     );
     expect(run(['test', 'app/dev.test.tsx'], root)).toMatch(
       /^ok\n[\s\S]*\b1 passed/,

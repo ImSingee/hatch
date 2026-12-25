@@ -2,9 +2,17 @@
  * The application of one App (`hello`'s `app`): the App in the whole
  * window, with no sections, list or Desk; signed out, the sign-in to its
  * instance. The host runs only this App here and hands every link to
- * anything else to Hatch itself.
+ * anything else to Hatch itself. On a phone, Settings shows over it.
  */
-import { View, cleanup, computed, effect, untracked } from 'nsh';
+import {
+  Storage,
+  View,
+  cleanup,
+  computed,
+  effect,
+  platform,
+  untracked,
+} from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Each,
@@ -23,17 +31,18 @@ import type { AppSummary } from '../core/apps';
 import type { Language } from '../core/account';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
-import type { HostApi, HostInstances } from '../host/api';
+import type { HostApi, HostInstances, HostPush } from '../host/api';
 import type {
   HostSession,
   InstancesListResponse,
   StandaloneApp,
 } from '../host/contract';
-import { Detail, appActions } from './Apps';
+import { Detail, appActions, viewOf } from './Apps';
 import { createApps } from './apps-state';
 import { errorText } from './context';
 import { SignIn } from './Instances';
 import { createLanguage } from './language-state';
+import { WithSettings } from './StandaloneSettings';
 
 /** The sign-in of an engine without a session: the instance is the App's. */
 export function StandaloneSignIn(props: {
@@ -47,20 +56,62 @@ export function StandaloneSignIn(props: {
     (read) => list.set(read),
     (error) => console.warn(`platform-ui: no instances: ${String(error)}`),
   );
+  const settings = signal(false);
   return (
-    <SignIn
+    <WithSettings
       host={props.host}
-      instances={props.instances}
-      origin={props.app.origin}
-      title={t('standalone.signInTitle', { name: props.app.name })}
-      saved={() =>
-        list()?.instances.find(
-          (instance) => instance.origin === props.app.origin,
-        ) ?? null
-      }
-      onGone={() => undefined}
-    />
+      app={props.app}
+      slug={() => props.app.slug}
+      session={null}
+      open={settings}
+      onOpen={(open) => settings.set(open)}
+      appShown={() => false}
+    >
+      <SignIn
+        host={props.host}
+        instances={props.instances}
+        origin={props.app.origin}
+        title={t('standalone.signInTitle', { name: props.app.name })}
+        saved={() =>
+          list()?.instances.find(
+            (instance) => instance.origin === props.app.origin,
+          ) ?? null
+        }
+        onGone={() => undefined}
+      />
+    </WithSettings>
   );
+}
+
+/** What this device keeps of the user's own choice about notifications. */
+const pushKey = (userId: string) => `standalone.push.${userId}`;
+const NOTED = 'standalone.settingsNoted';
+
+/** The host's push for Settings, which keeps what the user chose there. */
+function keepingChoice(push: HostPush, userId: string): HostPush {
+  return {
+    ...push,
+    async set(enabled) {
+      const answer = await push.set(enabled);
+      if (!('error' in answer))
+        await Storage.setItem(pushKey(userId), enabled ? 'on' : 'off');
+      return answer;
+    },
+  };
+}
+
+/** On a phone, once the App runs. Its notifications are on unless this user
+ * turned them off, also after signing in again; the system asks the user the
+ * first time. Then, once: where Settings is, as nothing on screen shows it. */
+async function welcome(host: HostApi, userId: string, name: string) {
+  const { push } = host;
+  if (push && (await Storage.getItem(pushKey(userId))) !== 'off') {
+    const state = await push.get();
+    if (!state.enabled && state.permission !== 'denied') await push.set(true);
+  }
+  if (await Storage.getItem(NOTED)) return;
+  Toast.show({ title: t('standalone.settingsNote', { name }), duration: 12 });
+  await Storage.setItem(NOTED, '1');
 }
 
 /** The App's session here: opened by itself, at a link's route, and again
@@ -68,6 +119,8 @@ export function StandaloneSignIn(props: {
 function createStandalone(
   ctx: { host: HostApi; instance: Instance },
   own: StandaloneApp,
+  /** The user asked for the App: it comes back over anything else. */
+  toApp: () => void,
 ) {
   const { host } = ctx;
   const state = createApps(ctx);
@@ -144,13 +197,15 @@ function createStandalone(
           label: t('standalone.reload'),
           onPress: () => void reload(),
         },
-        // Later there is Reload in the menu, or the next start.
+        // Later there is Reload in the menu (on a phone, behind the app's
+        // icon), or the next start.
         duration: 30,
       }),
     );
   });
 
   const go = (link: { slug: string; route: string }) => {
+    toApp();
     asked = link;
     if (begun) void open();
   };
@@ -166,8 +221,10 @@ function createStandalone(
   if (host.commands)
     cleanup(
       host.commands.onCommand(({ command }) => {
-        if (command === 'reload') void reload();
-        else if (command === 'openInBrowser')
+        if (command === 'reload') {
+          toApp();
+          void reload();
+        } else if (command === 'openInBrowser')
           actions.inBrowser(untracked(app) ?? { slug: own.slug });
       }),
     );
@@ -204,7 +261,22 @@ export function Standalone(props: {
   void language.load();
   cleanup(language.dispose);
 
-  const { state, actions, app, running } = createStandalone(ctx, own);
+  const settings = signal(false);
+  const { state, actions, app, running } = createStandalone(ctx, own, () =>
+    settings.set(false),
+  );
+  let welcomed = platform.desktop;
+  effect(() => {
+    if (welcomed || !running() || !host.commands) return;
+    welcomed = true;
+    welcome(host, props.session.user.id, own.name).catch((error) =>
+      console.warn(`platform-ui: no welcome: ${String(error)}`),
+    );
+  });
+  const appShown = () => {
+    const now = app();
+    return now !== null && viewOf(state, now).startsWith('embedded:');
+  };
   const view = () => {
     const now = app();
     if (now)
@@ -258,9 +330,20 @@ export function Standalone(props: {
         );
     }
   };
+  const { user } = props.session;
   return (
-    <View class="flex-1 self-stretch">
-      <Each of={[view()]}>{(key) => untracked(() => build(key()))}</Each>
-    </View>
+    <WithSettings
+      host={{ ...host, push: host.push && keepingChoice(host.push, user.id) }}
+      app={own}
+      slug={() => app()?.slug ?? own.slug}
+      session={{ instance, language, user }}
+      open={settings}
+      onOpen={(open) => settings.set(open)}
+      appShown={appShown}
+    >
+      <View class="flex-1 self-stretch">
+        <Each of={[view()]}>{(key) => untracked(() => build(key()))}</Each>
+      </View>
+    </WithSettings>
   );
 }

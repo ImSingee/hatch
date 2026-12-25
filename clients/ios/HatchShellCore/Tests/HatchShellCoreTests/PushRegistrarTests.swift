@@ -52,6 +52,8 @@ final class PushRegistrarTests: XCTestCase {
         var ignoresAppId = false
         var unregistered = 0
         var refuses = false
+        /// What a registration fails with, in place of an answer.
+        var failure: Error?
         var unregisterFails = false
         var gate: Gate?
         /// Answers the registration even once the caller is cancelled.
@@ -59,6 +61,7 @@ final class PushRegistrarTests: XCTestCase {
         func register(_ fields: [String: Any]) async throws -> String? {
             if answersAnyway { try? await gate?.wait() } else { try await gate?.wait() }
             if refuses { throw URLError(.badServerResponse) }
+            if let failure { throw failure }
             registered.append(fields)
             return ignoresAppId ? nil : fields["appId"] as? String
         }
@@ -145,6 +148,22 @@ final class PushRegistrarTests: XCTestCase {
         await registrar.refresh(origin, account: account)
         XCTAssertEqual(account.unregistered, 3)
         XCTAssertNil(platform.records[origin])
+    }
+
+    func testStopsAskingOnceTheAppIsGone() async {
+        registrar = PushRegistrar(platform: platform, onlyApp: "app1")
+        _ = await registrar.enable(origin, account: account)
+        // A proxy's 404 while the instance restarts says nothing of the App.
+        account.failure = PlatformError(code: "not_found", message: "404", fromPlatform: false)
+        await registrar.refresh(origin, account: account)
+        XCTAssertNotNil(platform.records[origin])
+        account.failure = PlatformError(code: "not_found", message: "App not found")
+        await registrar.refresh(origin, account: account)
+        XCTAssertTrue(platform.records.isEmpty)
+        XCTAssertTrue(platform.shared.isEmpty)
+        account.failure = nil
+        await registrar.refresh(origin, account: account)
+        XCTAssertEqual(account.registered.count, 1)
     }
 
     func testReadsTheAppTheInstanceLimitedTheDeviceTo() async throws {

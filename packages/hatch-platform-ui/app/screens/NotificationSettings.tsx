@@ -2,7 +2,7 @@
  * The section's settings, as the phone shows them: push on this device
  * (through the host, `hatch.host.push.*` 1.3) and this device's name on
  * the instance. Which notifications reach it is set with routes on the
- * web.
+ * web, but for the application of one App, which gets that App's.
  */
 import { cleanup, platform, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
@@ -39,13 +39,20 @@ import { RetryNote } from './notification-parts';
 /** The longest device name the instance takes. */
 const MAX_NAME = 80;
 
-export function NotificationSettings(props: { ctx: Ctx }) {
+type SettingsCtx = Pick<Ctx, 'host' | 'instance' | 'showsAt'>;
+
+export function NotificationSettings(props: {
+  ctx: SettingsCtx;
+  /** Which notifications reach this device, in place of what is true of
+   * Hatch itself. */
+  note?: string;
+}) {
   const push = props.ctx.host.push;
   props.ctx.showsAt(() => '/settings/notifications');
   return (
     <Page title={t('notifications.settings.title')} width="narrow">
       {push ? (
-        <PushSettings ctx={props.ctx} push={push} />
+        <PushSettings ctx={props.ctx} push={push} note={props.note} />
       ) : (
         <EmptyState
           icon={IconBell}
@@ -57,7 +64,11 @@ export function NotificationSettings(props: { ctx: Ctx }) {
   );
 }
 
-function PushSettings(props: { ctx: Ctx; push: HostPush }) {
+function PushSettings(props: {
+  ctx: SettingsCtx;
+  push: HostPush;
+  note?: string;
+}) {
   const { ctx, push } = props;
   const state = signal<PushState | null>(null);
   const stateFailed = signal<unknown>(null);
@@ -283,7 +294,7 @@ function PushSettings(props: { ctx: Ctx; push: HostPush }) {
         )}
       </If>
       <Text size="sm" tone="muted">
-        {t('notifications.settings.routesNote')}
+        {props.note ?? t('notifications.settings.routesNote')}
       </Text>
       <Dialog
         open={renaming()}

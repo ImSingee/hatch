@@ -56,13 +56,19 @@ function start(options: {
   still?: boolean;
   /** How long the instance takes to list its Apps, in milliseconds. */
   delay?: () => number;
+  /** As an iPhone app, with what the system says about notifications. */
+  phone?: { permission: string; enabled?: boolean };
+  /** What this device kept from before. */
+  storage?: Record<string, string>;
 }): Promise<App> {
   let sessions = 0;
+  const push = { enabled: false, ...options.phone };
   return open('./main.tsx', {
-    platform: 'macos',
-    width: 1000,
-    height: 720,
+    platform: options.phone ? 'ios' : 'macos',
+    width: options.phone ? 390 : 1000,
+    height: options.phone ? 844 : 720,
     ...(options.still ? { clock: {} } : {}),
+    ...(options.storage ? { storage: options.storage } : {}),
     network: network(
       options.own ?? (() => ({ status: 'deployed', version: 4 })),
       options.delay,
@@ -73,8 +79,9 @@ function start(options: {
           contract: { min: 1, max: 1 },
           host: { name: 'Hatch', version: '2.5.0', platform: 'macos' },
           capabilities: options.signedOut
-            ? ['url.open', 'instances']
+            ? ['url.open', 'instances', ...(options.phone ? ['commands'] : [])]
             : [
+                ...(options.phone ? ['push', 'session.signOut'] : []),
                 'url.open',
                 'apps.open',
                 'apps.attach',
@@ -103,6 +110,13 @@ function start(options: {
         'hatch.host.apps.open': () => ({ sessionId: `s${++sessions}` }),
         'hatch.host.apps.attach': { attached: true },
         'hatch.host.apps.close': null,
+        'hatch.host.push.get': () => ({ ...push }),
+        'hatch.host.push.set': (request: unknown) => {
+          push.enabled = (request as { enabled: boolean }).enabled;
+          push.permission = 'granted';
+          return { ...push };
+        },
+        'hatch.host.session.signOut': { signedOut: true },
       },
     },
   });
@@ -262,4 +276,99 @@ test('says why there is no App to show, and opens it once there is', async () =>
     await missing.waitFor(`text:${title}`);
     expect(calls(missing, 'apps.open')).toEqual([]);
   }
+});
+
+test('shows Settings over the App on a phone, which keeps running', async () => {
+  const app = await start({ phone: { permission: 'prompt' } });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  // Its notifications are on from the start, and once it says where
+  // Settings is.
+  await app.waitUntil(() => calls(app, 'push.set').length === 1);
+  expect(calls(app, 'push.set')).toEqual([{ enabled: true }]);
+  await app.waitFor(
+    'text:Settings are behind a long press on the Seed swap icon.',
+  );
+  // The App has the whole screen.
+  expect(app.shows('label:Settings')).toBe(false);
+
+  await app.host.send('hatch.host.command', { command: 'settings' });
+  await app.waitFor('text:Signed in as');
+  await app.press('text:Notifications');
+  await app.waitFor(
+    'text:This device gets every notification from Seed swap, and no others.',
+  );
+  await app.press('label:Push notifications from this instance');
+  await app.waitUntil(() => calls(app, 'push.set').length === 2);
+  expect(calls(app, 'push.set')[1]).toEqual({ enabled: false });
+  await app.press('label:Back');
+  await app.waitFor('text:Signed in as');
+  await app.press('label:Back');
+  expect(app.shows('text:Signed in as')).toBe(false);
+  expect(calls(app, 'apps.open')).toHaveLength(1);
+  expect(calls(app, 'apps.close')).toHaveLength(0);
+
+  // A link to the App, and Reload, bring the App back.
+  await app.host.send('hatch.host.command', { command: 'settings' });
+  await app.waitFor('text:Signed in as');
+  await app.host.send('hatch.host.link.open', { path: '/app/seed-swap' });
+  await app.waitUntil(() => !app.shows('text:Signed in as'));
+  await app.host.send('hatch.host.command', { command: 'settings' });
+  await app.host.send('hatch.host.command', { command: 'reload' });
+  await app.waitUntil(() => calls(app, 'apps.open').length === 2);
+  expect(app.shows('text:Signed in as')).toBe(false);
+});
+
+test('asks nothing of a user who does not allow notifications', async () => {
+  const app = await start({ phone: { permission: 'denied' } });
+  await app.waitFor(
+    'text:Settings are behind a long press on the Seed swap icon.',
+  );
+  expect(calls(app, 'push.set')).toEqual([]);
+});
+
+test('has a way to Settings wherever the App itself does not show', async () => {
+  const signedOut = await start({
+    signedOut: true,
+    phone: { permission: 'prompt' },
+  });
+  await signedOut.waitFor('text:Sign in to open Seed swap');
+  await signedOut.press('label:Settings');
+  await signedOut.waitFor('text:Interface version');
+  for (const own of ['Sign out', 'Notifications', 'Language'])
+    expect(signedOut.shows(`text:${own}`)).toBe(false);
+  await signedOut.press('label:Back');
+  await signedOut.host.send('hatch.host.command', { command: 'settings' });
+  await signedOut.waitFor('text:Interface version');
+
+  for (const [own, title] of [
+    [null, 'Seed swap isn’t on your instance'],
+    [{ status: 'archived', version: 1 }, 'Seed swap is archived'],
+    ['down', 'Could not load Seed swap'],
+  ] as [Listed | 'down', string][]) {
+    const app = await start({
+      own: () => own,
+      phone: { permission: 'prompt' },
+    });
+    await app.waitFor(`text:${title}`);
+    await app.press('label:Settings');
+    await app.waitFor('text:Sign out');
+  }
+  // A computer's application has a menu.
+  const mac = await start({ own: () => null });
+  await mac.waitFor('text:Seed swap isn’t on your instance');
+  expect(mac.shows('text:Settings')).toBe(false);
+});
+
+test('leaves notifications off that this user turned off', async () => {
+  const app = await start({
+    phone: { permission: 'granted' },
+    storage: { 'standalone.push.u1': 'off', 'standalone.settingsNoted': '1' },
+  });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.host.send('hatch.host.command', { command: 'settings' });
+  await app.waitFor('text:Signed in as');
+  expect(calls(app, 'push.set')).toEqual([]);
+  expect(
+    app.shows('text:Settings are behind a long press on the Seed swap icon.'),
+  ).toBe(false);
 });

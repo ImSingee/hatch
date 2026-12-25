@@ -8,6 +8,20 @@ instance, so deploying a new version of it needs no new build.
 You build it, with your own Apple account, and hand it out by TestFlight or ad
 hoc. The platform holds no signing certificate and signs for nobody.
 
+## What it is like
+
+- It opens the App at once, in the whole screen: no Desk, no list, no other App.
+  Signed out it shows the sign-in to its instance, and no other.
+- Its icon has two quick actions (touch and hold it): **Reload** opens the App
+  again in its newest version, and **Settings** has its notifications, the
+  language, the App in the browser, versions, licences and signing out. Every
+  screen that is not the App itself has a button to Settings too.
+- A link to this App opens here, with the scheme below; anything else of the
+  instance opens in Hatch, or on the web when the phone has no Hatch. So does
+  another App that this one opens.
+- The App keeps running in the background for as long as iOS lets it.
+- It always runs the platform UI it was built with, not the instance's newer one.
+
 ## Make the folder
 
 ```sh
@@ -98,7 +112,12 @@ hatch notification apns-credential add --help
 "Keys for other iOS apps" in `docs/notifications.md` has the details. The app
 registers for its one App only (`app_id`), so it gets that App's notifications
 and Live Activities and no others. On an instance too old to limit a device to
-one App it leaves notifications off.
+one App it leaves notifications off, and once the App was deleted it turns them
+off.
+
+The app asks for permission when the App first runs. With Hatch on the same
+phone a notification can show in both; pressing it here shows the App, as the
+notification's own page is in Hatch. The icon shows no count.
 
 ## When to build again
 

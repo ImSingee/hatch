@@ -359,7 +359,13 @@ final class PushController: NSObject, UNUserNotificationCenterDelegate {
         guard action == UNNotificationDefaultActionIdentifier || action == PushReply.formAction,
             let tap = PushTap.read(body, allowLoopbackHTTP: Self.allowLoopbackHTTP)
         else { return }
-        let notification = HostOpen.push(notificationId: tap.notificationId)
+        // The app made for one App shows no notification: the form to answer
+        // one is on its page in Hatch.
+        let form = action == PushReply.formAction && HatchHost.shared.standalone != nil
+        let notification =
+            form
+            ? HostOpen.link(path: "/notifications/log/\(tap.notificationId)")
+            : .push(notificationId: tap.notificationId)
         let record = device.record(for: tap.origin)
         // Switching to its instance without asking needs the extension's
         // signature: a push that skipped it could name any instance.

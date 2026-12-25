@@ -23,6 +23,9 @@ final class AppLauncher: AppSessionLauncher {
     private let unauthorized: () -> Void
     /// Opens a `hatch:` link in the app; false for any other URL.
     private let openLink: (URL) -> Bool
+    /// Whether an App's `hatch.nav.open` leaves this app, for another App's
+    /// slug and route; then the platform UI hears nothing of it.
+    private let leaves: (String, String) -> Bool
     /// The native capabilities this device has now.
     private let offered: () -> Set<String>
     /// An App that holds `widget` or `live-activity` called its backend.
@@ -41,12 +44,14 @@ final class AppLauncher: AppSessionLauncher {
     /// `unauthorized` runs when the instance refused the session's token.
     init(
         apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
-        openLink: @escaping (URL) -> Bool, offered: @escaping () -> Set<String>,
+        openLink: @escaping (URL) -> Bool, leaves: @escaping (String, String) -> Bool,
+        offered: @escaping () -> Set<String>,
         glanceActed: @escaping (String) -> Void
     ) {
         self.offered = offered
         self.glanceActed = glanceActed
         self.openLink = openLink
+        self.leaves = leaves
         origin = apps.origin
         url = apps.url
         token = apps.token
@@ -134,7 +139,7 @@ final class AppLauncher: AppSessionLauncher {
             themeJSON: { [weak self] in self?.themeJSON },
             unauthorized: { [weak self] in self?.unauthorized() },
             describe: { try? await client.describeApp(appId) },
-            navigate: events.navigate)
+            navigate: { [leaves] slug, route in if !leaves(slug, route) { events.navigate(slug, route) } })
         do {
             return try NativeAppRunner(
                 package: package, running: opened.running, app: opened.app, route: route, widget: widget, origin: url,
