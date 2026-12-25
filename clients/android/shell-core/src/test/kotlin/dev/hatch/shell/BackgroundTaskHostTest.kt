@@ -19,6 +19,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
@@ -47,6 +48,9 @@ class BackgroundTaskHostTest {
     private val wakes = mutableListOf<Long?>()
     private var obstacle: String? = null
     private val failures = mutableListOf<Exception>()
+
+    /** Called as the host looks up a session. */
+    private var asked: () -> Unit = {}
 
     /** Set back or ahead of the test's own clock. */
     private var clock = 1_800_000_000_000
@@ -78,7 +82,10 @@ class BackgroundTaskHostTest {
             BackgroundTaskFiles(directory),
             backgroundScope,
             { sessions.keys.toList() },
-            sessions::get,
+            { origin ->
+                asked()
+                sessions[origin]
+            },
             apps,
             object : BackgroundTaskSystem {
                 override suspend fun wake(at: Long?) {
@@ -215,6 +222,32 @@ class BackgroundTaskHostTest {
         assertEquals(listOf("notes"), stopped)
         window.join()
         assertEquals(listOf("notes.a", "other.t"), ran)
+        assertEquals(0, host.of("notes")["failures"])
+    }
+
+    @Test
+    fun `what happens while the start of a run is saved keeps it from starting, and is no failure`() = runTest {
+        val host = host()
+        fun atStart(happens: () -> Unit) {
+            clock += HOUR
+            asked = {
+                if (directory.walk().any { it.isFile && "previous" in it.readText() }) {
+                    asked = {}
+                    happens()
+                }
+            }
+        }
+        host.register("notes", "outbox" to 60)
+        atStart { backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { host.userOpens(ORIGIN, "notes") } }
+        host.runDue(WINDOW)
+        assertEquals(emptyList(), ran)
+        assertEquals(0, host.of("notes")["failures"])
+
+        // The same user signs in again.
+        atStart { sessions[ORIGIN] = "token-2" to sessions[ORIGIN]!!.second }
+        host.runDue(WINDOW)
+        assertEquals(emptyList(), ran)
+        sessions[ORIGIN] = "token-1" to sessions[ORIGIN]!!.second
         assertEquals(0, host.of("notes")["failures"])
     }
 

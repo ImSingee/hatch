@@ -234,8 +234,6 @@ class BackgroundTaskHost(
         val at = now()
         // Saved before the App starts. A run that cannot be is not made: it would be made again and again.
         if (!update(account, next.key) { it.started(at) }) return true
-        // Signed out, or its App took the task back, as it was saved.
-        if (session(next.instance)?.first != token || read(account)[next.appId]?.tasks?.any { it.name == next.task.name } != true) return true
         val limit = minOf(BackgroundSchedule.RUN_LIMIT, end - at - SPARE_MILLIS)
         val request = BackgroundTaskRequest(next.appId, next.task.name, at + limit, limit)
         val run =
@@ -243,6 +241,9 @@ class BackgroundTaskHost(
                 account,
                 next.key,
                 scope.async {
+                    // As it was saved, the session ended, the App took the task back, or the user opened the App.
+                    val kept = read(account)[next.appId]?.tasks?.any { it.name == next.task.name } == true
+                    if (!kept || session(next.instance)?.first != token || next.instance to next.appId in opened) return@async BackgroundTaskResult.SKIPPED
                     val result = apps.run(account, token, request)
                     if (result != BackgroundTaskResult.FAILED && result != BackgroundTaskResult.TIMED_OUT) return@async result
                     // Without its instance an App can hardly do better.
@@ -293,9 +294,10 @@ class BackgroundTaskHost(
 
     /** The user opens the App or taps its button: returns once no engine of its own runs a task. */
     suspend fun userOpens(origin: String, appId: String) {
-        val run = run?.takeIf { it.key.instance == origin && it.key.appId == appId } ?: return
+        if (current?.let { it.instance == origin && it.appId == appId } != true) return
         opened += origin to appId
-        end(run)
+        // None: it is only being saved, and does not start any more.
+        run?.let { end(it) }
     }
 
     private suspend fun end(run: Run) {
