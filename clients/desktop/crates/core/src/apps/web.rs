@@ -233,7 +233,8 @@ impl WebSurface {
 
     /// The link that opens another page of the instance, for one the user
     /// follows in an App: its own view shows only the App. A page that sends
-    /// itself there stays.
+    /// itself there stays, but on Windows for seconds after a click: WebView2
+    /// calls all it loads by then a click.
     fn instance_link(&self, value: &str) -> Decision {
         match pages::place(value, &self.origin) {
             Place::Screen(link) => self.leave(&link),
