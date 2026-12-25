@@ -317,10 +317,12 @@ fn an_app_has_the_keyboard_again_after_a_minimized_window() {
     });
 }
 
-/// The title bar and what an App draws nothing on are dark on a dark ground,
-/// whatever the system is set to.
+/// The title bar is dark on a dark ground, whatever the system is set to. An
+/// App is not: where it draws nothing NSH draws white, since Apps are built
+/// `light`. What fills an App's window or a widget's card is for `@hatch/ui`
+/// to draw (`sdk-internal/ui/src/core/mount.tsx`), and covers the white.
 #[test]
-fn the_window_and_its_apps_follow_the_ground() {
+fn the_window_follows_the_ground_and_an_app_draws_its_own() {
     on_ui(|| {
         let desk = Desk::new();
         let (app, _said) = start("a");
@@ -338,18 +340,13 @@ fn the_window_and_its_apps_follow_the_ground() {
             });
         };
         ground("#101820");
-        desk.shows(400, 330, "#0a0a0a");
         bar(true);
-        ground("#f4f0e8");
         desk.shows(400, 330, "#ffffff");
+        app.channel.send("color", json!("#22242c")).unwrap();
+        desk.shows(400, 330, "#22242c");
+        ground("#f4f0e8");
         bar(false);
-        ground("#101820");
-        bar(true);
-        // One that starts then.
-        let (late, _said) = start("b");
-        late.channel.send("color", json!("transparent")).unwrap();
-        attach("b", "v1");
-        desk.shows(400, 330, "#0a0a0a");
+        desk.shows(400, 330, "#22242c");
         ground("#edebe6");
     });
 }
