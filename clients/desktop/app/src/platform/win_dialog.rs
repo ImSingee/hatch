@@ -31,7 +31,9 @@ pub struct Dialog {
     pub text: String,
     /// A field for the answer, with what it starts with.
     pub field: Option<String>,
-    /// Whether it offers Cancel beside OK.
+    /// What agrees to it ("OK").
+    pub agree: &'static str,
+    /// Whether it offers Cancel beside that.
     pub cancels: bool,
     /// What was typed (nothing without a field), or `None` when it was
     /// dismissed. Not called once the dialog was taken down.
@@ -165,7 +167,7 @@ fn template(dialog: &Dialog) -> Vec<u32> {
         items.push((FIELD, EDIT_CLASS, types, ""));
     }
     let default = press | BS_DEFPUSHBUTTON as u32;
-    items.push((IDOK.0, BUTTON_CLASS, default, "OK"));
+    items.push((IDOK.0, BUTTON_CLASS, default, dialog.agree));
     if dialog.cancels {
         items.push((IDCANCEL.0, BUTTON_CLASS, press, "Cancel"));
     }

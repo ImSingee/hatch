@@ -137,7 +137,7 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
         "/app/plants/embed/" => (
             "200 OK",
             "",
-            "<body style='margin:0;background:#00ff00'><input id=i style='position:fixed;left:20px;top:20px;width:200px'><script>if(location.search=='?opens')open('https://example.com/a0')</script>",
+            "<body style='margin:0;background:#00ff00'><input id=i aria-label=Leaf style='position:fixed;left:20px;top:20px;width:200px'><script>if(location.search=='?opens')open('https://example.com/a0')</script>",
         ),
         "/api/app/plants/report" => (
             "200 OK",
@@ -602,6 +602,27 @@ fn ground(app: &WebApp) -> COREWEBVIEW2_COLOR {
     color
 }
 
+/// The page is told the window's ground, whatever the system is set to.
+#[test]
+fn a_page_is_dark_on_a_dark_ground() {
+    use crate::platform::win::show_ground;
+    use hatch_desktop_core::ground::Ground;
+    on_ui(|| {
+        let _desk = Desk::new();
+        let ground = |color: &str| {
+            let theme = json!({ "cssVars": { "light": { "background": color } } });
+            show_ground(Ground::of(&theme));
+        };
+        let dark = |app: &WebApp| script(app, "matchMedia('(prefers-color-scheme: dark)').matches");
+        ground("#101820");
+        let instance = Instance::new();
+        let (app, _outcome) = open(instance.start(""));
+        until("dark from the start", || dark(&app) == "true");
+        ground("#edebe6");
+        until("light again", || dark(&app) == "false");
+    });
+}
+
 /// A page of the instance moves by its own routing, which loads nothing:
 /// what the platform UI has a screen for opens there, and the sign-in page
 /// ends the session.
@@ -742,6 +763,54 @@ fn a_download_ends_with_the_browser_after_its_app_closed() {
     });
 }
 
+/// Screen readers find what a page has.
+#[test]
+fn a_page_is_read_out() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let instance = Instance::new();
+        let (_app, _) = open(instance.start(""));
+        super::super::win_apps::attach("web", "v1");
+        desk.shows(400, 330, "#00ff00");
+        assert!(desk.reads_out("Leaf"));
+        stop_session("web");
+        assert!(!desk.reads_out("Leaf"));
+    });
+}
+
+/// The user allows a page to read the clipboard, and it reads at once.
+#[test]
+fn a_page_reads_the_clipboard_once_allowed() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let instance = Instance::new();
+        let (app, _) = open(instance.start(""));
+        super::super::win_apps::attach("web", "v1");
+        desk.shows(400, 330, "#00ff00");
+        desk.click(160, 132);
+        until("the page has the keyboard", || app.focused.get());
+        // What it reads does not matter, only that it may.
+        let reads = "window.r='';navigator.clipboard.readText()\
+            .then(()=>{r='read'},(e)=>{r=e.name+': '+e.message});0";
+        let read = || {
+            let said = script(&app, "r");
+            (said != "\"\"").then_some(said)
+        };
+        in_dialogs(vec![press(IDCANCEL)]);
+        script(&app, reads);
+        until("the page is refused", || read().is_some());
+        assert!(read().unwrap().contains("NotAllowed"), "{:?}", read());
+        in_dialogs(vec![press(IDOK)]);
+        script(&app, reads);
+        until("the page reads", || read().is_some());
+        assert_eq!(read().unwrap(), "\"read\"");
+        // Not asked again.
+        script(&app, reads);
+        until("the page reads again", || read().is_some());
+        assert_eq!(read().unwrap(), "\"read\"");
+    });
+}
+
 /// A page's dialogs: answered by the user while the App is on show, and
 /// dismissed when it is not.
 #[test]
@@ -807,6 +876,7 @@ fn a_page_asks_the_user() {
             title: "Plants".into(),
             text: "Sure?".into(),
             field: None,
+            agree: "OK",
             cancels: true,
             done: Box::new(move |answer| tells.send(answer).unwrap()),
         });

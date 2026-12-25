@@ -222,7 +222,8 @@ its own), signed in with a handoff of its own, whose `alert`, `confirm`, `prompt
 run at once: one more ends the one shown least recently, once it started.
 Signing out ends them and moves what they saved aside before the session is
 revoked, then deletes it; a launch deletes what a stopped sign-out left.
-Windows without the WebView2 runtime opens no `web` App.
+Windows without the WebView2 runtime opens no `web` App, and says where to get
+it; the app looks for it as it starts.
 
 It runs the Desk's `native` widgets too (`apps.open` with a `widget:<id>`
 surface, `widgets.*`): each placement in an NSH engine of its own with a
@@ -272,7 +273,7 @@ Not yet: the capabilities of `hatch.native.*`.
 
 The title bar has the colour of the theme's `background` and goes dark or light
 with it, whatever the system is set to; so does a web App's
-`prefers-color-scheme` on macOS. Windows 10 cannot colour it, only darken it.
+`prefers-color-scheme`. Windows 10 cannot colour it, only darken it.
 
 ## Announcements
 

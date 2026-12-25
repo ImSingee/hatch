@@ -15,6 +15,7 @@ mount(() => {
   prop(view, 'class', 'flex-1');
   bindProp(view, 'style', () => ({ backgroundColor: color() }));
   prop(view, 'focusable', true);
+  prop(view, 'accessibilityLabel', 'Leaf');
   prop(view, 'onPress', () => say('press'));
   prop(view, 'onMouseEnter', () => say('in'));
   prop(view, 'onMouseLeave', () => say('out'));

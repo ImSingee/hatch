@@ -315,6 +315,7 @@ fn data_home() -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
 
     #[test]
     fn storage_no_saved_instance_names_is_deleted() {
@@ -361,10 +362,13 @@ mod tests {
         let held = paths.lock().unwrap().expect("free");
         assert!(paths.lock().unwrap().is_none(), "a second holder");
         drop(held);
-        assert!(
-            paths.lock().unwrap().is_some(),
-            "free once the first lets go"
-        );
+        // A process another test started meanwhile has the file open too
+        // until it runs its program.
+        let limit = Instant::now() + Duration::from_secs(5);
+        while paths.lock().unwrap().is_none() {
+            assert!(Instant::now() < limit, "free once the first lets go");
+            std::thread::sleep(Duration::from_millis(10));
+        }
     }
 
     #[test]

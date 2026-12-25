@@ -14,12 +14,15 @@
 //! window does ([`engine_proc`]): NSH hears each message first, and one
 //! whose hit test ended at a surface goes on to the App there.
 
+use super::win::appearance;
+use super::win_access::Reader;
 use super::win_web::{self, WebApp};
-use super::{main_hwnd, on_main};
+use super::{main_hwnd, on_main, win_menu};
 use crate::shell::DesktopHost;
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
 use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
+use hatch_desktop_core::host::MenuCommand;
 use nsh_engine::HostChannel;
 use nsh_platform_windows::{
     AppOptions, AppView, CacheLocation, CacheOptions, ComponentContext, FocusDirection, Limits,
@@ -43,7 +46,9 @@ use windows::Win32::Graphics::Dwm::{
 use windows::Win32::Graphics::Gdi::MapWindowPoints;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, GetFocus, SetFocus};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetCapture, GetFocus, GetKeyState, SetFocus, VK_F6, VK_SHIFT, VK_TAB,
+};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, CreateWindowExW, DestroyWindow, GWL_EXSTYLE, GWL_STYLE, GetCursorPos,
@@ -51,11 +56,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
     SWP_SHOWWINDOW, SendMessageW, SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW,
     SetWindowPos, SetWindowsHookExW, ShowWindow, WH_CBT, WINDOW_EX_STYLE, WM_CAPTURECHANGED,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP,
-    WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_POINTERCAPTURECHANGED,
-    WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_SETCURSOR, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_CHILD, WS_CLIPCHILDREN,
-    WS_EX_LAYERED, WindowFromPoint,
+    WM_GETOBJECT, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK,
+    WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY,
+    WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDBLCLK,
+    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP,
+    WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED, WindowFromPoint, XBUTTON1,
 };
 use windows::core::{BOOL, IUnknown, Interface, Result as WinResult, w};
 
@@ -151,15 +156,27 @@ pub fn keep_keyboard() {
     KEYBOARD.replace(has);
 }
 
-/// The main window has the keyboard again; whether an App took it.
+/// The main window has the keyboard again; whether an App took it. A window
+/// that was minimized gets it twice, so what [`keep_keyboard`] found stays.
 pub fn take_keyboard() -> bool {
-    let Some(app) = KEYBOARD.take() else {
+    let Some(app) = KEYBOARD.with_borrow(Clone::clone) else {
         return false;
     };
     let shows = slots()
         .iter()
         .any(|slot| slot.at.get().is_some() && slot.shown().is_some_and(|shown| shown.is(&app)));
     shows && app.focus(FocusDirection::Programmatic)
+}
+
+/// The window has another ground: each App is dark or light with it.
+pub fn follow_ground() {
+    let sessions: Vec<_> = APPS.with_borrow(|apps| apps.sessions.values().cloned().collect());
+    for shown in sessions {
+        match shown {
+            Shown::Native(app) => app.view.set_appearance(appearance()),
+            Shown::Web(app) => app.follow_ground(),
+        }
+    }
 }
 
 /// The main window moved: pop-ups of web Apps follow it.
@@ -374,6 +391,7 @@ impl NativeApp {
             },
         )
         .map_err(|e| format!("the App's view was not made: {e}"))?;
+        view.set_appearance(appearance());
         let app = Self { view, channel };
         if let Err(error) = cloak(app.hwnd()) {
             app.stop();
@@ -546,8 +564,16 @@ impl Shown {
 
     fn focus(&self, direction: FocusDirection) -> bool {
         match self {
-            // SAFETY: a plain call on a window of this thread.
-            Shown::Native(app) => unsafe { SetFocus(Some(app.hwnd())) }.is_ok(),
+            // SAFETY: plain calls on a window of this thread.
+            Shown::Native(app) => unsafe {
+                let taken = SetFocus(Some(app.hwnd())).is_ok();
+                // The Tab that led here goes on to a control of the App's.
+                if taken && direction != FocusDirection::Programmatic {
+                    let tab = Some(WPARAM(VK_TAB.0.into()));
+                    SendMessageW(app.hwnd(), WM_KEYDOWN, tab, None);
+                }
+                taken
+            },
             Shown::Web(app) => app.focus(direction),
         }
     }
@@ -717,9 +743,33 @@ pub(super) struct Slot {
     /// Where the last frame drew it; `None`: it did not.
     at: Cell<Option<Placement>>,
     shown: RefCell<Option<Shown>>,
+    /// Answers screen readers for what it shows.
+    reader: RefCell<Option<Reader>>,
 }
 
 impl Slot {
+    /// Puts the window that screen readers ask where the App is on screen.
+    fn stand_reader(&self) {
+        let at = self.at.get().filter(|_| self.shown.borrow().is_some());
+        let mut reader = self.reader.borrow_mut();
+        let Some(at) = at else {
+            if let Some(reader) = &*reader {
+                reader.hide();
+            }
+            return;
+        };
+        if reader.is_none() {
+            match Reader::new(self.engine) {
+                Ok(made) => *reader = Some(made),
+                Err(error) => log::warn!("hatch: screen readers do not see an App: {error}"),
+            }
+        }
+        if let Some(reader) = &*reader {
+            let corner = origin(&at);
+            reader.place((corner.x, corner.y), at.size);
+        }
+    }
+
     fn shown(&self) -> Option<Shown> {
         self.shown.borrow().clone()
     }
@@ -742,6 +792,7 @@ impl Slot {
         if let Some(new) = new {
             new.enter(self);
         }
+        self.stand_reader();
     }
 
     /// Whether the user can see it: drawn, in a window that is open, not
@@ -765,6 +816,22 @@ impl Slot {
     }
 }
 
+/// Answers `WM_GETOBJECT`, asked of the window `reader`, for the App there.
+pub(super) fn read(reader: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+    let asked = |slot: &Rc<Slot>| {
+        // Held while its window is made or moved, which asks for nothing.
+        let own = slot.reader.try_borrow().ok()?;
+        own.as_ref().filter(|own| own.is(reader)).map(|_| ())
+    };
+    match slots().into_iter().find(|s| asked(s).is_some())?.shown()? {
+        // SAFETY: a window of this thread.
+        Shown::Native(app) => {
+            Some(unsafe { SendMessageW(app.hwnd(), WM_GETOBJECT, Some(wparam), Some(lparam)) })
+        }
+        Shown::Web(app) => app.read(reader, wparam, lparam),
+    }
+}
+
 /// The component the signed-in platform UI shows App sessions in, and the
 /// input of the ones it shows.
 pub fn register_surface(view: &AppView) {
@@ -780,6 +847,7 @@ pub fn register_surface(view: &AppView) {
                     visuals: RefCell::new(None),
                     at: Cell::new(None),
                     shown: RefCell::new(None),
+                    reader: RefCell::new(None),
                 }),
                 view_id: None,
             }) as Box<dyn NativeComponent>
@@ -857,6 +925,7 @@ impl NativeComponent for Surface {
         if let Some(shown) = self.slot.shown() {
             shown.place(&self.slot, at.as_ref());
         }
+        self.slot.stand_reader();
         if before.is_some() != at.is_some() {
             on_main(Box::new(report_visible));
         }
@@ -1168,6 +1237,16 @@ unsafe extern "system" fn engine_proc(
 ) -> LRESULT {
     // SAFETY: the next procedure of the same window's message.
     let answer = || unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
+    // The mouse's Back button goes back in the platform UI wherever it is
+    // pressed, over an App too, as Alt+Left does.
+    if matches!(msg, WM_XBUTTONDOWN | WM_XBUTTONDBLCLK | WM_XBUTTONUP)
+        && (wparam.0 >> 16) as u16 == XBUTTON1
+    {
+        if msg == WM_XBUTTONUP {
+            win_menu::run(MenuCommand::Back);
+        }
+        return LRESULT(1);
+    }
     let mouse = msg == WM_MOUSEMOVE || is_press(msg) || is_release(msg);
     let screen = matches!(
         msg,
@@ -1291,6 +1370,32 @@ fn mouse_left_engine(engine: HWND) {
     }
 }
 
+/// Gives the keyboard to what stands after the App with window `app` in the
+/// platform UI, or before it while Shift is down.
+fn leave_by_key(app: HWND) -> bool {
+    let Some(slot) = slot_of(app) else {
+        return false;
+    };
+    // SAFETY: a plain query, and a call on a window of this thread.
+    let back = unsafe {
+        let _ = SetFocus(Some(slot.engine));
+        GetKeyState(VK_SHIFT.0.into()) < 0
+    };
+    if back {
+        slot.ctx.focus_previous();
+    } else {
+        slot.ctx.focus_next();
+    }
+    true
+}
+
+/// The surface that shows the native App with window `app`.
+fn slot_of(app: HWND) -> Option<Rc<Slot>> {
+    slots()
+        .into_iter()
+        .find(|slot| matches!(slot.shown(), Some(Shown::Native(native)) if native.hwnd() == app))
+}
+
 /// A native App's window. The mouse is never over a cloaked window, so the
 /// system tells it at once that the mouse left: only what the engine's
 /// window says counts.
@@ -1305,6 +1410,11 @@ unsafe extern "system" fn app_proc(
     if msg == WM_MOUSELEAVE && !TOLD_LEFT.get() {
         return LRESULT(0);
     }
+    // Tab stays among the App's controls: NSH does not say that the last one
+    // was passed. F6 leads out, as it does between the parts of a window.
+    if msg == WM_KEYDOWN && wparam.0 == usize::from(VK_F6.0) && leave_by_key(hwnd) {
+        return LRESULT(0);
+    }
     // SAFETY: the next procedure of the same window's message.
     let answer = unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) };
     match msg {
@@ -1312,12 +1422,8 @@ unsafe extern "system" fn app_proc(
         windows::Win32::UI::WindowsAndMessaging::WM_KILLFOCUS => LOST.set(LOST.get() + 1),
         // The press ended: the mouse may be anywhere by now.
         WM_CAPTURECHANGED => {
-            let engine = slots()
-                .into_iter()
-                .find(|slot| matches!(slot.shown(), Some(Shown::Native(app)) if app.hwnd() == hwnd))
-                .map(|slot| slot.engine);
-            if let Some(engine) = engine {
-                mouse_left_engine(engine);
+            if let Some(slot) = slot_of(hwnd) {
+                mouse_left_engine(slot.engine);
             }
         }
         WM_NCDESTROY => {

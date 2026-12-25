@@ -17,7 +17,7 @@ use hatch_desktop_core::apps::web::{
     replace_with,
 };
 use hatch_desktop_core::pages;
-use nsh_platform_windows::{ComponentContext, FocusDirection, Placement};
+use nsh_platform_windows::{Appearance, ComponentContext, FocusDirection, Placement};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
@@ -33,9 +33,12 @@ use webview2_com::{
     ScriptDialogOpeningEventHandler, SourceChangedEventHandler, WebResourceRequestedEventHandler,
     take_pwstr,
 };
-use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{E_POINTER, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::DirectComposition::IDCompositionVisual2;
 use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::UI::Accessibility::{
+    IRawElementProviderSimple, UiaReturnRawElementProvider, UiaRootObjectId,
+};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
@@ -286,6 +289,8 @@ pub struct WebApp {
     name: String,
     /// The dialog the page waits on.
     question: Question,
+    /// The user allowed the page to read the clipboard.
+    clipboard: Cell<bool>,
     surface: RefCell<WebSurface>,
     /// The addresses refused in [`Self::navigates`] that WebView2 has not
     /// asked for yet.
@@ -324,6 +329,7 @@ impl WebApp {
             session: start.session,
             name: start.name,
             question: Question::default(),
+            clipboard: Cell::new(false),
             page: start.page,
             sign_in: (start.handoff.consume_url.clone(), start.handoff.body()),
             started: RefCell::new(Some(started)),
@@ -514,6 +520,35 @@ impl WebApp {
         };
         if let Err(error) = done {
             log::warn!("hatch: a web App's view was not placed: {error}");
+        }
+    }
+
+    /// Answers `WM_GETOBJECT`, asked of the window `reader`, for the page.
+    pub fn read(&self, reader: HWND, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
+        if lparam.0 as i32 != UiaRootObjectId {
+            return None;
+        }
+        let view = self.view()?;
+        // SAFETY: a WebView2 call on the live view, and the answer to a
+        // message of a window of this thread.
+        unsafe {
+            let page = view
+                .composition
+                .cast::<ICoreWebView2CompositionController2>()
+                .and_then(|view| view.AutomationProvider())
+                .and_then(|page| page.cast::<IRawElementProviderSimple>())
+                .inspect_err(|error| log::warn!("hatch: a page is not read out: {error}"))
+                .ok()?;
+            Some(UiaReturnRawElementProvider(reader, wparam, lparam, &page))
+        }
+    }
+
+    /// The page's `prefers-color-scheme` is the window's.
+    pub fn follow_ground(&self) {
+        if let Some(view) = self.view()
+            && let Err(error) = view.follow_ground()
+        {
+            log::warn!("hatch: a web App does not follow the theme: {error}");
         }
     }
 
@@ -822,15 +857,16 @@ impl WebApp {
                 },
             }
         }));
-        let permission = hear!(PermissionRequestedEventHandler, |_t, _s, args| {
+        let permission = hear!(PermissionRequestedEventHandler, |this, _s, args| {
             if let Some(args) = args {
                 let mut kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION;
                 // SAFETY: WebView2 calls on the event's live arguments.
                 unsafe {
                     args.PermissionKind(&mut kind)?;
                     match kind {
-                        // Asked of the user, by WebView2 itself.
-                        COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ => {}
+                        COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ => {
+                            this.asks_for_clipboard(args)?;
+                        }
                         // The host decides on each download.
                         COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS => {
                             args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;
@@ -1339,6 +1375,58 @@ impl WebApp {
         self.placed() && win_dialog::free()
     }
 
+    /// The user decides whether the page may read the clipboard: once for as
+    /// long as the App runs, or again each time while they do not allow it.
+    ///
+    /// WebView2's own prompt leaves the page without the keyboard, and a page
+    /// without it may not read the clipboard, allowed or not.
+    fn asks_for_clipboard(
+        self: &Rc<Self>,
+        args: ICoreWebView2PermissionRequestedEventArgs,
+    ) -> WinResult<()> {
+        // SAFETY: WebView2 calls on the event's live arguments.
+        let (url, waits) = unsafe {
+            args.cast::<ICoreWebView2PermissionRequestedEventArgs3>()?
+                .SetSavesInProfile(false)?;
+            (text(|out| args.Uri(out))?, args.GetDeferral()?)
+        };
+        // Of a frame, WebView2 tells the origin.
+        let can = self.may_show() && self.surface.borrow().may_ask(&url, true);
+        let me = self.me.clone();
+        let answer = Box::new(move |agreed: bool| {
+            let state = if agreed {
+                COREWEBVIEW2_PERMISSION_STATE_ALLOW
+            } else {
+                COREWEBVIEW2_PERMISSION_STATE_DENY
+            };
+            if agreed && let Some(this) = me.upgrade() {
+                this.clipboard.set(true);
+                this.take_focus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            }
+            // SAFETY: WebView2 calls on the event's arguments, which its
+            // deferral keeps, and completed once.
+            if let Err(error) = unsafe { args.SetState(state).and(waits.Complete()) } {
+                log::warn!("hatch: a page did not hear whether it may read: {error}");
+            }
+        });
+        if self.clipboard.get() && can {
+            answer(true);
+            return Ok(());
+        }
+        self.question.ask(can, answer, || {
+            let this = self.clone();
+            win_dialog::show(Dialog {
+                title: self.name.clone(),
+                text: format!("Allow {} to read the clipboard?", self.name),
+                field: None,
+                agree: "Allow",
+                cancels: true,
+                done: Box::new(move |answer| this.question.answered(answer.is_some())),
+            })
+        });
+        Ok(())
+    }
+
     /// `alert`, `confirm` and `prompt`: the page waits until its dialog is
     /// answered.
     fn asks_dialog(
@@ -1392,6 +1480,7 @@ impl WebApp {
                 title: self.name.clone(),
                 text: dialog_text(&message).to_owned(),
                 field: (kind == COREWEBVIEW2_SCRIPT_DIALOG_KIND_PROMPT).then_some(preset),
+                agree: "OK",
                 cancels: kind != COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT,
                 done: Box::new(move |answer| {
                     let agreed = answer.is_some();
@@ -1409,9 +1498,24 @@ fn unavailable(why: impl Into<String>) -> OpenFailure {
 }
 
 impl View {
+    fn follow_ground(&self) -> WinResult<()> {
+        let scheme = match super::win::appearance() {
+            Appearance::Dark => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK,
+            _ => COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT,
+        };
+        // SAFETY: WebView2 calls on the live view.
+        unsafe {
+            self.web
+                .cast::<ICoreWebView2_13>()?
+                .Profile()?
+                .SetPreferredColorScheme(scheme)
+        }
+    }
+
     /// Nothing of a browser around the page; the web draws a page of the
     /// instance (`is_page`) alone.
     fn configure(&self, folder: &Path, is_page: bool) -> WinResult<()> {
+        self.follow_ground()?;
         // SAFETY: WebView2 calls on the live view.
         unsafe {
             self.controller.SetIsVisible(false)?;

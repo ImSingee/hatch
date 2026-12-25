@@ -19,7 +19,14 @@ use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC,
     SRCCOPY, SelectObject,
 };
+use windows::Win32::System::Com::{
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
+};
 use windows::Win32::System::Ole::OleInitialize;
+use windows::Win32::System::Variant::VARIANT;
+use windows::Win32::UI::Accessibility::{
+    CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_NamePropertyId,
+};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
@@ -226,11 +233,47 @@ impl Desk {
         )
         .unwrap();
         win_apps::register_surface(&ui);
+        win::set_engine(Some(ui.clone()));
         win::fit(window, ui.hwnd());
         ui.load(bundle(OUTER, "com.example.outer").into());
         // SAFETY: a window of this thread.
         let _ = unsafe { ShowWindow(ui.hwnd(), SW_SHOW) };
         ui
+    }
+
+    /// Whether a screen reader finds something called `name` in the window.
+    pub fn reads_out(&self, name: &'static str) -> bool {
+        let window = self.window.0 as isize;
+        let (tx, rx) = channel();
+        // Asked from another thread, as another program would.
+        std::thread::spawn(move || {
+            let find = || {
+                // SAFETY: COM calls on objects this thread made.
+                unsafe {
+                    let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+                    let reader: IUIAutomation =
+                        CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER)?;
+                    let named =
+                        reader.CreatePropertyCondition(UIA_NamePropertyId, &VARIANT::from(name))?;
+                    reader
+                        .ElementFromHandle(HWND(window as *mut _))?
+                        .FindFirst(TreeScope_Descendants, &named)
+                }
+            };
+            let end = Instant::now() + Duration::from_secs(5);
+            let mut found = find();
+            while found.is_err() && Instant::now() < end {
+                std::thread::sleep(Duration::from_millis(100));
+                found = find();
+            }
+            let _ = tx.send(found.is_ok());
+        });
+        let mut found = None;
+        until("the window is searched", || {
+            found = rx.try_recv().ok();
+            found.is_some()
+        });
+        found.unwrap()
     }
 
     /// Another engine takes the window, as when the user signs in again.
@@ -318,7 +361,6 @@ impl Desk {
         unsafe {
             SetWindowPos(self.window, None, 0, 0, width, height, Default::default()).unwrap();
         }
-        win::fit(self.window, self.ui.hwnd());
         pump(200);
     }
 
@@ -360,6 +402,7 @@ impl Drop for Desk {
         let _ = unsafe { DestroyWindow(self.ui.hwnd()) };
         // What was queued for this window runs while it is there.
         pump(50);
+        win::set_engine(None);
         win::set_main(None);
     }
 }

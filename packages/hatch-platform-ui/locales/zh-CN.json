@@ -340,6 +340,7 @@
       "notFound": "这个 App 已不存在，或你无法打开它。",
       "notDeployed": "这个 App 没有上线的部署。",
       "unsupportedRuntime": "此应用无法显示这类 App，请改在浏览器中打开。",
+      "noWebView": "这个 App 需要 Microsoft Edge WebView2，而这台电脑上没有。请从 developer.microsoft.com/microsoft-edge/webview2 安装，然后重新启动 Hatch；也可以在浏览器中打开这个 App。",
       "packageUnavailable": "App 下载失败。请检查网络后重试。",
       "untrustedPackage": "App 没有通过签名校验，因此没有启动。",
       "incompatiblePackage": "这个 App 需要其他版本的应用。请更新应用，或重新部署这个 App。",

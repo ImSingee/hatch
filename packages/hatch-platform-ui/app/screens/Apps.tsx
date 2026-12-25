@@ -6,7 +6,15 @@
  * the browser). Apps keep running while another one shows, until the user
  * closes them or the host ends them (`apps.closed`).
  */
-import { View, cleanup, computed, effect, locale, untracked } from 'nsh';
+import {
+  View,
+  cleanup,
+  computed,
+  effect,
+  locale,
+  platform,
+  untracked,
+} from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -60,7 +68,9 @@ function openErrorText(code: string): string {
     case 'not_deployed':
       return t('apps.error.notDeployed');
     case 'unsupported_runtime':
-      return t('apps.error.unsupportedRuntime');
+      return platform.os === 'windows'
+        ? t('apps.error.noWebView')
+        : t('apps.error.unsupportedRuntime');
     case 'package_unavailable':
       return t('apps.error.packageUnavailable');
     case 'untrusted_package':
