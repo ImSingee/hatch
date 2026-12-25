@@ -29,6 +29,9 @@ class GlanceTaps(
     private val turns = mutableMapOf<String, Mutex>()
     private val engines = Semaphore(ENGINES)
 
+    /** The Apps whose task has their turn. */
+    private val tasks = mutableSetOf<String>()
+
     /**
      * Runs [request], made on a glance of [origin] that [account] was shown,
      * which reached the client at [tappedAt] (milliseconds since the epoch).
@@ -43,21 +46,34 @@ class GlanceTaps(
     }
 
     /**
-     * Runs [body], which starts the App in an engine of its own, as if it
-     * were a tap: null while one runs or waits. It does not count as one of
-     * the engines, which are for what the user asked.
+     * Runs [body], a background task of the App: null while a tap of it runs
+     * or waits. In an engine of its own the task has the App's turn, as a
+     * tap would; it does not count as one of the engines, which are for what
+     * the user asked. An [open] App runs it itself, and keeps no tap waiting.
      */
-    suspend fun <T : Any> unlessTapped(origin: String, appId: String, body: suspend () -> T): T? {
+    suspend fun <T : Any> unlessTapped(origin: String, appId: String, open: Boolean, body: suspend () -> T): T? {
         val turn = turn(origin, appId)
         if (!turn.tryLock()) return null
+        if (open) {
+            turn.unlock()
+            return body()
+        }
+        val key = key(origin, appId)
+        tasks += key
         return try {
             body()
         } finally {
+            tasks -= key
             turn.unlock()
         }
     }
 
-    private fun turn(origin: String, appId: String) = turns.getOrPut("$origin $appId") { Mutex() }
+    /** Whether a tap of the App would wait for its task's engine. */
+    fun waitsForTask(origin: String, appId: String): Boolean = key(origin, appId) in tasks
+
+    private fun key(origin: String, appId: String) = "$origin $appId"
+
+    private fun turn(origin: String, appId: String) = turns.getOrPut(key(origin, appId)) { Mutex() }
 
     companion object {
         const val ENGINES = 2

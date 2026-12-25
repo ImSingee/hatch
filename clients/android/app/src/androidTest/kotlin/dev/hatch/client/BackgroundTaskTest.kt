@@ -1,5 +1,6 @@
 package dev.hatch.client
 
+import android.database.sqlite.SQLiteDatabase
 import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -65,6 +66,27 @@ class BackgroundTaskTest {
         assertTrue(first.periodicityInfo!!.repeatIntervalMillis == 15 * 60_000L, "the next chance if the app ends before it can ask again")
         BackgroundTaskWorker.schedule(app, null)
         assertEquals(null, kept())
+    }
+
+    /** WorkManager keeps when it last ran the work, by the clock of that time. */
+    @Test
+    fun aClockSetBackDoesNotHoldItUp() = runBlocking {
+        val now = System.currentTimeMillis()
+        val at = now + 2 * 3_600_000L
+        BackgroundTaskWorker.schedule(app, at)
+        fun ran(last: Long) =
+            SQLiteDatabase.openDatabase("${app.noBackupFilesDir}/androidx.work.workdb", null, SQLiteDatabase.OPEN_READWRITE).use {
+                it.execSQL("UPDATE WorkSpec SET last_enqueue_time = ?, period_count = period_count + 1 WHERE id = ?", arrayOf(last, kept()!!.id.toString()))
+            }
+
+        ran(now)
+        val first = kept()!!
+        BackgroundTaskWorker.schedule(app, at)
+        assertEquals(first.id to at, kept()!!.let { it.id to it.nextScheduleTimeMillis })
+
+        ran(now + 10 * 24 * 3_600_000L)
+        BackgroundTaskWorker.schedule(app, at)
+        assertEquals(at, kept()!!.nextScheduleTimeMillis)
     }
 
     private companion object {

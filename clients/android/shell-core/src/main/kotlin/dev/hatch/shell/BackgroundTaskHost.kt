@@ -114,6 +114,8 @@ class BackgroundTaskHost(
     private val now: () -> Long = System::currentTimeMillis,
     private val io: CoroutineContext = Dispatchers.IO,
     private val failed: (Exception) -> Unit = {},
+    /** What became of a run or a list. */
+    private val noted: (String) -> Unit = {},
 ) {
     private class Run(val account: DeviceAccount, val key: BackgroundSchedule.Key, val work: Deferred<BackgroundTaskResult>) {
         /** Its engine is stopped, and how it ended is written down. */
@@ -192,7 +194,17 @@ class BackgroundTaskHost(
         if (!window.isLocked) wake()
     }
 
-    private suspend fun wake() = scheduling.withLock { system.wake(BackgroundSchedule.wake(entries(), now())) }
+    private suspend fun wake() =
+        scheduling.withLock {
+            try {
+                system.wake(BackgroundSchedule.wake(entries(), now()))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // A full disk, say. Asked for again the next time.
+                failed(error)
+            }
+        }
 
     /**
      * The system gives [millis]: runs what is due, until nothing more fits.
@@ -233,7 +245,8 @@ class BackgroundTaskHost(
         val account = DeviceAccount(next.instance, user.id)
         val at = now()
         // Saved before the App starts. A run that cannot be is not made: it would be made again and again.
-        if (!update(account, next.key) { it.started(at) }) return true
+        // Once saved it is a failure until it is concluded: the end of the window does not come between.
+        if (!withContext(NonCancellable) { update(account, next.key) { it.started(at) } }) return true
         val limit = minOf(BackgroundSchedule.RUN_LIMIT, end - at - SPARE_MILLIS)
         val request = BackgroundTaskRequest(next.appId, next.task.name, at + limit, limit)
         val run =
@@ -275,16 +288,14 @@ class BackgroundTaskHost(
 
     /** Writes down how a run that began at [started] ended; where the sign-out took the list along, nothing. */
     private suspend fun conclude(run: Run, result: BackgroundTaskResult, started: Long) {
+        noted("the task ${run.key.name} of App ${run.key.appId}: $result")
         val outcome =
             when (result) {
                 BackgroundTaskResult.DONE -> BackgroundTaskOutcome.DONE
                 BackgroundTaskResult.FAILED -> BackgroundTaskOutcome.FAILED
                 BackgroundTaskResult.TIMED_OUT -> BackgroundTaskOutcome.TIMED_OUT
                 BackgroundTaskResult.SKIPPED, BackgroundTaskResult.UNREACHABLE -> BackgroundTaskOutcome.SKIPPED
-                BackgroundTaskResult.GONE -> {
-                    edit(run.account) { it - run.key.appId }
-                    return
-                }
+                BackgroundTaskResult.GONE -> return drop(run.account, run.key.appId)
             }
         val ended = now()
         update(run.account, run.key) { it.finished(outcome, started, ended) }
@@ -292,7 +303,7 @@ class BackgroundTaskHost(
 
     // What ends them
 
-    /** The user opens the App or taps its button: returns once no engine of its own runs a task. */
+    /** The user opens the App, or taps a button of it that would wait: returns once no engine of its own runs a task. */
     suspend fun userOpens(origin: String, appId: String) {
         if (current?.let { it.instance == origin && it.appId == appId } != true) return
         opened += origin to appId
@@ -334,9 +345,14 @@ class BackgroundTaskHost(
                 BackgroundTaskResult.refused(error) == BackgroundTaskResult.GONE
             }
         if (gone && app.appId in read(account)) {
-            edit(account) { it - app.appId }
+            drop(account, app.appId)
             schedule()
         }
+    }
+
+    private suspend fun drop(account: DeviceAccount, appId: String) {
+        noted("App $appId has no background tasks any more")
+        edit(account) { it - appId }
     }
 
     // The lists

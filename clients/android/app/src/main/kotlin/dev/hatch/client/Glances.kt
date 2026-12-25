@@ -132,8 +132,8 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
     /** A button of a glance of [origin] that [account] was shown was tapped at [tappedAt]: runs its App, then reads what that changed. */
     suspend fun tapped(origin: String, account: String, request: GlanceActionRequest, tappedAt: Long): GlanceActionResult {
         host.loaded()
-        // The user goes first: the App's task, which would keep the tap waiting, ends.
-        shell.tasks.host.userOpens(origin, request.appId)
+        // The user goes first: the App's task ends where it would keep the tap waiting.
+        if (taps.waitsForTask(origin, request.appId)) shell.tasks.host.userOpens(origin, request.appId)
         val result = taps.run(origin, account, request, tappedAt)
         sync(origin)
         return result

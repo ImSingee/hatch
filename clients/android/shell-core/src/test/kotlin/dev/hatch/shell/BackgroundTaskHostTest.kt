@@ -12,20 +12,25 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
@@ -77,7 +82,10 @@ class BackgroundTaskHostTest {
             override suspend fun behindFailure(account: DeviceAccount, token: String, appId: String, millis: Long) = behind[appId]?.invoke()
         }
 
-    private fun TestScope.host() =
+    /** Thrown as the device is asked for time. */
+    private var unasked: Exception? = null
+
+    private fun TestScope.host(io: CoroutineContext = backgroundScope.coroutineContext[ContinuationInterceptor]!!) =
         BackgroundTaskHost(
             BackgroundTaskFiles(directory),
             backgroundScope,
@@ -89,6 +97,7 @@ class BackgroundTaskHostTest {
             apps,
             object : BackgroundTaskSystem {
                 override suspend fun wake(at: Long?) {
+                    unasked?.let { throw it }
                     wakes += at
                 }
 
@@ -96,7 +105,7 @@ class BackgroundTaskHostTest {
                     get() = this@BackgroundTaskHostTest.obstacle
             },
             { clock + currentTime },
-            backgroundScope.coroutineContext[ContinuationInterceptor]!!,
+            io,
             failures::add,
         )
 
@@ -120,8 +129,11 @@ class BackgroundTaskHostTest {
 
         clock += HOUR
         val began = clock + currentTime
+        lateinit var request: BackgroundTaskRequest
+        runs["notes"] = { request = it; BackgroundTaskResult.DONE }
         host.runDue(WINDOW)
         assertEquals(listOf("notes.outbox"), ran)
+        assertEquals(BackgroundTaskRequest("notes", "outbox", began + 25_000, 25_000), request)
         assertEquals(began + HOUR, wakes.last())
         val status = host.of("notes")
         assertEquals(began + HOUR, status["dueAt"])
@@ -130,6 +142,11 @@ class BackgroundTaskHostTest {
         // Registered again, as an App does each time it starts: still due then.
         host.register("notes", "outbox" to 60)
         assertEquals(began + HOUR, host.of("notes")["dueAt"])
+        // In a short window a run ends before that does.
+        clock += HOUR
+        val late = clock + currentTime
+        host.runDue(12_000)
+        assertEquals(BackgroundTaskRequest("notes", "outbox", late + 10_500, 10_500), request)
         // None left: the device is asked for no more time.
         host.set(avery, "token-1", "notes", "d1", tasks())
         assertEquals(null, wakes.last())
@@ -204,6 +221,47 @@ class BackgroundTaskHostTest {
         // Still due, but not at once.
         assertTrue(status["dueAt"] as Long <= clock + currentTime)
         assertTrue(wakes.last()!! >= clock + currentTime + 14 * 60_000)
+    }
+
+    @Test
+    fun `the end of the device's time while the start of a run is saved is no failure`() = runTest {
+        // Reads and writes on a thread of their own, as in the app.
+        val thread = StandardTestDispatcher(testScheduler)
+        var written: () -> Unit = {}
+        val io =
+            object : CoroutineDispatcher() {
+                override fun dispatch(context: CoroutineContext, block: Runnable) =
+                    thread.dispatch(context) {
+                        block.run()
+                        if (directory.walk().any { it.isFile && "previous" in it.readText() }) written()
+                    }
+            }
+        val host = host(io)
+        host.register("notes", "outbox" to 60)
+        clock += HOUR
+        val window = launch { host.runDue(WINDOW) }
+        written = {
+            written = {}
+            window.cancel()
+        }
+        window.join()
+        assertEquals(emptyList(), ran)
+        assertEquals(0, host.of("notes")["failures"])
+    }
+
+    @Test
+    fun `a device that cannot be asked for time breaks nothing`() = runTest {
+        val host = host()
+        unasked = IllegalStateException("The disk is full.")
+        host.register("notes", "outbox" to 60)
+        assertEquals("outbox", host.of("notes")["name"])
+        clock += HOUR
+        host.runDue(WINDOW)
+        assertEquals(listOf("notes.outbox"), ran)
+        assertTrue(failures.isNotEmpty() && failures.all { it === unasked })
+        unasked = null
+        host.schedule()
+        assertEquals(1, wakes.size)
     }
 
     @Test
@@ -398,20 +456,37 @@ class BackgroundTaskHostTest {
     }
 
     @Test
-    fun `no task starts beside its App's tap, and a tap waits for it`() = runTest {
+    fun `no task starts beside its App's tap, and a tap ends only one in an engine of its own`() = runTest {
         val gate = CompletableDeferred<Unit>()
         val order = mutableListOf<String>()
-        val taps = GlanceTaps({ _, _, _ -> order.add("tap").let { GlanceActionResult.Ok } }, { currentTime })
-        val task = async { taps.unlessTapped(ORIGIN, "notes") { gate.await().also { order += "task" } } }
+        val taps = GlanceTaps({ _, _, _ -> gate.await().let { order.add("tap") }.let { GlanceActionResult.Ok } }, { currentTime })
+        suspend fun task(open: Boolean, app: String = "notes", body: suspend () -> Unit = {}) = taps.unlessTapped(ORIGIN, app, open) { body().also { order += "task" } }
+        fun tap() = async { taps.run(ORIGIN, "u1", GlanceActionRequest("notes", "add", GlanceActionSource.Widget("w")), currentTime) }
+
+        val first = tap()
         runCurrent()
-        assertEquals(null, taps.unlessTapped(ORIGIN, "notes") { "a second one" })
-        assertEquals("ran", taps.unlessTapped(ORIGIN, "other") { "ran" })
-        val tap = async { taps.run(ORIGIN, "u1", GlanceActionRequest("notes", "add", GlanceActionSource.Widget("w")), 0) }
-        runCurrent()
+        for (open in listOf(true, false)) assertEquals(null, task(open))
+        assertNotNull(task(open = false, app = "other"))
         gate.complete(Unit)
-        task.await()
-        tap.await()
+        first.await()
         assertEquals(listOf("task", "tap"), order)
+
+        // In an engine of its own the task keeps the tap waiting; in the open App it does not.
+        for (open in listOf(false, true)) {
+            order.clear()
+            val end = CompletableDeferred<Unit>()
+            val task = async { task(open) { end.await() } }
+            runCurrent()
+            assertEquals(!open, taps.waitsForTask(ORIGIN, "notes"))
+            assertFalse(taps.waitsForTask(ORIGIN, "other"))
+            val tap = tap()
+            runCurrent()
+            end.complete(Unit)
+            task.await()
+            tap.await()
+            assertEquals(if (open) listOf("tap", "task") else listOf("task", "tap"), order)
+            assertFalse(taps.waitsForTask(ORIGIN, "notes"))
+        }
     }
 
     private companion object {

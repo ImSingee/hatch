@@ -157,21 +157,29 @@ background; what it runs is what iOS would, and only the launch differs.
 ## The Android client
 
 One periodic work of WorkManager, whose next run is moved to when the first
-task is due and which waits for a network. Android gathers such work into
-batches, so it runs up to half an hour later while nobody uses the phone, and
-WorkManager runs it at most every 15 minutes. It is moved at each `set`, when
-the client comes to the front, when an account signs in, and after each time
-the system gave; with no task left it is cancelled. The network must be one
-Android found to reach the internet: on a local network without it, tasks for
-an instance there wait. If the app ends before it
-can move it, it runs again after 15 minutes. It survives a restart of the
-phone.
+task is due and which waits for a network. WorkManager runs it at most every 15
+minutes, and Android decides when: on a locked phone that was charging it ran
+up to half an hour late. By Android's documentation it can be hours. In Doze
+(unplugged, still, screen off) work waits for maintenance windows that grow
+rarer, and an app the user seldom opens gets a total of 10 minutes for its jobs
+in 24 hours.
+
+The work is moved at each `set`, when the client comes to the front, when an
+account signs in, and after each time the system gave; with no task left it is
+cancelled. WorkManager keeps when it last ran: where that lies ahead, because
+the clock did and was set back, the client replaces the work. The network must
+be one Android found to reach the internet: on a local network without it,
+tasks for an instance there wait. The work survives a restart of the phone. If
+the client's process ends in the middle of it, it runs again at once; that the
+start of each run is saved first keeps the task that ran from being repeated.
 
 Each time, tasks run for up to 2 minutes, so several fit where iOS runs one.
 They run whether or not Hatch is in front: an App that is not open gets an
 engine with no window beside what the user looks at. That engine does not
 count among the two for taps ([glance.md](glance.md#taps)). While one of the
-App's glance buttons is worked on, or waits, its task is left out.
+App's glance buttons is worked on, or waits, its task is left out, also in an
+App that is open. A button tapped while the open App runs its task runs beside
+it, and ends no task.
 
 What `status` gives as `reason`:
 
@@ -183,7 +191,8 @@ What `status` gives as `reason`:
 | null          | Also where Android gives little: Data Saver on a metered network, or an app the user has not opened for weeks |
 
 In a Debug build, the first command prints the lists kept, the second what
-became of each run, the third when the system runs them next:
+became of each run and which App lost its list, the third when the system runs
+them next:
 
 ```sh
 adb shell "run-as app.hatch.mobile.next.dev sh -c 'cat files/apps/*/accounts/*/background-tasks.json'"

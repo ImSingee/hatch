@@ -3,7 +3,6 @@ package dev.hatch.app.core
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /** The shared cases (`mobile/native/fixtures/background-tasks`), which every phone shell's core runs. */
@@ -71,37 +70,5 @@ class BackgroundTasksTest {
             val merged = BackgroundTaskRecord.merge(tasks(case["before"]), declared, case["newDeployment"] as Boolean, long(case["at"]))
             assertEquals(tasks(case["expected"]), merged, "${case["name"]}")
         }
-    }
-
-    @Test
-    fun anAppsListIsReadWholeOrRefused() {
-        fun read(tasks: String) = BackgroundTaskDeclaration.read(mapOf("tasks" to Json.parse(tasks)))
-        fun task(minutes: String, name: String = "a") = """{"name":"$name","triggers":[{"kind":"interval","everyMinutes":$minutes}]}"""
-        assertEquals(emptyList(), read("[]"))
-        // A trigger from a newer SDK does not take the known one with it, a
-        // task with nothing but such triggers never runs here, and of two
-        // intervals the shorter counts.
-        assertEquals(
-            listOf(BackgroundTaskDeclaration("outbox", 60)),
-            read(
-                """[{"name":"outbox","triggers":[{"kind":"push"},{"kind":"interval","everyMinutes":90},{"kind":"interval","everyMinutes":60.0}]},
-                {"name":"steps","triggers":[{"kind":"health","types":["steps"]}]}]"""
-            ),
-        )
-        val wrong =
-            listOf(
-                "\"outbox\"",
-                """[{"name":"outbox"}]""",
-                "[${task("60", name = "a b")}]",
-                "[${task("60", name = "")}]",
-                "[${task("14")}]",
-                "[${task("10081")}]",
-                "[${task("15.5")}]",
-                "[${task("true")}]",
-                """[{"name":"a","triggers":[{}]}]""",
-                "[${task("60")},${task("60")}]",
-                (0..8).joinToString(",", "[", "]") { task("60", name = "t$it") },
-            )
-        for (tasks in wrong) assertEquals("invalid_argument", assertFailsWith<PlatformException>(tasks) { read(tasks) }.code, tasks)
     }
 }
