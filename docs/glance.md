@@ -318,6 +318,8 @@ widget's tap came from, where `source` is
 - The App must still hold that capability when it starts: the shell reads
   the App again after loading its package and refuses the tap if the grant
   was revoked, the App was archived or its deployment changed meanwhile.
+  When the instance revokes the package's release key, the iOS and Android
+  clients end the engine, and one that has not started its App does not.
 - **An App that is open.** A shell may send the action to the App's own
   engine instead, as the event `hatch.glance-action` with the value of
   `host.params.glanceAction` as its payload, so only one engine of the App

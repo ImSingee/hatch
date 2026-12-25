@@ -11,7 +11,7 @@ import { readTextInput } from './input';
 
 export const MAX_ICON_FILE_BYTES = 4 * 1024 * 1024;
 export const MAX_PROMPT_LENGTH = 4000;
-const CANDIDATE_ID_RE = /^[a-f0-9]{32}$/;
+export const CANDIDATE_ID_RE = /^[a-f0-9]{32}$/;
 const MODEL_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 export const MAX_MODEL_NAME_LENGTH = 200;
 export const MAX_MODEL_DESCRIPTION_LENGTH = 200;
@@ -321,7 +321,7 @@ export function assertIconFile(bytes: Uint8Array): void {
     );
 }
 
-async function readBinary(
+export async function readBinary(
   path: string,
   workdir: string,
   signal: AbortSignal,

@@ -6,7 +6,15 @@
  * the browser). Apps keep running while another one shows, until the user
  * closes them or the host ends them (`apps.closed`).
  */
-import { View, cleanup, computed, effect, locale, untracked } from 'nsh';
+import {
+  View,
+  cleanup,
+  computed,
+  effect,
+  locale,
+  platform,
+  untracked,
+} from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -52,17 +60,23 @@ function stateBadge(app: AppSummary): BadgeProps | undefined {
   }
 }
 
-/** Why an open failed, by the host's code. */
-function openErrorText(code: string): string {
+/** Why the host could not open an App, by its code. */
+function openErrorText(code: string, hostApps: AppsState['hostApps']): string {
   switch (code) {
     case 'not_found':
       return t('apps.error.notFound');
     case 'not_deployed':
       return t('apps.error.notDeployed');
     case 'unsupported_runtime':
-      return t('apps.error.unsupportedRuntime');
+      // A host that opens pages of the instance shows the web: then the App
+      // has a frontend that no WebView2 brings.
+      return platform.os === 'windows' && !hostApps?.openPage
+        ? t('apps.error.noWebView')
+        : t('apps.error.unsupportedRuntime');
     case 'package_unavailable':
       return t('apps.error.packageUnavailable');
+    case 'page_refused':
+      return t('apps.error.pageRefused');
     case 'untrusted_package':
       return t('apps.error.untrustedPackage');
     case 'incompatible_package':
@@ -194,7 +208,7 @@ export function Detail(props: {
           <EmptyState
             icon={IconAlertTriangle}
             title={t('apps.openFailedTitle', { name: name() })}
-            description={openErrorText(failure()?.code ?? '')}
+            description={openErrorText(failure()?.code ?? '', hostApps)}
             action={{
               label: t('app.retry'),
               onPress: () => open(untracked(app)),
@@ -295,7 +309,7 @@ export function appActions(
           if (answer && 'error' in answer)
             Toast.error(
               t('apps.openFailedTitle', { name: app.name }),
-              openErrorText(answer.error.code),
+              openErrorText(answer.error.code, state.hostApps),
             );
         })
         .catch((error) =>

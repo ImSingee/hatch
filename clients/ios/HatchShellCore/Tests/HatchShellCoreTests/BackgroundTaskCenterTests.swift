@@ -440,6 +440,9 @@ final class BackgroundTaskCenterTests: XCTestCase {
         XCTAssertEqual(of(.failed(code: "unauthenticated")), .skipped)
         XCTAssertEqual(of(.busy), .skipped)
         XCTAssertEqual(of(.cancelled), .skipped)
+        // Its key was revoked while it ran: the next run opens the package
+        // the instance signed again, or is refused.
+        XCTAssertEqual(of(.failed(code: AppOpenFailure.untrustedPackage)), .skipped)
         // Its package took all the time.
         XCTAssertEqual(of(.timedOut(ran: 0), accepted: false), .skipped)
         XCTAssertEqual(of(.timedOut(ran: 3), accepted: false), .skipped)
@@ -455,6 +458,7 @@ final class BackgroundTaskCenterTests: XCTestCase {
             (PlatformError(code: "unauthenticated", message: ""), .unreachable),
             (PlatformError(code: "internal", message: ""), .unreachable),
             (URLError(.notConnectedToInternet), .unreachable), (CancellationError(), .skipped),
+            (AppOpenFailure.revokedAsItStarted, .skipped),
             // Its key was revoked, or the package is damaged.
             (AppOpenFailure(AppOpenFailure.untrustedPackage, ""), .gone),
             (AppOpenFailure(AppOpenFailure.unsupportedRuntime, ""), .gone),

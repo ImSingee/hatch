@@ -2018,3 +2018,31 @@ test('shows the notification and the App links name, on a host without push', as
     .find((entry) => entry.name === 'hatch.host.apps.open');
   expect(call?.data).toMatchObject({ slug: 'seed-swap', route: 'plots/3' });
 });
+
+test('tells a phone to read the theme again when it may have changed elsewhere', async () => {
+  for (const platform of ['ios', 'macos'] as const) {
+    const server = instance();
+    const app = await openNotifications(server, {
+      platform,
+      ...(platform === 'ios' ? { width: 390, height: 844 } : {}),
+      host: host(['theme'], { 'hatch.host.theme.changed': null }),
+    });
+    const told = () =>
+      app.host
+        .posts()
+        .filter((post) => post.name === 'hatch.host.theme.changed').length;
+    // The desktop host follows its user's theme by itself.
+    const expected = platform === 'ios' ? 1 : 0;
+    await app.wait(100);
+    const before = told();
+    for (const [index, type] of [
+      'theme.updated',
+      'themes.updated',
+      'app.updated',
+    ].entries()) {
+      server.events.push(JSON.stringify({ type }));
+      await app.wait(40_000);
+      expect(told()).toBe(before + expected * Math.min(index + 1, 2));
+    }
+  }
+});

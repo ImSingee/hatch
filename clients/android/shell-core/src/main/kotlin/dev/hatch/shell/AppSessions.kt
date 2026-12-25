@@ -125,6 +125,9 @@ class AppOpenFailure(val code: String, message: String) : Exception(message) {
         const val PACKAGE_UNAVAILABLE = "package_unavailable"
         const val UNTRUSTED_PACKAGE = "untrusted_package"
         const val INCOMPATIBLE_PACKAGE = "incompatible_package"
+
+        /** A web App or a page was led to one the app may not show. */
+        const val PAGE_REFUSED = "page_refused"
         const val TOO_MANY = "too_many"
 
         /**
@@ -181,6 +184,10 @@ class AppOpenFailure(val code: String, message: String) : Exception(message) {
 
 /** One running App session: a native App's engine or a web App's view. */
 interface AppSessionRunner {
+    /** The package it runs; null for a web App and a page. */
+    val runningPackage: RunningPackage?
+        get() = null
+
     /** Ends it for good; the session's view goes with it. */
     fun stop()
 
@@ -207,6 +214,13 @@ interface AppSessionRunner {
     /** The user refreshed a widget session (`hatch.widget.refresh`). */
     fun widgetRefresh(requestId: String) {}
 }
+
+/**
+ * A native App's package as a session runs it: its file in the cache
+ * ([AppPackages]) is checked again when a key is revoked, if it is still the
+ * one of [sha256] (the instance may sign a build again).
+ */
+data class RunningPackage(val appId: String, val build: Int, val sha256: String)
 
 /** What a widget engine said, for the `widgets.*` events. */
 sealed class WidgetReport {
@@ -309,6 +323,10 @@ class AppSessions(
     var stopped = false
         private set
 
+    /** How many revocations came, and what the last one refuses. */
+    private var revocations = 0
+    private var refuses: suspend (RunningPackage) -> Boolean = { false }
+
     /** The NSH theme every session gets. */
     /** Read by native Apps' bridges off the main thread too (`hatch.theme.get`). */
     @Volatile
@@ -409,6 +427,7 @@ class AppSessions(
                     if (!stopped && id in sessions) send(HostEvent.AppsNavigate.wire, mapOf("sessionId" to id, "slug" to slug, "route" to route))
                 },
             )
+        val before = revocations
         val runner =
             try {
                 launch(events)
@@ -420,12 +439,19 @@ class AppSessions(
                 if (stopped) return answer(AppOpenFailure.signedOut("Signed out."))
                 return answer(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, error.toString()))
             }
+        val revoked =
+            try {
+                revokedSince(before, runner)
+            } catch (cancelled: CancellationException) {
+                runner.stop()
+                throw cancelled
+            }
         // The engine stopped while it started: answered to no one.
         if (stopped) {
             runner.stop()
             return answer(AppOpenFailure.signedOut("Signed out."))
         }
-        if (endedEarly) {
+        if (endedEarly || revoked) {
             runner.stop()
             return answer(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The App ended while it opened."))
         }
@@ -529,6 +555,33 @@ class AppSessions(
         answerWaiting(sessionId)
         if (reason != null) closed(sessionId, reason)
         return true
+    }
+
+    /**
+     * Ends the sessions whose package [revoked] refuses now: a revoked
+     * package must not keep the user's session. The UI offers to open the
+     * App again, and that open says why it is refused. An App that opens
+     * meanwhile is asked about before it becomes a session.
+     */
+    suspend fun endRevoked(revoked: suspend (RunningPackage) -> Boolean) {
+        revocations += 1
+        refuses = revoked
+        for (session in sessions.values.toList()) {
+            val running = session.runner.runningPackage ?: continue
+            // One that ended meanwhile changes nothing: ids are not reused.
+            if (revoked(running)) end(session.id, Reason.CLOSED)
+        }
+    }
+
+    /** Whether a revocation that came after the [before]th refuses what [runner] runs: its package may have opened first. */
+    private suspend fun revokedSince(before: Int, runner: AppSessionRunner): Boolean {
+        val running = runner.runningPackage ?: return false
+        var asked = before
+        while (asked != revocations) {
+            asked = revocations
+            if (refuses(running)) return true
+        }
+        return false
     }
 
     /**

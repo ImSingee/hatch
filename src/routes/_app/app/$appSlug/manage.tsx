@@ -42,6 +42,7 @@ import {
   IconPinnedOff,
   IconServerBolt,
   IconSparkles,
+  IconDeviceMobile,
   IconDeviceMobileCog,
   IconTable,
   IconTrash,
@@ -72,6 +73,7 @@ import { ApiPanel } from '~components/apps/api-panel';
 import { AppCompatibilityNotice } from '~components/apps/app-compatibility-notice';
 import { AppGlyph } from '~components/apps/app-glyph';
 import { AppIconSettings } from '~components/apps/app-icon-settings';
+import { ShortcutSection } from '~components/apps/shortcut-section';
 import { DeploymentActivity } from '~components/apps/deployment-activity';
 import { DeploymentHistory } from '~components/apps/deployment-history';
 import { DocsPanel } from '~components/apps/docs-panel';
@@ -84,6 +86,7 @@ import {
   normalizedManifestQueryOptions,
 } from '~queries/apps';
 import { appNativeGrantsQueryOptions } from '~queries/app-native-grants';
+import { appShortcutQueryOptions } from '~queries/app-shortcut';
 import { sidebarItemsQueryOptions } from '~queries/sidebar';
 import { archiveAppFn, deleteAppFn, setAppSlugFn } from '~server/apps';
 import { setSidebarPin } from '~server/sidebar';
@@ -105,6 +108,13 @@ function AppDetailPage() {
   const isPinned = Boolean(pins?.some((p) => p.appId === app.id));
   const capabilities = app.capabilities ?? null;
   const hasFrontend = Boolean(capabilities?.frontend);
+  // An App that lost its UI keeps the section while its page is on, so that it
+  // can be turned off here.
+  const { data: shortcut } = useQuery({
+    ...appShortcutQueryOptions(app.id),
+    enabled: !hasFrontend,
+  });
+  const hasShortcut = hasFrontend || Boolean(shortcut?.enabled);
   const runtimeSupported = app.compatibility?.isSupported ?? false;
 
   const isArchived = app.status === 'archived';
@@ -189,6 +199,7 @@ function AppDetailPage() {
 
   const sections = useManageSections(
     app.id,
+    hasShortcut,
     Boolean(capabilities?.backend),
     isArchived,
   );
@@ -417,6 +428,8 @@ function AppDetailPage() {
                 </GroupCard>
               </Section>
 
+              {hasShortcut ? <ShortcutSection appId={app.id} /> : null}
+
               <OperationsPanel
                 appId={app.id}
                 appName={app.name}
@@ -449,10 +462,11 @@ type ManageSection = {
   color: string;
 };
 
-/** The rail's sections: the overview, each operation the App has, its API,
+/** The rail's sections: the overview, the home-screen page, each operation the App has, its API,
  * its published docs and its deployments, in page order. */
 function useManageSections(
   appId: string,
+  hasShortcut: boolean,
   hasApi: boolean,
   isArchived: boolean,
 ): ManageSection[] {
@@ -472,6 +486,12 @@ function useManageSections(
       label: t('appManage.section.overview'),
       icon: icon(IconLayoutDashboard),
       color: 'primary',
+    },
+    hasShortcut && {
+      key: 'home-screen',
+      label: t('appManage.section.homeScreen'),
+      icon: icon(IconDeviceMobile),
+      color: 'green',
     },
     ops?.backend.capable && {
       key: 'backend',
