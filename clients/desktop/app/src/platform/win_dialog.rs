@@ -5,6 +5,7 @@
 use super::{main_hwnd, on_main};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     DRAW_TEXT_FORMAT, DT_CALCRECT, DT_EDITCONTROL, DT_EXPANDTABS, DT_NOPREFIX, DT_WORDBREAK,
@@ -38,8 +39,8 @@ pub struct Dialog {
     /// Whether it offers Cancel beside that.
     pub cancels: bool,
     /// The page picks its moment, and agreeing gives the page something: no
-    /// key that was meant for the page may agree. Cancel has the keyboard,
-    /// and a key that is held as the dialog comes answers nothing.
+    /// key that was meant for the page may agree. Cancel has the keyboard, and
+    /// what is typed as the dialog comes ([`IgnoresTyping`]) goes nowhere.
     pub guards: bool,
     /// What was typed (nothing without a field), or `None` when it was
     /// dismissed. Not called once the dialog was taken down.
@@ -107,10 +108,10 @@ fn run() {
     let mut agreed = false;
     // It may have been minimized since.
     if !open.taken_down.get() && takes_one() {
-        let (template, _held_keys) = {
+        let (template, _typing) = {
             let dialog = open.dialog.borrow();
             let Some(dialog) = &*dialog else { return };
-            (template(dialog), dialog.guards.then(IgnoresHeldKeys::new))
+            (template(dialog), dialog.guards.then(IgnoresTyping::new))
         };
         // SAFETY: a modal dialog from a template that lives through the
         // call, with a pointer to `open`, which does too.
@@ -138,24 +139,34 @@ fn run() {
     }
 }
 
-/// While it lives, the dialogs of this thread hear only a key's own press, not
-/// what holding it repeats.
-struct IgnoresHeldKeys(Option<HHOOK>);
+/// While it lives, the dialogs of this thread hear no key at first: Tab or an
+/// arrow would go to the other button and the next key press it. After that
+/// they hear a key's own press, not what holding it repeats.
+struct IgnoresTyping(Option<HHOOK>);
 
-impl IgnoresHeldKeys {
+/// Long enough for the keys that were on their way.
+const AT_FIRST: Duration = Duration::from_millis(500);
+
+thread_local! {
+    /// When [`IgnoresTyping`] began.
+    static BEGAN: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+impl IgnoresTyping {
     fn new() -> Self {
+        BEGAN.set(Some(Instant::now()));
         // SAFETY: a hook of this thread, with a procedure of this program,
         // taken away again as this goes.
         let hook =
-            unsafe { SetWindowsHookExW(WH_MSGFILTER, Some(held_key), None, GetCurrentThreadId()) };
+            unsafe { SetWindowsHookExW(WH_MSGFILTER, Some(typed_key), None, GetCurrentThreadId()) };
         if let Err(error) = &hook {
-            log::warn!("hatch: a held key may answer a page's dialog: {error}");
+            log::warn!("hatch: typing may answer a page's dialog: {error}");
         }
         Self(hook.ok())
     }
 }
 
-impl Drop for IgnoresHeldKeys {
+impl Drop for IgnoresTyping {
     fn drop(&mut self) {
         if let Some(hook) = self.0 {
             // SAFETY: undoes `new`.
@@ -164,13 +175,14 @@ impl Drop for IgnoresHeldKeys {
     }
 }
 
-unsafe extern "system" fn held_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+unsafe extern "system" fn typed_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     // SAFETY: a dialog's message loop gives the message it is about to handle.
     if code == MSGF_DIALOGBOX as i32
         && let Some(msg) = unsafe { (lparam.0 as *const MSG).as_ref() }
         && matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN)
-        // The key was down before.
-        && msg.lParam.0 & (1 << 30) != 0
+        // The key was down before, or it is too soon.
+        && (msg.lParam.0 & (1 << 30) != 0
+            || BEGAN.get().is_some_and(|began| began.elapsed() < AT_FIRST))
     {
         return LRESULT(1);
     }

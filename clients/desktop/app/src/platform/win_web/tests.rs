@@ -21,7 +21,8 @@ use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
 use windows::Win32::UI::Controls::TDM_CLICK_BUTTON;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetFocus, KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A, VK_RETURN, VK_TAB,
+    GetFocus, KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A, VK_RETURN, VK_SPACE,
+    VK_TAB,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     FindWindowW, GetDlgItem, IDCANCEL, IDOK, IsWindow, IsWindowVisible, MESSAGEBOX_RESULT,
@@ -821,21 +822,26 @@ fn a_page_reads_the_clipboard_once_allowed() {
             while dialog().is_none() && std::time::Instant::now() < end {
                 wait(20);
             }
-            for _ in 0..8 {
+            // Typed on: these would go to Allow and press it.
+            for key in [VK_TAB, VK_SPACE] {
+                stroke(key, Default::default());
+                stroke(key, KEYEVENTF_KEYUP);
+            }
+            for _ in 0..16 {
                 stroke(VK_RETURN, Default::default());
                 wait(50);
             }
             stroke(VK_RETURN, KEYEVENTF_KEYUP);
             wait(300);
             let waits = dialog().is_some();
-            // Pressed in the dialog, before the user looked at it.
+            // Pressed in the dialog itself, it is Cancel's.
             stroke(VK_RETURN, Default::default());
             stroke(VK_RETURN, KEYEVENTF_KEYUP);
             waits
         });
         script(&app, READS);
         assert!(!has_read(&app), "the page may not read");
-        assert!(types.join().unwrap(), "a held key answers nothing");
+        assert!(types.join().unwrap(), "typing answers nothing");
         desk.click(160, 132);
         in_dialogs(vec![press(IDOK)]);
         script(&app, READS);
