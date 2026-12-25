@@ -511,7 +511,9 @@ default and exactly `--timeout` when it is given. `--timeout` accepts at most
 unknown host, unreachable network) is `network_error` (7) naming its URL; no
 request was sent, so retrying is safe. A connection that fails or times out
 after the request was sent is `outcome_unknown` (7): inspect platform state
-before retrying a mutation. `app invoke webhook --sse` streams server-sent
+before retrying a mutation. `app invoke webhook --file <path|-> --streamed`
+sends a file as an upload without the 1 MiB limit of a signed webhook body; the
+App must accept uploads (`verifyUpload`). `app invoke webhook --sse` streams server-sent
 events: `--timeout` bounds only the wait for response headers, `--idle-timeout`
 (default 120s) and `--max-duration` bound the stream, and `--json` prints NDJSON
 records. Its stream errors are `http_error`, `not_event_stream`,

@@ -129,7 +129,9 @@ const origin = await verifyPlatformRequest(request);
 A webhook with `webhook.auth: "platform"` that verifies the platform's
 raw-body signature must accept `via: 'app'` too, or relayed calls fail. A
 relayed request is signed over its method and path, not its body, so the body
-streams without a size limit.
+streams without a size limit. For files use `verifyUpload`, which takes both
+kinds and limits the size (see
+[Receiving an upload](backend-integrations.md#receiving-an-upload)).
 
 A task run another App started has `currentTaskRun()?.callerAppId`. Its run
 record shows the actor `app:<id>`.
