@@ -326,7 +326,7 @@
     "notDeployedTitle": "%{name} is not deployed yet",
     "notDeployedDescription": "There is nothing to open until a deployment is live. Ask the Agent to deploy it.",
     "noRuntimeTitle": "This app cannot run Apps",
-    "noRuntimeDescription": "Open the App in your browser instead, or update the app.",
+    "noRuntimeDescription": "Open the App in your browser instead, or update Hatch.",
     "crashedTitle": "%{name} stopped unexpectedly",
     "evictedTitle": "%{name} was closed to make room for another App",
     "closedTitle": "%{name} is closed",
@@ -342,7 +342,7 @@
       "unsupportedRuntime": "This app cannot show this kind of App. Open it in your browser instead.",
       "packageUnavailable": "The App could not be downloaded. Check your connection and try again.",
       "untrustedPackage": "The App failed its signature check, so it was not started.",
-      "incompatiblePackage": "This App needs a different version of the app. Update the app, or deploy the App again.",
+      "incompatiblePackage": "This App needs a different version of the Hatch app. Update Hatch, or deploy the App again.",
       "tooMany": "Too many Apps are open. Close one, then try again.",
       "noFrontend": "This App has no screen to open.",
       "instanceOutdated": "This instance is too old to show its Apps here. Open the App in your browser, or update the instance.",
@@ -675,8 +675,8 @@
     "deniedBody": "The request was declined on %{instance}.",
     "expiredTitle": "Sign-in expired",
     "expiredBody": "Nobody approved the request in time.",
-    "tooNewTitle": "Update the app",
-    "tooNewBody": "%{instance} needs a newer version of this app. Update the app, then sign in again.",
+    "tooNewTitle": "Update Hatch",
+    "tooNewBody": "%{instance} needs a newer version of the Hatch app. Update Hatch, then sign in again.",
     "tooOldTitle": "Update the instance",
     "tooOldBody": "%{instance} runs a version of Hatch too old for this app. Update Hatch on the instance, then sign in again.",
     "refusedTitle": "Sign-in not available",
@@ -711,5 +711,15 @@
     "browserFailed": "Could not open the browser",
     "signedOutTitle": "You were signed out",
     "signedOutDescription": "Your session ended, for example because the password was changed. Sign in again."
+  },
+  "standalone": {
+    "signInTitle": "Sign in to open %{name}",
+    "newVersion": "A new version of %{name} is available",
+    "reload": "Reload",
+    "archivedTitle": "%{name} is archived",
+    "archivedDescription": "Restore it in Hatch to open it here again.",
+    "unreachableTitle": "Could not load %{name}",
+    "goneTitle": "%{name} isn’t on your instance",
+    "goneDescription": "It may have been deleted, or your account cannot open it."
   }
 }
