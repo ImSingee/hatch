@@ -261,14 +261,16 @@ final class GlanceActionTests: XCTestCase {
     /// as from any other, ends the run only once the start returned; a run
     /// that ended starts nothing.
     func testAnOutcomeWhileTheAppStartsIsHeldBackUntilTheStartReturns() {
-        let waiter = GlanceActionDispatcher.Waiter()
+        let waiter = HeadlessRuns.Waiter()
         XCTAssertTrue(
             waiter.runApp {
-                waiter.finish(.timedOut)
+                waiter.timeOut()
                 XCTAssertNil(waiter.ready)
-                waiter.finish(.ok)
+                waiter.finish(.answered(true))
             })
-        XCTAssertEqual(waiter.ready, .timedOut)
+        guard case .timedOut = waiter.ready else {
+            return XCTFail("ended as \(String(describing: waiter.ready))")
+        }
         var ran = false
         XCTAssertFalse(waiter.runApp { ran = true })
         XCTAssertFalse(ran)
@@ -305,6 +307,29 @@ final class GlanceActionTests: XCTestCase {
         let stopped = await launcher.handle.stopped(within: 3)
         XCTAssertTrue(stopped)
         XCTAssertEqual(launcher.handle.stops, 1)
+    }
+
+    /// The App the user opens starts once its task's run returned: its
+    /// engine must not run then.
+    func testARunThatOwnsItsAppReturnsOnceTheEngineStopped() async {
+        let appStarted = FakeLauncher.Latch()
+        let handOver = FakeLauncher.Latch()
+        let launcher = FakeLauncher(handOver: handOver)
+        launcher.starting = { _ in appStarted.release() }
+        let request = HeadlessRun(
+            instance: nil, appId: "app1", capability: "background-task", doneCall: "done", params: { _ in [:] })
+        let run = Task {
+            let outcome = await HeadlessRuns(launcher: launcher).run(request, timeout: 30, untilStopped: true)
+            return (outcome, launcher.handle.stops)
+        }
+        let began = await appStarted.opens(within: 5)
+        XCTAssertTrue(began, "the App never started")
+        run.cancel()
+        await Self.pause(0.1)
+        handOver.release()
+        let (outcome, stops) = await run.value
+        guard case .cancelled = outcome else { return XCTFail("\(outcome)") }
+        XCTAssertEqual(stops, 1)
     }
 
     /// The App can answer before `start` returns; the run ends then, not
@@ -417,6 +442,25 @@ final class GlanceActionTests: XCTestCase {
         XCTAssertLessThanOrEqual(launcher.most, 2)
     }
 
+    /// A run that is not to wait ends at once while its App runs, and
+    /// takes no turn from it.
+    func testARunThatDoesNotWaitEndsWhileItsAppIsBusy() async {
+        let launcher = FakeLauncher()
+        let runs = HeadlessRuns(launcher: launcher, drain: 0)
+        let run = HeadlessRun(
+            instance: nil, appId: "a", capability: "background-task", doneCall: "done", params: { _ in [:] })
+        let first = Task { await runs.run(run, timeout: 10, waits: false) }
+        let started = await Self.eventually(within: 2) { launcher.started != nil }
+        XCTAssertTrue(started)
+        guard case .busy = await runs.run(run, timeout: 10, waits: false) else { return XCTFail("not busy") }
+        XCTAssertFalse(runs.gate.tryAcquire("a"))
+        first.cancel()
+        _ = await first.value
+        // The engine may still be handed over when the run returns.
+        let free = await Self.eventually(within: 2) { runs.gate.tryAcquire("a") }
+        XCTAssertTrue(free)
+    }
+
     func testATapGivenUpWhileItWaitsNeverStartsAndTakesNoTurn() async {
         let answer = FakeLauncher.Latch()
         let launcher = CountingLauncher(answerAfter: 0, answer: answer)
@@ -426,13 +470,13 @@ final class GlanceActionTests: XCTestCase {
         XCTAssertTrue(running)
         // The first App holds its answer, so the second tap stays queued.
         let waiting = Task { await dispatcher.run(tap("a")) }
-        let queued = await Self.eventually(within: 2) { dispatcher.gate.waiting == 1 }
+        let queued = await Self.eventually(within: 2) { dispatcher.runs.gate.waiting == 1 }
         XCTAssertTrue(queued)
         waiting.cancel()
         let givenUp = await waiting.value
         XCTAssertEqual(givenUp, .failed)
         // It left the queue as its run ended.
-        XCTAssertEqual(dispatcher.gate.waiting, 0)
+        XCTAssertEqual(dispatcher.runs.gate.waiting, 0)
         answer.release()
         let answered = await first.value
         XCTAssertEqual(answered, .ok)
@@ -517,13 +561,13 @@ final class GlanceActionTests: XCTestCase {
             appId: "app1", slug: "app1", name: "App", runtime: "native", packageBuild: 1, deploymentId: "d1",
             rpcMethods: [:], hasData: false)
         app.nativeGrants = NativeGrants(grants: [NativeGrant(capability: "widget")])
-        XCTAssertNil(app.glanceTapRefusal(capability: "widget", loadedDeployment: "d1"))
+        XCTAssertNil(app.headlessRefusal(capability: "widget", loadedDeployment: "d1"))
         // Revoked (or never granted) for the tap's capability.
         XCTAssertEqual(
-            app.glanceTapRefusal(capability: "live-activity", loadedDeployment: "d1")?.code, "permission_denied")
+            app.headlessRefusal(capability: "live-activity", loadedDeployment: "d1")?.code, "permission_denied")
         // Redeployed while the package loaded.
-        XCTAssertEqual(app.glanceTapRefusal(capability: "widget", loadedDeployment: "d0")?.code, "unavailable")
+        XCTAssertEqual(app.headlessRefusal(capability: "widget", loadedDeployment: "d0")?.code, "unavailable")
         app.archived = true
-        XCTAssertEqual(app.glanceTapRefusal(capability: "widget", loadedDeployment: "d1")?.publicCode, "APP_ARCHIVED")
+        XCTAssertEqual(app.headlessRefusal(capability: "widget", loadedDeployment: "d1")?.publicCode, "APP_ARCHIVED")
     }
 }
