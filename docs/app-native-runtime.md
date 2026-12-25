@@ -677,10 +677,16 @@ generic feature; no App ever needs a shell build of its own.
     consent a call answers `not_consented`.
   - A no is not kept, but the same run of the App is refused without asking
     again. One question at a time: calls made meanwhile share its answer.
-  - The user is asked only while the App itself is on screen. An engine with
-    no window (a background task) and a Desk widget's never ask: they may use
-    what the user allowed before, and get `not_in_front` otherwise. So does a
-    call whose question went away unanswered.
+  - The user is asked only while the App itself is on screen. An App off
+    screen (where it may run a background task) and a Desk widget's engine
+    never ask: they may use what the user allowed before, and get
+    `not_in_front` otherwise. So does a call whose question went away
+    unanswered. An engine with no window holds no sensitive capability.
+  - The App chooses the moment of the question and can draw over it, so an
+    answer counts only once the question had the focus for a second without a
+    break (`SteadyFocus`), counted anew each time something covered it; until
+    then its buttons are off. It closes unanswered as the App leaves the
+    screen. This holds for every sensitive capability, on every shell.
   - Withdrawing it, or the end of the App's grant or of the App, tells the
     capability, which clears what it kept for the App; a later grant asks
     again. A device that did not hear of the end before the App was granted

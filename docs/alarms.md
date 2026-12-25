@@ -11,7 +11,7 @@ offline. No App code runs as one rings, and the instance never hears of them.
 | Arguments, next ring time, what becomes of a kept alarm | `Alarms.kt` in `mobile/native/android/core`                                                         |
 | Shared cases, which every shell's core runs             | `mobile/native/fixtures/alarms/schedule.json`                                                       |
 | What is kept, the limits, when alarms go                | `AlarmHost.kt`, `NativeStanding.kt` in `clients/android/shell-core`                                 |
-| Setting, ringing, settings                              | `Alarms.kt`, `AlarmActivity.kt` in `clients/android/app`                                            |
+| Setting, ringing, settings                              | `Alarms.kt`, `AlarmService.kt`, `AlarmSound.kt`, `AlarmActivity.kt` in `clients/android/app`        |
 
 Only the Android client offers it yet. Desktop and the web player do not.
 
@@ -46,30 +46,39 @@ Host calls `hatch.native.alarm.<method>`; answers are the usual envelope.
 
 `set` fails with `not_consented` (the user said no; the same run of the App
 is not asked again), `not_in_front` (the user would have to be asked, and is
-only while the App is on screen), `system_denied` (it would not ring),
-`too_many` or `invalid_argument`.
+only while the App is on screen; also when the question went away
+unanswered), `system_denied` (it would not ring), `too_many` or
+`invalid_argument` (also for a time that passed while the user was asked).
+`set` and `remove` fail with `internal` when the device could not write it
+down: then nothing changed, but one that `remove` names rings no more.
 
-An engine with no window (a background task) never asks the user, but may
-set alarms once they allowed them. A Desk widget's engine is the same. The
-engine that answers a tap on a glance has no capability but the one it was
-started for, so it sets none.
+A Desk widget's engine never asks the user, but may set alarms once they
+allowed them. An engine with no window, which answers a tap on a glance or
+runs a background task, has no capability but the one it was started for, so
+it sets none.
 
 `status` answers `system`:
 
-| `system`  | Means                                              | `reasons`                                                                                                                              |
-| --------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `ready`   | It rings                                           |                                                                                                                                        |
-| `limited` | It rings, but not as the user expects              | `no-full-screen` (the screen may stay dark), `no-sound` (volume or sound off), `do-not-disturb` (total silence is on now)              |
-| `unasked` | The system asks the user as the first alarm is set |                                                                                                                                        |
-| `denied`  | It would not ring, and `set` is refused            | `notifications-off`, `exact-alarms-off`, `alarms-off` (the system has a permission for alarms, and the user does not give it to Hatch) |
+| `system`  | Means                                               | `reasons`                                                                                                                                                                                          |
+| --------- | --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ready`   | It rings                                            |                                                                                                                                                                                                    |
+| `limited` | Something keeps it from ringing as the user expects | `no-full-screen` (the screen may stay dark), `no-sound` (the alarm volume is 0), `do-not-disturb` (total silence is on now: until it is off, one that is due neither sounds nor lights the screen) |
+| `unasked` | The system asks the user as the first alarm is set  |                                                                                                                                                                                                    |
+| `denied`  | It would not ring, and `set` is refused             | `notifications-off`, `exact-alarms-off`, `alarms-off` (the system has a permission for alarms, and the user does not give it to Hatch)                                                             |
 
 ## What becomes of a kept alarm
 
 The client's record is the truth. It is `alarms.json` in the signed-in
 account's directory, written before the system is told. An alarm that rang
-for the last time leaves it; a repeating one goes on. An alarm at a time of
-day moves with the zone; one at a moment does not. How long one rings, and
-what becomes of one that is late, is each system's own.
+for the last time leaves it; a repeating one goes on. How long one rings, and
+what becomes of one that is late, is each system's own. A client that starts
+drops the alarms of an App without the user's consent, should their removal
+not have been written.
+
+An alarm at a time of day moves with the zone; one at a moment does not.
+Where that time has just passed in the new zone, one without weekdays rings,
+if it is no more than 10 minutes ago, or was missed: it has no other day. A
+repeating one skips to its next day, and nothing says so.
 
 | Event                                                        | Its alarms                                                                                                                                                                                         |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -84,20 +93,38 @@ The same App on two instances has two sets.
 
 ## Android
 
-`AlarmManager.setAlarmClock` rings at the exact time in Doze too. The sound is
-that of a notification, repeated by the system (`FLAG_INSISTENT`) with the
-alarm usage, so it needs no process of ours and sounds with the ringer off.
-Its full-screen intent shows `AlarmActivity` over the lock screen; on a phone
-in use it is a heads-up notification.
+`AlarmManager.setAlarmClock` calls the client at the exact time in Doze too.
+The client then plays the sound and vibrates itself (`AlarmSound`), with the
+alarm usage, so it sounds with the ringer off. A foreground service of the
+type `systemExempted`, which Android 14 and later give apps that may set
+exact alarms, keeps the process while anything rings (`AlarmService`). The
+notification makes no sound: its full-screen intent shows `AlarmActivity`
+over the lock screen, and on a phone in use it is a heads-up notification.
+
+A notification cannot do the sounding. Android has one player for the sounds
+of all of them, so the next message ends the alarm's; stopping one of two
+alarms silences the other; and one posted during a call never sounds.
+
+- The sound is the user's own for alarms. Where they chose none, or it cannot
+  be played, it is one that comes with the client.
+- Alarms that ring at once share one sound, until each is stopped.
+- During a call it is quieter, and loud again after. It takes the audio focus,
+  so that music pauses, but sounds without it too.
+- What rings is kept, so that it goes on should the process end and start
+  again, for what is left of its 10 minutes.
 
 The client itself rings an alarm. It looks at a kept one as it is due, when
 the client starts, after the phone restarted, and when the clock, the zone or
 a permission changed:
 
 - Due by up to 10 minutes: it rings. Later than that: it was missed, which a
-  silent notification says. A repeating one goes on either way.
+  silent notification says. A repeating one goes on either way, and its
+  latest time counts: it rings if that is no more than 10 minutes ago, also
+  when an earlier one was missed.
 - One the system calls for that is not in the record does not ring.
 - It rings for 10 minutes at most, then it was missed.
+- One that could not be shown, since the user turned the alarms' notification
+  channel off, does not sound either: nobody could stop it. It was missed.
 
 | Android      | Exact alarms                                                                                                                 | Notifications                      | Full screen                                           |
 | ------------ | ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ----------------------------------------------------- |
@@ -121,5 +148,6 @@ Not covered:
 - With notifications off, an alarm makes no sound and shows nothing. `set`
   refuses then. If they are turned off later, the client says so once when it
   is next opened, and `status` answers `denied`.
-- Do Not Disturb set to total silence silences alarms too.
+- Do Not Disturb silences alarms too when it is set to total silence, or to
+  let no alarms through.
 - A maker's battery saver may stop the client as a force stop does.

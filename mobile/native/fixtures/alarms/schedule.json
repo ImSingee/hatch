@@ -589,6 +589,87 @@
       }
     },
     {
+      "name": "a repeating one, minutes late, rings though an earlier one was missed",
+      "zone": "Asia/Shanghai",
+      "now": 1798499100000,
+      "record": {
+        "alarm": {
+          "id": "tea",
+          "title": "Tea",
+          "time": "07:00",
+          "weekdays": [1, 2, 3, 4, 5]
+        },
+        "next": 1798412400000
+      },
+      "expected": {
+        "keeps": {
+          "alarm": {
+            "id": "tea",
+            "title": "Tea",
+            "time": "07:00",
+            "weekdays": [1, 2, 3, 4, 5]
+          },
+          "next": 1798585200000
+        },
+        "rings": true,
+        "missed": 1798412400000
+      }
+    },
+    {
+      "name": "and more than ten minutes late does not",
+      "zone": "Asia/Shanghai",
+      "now": 1798499400001,
+      "record": {
+        "alarm": {
+          "id": "tea",
+          "title": "Tea",
+          "time": "07:00",
+          "weekdays": [1, 2, 3, 4, 5]
+        },
+        "next": 1798412400000
+      },
+      "expected": {
+        "keeps": {
+          "alarm": {
+            "id": "tea",
+            "title": "Tea",
+            "time": "07:00",
+            "weekdays": [1, 2, 3, 4, 5]
+          },
+          "next": 1798585200000
+        },
+        "rings": false,
+        "missed": 1798412400000
+      }
+    },
+    {
+      "name": "the one before was missed and the next is still to come",
+      "zone": "Asia/Shanghai",
+      "now": 1798498500000,
+      "record": {
+        "alarm": {
+          "id": "tea",
+          "title": "Tea",
+          "time": "07:00",
+          "weekdays": [1, 2, 3, 4, 5]
+        },
+        "next": 1798412400000
+      },
+      "expected": {
+        "keeps": {
+          "alarm": {
+            "id": "tea",
+            "title": "Tea",
+            "time": "07:00",
+            "weekdays": [1, 2, 3, 4, 5]
+          },
+          "next": 1798498800000
+        },
+        "rings": false,
+        "missed": 1798412400000
+      }
+    },
+    {
       "name": "once, at a time: gone after it rang",
       "zone": "Asia/Shanghai",
       "now": 1798239600000,
@@ -656,6 +737,60 @@
             "weekdays": [1, 2, 3, 4, 5]
           },
           "next": 1798200000000
+        },
+        "rings": false,
+        "missed": null
+      }
+    },
+    {
+      "name": "one missed in the old zone, minutes after its time in the new one",
+      "zone": "America/New_York",
+      "now": 1798459500000,
+      "record": {
+        "alarm": {
+          "id": "tea",
+          "title": "Tea",
+          "time": "07:00",
+          "weekdays": [1, 2, 3, 4, 5]
+        },
+        "next": 1798412400000
+      },
+      "expected": {
+        "keeps": {
+          "alarm": {
+            "id": "tea",
+            "title": "Tea",
+            "time": "07:00",
+            "weekdays": [1, 2, 3, 4, 5]
+          },
+          "next": 1798545600000
+        },
+        "rings": true,
+        "missed": 1798412400000
+      }
+    },
+    {
+      "name": "another zone where the time of a repeating one was just now: it skips to the next day",
+      "zone": "Asia/Tokyo",
+      "now": 1798409100000,
+      "record": {
+        "alarm": {
+          "id": "tea",
+          "title": "Tea",
+          "time": "07:00",
+          "weekdays": [1, 2, 3, 4, 5]
+        },
+        "next": 1798412400000
+      },
+      "expected": {
+        "keeps": {
+          "alarm": {
+            "id": "tea",
+            "title": "Tea",
+            "time": "07:00",
+            "weekdays": [1, 2, 3, 4, 5]
+          },
+          "next": 1798495200000
         },
         "rings": false,
         "missed": null

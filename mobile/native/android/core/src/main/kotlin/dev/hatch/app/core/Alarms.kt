@@ -90,7 +90,11 @@ data class AlarmRecord(
         val keeps: AlarmRecord?,
         /** It is due: it rings now. */
         val rings: Boolean = false,
-        /** When it should have rung, if nothing could ring it then: the device was off, or the app was stopped. */
+        /**
+         * When it should have rung, if nothing could ring it then: the
+         * device was off, or the app was stopped. The first such time of a
+         * repeating one, whose latest may still ring.
+         */
         val missed: Long? = null,
     )
 
@@ -105,8 +109,13 @@ data class AlarmRecord(
         if (due > now) {
             return Settled(if (alarm.weekdays.isEmpty()) copy(next = due) else first(alarm, now, zone))
         }
-        val keeps = if (alarm.weekdays.isEmpty()) null else first(alarm, now, zone)
-        return if (now - due <= LATE_MILLIS) Settled(keeps, rings = true) else Settled(keeps, missed = due)
+        if (alarm.weekdays.isEmpty()) {
+            return if (now - due <= LATE_MILLIS) Settled(null, rings = true) else Settled(null, missed = due)
+        }
+        // It may have been due again since.
+        val latest = maxOf(due, last(alarm, now, zone))
+        val rings = now - latest <= LATE_MILLIS
+        return Settled(first(alarm, now, zone), rings, missed = due.takeIf { !rings || it < latest })
     }
 
     fun json(): Map<String, Any?> = mapOf("alarm" to alarm.json(), "next" to next) + (day?.let { mapOf("day" to it) } ?: emptyMap())
@@ -126,6 +135,12 @@ data class AlarmRecord(
                 if (next > now) return AlarmRecord(alarm, next, day.toString().takeIf { alarm.weekdays.isEmpty() })
             }
             return null
+        }
+
+        /** When a repeating [alarm] was due last, up to [now]. */
+        private fun last(alarm: Alarm, now: Long, zone: ZoneId): Long {
+            val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+            return (0L..8L).map(today::minusDays).filter { it.dayOfWeek.value in alarm.weekdays }.map { moment(it, alarm.time!!, zone) }.first { it <= now }
         }
 
         /** A time the clocks skip that day is as much later; of one they repeat, the first. */
