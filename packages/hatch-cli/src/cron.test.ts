@@ -1,5 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { parseCronCommand } from './cron';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({ run: vi.fn<() => Promise<unknown>>() }));
+vi.mock('./client', () => ({
+  platformClient: () => ({ apps: { cron: { run: mocks.run } } }),
+}));
+vi.mock('./config', () => ({
+  configPath: () => 'config.json',
+  resolveCredential: async () => ({}),
+}));
+
+import { parseCronCommand, runCron } from './cron';
 
 const parse = (...args: string[]) =>
   parseCronCommand(['app', 'cron', ...args], 0);
@@ -49,5 +59,41 @@ describe('hatch app cron arguments', () => {
           message: expect.stringMatching(message),
         }),
       );
+  });
+});
+
+describe('hatch app cron run', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const run = {
+    id: '01run',
+    job: 'nightly',
+    trigger: 'manual',
+    ok: false,
+    status: null,
+    target: null,
+    detail: 'The backend did not answer.',
+    durationMs: 5,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  };
+  const start = (...flags: string[]) =>
+    runCron(
+      ['app', 'cron', 'run', 'tracker', 'nightly', ...flags],
+      0,
+      new AbortController().signal,
+    );
+
+  it('exits 6 with the recorded run when the job failed', async () => {
+    const out = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    mocks.run.mockResolvedValue(run);
+    const failure = { code: 'cron_run_failed', exitCode: 6, details: { run } };
+    await expect(start()).rejects.toMatchObject(failure);
+    expect(out).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('01run'),
+    );
+    out.mockClear();
+    // The error envelope must stay the only JSON document on stdout.
+    await expect(start('--json')).rejects.toMatchObject(failure);
+    expect(out).not.toHaveBeenCalled();
   });
 });
