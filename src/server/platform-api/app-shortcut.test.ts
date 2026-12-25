@@ -3,6 +3,8 @@
  * anyone who has its address, and naming nothing once that address is gone.
  */
 import { rm } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
+import { runInNewContext } from 'node:vm';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -206,6 +208,62 @@ describe('App home-screen page', () => {
     expect(page).toContain('href="https://hatch.example.test/app/habits"');
     expect(page).not.toContain('evil.example');
     expect(page).not.toContain('app-tracker');
+  });
+
+  // iOS shows the same page again for the next press, so what it was loaded
+  // with may be old by then.
+  it.each([
+    ['nothing changed', async () => {}, 'opens'],
+    [
+      'the App was renamed',
+      () => db.update(schema.apps).set({ slug: 'habits' }),
+      'reloads',
+    ],
+    ['the page was turned off', () => call('DisableAppShortcut'), 'reloads'],
+    ['the instance does not answer', null, 'opens'],
+  ])('goes to the App again when %s', async (_case, change, expected) => {
+    const { url } = await enable();
+    const script = /<script[^>]*>([\s\S]*)<\/script>/.exec(await text(url))![1];
+    const shown: (() => void)[] = [];
+    const went: string[] = [];
+    const location = {
+      search: '',
+      set href(link: string) {
+        went.push(`opens ${link}`);
+      },
+      get href() {
+        return url;
+      },
+      reload: () => went.push('reloads'),
+    };
+    runInNewContext(script, {
+      location,
+      URLSearchParams,
+      AbortSignal,
+      setTimeout: () => 0,
+      clearTimeout: () => {},
+      navigator: { standalone: true },
+      addEventListener: () => {},
+      fetch: async (address: string) => {
+        if (!change) throw new TypeError('Load failed');
+        return visit(address);
+      },
+      document: {
+        hidden: false,
+        documentElement: { classList: { add() {}, remove() {} } },
+        addEventListener: (type: string, listener: () => void) => {
+          if (type === 'visibilitychange') shown.push(listener);
+        },
+      },
+    });
+    await change?.();
+    for (const listener of shown) listener();
+    while (went.length === 0) await delay(5);
+    expect(went).toEqual([
+      expected === 'reloads'
+        ? 'reloads'
+        : 'opens hatch://app/tracker?instance=https%3A%2F%2Fhatch.example.test',
+    ]);
   });
 
   it('shows a name with markup as text, in the browser language', async () => {

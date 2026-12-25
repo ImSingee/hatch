@@ -910,7 +910,7 @@ export type TranslationResource = {
   'appShortcut.pictureRemoved': 'Picture removed';
   'error.appShortcut.off': 'The home-screen page is off. Refresh the page.';
   'shortcutPage.ios.title': 'Add to your iPhone or iPad';
-  'shortcutPage.ios.steps': 'In Safari, tap Share, then Add to Home Screen. Keep “Open as Web App” on.';
+  'shortcutPage.ios.steps': 'In Safari, tap Share, then Add to Home Screen (tap View More if it is not listed). Keep “Open as Web App” on.';
   'shortcutPage.android.title': 'Add to your Android phone';
   'shortcutPage.android.steps': 'In Chrome, open the menu, then tap Add to Home screen.';
   'shortcutPage.openInHatch': 'Open in Hatch';

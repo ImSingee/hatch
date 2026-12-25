@@ -33,6 +33,9 @@ const HEADERS = {
 const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
+/** Names the link a page was made with, for one that is shown again. */
+const LINK_HEADER = 'x-hatch-link';
+
 /** The browser's first language, as the sign-in page picks it. */
 function requestLocale(request: Request): Locale {
   const first = request.headers
@@ -78,7 +81,10 @@ p+p{margin-top:8px}
  * address (Chrome would show that tab again and ask before leaving it).
  *
  * iOS keeps a page opened from an icon in memory and shows it again for the
- * next press, so there it goes to the App each time it is shown.
+ * next press, so there it goes to the App each time it is shown. The App may
+ * have a new slug by then, or the page be turned off, so it asks first and
+ * loads again when what it holds is old. Without an answer it goes by what it
+ * holds: a page that failed to load would have no script for the next press.
  */
 const SCRIPT = `
 const root=document.documentElement;
@@ -91,6 +97,13 @@ const open=()=>{
   timer=setTimeout(()=>root.classList.remove('opening'),4000);
   location.href=link;
 };
+const again=()=>{
+  root.classList.add('opening');
+  fetch(location.href,{signal:AbortSignal.timeout(2000)}).then((now)=>{
+    if(now.status===404||now.ok&&now.headers.get('${LINK_HEADER}')!==link)location.reload();
+    else open();
+  },open);
+};
 if(!apple){
   const mark=()=>history.replaceState(null,'',document.hidden?location.pathname:'?home');
   mark();
@@ -99,7 +112,7 @@ if(!apple){
 if(launched){
   root.classList.add('opening');
   addEventListener('load',open);
-  if(apple)document.addEventListener('visibilitychange',()=>{if(!document.hidden)open();});
+  if(apple)document.addEventListener('visibilitychange',()=>{if(!document.hidden)again();});
 }
 document.addEventListener('DOMContentLoaded',()=>{
   const phone=/Android/.test(navigator.userAgent)?'android':apple&&navigator.maxTouchPoints>1?'ios':null;
@@ -113,7 +126,7 @@ function html(
   head: string,
   body: string,
   csp: string[],
-  status: number,
+  init: { status: number; headers?: Record<string, string> },
 ): Response {
   return new Response(
     `<!doctype html><html lang="${locale}"><head><meta charset="utf-8">` +
@@ -121,9 +134,10 @@ function html(
       `<meta name="robots" content="noindex">${head}</head>` +
       `<body><main>${body}</main></body></html>`,
     {
-      status,
+      status: init.status,
       headers: {
         ...HEADERS,
+        ...init.headers,
         'content-type': 'text/html; charset=utf-8',
         'content-security-policy': [
           "default-src 'none'",
@@ -147,7 +161,7 @@ function notFoundPage(locale: Locale): Response {
       `<style nonce="${nonce}">${STYLE}</style>`,
     `<h1>${t('shortcutPage.gone.title')}</h1><p>${t('shortcutPage.gone.body')}</p>`,
     [`style-src 'nonce-${nonce}'`],
-    404,
+    { status: 404 },
   );
 }
 
@@ -178,8 +192,9 @@ async function page(token: string, locale: Locale): Promise<Response> {
       `script-src 'nonce-${nonce}'`,
       `style-src 'nonce-${nonce}'`,
       `img-src ${origin}`,
+      "connect-src 'self'",
     ],
-    200,
+    { status: 200, headers: { [LINK_HEADER]: link } },
   );
 }
 

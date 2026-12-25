@@ -9,9 +9,9 @@ Any App with a UI can have an icon on a phone's home screen that opens it in
 Hatch. Turn it on under Home screen on the App's manage page or with
 `hatch app shortcut enable <app>`, then open the address on the phone:
 
-- **iPhone and iPad:** in Safari, Share, Add to Home Screen. Keep "Open as Web
-  App" on; without it the icon opens Safari, where the page only shows its
-  button.
+- **iPhone and iPad:** in Safari, Share, Add to Home Screen (under View More
+  on iOS 27). Keep "Open as Web App" on; without it the icon opens Safari,
+  where the page only shows its button.
 - **Android:** in Chrome, the menu, Add to Home screen. The icon carries a
   small Chrome badge.
 
@@ -34,7 +34,8 @@ button is then the way.
 
 - On Apple systems the page knows it was opened from its icon by
   `navigator.standalone`. iOS keeps the page in memory, so it goes to the App
-  again each time it is shown. iOS leaves an extra card in the app switcher.
+  again each time it is shown. It asks the instance first, for at most two
+  seconds, and loads again when the App has a new slug or the page is off. iOS leaves an extra card in the app switcher.
 - Elsewhere the page puts `?home` into its own address while it is on screen,
   so the browser saves it with the icon, and takes it out when it is left. An
   open tab with the icon's address would make Chrome ask first.
