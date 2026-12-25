@@ -362,6 +362,14 @@ impl WebSurface {
         }
     }
 
+    /// Whether the page may send the user elsewhere ([`Decision::Link`],
+    /// [`Decision::External`]): not from a view they do not see, where only
+    /// a script can have asked. A page of the instance that still opens may:
+    /// they asked for it, and its view is not in the UI yet.
+    pub fn leads_away(&self, on_screen: bool) -> bool {
+        on_screen || (self.scope == Scope::Pages && !self.ready)
+    }
+
     /// Whether `value` is a page the view is for: the App's, or one of the
     /// instance's.
     fn is_own_page(&self, value: &str) -> bool {
@@ -857,6 +865,25 @@ mod tests {
         assert_eq!(LoadError::of("NSURLErrorDomain", -999), LoadError::Replaced);
         assert_eq!(LoadError::of("WebKitErrorDomain", 102), LoadError::Refused);
         assert_eq!(LoadError::of("NSURLErrorDomain", -1004), LoadError::Failed);
+    }
+
+    /// Only a page the user sees, or one that opens for them, leads away.
+    #[test]
+    fn a_page_off_screen_leads_nowhere() {
+        let app = Scope::App {
+            target: "/app/notes/embed/".into(),
+        };
+        for (scope, ready, leads) in [
+            (app.clone(), true, false),
+            (app, false, false),
+            (Scope::Pages, true, false),
+            (Scope::Pages, false, true),
+        ] {
+            let mut view = surface_for(scope, true);
+            view.ready = ready;
+            assert_eq!(view.leads_away(false), leads);
+            assert!(view.leads_away(true));
+        }
     }
 
     /// The view of the instance's pages moves between them; what the

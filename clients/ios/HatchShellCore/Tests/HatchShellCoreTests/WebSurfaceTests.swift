@@ -255,6 +255,22 @@ final class WebSurfaceTests: XCTestCase {
         XCTAssertEqual(page.decideLoad(source, isTopFrame: true, type: .click), .block)
     }
 
+    /// Only a page the user sees, or one that opens for them, leads away.
+    func testAPageOffScreenLeadsNowhere() {
+        for (scope, ready, leads) in [
+            (WebSurface.Scope.app(target: "/app/notes/embed/"), true, false),
+            (.app(target: "/app/notes/embed/"), false, false), (.pages, true, false), (.pages, false, true),
+        ] {
+            var view = WebSurface(
+                origin: Self.origin, scope: scope, ticket: Self.ticket,
+                completionUrl: "\(Self.origin)/api/auth/handoffs/complete")
+            view.signedIn = true
+            view.ready = ready
+            XCTAssertEqual(view.leadsAway(isOnScreen: false), leads, "\(scope) \(ready)")
+            XCTAssertTrue(view.leadsAway(isOnScreen: true))
+        }
+    }
+
     func testOpensHatchLinksInTheApp() {
         let app = surface()
         for link in [

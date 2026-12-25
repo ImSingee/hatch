@@ -160,6 +160,8 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     /// already names a load that may never arrive.
     private var shownPage: URL? { webView.backForwardList.currentItem?.url }
 
+    /// Does what `decision` says beyond loading; whether the view loads.
+    @discardableResult
     private func follow(_ decision: WebSurface.Decision) -> Bool {
         switch decision {
         case .load: return true
@@ -168,10 +170,10 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             ended(AppSessions.Reason.closed)
             return false
         case .external(let text):
-            if let url = URL(string: text) { openOutside(url) }
+            if policy.leadsAway(isOnScreen: isOnScreen), let url = URL(string: text) { openOutside(url) }
             return false
         case .link(let text):
-            if let url = URL(string: text) { openLink(url) }
+            if policy.leadsAway(isOnScreen: isOnScreen), let url = URL(string: text) { openLink(url) }
             return false
         case .download: return false  // WebKit's to begin.
         }
@@ -195,7 +197,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
                 awaitFile(url)
                 return decisionHandler(.allow)
             }
-            _ = follow(decision)
+            follow(decision)
             return decisionHandler(decision == .download ? .download : .cancel)
         }
         // A new window goes to `createWebViewWith`, which decides it.
@@ -449,11 +451,12 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     /// the session ended.
     private func landed(_ url: String) {
         guard !stopped, policy.signedIn else { return }
-        switch policy.decideLanded(url) {
+        let decision = policy.decideLanded(url)
+        switch decision {
         case .load, .external, .download: break
         case .expired: ended(AppSessions.Reason.closed)
-        case .link(let text):
-            if let link = URL(string: text) { openLink(link) }
+        case .link:
+            follow(decision)
             leave()
         case .block: leave()
         }

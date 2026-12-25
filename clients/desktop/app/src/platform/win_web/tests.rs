@@ -1,7 +1,7 @@
 use super::*;
 use crate::paths::Paths;
 use crate::platform::on_main;
-use crate::platform::win_apps::{ENDED, LEFT, LOST, show_web, stop_session, take_host};
+use crate::platform::win_apps::{ENDED, LEFT, LOST, attach, show_web, stop_session, take_host};
 use crate::platform::win_bench::{Desk, key, mouse, on_ui, pump, send, until};
 use crate::platform::win_open::tests::Scheme;
 use crate::shell::{DesktopHost, DesktopShell};
@@ -206,6 +206,12 @@ pub(crate) fn open(start: WebStart) -> (Rc<WebApp>, Outcome) {
         outcome.lock().unwrap().is_some()
     });
     (app, outcome)
+}
+
+/// Shows the App in the platform UI's first surface.
+fn shows(app: &WebApp) {
+    attach("web", "v1");
+    until("the App shows", || app.placed());
 }
 
 /// Runs `script` in the page; what it gave, as JSON.
@@ -462,8 +468,17 @@ fn a_web_app_stays_on_its_page() {
         LEFT.take();
         // Its script opens a window as it loads, with no click.
         let (app, _) = open(instance.start("?opens"));
-        super::super::win_apps::attach("web", "v1");
         ENDED.take();
+        // In no surface yet, a click by its script takes the user nowhere.
+        for to in ["hatch://agent", &format!("{out}/a")] {
+            script(
+                &app,
+                &format!("{{const a=document.createElement('a');a.href='{to}';a.click()}}0"),
+            );
+        }
+        pump(500);
+        assert!(LEFT.take().is_empty());
+        shows(&app);
         let asked = |path: &str| instance.asked(path);
         let stays = |app: &WebApp| {
             pump(500);
@@ -624,6 +639,7 @@ fn a_page_of_the_instance_moves_between_pages() {
         ENDED.take();
         let (app, outcome) = open(instance.page("/settings"));
         assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
+        shows(&app);
         assert!(script(&app, "navigator.userAgent").ends_with(" HatchPage/1\""));
         // Nothing white shows before the page's first frame.
         assert_eq!(ground(&app).A, 0);

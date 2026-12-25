@@ -208,6 +208,14 @@ class WebSurface(
         decision == Decision.Block && isTopFrame && !ready && (isRedirect || !shown)
 
     /**
+     * Whether the page may send the user elsewhere ([Decision.Link],
+     * [Decision.External]): not from a view they do not see, where only a
+     * script can have asked. A page of the instance that still opens may:
+     * they asked for it, and its view is not in the UI yet.
+     */
+    fun leadsAway(isOnScreen: Boolean): Boolean = isOnScreen || (scope == Scope.Pages && !ready)
+
+    /**
      * A new window (`target="_blank"`, `window.open` on a tap): an App's
      * always opens outside the app, even its own pages and its backend's.
      * The view of the instance's pages has no other window, and the system

@@ -965,6 +965,15 @@ fn report_visible() {
     }
 }
 
+/// Whether the user can see `session`.
+pub(super) fn on_screen(session: &str) -> bool {
+    APPS.with_borrow(|apps| {
+        apps.shows
+            .iter()
+            .any(|(id, shown)| shown == session && apps.surfaces.get(id).is_some_and(|s| s.seen()))
+    })
+}
+
 /// Takes away the dialogs of web Apps that left the UI's screen while they
 /// waited (a link or the host's own switch goes past a sheet): over
 /// another screen, one would seem to be that screen's. A window that is

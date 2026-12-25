@@ -448,6 +448,28 @@ class WebAppRunnerTest {
         assertTrue("/api/app/a1/hook/page" !in instance.asked)
     }
 
+    /** An App the user left keeps running: nothing its script opens takes them out of what they do, until they see it again. */
+    @Test
+    fun anAppOffScreenTakesTheUserNowhere() {
+        val failure = open { surface ->
+            val web = (surface as ViewGroup).getChildAt(0) as WebView
+            suspend fun leave() {
+                for (to in listOf("hatch:agent", "https://elsewhere.example/a")) {
+                    web.evaluateJavascript("location.href='$to'", null)
+                    delay(1_000)
+                }
+            }
+            surface.visibility = View.INVISIBLE
+            leave()
+            assertEquals(emptyList(), links + left)
+            surface.visibility = View.VISIBLE
+            leave()
+            assertEquals(listOf("hatch:agent", "https://elsewhere.example/a"), links + left)
+            assertEquals(instance.origin + PAGE, web.url)
+        }
+        assertNull(failure)
+    }
+
     /** What a page starts while the user does not see it waits until they do, or goes with the page. */
     @Test
     fun aHiddenAppsDownloadWaitsForTheUserToSeeIt() {

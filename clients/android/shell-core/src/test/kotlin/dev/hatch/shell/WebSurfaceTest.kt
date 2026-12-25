@@ -175,6 +175,18 @@ class WebSurfaceTest {
     }
 
     /** A `hatch:` link the page follows opens in the app (`link.open`), never through the system and back. */
+    /** Only a page the user sees, or one that opens for them, leads away. */
+    @Test
+    fun aPageOffScreenLeadsNowhere() {
+        val app = WebSurface.Scope.App("/app/notes/embed/")
+        for ((scope, ready, leads) in
+            listOf(Triple(app, true, false), Triple(app, false, false), Triple(WebSurface.Scope.Pages, true, false), Triple(WebSurface.Scope.Pages, false, true))) {
+            val view = WebSurface(origin, scope, ticket, "$origin/api/auth/handoffs/complete").also { it.signedIn = true; it.ready = ready }
+            assertEquals(leads, view.leadsAway(isOnScreen = false), "$scope $ready")
+            assertTrue(view.leadsAway(isOnScreen = true))
+        }
+    }
+
     @Test
     fun opensHatchLinksInTheApp() {
         val app = surface()

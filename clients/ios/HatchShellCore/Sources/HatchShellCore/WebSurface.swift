@@ -309,6 +309,14 @@ public struct WebSurface: Sendable {
         return decide(value)
     }
 
+    /// Whether the page may send the user elsewhere (`link`, `external`):
+    /// not from a view they do not see, where only a script can have asked.
+    /// A page of the instance that still opens may: they asked for it, and
+    /// its view is not in the UI yet.
+    public func leadsAway(isOnScreen: Bool) -> Bool {
+        isOnScreen || (scope == .pages && !ready)
+    }
+
     /// Whether `value` is a page the view is for: the App's, or one of the
     /// instance's.
     public func isOwnPage(_ value: String) -> Bool {
