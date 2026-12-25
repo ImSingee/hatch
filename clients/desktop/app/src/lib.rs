@@ -300,8 +300,8 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         .is_none()
         .then(|| platform::applications(&paths))
         .flatten();
-    // Smoke runs keep out of the user's menu bar.
     let last_slug = paths.last_slug_file();
+    // Smoke runs keep out of the user's menu bar.
     let menu_bar = smoke
         .is_none()
         .then(|| platform::menu_bar(&paths, app.as_ref()))
