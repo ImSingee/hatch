@@ -97,7 +97,7 @@ final class WebAppRunnerTests: XCTestCase {
         XCTAssertFalse(web.canGoBack)
         try await web.evaluateJavaScript("history.pushState(null, '', '#two'); true")
         try await waitUntil { web.canGoBack }
-        XCTAssertEqual(web.backForwardList.backList.map(\.url.path), [Self.page])
+        XCTAssertEqual(web.backForwardList.backList.map(\.url.absoluteString), [instance.origin + Self.page])
     }
 
     /// A page that does not come in time ends the open.
@@ -209,6 +209,9 @@ final class LoopbackInstance: @unchecked Sendable {
     private var heads: [String] = []
     /// More it answers: the head's own lines and the body, by path.
     private let files: [String: (head: String, body: String)]
+    /// Paths it answers only once `release` runs.
+    private var slow: Set<String> = []
+    private var waiting: [() -> Void] = []
 
     var origin: String { "http://127.0.0.1:\(listener.port!.rawValue)" }
     /// The paths it was asked for.
@@ -239,6 +242,14 @@ final class LoopbackInstance: @unchecked Sendable {
     }
 
     func close() { listener.cancel() }
+    func hold(_ path: String) { _ = queue.sync { slow.insert(path) } }
+    func release() {
+        queue.sync {
+            slow = []
+            waiting.forEach { $0() }
+            waiting = []
+        }
+    }
 
     private func serve(_ connection: NWConnection) {
         connection.start(queue: queue)
@@ -263,8 +274,11 @@ final class LoopbackInstance: @unchecked Sendable {
             let path = lines[0].split(separator: " ").dropFirst().first.map(String.init) ?? ""
             self.paths.append(path)
             self.heads.append(lines.joined(separator: "\n"))
-            connection.send(
-                content: Data(self.answer(path, lines).utf8), completion: .contentProcessed { _ in connection.cancel() })
+            let answer = {
+                connection.send(
+                    content: Data(self.answer(path, lines).utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+            if self.slow.contains(path) { self.waiting.append(answer) } else { answer() }
         }
     }
 
