@@ -207,6 +207,15 @@ class AlarmHostTest {
     }
 
     @Test
+    fun `where the system never asked, an App nobody looks at sets no silent alarm`() = runTest {
+        val host = host()
+        system.state = AlarmReadiness.State.UNASKED
+        assertEquals("not_in_front", code { host.set(avery, notes, "notes", at("tea", 5), asking = false) })
+        assertEquals(emptyList(), host.list(avery, "notes"))
+        assertEquals(emptyMap(), system.set)
+    }
+
+    @Test
     fun `an expired session keeps the alarms, a sign-out ends them`() = runTest {
         val host = host()
         host.set(at("tea", 5))

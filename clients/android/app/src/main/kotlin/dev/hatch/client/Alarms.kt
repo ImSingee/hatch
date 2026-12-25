@@ -273,7 +273,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
 
     /** The system took the notification of [shown] away: the user did, or its time was up. This process may have started for it. */
     fun gone(shown: Shown) {
-        mutableRinging.value = ringing.value - shown
+        mutableRinging.value = ringing.value.filterNot { it.key == shown.key }
         if (System.currentTimeMillis() - shown.at >= AlarmRecord.LATE_MILLIS - TIMEOUT_SLACK) missed(shown.key, shown.alarm, shown.at)
     }
 

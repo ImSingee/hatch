@@ -196,7 +196,13 @@ class AlarmHost(
         loaded()
         // Before the user is asked anything.
         first(alarm)
-        if (system.ready(asking).state == AlarmReadiness.State.DENIED) throw denied()
+        when (system.ready(asking).state) {
+            AlarmReadiness.State.DENIED -> throw denied()
+            // Nobody could be asked: it would not ring.
+            AlarmReadiness.State.UNASKED ->
+                throw PlatformException("not_in_front", message = "The system has to ask the user first, which it does while the App is on screen.")
+            AlarmReadiness.State.READY, AlarmReadiness.State.LIMITED -> {}
+        }
         turn.withLock {
             val kept = books[account].orEmpty()
             val others = kept.filterNot { it.appId == app.appId && it.record.alarm.id == alarm.id }

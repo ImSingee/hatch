@@ -59,6 +59,15 @@ class AlarmTest {
         assertNull(shown("alarms-missed", expected = false), "stopped is not missed")
     }
 
+    /** Its time was up while the app ran: the ring screen goes with it. The alarm comes back as the system kept it. */
+    @Test
+    fun theSystemEndsIt() {
+        onMain { app.shell.alarms.ring(key, alarm) }
+        val shown = app.shell.alarms.ringing.value.single { it.key == key }
+        onMain { app.shell.alarms.gone(checkNotNull(Alarms.decode(Alarms.encode(shown)))) }
+        assertTrue(app.shell.alarms.ringing.value.none { it.key == key })
+    }
+
     /** The process that rang may be long gone as the system ends it. */
     @Test
     fun oneNobodyStoppedWasMissed() {

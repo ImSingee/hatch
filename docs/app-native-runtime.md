@@ -680,7 +680,8 @@ generic feature; no App ever needs a shell build of its own.
     call whose question went away unanswered.
   - Withdrawing it, or the end of the App's grant or of the App, tells the
     capability, which clears what it kept for the App; a later grant asks
-    again.
+    again. A device that did not hear of the end before the App was granted
+    it again knows of no end, and does not ask.
   - Every shell runs the cases of
     `mobile/native/fixtures/native-consent/gate.json`. The Android client is
     the first to ask, for [alarms](alarms.md). The list where the user
