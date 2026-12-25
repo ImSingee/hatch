@@ -55,7 +55,8 @@ vi.mock('./data-table/provision', () => ({
   },
 }));
 vi.mock('./provision', () => ({
-  APP_DATABASE_NOT_PROVISIONED_ERROR: 'App database is not provisioned.',
+  appDatabaseNotProvisioned: () =>
+    new Error('App database is not provisioned.'),
   withAppDatabaseLifecycle: async <T>(
     _id: string,
     run: (database: { drop: typeof mocks.drop }) => Promise<T>,

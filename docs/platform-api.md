@@ -446,7 +446,9 @@ scheduled and manual runs newest first with `job`, `limit` (1-200) and
 
 `AppService/DeleteAppSqlDatabase` and `DeleteAppDataTableDatabase` permanently
 delete a database whose capability the live deployment has turned off, and keep
-the App. Otherwise they answer `CONFLICT`. The answer has the database name
+the App. Otherwise they answer `CONFLICT`. `DeleteAppSqlDatabase` and
+`QueryAppDb` answer `APP_DATABASE_NOT_PROVISIONED` (`failed_precondition`, 409)
+when the App has no SQL database. The answer has the database name
 and, when it could be read just before, its size and tables. When the drop
 fails the App keeps its record and the call can be repeated.
 

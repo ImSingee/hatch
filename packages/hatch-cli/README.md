@@ -563,7 +563,9 @@ App no longer uses and keep the App. Each needs its own flag; without it, also
 with `--yes`, the command exits 2 before any request. While the live version
 has the capability on they answer `CONFLICT` (exit 6). Afterwards an earlier
 version that needs the database cannot be restored with `app rollback`, and
-turning the capability on again starts with an empty database. Output:
+turning the capability on again starts with an empty database. Without a SQL
+database `db query` and `db delete` answer `APP_DATABASE_NOT_PROVISIONED`
+(exit 6). Output:
 `{id, slug, database, contents}`, where `contents` has the `sizeBytes` and the
 `tables` that were there, or is `null` when that could not be read.
 `--timeout` defaults to 300s.

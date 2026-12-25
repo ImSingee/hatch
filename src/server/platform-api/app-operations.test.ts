@@ -191,6 +191,14 @@ it.each(Object.keys(CREDENTIALS))(
   },
 );
 
+it('says that a database is gone when it is queried after its deletion', async () => {
+  await call('DeleteAppSqlDatabase', { id });
+  expect(await call('QueryAppDb', { id, sql: 'select 1' })).toMatchObject({
+    code: 'APP_DATABASE_NOT_PROVISIONED',
+    data: { message: expect.stringContaining('no SQL database') },
+  });
+});
+
 describe('RunAppCronJob', () => {
   it('answers a failed run with its reason, whether or not the App replied', async () => {
     fixture.callBackend.mockResolvedValueOnce({ status: 500, body: 'no disk' });
@@ -272,14 +280,16 @@ describe.each([
     capability: { database: true },
     column: 'dbName' as const,
     drop: fixture.dropSql,
+    missing: 'APP_DATABASE_NOT_PROVISIONED',
   },
   {
     method: 'DeleteAppDataTableDatabase',
     capability: { dataTable: true },
     column: 'dataDbName' as const,
     drop: fixture.dropData,
+    missing: 'CONFLICT',
   },
-])('$method', ({ method, capability, column, drop }) => {
+])('$method', ({ method, capability, column, drop, missing }) => {
   it('refuses a database the live version uses', async () => {
     await db
       .update(schema.apps)
@@ -306,9 +316,6 @@ describe.each([
     expect(repeated.status).toBe(200);
     expect(repeated.data.contents).toBeUndefined();
     expect((await app())?.[column]).toBeNull();
-    expect(await call(method, { id })).toMatchObject({
-      status: 409,
-      data: { message: expect.stringContaining('not provisioned') },
-    });
+    expect((await call(method, { id })).code).toBe(missing);
   });
 });

@@ -9,7 +9,7 @@ import {
   readDatabaseContents,
 } from './database-contents';
 import {
-  APP_DATABASE_NOT_PROVISIONED_ERROR,
+  appDatabaseNotProvisioned,
   withAppDatabaseLifecycle,
 } from './provision';
 
@@ -54,9 +54,7 @@ export async function deleteAppDatabase(
           );
         }
         if (!app.dbName) {
-          throw new AppError(APP_DATABASE_NOT_PROVISIONED_ERROR, 409, {
-            code: 'ops.database.notProvisioned',
-          });
+          throw appDatabaseNotProvisioned();
         }
         if (confirmation && app.dbName !== confirmation.dbName) {
           throw new AppError(
