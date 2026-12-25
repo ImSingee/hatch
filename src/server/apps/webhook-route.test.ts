@@ -190,6 +190,43 @@ describe('App webhook route', () => {
     }
   });
 
+  it('streams an upload only after platform authentication', async () => {
+    const post = (headers: Record<string, string>) =>
+      handle({
+        request: new Request('https://hatch.test/api/app/example/hook/photos', {
+          method: 'POST',
+          headers,
+          body: 'photo',
+        }),
+      });
+    const streamed = { 'x-hatch-body': 'streamed' };
+
+    expect((await post(streamed)).status).toBe(403);
+    expect(mocks.proxyAppRequest).not.toHaveBeenCalled();
+
+    const options = async (headers: Record<string, string>) => {
+      expect((await post(headers)).status).toBe(200);
+      return mocks.proxyAppRequest.mock.lastCall?.[4];
+    };
+    const credential = { authorization: 'Bearer session' };
+    expect(await options({ ...credential, ...streamed })).toMatchObject({
+      streamedUpload: true,
+      signWithSecret: 'signing-secret',
+    });
+    expect(
+      await options({ ...credential, 'x-hatch-body': 'other' }),
+    ).not.toHaveProperty('streamedUpload');
+
+    // A public webhook is neither authenticated nor signed.
+    mocks.findDeployment.mockResolvedValue({
+      compatibilityVersion: 2,
+      manifestNormalized: { webhook: { auth: 'none' } },
+    });
+    expect(await options({ ...credential, ...streamed })).toEqual({
+      expectedDeploymentId: 'deployment-1',
+    });
+  });
+
   it('selects an explicit secret before Cookie and strips only an authenticating query secret', async () => {
     for (const [url, headers, stripped] of [
       ['?secret=webhook-secret', {}, true],

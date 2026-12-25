@@ -56,7 +56,7 @@ that capability's own response.
 A backend whose deployment declares `appAccess` gets `HATCH_APP_ACCESS_URL`
 and the platform address in its network allowlist. `@hatch/app/apps` signs
 calls (`connectApp`) and verifies relayed requests on the target
-(`appCaller`, `verifyPlatformRequest`, `currentTaskRun().callerAppId`).
+(`appCaller`, `verifyPlatformRequest`, `verifyUpload`, `currentTaskRun().callerAppId`).
 
 ## Security notes
 

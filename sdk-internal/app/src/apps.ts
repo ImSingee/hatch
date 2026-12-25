@@ -8,7 +8,8 @@
  * which relays.
  *
  * The target side uses `appCaller` (RPC) or `verifyPlatformRequest`
- * (webhooks) to learn the calling App.
+ * (webhooks) to learn the calling App. `verifyUpload` receives a file sent to
+ * the webhook without holding it in memory.
  */
 import {
   createDataClient,
@@ -17,11 +18,17 @@ import {
   type DataSchema,
   type DataTransport,
 } from './data.js';
-import { hmacHeaders, runtimeEnv, verifyHmac } from './signing.js';
+import {
+  hmacHeaders,
+  runtimeEnv,
+  verifyHmac,
+  verifyUploadHmac,
+} from './signing.js';
 
 const MAX_SKEW_MS = 5 * 60 * 1000;
 const CALLER_APP_HEADER = 'x-hatch-caller-app';
 const CALLER_SIGNATURE_HEADER = 'x-hatch-caller-signature';
+const UPLOAD_SIGNATURE_HEADER = 'x-hatch-upload-signature';
 
 /** A failure the platform or the target App reported. */
 export class AppAccessError extends Error {
@@ -299,8 +306,9 @@ export async function appCaller(
 /**
  * Check that the platform sent a webhook request: either a platform-signed
  * forward (`{ via: 'platform' }`, which signs the raw body) or a relay from
- * another App (`{ via: 'app', appId }`). Returns null otherwise. Pass the raw
- * body bytes when the request body was already read.
+ * another App (`{ via: 'app', appId }`). Returns null otherwise, also for a
+ * streamed upload, whose body is not signed: use {@link verifyUpload} for
+ * those. Pass the raw body bytes when the request body was already read.
  */
 export async function verifyPlatformRequest(
   request: Request,
@@ -311,13 +319,97 @@ export async function verifyPlatformRequest(
     return caller ? { via: 'app', appId: caller.appId } : null;
   }
   const secret = runtimeEnv('HATCH_SIGNING_SECRET');
-  if (!secret) return null;
+  // Without a signature there is nothing to compare, so do not read the body:
+  // a streamed upload can be large.
+  if (!secret || !request.headers.has('x-hatch-signature')) return null;
   const body = rawBody ?? new Uint8Array(await request.clone().arrayBuffer());
   const valid = await verifyHmac({
     secret,
     timestamp: request.headers.get('x-hatch-timestamp'),
     signature: request.headers.get('x-hatch-signature'),
     body,
+    maxSkewMs: MAX_SKEW_MS,
+  });
+  return valid ? { via: 'platform' } : null;
+}
+
+const DEFAULT_MAX_UPLOAD_BYTES = 200 * 1024 * 1024;
+
+/** The body of a verified upload went over its `maxBytes`. */
+export class UploadTooLargeError extends Error {
+  constructor(readonly maxBytes: number) {
+    super(`The upload is larger than ${maxBytes} bytes.`);
+    this.name = 'UploadTooLargeError';
+  }
+}
+
+/** Who sent a verified upload, and its body. */
+export type VerifiedUpload = (
+  | { via: 'platform' }
+  | { via: 'app'; appId: string }
+) & {
+  /**
+   * The file, to be read once. It fails with {@link UploadTooLargeError} past
+   * the limit and with another error when the sender stops midway, so a
+   * reader that reached the end has all of it.
+   */
+  body: ReadableStream<Uint8Array>;
+};
+
+/**
+ * Check that the platform vetted an upload to this App's webhook and get its
+ * body as a stream: a request sent with `x-hatch-body: streamed`
+ * (`{ via: 'platform' }`) or a relay from another App
+ * (`{ via: 'app', appId }`). Returns null for anything else, an ordinary
+ * signed webhook included.
+ *
+ * The signature covers the method and the path, not the body or its headers.
+ * Read `body`, not `request.body`, which knows no limit. `maxBytes` defaults
+ * to 200 MiB.
+ */
+export async function verifyUpload(
+  request: Request,
+  options: { maxBytes?: number } = {},
+): Promise<VerifiedUpload | null> {
+  const maxBytes = options.maxBytes ?? DEFAULT_MAX_UPLOAD_BYTES;
+  if (!(maxBytes > 0)) {
+    throw new RangeError('verifyUpload: maxBytes must be greater than 0.');
+  }
+  const sender = await uploadSender(request);
+  if (!sender) return null;
+  const source = request.body ?? new Blob([]).stream();
+  let received = 0;
+  const body = source.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        received += chunk.byteLength;
+        if (received > maxBytes) {
+          controller.error(new UploadTooLargeError(maxBytes));
+          return;
+        }
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+  return { ...sender, body };
+}
+
+async function uploadSender(
+  request: Request,
+): Promise<{ via: 'platform' } | { via: 'app'; appId: string } | null> {
+  if (request.headers.has(CALLER_APP_HEADER)) {
+    const caller = await appCaller(request);
+    return caller ? { via: 'app', appId: caller.appId } : null;
+  }
+  const secret = runtimeEnv('HATCH_SIGNING_SECRET');
+  if (!secret) return null;
+  const url = new URL(request.url);
+  const valid = await verifyUploadHmac({
+    secret,
+    timestamp: request.headers.get('x-hatch-timestamp'),
+    signature: request.headers.get(UPLOAD_SIGNATURE_HEADER),
+    method: request.method,
+    path: `${url.pathname}${url.search}`,
     maxSkewMs: MAX_SKEW_MS,
   });
   return valid ? { via: 'platform' } : null;

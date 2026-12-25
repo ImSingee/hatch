@@ -156,6 +156,7 @@ export async function runWebhook(
         'content-type': { type: 'string' },
         header: { type: 'string', multiple: true },
         query: { type: 'string', multiple: true },
+        streamed: { type: 'boolean' },
         sse: { type: 'boolean' },
         'idle-timeout': { type: 'string' },
         'max-duration': { type: 'string' },
@@ -179,6 +180,11 @@ export async function runWebhook(
     );
   if (['GET', 'HEAD'].includes(method) && v.file !== undefined)
     throw new CliError('invalid_body', 'GET/HEAD cannot include --file.');
+  if (v.streamed && v.file === undefined)
+    throw new CliError(
+      'invalid_arguments',
+      '--streamed sends a file; add --file <path|->.',
+    );
   const sse = v.sse === true;
   for (const flag of ['idle-timeout', 'max-duration'] as const)
     if (!sse && v[flag] !== undefined)
@@ -190,6 +196,7 @@ export async function runWebhook(
     );
   const suffix = webhookSuffix(v.path);
   const headers = webhookHeaders(v.header);
+  if (v.streamed) headers.set('x-hatch-body', 'streamed');
   if (sse) {
     if (headers.has('accept'))
       throw new CliError(

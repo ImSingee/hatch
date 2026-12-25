@@ -159,6 +159,25 @@ describe('webhook target and credential boundary', () => {
     });
   });
 
+  it('marks a file as an upload with --streamed, which needs a file', async () => {
+    await writeFile(join(directory, 'photo.jpg'), Buffer.from([1, 2, 3]));
+    vi.spyOn(process.stdout, 'write').mockReturnValue(true);
+    const command = ['app', 'invoke', 'webhook', 'id', '--workdir', directory];
+    const file = ['--file', 'photo.jpg'];
+    const { signal } = new AbortController();
+    await runWebhook([...command, ...file, '--streamed'], 0, signal);
+    await runWebhook([...command, ...file], 0, signal);
+    expect(calls.map((call) => call.headers['x-hatch-body'])).toEqual([
+      'streamed',
+      undefined,
+    ]);
+    expect(calls[0].body).toEqual(Buffer.from([1, 2, 3]));
+    await expect(
+      runWebhook([...command, '--streamed'], 0, signal),
+    ).rejects.toMatchObject({ code: 'invalid_arguments' });
+    expect(calls).toHaveLength(2);
+  });
+
   it('emits exact raw response bytes and HTTP failure without retries', async () => {
     const output = vi.spyOn(process.stdout, 'write').mockReturnValue(true);
     const errors = vi.spyOn(process.stderr, 'write').mockReturnValue(true);

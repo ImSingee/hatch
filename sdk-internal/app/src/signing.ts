@@ -57,15 +57,39 @@ function signedBytes(
   return bytes;
 }
 
-/** Constant-time check of a platform `x-hatch-signature` over raw bytes. */
-export async function verifyHmac(args: {
+type Verification = {
   secret: string;
   timestamp: string | null;
   signature: string | null;
-  body: string | Uint8Array;
   maxSkewMs: number;
-}): Promise<boolean> {
-  const { secret, timestamp, signature, body, maxSkewMs } = args;
+};
+
+/** Constant-time check of a platform `x-hatch-signature` over raw bytes. */
+export function verifyHmac(
+  args: Verification & { body: string | Uint8Array },
+): Promise<boolean> {
+  return verifyMessage(args, (timestamp) => signedBytes(timestamp, args.body));
+}
+
+/**
+ * Constant-time check of a platform `x-hatch-upload-signature`. Its message
+ * starts with a tag, never with a timestamp, so neither kind of signature can
+ * pass as the other whatever the body of a webhook says.
+ */
+export function verifyUploadHmac(
+  args: Verification & { method: string; path: string },
+): Promise<boolean> {
+  return verifyMessage(args, (timestamp) =>
+    new TextEncoder().encode(
+      `hatch-upload-v1\n${timestamp}\n${args.method.toUpperCase()}\n${args.path}`,
+    ),
+  );
+}
+
+async function verifyMessage(
+  { secret, timestamp, signature, maxSkewMs }: Verification,
+  message: (timestamp: string) => Uint8Array<ArrayBuffer>,
+): Promise<boolean> {
   if (!timestamp || !signature) return false;
   const ts = Number(timestamp);
   if (!Number.isFinite(ts) || Math.abs(Date.now() - ts) > maxSkewMs) {
@@ -80,6 +104,6 @@ export async function verifyHmac(args: {
     'HMAC',
     await hmacKey(secret, 'verify'),
     bytes,
-    signedBytes(timestamp, body),
+    message(timestamp),
   );
 }
