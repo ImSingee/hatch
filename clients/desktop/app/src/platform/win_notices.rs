@@ -6,8 +6,8 @@
 //! What shows carries its [`Tag`], so a press or a withdrawal in a later run
 //! still finds what it is about. Windows asks the user for no permission.
 
-use super::on_main;
 use super::win_links::show_window;
+use super::{on_main, win_install};
 use crate::shell::DesktopHost;
 use hatch_desktop_core::notices::{Notice, Tag, Withdraw};
 use sha2::{Digest, Sha256};
@@ -84,7 +84,7 @@ pub(super) fn listen(host: Arc<DesktopHost>) {
     // `bundle-windows.ps1` puts it there; a development run has none.
     let icon = program
         .as_deref()
-        .map(|program| program.with_file_name("Hatch.png"))
+        .map(|program| program.with_file_name(win_install::ICON))
         .filter(|icon| icon.is_file());
     let program = program.filter(|_| starts);
     let pressed = Arc::new(move |tag: Tag| {
