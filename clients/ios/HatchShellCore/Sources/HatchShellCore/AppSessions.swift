@@ -517,9 +517,10 @@ public final class AppSessions {
     }
 
     /// `apps.close`: ends the session; one that ended changes nothing. The
-    /// UI asked, so no `apps.closed` goes back.
-    public func close(sessionId: String) {
-        sessions[sessionId]?.runner.userCloses()
+    /// UI asked, so no `apps.closed` goes back. `byUser`: the user closed the
+    /// App; the UI also closes one to start it again.
+    public func close(sessionId: String, byUser: Bool = false) {
+        if byUser { sessions[sessionId]?.runner.userCloses() }
         end(sessionId, reason: nil)
     }
 

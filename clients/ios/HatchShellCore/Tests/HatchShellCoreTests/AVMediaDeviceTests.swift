@@ -1,4 +1,5 @@
 import AVFoundation
+import CoreAudio
 import Foundation
 import HatchAppCore
 import XCTest
@@ -23,6 +24,7 @@ final class AVMediaDeviceTests: XCTestCase {
     private var states: [[String: Any]] = []
 
     override func setUp() async throws {
+        try XCTSkipUnless(Self.hasOutput, "this Mac has no sound output, so nothing plays")
         server = try MediaServer()
         origin = "http://127.0.0.1:\(await server.start())"
         root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -41,10 +43,21 @@ final class AVMediaDeviceTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        device.stop()
-        server.stop()
-        try? FileManager.default.removeItem(at: root)
+        device?.stop()
+        server?.stop()
+        if let root { try? FileManager.default.removeItem(at: root) }
     }
+
+    private static let hasOutput: Bool = {
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioHardwarePropertyDefaultOutputDevice, mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain)
+        var device = AudioDeviceID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
+        let status = AudioObjectGetPropertyData(
+            AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &device)
+        return status == noErr && device != kAudioObjectUnknown
+    }()
 
     @discardableResult
     private func call(_ method: String, _ args: [String: Any] = [:]) async -> [String: Any] {

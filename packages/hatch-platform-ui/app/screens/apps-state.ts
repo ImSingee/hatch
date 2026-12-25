@@ -340,10 +340,11 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
       });
     },
 
-    /** The user closed the App. When the host could not close it, the App
-     * runs as before (Close and the cleanup still reach it), unless the
-     * host ended it meanwhile or the App opened again. */
-    async close(app: AppSummary): Promise<void> {
+    /** The user closed the App, or it is about to start again (not
+     * `byUser`). When the host could not close it, the App runs as before
+     * (Close and the cleanup still reach it), unless the host ended it
+     * meanwhile or the App opened again. */
+    async close(app: AppSummary, byUser = true): Promise<void> {
       const before = sessionOf(untracked(sessions), app.id);
       cancelShowing(app.id);
       const next = closeApp(untracked(sessions), app.id);
@@ -351,7 +352,9 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
       if (!next.close || !hostApps) return;
       const sessionId = next.close;
       closing.set(new Set([...untracked(closing), app.id]));
-      const done = track(hostApps, app.id, () => hostApps.close(sessionId));
+      const done = track(hostApps, app.id, () =>
+        hostApps.close(sessionId, byUser),
+      );
       // Out of `closing` only once a failed close gave the session back, so
       // the row never leaves in between.
       const closed = () => {

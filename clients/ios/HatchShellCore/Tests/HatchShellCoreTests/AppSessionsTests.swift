@@ -338,13 +338,15 @@ final class AppSessionsTests: XCTestCase {
     }
 
     /// Only that ends what the App plays.
-    func testOnlyACloseIsTheUsers() async {
+    func testOnlyACloseByTheUserIsTheirs() async {
         sessions = makeSessions(limit: 1)
         _ = await sessions.open(AppOpenRequest(appId: "a1"))
-        let kept = id(await sessions.open(AppOpenRequest(appId: "a2")))!
-        sessions.close(sessionId: kept)
-        XCTAssertEqual(launcher.runners.map(\.stopped), [true, true])
-        XCTAssertEqual(launcher.runners.map(\.userClosed), [false, true])
+        let restarted = id(await sessions.open(AppOpenRequest(appId: "a2")))!
+        sessions.close(sessionId: restarted)
+        let closed = id(await sessions.open(AppOpenRequest(appId: "a2")))!
+        sessions.close(sessionId: closed, byUser: true)
+        XCTAssertEqual(launcher.runners.map(\.stopped), [true, true, true])
+        XCTAssertEqual(launcher.runners.map(\.userClosed), [false, false, true])
     }
 
     /// The app made for one App: another App opens outside it, by the same

@@ -14,7 +14,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 17;
+export const HOST_CONTRACT_MINOR = 18;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -417,7 +417,12 @@ export type AppsAttachRequest = { sessionId: string; viewId: string };
 export type AppsAttachResponse = { attached: boolean };
 /** `apps.close`: ends an App session; ending one that has ended already
  * changes nothing. */
-export type AppsCloseRequest = { sessionId: string };
+export type AppsCloseRequest = {
+  sessionId: string;
+  /** 1.18: the user closes the App, so what it plays stops too. Left out
+   * for any other end, as when the App starts again. */
+  byUser?: true;
+};
 /** Why an App session ended. Hosts may send others: the UI reads a reason
  * it does not know as `closed` (`readAppsClosed`). */
 export type AppsClosedReason =

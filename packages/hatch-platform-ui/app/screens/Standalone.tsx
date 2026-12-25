@@ -198,7 +198,7 @@ function createStandalone(
     const now = untracked(app);
     if (offer) Toast.dismiss(offer);
     if (!now) return state.refresh();
-    if (await actions.close(now)) await open();
+    if (await actions.close(now, false)) await open();
     // It runs as before, where it was.
     else asked = null;
   };

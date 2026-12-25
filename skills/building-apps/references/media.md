@@ -72,7 +72,7 @@ export function Player() {
   only pause and resume.
 
 The sound also goes on when the phone ends the App in the background. It stops
-when the user closes or reloads the App.
+when the user closes the App.
 
 The device has one player for all Apps. When another App plays, this one
 gets the error `replaced` and then null.

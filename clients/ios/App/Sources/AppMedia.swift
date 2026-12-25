@@ -93,12 +93,9 @@ final class NowPlaying: MediaControls {
     private func on(_ command: MPRemoteCommand, _ read: @escaping (MPRemoteCommandEvent) -> MediaCommand?) {
         command.isEnabled = true
         let token = command.addTarget { [weak self] event in
-            // The system calls it on the main thread.
-            MainActor.assumeIsolated {
-                guard let self, let command = read(event) else { return .commandFailed }
-                self.command(command)
-                return .success
-            }
+            guard let command = read(event) else { return .commandFailed }
+            Task { @MainActor in self?.command(command) }
+            return .success
         }
         targets.append((command, token))
     }

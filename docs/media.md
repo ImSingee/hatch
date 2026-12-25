@@ -175,9 +175,10 @@ The webhook does not know of the `media` grant, so the client asks for the
 App's grant before each new item. Only the instance's definite answer counts.
 
 An App's engine is not kept alive for its sound: one that starts anew reads
-`status`. Closing is what the platform UI asks the client for (`apps.close`):
-the user closes the App, or reloads it. An engine that ends for the
-background minutes, for another App or because it failed is no close.
+`status`. The user closes an App in the platform UI, which tells the client
+(`apps.close` with `byUser`). Nothing else is a close: an engine that ends for
+the background minutes, for another App or because it failed, and an App that
+starts again, by Reload or on the page of a link.
 
 ## On iOS
 
