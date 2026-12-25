@@ -544,15 +544,15 @@ fn a_web_app_stays_on_its_page() {
         until("the page opens", || LEFT.with_borrow(|l| !l.is_empty()));
         stays(&app);
         assert_eq!(LEFT.take(), ["hatch:apps"]);
-        // With no click for that long, it stays.
+        // Once the browser says that the click has worn off, it stays. The page
+        // tells the instance as it goes: a script from here would be a click.
         script(
             &app,
-            "setTimeout(()=>{window.went=true;location.href='/apps'},6000);0",
+            "const worn=setInterval(()=>{if(navigator.userActivation.isActive)return;clearInterval(worn);fetch('went');location.href='/apps'},100);0",
         );
-        pump(6500);
-        nothing_left();
-        assert_eq!(script(&app, "window.went"), "true");
+        until("the click wears off", || asked("/embed/went") > 0);
         stays(&app);
+        nothing_left();
         // One that may be a file is asked for as a file, once, which no host
         // saves here.
         script(&app, "location.href='/api/app/plants/report';0");
