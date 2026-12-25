@@ -407,10 +407,13 @@ export function backgroundTasks(
   };
   const set = () =>
     callHost('hatch.native.background-task.set', list).then(
-      () => undefined,
-      (error) => console.warn('Background tasks were not registered:', error),
+      () => true,
+      (error) => {
+        console.warn('Background tasks were not registered:', error);
+        return false;
+      },
     );
-  const run = async (value: unknown, listed?: Promise<void>) => {
+  const run = async (value: unknown, listed: Promise<boolean>) => {
     const request = backgroundTaskRequest(value);
     if (!request) return;
     const { requestId, name, deadline } = request;
@@ -421,15 +424,17 @@ export function backgroundTasks(
       );
     // Refused: the shell gave this run up, and sends the task again.
     if (!(await tell('started', { requestId }))) return;
+    const known = Object.hasOwn(tasks, name);
     let ok = true;
     try {
-      // One the App no longer has is off the list by now.
-      if (Object.hasOwn(tasks, name)) await tasks[name].run({ name, deadline });
+      if (known) await tasks[name].run({ name, deadline });
     } catch (error) {
       ok = false;
       console.error(`Background task ${name} failed:`, error);
     }
-    await listed;
+    // One the App no longer has is off the device's list with the new list;
+    // where that was refused, the run did nothing.
+    if (!(await listed) && !known) ok = false;
     await tell('done', { requestId, ok });
   };
 
@@ -440,11 +445,11 @@ export function backgroundTasks(
   // One at a time: a run the device ended may still go on here. A request
   // that waits too long for it is refused when its turn comes.
   let last = Promise.resolve();
+  const listed = native
+    .supports(BACKGROUND_TASK)
+    .then((offered) => offered && set());
   host.on('hatch.background-task', (payload) => {
-    last = last.then(() => run(payload)).catch(() => undefined);
-  });
-  void native.supports(BACKGROUND_TASK).then((offered) => {
-    if (offered) void set();
+    last = last.then(() => run(payload, listed)).catch(() => undefined);
   });
   return false;
 }

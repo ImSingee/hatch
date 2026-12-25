@@ -242,7 +242,12 @@ public final class BackgroundTaskCenter {
         // for the next sign-in as the start of the run left it.
         guard let account = account(run.key.instance, token: run.token) else { return }
         let ended = now()
-        _ = update(account, run.key) { $0.finished(outcome, started: run.startedAt, ended: ended) }
+        _ = update(account, run.key) {
+            // One the App took back and registered again meanwhile is another
+            // task, which has not run.
+            guard $0.previous != nil, $0.startedAt == run.startedAt else { return $0 }
+            return $0.finished(outcome, started: run.startedAt, ended: ended)
+        }
     }
 
     /// The system takes its time back. When this returns, the run under way
@@ -250,6 +255,8 @@ public final class BackgroundTaskCenter {
     public func expire() {
         window = nil
         stopRun()
+        // The skipped task is due again later than the window's start said.
+        schedule()
     }
 
     /// The user opens the App or taps its button: a task's own engine ends
@@ -295,19 +302,29 @@ public final class BackgroundTaskCenter {
         account.directory.appendingPathComponent("background-tasks.json")
     }
 
-    /// A list that cannot be read is none: its Apps register again when
-    /// they next start.
-    private func read(_ account: BackgroundTaskAccount) -> [String: App] {
-        (try? Data(contentsOf: file(account))).flatMap { try? JSONDecoder().decode([String: App].self, from: $0) } ?? [:]
+    /// None where the lists cannot be read now.
+    private func read(_ account: BackgroundTaskAccount) -> [String: App] { (try? load(account)) ?? [:] }
+
+    /// Throws when the file is there and cannot be read now: it may hold
+    /// other Apps' tasks. A damaged one never reads again and counts as
+    /// none: its Apps register again when they next start.
+    private func load(_ account: BackgroundTaskAccount) throws -> [String: App] {
+        let data: Data
+        do {
+            data = try Data(contentsOf: file(account))
+        } catch CocoaError.fileReadNoSuchFile {
+            return [:]
+        }
+        return (try? JSONDecoder().decode([String: App].self, from: data)) ?? [:]
     }
 
     /// Whether `change` was saved.
     private func edit(_ account: BackgroundTaskAccount, _ change: (inout [String: App]) -> Void) -> Bool {
-        let before = read(account)
-        var all = before
-        change(&all)
-        guard all != before else { return true }
         do {
+            let before = try load(account)
+            var all = before
+            change(&all)
+            guard all != before else { return true }
             try FileManager.default.createDirectory(at: account.directory, withIntermediateDirectories: true)
             var options: Data.WritingOptions = .atomic
             #if os(iOS)

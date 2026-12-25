@@ -18,12 +18,16 @@ final class BackgroundTaskAnswersTests: XCTestCase {
         /// How long requests hung, and the methods asked for.
         var hung: TimeInterval = 0
         var asked: [String] = []
+        /// `GetApp`'s answer goes on and on.
+        var trickles = false
 
         func send(_ request: HTTPRequest) async throws -> HTTPResponse {
             let method = request.url.lastPathComponent
             asked.append(method)
             switch method {
-            case "GetApp": return try answer(app, request)
+            case "GetApp":
+                if trickles { try await Task.sleep(nanoseconds: 30_000_000_000) }
+                return try answer(app, request)
             case "GetAppPackage": return try answer(package, request)
             default: return json(200, ["initialized": true, "rootPublicKeys": ["root"]])
             }
@@ -88,7 +92,7 @@ final class BackgroundTaskAnswersTests: XCTestCase {
     }
 
     private func check() async -> BackgroundTaskResult? {
-        await BackgroundTaskResult.behindFailure(of: "a1") { try await self.client.describeApp("a1") }
+        await BackgroundTaskResult.behindFailure(of: "a1", within: 6) { [client] in try await client.describeApp("a1") }
     }
 
     /// `GetApp`'s answer as the platform writes it; with no runtime, that of
@@ -149,6 +153,19 @@ final class BackgroundTaskAnswersTests: XCTestCase {
         let hung = Int(instance.hung * 1000)
         XCTAssertLessThan(hung, BackgroundSchedule.leastTime - BackgroundTaskCenter.spare)
         XCTAssertGreaterThanOrEqual(BackgroundSchedule.runLimit - 2 * hung, BackgroundSchedule.leastTime)
+    }
+
+    /// An answer that never ends resets the request's own timeout with every
+    /// byte: the time for it is counted by the clock.
+    func testAnAnswerThatTricklesInIsLeftOutToo() async {
+        instance.app = described("native")
+        instance.trickles = true
+        let started = Date()
+        let result = await BackgroundTaskResult.behindFailure(of: "a1", within: 0.2) { [client] in
+            try await client.describeApp("a1", timeout: 0.2)
+        }
+        XCTAssertEqual(result, .unreachable)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
     }
 
     /// The App was open and its task failed: a word of the platform on the
