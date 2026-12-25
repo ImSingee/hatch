@@ -251,6 +251,8 @@ struct State {
     last_check: Option<Instant>,
     /// Tokens refused this run, so a refusal is acted on once.
     refused: Vec<String>,
+    /// Tokens the instance is being asked about.
+    asking: Vec<String>,
     /// The instance's package the engine runs (`None`: the built-in copy).
     running: Option<PackageInfo>,
     /// The engine whose package has not called `hello` yet.
@@ -369,6 +371,7 @@ impl<S: Shell> Host<S> {
                 language: None,
                 last_check: None,
                 refused: Vec::new(),
+                asking: Vec::new(),
                 running: None,
                 watch: None,
                 listening: None,
@@ -930,7 +933,7 @@ impl<S: Shell> Host<S> {
 
     // ---- sessions ----
 
-    /// The instance refused `data.token` (a post, or the foreground check).
+    /// A request of the UI was refused `data.token`.
     fn session_refused(self: &Arc<Self>, origin: &str, data: &Value) {
         let Some(token) = data.get("token").and_then(Value::as_str) else {
             return;
@@ -945,7 +948,7 @@ impl<S: Shell> Host<S> {
         {
             return;
         }
-        self.expire(origin, token);
+        self.ask_session(origin, token);
     }
 
     /// `origin` refused `token`: that session ends, whichever instance shows.
@@ -989,7 +992,7 @@ impl<S: Shell> Host<S> {
     }
 
     /// Checks the signed-in session when the app comes back to the
-    /// foreground: a 401 ends it as a refused token does; no answer keeps it.
+    /// foreground.
     pub fn foreground(self: &Arc<Self>) {
         {
             let mut state = self.state();
@@ -1004,8 +1007,7 @@ impl<S: Shell> Host<S> {
     }
 
     /// Asks the running engine's instance whether its session lives, at
-    /// most once per [`FOREGROUND_CHECK_GAP`], and ends it if refused; the
-    /// check under way, if one started.
+    /// most once per [`FOREGROUND_CHECK_GAP`]; the check, if one started.
     fn check_session(self: &Arc<Self>) -> Option<tokio::task::JoinHandle<()>> {
         let session = {
             let mut state = self.state();
@@ -1021,14 +1023,34 @@ impl<S: Shell> Host<S> {
             state.last_check = Some(Instant::now());
             state.store.session(&origin)?
         };
-        let host = self.clone();
+        self.ask_session(&session.origin, &session.token)
+    }
+
+    /// Asks `origin` whether the session of `token` lives, and ends it if
+    /// refused. Only that answer ends one: a 401 to anything else may be an
+    /// App's backend's or a proxy's own, and only makes the host ask. The
+    /// check, if one started: a token is asked about once at a time.
+    fn ask_session(
+        self: &Arc<Self>,
+        origin: &str,
+        token: &str,
+    ) -> Option<tokio::task::JoinHandle<()>> {
+        {
+            let mut state = self.state();
+            let kept = state.store.session(origin);
+            if kept.is_none_or(|kept| kept.token != token)
+                || state.asking.iter().any(|asking| asking == token)
+            {
+                return None;
+            }
+            state.asking.push(token.to_owned());
+        }
+        let (host, origin, token) = (self.clone(), origin.to_owned(), token.to_owned());
         Some(self.runtime.spawn(async move {
-            let answer = host
-                .instances
-                .session_user(&session.origin, &session.token)
-                .await;
+            let answer = host.instances.session_user(&origin, &token).await;
+            host.state().asking.retain(|asking| *asking != token);
             if answer == Err(StatusError::Unauthorized) {
-                host.expire(&session.origin, &session.token);
+                host.expire(&origin, &token);
             }
         }))
     }
@@ -1975,11 +1997,10 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
         host.shell.send(self.engine, event, data);
     }
 
-    /// An App's call was refused with 401: the session ended, as when the
-    /// UI reports it.
+    /// A call for an App was refused with 401.
     fn unauthorized(&self) {
         if let Some(host) = self.host.upgrade() {
-            host.expire(&self.origin, &self.token);
+            host.ask_session(&self.origin, &self.token);
         }
     }
 }

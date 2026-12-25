@@ -11,6 +11,9 @@ use std::sync::mpsc;
 mod announcements;
 mod updates;
 
+/// What says whether a session lives.
+const STATUS: &str = "POST /api/rpc/hatch.platform.v1.AuthService/GetStatus";
+
 #[derive(Default)]
 struct Recorded {
     starts: Vec<EngineStart>,
@@ -1011,34 +1014,44 @@ fn a_sign_in_page_elsewhere_is_refused() {
     assert_eq!(unknown["error"]["code"], "not_found");
 }
 
+/// What the UI says was refused only makes the host ask the instance, once
+/// for all that comes meanwhile.
 #[test]
-fn a_refused_token_ends_the_session_once() {
-    let signed = fixture_with(signed_in("https://a.example.com", "t1"));
+fn a_refused_token_ends_the_session_once_the_instance_says_so() {
+    let stub = StubInstance::start();
+    let origin = stub.origin();
+    let signed = fixture_with(signed_in(&origin, "t1"));
     let engine = signed.engine();
-    // Another token, or the same one for another origin, changes nothing.
-    signed
-        .call(
-            engine,
-            SESSION_EXPIRED,
-            json!({ "origin": "https://a.example.com", "token": "t0" }),
-        )
-        .unwrap();
-    signed
-        .call(
-            engine,
-            SESSION_EXPIRED,
-            json!({ "origin": "https://b.example.com", "token": "t1" }),
-        )
-        .unwrap();
-    assert_eq!(signed.engine(), engine);
+    let refused = |origin: &str, token: &str| {
+        let post = json!({ "origin": origin, "token": token });
+        signed.call(engine, SESSION_EXPIRED, post).unwrap();
+    };
+    let asked = || stub.requests().iter().filter(|r| *r == STATUS).count();
+    // Another token, or the same one for another origin, asks nothing.
+    refused(&origin, "t0");
+    refused("https://b.example.com", "t1");
+    // Not the instance's word: a proxy's page, a failing instance.
+    for answer in [
+        Answer::bytes(401, "text/html", b"<html>".to_vec()),
+        Answer::json(503, json!({ "code": "unauthenticated" })),
+    ] {
+        let before = asked();
+        let gate = Gate::new();
+        stub.route(STATUS, answer.gated(&gate));
+        refused(&origin, "t1");
+        gate.wait_reached();
+        refused(&origin, "t1");
+        gate.open();
+        signed.wait_until("the check to end", |f| f.host.state().asking.is_empty());
+        assert_eq!(asked(), before + 1);
+        assert_eq!(signed.engine(), engine);
+    }
+    assert_eq!(asked(), 2);
+    let refusal = Answer::json(401, json!({ "code": "unauthenticated" }));
+    stub.route(STATUS, refusal);
     // The UI writes the origin as the URL standard does.
-    signed
-        .call(
-            engine,
-            SESSION_EXPIRED,
-            json!({ "origin": "https://A.example.com", "token": "t1" }),
-        )
-        .unwrap();
+    refused(&origin.replace("http", "HTTP"), "t1");
+    signed.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
     let picker = signed.shell.last_start();
     assert_eq!(picker.role, Role::Picker);
     // The engine heard its session ended before it gave way.
@@ -1049,10 +1062,26 @@ fn a_refused_token_ends_the_session_once() {
     let list = signed.call(picker.id, INSTANCES_LIST, Value::Null).unwrap();
     assert_eq!(list["instances"][0]["expired"], true);
     assert_eq!(list["instances"][0]["user"], Value::Null);
-    assert_eq!(
-        signed.credentials.get("https://a.example.com").unwrap(),
-        None
-    );
+    assert_eq!(signed.credentials.get(&origin).unwrap(), None);
+}
+
+/// The user signed in again while the instance was asked about the old
+/// session: the new one stays.
+#[test]
+fn a_session_newer_than_the_one_refused_stays() {
+    let stub = StubInstance::start();
+    let origin = stub.origin();
+    let signed = fixture_with(signed_in(&origin, "t1"));
+    let gate = Gate::new();
+    let refusal = Answer::json(401, json!({ "code": "unauthenticated" }));
+    stub.route(STATUS, refusal.gated(&gate));
+    let check = signed.host.ask_session(&origin, "t1").expect("a check");
+    gate.wait_reached();
+    signed_in(&origin, "t2")(&mut signed.host.state().store);
+    gate.open();
+    signed.runtime.block_on(check).unwrap();
+    let kept = signed.host.state().store.session(&origin).unwrap();
+    assert_eq!(kept.token, "t2");
 }
 
 #[test]
@@ -2341,17 +2370,30 @@ mod apps {
         assert!(open(f, engine)["sessionId"].is_string());
     }
 
-    /// The instance refuses the session to an App: it ends for the whole
-    /// app, as when the UI reports it.
+    /// A call for an App is refused: the App's open fails, and the session
+    /// ends, for the whole app, only once the instance refuses that too.
     #[test]
-    fn a_session_refused_to_an_app_ends_for_the_instance() {
+    fn a_session_refused_to_an_app_ends_once_the_instance_says_so() {
         let w = with_apps(instance(), Arc::new(MemoryCredentials::default()));
         let f = &w.fixture;
         let engine = f.engine();
+        let refused = || Answer::json(401, json!({ "code": "unauthenticated" }));
         w.stub.route(
             "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
-            Answer::json(401, json!({ "code": "unauthenticated" })),
+            refused(),
         );
+        // The App hears of the refusal before the instance answered.
+        let gate = Gate::new();
+        let user = json!({ "session": { "user": { "id": "u1", "name": "Ada", "email": null } } });
+        w.stub.route(STATUS, Answer::json(200, user).gated(&gate));
+        assert!(open(f, engine)["error"].is_object());
+        gate.wait_reached();
+        gate.open();
+        f.wait_until("the check to end", |f| f.host.state().asking.is_empty());
+        assert_eq!(f.engine(), engine);
+        assert!(f.host.state().store.session(&w.origin).is_some());
+
+        w.stub.route(STATUS, refused());
         assert!(open(f, engine)["error"].is_object());
         f.wait_until("the picker", |f| f.shell.last_start().role == Role::Picker);
         assert_eq!(f.shell.sent(SESSION_CHANGED), vec![(engine, Value::Null)]);
@@ -3724,13 +3766,27 @@ mod notifications {
         assert_eq!(timeline.shown(), [("n1".into(), false)]);
     }
 
+    /// The events are refused, as by a proxy, while the session lives: the
+    /// host goes on asking for them. A session that ended ends that too.
     #[test]
     fn a_refused_session_ends_the_following() {
         let timeline = Timeline::with(&[]);
-        timeline.stub.route(
-            EVENTS,
-            Answer::json(401, json!({ "code": "unauthenticated" })),
-        );
+        let refused = || Answer::json(401, json!({ "code": "unauthenticated" }));
+        let user = json!({ "session": { "user": { "id": "u1", "name": "A", "email": null } } });
+        timeline.stub.route(STATUS, Answer::json(200, user));
+        timeline.stub.route(EVENTS, refused());
+        timeline.feed.hang_up();
+        timeline.fixture.host.network_changed();
+        let times = |what: &str| {
+            let requests = timeline.stub.requests();
+            requests.iter().filter(|r| *r == what).count()
+        };
+        let before = times(EVENTS);
+        timeline.fixture.wait_until("another try", |_| {
+            times(STATUS) > 1 && times(EVENTS) > before
+        });
+        assert_ne!(timeline.fixture.shell.last_start().role, Role::Picker);
+        timeline.stub.route(STATUS, refused());
         timeline.feed.hang_up();
         timeline.fixture.host.network_changed();
         timeline
