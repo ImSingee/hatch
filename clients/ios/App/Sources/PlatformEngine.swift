@@ -88,6 +88,7 @@ final class PlatformEngine: EngineEvents {
         let limit = UIDevice.current.userInterfaceIdiom == .pad ? RunLedger.tabletLimit : RunLedger.phoneLimit
         let apps = AppSessions(
             launcher: launcher, limit: limit, stays: standalone != nil,
+            leaves: { slug, route in standalone?.leaves(for: slug, route: route) ?? false },
             closed: { [weak self] sessionId, reason in
                 self?.send(HostContract.Event.appsClosed.rawValue, ["sessionId": sessionId, "reason": reason])
             },

@@ -149,9 +149,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         return AppLauncher(
             apps: apps, transport: transport,
             unauthorized: { [host] in host.refused(origin, token: apps.token) },
-            openLink: { [weak self] url in self?.openURL(url) ?? false },
-            leaves: { [host] slug, route in host.standalone?.links.leaves(for: slug, route: route) ?? false },
-            downloads: downloads,
+            openLink: { [weak self] url in self?.openURL(url) ?? false }, downloads: downloads,
             offered: { [host] in host.glance.offered },
             glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks)
     }

@@ -319,6 +319,7 @@ public final class AppSessions {
     private let ledger: RunLedger
     /// Whether an App off screen keeps running, for as long as iOS lets it.
     private let stays: Bool
+    private let leaves: @MainActor (_ slug: String, _ route: String) -> Bool
     private let now: () -> ContinuousClock.Instant
     private let sleep: @Sendable (TimeInterval) async throws -> Void
     private var sessions: [String: Session] = [:]
@@ -346,10 +347,14 @@ public final class AppSessions {
 
     /// `closed` sends `apps.closed` (session id, reason), `send` the
     /// sessions' other events (`widgets.*`, `apps.navigate`). `stays`: no App
-    /// ends for its time off screen (the app made for one App). `sleep` and
-    /// `now` are the clock of the background time.
+    /// ends for its time off screen (the app made for one App). `leaves`:
+    /// whether an App that opens another leaves this app for it, and then the
+    /// UI hears nothing. `sleep` and `now` are the clock of the background
+    /// time.
     public init(
-        launcher: AppSessionLauncher, limit: Int, stays: Bool = false, closed: @escaping (String, String) -> Void,
+        launcher: AppSessionLauncher, limit: Int, stays: Bool = false,
+        leaves: @escaping @MainActor (_ slug: String, _ route: String) -> Bool = { _, _ in false },
+        closed: @escaping (String, String) -> Void,
         send: @escaping (String, [String: Any]) -> Void = { _, _ in },
         now: @escaping () -> ContinuousClock.Instant = { .now },
         sleep: @escaping @Sendable (TimeInterval) async throws -> Void = {
@@ -361,6 +366,7 @@ public final class AppSessions {
         self.send = send
         ledger = RunLedger(limit: limit)
         self.stays = stays
+        self.leaves = leaves
         self.now = now
         self.sleep = sleep
     }
@@ -548,6 +554,7 @@ public final class AppSessions {
         guard visible.contains(sessionId) || !(widget || sessions[sessionId]?.wasShown == true) else {
             return .notInFront
         }
+        if leaves(slug, route) { return .opened }
         send(HostContract.Event.appsNavigate.rawValue, ["sessionId": sessionId, "slug": slug, "route": route])
         return .opened
     }
