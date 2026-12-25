@@ -43,8 +43,16 @@ class BackgroundTasksTest {
 
     @Test
     fun whatIsKeptOfARun() {
-        val started = fixture["started"] as Map<*, *>
-        assertEquals(task(started["expected"]), task(started["before"]).started(long(started["at"])))
+        for (case in cases("started")) {
+            assertEquals(task(case["expected"]), task(case["before"]).started(long(case["at"])), "${case["name"]}")
+        }
+        for (case in cases("set")) {
+            val read = runCatching { BackgroundTaskDeclaration.read(mapOf("tasks" to case["tasks"])) }
+            val expected =
+                (case["expected"] as List<*>?)?.map { it as Map<*, *> }?.map { BackgroundTaskDeclaration(it["name"] as String, (it["everyMinutes"] as Number).toInt()) }
+            assertEquals(expected, read.getOrNull(), "${case["name"]}")
+            if (expected == null) assertEquals("invalid_argument", (read.exceptionOrNull() as PlatformException).code, "${case["name"]}")
+        }
         for (case in cases("outcomes")) {
             val outcome = BackgroundTaskOutcome.entries.single { it.wire == case["outcome"] }
             val finished = task(case["before"]).finished(outcome, long(case["startedAt"]), long(case["endedAt"]))

@@ -109,7 +109,9 @@ suspend fun HeadlessRuns.await(run: HeadlessRun, timeoutMillis: Long): HeadlessO
 class OpenAppTask {
     private class Waiting {
         val id = UUID.randomUUID().toString()
-        val accepted = CompletableDeferred<Unit>()
+
+        /** Decided once: the App took the request, or this gave it up before. */
+        val accepted = CompletableDeferred<Boolean>()
         val result = CompletableDeferred<BackgroundTaskResult>()
     }
 
@@ -127,15 +129,16 @@ class OpenAppTask {
         try {
             send(BackgroundTasks.request(run.id, request.name, request.deadline))
             return withTimeoutOrNull(request.limitMillis) {
-                if (withTimeoutOrNull(ACCEPT_MILLIS) { run.accepted.await() } == null) BackgroundTaskResult.SKIPPED else run.result.await()
+                withTimeoutOrNull(ACCEPT_MILLIS) { run.accepted.await() }
+                if (run.accepted.complete(false)) BackgroundTaskResult.SKIPPED else run.result.await()
             } ?: BackgroundTaskResult.timedOut(request.limitMillis, accepted = true)
         } finally {
             waiting = null
         }
     }
 
-    /** The App took the request; false for one that waits no more. */
-    fun started(requestId: String): Boolean = waiting?.takeIf { it.id == requestId }?.accepted?.complete(Unit) != null
+    /** The App takes the request; false for one that was given up, which it must not run. */
+    fun started(requestId: String): Boolean = waiting?.takeIf { it.id == requestId }?.accepted?.complete(true) == true
 
     fun done(requestId: String, ok: Boolean): Boolean =
         finish(waiting?.takeIf { it.id == requestId }, if (ok) BackgroundTaskResult.DONE else BackgroundTaskResult.FAILED)
@@ -147,7 +150,7 @@ class OpenAppTask {
 
     private fun finish(run: Waiting?, result: BackgroundTaskResult): Boolean {
         if (run?.result?.complete(result) != true) return false
-        run.accepted.complete(Unit)
+        run.accepted.complete(false)
         return true
     }
 

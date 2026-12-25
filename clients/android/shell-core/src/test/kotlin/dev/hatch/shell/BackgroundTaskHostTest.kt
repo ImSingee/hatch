@@ -388,6 +388,12 @@ class BackgroundTaskHostTest {
         task.started(id)
         task.end()
         assertEquals(BackgroundTaskResult.SKIPPED, ended.await())
+        // The App hears "no" from the moment its run is given up: it would run the task beside the next try.
+        val givenUp = run()
+        runCurrent()
+        task.end()
+        assertFalse(task.started(id))
+        assertEquals(BackgroundTaskResult.SKIPPED, givenUp.await())
         assertFalse(task.running)
     }
 
