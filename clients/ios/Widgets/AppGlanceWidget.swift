@@ -129,7 +129,7 @@ struct AppGlanceWidget: Widget {
             AppWidgetView(entry: $0)
         }
         .configurationDisplayName(LocalizedStringResource("widgetName"))
-        .description(LocalizedStringResource("widgetDescription"))
+        .description(Glances.oneApp ? LocalizedStringResource("widgetDescriptionOne") : "widgetDescription")
         .supportedFamilies([
             .systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular, .accessoryInline,
         ])
@@ -181,7 +181,8 @@ struct AppWidgetView: View {
         switch entry.content {
         case .placeholder: WidgetNote(note: nil, accessory: accessory)
         case .notChosen: WidgetNote(note: "noteChoose", accessory: accessory)
-        case .noneOffered: WidgetNote(note: "noteNoneOffered", accessory: accessory)
+        case .noneOffered:
+            WidgetNote(note: Glances.oneApp ? "noteNoneOfferedOne" : "noteNoneOffered", accessory: accessory)
         case .signedOut, .state(_, .signedOut): WidgetNote(note: "noteSignedOut", accessory: accessory)
         case .state(_, .gone): WidgetNote(note: "noteGone", accessory: accessory)
         case .state(_, .unavailable): WidgetNote(note: "noteUnavailable", accessory: accessory)

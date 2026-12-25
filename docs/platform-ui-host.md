@@ -1301,10 +1301,12 @@ sections, no list, no Desk.
   `apps.open` for any other App, and lists neither `pages` nor `widgets`.
 - **Links** (`link.open`) and `apps.navigate` name only this App: the host
   hands every other address of the instance to Hatch itself. It learns the
-  App's slug from the first `apps.open`. A link before that may have the slug
+  App's slug from `apps.open`. A link before the first one may have the slug
   in `app`, which another App may have taken since a rename: the UI opens a
   link's route only when its slug is the one the instance lists for the App,
-  and the host then hands the link to Hatch.
+  and the host then hands the link to Hatch. The iPhone app also learns the
+  slug when it lists the Apps for its widgets, and keeps it for its next start,
+  as a widget's link may start it.
 - **Off screen** the App keeps running: the host ends it for no background
   minutes.
 - **A newer version** of the App than the one that runs is offered, not

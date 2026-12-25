@@ -87,7 +87,12 @@ export function appProject(config: AppConfig, build: string) {
           })),
         },
       },
-      Widgets: { settings: { configs: per((c) => named(c, '.Widgets')) } },
+      Widgets: {
+        settings: {
+          base: { HATCH_ONE_APP: 'YES' },
+          configs: per((c) => named(c, '.Widgets')),
+        },
+      },
     },
   };
 }

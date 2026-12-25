@@ -1,6 +1,5 @@
 import HatchShellCore
 import UIKit
-import UserNotifications
 
 /// What this app does when it is made for one App (`hatch-app.json` in the
 /// bundle, `docs/standalone-ios.md`): it hands what is not that App's to
@@ -22,6 +21,9 @@ final class StandaloneShell {
 
     let links: StandaloneLinks
     var app: StandaloneApp { links.app }
+    /// The name under the icon, which the build may give another one than
+    /// the App has.
+    let iconName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ""
     /// The engine that listens now.
     private weak var engine: PlatformEngine?
     /// Settings, asked for before an engine listened.
@@ -30,7 +32,7 @@ final class StandaloneShell {
     /// Nil in Hatch itself.
     init?() {
         guard let app = StandaloneApp.bundled(in: .main) else { return nil }
-        links = StandaloneLinks(app: app)
+        links = StandaloneLinks(app: app, defaults: .standard)
         links.leave = { link in Task { await Self.openInHatch(link) } }
     }
 
@@ -88,11 +90,5 @@ final class StandaloneShell {
 
     private func send(_ command: Command, to engine: PlatformEngine) {
         engine.send(HostContract.Event.command.rawValue, ["command": command.rawValue])
-    }
-
-    /// This app counts nothing on its icon: whatever set a number there, the
-    /// user has seen it.
-    func clearBadge() {
-        UNUserNotificationCenter.current().setBadgeCount(0)
     }
 }

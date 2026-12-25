@@ -17,12 +17,10 @@ extension StandaloneApp {
 
     var json: [String: Any] { ["origin": origin, "id": id, "slug": slug, "name": name] }
 
-    /// Whether `link` opens in this app: this App, under the slug it has
-    /// `now`. Until that is known, under the one it had when the app was
-    /// built, which may be another App's since.
-    func opens(_ link: HatchLink, now: String?) -> Bool {
+    /// Whether `link` opens in this app: this App, under `slug`.
+    func opens(_ link: HatchLink, slug: String) -> Bool {
         guard link.instance == nil || link.instance == origin else { return false }
-        return HatchLinks.appSlug(link.path) == now ?? slug
+        return HatchLinks.appSlug(link.path) == slug
     }
 }
 
@@ -31,43 +29,61 @@ extension StandaloneApp {
 @MainActor
 public final class StandaloneLinks {
     public let app: StandaloneApp
-    /// The slug the App has now, once the UI opened it.
-    private var slug: String?
+    /// The slug the App has: the one learned last, at an earlier start
+    /// perhaps, or else the one it had when the app was built.
+    private var slug: String
+    /// Whether it was learned since this start. Until then the App may have
+    /// another one, and `slug` may be another App's.
+    private var known = false
+    private let defaults: UserDefaults
+    private static let kept = "standalone.slug"
     /// A link taken for this App before that.
     private var guessed: HatchLink?
     /// Opens a link that is not this App's.
     public var leave: ((HatchLink) -> Void)?
 
-    public init(app: StandaloneApp) {
+    public init(app: StandaloneApp, defaults: UserDefaults) {
         self.app = app
+        self.defaults = defaults
+        let kept = defaults.stringArray(forKey: Self.kept) ?? []
+        slug = kept.dropLast() == Self.made(app)[...] ? kept.last! : app.slug
     }
+
+    /// The App a learned slug is kept for. One kept by an earlier build that
+    /// was made for another App, or for this one under another slug, says
+    /// nothing in this build.
+    private static func made(_ app: StandaloneApp) -> [String] { [app.origin, app.id, app.slug] }
 
     /// Whether `link` opens in this app; any other goes to `leave`. `/`,
     /// which only brings an app to the front, opens nothing.
     public func takes(_ link: HatchLink) -> Bool {
-        if app.opens(link, now: slug) {
-            if slug == nil { guessed = link }
+        if app.opens(link, slug: slug) {
+            if !known { guessed = link }
             return true
         }
         if link.path != "/" { hand(link) }
         return false
     }
 
-    /// The UI opens the App, whose slug is `now`. A link that was taken for
-    /// it under the slug the app was built with may turn out to be another
-    /// App's, which has that slug since: that one leaves, and the UI leaves
-    /// its route alone.
-    func opened(as now: String) {
+    /// The App's slug is `now`: the UI opens it, or the instance listed it,
+    /// which may come first after a rename. It is kept, as a widget and a
+    /// notification link to it, and either may start the app. A link that was
+    /// taken for the App under the slug it had before may turn out to be
+    /// another App's, which has that slug since: that one leaves, and the UI
+    /// leaves its route alone.
+    public func learned(slug now: String) {
         slug = now
+        known = true
+        defaults.set(Self.made(app) + [now], forKey: Self.kept)
         defer { guessed = nil }
-        if let guessed, !app.opens(guessed, now: now) { hand(guessed) }
+        if let guessed, !app.opens(guessed, slug: now) { hand(guessed) }
     }
 
     /// The App asked to open the App `slug` at `route`: whether that is
     /// another one, which leaves.
     public func leaves(for slug: String, route: String) -> Bool {
         let home = HatchLink(instance: app.origin, path: "/app/\(slug)")
-        guard !app.opens(home, now: self.slug) else { return false }
+        guard !app.opens(home, slug: self.slug) else { return false }
         let there = HatchLink(instance: app.origin, path: route.isEmpty ? home.path : "\(home.path)#\(route)")
         // A route no link can carry gives way to the App's home.
         let carried = HatchLinks.parse(HatchLinks.write(there), allowLoopbackHTTP: true) != nil

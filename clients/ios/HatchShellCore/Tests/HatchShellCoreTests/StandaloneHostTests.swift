@@ -14,9 +14,23 @@ final class StandaloneHostTests: XCTestCase {
 
     private var links: StandaloneLinks!
     private var left: [String] = []
+    /// What this app keeps between two starts.
+    private var defaults: UserDefaults!
 
     override func setUp() async throws {
-        links = StandaloneLinks(app: Self.app)
+        let suite = "StandaloneHostTests"
+        UserDefaults().removePersistentDomain(forName: suite)
+        defaults = UserDefaults(suiteName: suite)
+        restart()
+    }
+
+    override func tearDown() async throws {
+        UserDefaults().removePersistentDomain(forName: "StandaloneHostTests")
+    }
+
+    /// The app starts, made for `app`.
+    private func restart(_ app: StandaloneApp = StandaloneHostTests.app) {
+        links = StandaloneLinks(app: app, defaults: defaults)
         left = []
         links.leave = { [unowned self] in left.append(HatchLinks.write($0)) }
     }
@@ -48,12 +62,48 @@ final class StandaloneHostTests: XCTestCase {
     /// before the UI said so was not this App's.
     func testALinkByAnOldSlugLeavesOnceTheAppIsKnown() throws {
         XCTAssertTrue(try takes("hatch://app/todo#/list/2"))
-        links.opened(as: "tasks")
+        links.learned(slug: "tasks")
         XCTAssertEqual(left.compactMap { HatchLinks.parse($0)?.path }, ["/app/todo#/list/2"])
         XCTAssertFalse(try takes("hatch://app/todo"))
         XCTAssertTrue(try takes("hatch://app/tasks"))
-        links.opened(as: "tasks")
+        links.learned(slug: "tasks")
         XCTAssertEqual(left.count, 2)
+    }
+
+    /// Its widget links to the slug the App has now, and iOS hands over a
+    /// link that starts the app before anything else ran.
+    func testOpensItsOwnLinksAtTheNextStartAfterARename() throws {
+        links.learned(slug: "tasks")
+        restart()
+        XCTAssertTrue(try takes("hatch://app/tasks#/list/2"))
+        XCTAssertFalse(try takes("hatch://app/todo"))
+        XCTAssertEqual(left.count, 1)
+        // Renamed again meanwhile: that link was another App's.
+        links.learned(slug: "errands")
+        XCTAssertEqual(
+            left.compactMap { HatchLinks.parse($0)?.path }, ["/app/todo", "/app/tasks#/list/2"])
+        restart()
+        XCTAssertTrue(try takes("hatch://app/errands"))
+    }
+
+    /// What was kept is about the App this app was made for, under the slug
+    /// it had then.
+    func testABuildMadeSinceGoesByItsOwnSlug() throws {
+        links.learned(slug: "tasks")
+        func made(id: String, slug: String, origin: String = StandaloneHostTests.origin) throws -> StandaloneApp {
+            try XCTUnwrap(
+                StandaloneApp(
+                    reading: Data(
+                        #"{"version":1,"app":{"origin":"\#(origin)","id":"\#(id)","slug":"\#(slug)","name":"N"}}"#.utf8)))
+        }
+        for app in [
+            try made(id: "a1", slug: "errands"), try made(id: "a2", slug: "todo"),
+            try made(id: "a1", slug: "todo", origin: "https://other.example"),
+        ] {
+            restart(app)
+            XCTAssertTrue(try takes("hatch://app/\(app.slug)"))
+            XCTAssertFalse(try takes("hatch://app/tasks"))
+        }
     }
 
     func testAnAppThatOpensAnotherLeaves() {

@@ -108,7 +108,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidBecomeActive(_ scene: UIScene) {
         PushController.shared.clearRecalledPlaceholders()
-        HatchHost.shared.standalone?.clearBadge()
     }
 
     /// Release builds replace the Expo app under its identifier: its

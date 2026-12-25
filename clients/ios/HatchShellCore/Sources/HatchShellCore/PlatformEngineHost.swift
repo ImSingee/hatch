@@ -223,7 +223,7 @@ public final class PlatformEngineHost {
                 guard request.appId == standalone.app.id else {
                     return AppSessions.answer(AppOpenFailure(AppOpenFailure.notFound, "This app runs one App."))
                 }
-                if let slug = request.slug { standalone.opened(as: slug) }
+                if let slug = request.slug { standalone.learned(slug: slug) }
             }
             guard let apps else {
                 return AppSessions.answer(AppOpenFailure.signedOut("No App runs here."))

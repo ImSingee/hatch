@@ -1,10 +1,12 @@
 "widgetName" = "App 小组件";
 "widgetDescription" = "显示某个 App 的小组件。";
+"widgetDescriptionOne" = "显示此 App 的小组件。";
 "widgetType" = "App 小组件";
 "chooseTitle" = "选择 App 小组件";
 "chooseDescription" = "选择要显示的 App 和小组件。";
 "noteChoose" = "长按以选择 App 小组件。";
 "noteNoneOffered" = "你的 App 都还没有提供小组件。";
+"noteNoneOfferedOne" = "此 App 还没有提供小组件。";
 "noteSignedOut" = "打开应用并登录后即可显示此小组件。";
 "noteGone" = "此小组件已不可用。";
 "noteHidden" = "解锁后可查看此小组件。";

@@ -359,13 +359,7 @@ final class PushController: NSObject, UNUserNotificationCenterDelegate {
         guard action == UNNotificationDefaultActionIdentifier || action == PushReply.formAction,
             let tap = PushTap.read(body, allowLoopbackHTTP: Self.allowLoopbackHTTP)
         else { return }
-        // The app made for one App shows no notification: the form to answer
-        // one is on its page in Hatch.
-        let form = action == PushReply.formAction && HatchHost.shared.standalone != nil
-        let notification =
-            form
-            ? HostOpen.link(path: "/notifications/log/\(tap.notificationId)")
-            : .push(notificationId: tap.notificationId)
+        let notification = tap.opens(action: action, standalone: HatchHost.shared.standalone != nil)
         let record = device.record(for: tap.origin)
         // Switching to its instance without asking needs the extension's
         // signature: a push that skipped it could name any instance.
@@ -415,7 +409,7 @@ final class PushController: NSObject, UNUserNotificationCenterDelegate {
         content.title = (status == 409 ? HostText.answerNotNeeded : .answerNotSent).text()
         content.body = String((message ?? HostText.answerInApp.text()).prefix(300))
         content.threadIdentifier = thread
-        content.userInfo = ["body": ["hatchNotificationId": notificationId, "hatchOrigin": reply.origin]]
+        content.userInfo = ["body": PushReply.failed(notificationId: notificationId, origin: reply.origin)]
         try? await UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: "\(notificationId).reply-failed", content: content, trigger: nil))
     }

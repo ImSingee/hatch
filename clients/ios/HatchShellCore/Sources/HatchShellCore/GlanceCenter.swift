@@ -89,6 +89,9 @@ public final class GlanceCenter {
     private weak var sessions: GlanceSessions?
     /// The one App an app of its own is made for; nil in Hatch, which has all.
     private let onlyApp: String?
+    /// Told the slug of that App as the instance listed it, before a widget
+    /// or a Live Activity links to it.
+    private let slugListed: ((String) -> Void)?
     /// How long a change by an App's own call may wait for the next one
     /// before the App is read again.
     private let settle: TimeInterval
@@ -118,12 +121,13 @@ public final class GlanceCenter {
 
     public init(
         store: GlanceStore, device: GlanceDevice, sessions: GlanceSessions, onlyApp: String? = nil,
-        settle: TimeInterval = 1
+        slugListed: ((String) -> Void)? = nil, settle: TimeInterval = 1
     ) {
         self.store = store
         self.device = device
         self.sessions = sessions
         self.onlyApp = onlyApp
+        self.slugListed = slugListed
         self.settle = settle
     }
 
@@ -297,6 +301,7 @@ public final class GlanceCenter {
         }
         let theme = try? await session.account.theme()
         guard current(session) else { return false }
+        if onlyApp != nil, let slug = listed.first?.slug { slugListed?(slug) }
         var outcomes: [String: Outcome] = [:]
         await withTaskGroup(of: (String, Outcome).self) { group in
             var waiting = listed[...]

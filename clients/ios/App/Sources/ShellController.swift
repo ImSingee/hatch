@@ -273,7 +273,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
                 start(.picker)
                 return couldNotOpen(origin, because: error)
             }
-            failure.text = HostText.couldNotStart.text(host.standalone?.app.name ?? "Hatch")
+            failure.text = HostText.couldNotStart.text(host.standalone?.iconName ?? "Hatch")
             failure.isHidden = false
         }
         if case .signedIn(let origin) = role { watch(origin, role: role, engine: next) }

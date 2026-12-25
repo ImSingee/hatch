@@ -53,7 +53,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions {
     private let glanceDevice = GlanceDeviceKit()
     private(set) lazy var glance = GlanceCenter(
         store: KeychainGlanceStore(group: KeychainGlanceStore.sharedGroup()), device: glanceDevice, sessions: self,
-        onlyApp: standalone?.app.id)
+        onlyApp: standalone?.app.id, slugListed: { [standalone] in standalone?.links.learned(slug: $0) })
     private lazy var headless = HeadlessApps(host: self)
     private lazy var taps = GlanceTaps(dispatcher: GlanceActionDispatcher(launcher: headless))
     private var launched = false
