@@ -66,15 +66,9 @@ describe('hatch-app.json', () => {
   });
 
   it('writes an origin as the hosts do', () => {
-    const taken = originVectors.vectors.filter(({ origin }) => origin);
-    expect(taken.map(({ input }) => instanceOrigin(input))).toEqual(
-      taken.map(({ origin }) => origin),
+    const { vectors } = originVectors;
+    expect(vectors.map(({ input }) => [input, instanceOrigin(input)])).toEqual(
+      vectors.map(({ input, origin }) => [input, origin]),
     );
-    for (const input of [
-      'http://192.168.1.4',
-      'https://a.example/x',
-      'a.example',
-    ])
-      expect([input, instanceOrigin(input)]).toEqual([input, null]);
   });
 });

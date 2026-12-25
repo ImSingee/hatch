@@ -52,16 +52,18 @@ const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
 export const isDevelopmentOrigin = (origin: string) =>
   origin.startsWith('http://');
 
-/** An instance's origin as the hosts write it, or null for anything else. */
+/**
+ * An instance's origin as every client writes it, or null for anything else.
+ * `packages/hatch-platform-ui/origin-vectors.json` holds the cases: the app
+ * stops at launch on an address the build took and its host does not.
+ */
 export function instanceOrigin(value: string): string | null {
-  const url = URL.canParse(value) ? new URL(value) : null;
-  if (!url || url.username || url.password || url.search || url.hash)
-    return null;
-  if (url.pathname !== '/') return null;
-  const reachable =
-    url.protocol === 'https:' ||
-    (url.protocol === 'http:' && LOOPBACK.includes(url.hostname));
-  return reachable ? url.origin : null;
+  const shape =
+    /^https?:\/\/([a-z0-9.-]+|\[[0-9a-f:.]+\])(:\d{1,5})?\/?$/i.test(value);
+  if (!shape || value.length > 300 || !URL.canParse(value)) return null;
+  const url = new URL(value);
+  if (url.protocol === 'http:' && !LOOPBACK.includes(url.hostname)) return null;
+  return url.origin;
 }
 
 /** A PNG's size from its header, or null when `bytes` is no PNG. */
