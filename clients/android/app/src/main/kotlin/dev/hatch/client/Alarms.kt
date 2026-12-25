@@ -297,7 +297,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
 
     private fun show() {
         val newest = ringing.value.lastOrNull()
-        if (newest == null) manager.cancel(notice) else notify(null, notice, notification(newest))
+        if (newest == null) NOTICES.forEach(manager::cancel) else notify(null, notice, notification(newest))
     }
 
     /** Sounds until none rings any more. */

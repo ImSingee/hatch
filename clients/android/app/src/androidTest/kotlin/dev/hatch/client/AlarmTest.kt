@@ -25,6 +25,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -249,6 +250,22 @@ class AlarmTest {
         assertTrue(ringing.exists())
         stop(tea)
         assertTrue(!ringing.exists())
+    }
+
+    /** Another account signed in, say, and the process ended before it was silent: what that one showed goes too. */
+    @Test
+    fun oneThatDoesNotGoOnLeavesNothingOnTheScreen() {
+        // Makes the channel.
+        ring(tea)
+        stop(tea)
+        eventually("nothing rings") { !sounds() && notices().isEmpty() }
+        // As a process that is gone leaves it.
+        for (id in listOf(1_000, 1_001)) system.notify(id, Notification.Builder(app, "alarms").setSmallIcon(R.drawable.ic_alarm).setContentTitle("It is time").build())
+        eventually("both show") { notices().size == 2 }
+        ringing.writeText(Json.stringify(listOf(Alarms.encode(Alarms.Shown(tea.first, tea.second, now)))))
+        onMain { Alarms(app, app.shell).silence(tea.first) }
+        assertFalse(ringing.exists())
+        eventually("nothing shows") { notices().isEmpty() }
     }
 
     /** What rings is written as soon as that can be: a process started later neither forgets one nor rings one that was stopped. */
