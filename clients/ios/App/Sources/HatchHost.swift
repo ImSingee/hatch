@@ -249,7 +249,9 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
             return
         }
         // The user goes first: the tap's engine would wait for the task's.
-        if let taskEngine, taskEngine.origin == origin, taskEngine.appId == tap.appId { await tasks.userOpens(origin, appId: tap.appId) }
+        if let taskEngine, taskEngine.origin == origin, taskEngine.appId == tap.appId {
+            await tasks.userOpens(origin, appId: tap.appId)
+        }
         let outcome = await taps.run(tap, on: origin)
         if outcome != .ok {
             Self.log.notice("a glance tap ended: \(String(describing: outcome), privacy: .public)")
