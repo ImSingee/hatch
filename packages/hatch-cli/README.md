@@ -967,7 +967,8 @@ at most 100). `app glance end` ends an active activity on every signed-in iOS
 device that holds its update token, and prints `{ activity, delivery }` with
 `delivery.ios` `{ devices, sent, failed }` and `delivery.android` `unsupported`
 (nothing is pushed to Android; its app shows the end when it next reads the
-App's activities, and removes the notification 15 minutes after it). Ending
+App's activities, and removes the notification 15 minutes after it, or 8 hours
+after the activity started if that is sooner). Ending
 needs no grant. Device tokens are never printed.
 
 Errors: a missing App or activity id, a malformed activity id or cursor, an

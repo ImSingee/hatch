@@ -20,17 +20,17 @@ object GlanceActionKeys {
     val actionId = ActionParameters.Key<String>("hatch.glance.actionId")
     val sourceKind = ActionParameters.Key<String>("hatch.glance.sourceKind")
     val sourceId = ActionParameters.Key<String>("hatch.glance.sourceId")
-    val account = ActionParameters.Key<String>("hatch.glance.account")
+    val owner = ActionParameters.Key<String>("hatch.glance.owner")
 
-    /** The parameters of a button with `actionId` in `appId`'s glance at `source`, drawn for `account` if the host app names one. */
-    fun parameters(appId: String, actionId: String, source: GlanceActionSource, account: String? = null): ActionParameters =
+    /** The parameters of a button with `actionId` in `appId`'s glance at `source`, drawn for `owner` if the host app names one. */
+    fun parameters(appId: String, actionId: String, source: GlanceActionSource, owner: String? = null): ActionParameters =
         actionParametersOf(
             *listOfNotNull(
                 this.appId to appId,
                 this.actionId to actionId,
                 sourceKind to source.kind,
                 sourceId to source.id,
-                account?.let { this.account to it },
+                owner?.let { this.owner to it },
             ).toTypedArray()
         )
 
@@ -53,8 +53,9 @@ object GlanceActionCenter {
     /**
      * Runs a tap on the widget placed as `glanceId`, which tells the host
      * app whose widget it is (an App id alone does not name its instance),
-     * for the `account` its content was drawn for ([GlanceContent]): a tap
-     * can come late, when another account's widget is in that place.
+     * for the `owner` its content was drawn for ([GlanceContent]), the host
+     * app's own text for the instance and account: a tap can come late, when
+     * another's widget is in that place.
      * Glance 1.2.0 calls it in one of two places, and the handler must work
      * in both:
      *
@@ -80,7 +81,7 @@ object GlanceActionCenter {
      * A host app that cannot rely on 25 s fitting uses the hand-off; a
      * worker has minutes.
      */
-    @Volatile var handler: (suspend (context: Context, glanceId: GlanceId, request: GlanceActionRequest, account: String?) -> Unit)? = null
+    @Volatile var handler: (suspend (context: Context, glanceId: GlanceId, request: GlanceActionRequest, owner: String?) -> Unit)? = null
 
     /**
      * Whether the device is locked, when a tap reaches the callback. A tap
@@ -107,7 +108,7 @@ class GlanceActionCallback : ActionCallback {
             Log.i("HatchGlance", "Ignored the glance action ${request.actionId} of App ${request.appId}: the device is locked.")
             return
         }
-        GlanceActionCenter.handler?.invoke(context, glanceId, request, parameters[GlanceActionKeys.account])
+        GlanceActionCenter.handler?.invoke(context, glanceId, request, parameters[GlanceActionKeys.owner])
     }
 }
 

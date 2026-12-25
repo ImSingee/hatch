@@ -588,6 +588,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     override suspend fun willSignOut(origin: String, token: String?) {
         opens.drop(origin)
+        // Here too: [appsSignedOut] does not run where the start of the sign-out could not be saved.
+        glances.headless.stop(origin)
         alarms.host.signedOut(origin)
         try {
             glances.host.signedOut(origin)
