@@ -91,16 +91,18 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         return feed
     }
 
-    /// An App's open can apply a revocation of the platform UI package that
-    /// runs: the store on this device is asked at once (the instance may not
-    /// answer now), and the instance's check runs at once too.
-    func trustRevoked(_ origin: String) {
+    /// An App's open can apply a revocation: the Apps that run a refused
+    /// package end. For the platform UI package that runs, the store on this
+    /// device is asked at once (the instance may not answer now), and the
+    /// instance's check runs at once too.
+    func trustRevoked(_ origin: String, revocations: String?, app: @escaping (RunningPackage) async -> Bool) {
         guard let engine, case .signedIn(origin) = engine.role else { return }
+        if let apps = engine.apps { Task { await apps.endRevoked(app) } }
         if let packages, let running = engine.running {
             Task { [weak self, weak engine] in
                 // A sign-out under way (it ends the engine itself) or ended
                 // meanwhile: nothing to restart.
-                guard await packages.revokedHere(origin, running: running),
+                guard await packages.revokedHere(origin, running: running, revocations: revocations),
                     let self, let engine, self.engine === engine, self.instances.session(for: origin) != nil
                 else { return }
                 Self.log.notice("platform UI package revoked on this device")
@@ -198,6 +200,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         starts += 1
         let start = starts
         stopEngine()
+        if role == .picker { host.forgetLanguage() }
         guard case .signedIn(let origin) = role, let packages else { return run(role, .builtIn) }
         Task {
             let choice = await packages.choose(origin)
@@ -211,9 +214,8 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         schedule = nil
         engine?.stop()
         engine = nil
-        // The next engine shows neither until it read them.
+        // The next engine is light until it read a dark theme.
         isDark = false
-        HostText.language = nil
         foldReports.engineStopped()
         announcements?.engineStopped()
     }
@@ -554,6 +556,8 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     }
 
     func appsSignedOut(_ origin: String) { host.appsSignedOut(origin) }
+
+    var language: String? { HostText.language }
 
     func languageChanged(_ language: String?) {
         HostText.language = language

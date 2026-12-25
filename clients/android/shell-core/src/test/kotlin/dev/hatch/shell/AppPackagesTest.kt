@@ -72,9 +72,12 @@ class AppPackagesTest {
         root.deleteRecursively()
     }
 
+    /** What the trust store told of revocations. */
+    private val revocations = mutableListOf<String?>()
+
     private fun TestScope.packages(trustChanged: () -> Unit = {}): Pair<AppPackages, InstanceTrust> {
         val io = coroutineContext[kotlin.coroutines.ContinuationInterceptor]!!
-        val trust = InstanceTrust(File(root, "instance"), File(root, "scratch"), io) { FakeStore(it, handles) }
+        val trust = InstanceTrust(File(root, "instance"), File(root, "scratch"), io, { revocations += it }) { FakeStore(it, handles) }
         return AppPackages(File(root, "apps"), trust, io, trustChanged) to trust
     }
 
@@ -101,6 +104,34 @@ class AppPackagesTest {
         source.pkg = source.pkg.copy(build = 2)
         assertEquals(2L, packages.open().pkg.build)
         assertEquals(listOf("2.nshpkg"), File(root, "apps/a1").list()!!.toList())
+    }
+
+    /**
+     * The build that runs is refused once its key is revoked, not because a
+     * newer build was accepted since; one whose file is gone cannot be
+     * checked, which counts as revoked.
+     */
+    @Test
+    fun tellsWhetherARunningBuildIsRevoked() = runTest {
+        val (packages, trust) = packages()
+        val running = packages.open().running
+        assertEquals("a1" to 1, running.appId to running.build)
+        assertFalse(packages.revoked(running))
+        val kept = File(root, "apps/a1/1.nshpkg")
+        val bytes = kept.readBytes()
+        source.pkg = source.pkg.copy(build = 2)
+        packages.open()
+        assertTrue(packages.revoked(running))
+        kept.writeBytes(bytes)
+        assertFalse(packages.revoked(running))
+        assertEquals(0, revocations.size)
+        source.trust.revoke("k1")
+        trust.apply(source.trust.runtimeTrust())
+        assertEquals(1, revocations.size)
+        assertTrue(packages.revoked(running))
+        // Nothing new to revoke: nothing to check again.
+        trust.apply(source.trust.runtimeTrust())
+        assertEquals(1, revocations.size)
     }
 
     /** The cache is keyed on the id the platform UI asked for: never on the one the instance described. */
@@ -265,6 +296,38 @@ class AppPackagesTest {
         File(roots, "in-the-way").writeText("x")
         assertEquals("package_unavailable", code { packages.open() })
         assertEquals(1, changes)
+    }
+
+    /**
+     * The instance signs a build again after its key was revoked, and an
+     * open downloads it: what runs is still the revoked one, though the file
+     * of its build number passes now.
+     */
+    @Test
+    fun aBuildSignedAgainDoesNotClearTheOneThatRuns() = runTest {
+        val (packages, _) = packages()
+        val running = packages.open().running
+        source.trust.revoke("k1")
+        source.pkg = source.pkg.copy(key = "k2")
+        val again = packages.open().running
+        assertEquals(running.build, again.build)
+        assertTrue(packages.revoked(running))
+        assertFalse(packages.revoked(again))
+    }
+
+    /** Trust that revokes nothing new and could not be kept (a full disk) ends no App and checks nothing. */
+    @Test
+    fun trustThatRevokesNothingNewIsNotReportedWhenKeepingItFails() = runTest {
+        var changes = 0
+        val (packages, _) = packages { changes += 1 }
+        packages.open()
+        val roots = File(root, "instance/trust/roots.json")
+        roots.delete()
+        roots.mkdirs()
+        File(roots, "in-the-way").writeText("x")
+        assertEquals("package_unavailable", code { packages.open() })
+        assertEquals(0, revocations.size)
+        assertEquals(0, changes)
     }
 
     /** A load stopped once its new package opened (an engine stopped, a sign-out) leaves no package open. */

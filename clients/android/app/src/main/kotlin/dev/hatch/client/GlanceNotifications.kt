@@ -59,7 +59,7 @@ class GlanceNotifications(private val context: Context) {
         }
         manager.createNotificationChannel(
             NotificationChannelCompat.Builder(CHANNEL, NotificationManagerCompat.IMPORTANCE_DEFAULT)
-                .setName(context.getString(R.string.live_activities))
+                .setName(HostText.get(context, R.string.live_activities))
                 .setShowBadge(false)
                 .build()
         )
@@ -67,7 +67,7 @@ class GlanceNotifications(private val context: Context) {
             NotificationCompat.Builder(context, CHANNEL)
                 .setContentTitle(notice.title)
                 .setContentText(notice.text)
-                .setSubText(if (notification.stale) context.getString(R.string.activity_stale, notification.appName) else notification.appName)
+                .setSubText(if (notification.stale) HostText.get(context, R.string.activity_stale, notification.appName) else notification.appName)
                 .setSmallIcon(icon(notice))
                 .setColor(surface.theme().argb(notice.color))
                 .setCategory(NotificationCompat.CATEGORY_PROGRESS)

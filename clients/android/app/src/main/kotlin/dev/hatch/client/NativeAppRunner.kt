@@ -14,9 +14,13 @@ import dev.hatch.app.core.BridgeShell
 import dev.hatch.app.core.EngineSetup
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostEvents
+import dev.hatch.app.core.HttpCancellation
+import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpTransport
 import dev.hatch.app.core.WidgetSurface
+import dev.hatch.app.core.cancelledBy
 import dev.hatch.shell.HostContract
+import dev.hatch.shell.RunningPackage
 import dev.hatch.shell.WidgetReport
 import dev.hatch.shell.WidgetUnits
 import dev.hatch.shell.hostCallExecutor
@@ -45,6 +49,7 @@ fun NshView.apply(setup: EngineSetup) {
 class NativeAppRunner(
     activity: Activity,
     pkg: NshPackage,
+    override val runningPackage: RunningPackage,
     app: AppDescription,
     route: String,
     /** Set for a Desk widget's engine. */
@@ -90,11 +95,21 @@ class NativeAppRunner(
 
     private val bridge: HostBridge
 
+    /** Ends the `hatch.data.events` waits under way. */
+    private val waits = HttpCancellation()
+
     init {
         val scope =
             AppScope.of(app.appId, app.deploymentId ?: "", app.rpcMethods, app.hasData, app.nativeGrants)
                 ?: throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "Not an App id.")
-        bridge = HostBridge(origin, scope, { this.token }, transport, Bridge(), offered = Glances.offered(activity))
+        val changes = transport.cancelledBy(waits)
+        val http =
+            object : HttpTransport by transport {
+                // Only `hatch.data.events` reads lines: it waits, up to half a minute.
+                override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean) =
+                    changes.lines(request, deadlineMillis, line)
+            }
+        bridge = HostBridge(origin, scope, { this.token }, http, Bridge(), offered = Glances.offered(activity))
         val glances = bridge.offered.any(app.nativeGrants::holds)
         try {
             engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget))
@@ -183,9 +198,15 @@ class NativeAppRunner(
         }
     }
 
+    /**
+     * A call under way finishes, though its answer reaches no one: the user
+     * may have closed the App right after they saved in it. Waits for changes
+     * end.
+     */
     override fun stop() {
         if (token == null) return
         token = null
+        waits.cancel()
         release(engine)
         // The engine closes the package it runs.
         engine.destroy()

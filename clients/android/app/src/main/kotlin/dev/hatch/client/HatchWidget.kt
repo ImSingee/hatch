@@ -22,6 +22,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
@@ -91,7 +92,9 @@ class HatchWidget : GlanceAppWidget() {
         provideContent {
             // Followed, not read once: Glance keeps a widget's composition for a while after it drew it.
             val views by host.views.collectAsState()
-            Widget(widget, views[widget])
+            // The host's own words follow the language the user picks, also while the widget is up.
+            val language by HostText.languages.collectAsState()
+            key(language) { Widget(widget, views[widget]) }
         }
     }
 
@@ -110,12 +113,12 @@ class HatchWidget : GlanceAppWidget() {
 private fun Widget(id: Int, view: GlanceWidgetView?) {
     val context = LocalContext.current
     when (view) {
-        null -> Message(context.getString(R.string.widget_choose), null, GlanceConfigActivity.intent(context, id))
-        GlanceWidgetView.Refused -> Message(context.getString(R.string.widget_refused), null, GlanceConfigActivity.intent(context, id))
+        null -> Message(HostText.get(context, R.string.widget_choose), null, GlanceConfigActivity.intent(context, id))
+        GlanceWidgetView.Refused -> Message(HostText.get(context, R.string.widget_refused), null, GlanceConfigActivity.intent(context, id))
         is GlanceWidgetView.SignedOut ->
-            Message(context.getString(R.string.widget_signed_out, InstanceOrigin.displayName(view.origin)), null, GlanceOpenActivity.intent(context, view.origin, null, "sign-in"))
+            Message(HostText.get(context, R.string.widget_signed_out, InstanceOrigin.displayName(view.origin)), null, GlanceOpenActivity.intent(context, view.origin, null, "sign-in"))
         is GlanceWidgetView.Empty ->
-            Message(context.getString(R.string.widget_empty), view.name, open(context, id, view.origin, view.slug, null))
+            Message(HostText.get(context, R.string.widget_empty), view.name, open(context, id, view.origin, view.slug, null))
         is GlanceWidgetView.Shown -> {
             val document = remember(view.document) { GlanceHost.document(view.document) }
             val size = LocalSize.current
@@ -123,7 +126,7 @@ private fun Widget(id: Int, view: GlanceWidgetView?) {
             val source = GlanceActionSource.of(GlanceActionSource.KIND_WIDGET, view.widgetId)
             val intent = open(context, id, view.origin, view.slug, document?.route)
             if (document?.widgetLayout(family) == null || source == null) {
-                Message(context.getString(R.string.widget_empty), view.name, intent)
+                Message(HostText.get(context, R.string.widget_empty), view.name, intent)
             } else {
                 Surface(view.surface, intent) { GlanceContent(document, family.family, view.surface.theme(), view.appId, source, owner = view.owner) }
             }
@@ -260,13 +263,13 @@ class GlanceConfigActivity : ComponentActivity() {
 
     private fun heading() {
         list.removeAllViews()
-        list.addView(text(getString(R.string.widget_choose), 22f, android.R.attr.textColorPrimary).also { ViewCompat.setAccessibilityHeading(it, true) })
+        list.addView(text(HostText.get(this, R.string.widget_choose), 22f, android.R.attr.textColorPrimary).also { ViewCompat.setAccessibilityHeading(it, true) })
     }
 
     private fun show(instances: List<GlanceChoices>) {
         heading()
         if (instances.isEmpty()) {
-            note(getString(R.string.widget_config_signed_out))
+            note(HostText.get(this, R.string.widget_config_signed_out))
             button(R.string.widget_open_hatch) {
                 startActivity(GlanceOpenActivity.intent(this, null, null, "sign-in"))
                 finish()
@@ -281,8 +284,8 @@ class GlanceConfigActivity : ComponentActivity() {
                 list.addView(name)
             }
             when {
-                instance.failed -> note(getString(R.string.widget_config_failed))
-                instance.choices.isEmpty() -> note(getString(R.string.widget_config_none))
+                instance.failed -> note(HostText.get(this, R.string.widget_config_failed))
+                instance.choices.isEmpty() -> note(HostText.get(this, R.string.widget_config_none))
             }
             for (choice in instance.choices) row(choice, instance.detail(choice))
         }
@@ -323,7 +326,7 @@ class GlanceConfigActivity : ComponentActivity() {
 
     private fun button(label: Int, action: () -> Unit) {
         val button = Button(this).apply {
-            setText(label)
+            text = HostText.get(context, label)
             setOnClickListener { action() }
         }
         list.addView(button, LinearLayout.LayoutParams(WRAP, WRAP).apply { marginStart = dp(16); topMargin = dp(8) })

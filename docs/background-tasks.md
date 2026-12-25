@@ -118,7 +118,9 @@ What a run came to:
 - **Skipped** leaves the task due and its failures as they were: no network,
   an instance that does not answer or refuses the session, a package that
   took all the time, no answer from an App that had under 10 s for its run,
-  the system taking its time back, the user opening the App, no free engine.
+  the system taking its time back, the user opening the App, no free engine,
+  a signing key revoked while the App starts or runs (the next run opens the
+  package the instance signed again).
 - The App's list is dropped when the App is archived, deleted (said by the
   platform, not by a proxy), without a live deployment, a native frontend or
   a package the platform can make, without the grant, when its package is

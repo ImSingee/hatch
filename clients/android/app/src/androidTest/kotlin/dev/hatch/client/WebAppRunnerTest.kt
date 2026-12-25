@@ -200,6 +200,7 @@ class WebAppRunnerTest {
         for (status in listOf(302, 303)) {
             instance.answers[WebHandoff.CONSUME_PATH] = Instance.Answer(status, instance.elsewhere)
             assertEquals(LEFT, open(), "$status")
+            assertEquals(AppOpenFailure.PAGE_REFUSED, code)
         }
         assertEquals(emptyList(), instance.asked.filter { it == "/elsewhere" })
         // The WebView sends a POST on (307) without asking.
