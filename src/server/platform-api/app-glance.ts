@@ -39,6 +39,7 @@ export function liveActivityMessage(view: LiveActivityView) {
     startedAt: view.startedAt,
     updatedAt: view.updatedAt,
     endedAt: none(view.endedAt),
+    pushAt: view.pushAt,
   };
 }
 

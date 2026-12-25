@@ -45,8 +45,8 @@ final class HeadlessEnginesTests: XCTestCase {
         }
 
         func start(
-            appId: String, capability: String, params: [String: Any], handlers: [String: HeadlessHostCall],
-            runApp: @escaping HeadlessAppStart, failed: @escaping HeadlessEngineFailure
+            instance: String?, appId: String, capability: String, params: [String: Any],
+            handlers: [String: HeadlessHostCall], runApp: @escaping HeadlessAppStart, failed: @escaping HeadlessEngineFailure
         ) async throws -> HeadlessEngineHandle {
             let engines = self.engines
             let engine = await MainActor.run {
