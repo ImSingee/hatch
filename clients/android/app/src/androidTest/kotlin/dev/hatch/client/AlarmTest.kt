@@ -186,6 +186,26 @@ class AlarmTest {
         assertTrue(!sounds())
     }
 
+    /** Its end could not be written to the App's alarms, so the host rings it again as the process starts: that is no new ring. */
+    @Test
+    fun oneThatRangAlreadyKeepsItsTime() {
+        val shown = Alarms.Shown(tea.first, tea.second, now - 5 * 60_000)
+        ringing.writeText(Json.stringify(listOf(Alarms.encode(shown))))
+        onMain {
+            val alarms = Alarms(app, app.shell)
+            try {
+                alarms.ring(tea.first, tea.second)
+                assertEquals(shown.at, alarms.ringing.value.single().at)
+                // The same alarm, another day.
+                val next = tea.second.copy(record = tea.second.record.copy(next = now + 1))
+                alarms.ring(tea.first, next)
+                assertTrue(alarms.ringing.value.single().at >= now)
+            } finally {
+                alarms.silence(tea.first)
+            }
+        }
+    }
+
     /** Written with nothing in it, one stopped on a full disk would be heard again. */
     @Test
     fun aStoppedOneLeavesNoFile() {
