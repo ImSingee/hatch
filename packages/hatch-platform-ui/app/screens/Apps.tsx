@@ -60,15 +60,17 @@ function stateBadge(app: AppSummary): BadgeProps | undefined {
   }
 }
 
-/** Why an open failed, by the host's code. */
-function openErrorText(code: string): string {
+/** Why the host could not open an App, by its code. */
+function openErrorText(code: string, hostApps: AppsState['hostApps']): string {
   switch (code) {
     case 'not_found':
       return t('apps.error.notFound');
     case 'not_deployed':
       return t('apps.error.notDeployed');
     case 'unsupported_runtime':
-      return platform.os === 'windows'
+      // A host that opens pages of the instance shows the web: then the App
+      // has a frontend that no WebView2 brings.
+      return platform.os === 'windows' && !hostApps?.openPage
         ? t('apps.error.noWebView')
         : t('apps.error.unsupportedRuntime');
     case 'package_unavailable':
@@ -204,7 +206,7 @@ export function Detail(props: {
           <EmptyState
             icon={IconAlertTriangle}
             title={t('apps.openFailedTitle', { name: name() })}
-            description={openErrorText(failure()?.code ?? '')}
+            description={openErrorText(failure()?.code ?? '', hostApps)}
             action={{
               label: t('app.retry'),
               onPress: () => open(untracked(app)),
@@ -305,7 +307,7 @@ export function appActions(
           if (answer && 'error' in answer)
             Toast.error(
               t('apps.openFailedTitle', { name: app.name }),
-              openErrorText(answer.error.code),
+              openErrorText(answer.error.code, state.hostApps),
             );
         })
         .catch((error) =>

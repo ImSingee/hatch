@@ -768,6 +768,26 @@ export type AppRenameView = {
   changed: boolean;
 };
 
+/** `app archive` and `app unarchive`: the App and its status now. */
+export type AppArchiveView = {
+  id: string;
+  slug: string;
+  status: string;
+  changed: boolean;
+};
+
+/** `app delete`: the App that is gone. */
+export type AppDeleteView = { id: string; slug: string; name: string };
+
+function appArchiveView(value: AppArchiveView): AppArchiveView {
+  return {
+    id: value.id,
+    slug: value.slug,
+    status: value.status,
+    changed: value.changed,
+  };
+}
+
 function appAiDefaultView(value: AppAiDefault | undefined) {
   const entry = required(value);
   return {
@@ -1893,6 +1913,14 @@ export function cliClient(transport: Transport) {
           previousSlug: result.previousSlug,
           changed: result.changed,
         };
+      },
+      archive: async (input: { id: string }) =>
+        appArchiveView(await apps.archiveApp(input)),
+      unarchive: async (input: { id: string }) =>
+        appArchiveView(await apps.unarchiveApp(input)),
+      delete: async (input: { id: string }): Promise<AppDeleteView> => {
+        const result = await apps.deleteApp(input);
+        return { id: result.id, slug: result.slug, name: result.name };
       },
       native: {
         list: async (input: { id: string }) =>

@@ -746,7 +746,10 @@ deployment the package names. It has no list of the App's unary methods:
 `hatch.rpc` checks the names and posts to the App's own RPC path, and the
 backend refuses a method it does not serve. The Desk's native widgets run the
 same way, each in an engine of its own that may also make the widget reports.
-`platform.os` is `macos` or `windows`.
+`platform.os` is `macos` or `windows`. On Windows a widget's root draws the
+card's background itself (`WIDGET_ROOT`, `sdk-internal/ui/src/core/mount.tsx`):
+an NSH view in another program is opaque there, and white, since `nsh.json`
+pins `appearance` to light under a dark theme too.
 
 ## Theme
 

@@ -1,0 +1,41 @@
+# The signed App Store archive of the iOS client, built on EAS from the plain
+# Xcode project: the scheme's Archive action (Release), with the app and its
+# extensions signed by the credentials stored on EAS. EAS gives it the build
+# number after the last one it stored for app.hatch.mobile, the Expo app's
+# builds included.
+#
+# .github/workflows/mobile-testflight.yml runs it and submits the build it
+# made; docs/mobile-release.md has the details.
+name: iOS App Store build
+
+on:
+  workflow_dispatch:
+    inputs:
+      message:
+        type: string
+        description: What the build is made from
+        default: iOS client
+
+defaults:
+  tools:
+    node: 26.13.1
+    pnpm: 12.22.0
+
+jobs:
+  build:
+    name: Archive Hatch
+    type: build
+    # Xcode 27.2, as ios-client.yml: the NSH SDK needs its Swift compiler.
+    image: macos-tahoe-26.6-xcode-27.2
+    params:
+      platform: ios
+      builder: xcode
+      distribution: store
+      app_identifier: app.hatch.mobile
+      xcode_project_file: Hatch.xcodeproj
+      xcode_scheme: Hatch
+      message: ${{ inputs.message }}
+    hooks:
+      after_checkout:
+        - name: Prepare Hatch.xcodeproj
+          run: ./scripts/eas-prepare.sh

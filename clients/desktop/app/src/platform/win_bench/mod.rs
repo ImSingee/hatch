@@ -162,7 +162,11 @@ impl Said {
 }
 
 fn bundle(code: &str, id: &str) -> Bundle {
-    let may = serde_json::json!({ "host": ["said"] });
+    may_call(&["said"], code, id)
+}
+
+fn may_call(calls: &[&str], code: &str, id: &str) -> Bundle {
+    let may = serde_json::json!({ "host": calls });
     let may = nsh_core::access::Capabilities::from_json(&may).unwrap();
     let mut bundle = Bundle::source(code.to_owned()).with_app_id(Some(id));
     bundle.policy.declared = Some(may.clone());
@@ -179,6 +183,30 @@ pub fn app(id: &str) -> (AppOptions, HostChannel, Bundle, Said) {
         ..AppOptions::default()
     };
     (options, said.channel(), bundle(INNER, id), said)
+}
+
+/// The options, channel and code of a widget built with `@hatch/ui`
+/// (`scripts/build-test-widget.ts`).
+pub fn widget() -> (AppOptions, HostChannel, Bundle) {
+    const ID: &str = "dev.hatch.test.widget";
+    let built = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../target/test-widget/bundle.js"
+    );
+    let code = std::fs::read_to_string(built)
+        .unwrap_or_else(|e| panic!("run scripts/build-test-widget.ts first: {built}: {e}"));
+    let channel = HostChannel::new();
+    let params = serde_json::json!({ "surface": "widget:beds", "units": { "w": 4, "h": 3 } });
+    channel.set_params(params.as_object().unwrap().clone());
+    let calls = ["hatch.widget.refreshable", "hatch.widget.refreshed"];
+    for call in calls {
+        channel.handle(call, |call| call.resolve(serde_json::json!({ "ok": true })));
+    }
+    let options = AppOptions {
+        app_id: ID.into(),
+        ..AppOptions::default()
+    };
+    (options, channel, may_call(&calls, &code, ID))
 }
 
 /// The main window with the platform UI in it, in front of everything.

@@ -50,7 +50,8 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{CUIAutomation, IUIAutomation};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetCapture, GetFocus, GetKeyState, SetFocus, VK_F6, VK_SHIFT, VK_TAB,
+    GetCapture, GetFocus, GetKeyState, GetLastInputInfo, LASTINPUTINFO, SetFocus, VK_F6, VK_SHIFT,
+    VK_TAB,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -572,7 +573,7 @@ impl Shown {
                 // The Tab that led here goes on to a control of the App's.
                 let tab = Some(WPARAM(VK_TAB.0.into()));
                 SendMessageW(app.hwnd(), WM_KEYDOWN, tab, None);
-                give_back_unused(app.hwnd());
+                give_back_unused(app.hwnd(), 10);
                 true
             },
             Shown::Web(app) => app.focus(direction),
@@ -1425,9 +1426,12 @@ fn leave_by_key(app: HWND) {
 /// window `app` took it, so that the next Tab goes on from the surface. NSH
 /// tells no host, but it tells screen readers: where no control has the
 /// keyboard, the window itself does. Asked from another thread, as Microsoft
-/// says to: this one may have to answer.
-fn give_back_unused(app: HWND) {
+/// says to: this one may have to answer. A press or a key since then may have
+/// given it to a control, so it is asked again, `more` times at most: the
+/// mouse may not rest.
+fn give_back_unused(app: HWND, more: u8) {
     let app = app.0 as isize;
+    let input = last_input();
     std::thread::spawn(move || {
         // SAFETY: COM calls on objects this thread makes, which are gone before
         // it leaves COM.
@@ -1444,6 +1448,9 @@ fn give_back_unused(app: HWND) {
                 let app = HWND(app as *mut _);
                 // SAFETY: plain calls on windows of this thread.
                 if let Some(slot) = slot_of(app).filter(|_| unsafe { GetFocus() } == app) {
+                    if more > 0 && last_input() != input {
+                        return give_back_unused(app, more - 1);
+                    }
                     let _ = unsafe { SetFocus(Some(slot.engine)) };
                 }
             })),
@@ -1451,6 +1458,17 @@ fn give_back_unused(app: HWND) {
             Err(error) => log::warn!("hatch: Tab may end at an App: {error}"),
         }
     });
+}
+
+/// When the user last pressed or moved something.
+fn last_input() -> u32 {
+    let mut last = LASTINPUTINFO {
+        cbSize: size_of::<LASTINPUTINFO>() as u32,
+        dwTime: 0,
+    };
+    // SAFETY: a plain query with a local out value.
+    let _ = unsafe { GetLastInputInfo(&mut last) };
+    last.dwTime
 }
 
 /// The window that is itself what has the keyboard; null where that is

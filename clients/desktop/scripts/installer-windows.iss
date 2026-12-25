@@ -33,6 +33,10 @@ SetupMutex={#AppId}.setup
 ; also one of Windows that only looks at them (the Start menu's was seen, and
 ; CI lost whole machines). `CloseApp` closes the app alone.
 CloseApplications=no
+; Only for what [Run] starts, which is WebView2's setup: that leaves old files
+; of its own to the next start of Windows, and Hatch does not wait for it.
+; Files of Hatch's never wait for one (`restartreplace`).
+RestartIfNeededByRun=no
 ChangesAssociations=yes
 Compression=lzma2/max
 SolidCompression=yes

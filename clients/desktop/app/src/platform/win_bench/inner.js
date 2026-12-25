@@ -1,10 +1,11 @@
-// An App that fills its window with a color and says what it hears.
+// An App that fills its window with a color and says what it hears. Like every
+// App the platform builds, it is `light` whatever the theme (`nsh.json`).
 import { target } from 'nsh:rt';
 import { bindProp, element, prop, setup } from 'nsh:rt';
 import { host, mount, signal } from 'nsh';
 
 target?.('0.11.0');
-setup(null, null, null, null, '{"id":"com.example.inner","name":"inner"}');
+setup(null, null, 'light', null, '{"id":"com.example.inner","name":"inner"}');
 
 mount(() => {
   const color = signal('#0000ff');

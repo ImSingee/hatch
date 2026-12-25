@@ -53,11 +53,12 @@ open -a "clients/desktop/target/bundle/Hatch Next (dev).app" 'hatch-next-dev://a
 ```
 
 On Windows `clients\desktop\scripts\bundle-windows.ps1` (`-Profile dev`) lays
-the app out in a directory of its own: the program and `hatch.json`, which
-names its id as the bundle does on macOS. The released app registers `hatch:`
-for the user at each start (`HKEY_CURRENT_USER\Software\Classes\hatch`), and a
-copy with a profile registers no scheme. The uninstaller takes the key away;
-where the app was only unpacked, deleting it leaves the key: take it away with
+the app out in a directory of its own: the program, `Hatch.png` (the icon of its
+notifications) and `hatch.json`, which names its id as the bundle does on macOS.
+The released app registers `hatch:` for the user at each start
+(`HKEY_CURRENT_USER\Software\Classes\hatch`), and a copy with a profile
+registers no scheme. The uninstaller takes the key away; where the app was only
+unpacked, deleting it leaves the key: take it away with
 `Remove-Item HKCU:\Software\Classes\hatch -Recurse`, or start the copy that
 shall have the links. For the debug build a script registers `hatch-next-dev:`
 (`-Remove` undoes it).
@@ -68,7 +69,9 @@ Start-Process 'hatch-next-dev://agent'
 ```
 
 Checks, as CI runs them (`.github/workflows/desktop-host.yml`, on macOS and
-Windows):
+Windows). On Windows the tests show a widget built with `@hatch/ui`:
+`node_modules/.bin/tsx clients/desktop/scripts/build-test-widget.ts` first, in
+the root of the repository.
 
 ```bash
 cargo fmt --all --check
