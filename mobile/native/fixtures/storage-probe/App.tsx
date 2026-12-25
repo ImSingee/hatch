@@ -1,5 +1,5 @@
 /**
- * Test fixture of the iOS client's tests: engines of one App on one storage
+ * Test fixture of both phone clients' tests: engines of one App on one storage
  * directory, an App on screen and a glance tap's. Each engine saves
  * `host.params.save` under its own key, and reports every entry it sees
  * (through `hatch.nav.setTitle`, a call Hatch grants) once it saved and
