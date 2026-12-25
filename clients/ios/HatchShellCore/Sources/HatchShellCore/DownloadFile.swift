@@ -32,11 +32,12 @@ public enum DownloadFile {
     /// The name a file called `suggested` is saved under: its last component,
     /// without what would hide the file or its real ending, or `download`.
     public static func name(_ suggested: String) -> String {
-        let last = suggested.split(omittingEmptySubsequences: false) { $0 == "/" || $0 == "\\" }.last ?? ""
+        // By scalar: a separator and a combining mark after it are one Character.
+        let last = suggested.unicodeScalars.split(omittingEmptySubsequences: false) { $0 == "/" || $0 == "\\" }.last
         var kept = String.UnicodeScalarView()
-        kept.append(contentsOf: last.unicodeScalars.filter { !unseen($0) })
+        kept.append(contentsOf: (last ?? kept[...]).filter { !unseen($0) })
         let name = String(kept).trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty || name.hasPrefix(".") ? "download" : shortened(name)
+        return name.isEmpty || name.unicodeScalars.first == "." ? "download" : shortened(name)
     }
 
     /// Control characters, and those that change the order the others show in
