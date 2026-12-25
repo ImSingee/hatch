@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.os.Build
@@ -21,6 +22,7 @@ import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.KeptAlarm
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -203,6 +205,40 @@ class AlarmTest {
             } finally {
                 alarms.silence(tea.first)
             }
+        }
+    }
+
+    /** Other apps' music stays paused for the next one, though the one before is still ending. */
+    @Test
+    fun oneThatEndsLateLeavesTheNextTheFocus() {
+        val changes = LinkedBlockingQueue<Int>()
+        // Another client's: what this one is told is what a music app is.
+        val music = instrumentation.context.getSystemService(AudioManager::class.java)
+        val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setOnAudioFocusChangeListener({ changes += it }, Handler(Looper.getMainLooper())).build()
+        assertEquals(AudioManager.AUDIOFOCUS_REQUEST_GRANTED, music.requestAudioFocus(focus))
+        val sound = AlarmSound(app, app.shell.scope)
+        try {
+            // The first has the focus, and still gets its sound ready: that is what ends late.
+            var late = false
+            for (attempt in 1..20) {
+                onMain(sound::start)
+                onMain {
+                    late = !sounds()
+                    sound.stop()
+                    if (late) sound.start()
+                }
+                if (late) break
+                // It sounded already: once more.
+                eventually("the music goes on") { changes.last() == AudioManager.AUDIOFOCUS_GAIN }
+            }
+            assertTrue(late, "one was stopped before it sounded")
+            eventually("it sounds") { sounds() }
+            Thread.sleep(1_000)
+            assertEquals(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, changes.last())
+        } finally {
+            onMain(sound::stop)
+            eventually("the music goes on") { changes.last() == AudioManager.AUDIOFOCUS_GAIN }
+            music.abandonAudioFocusRequest(focus)
         }
     }
 
