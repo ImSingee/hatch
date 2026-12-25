@@ -23,6 +23,7 @@ mount(() => {
   const header = element('view');
   prop(header, 'style', { height: 60, backgroundColor: '#ffff00' });
   prop(header, 'onPress', () => say('header'));
+  prop(header, 'onFileDrop', (e) => say(`files ${e.uris.length}`));
   append(root, header);
   const row = element('view');
   prop(row, 'style', { flex: 1, flexDirection: 'row' });
