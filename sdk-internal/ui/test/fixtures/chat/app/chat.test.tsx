@@ -423,9 +423,18 @@ test('a reply or a question the Markdown reader cannot show keeps its words', as
   expect(app.texts().filter((text) => text === source)).toHaveLength(2);
   await app.press('label:Show deep');
   expect(app.texts().some((text) => text.endsWith('> deep'))).toBe(true);
+  // A text that turns out unreadable as it streams in shows its source soon.
+  await app.press('label:Show definition');
+  await app.waitUntil(
+    () => app.texts().filter((text) => text === source).length === 1,
+  );
+  await app.press('label:Show fails');
+  await app.waitUntil(
+    () => app.texts().filter((text) => text === source).length === 2,
+  );
   // What is not finished may be blank for now: the start of a code block.
   await app.press('label:Show fence');
-  expect(app.shows('text:```')).toBe(false);
+  await app.waitUntil(() => !app.shows('text:```'));
   await app.press('label:Finish');
   await app.press('label:Show comment');
   expect(app.shows('text:<!-- only a note -->')).toBe(true);
