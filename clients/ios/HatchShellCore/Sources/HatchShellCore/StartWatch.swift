@@ -8,8 +8,8 @@ import Foundation
 /// host), or when no `hello` came within `timeout` in front. Time in the
 /// background does not count: iOS starts the app there for a glance tap or a
 /// background refresh and suspends it soon after, with the UI not running.
-/// `failed` is called at most once, on a later turn of the main queue, never inside the engine's
-/// own callback.
+/// `failed` is called at most once, on a later turn of the main queue, never
+/// inside the engine's own callback.
 @MainActor
 public final class StartWatch {
     public nonisolated static let defaultTimeout: TimeInterval = 20

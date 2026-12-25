@@ -82,9 +82,9 @@ App that reads a list, waits for the network and writes the list back in two
 engines at once loses an entry or sends one twice. So a task never starts
 beside an open App or one that is opening. An App the user opens, or whose
 glance button they tap, waits until its task's engine is stopped, and none of
-its other tasks starts in the same window. Glance taps follow the same rule on iOS, with
-two exceptions ([glance.md](glance.md#taps)). Two engines can still meet in
-those, so an App keeps one `Storage` entry per item instead of a list.
+its other tasks starts in the same window. Glance taps follow the same rule on
+iOS, with two exceptions ([glance.md](glance.md#taps)). Two engines can still
+meet in those, so an App keeps one `Storage` entry per item instead of a list.
 
 ## When tasks run
 
@@ -158,8 +158,8 @@ mode) and up to 30 s for it. The client asks for one whenever it goes to the
 background and at the start and end of each, no sooner than the first task is
 due, and for none without tasks. iOS uses up the request when it starts the
 task, so if the lists cannot be read then, the client asks again for 15
-minutes later. When iOS takes the time back, the run is
-saved as skipped before the client calls the work complete.
+minutes later. When iOS takes the time back, the run is saved as skipped
+before the client calls the work complete.
 
 A Simulator never starts one. A Debug build launched there with
 `HATCH_RUN_BACKGROUND_TASKS=1` runs what is due whenever it goes to the

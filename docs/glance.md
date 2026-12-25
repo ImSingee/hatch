@@ -386,8 +386,9 @@ widget's tap came from, where `source` is
   so work the App started but did not await can finish; that is no promise,
   and Apps await their writes before they answer.
 - In the iOS client a tap's engine has the App's own `Storage`, also in the
-  two cases in which it runs beside the open App: NSH gives the engines of one process that name the same
-  directory one set of entries, so neither loses what the other saves. A
+  two cases in which it runs beside the open App: NSH gives the engines of
+  one process that name the same directory one set of entries, so neither
+  loses what the other saves. A
   value that both read, change and write back can still lose one change:
   an App keeps one entry per item instead of a list.
 - Signing out of an instance ends the taps on it whose engines are running
