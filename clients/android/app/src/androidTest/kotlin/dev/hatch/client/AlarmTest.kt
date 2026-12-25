@@ -58,7 +58,7 @@ class AlarmTest {
         onMain { listOf(tea, wake).forEach { app.shell.alarms.silence(it.first) } }
         system.cancel(OTHER)
         // The next test would take one that is still there for its own.
-        eventually("nothing rings") { !sounds() && system.activeNotifications.none { it.notification.channelId == "alarms" } }
+        eventually("nothing rings") { !sounds() && notices().isEmpty() }
     }
 
     private fun onMain(work: () -> Unit) = instrumentation.runOnMainSync(work)
@@ -74,6 +74,15 @@ class AlarmTest {
 
     /** Whether a player with the alarm usage runs, whoever's it is. */
     private fun sounds() = audio.activePlaybackConfigurations.any { it.audioAttributes.usage == AudioAttributes.USAGE_ALARM }
+
+    /**
+     * The ids of the notifications that show what rings. Not the summary the system adds, in the same channel, as the
+     * next one comes before the last is gone: it can stay, and shows nothing.
+     */
+    private fun notices() =
+        system.activeNotifications
+            .filter { it.notification.channelId == "alarms" && it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0 }
+            .map { it.id }
 
     private fun shown(alarm: Pair<AlarmKey, KeptAlarm>, channel: String = "alarms"): Notification? =
         system.activeNotifications.map { it.notification }
@@ -115,12 +124,11 @@ class AlarmTest {
     /** Only a notification that is new lights the screen of a locked phone. */
     @Test
     fun eachRingIsANewNotification() {
-        fun id() = system.activeNotifications.single { it.notification.channelId == "alarms" }.id
         ring(tea)
         eventually("it shows") { shown(tea) != null }
-        val first = id()
+        val first = notices().single()
         ring(tea)
-        eventually("only the new one shows") { system.activeNotifications.count { it.notification.channelId == "alarms" } == 1 && id() != first }
+        eventually("only the new one shows") { notices().singleOrNull().let { it != null && it != first } }
         assertTrue(sounds())
     }
 
