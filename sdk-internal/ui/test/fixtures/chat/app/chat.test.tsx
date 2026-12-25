@@ -186,6 +186,28 @@ test('a disabled composer neither stops nor removes attachments', async () => {
   expect(app.enabled('label:Remove map.png')).toBe(false);
 });
 
+test('a failed attachment comes into view and says all of why', async () => {
+  const app = await open('./strip.tsx', { width: 360, height: 700 });
+  const shown = (name: string) => {
+    const chip = app.layout(`text:${name}`);
+    return Boolean(chip && chip.x >= 0 && chip.x + chip.width <= 360);
+  };
+  await app.waitFor('text:file-0.txt');
+  expect(shown('file-5.txt')).toBe(false);
+  await app.press('Fail the last');
+  await app.waitUntil(() => shown('file-5.txt'));
+  const name = app.layout('text:file-5.txt');
+  const reason = app.layout(
+    'text:Copy this file from the network to your computer first',
+  );
+  if (!name || !reason) throw new Error('no chip');
+  // On more lines than one, inside the window.
+  expect(reason.height).toBeGreaterThan(name.height * 1.5);
+  expect(reason.x + reason.width).toBeLessThanOrEqual(360);
+  await app.press('Fail the first');
+  await app.waitUntil(() => shown('file-0.txt'));
+});
+
 test('ios: a swipe reveals the row actions, a press runs one', async () => {
   const app = await open('./rows.tsx', { platform: 'ios' });
   await app.drag('label:Row 1, A row', { x: -200 });

@@ -95,7 +95,9 @@ export async function runLifecycle(
             }
           : operation === 'rollback'
             ? { version: { type: 'string' } }
-            : {};
+            : operation === 'get'
+              ? { 'by-address': { type: 'boolean' } }
+              : {};
   if (
     operation === 'deploy' &&
     args.some((arg) => arg === '--build' || arg.startsWith('--build='))
@@ -221,7 +223,12 @@ export async function runLifecycle(
     return;
   }
   if (operation === 'get') {
-    output(await api.get({ id: positional[0] }));
+    output(
+      await api.get({
+        id: positional[0],
+        byAddress: values['by-address'] === true,
+      }),
+    );
     return;
   }
   if (operation === 'rollback') {

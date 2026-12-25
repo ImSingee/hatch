@@ -62,6 +62,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     init(host: HatchHost) {
         self.host = host
         super.init(nibName: nil, bundle: nil)
+        carryOverExpoInstances()
         // What a run that stopped was downloading goes.
         _ = downloads
         host.shell = self
@@ -72,6 +73,29 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         }
         network.start(queue: .global(qos: .utility))
     }
+
+    /// A Release build that replaced the Expo app lists the instances that
+    /// app knew, once: the user signs in again without typing an address.
+    /// Before the picker first reads the list, and before the app deletes
+    /// the Expo app's own. A launch that cannot read or keep them (the
+    /// device is locked) leaves it to the next one.
+    private func carryOverExpoInstances() {
+        #if !DEBUG
+            let defaults = UserDefaults.standard
+            guard !defaults.bool(forKey: Self.expoInstancesDone), UIApplication.shared.isProtectedDataAvailable
+            else { return }
+            do {
+                if instances.carryOver(try ExpoSessions.origins(keychain: SecurityKeychain())) {
+                    defaults.set(true, forKey: Self.expoInstancesDone)
+                }
+            } catch {
+                Self.log.error("cannot read the Expo app's instances: \(String(describing: error), privacy: .public)")
+            }
+        #endif
+    }
+
+    /// Set once the Expo app's instances are in the list.
+    static let expoInstancesDone = "expoInstancesCarriedOver"
 
     /// The feed of the central server this build names, if any. Its record
     /// is the app's, not an instance's: removing one keeps it.
@@ -124,7 +148,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         guard case .signedIn(let origin) = role, let apps = host.apps(origin) else { return nil }
         return AppLauncher(
             apps: apps, transport: transport,
-            unauthorized: { [host] in host.expire(origin, token: apps.token) },
+            unauthorized: { [host] in host.refused(origin, token: apps.token) },
             openLink: { [weak self] url in self?.openURL(url) ?? false }, downloads: downloads,
             offered: { [host] in host.glance.offered },
             glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks,
@@ -499,6 +523,10 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         return await UIApplication.shared.open(url)
     }
 
+    func notificationsDeleted(_ ids: Set<String>, from origin: String) {
+        PushController.shared.removeDelivered(for: origin, ids: ids)
+    }
+
     // MARK: - What the host tells the screen
 
     func startSoon(_ role: HostContract.Role) {
@@ -545,9 +573,15 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     }
 
     func download(_ url: URL, from origin: String, token: String) -> Bool {
-        downloads.fetch(url, from: origin, token: token) { [weak self] in
-            self?.host.expire(origin, token: token)
-        }
+        downloads.fetch(url, from: origin, token: token) { [host] in host.refused(origin, token: token) }
+    }
+
+    /// Asks the instance about its session, in the engine that shows
+    /// `origin`. False: no engine shows it.
+    func askedAboutSession(_ origin: String, token: String) -> Bool {
+        guard let engine, engine.role == .signedIn(origin: origin) else { return false }
+        engine.host.refused(token: token)
+        return true
     }
 
     /// Tells the user, over the picker, why the instance did not open.

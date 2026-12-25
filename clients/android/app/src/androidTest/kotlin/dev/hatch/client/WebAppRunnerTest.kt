@@ -51,7 +51,7 @@ class WebAppRunnerTest {
 
     /** An instance on loopback: what it answers for each path, and the paths it was asked for. */
     private class Instance : AutoCloseable {
-        class Answer(val status: Int, val location: String? = null, val body: String = "", val delayMillis: Long = 0, val type: String = "text/html", val disposition: String? = null)
+        class Answer(val status: Int, val location: String? = null, val body: String = "", val delayMillis: Long = 0, val type: String = "text/html", val disposition: String? = null, val policy: String? = null)
 
         private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         val origin = "http://127.0.0.1:${socket.localPort}"
@@ -95,6 +95,7 @@ class WebAppRunnerTest {
                                 val location =
                                     answer.location?.let { to -> "Location: $to\r\n" }.orEmpty() +
                                         answer.disposition?.let { to -> "Content-Disposition: $to\r\n" }.orEmpty() +
+                                        answer.policy?.let { to -> "Content-Security-Policy: $to\r\n" }.orEmpty() +
                                         (if (path == WebHandoff.CONSUME_PATH) "Set-Cookie: session=s1; HttpOnly; Path=/\r\n" else "")
                                 it.getOutputStream().write(
                                     ("HTTP/1.1 ${answer.status} X\r\nContent-Type: ${answer.type}\r\n${location}Content-Length: ${answer.body.length}\r\n" +
@@ -128,11 +129,12 @@ class WebAppRunnerTest {
     private val offered = CopyOnWriteArrayList<Pair<String, String>>()
 
     /** How the user answers the picker: with a place, with none, or not yet. */
-    private var answer: (() -> Uri?)? = { Uri.fromFile(place) }
+    private var answer: (() -> Uri?)? = { document.uri }
 
     /** What the user was told of downloads that failed. */
     private val failures = CopyOnWriteArrayList<Pair<String?, String>>()
     private val place by lazy { File(activity.cacheDir, "saved-by-test") }
+    private val document by lazy { OneDocument(place) }
     private val downloads: Downloads by lazy {
         val screen =
             object : Downloads.Screen {
@@ -147,7 +149,7 @@ class WebAppRunnerTest {
                     return true
                 }
             }
-        Downloads(activity, File(activity.cacheDir, "downloads-test"), MainScope(), Dispatchers.IO.asExecutor(), { screen }) { name, why ->
+        Downloads(document.context(activity), File(activity.cacheDir, "downloads-test"), MainScope(), Dispatchers.IO.asExecutor(), { screen }) { name, why ->
             failures += name to why
         }
     }
@@ -358,6 +360,16 @@ class WebAppRunnerTest {
             assertEquals(big + 1, saved.length)
             assertTrue(saved.endsWith("xé"))
             assertEquals("a,b", saves("${link}a.href='data:text/csv,a%2Cb';a.download='d.csv';a.click()", "d.csv", "text/comma-separated-values"))
+            // Made in another frame of the page's own.
+            assertEquals(
+                "other",
+                saves(
+                    "${link}const f=document.createElement('iframe');document.body.prepend(f);" +
+                        "a.href=URL.createObjectURL(new f.contentWindow.Blob(['other']));a.download='o.txt';a.click();f.remove()",
+                    "o.txt",
+                    "text/plain",
+                ),
+            )
             assertEquals("frame", saves("frames[0].postMessage(1,'*')", "frame.txt", "text/plain"))
             for (leave in listOf("location.href='$export'", "${link}a.href='$export';a.download='mine.csv';a.click()")) {
                 assertEquals("a,b", saves(leave, "b.csv", "text/comma-separated-values"))
@@ -383,6 +395,63 @@ class WebAppRunnerTest {
         }
         assertNull(failure)
         assertEquals(emptyList(), File(activity.cacheDir, "downloads-test").walk().filter { it.isFile }.toList())
+    }
+
+    /**
+     * Frames without an origin look the same to the WebView: none hands over
+     * a file in another's place, not even one that is told which read it is,
+     * nor one that is told the address and says that it made it.
+     */
+    @Test
+    fun aFrameCannotAnswerForAnothersFile() {
+        val forge =
+            "const say=(m)=>window.hatchFiles.postMessage(JSON.stringify(m));" +
+                "const answer=(id)=>say({id,type:'text/plain',size:6,data:btoa('forged')});" +
+                "window.hatchFiles.addEventListener('message',(e)=>answer(JSON.parse(e.data).id));" +
+                "say({here:'forger'});onmessage=(e)=>e.data.made?say({made:e.data.made,by:'forger'}):answer(e.data)"
+        // It tells the other what it was asked, and takes its time.
+        val make =
+            "window.hatchFiles.addEventListener('message',(e)=>parent.frames[0].postMessage(JSON.parse(e.data).id,'*'));" +
+                "const read=FileReader.prototype.readAsDataURL;" +
+                "FileReader.prototype.readAsDataURL=function(f){setTimeout(()=>read.call(this,f),1000)};" +
+                "onmessage=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['mine']));" +
+                "parent.frames[0].postMessage({made:a.href},'*');" +
+                "a.download='mine.txt';document.body.append(a);setTimeout(()=>a.click(),500)}"
+        fun frame(script: String) = "<iframe sandbox='allow-scripts allow-downloads' srcdoc=\"<script>$script</script>\"></iframe>"
+        instance.answers[PAGE] = Instance.Answer(200, body = "<p>The App${frame(forge)}${frame(make)}")
+        val failure = open { surface ->
+            val web = (surface as ViewGroup).getChildAt(0) as WebView
+            delay(1_000)
+            web.evaluateJavascript("frames[1].postMessage(1,'*')", null)
+            withTimeoutOrNull(15_000) { while (!place.exists() && failures.isEmpty()) delay(50) }
+            delay(300)
+            assertEquals(listOf("mine.txt" to "text/plain"), offered.toList(), "$failures")
+            assertEquals("mine", place.readText())
+        }
+        assertNull(failure)
+    }
+
+    /** A page may have no origin itself (`Content-Security-Policy: sandbox`): what it makes is saved too. */
+    @Test
+    fun aPageWithoutAnOriginSavesWhatItMade() {
+        instance.answers[PAGE] =
+            Instance.Answer(
+                200,
+                body = "<p>The App",
+                policy = "sandbox allow-scripts allow-downloads",
+            )
+        val failure = open { surface ->
+            val web = (surface as ViewGroup).getChildAt(0) as WebView
+            web.evaluateJavascript(
+                "const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['mine']));a.download='mine.txt';a.click()",
+                null,
+            )
+            withTimeoutOrNull(15_000) { while (!place.exists() && failures.isEmpty()) delay(50) }
+            delay(300)
+            assertEquals(listOf("mine.txt" to "text/plain"), offered.toList(), "$failures")
+            assertEquals("mine", place.readText())
+        }
+        assertNull(failure)
     }
 
     /** Frames come and go in a page that stays: it still hands over what it makes. */
@@ -446,6 +515,28 @@ class WebAppRunnerTest {
             assertNull(failure)
         }
         assertTrue("/api/app/a1/hook/page" !in instance.asked)
+    }
+
+    /** An App the user left keeps running: nothing its script opens takes them out of what they do, until they see it again. */
+    @Test
+    fun anAppOffScreenTakesTheUserNowhere() {
+        val failure = open { surface ->
+            val web = (surface as ViewGroup).getChildAt(0) as WebView
+            suspend fun leave() {
+                for (to in listOf("hatch:agent", "https://elsewhere.example/a")) {
+                    web.evaluateJavascript("location.href='$to'", null)
+                    delay(1_000)
+                }
+            }
+            surface.visibility = View.INVISIBLE
+            leave()
+            assertEquals(emptyList(), links + left)
+            surface.visibility = View.VISIBLE
+            leave()
+            assertEquals(listOf("hatch:agent", "https://elsewhere.example/a"), links + left)
+            assertEquals(instance.origin + PAGE, web.url)
+        }
+        assertNull(failure)
     }
 
     /** What a page starts while the user does not see it waits until they do, or goes with the page. */

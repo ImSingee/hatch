@@ -140,6 +140,7 @@ public struct WebSurface: Sendable {
             return own == WebHandoff.consumePath || (own != nil && value == completionUrl) ? .load : .block
         }
         if mayBeFile(value) { return .load }
+        if type == .click, let link = instanceLink(value) { return link }
         // Followed links leave the view. Script navigation counts only once
         // the page is showing, so a page cannot send the person away while
         // it loads.
@@ -148,6 +149,22 @@ public struct WebSurface: Sendable {
         switch decision {
         case .load, .block, .expired: return decision
         case .external, .link, .download: return followed ? decision : .block
+        }
+    }
+
+    /// The link that opens another page of the instance, for one the user
+    /// follows in an App: its own view shows only the App. A page that sends
+    /// itself there stays.
+    private func instanceLink(_ value: String) -> Decision? {
+        guard case .app = scope, !isOwnPage(value) else { return nil }
+        switch InstancePages.place(value, origin: origin) {
+        case .screen(let link): return leave(link)
+        case .page:
+            guard let start = value.range(of: "://"),
+                let path = value[start.upperBound...].firstIndex(where: { "/?#".contains($0) })
+            else { return nil }
+            return leave("hatch:" + value[path...])
+        default: return nil
         }
     }
 
@@ -292,6 +309,14 @@ public struct WebSurface: Sendable {
         return decide(value)
     }
 
+    /// Whether the page may send the user elsewhere (`link`, `external`):
+    /// not from a view they do not see, where only a script can have asked.
+    /// A page of the instance that still opens may: they asked for it, and
+    /// its view is not in the UI yet.
+    public func leadsAway(isOnScreen: Bool) -> Bool {
+        isOnScreen || (scope == .pages && !ready)
+    }
+
     /// Whether `value` is a page the view is for: the App's, or one of the
     /// instance's.
     public func isOwnPage(_ value: String) -> Bool {
@@ -318,10 +343,9 @@ public struct WebSurface: Sendable {
     private func leave(_ value: String) -> Decision {
         guard signedIn, let url = externalUrl(value) else { return .block }
         guard value.range(of: "hatch:", options: [.anchored, .caseInsensitive]) != nil else { return .external(url) }
-        // A page the app has no screen for stays where it is: the system
-        // browser has no session there.
+        // A link that leads to no page is not followed: the UI could open nothing.
         guard let link = HatchLinks.parse(url, allowLoopbackHTTP: origin.hasPrefix("http://")),
-            HatchLinks.hasScreen(link.path)
+            HatchLinks.hasScreen(link.path) || InstancePages.opens(link.path, origin: origin)
         else { return .block }
         return .link(url)
     }

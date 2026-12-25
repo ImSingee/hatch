@@ -188,6 +188,17 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
         shell?.startSoon(.picker)
     }
 
+    /// An App's call or open, or a download, was refused `token` with HTTP
+    /// 401. An App's backend or a reverse proxy may have said it, so the
+    /// instance is asked whether the session ended: by the platform UI that
+    /// shows it, or from here for an App a widget's tap runs without one.
+    func refused(_ origin: String, token: String) {
+        if shell?.askedAboutSession(origin, token: token) == true { return }
+        Task {
+            if await instances.confirmsRefusal(origin: origin, token: token) { expire(origin, token: token) }
+        }
+    }
+
     // MARK: - Background tasks
 
     var taskOrigins: [String] { instances.signedInOrigins }

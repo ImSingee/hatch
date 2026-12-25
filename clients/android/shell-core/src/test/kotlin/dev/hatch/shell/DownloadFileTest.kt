@@ -32,6 +32,12 @@ class DownloadFileTest {
         }
     }
 
+    /** A backend may answer any name: it does not hold the app up. */
+    @org.junit.Test(timeout = 5_000)
+    fun aVeryLongNameIsShortenedAtOnce() {
+        assertEquals("a".repeat(DownloadFile.LONGEST - 4) + ".pdf", DownloadFile.name("a".repeat(1_000_000) + ".pdf"))
+    }
+
     @Test
     fun onlyAFileOfTheInstanceIsDownloadedWithTheSession() {
         val origin = "https://a.example.com"

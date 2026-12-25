@@ -27,6 +27,7 @@ import dev.hatch.app.core.HeadlessEngineLauncher
 import dev.hatch.app.core.HeadlessEngineSpec
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.NativeGrants
+import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.PlatformException
 import dev.hatch.app.core.whileUnlocked
 import dev.hatch.app.glance.await
@@ -295,11 +296,11 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
 
         override fun setRoute(route: String) {}
 
-        override fun openApp(slug: String, route: String): Boolean = false
+        override fun openApp(slug: String, route: String) = OpenAppResult.Unavailable
 
         override fun unauthorized() {
             val token = engine.token ?: return
-            main.post { shell.sessionRefused(engine.origin, token) }
+            main.post { shell.appsUnauthorized(engine.origin, token) }
         }
 
         override fun deploymentStale() {}

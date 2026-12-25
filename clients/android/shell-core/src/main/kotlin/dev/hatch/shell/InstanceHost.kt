@@ -276,6 +276,14 @@ class InstanceHost(
         persist()
     }
 
+    /**
+     * Something was refused [token] with HTTP 401, which an App's backend or
+     * a reverse proxy may have said: asks the instance whether it refuses the
+     * token too. False for a token that is not the saved session's.
+     */
+    suspend fun confirmsRefusal(origin: String, token: String): Boolean =
+        session(origin)?.first == token && client.checkSession(origin, token) == InstanceClient.SessionCheck.Refused
+
     /** The instance refused [token]: the session ended. Answers whether it was the saved session. */
     fun expire(origin: String, token: String): Boolean {
         val entry = index(origin)?.let { instances[it] } ?: return false

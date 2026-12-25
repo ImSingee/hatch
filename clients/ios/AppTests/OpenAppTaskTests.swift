@@ -64,7 +64,7 @@ final class OpenAppTaskTests: XCTestCase {
             transport: instance, accountDirectory: directory, cacheRoot: directory, offered: [],
             shell: NativeAppRunner.Shell(
                 themeJSON: { nil }, unauthorized: { ended.append(instance.asked) }, describe: { nil },
-                navigate: { _, _ in }),
+                navigate: { _, _ in .unavailable }),
             tasks: HatchHost.shared.tasks)
         defer { runner.stop() }
         runner.engine.onError = { XCTFail($0) }

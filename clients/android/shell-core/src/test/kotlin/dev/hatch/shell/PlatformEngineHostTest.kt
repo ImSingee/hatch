@@ -503,15 +503,50 @@ class PlatformEngineHostTest {
     fun aRefusedTokenEndsTheSessionOnlyWhenItIsTheSavedOne() = runTest {
         setUp()
         val engine = engine(Role.SignedIn(origin))
+        instance.statusFor["token-1"] = json(401, mapOf("code" to "unauthenticated"))
         // Another token, or another instance, changes nothing.
         engine.answer(HostCall.SessionExpired, mapOf("origin" to origin, "token" to "older"))
         engine.answer(HostCall.SessionExpired, mapOf("origin" to "https://other.example.test", "token" to "token-1"))
-        assertEquals(emptyList(), delegate.started)
+        testScheduler.advanceUntilIdle()
+        assertEquals(emptyList(), http.paths())
         // The origin as the UI writes it, spelled differently.
         engine.answer(HostCall.SessionExpired, mapOf("origin" to "HTTPS://Hatch.Example.test:443", "token" to "token-1"))
+        testScheduler.advanceUntilIdle()
         assertEquals(listOf<Role>(Role.Picker), delegate.started)
         assertNull(instances.sessionAnswer(origin))
         assertEquals(true, (instances.list()["instances"] as List<*>).first().obj()["expired"])
+    }
+
+    /**
+     * An App's backend, or a reverse proxy, may answer 401 too: only what
+     * `AuthService.GetStatus` says ends the session, asked once for the
+     * refusals that come together.
+     */
+    @Test
+    fun aRefusalEndsTheSessionOnlyOnceTheInstanceConfirmsIt() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        val answers =
+            listOf(
+                json(200, mapOf("session" to mapOf("user" to mapOf("id" to "u1", "name" to "Avery", "email" to null)))),
+                HttpResponse(401, body = "<html>Sign in to the proxy</html>".toByteArray()),
+                json(401, mapOf("message" to "no")),
+                HttpResponse(503),
+            )
+        for (answer in answers) {
+            instance.statusFor["token-1"] = answer
+            val before = http.requests.size
+            repeat(3) { engine.refused("token-1") }
+            testScheduler.advanceUntilIdle()
+            assertEquals(before + 1, http.requests.size)
+            assertEquals(emptyList(), delegate.started)
+            assertNotNull(instances.session(origin))
+        }
+        instance.statusFor["token-1"] = json(401, mapOf("code" to "unauthenticated"))
+        engine.refused("token-1")
+        testScheduler.advanceUntilIdle()
+        assertEquals(listOf<Role>(Role.Picker), delegate.started)
+        assertNull(instances.session(origin))
     }
 
     @Test

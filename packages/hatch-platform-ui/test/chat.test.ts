@@ -355,7 +355,7 @@ describe('stored transcript', () => {
         text: 'Plan a trip planner',
         mentions: [],
         files: [{ id: NOTES.id, name: 'notes.txt' }],
-        images: 0,
+        images: [],
       },
       {
         kind: 'steps',
@@ -403,7 +403,7 @@ describe('stored transcript', () => {
         text: 'Change @Trips',
         mentions: [{ id: 'app1', name: 'Trips', slug: 'trips', start: 7 }],
         files: [],
-        images: 0,
+        images: [],
       },
     ]);
   });
@@ -531,6 +531,7 @@ describe('instance answers', () => {
     ).toEqual({
       id: 'c1',
       title: 'Trip planner',
+      appIds: [],
       providerId: null,
       modelId: null,
       thinkingLevel: null,

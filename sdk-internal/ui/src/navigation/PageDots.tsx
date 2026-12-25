@@ -1,6 +1,7 @@
 import { Scroll, View, cleanup, effect, untracked } from 'nsh';
 import type { Bounds, JSX, ScrollRef } from 'nsh';
 import { Each } from '../core/control';
+import { rowScroll } from '../core/row-scroll';
 import { FOCUS_RING, TONE_FILL } from '../core/styles';
 
 export type PageDotsProps = {
@@ -14,34 +15,6 @@ export type PageDotsProps = {
   pageLabel?: (index: number, count: number) => string;
 };
 
-/** The dots' scroll view: it moves a dot to its middle, as far as its
- * content lets it. A view's `reveal` would scroll the page around the
- * dots too. */
-function dotsScroll() {
-  let ref: ScrollRef | undefined;
-  let shown = 0;
-  let content = 0;
-  return {
-    bind(next: ScrollRef) {
-      ref = next;
-    },
-    /** The scroll view's width. */
-    sized(width: number) {
-      shown = width;
-    },
-    /** The row of dots' width. */
-    filled(width: number) {
-      content = width;
-    },
-    center(dot: { x: number; width: number }, animated: boolean) {
-      if (!ref || shown <= 0) return;
-      const most = Math.max(0, content - shown);
-      const x = dot.x + dot.width / 2 - shown / 2;
-      ref.scrollTo({ x: Math.min(most, Math.max(0, x)), animated });
-    },
-  };
-}
-
 /** One dot per page, the current one filled: where you are among pages
  * swiped or picked one at a time, such as dashboards. More dots than fit
  * scroll, and the current one is kept in view. */
@@ -53,7 +26,7 @@ export function PageDots(props: PageDotsProps): JSX.Element {
     props.pageLabel?.(page, count()) ?? `Page ${page + 1} of ${count()}`;
   // Where each dot sits in the row.
   const dots = new Map<number, { x: number; width: number }>();
-  const scroll = dotsScroll();
+  const scroll = rowScroll();
   const reveal = (animated: boolean) =>
     untracked(() => {
       const dot = dots.get(props.index);
