@@ -471,7 +471,8 @@ pub fn the_app_keeps_its_place(mtm: MainThreadMarker) {
     let screen = screen(mtm);
     let place = || surface_id().unwrap();
     screen.ui.send("swap", json!(null));
-    for takes in [Duration::ZERO, PLACE / 2] {
+    // Twice in a row, the second takes longer than one may.
+    for takes in [Duration::ZERO, PLACE * 3 / 5] {
         eprintln!("attached after {takes:?}");
         *screen.attaches.lock().unwrap() = Some(takes);
         let narrow = place();

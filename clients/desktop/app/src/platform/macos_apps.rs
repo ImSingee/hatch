@@ -121,13 +121,13 @@ struct Apps {
     /// The session each view id shows, or is to show once its surface
     /// mounts.
     shows: HashMap<String, String>,
+    /// The App that is full screen and has no place in the platform UI, and
+    /// since when.
+    lost: Option<(String, Instant)>,
 }
 
 thread_local! {
     static APPS: RefCell<Apps> = RefCell::default();
-    /// The App that is full screen and has no place in the platform UI, and
-    /// since when.
-    static LOST: RefCell<Option<(String, Instant)>> = const { RefCell::new(None) };
 }
 
 /// The app quits: every session stops now, on the main thread.
@@ -222,6 +222,8 @@ impl Runner for MacRunner {
             });
             if runs {
                 mount(&view_id);
+                // It may have a place again.
+                uncover_left();
             }
             reply(runs);
         });
@@ -368,6 +370,11 @@ impl Surface {
                 subview.removeFromSuperview();
             }
             report_visible();
+            // Each place that goes has its own moment for the next.
+            APPS.with_borrow_mut(|apps| {
+                let shown = apps.shows.get(&id);
+                apps.lost.take_if(|(session, _)| Some(&*session) == shown);
+            });
             // Once a surface that takes over in the same turn has mounted.
             on_main(|_| {
                 dismiss_left();
@@ -582,7 +589,10 @@ pub(super) fn back_in_place(session: &str, view: &NSView) {
 pub(super) fn covered(covered: bool) {
     #[cfg(test)]
     tests::TOLD.with_borrow_mut(|told| told.push(format!("covered {covered}")));
-    let host = APPS.with_borrow(|apps| apps.host.clone());
+    let host = APPS.with_borrow_mut(|apps| {
+        apps.lost = None;
+        apps.host.clone()
+    });
     if let Some(host) = host.and_then(|host| host.upgrade()) {
         host.apps_covered(covered);
     }
@@ -596,23 +606,25 @@ pub(super) fn covered(covered: bool) {
 fn uncover_left() {
     let covering = macos_fullscreen::covering().map(|(session, _)| session);
     let lost = covering.filter(|session| !has_place(session));
-    let since = LOST
-        .take()
-        .filter(|(session, _)| Some(session) == lost.as_ref());
-    let Some(session) = lost else { return };
-    let Some((_, since)) = since else {
-        LOST.set(Some((session, Instant::now())));
+    let now = Instant::now();
+    let since = APPS.with_borrow_mut(|apps| {
+        let since = apps.lost.take();
+        let session = lost?;
+        let since = since.filter(|(one, _)| *one == session);
+        let begins = since.is_none();
+        let since = since.map_or(now, |(_, since)| since);
+        apps.lost = Some((session, since));
+        Some((begins, since))
+    });
+    let Some((begins, since)) = since else { return };
+    if begins {
         std::thread::spawn(|| {
             std::thread::sleep(PLACE);
             on_main(|_| uncover_left());
         });
-        return;
-    };
-    if since.elapsed() < PLACE {
-        LOST.set(Some((session, since)));
-        return;
+    } else if since.elapsed() >= PLACE {
+        macos_fullscreen::leave(|_| true);
     }
-    macos_fullscreen::leave(|_| true);
 }
 
 /// Whether the platform UI has a place for `session`, which covers it.
