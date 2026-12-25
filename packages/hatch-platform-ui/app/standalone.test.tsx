@@ -371,6 +371,26 @@ test('has a way to Settings wherever the App itself does not show', async () => 
   expect(mac.shows('text:Settings')).toBe(false);
 });
 
+test('says why there is no App in the middle of the screen', async () => {
+  for (const [own, title] of [
+    [null, 'Seed swap isn’t on your instance'],
+    [{ status: 'archived', version: 1 }, 'Seed swap is archived'],
+    [{ status: 'building', version: null }, 'Seed swap is being built'],
+    ['down', 'Could not load Seed swap'],
+  ] as [Listed | 'down', string][]) {
+    const app = await start({
+      own: () => own,
+      phone: { permission: 'prompt' },
+    });
+    await app.waitFor(`text:${title}`);
+    // Its icon is above it, and Settings at the bottom: about the middle,
+    // and so clear of the status bar.
+    const { y } = app.layout(`text:${title}`)!;
+    expect(y).toBeGreaterThan(844 / 3);
+    expect(y).toBeLessThan((844 * 2) / 3);
+  }
+});
+
 test('leaves notifications off that this user turned off', async () => {
   const app = await start({
     phone: { permission: 'granted' },

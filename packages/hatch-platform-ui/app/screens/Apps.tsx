@@ -110,11 +110,13 @@ export function viewOf(state: AppsState, app: AppSummary): string {
 /** What the detail shows of an App, by kind: each kind is built once (a
  * live build would make the host's view again, and attach it again, on
  * every change of any App's session). `bare`: without its own Close row,
- * where the place it shows in has one. */
+ * where the place it shows in has one. `centered`: what it says in the
+ * App's place is in the middle, where nothing is above it. */
 export function Detail(props: {
   app: () => AppSummary;
   actions: AppActions;
   bare?: boolean;
+  centered?: boolean;
 }) {
   const { app } = props;
   const { state, open, close, showAgain, inBrowser } = props.actions;
@@ -266,7 +268,9 @@ export function Detail(props: {
     }
   };
   return (
-    <View class="flex-1 self-stretch">
+    <View
+      class={`flex-1 self-stretch ${props.centered && !view().startsWith('embedded:') ? 'justify-center' : ''}`}
+    >
       <Each of={[view()]}>{(key) => untracked(() => build(key()))}</Each>
     </View>
   );

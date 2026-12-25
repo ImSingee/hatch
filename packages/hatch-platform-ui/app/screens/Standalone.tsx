@@ -11,6 +11,7 @@ import {
   computed,
   effect,
   platform,
+  safeArea,
   untracked,
 } from 'nsh';
 import { t } from 'nsh/i18n';
@@ -289,11 +290,19 @@ export function Standalone(props: {
     if (state.loading()) return 'loading';
     return state.loadFailed() ? 'unreachable' : 'gone';
   };
+  /** Words in the App's place, in the middle and clear of the status bar:
+   * the App itself has the whole screen, and a page its own insets. */
+  const says = () => !appShown() && view() !== 'loading';
   const build = (key: string) => {
     switch (key) {
       case 'app':
         return (
-          <Detail app={() => app() as AppSummary} actions={actions} bare />
+          <Detail
+            app={() => app() as AppSummary}
+            actions={actions}
+            bare
+            centered
+          />
         );
       case 'loading':
         return (
@@ -346,7 +355,10 @@ export function Standalone(props: {
       onOpen={(open) => settings.set(open)}
       appShown={appShown}
     >
-      <View class="flex-1 self-stretch">
+      <View
+        class={`flex-1 self-stretch ${says() ? 'justify-center' : ''}`}
+        style={{ paddingTop: says() ? safeArea().top : 0 }}
+      >
         <Each of={[view()]}>{(key) => untracked(() => build(key()))}</Each>
       </View>
     </WithSettings>
