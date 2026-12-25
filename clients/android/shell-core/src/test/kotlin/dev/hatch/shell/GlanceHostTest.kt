@@ -7,6 +7,7 @@ import kotlin.coroutines.ContinuationInterceptor
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
@@ -99,11 +100,11 @@ class GlanceHostTest {
     private val refused = mutableListOf<String>()
     private var time = 1_800_000_000_000L
 
-    private fun TestScope.host() =
+    private fun TestScope.host(vararg origins: String = arrayOf(ORIGIN)) =
         GlanceHost(
             GlanceFiles(directory),
             backgroundScope,
-            { origin -> session.takeIf { origin == ORIGIN } },
+            { origin -> session.takeIf { origin in origins } },
             { _, _ -> instance },
             system,
             { _, token -> refused += token },
@@ -485,6 +486,46 @@ class GlanceHostTest {
     }
 
     @Test
+    fun `a choice does not bring back what its App may not show any more`() = runTest {
+        widgetApp()
+        val host = host()
+        val choice = host.choices(listOf(ORIGIN)).single().choices.first()
+        // While the chooser was open.
+        instance.app("water", "live-activity", declared = setOf("widget", "live-activity"))
+        host.sync(ORIGIN)
+        assertFalse(host.place(7, choice))
+        instance.apps.remove("water")
+        host.sync(ORIGIN)
+        assertFalse(host.place(7, choice))
+        assertEquals(emptyMap<Int, GlanceWidgetView>(), host.views.value)
+        assertFalse("5 of 8" in kept())
+        // Granted again, it is offered and placed again.
+        widgetApp()
+        host.placeFirst()
+        assertEquals("5 of 8", host.shownText())
+    }
+
+    @Test
+    fun `a widget moved to another instance is never kept for both`() = runTest {
+        widgetApp()
+        val host = host(ORIGIN, OTHER)
+        host.placeFirst()
+        val choice = host.choices(listOf(OTHER)).single().choices.first()
+        val before = directory.listFiles()!!.single()
+        try {
+            // The move stops half way: what is kept for the instance it leaves cannot be changed.
+            assertTrue(before.setWritable(false))
+            assertFailsWith<IOException> { host.place(7, choice) }
+        } finally {
+            before.setWritable(true)
+        }
+        assertEquals(1, kept().split("\"placements\":[{").size - 1)
+        assertTrue(host.place(7, choice))
+        assertEquals(1, kept().split("\"placements\":[{").size - 1)
+        assertEquals(OTHER, host.placement(7)?.first)
+    }
+
+    @Test
     fun `a choice read for one account is not placed for another`() = runTest {
         widgetApp()
         val host = host()
@@ -530,5 +571,6 @@ class GlanceHostTest {
     private companion object {
         const val MINUTE = 60_000L
         const val ORIGIN = "https://hatch.example.test"
+        const val OTHER = "https://other.example.test"
     }
 }

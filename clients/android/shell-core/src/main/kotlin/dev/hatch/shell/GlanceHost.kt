@@ -44,8 +44,11 @@ sealed class GlanceWidgetView {
     ) : GlanceWidgetView()
 }
 
-/** A widget the user can place: an App's, on an instance [account] is signed in to. */
-data class GlanceChoice(val origin: String, val account: String, val app: GlanceApp, val widget: GlanceWidget)
+/**
+ * A widget the user can place: an App's, on an instance [account] is signed
+ * in to. [asked] orders it with the syncs: one that ended later knows better.
+ */
+data class GlanceChoice(val origin: String, val account: String, val app: GlanceApp, val widget: GlanceWidget, val asked: Int)
 
 /** One instance's choices; [failed] when it did not answer. */
 data class GlanceChoices(val origin: String, val choices: List<GlanceChoice>, val failed: Boolean) {
@@ -120,15 +123,24 @@ class GlanceHost(
         /** Whether the last sync read all of it. */
         var complete = false
 
+        /** The Apps a sync found gone, archived or without the widget grant, and when ([clock]) it last did. */
+        val withdrawn = mutableMapOf<String, Int>()
+
         /** One sync at a time; one asked for meanwhile waits, and those asked for after it share that one. */
         val turn = Mutex()
         var waiting: Deferred<GlanceSync>? = null
 
         /** Writes take turns, and each writes what is kept by then. */
         val writing = Mutex()
+
+        /** The last write did not end, or failed: the device may still hold what was there before. */
+        var unsaved = false
     }
 
     private val lines = mutableMapOf<String, Line>()
+
+    /** Counts what is read, to tell which of two answers is the later one. */
+    private var clock = 0
     private val mutableViews = MutableStateFlow<Map<Int, GlanceWidgetView>>(emptyMap())
     private val loading: Deferred<Unit> =
         scope.async {
@@ -180,13 +192,14 @@ class GlanceHost(
 
     private suspend fun choices(origin: String, token: String, account: String): GlanceChoices {
         val source = source(origin, token)
+        val asked = ++clock
         return try {
             val apps = source.apps().filter { !it.archived && it.version != null }
             val found =
                 each(apps) { app ->
                     if (GlanceCapability.WIDGET !in declaredOr(origin, app) { source.grants(app.id).declared }) emptyList()
                     // Empty for an App without the grant.
-                    else source.widgets(app.id).map { GlanceChoice(origin, account, app, it) }
+                    else source.widgets(app.id).map { GlanceChoice(origin, account, app, it, asked) }
                 }
             GlanceChoices(origin, found.flatten().sortedWith(compareBy({ it.app.name.lowercase() }, { it.app.slug })), failed = false)
         } catch (cancelled: CancellationException) {
@@ -201,12 +214,22 @@ class GlanceHost(
     private suspend fun declaredOr(origin: String, app: GlanceApp, read: suspend () -> Set<String>): Set<String> =
         line(origin).state?.declared?.get(app.id)?.takeIf { it.version == app.version }?.capabilities ?: read()
 
-    /** The user chose [choice] for the placed widget [id]. False when the account it was read for is not signed in any more. */
+    /**
+     * The user chose [choice] for the placed widget [id]. False when it does
+     * not hold any more: the account it was read for is not signed in, or
+     * its App was withdrawn since.
+     */
     suspend fun place(id: Int, choice: GlanceChoice): Boolean {
         loaded()
-        val user = session(choice.origin)?.second?.id?.takeIf { it == choice.account } ?: return false
-        val before = lines.filterValues { it.state?.placements?.containsKey(id) == true }.keys
-        for (origin in before - choice.origin) change(origin) { it.without(setOf(id)) }
+        val user = choice.account
+        if (!holds(choice)) return false
+        // Taken from the instance it leaves first, on the device too: one stopped half way is nobody's, never two instances'.
+        for ((origin, line) in lines.toMap() - choice.origin) {
+            val here = line.state?.placements?.containsKey(id) == true
+            if (here) change(origin) { it.without(setOf(id)) }
+            if (here || line.unsaved) save(origin)
+        }
+        if (!holds(choice)) return false
         change(choice.origin) { kept ->
             val state = kept.takeIf { it.user == user } ?: GlanceState(choice.origin, user)
             val content = state.apps[choice.app.id]
@@ -224,11 +247,13 @@ class GlanceHost(
             )
         }
         save(choice.origin)
-        for (origin in before - choice.origin) save(origin)
         // The theme, and anything that changed while the user chose.
         scope.launch { sync(choice.origin) }
         return true
     }
+
+    private fun holds(choice: GlanceChoice): Boolean =
+        session(choice.origin)?.second?.id == choice.account && (line(choice.origin).withdrawn[choice.app.id] ?: 0) < choice.asked
 
     /** The user took these widgets off the home screen. */
     suspend fun remove(ids: Set<Int>) {
@@ -383,6 +408,12 @@ class GlanceHost(
         // Signed out, expired or signed in to another account since it began.
         val current = session(origin)
         if (line.generation != generation || current?.first != token || current.second.id != user.id) return GlanceSync.Done
+        val ended = ++clock
+        for (appId in apps.keys + line.state?.declared?.keys.orEmpty()) {
+            val known = found[appId]
+            // An App that was not asked, or did not answer, was not withdrawn. One that is not live was not asked either.
+            if (known == null || (known is Found.Known && GlanceCapability.WIDGET !in known.held)) line.withdrawn[appId] = ended
+        }
         change(origin) { kept -> (kept.takeIf { it.user == user.id } ?: GlanceState(origin, user.id)).with(apps, found, declared, if (themeRead) surface else kept.surface) }
         try {
             save(origin)
@@ -531,7 +562,9 @@ class GlanceHost(
         val line = line(origin)
         line.writing.withLock {
             val state = line.state
+            line.unsaved = true
             withContext(io) { if (state == null) files.delete(origin) else files.write(state) }
+            line.unsaved = false
         }
     }
 
