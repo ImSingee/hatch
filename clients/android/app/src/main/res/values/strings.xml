@@ -29,4 +29,18 @@
     <string name="retry">Try again</string>
     <string name="live_activities">Live Activities</string>
     <string name="activity_stale">%1$s · Out of date</string>
+    <string name="consent_alarm_title">Allow %1$s to set alarms on this phone?</string>
+    <string name="consent_alarm">They ring aloud at the times it sets, also while Hatch is closed or the phone is silent.</string>
+    <string name="consent_instance">%1$s is an App on %2$s.</string>
+    <string name="consent_yes">Allow</string>
+    <string name="consent_no">Don\'t allow</string>
+    <string name="alarms">Alarms</string>
+    <string name="alarms_missed">Missed alarms</string>
+    <string name="alarm_stop">Stop</string>
+    <string name="alarm_open">Open App</string>
+    <string name="alarm_missed">Missed: %1$s</string>
+    <string name="alarms_silent_title">Alarms can\'t ring</string>
+    <string name="alarms_silent">Apps have set alarms on this phone, but its settings don\'t let Hatch ring them. Allow notifications and alarms for Hatch.</string>
+    <string name="settings">Settings</string>
+    <string name="not_now">Not now</string>
 </resources>

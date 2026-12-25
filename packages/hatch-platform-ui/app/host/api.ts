@@ -10,7 +10,9 @@ import type {
   AppsNavigateEvent,
   AppsOpenRequest,
   AppsOpenResponse,
+  ConsentsWithdrawRequest,
   HelloResponse,
+  HostConsent,
   HostSession,
   InstancesAddResponse,
   InstancesListResponse,
@@ -112,6 +114,14 @@ export interface HostPush {
   /** The user opened a push. One the host sent before anything listened
    * reaches the first listener. */
   onOpened(listener: (event: PushOpenedEvent) => void): () => void;
+}
+
+/** What the device's user allowed the Apps (capability `consents`). */
+export interface HostConsents {
+  list(): Promise<HostConsent[]>;
+  /** Takes it back, with what the App kept on the device by it; whether the
+   * App no longer has it. */
+  withdraw(consent: ConsentsWithdrawRequest): Promise<boolean>;
 }
 
 /** `hatch:` links (capability `links`). */
@@ -230,6 +240,9 @@ export interface HostApi {
   /** Shows the host's open source notices; whether they opened.
    * `null` without `licenses`. */
   readonly showLicenses: (() => Promise<boolean>) | null;
+  /** What the device's user allowed the Apps here; `null` without
+   * `consents`. */
+  readonly consents: HostConsents | null;
   /** The instance picker; `null` in any engine the host did not
    * start for it (no `instances`). */
   readonly instances: HostInstances | null;

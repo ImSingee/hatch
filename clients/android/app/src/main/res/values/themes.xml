@@ -15,5 +15,10 @@
     <!-- Choosing what a home-screen widget shows; dark in values-night. -->
     <style name="Theme.Hatch.Widget" parent="android:Theme.Material.Light.NoActionBar" />
 
+    <!-- An alarm that rings: always dark, since it may light up a dark room. -->
+    <style name="Theme.Hatch.Alarm" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+    </style>
+
     <color name="shell_background">#EDEBE6</color>
 </resources>
