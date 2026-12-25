@@ -4,6 +4,7 @@
 //! the `hatch-desktop` crate and start the engines this core decides on.
 
 pub mod announcements;
+pub mod applications;
 pub mod apps;
 pub mod chunks;
 pub mod contract;

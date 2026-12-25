@@ -66,7 +66,7 @@ final class RuntimePartsTests: XCTestCase {
                 appId: "parts-probe", slug: "parts-probe", name: "Parts probe", runtime: "native",
                 packageBuild: Int(package.build), deploymentId: "d1", rpcMethods: [:], hasData: true),
             route: "", origin: XCTUnwrap(URL(string: "https://hatch.example.test")), token: "test",
-            transport: network, accountDirectory: directory, cacheRoot: directory, shell: shell)
+            transport: network, accountDirectory: directory, cacheRoot: directory, offered: [], shell: shell)
         defer { runner.stop() }
         runner.engine.onError = { probe.failure = $0 }
         // An engine runs while its view is in a window.

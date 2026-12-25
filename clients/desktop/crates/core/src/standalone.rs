@@ -40,9 +40,7 @@ impl StandaloneApp {
     /// bundle id `owner`: the same each time it is made, and another one for
     /// another App, instance or Hatch.
     pub fn bundle_id(&self, owner: &str) -> String {
-        let digest = Sha256::digest(format!("{}\n{}", self.origin, self.id));
-        let digits: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
-        format!("{owner}{INFIX}{}", &digits[..DIGITS])
+        bundle_id(owner, &self.origin, &self.id)
     }
 
     /// Whether `link` opens in this application: this App, under the slug it
@@ -52,6 +50,13 @@ impl StandaloneApp {
         link.instance.as_ref().is_none_or(|on| *on == self.origin)
             && links::app_slug(&link.path).is_some_and(|slug| slug == now.unwrap_or(&self.slug))
     }
+}
+
+/// [`StandaloneApp::bundle_id`] of App `id` of `origin`.
+pub fn bundle_id(owner: &str, origin: &str, id: &str) -> String {
+    let digest = Sha256::digest(format!("{origin}\n{id}"));
+    let digits: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+    format!("{owner}{INFIX}{}", &digits[..DIGITS])
 }
 
 /// The bundle id of the Hatch the application `id` belongs to; `None` for

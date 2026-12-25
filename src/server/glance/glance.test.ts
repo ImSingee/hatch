@@ -1,5 +1,5 @@
 /**
- * Widgets and Live Activities from an App backend: the grant gate, the
+ * Widgets, menu bar items and Live Activities from an App backend: the grant gate, the
  * pushes as Apple receives them, token rotation and the payload bound.
  */
 import { generateKeyPairSync } from 'node:crypto';
@@ -42,6 +42,9 @@ const { db, schema } = await import('~/db');
 const { hatchSignature } = await import('~server/secrets');
 const { handleGlanceRequest } = await import('../apps/runtime-api/glance');
 const glance = await import('./service');
+const { subscribePlatformEvents } = await import('../platform-events');
+const { grantNativeCapability, revokeNativeCapability } =
+  await import('../apps/native/grants');
 const { liveActivityPayload } = await import('./payload');
 const { closeApnsSessions } = await import('../notifications/apns/client');
 const { createApnsCredential } = await import('../notifications/apns/store');
@@ -234,6 +237,7 @@ const widgetInput = {
 beforeEach(async () => {
   await db.delete(schema.appLiveActivities);
   await db.delete(schema.appGlanceWidgets);
+  await db.delete(schema.appMenuBarItems);
   await db.delete(schema.appNativeGrants);
   await db.delete(schema.deployments);
   await db.delete(schema.apps);
@@ -570,6 +574,105 @@ describe('the App glance endpoints', () => {
     };
     expect(body.error.code).toBe('GLANCE_INVALID_DOCUMENT');
     expect(body.error.message).toContain('layouts.small.type');
+  });
+});
+
+describe('the menu bar item', () => {
+  const document = fixture(
+    '../../../../packages/hatch-platform-api/fixtures/menu-bar.json',
+  );
+  const { v: _v, ...input } = document;
+  const listed = async () =>
+    (await glance.listMenuBarItems()).map((item) => item.appId);
+
+  it('is one per App, replaced whole, and told of only when it changed', async () => {
+    await seed(['menu-bar'], ['menu-bar']);
+    const events: unknown[] = [];
+    const unsubscribe = subscribePlatformEvents((event) => events.push(event));
+    try {
+      const stored = await call('menu-bar/update', input);
+      expect(stored.status).toBe(200);
+      const [item] = await glance.listMenuBarItems({ appId: APP });
+      expect(item).toMatchObject({
+        appId: APP,
+        slug: APP,
+        name: 'Glance App',
+        document,
+      });
+      expect(await stored.json()).toEqual({
+        item: { updatedAt: item.updatedAt },
+      });
+      expect(events).toEqual([{ type: 'menu-bar.updated', appId: APP }]);
+
+      // The same item again: no host reads anything.
+      const again = await call('menu-bar/update', input);
+      expect(await again.json()).toEqual({
+        item: { updatedAt: item.updatedAt },
+      });
+      expect(events).toHaveLength(1);
+
+      const next = { layouts: { bar: { type: 'text', text: '6' } } };
+      expect((await call('menu-bar/update', next)).status).toBe(200);
+      expect(events).toHaveLength(2);
+      const [changed] = await glance.listMenuBarItems();
+      expect(changed.document).toEqual({ v: 1, ...next });
+
+      const removed = await call('menu-bar/remove', {});
+      expect(await removed.json()).toEqual({ removed: true });
+      expect(events).toHaveLength(3);
+      const none = await call('menu-bar/remove', {});
+      expect(await none.json()).toEqual({ removed: false });
+      expect(events).toHaveLength(3);
+      expect(await listed()).toEqual([]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('is listed only while its App may have one, first granted first', async () => {
+    await seed(['menu-bar'], ['menu-bar']);
+    const OTHER = 'a-later-app';
+    await seedApp(OTHER, 'other-secret', ['menu-bar'], []);
+    await db.insert(schema.appNativeGrants).values({
+      appId: OTHER,
+      capability: 'menu-bar',
+      grantedBy: 'agent',
+      grantedAt: new Date(Date.now() + 60_000),
+    });
+    await call('menu-bar/update', input);
+    await call('menu-bar/update', input, 'other-secret', OTHER);
+    expect(await listed()).toEqual([APP, OTHER]);
+
+    // Revoked, told of, and back with its document once granted again.
+    const events: unknown[] = [];
+    const unsubscribe = subscribePlatformEvents((event) => events.push(event));
+    await revokeNativeCapability(APP, 'menu-bar');
+    expect(await listed()).toEqual([OTHER]);
+    await revokeNativeCapability(APP, 'menu-bar');
+    expect(events).toEqual([{ type: 'apps.updated' }]);
+    await grantNativeCapability(APP, 'menu-bar', undefined, { kind: 'agent' });
+    unsubscribe();
+    expect(events).toEqual([
+      { type: 'apps.updated' },
+      { type: 'apps.updated' },
+    ]);
+    expect((await listed()).sort()).toEqual([OTHER, APP]);
+
+    await archive(OTHER);
+    expect(await listed()).toEqual([APP]);
+    // A redeploy that no longer declares it.
+    await db.update(schema.deployments).set({
+      manifestNormalized: {
+        id: APP,
+        name: 'Glance App',
+        app: { runtime: 'native', native: [] },
+        backend: { entry: 'backend/main.ts' },
+      },
+    });
+    expect(await listed()).toEqual([]);
+    expect(await errorOf(await call('menu-bar/update', input))).toBe(
+      'GLANCE_NOT_GRANTED',
+    );
   });
 });
 
@@ -912,6 +1015,46 @@ describe('Live Activities', () => {
       .activities;
     expect(listed.updatedAt).toBe(changedAt.toISOString());
     expect(listed.endedAt).toBe(changedAt.toISOString());
+  });
+
+  it('list an activity with the time its last push carried', async () => {
+    await seed(['live-activity'], ['live-activity']);
+    const start = new Date('2026-12-07T10:00:00Z');
+    const fixed = { ...deps, now: () => start };
+    const { activity } = await glance.startLiveActivity(
+      APP,
+      startInput(),
+      fixed,
+    );
+    const register = (at: Date) =>
+      glance.registerLiveActivityToken(
+        's1',
+        { activityId: activity.id, token: TOKEN.a },
+        { ...deps, now: () => at },
+      );
+    const pushed = () => JSON.parse(pushes.at(-1)!.payload).aps.timestamp;
+    const listed = async (at: Date) => {
+      const { activities } = await glance.listLiveActivities(APP, {}, at);
+      return new Date(activities[0].pushAt).getTime() / 1000;
+    };
+    await register(start);
+    // Several changes within one second run ahead of the clock.
+    for (const eta of ['3 min', '2 min', '1 min']) {
+      await glance.updateLiveActivity(
+        APP,
+        { id: activity.id, data: { ...DELIVERY.data, eta } },
+        fixed,
+      );
+      expect(await listed(start)).toBe(pushed());
+    }
+    expect(await listed(start)).toBe(start.getTime() / 1000 + 3);
+    await glance.endLiveActivity(APP, { id: activity.id }, fixed);
+    expect(await listed(start)).toBe(pushed());
+    // A token that comes late gets the end as of then.
+    const late = new Date(start.getTime() + 3600_000);
+    await register(late);
+    expect(pushed()).toBe(late.getTime() / 1000);
+    expect(await listed(late)).toBe(pushed());
   });
 
   it('catch up a token after an update in the same millisecond as the start', async () => {

@@ -692,6 +692,116 @@ test("shows an App's details from the Apps list", async () => {
   await app.waitFor('text:Seed swap is open in its own window');
 });
 
+test('makes an application of one App, makes it again and removes it', async () => {
+  const { network } = instance();
+  let made = false;
+  let trouble: string | null = null;
+  const failing = () =>
+    trouble ? { error: { code: trouble, message: 'For the log.' } } : null;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 1100,
+    network,
+    host: host([...ALL, 'standalone'], {
+      'hatch.host.standalone.get': () => ({ made }),
+      'hatch.host.standalone.create': () => {
+        const failed = failing();
+        if (failed) return failed;
+        made = true;
+        return { made };
+      },
+      'hatch.host.standalone.open': () => ({ opened: made }),
+      'hatch.host.standalone.remove': () => {
+        const failed = failing();
+        if (failed) return failed;
+        made = false;
+        return { signedOut: false };
+      },
+    }),
+  });
+  await app.press('label:Apps');
+  await app.rightClick('text:Seed swap');
+  await app.press('label:App details');
+
+  trouble = 'not_deployed';
+  await app.press('text:Create an application');
+  await app.waitFor('text:The App has nothing deployed to open');
+  expect(app.shows('text:For the log.')).toBe(false);
+  trouble = null;
+  await app.press('text:Create an application');
+  await app.waitFor(
+    'text:Seed swap is in the Applications folder of your home folder',
+  );
+  await app.press('text:Open the application');
+  await app.waitUntil(() => calls(app, 'standalone.open').length === 1);
+  expect(calls(app, 'standalone.open')[0]?.data).toEqual({ appId: 'a2' });
+
+  await app.press('text:Create it again');
+  await app.waitFor('text:The application is up to date');
+
+  await app.press('text:Remove the application');
+  await app.press('label:Cancel');
+  expect(calls(app, 'standalone.remove')).toHaveLength(0);
+  trouble = 'running';
+  await app.press('text:Remove the application');
+  await app.press('label:Remove');
+  await app.waitFor('text:It is still open. Quit it, then try again');
+  trouble = null;
+  await app.press('text:Remove the application');
+  await app.press('label:Remove');
+  // The host could not end its session: the user hears where to.
+  await app.waitFor(
+    'text:Its sign-in is still valid. End it on the web, in Settings › Account',
+  );
+  await app.waitFor('text:Create an application');
+});
+
+test('removes the application of an App that is gone', async () => {
+  const { network } = instance();
+  let made = true;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: host([...ALL, 'links', 'standalone'], {
+      'hatch.host.standalone.get': () => ({ made }),
+      'hatch.host.standalone.remove': () => {
+        made = false;
+        return { signedOut: true };
+      },
+    }),
+  });
+  // Show in Hatch, in the application itself.
+  await app.host.send('hatch.host.link.open', { path: '/app/gone1/manage' });
+  await app.waitFor('text:Could not load this App');
+  await app.press('text:Remove the application');
+  await app.waitFor('text:Remove this application?');
+  await app.press('label:Remove');
+  await app.waitUntil(() => !app.shows('text:On this Mac'));
+  expect(calls(app, 'standalone.remove')[0]?.data).toEqual({ appId: 'gone1' });
+});
+
+test('offers no application of an App that does not open', async () => {
+  const { network } = instance();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 1100,
+    network,
+    host: host([...ALL, 'standalone'], {
+      'hatch.host.standalone.get': { made: false },
+    }),
+  });
+  await app.press('label:Apps');
+  await app.rightClick('text:Plot planner');
+  await app.press('label:App details');
+  await app.waitFor('text:plot-planner · a3');
+  await app.waitUntil(() => calls(app, 'standalone.get').length === 1);
+  expect(app.shows('text:On this Mac')).toBe(false);
+});
+
 test('opens an App with nothing deployed from its details, where Apps says why', async () => {
   const { network } = instance();
   const app = await open('./main.tsx', {

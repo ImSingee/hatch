@@ -83,7 +83,7 @@
                 } minimal: {
                     view(.minimal)
                 }
-                .widgetURL(context.state.route.flatMap(routeURL))
+                .widgetURL(routeURL(context.state.route ?? ""))
             }
         }
     #endif

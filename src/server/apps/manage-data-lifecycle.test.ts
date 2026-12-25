@@ -71,6 +71,7 @@ vi.mock('./native/packages', () => ({
 }));
 
 vi.mock('~agent/paths', () => ({
+  BUILD_WORK_DIR: '/workspace/build-work',
   appArtifactsDir: (id: string) => `/workspace/artifacts/${id}`,
   appBuildDir: (id: string) => `/workspace/build/${id}`,
   appRepoDir: (id: string) => `/workspace/repos/${id}`,
@@ -834,6 +835,48 @@ describe('App Data lifecycle recovery', () => {
     expect(mocks.publishPlatformEvent).not.toHaveBeenCalled();
   });
 
+  it('says that the Apps changed when a rollback restores an archived App', async () => {
+    const app = {
+      id: APP_ID,
+      name: 'Example',
+      status: 'deployed',
+      currentDeploymentId: TARGET_DEPLOYMENT_ID,
+      capabilities: { dataTable: false, backend: false },
+      backendMode: 'serverless',
+      manifest: {},
+      dataDbName: null,
+      dataSchemaHash: null,
+      dataActivationId: null,
+    };
+    // Archived after the rollback began and before its transaction.
+    mocks.findApp
+      .mockResolvedValue({ ...app, status: 'archived' })
+      .mockResolvedValueOnce(app);
+    mocks.findDeployment.mockResolvedValue({
+      id: TARGET_DEPLOYMENT_ID,
+      appId: APP_ID,
+      version: 1,
+      status: 'deployed',
+      sourceTag: 'deploy/v1',
+      manifestNormalized: {
+        name: 'Example',
+        capabilities: { dataTable: false, backend: false },
+        backendMode: 'serverless',
+      },
+      dataSchemaHash: null,
+    });
+
+    await rollbackApp(APP_ID, TARGET_DEPLOYMENT_ID);
+
+    expect(mocks.updates).toContainEqual(
+      expect.objectContaining({ status: 'deployed' }),
+    );
+    // The same deployment, so nothing else tells an open desk.
+    expect(mocks.publishPlatformEvent.mock.calls).toEqual([
+      [{ type: 'apps.updated' }],
+    ]);
+  });
+
   it('does not publish when rollback keeps the same deployment revision', async () => {
     mocks.findApp.mockResolvedValue({
       id: APP_ID,
@@ -936,6 +979,7 @@ describe('App Data lifecycle recovery', () => {
 
     await expect(setAppArchived(APP_ID, true)).resolves.toEqual({
       status: 'archived',
+      changed: true,
     });
 
     expect(mocks.events).toEqual([
@@ -946,6 +990,10 @@ describe('App Data lifecycle recovery', () => {
     ]);
     expect(mocks.updates).toContainEqual({ status: 'archived' });
     expect(mocks.killApp).toHaveBeenCalledWith(APP_ID);
+    // Open desks and hosts re-read their Apps.
+    expect(mocks.publishPlatformEvent.mock.calls).toEqual([
+      [{ type: 'apps.updated' }],
+    ]);
   });
 
   it('serializes deletion and preserves the row when Data DB drop fails', async () => {
@@ -973,6 +1021,10 @@ describe('App Data lifecycle recovery', () => {
     ]);
     expect(mocks.deleteRow).not.toHaveBeenCalled();
     expect(mocks.updates).toContainEqual({ status: 'archived' });
+    // Out of use though not deleted: said once.
+    expect(mocks.publishPlatformEvent.mock.calls).toEqual([
+      [{ type: 'apps.updated' }],
+    ]);
   });
 
   it('drops a reserved Data DB before deleting its App row', async () => {
@@ -993,6 +1045,11 @@ describe('App Data lifecycle recovery', () => {
     ]);
     expect(mocks.dropAppDataDatabase).toHaveBeenCalledOnce();
     expect(mocks.deleteRow).toHaveBeenCalledOnce();
+    // Archived first, then gone.
+    expect(mocks.publishPlatformEvent.mock.calls).toEqual([
+      [{ type: 'apps.updated' }],
+      [{ type: 'apps.updated' }],
+    ]);
   });
 
   it('deletes Platform state without touching conversation workspaces', async () => {

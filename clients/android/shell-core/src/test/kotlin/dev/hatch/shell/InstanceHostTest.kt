@@ -292,6 +292,45 @@ class InstanceHostTest {
         assertEquals(Role.Picker, host.launchRole)
     }
 
+    /** What the last user chose goes with the session, whatever becomes of the sign-in that dropped it. */
+    @Test
+    fun saysThatASessionIsGoneThoughTheSignInThatDroppedItIsCancelled() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        storage.refusesTokens = true
+        val heard = mutableListOf<Boolean>()
+        delegate.onSignedOut = { heard += host.anySignedIn }
+        instance.onRevoke = { host.cancelSignIn() }
+        instance.polls.add(json(200, mapOf("access_token" to "token-2")))
+        host.beginSignIn(origin)
+        host.settled()
+        assertEquals(1, delegate.ended.size, "the cancelled sign-in ends without a word")
+        assertEquals(listOf(false), heard)
+    }
+
+    /**
+     * An App a widget's tap runs without a window may be refused by its own
+     * backend: only the instance's word counts, and only of this session.
+     */
+    @Test
+    fun onlyTheInstanceConfirmsARefusal() = runTest {
+        val host = host()
+        host.add(origin)
+        instance.polls.add(json(200, mapOf("access_token" to "token-1")))
+        signIn(host)
+        assertFalse(host.confirmsRefusal(origin, "token-1"))
+        instance.statusFor["token-1"] = HttpResponse(401, body = "<html>Sign in to the proxy</html>".toByteArray())
+        assertFalse(host.confirmsRefusal(origin, "token-1"))
+        for (token in listOf("token-0", "token-1")) {
+            instance.statusFor[token] = json(401, mapOf("code" to "unauthenticated"))
+        }
+        assertFalse(host.confirmsRefusal(origin, "token-0"))
+        assertTrue(host.confirmsRefusal(origin, "token-1"))
+        assertNotNull(host.session(origin))
+    }
+
     @Test
     fun aSessionTheInstanceRefusedSendsThePickerAndRemovalSignsOut() = runTest {
         val host = host()

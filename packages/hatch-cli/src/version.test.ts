@@ -95,6 +95,8 @@ it('advertises implemented invocation and data commands in binary text and JSON 
     'app data-table query',
     'app data-table mutate',
     'app data-table sql',
+    'app data-table delete-database',
+    'app db delete',
     'app db query',
     'app invoke backend',
     'app invoke webhook',

@@ -143,6 +143,9 @@ hatch app deployments logs <id-or-slug> <deployment-id> --follow
 hatch app deployments cancel <id-or-slug> <deployment-id> --yes --json
 hatch app rollback <id-or-slug> --version 1 --json
 hatch app rename <id-or-slug> --slug <new-slug> --json
+hatch app archive <id-or-slug> --json
+hatch app unarchive <id-or-slug> --json
+hatch app delete <id-or-slug> --delete-all-data --json
 ```
 
 `--workdir` resolves relative checkout paths (default cwd); no `chdir` to the
@@ -277,6 +280,24 @@ is rejected with `workspace_instance_mismatch`.
   letters, digits and hyphens, starting with a letter or digit) exit 2 with
   `invalid_arguments` before any request. A slug another App holds exits 6
   with `APP_SLUG_TAKEN`.
+- **Archive:** `app archive <id-or-slug>` takes an App out of use and keeps
+  everything it has; `app unarchive <id-or-slug>` brings it back at its
+  current deployment (`AppService/ArchiveApp`, `UnarchiveApp`, as the manage
+  page does). Unarchiving does not start the backend: the next request does,
+  or `app backend start`. Deploying or rolling back an archived App also
+  brings it back. Output: `{id, slug, status, changed}`; `changed` is false
+  when the App already was in that state.
+- **Delete:** `app delete <id-or-slug> --delete-all-data` permanently removes
+  the App with its source, deployments, databases and stored files
+  (`AppService/DeleteApp`); `hatch help app delete` lists everything that goes
+  and what stays. Without the flag, also with `--yes`, it exits 2 before any
+  request. The App is archived first; when its Data Table database cannot be
+  dropped the command fails, the App stays archived and the command can be
+  run again. Output: `{id, slug, name}` of the deleted App.
+
+  All three wait for a release in progress, so `--timeout` defaults to 300s.
+  After `outcome_unknown` run `app get <id>`: `NOT_FOUND` means the App was
+  deleted, otherwise `status` tells whether it is archived.
 
 ### Plain Git
 
@@ -480,7 +501,8 @@ description); follow a group's `path` to list its commands.
 `--json` writes a single JSON result or `{ok:false,error:{code,message}}` to
 stdout; progress/device instructions use stderr. Branch on code, not prose.
 Secrets are redacted; raw exception/auth response diagnostics are not printed.
-Auth timeout defaults: login 600s, status/logout 15s; lifecycle requests 30s,
+Auth timeout defaults: login 600s, status/logout 15s; lifecycle requests 30s
+(300s for `app archive`, `unarchive` and `delete`),
 push and deploy 600s. Git source transfers in `clone` / `update` get 300s by
 default and exactly `--timeout` when it is given. `--timeout` accepts at most
 3600s; subprocess preparation is bounded. Git transfer errors: `non_fast_forward` (6), `git_remote_not_found`
@@ -532,7 +554,22 @@ hatch app data-table query <id> --file ./query.json --json
 hatch app data-table mutate <id> --file ./mutations.json --json
 hatch app data-table sql <id> --file ./query.sql --statement-timeout-ms 30000 --json
 hatch app db query <id> --file ./query.sql --json
+hatch app data-table delete-database <id-or-slug> --delete-table-data --json
+hatch app db delete <id-or-slug> --delete-sql-data --json
 ```
+
+`data-table delete-database` and `db delete` permanently delete a database the
+App no longer uses and keep the App. Each needs its own flag; without it, also
+with `--yes`, the command exits 2 before any request. While the live version
+has the capability on they answer `CONFLICT` (exit 6). Afterwards an earlier
+version that needs the database cannot be restored with `app rollback`, and
+turning the capability on again starts with an empty database. Without a SQL
+database `db query` and `db delete` answer `APP_DATABASE_NOT_PROVISIONED`
+(exit 6). The other `data-table` commands answer `NOT_FOUND` (exit 5) as soon
+as the capability is off, also while the database is retained. Output:
+`{id, slug, database, contents}`, where `contents` has the `sizeBytes` and the
+`tables` that were there, or is `null` when that could not be read.
+`--timeout` defaults to 300s.
 
 KV set reads raw UTF-8 (including empty strings and trailing whitespace), up to
 64 KiB. Omitting the secret option preserves an existing flag; `--no-secret`
@@ -592,6 +629,23 @@ and prints `canceled: false` with the final status for a finished run.
 App webhook and every task webhook accept, and prints `{ appId, secret }`
 once; callers using the previous secret are rejected from then on. It answers
 `CONFLICT` when the App has neither the App webhook nor a task webhook.
+
+## App cron jobs
+
+```sh
+hatch app cron run <id-or-slug> <job> --json
+hatch app cron runs <id-or-slug> --job <job> --limit 50 --cursor '<nextCursor>' --json
+```
+
+These are the jobs of the manifest's `cron` list; `app get --json` lists them
+with their next run in `ops.cron.jobs`. Task schedules belong to `app task`.
+`run` waits for the backend and prints the recorded run: `id`, `job`,
+`trigger` (`manual` or `scheduled`), `ok`, `status` (the HTTP status, `null`
+without an answer), `target`, `detail` (up to 1000 characters of the answer, or
+why there was none), `durationMs` and `createdAt`. A failed run exits 6 with
+`cron_run_failed` and carries the run in `error.details.run`. `--timeout`
+defaults to 360s; after `outcome_unknown` look at `runs` before running the job
+again. `runs` lists newest first and goes back 30 days.
 
 ## App backend runtime
 
@@ -938,34 +992,44 @@ declare it), `APP_NOT_DEPLOYED` and `APP_NOT_NATIVE` exit 6;
 `NATIVE_CAPABILITY_PARAMS_NOT_DECLARED` (params beyond the declared ones) and
 `NATIVE_CAPABILITY_UNKNOWN` exit 2.
 
-## App widgets and Live Activities
+## App widgets, menu bar item and Live Activities
 
 ```sh
 hatch app glance widgets my-app --json
+hatch app glance menu-bar my-app --json
 hatch app glance activities my-app --state all --limit 20 --json
 hatch app glance end my-app <activity-id>
 ```
 
-A native App's backend stores home-screen widget layouts and starts,
-updates and ends Live Activities with `@hatch/app/glance`, once it declares
-the `widget` or `live-activity` native capability and it is granted (see
+A native App's backend stores home-screen widget layouts and a macOS menu
+bar item, and starts, updates and ends Live Activities with
+`@hatch/app/glance`, once it declares the `widget`, `menu-bar` or
+`live-activity` native capability and it is granted (see
 `docs/glance.md`). These commands are the operator's view.
 
-`app glance widgets` prints `{ appId, widgets, nextCursor }` in widget id
-order; each widget has `widgetId`, `document` (the glance document devices
-draw: `v`, `layouts` per size, `data`, `route`) and `updatedAt`. The list
-is empty while the App is archived or its `widget` grant is not in effect;
-the layouts are kept and listed again once it is. `app glance activities` prints
-`{ activities, nextCursor }`, newest first; each activity has `id`, `key`,
-`state` (`active` or `ended`; iOS ends an activity 8 hours after it started),
-`document`, `staleAt`, `relevance`, `dismissAt`, `startedAt`, `updatedAt` and
-`endedAt`. `--state` defaults to `active` (`all` lists both). Both lists
-page: pass `nextCursor` as `--cursor` for the next page of `--limit` entries
-(default 50, at most 100). `app glance end` ends an active activity on every
-signed-in iOS device that holds its update token, and prints `{ activity,
-delivery }` with `delivery.ios` `{ devices, sent, failed }` and
-`delivery.android` `unsupported` (Android has no Live Activity). Ending needs
-no grant. Device tokens are never printed.
+`app glance widgets` prints `{ appId, widgets, nextCursor }` in widget id order;
+each widget has `widgetId`, `document` (the glance document devices draw: `v`,
+`layouts` per size, `data`, `route`) and `updatedAt`. The list is empty while
+the App is archived or its `widget` grant is not in effect; the layouts are kept
+and listed again once it is. `app glance menu-bar` prints `{ item }`, the one
+item an App can have: `appId`, `slug`, `name`, `document` (its `bar` and `menu`
+in `layouts`, `data`, `route`) and `updatedAt`, when it last changed. `item` is
+`null` when the App stored none, is archived or its `menu-bar` grant is not in
+effect; a stored item is kept and printed again once it is. `app glance
+activities` prints `{ activities, nextCursor }`, newest first; each activity has
+`id`, `key`, `state` (`active` or `ended`; iOS ends an activity 8 hours after it
+started), `document`, `staleAt`, `relevance`, `dismissAt`, `startedAt`,
+`updatedAt`, `endedAt` and `pushAt` (the time iOS orders its content by, which
+can be ahead of the clock and, once ended, is never before the time of the
+answer; `updatedAt` is when it changed). `--state` defaults to `active` (`all`
+lists both). Both lists page: pass `nextCursor` as `--cursor` for the next page
+of `--limit` entries (default 50, at most 100). `app glance end` ends an active
+activity on every signed-in iOS device that holds its update token, and prints
+`{ activity, delivery }` with `delivery.ios` `{ devices, sent, failed }` and
+`delivery.android` `unsupported` (nothing is pushed to Android; its app shows
+the end when it next reads the App's activities, and removes the notification
+15 minutes after it, or 8 hours after the activity started if that is sooner).
+Ending needs no grant. Device tokens are never printed.
 
 Errors: a missing App or activity id, a malformed activity id or cursor, an
 unknown `--state`, a `--limit` outside 1-100, `--state` outside `activities`

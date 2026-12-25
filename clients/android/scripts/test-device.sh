@@ -6,7 +6,7 @@
 #
 #   clients/android/scripts/test-device.sh
 #
-# Builds the fixtures (app/src/androidTest/fixtures, and the parts probe of
+# Builds the fixtures (app/src/androidTest/fixtures, and the probes of
 # mobile/native/fixtures) as signed packages with
 # the SDK's own nsh (Android's engine refuses bytecode another NSH release
 # compiled) and a throwaway root key made here, into the test's assets. The
@@ -56,8 +56,14 @@ node -e '
 ' "$builtin" "$work/grant-probe/nsh.json"
 publish "$work/grant-probe" grant-probe
 
-cp -R "$native/fixtures/parts-probe" "$work/parts-probe"
-publish "$work/parts-probe" parts-probe
+for probe in parts-probe storage-probe; do
+  cp -R "$native/fixtures/$probe" "$work/$probe"
+  publish "$work/$probe" "$probe"
+done
+
+# An App started for a tap on its widget.
+cp -R "$android/app/src/androidTest/fixtures/glance-action" "$work/glance-action"
+publish "$work/glance-action" glance-action
 
 # An App (id `leaf`) at two builds.
 cp -R "$android/app/src/androidTest/fixtures/late-asset" "$work/late-asset"

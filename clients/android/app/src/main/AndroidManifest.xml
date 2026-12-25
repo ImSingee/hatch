@@ -5,6 +5,9 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- An instance on the local network (Android 17 asks the user). -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Live Activities, asked for once one is there to show; promoted from Android 16 on. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
     <!-- Sessions stay on this device: no backup, no transfer to another.
          Back comes as a callback from Android 13 on, as `ShellRoot` orders
@@ -48,5 +51,37 @@
             android:exported="false"
             android:label="@string/notices_title"
             android:theme="@style/Theme.Hatch.Notices" />
+
+        <!-- The Apps' home-screen widgets (docs/glance.md, "Android"). -->
+        <receiver
+            android:name=".HatchWidgetReceiver"
+            android:exported="false"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/hatch_widget" />
+        </receiver>
+
+        <activity
+            android:name=".GlanceConfigActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:label="@string/widget_choose"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Hatch.Widget" />
+
+        <activity
+            android:name=".GlanceOpenActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <receiver
+            android:name=".GlanceNotificationReceiver"
+            android:exported="false" />
     </application>
 </manifest>

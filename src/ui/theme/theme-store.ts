@@ -92,8 +92,7 @@ function rootRule(theme: ResolvedTheme): string {
 
 /**
  * Keep the document's own colour (behind the app, and in the page's
- * overscroll), its `color-scheme` and its `theme-color` on the theme. The
- * macOS app reads `theme-color` to give its window the theme's appearance.
+ * overscroll), its `color-scheme` and its `theme-color` on the theme.
  */
 export function applyDocumentTheme(theme: ResolvedTheme): void {
   let style = document.getElementById(BOOT_STYLE_ID);
