@@ -186,7 +186,10 @@ describe('hatch app standalone', () => {
   it('names --out when nothing can be written there', async () => {
     await writeFile(path.join(dir, 'file'), '');
     await mkdir(path.join(dir, 'closed'), { mode: 0o555 });
-    for (const out of ['file', 'file/below', 'closed', 'closed/below'])
+    // Windows ignores a folder's mode, so there one can write in `closed`.
+    const closed =
+      process.platform === 'win32' ? [] : ['closed', 'closed/below'];
+    for (const out of ['file', 'file/below', ...closed])
       for (const force of [[], ['--force']])
         await expect(
           run('todo', ...ID, '--out', out, ...force),
