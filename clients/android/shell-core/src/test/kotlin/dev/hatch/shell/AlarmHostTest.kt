@@ -1,0 +1,333 @@
+package dev.hatch.shell
+
+import dev.hatch.app.core.Alarm
+import dev.hatch.app.core.AlarmRecord
+import dev.hatch.app.core.AppDescription
+import dev.hatch.app.core.AppScope
+import dev.hatch.app.core.NativeConsentStore
+import dev.hatch.app.core.NativeGrant
+import dev.hatch.app.core.NativeGrants
+import dev.hatch.app.core.PlatformException
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.time.ZoneId
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AlarmHostTest {
+    private class System : AlarmSystem {
+        val set = mutableMapOf<AlarmKey, Long>()
+        val rang = mutableListOf<String>()
+        val missed = mutableListOf<String>()
+        val silenced = mutableSetOf<AlarmKey>()
+        var outcome = AlarmSystem.Outcome.SET
+        var state = AlarmReadiness.State.READY
+        var asked: CompletableDeferred<Unit>? = null
+
+        override fun set(key: AlarmKey, at: Long) = outcome.also { if (it == AlarmSystem.Outcome.SET) set[key] = at }
+
+        override fun cancel(key: AlarmKey) {
+            set.remove(key)
+        }
+
+        override suspend fun ready(asking: Boolean): AlarmReadiness {
+            if (asking) asked?.await()
+            return AlarmReadiness(state)
+        }
+
+        override fun ring(key: AlarmKey, alarm: KeptAlarm) {
+            rang += "${alarm.appName}: ${alarm.record.alarm.title}"
+        }
+
+        override fun missed(key: AlarmKey, alarm: KeptAlarm, at: Long) {
+            missed += "${alarm.record.alarm.id} $at"
+        }
+
+        override fun silence(key: AlarmKey) {
+            silenced += key
+        }
+    }
+
+    private val apps: File = Files.createTempDirectory("alarms").toFile()
+    private val system = System()
+    private var session: Pair<String, HostUser>? = "token-1" to HostUser("u1", "Avery", null)
+    private var consent = true
+    private var time = 1_798_192_800_000 // 2026-12-25 10:00 UTC
+    private val any = mutableListOf<Boolean>()
+    private val avery = DeviceAccount(ORIGIN, "u1")
+    private val notes = AppScope.of("notes", "dep1", emptyMap(), false, NativeGrants.NONE, "Notes")!!
+
+    @AfterTest
+    fun clean() {
+        apps.walk().forEach { it.setWritable(true) }
+        apps.deleteRecursively()
+    }
+
+    private fun TestScope.host() =
+        AlarmHost(
+            AlarmFiles(apps),
+            backgroundScope,
+            { origin -> session.takeIf { origin == ORIGIN } },
+            { _, _ -> consent },
+            system,
+            now = { time },
+            zone = { ZoneId.of("UTC") },
+            // Apart, so that a change waits for its write as on a device.
+            io = StandardTestDispatcher(testScheduler),
+            anyChanged = { any += it },
+        )
+
+    private fun at(id: String, minutes: Int) = Alarm(id, id, time + minutes * MINUTE, null, emptyList())
+
+    private fun key(id: String, app: String = "notes", account: DeviceAccount = avery) = AlarmKey(account, app, id)
+
+    private suspend fun AlarmHost.set(alarm: Alarm, app: AppScope = notes) = set(avery, app, "notes", alarm, asking = true)
+
+    private suspend fun code(body: suspend () -> Unit): String = assertFailsWith<PlatformException> { body() }.code
+
+    @Test
+    fun `an alarm is kept, set again at the next start, and rings once`() = runTest {
+        val first = host()
+        assertEquals(time + 5 * MINUTE, first.set(at("tea", 5)).next)
+        assertEquals(mapOf(key("tea") to time + 5 * MINUTE), system.set)
+        // A restart of the device forgets what the system was told.
+        system.set.clear()
+        val host = host()
+        host.loaded()
+        assertEquals(mapOf(key("tea") to time + 5 * MINUTE), system.set)
+        // Called early, or for one it does not have: nothing.
+        host.fired(key("tea"))
+        host.fired(key("other"))
+        assertEquals(emptyList(), system.rang)
+        time += 5 * MINUTE
+        host.fired(key("tea"))
+        host.fired(key("tea"))
+        assertEquals(listOf("Notes: tea"), system.rang)
+        assertEquals(emptyList(), host.list(avery, "notes"))
+        host().loaded()
+        assertEquals(listOf("Notes: tea"), system.rang)
+        // Each start says how it is; between them, only a change.
+        assertEquals(listOf(false, true, true, false, false), any)
+    }
+
+    @Test
+    fun `a repeating alarm rings and goes on`() = runTest {
+        val host = host()
+        val next = host.set(Alarm("wake", "Wake", null, "07:00", (1..7).toList())).next
+        time = next
+        host.fired(key("wake"))
+        assertEquals(listOf("Notes: Wake"), system.rang)
+        assertEquals(next + 24 * 60 * MINUTE, system.set[key("wake")])
+        assertEquals(next + 24 * 60 * MINUTE, host.list(avery, "notes").single().next)
+    }
+
+    @Test
+    fun `what came due while nothing could ring rings if it is recent, else is said to be missed`() = runTest {
+        val first = host()
+        val due = time + 5 * MINUTE
+        first.set(at("tea", 5))
+        first.set(at("egg", 10))
+        time += 16 * MINUTE
+        host().loaded()
+        assertEquals(listOf("Notes: egg"), system.rang)
+        assertEquals(listOf("tea $due"), system.missed)
+    }
+
+    @Test
+    fun `the same id replaces, and removing one that rings ends it`() = runTest {
+        val host = host()
+        host.set(at("tea", 5))
+        host.set(at("tea", 9))
+        assertEquals(mapOf(key("tea") to time + 9 * MINUTE), system.set)
+        assertEquals(1, host.list(avery, "notes").size)
+        time += 9 * MINUTE
+        host.fired(key("tea"))
+        host.remove(avery, "notes", "tea")
+        assertEquals(setOf(key("tea")), system.silenced)
+        assertEquals("invalid_argument", code { host.set(Alarm("past", "Past", time, null, emptyList())) })
+    }
+
+    @Test
+    fun `an App and the device have only so many`() = runTest {
+        val host = host()
+        repeat(AlarmHost.PER_APP) { host.set(at("a$it", 5)) }
+        assertEquals("too_many", code { host.set(at("more", 5)) })
+        // In place of one it has.
+        host.set(at("a0", 6))
+        for (app in 1 until AlarmHost.PER_DEVICE / AlarmHost.PER_APP) {
+            val scope = AppScope.of("app$app", "dep1", emptyMap(), false)!!
+            repeat(AlarmHost.PER_APP) { host.set(at("a$it", 5), scope) }
+        }
+        assertEquals("too_many", code { host.set(at("a", 5), AppScope.of("last", "dep1", emptyMap(), false)!!) })
+        assertEquals(AlarmHost.PER_DEVICE, system.set.size)
+    }
+
+    @Test
+    fun `an alarm the system or the device does not take is not kept`() = runTest {
+        val host = host()
+        host.set(at("tea", 5))
+        for ((outcome, code) in listOf(AlarmSystem.Outcome.DENIED to "system_denied", AlarmSystem.Outcome.FULL to "too_many")) {
+            system.outcome = outcome
+            assertEquals(code, code { host.set(at("tea", 9)) })
+            assertEquals(code, code { host.set(at("egg", 9)) })
+        }
+        system.outcome = AlarmSystem.Outcome.SET
+        system.state = AlarmReadiness.State.DENIED
+        assertEquals("system_denied", code { host.set(at("egg", 9)) })
+        system.state = AlarmReadiness.State.READY
+        val directory = apps.walk().single { it.name == "alarms.json" }.parentFile
+        assertTrue(directory.setWritable(false))
+        assertEquals("internal", code { host.set(at("egg", 9)) })
+        directory.setWritable(true)
+        val kept = listOf(AlarmRecord(at("tea", 5), time + 5 * MINUTE))
+        assertEquals(kept, host.list(avery, "notes"))
+        assertEquals(mapOf(key("tea") to time + 5 * MINUTE), system.set)
+        assertEquals(kept, host().also { it.loaded() }.list(avery, "notes"))
+    }
+
+    @Test
+    fun `an expired session keeps the alarms, a sign-out ends them`() = runTest {
+        val host = host()
+        host.set(at("tea", 5))
+        host.set(at("egg", 6))
+        session = null
+        time += 5 * MINUTE
+        host().loaded()
+        assertEquals(listOf("Notes: tea"), system.rang)
+        host.signedOut(ORIGIN)
+        assertEquals(emptyMap(), system.set)
+        assertEquals(emptyList(), apps.walk().filter { it.name == "alarms.json" }.toList())
+    }
+
+    @Test
+    fun `another account's alarms neither ring nor stay`() = runTest {
+        host().set(at("tea", 5))
+        session = "token-2" to HostUser("u2", "Blake", null)
+        time += 5 * MINUTE
+        val host = host()
+        host.loaded()
+        host.fired(key("tea"))
+        assertEquals(emptyList(), system.rang)
+        host.signedOut(ORIGIN, except = "u2")
+        assertFalse(host.any)
+        assertEquals(emptyMap(), system.set)
+    }
+
+    @Test
+    fun `an answer that comes after the sign-out or a withdrawal sets nothing`() = runTest {
+        val host = host()
+        for (end in listOf<suspend () -> Unit>({ consent = false; host.withdrawn(avery, "notes") }, { session = null; host.signedOut(ORIGIN) })) {
+            consent = true
+            val asked = CompletableDeferred<Unit>()
+            system.asked = asked
+            val set = async { runCatching { host.set(at("tea", 5)) } }
+            runCurrent()
+            end()
+            asked.complete(Unit)
+            assertTrue(set.await().isFailure)
+            assertFalse(host.any)
+            assertEquals(emptyMap(), system.set)
+            assertEquals(emptyList(), apps.walk().filter { it.name == "alarms.json" }.toList())
+        }
+    }
+
+    @Test
+    fun `a sign-out during the write takes the alarm with it`() = runTest {
+        val host = host()
+        host.loaded()
+        val set = async { runCatching { host.set(at("tea", 5)) } }
+        launch {
+            session = null
+            host.signedOut(ORIGIN)
+        }.join()
+        set.await()
+        assertFalse(host.any)
+        assertEquals(emptyMap(), system.set)
+        assertEquals(emptyList(), apps.walk().filter { it.name == "alarms.json" }.toList())
+    }
+
+    @Test
+    fun `alarms set at once are all kept`() = runTest {
+        val host = host()
+        (1..5).map { async { host.set(at("a$it", it)) } }.awaitAll()
+        assertEquals(5, host().also { it.loaded() }.list(avery, "notes").size)
+    }
+
+    // What ends a consent
+
+    private val live = AppDescription("notes", "memo", "Memo", "native", 1, "dep1", emptyMap(), false, false, NativeGrants(listOf(NativeGrant("alarm"))))
+    private val store by lazy { NativeConsentStore(File(apps, "consents")) }
+
+    private fun TestScope.standing(host: AlarmHost, describe: suspend () -> AppDescription, refused: () -> Unit = {}) =
+        NativeStanding(
+            { store },
+            { session },
+            { _, _, _ -> describe() },
+            { host.loaded(); host.apps(it) },
+            { account, app, capability -> if (capability == "alarm") host.withdrawn(account, app) },
+            { account, app -> host.renamed(account, app.appId, app.name, app.slug) },
+            { _, _ -> refused() },
+            setOf("alarm"),
+            coroutineContext[ContinuationInterceptor]!!,
+        )
+
+    @Test
+    fun `only a definite answer ends the consent and the alarms`() = runTest {
+        val host = host()
+        val gone: List<suspend () -> AppDescription> =
+            listOf(
+                { live.copy(archived = true) },
+                { live.copy(nativeGrants = NativeGrants.NONE) },
+                { live.copy(runtime = "web") },
+                { throw PlatformException("not_found", message = "") },
+            )
+        val unsure: List<suspend () -> AppDescription> =
+            listOf(
+                { live },
+                { throw IOException("offline") },
+                { throw PlatformException("unavailable", message = "") },
+                // A proxy's 404, not the platform's word.
+                { throw PlatformException("not_found", message = "", guessed = true) },
+                { throw PlatformException("unauthenticated", message = "") },
+            )
+        for ((describe, stays) in gone.map { it to false } + unsure.map { it to true }) {
+            store.record("notes", "alarm", emptyMap())
+            host.set(at("tea", 5))
+            standing(host, describe).check(ORIGIN)
+            assertEquals(stays, store.isConsented("notes", "alarm", emptyMap()))
+            assertEquals(stays, host.any)
+            assertEquals(stays, system.set.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `an alarm rings under the App's name now`() = runTest {
+        val host = host()
+        host.set(at("tea", 5))
+        standing(host, { live }).check(ORIGIN)
+        time += 5 * MINUTE
+        host.fired(key("tea"))
+        assertEquals(listOf("Memo: tea"), system.rang)
+    }
+
+    private companion object {
+        const val ORIGIN = "https://hatch.example.test"
+        const val MINUTE = 60_000L
+    }
+}

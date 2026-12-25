@@ -154,29 +154,72 @@ class NativeConsentStore(directory: File, private val now: () -> Instant = Insta
         }
 }
 
-/** Asks the device's user; the shell's prompt names the App. Answers true for a yes. */
+/** What came of asking the device's user. */
+enum class NativeConsentAnswer {
+    YES,
+    NO,
+
+    /** They were not asked, or did not answer: no window, the App left the screen, the prompt was closed for them. */
+    UNANSWERED,
+}
+
+/** Asks the device's user; the shell's prompt names the App. */
 fun interface NativeConsentPrompt {
-    fun ask(appName: String, capability: String, scope: Map<String, List<String>>): CompletionStage<Boolean>
+    fun ask(appName: String, capability: String, scope: Map<String, List<String>>): CompletionStage<NativeConsentAnswer>
+
+    companion object {
+        /** For an engine nobody looks at (a task, a tap, a widget): it only uses what the user agreed to before. */
+        val NEVER = NativeConsentPrompt { _, _, _ -> CompletableFuture.completedFuture(NativeConsentAnswer.UNANSWERED) }
+    }
+}
+
+enum class NativeConsentDecision {
+    ALLOWED,
+    REFUSED,
+
+    /** The user would have to be asked, and cannot be now. */
+    NOT_IN_FRONT,
 }
 
 /**
  * Decides whether an App may use a capability's sensitive part now: yes
  * when it has none or the user consented before; otherwise the user is
- * asked, and only a yes is kept (a no, or a prompt that fails, asks again
- * next time).
+ * asked. Only a yes is kept. After a no this gate, which is one run of the
+ * App, asks no more; the next run may. One question at a time: calls made
+ * meanwhile wait and share its answer.
+ *
+ * Every shell's gate runs the cases of
+ * `mobile/native/fixtures/native-consent/gate.json`.
  */
-class NativeConsentGate(val store: NativeConsentStore, val prompt: NativeConsentPrompt) {
-    fun allow(appId: String, appName: String, capability: String, params: Map<String, List<String>>): CompletableFuture<Boolean> {
-        val scope = NativeConsent.scope(capability, params) ?: return CompletableFuture.completedFuture(true)
-        if (store.isConsented(appId, capability, scope)) return CompletableFuture.completedFuture(true)
-        return prompt
-            .ask(appName, capability, scope)
-            .handle { yes, error ->
-                val allowed = error == null && yes == true
-                // Not kept when the file cannot be written: asked again next time.
-                if (allowed) runCatching { store.record(appId, capability, scope) }
-                allowed
+class NativeConsentGate(val store: NativeConsentStore, private val prompt: NativeConsentPrompt) {
+    private val refused = mutableSetOf<Pair<String, Map<String, List<String>>>>()
+
+    /**
+     * Blocks while the user decides. A yes is kept on the thread that
+     * completes the prompt, before anything that thread does next: a shell
+     * that ends its prompts there before a sign-out never keeps one after.
+     */
+    @Synchronized
+    fun decide(appId: String, appName: String, capability: String, params: Map<String, List<String>>): NativeConsentDecision {
+        val scope = NativeConsent.scope(capability, params) ?: return NativeConsentDecision.ALLOWED
+        if (store.isConsented(appId, capability, scope)) return NativeConsentDecision.ALLOWED
+        if (capability to scope in refused) return NativeConsentDecision.REFUSED
+        val answer =
+            runCatching {
+                prompt
+                    .ask(appName, capability, scope)
+                    .thenApply { answer ->
+                        // Not kept when the file cannot be written: asked again next time.
+                        if (answer == NativeConsentAnswer.YES) runCatching { store.record(appId, capability, scope) }
+                        answer
+                    }
+                    .toCompletableFuture()
+                    .join()
             }
-            .toCompletableFuture()
+        return when (answer.getOrNull()) {
+            NativeConsentAnswer.YES -> NativeConsentDecision.ALLOWED
+            NativeConsentAnswer.NO -> NativeConsentDecision.REFUSED.also { refused += capability to scope }
+            else -> NativeConsentDecision.NOT_IN_FRONT
+        }
     }
 }
