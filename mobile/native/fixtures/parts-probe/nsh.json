@@ -4,6 +4,6 @@
   "version": "1.0.0",
   "build": 1,
   "capabilities": {
-    "host": ["hatch.theme.get"]
+    "host": ["hatch.theme.get", "hatch.data.events"]
   }
 }

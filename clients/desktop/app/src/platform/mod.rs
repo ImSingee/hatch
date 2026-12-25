@@ -101,6 +101,8 @@ mod win;
 #[cfg(windows)]
 pub use win::*;
 #[cfg(windows)]
+mod win_access;
+#[cfg(windows)]
 mod win_apps;
 #[cfg(all(windows, test))]
 mod win_bench;

@@ -50,6 +50,9 @@ interface InstanceHostDelegate {
      */
     suspend fun willSignOut(origin: String, token: String?)
 
+    /** The session is gone after a sign-out, or after a sign-in that could not replace it, whether or not an engine runs. */
+    fun signedOut(origin: String) {}
+
     /** The instance refused the session: what waited for it (a link) goes with it. */
     fun expired(origin: String) {}
 
@@ -255,6 +258,10 @@ class InstanceHost(
         return token to user
     }
 
+    /** Whether a saved instance is signed in: what the last user chose (the language of the picker) is kept as long. */
+    val anySignedIn: Boolean
+        get() = instances.any { session(it.origin) != null }
+
     /** `session.get`'s answer for an engine of [origin]. */
     fun sessionAnswer(origin: String): Map<String, Any?>? {
         val (token, user) = session(origin) ?: return null
@@ -338,6 +345,7 @@ class InstanceHost(
         entry.expired = false
         entry.signingOut = false
         persist()
+        delegate?.signedOut(origin)
     }
 
     // The picker's calls
@@ -537,6 +545,8 @@ class InstanceHost(
         storage.setToken(token, origin)
         // A session the device cannot keep (the Keystore refused it) is given back rather than run once and lost.
         if (storage.token(origin) != token) {
+            // Said at once: a cancel while the instance answers would leave it unsaid.
+            if (previous != null) delegate?.signedOut(origin)
             client.revoke(origin, token)
             revokeRetired(origin)
             return ended(id, "failed")

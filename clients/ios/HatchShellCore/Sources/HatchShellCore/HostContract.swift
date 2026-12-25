@@ -180,12 +180,13 @@ public enum HostContract {
 
     /// The `hello` answer.
     public static func hello(
-        role: Role, implemented: Set<Capability>, hostName: String, hostVersion: String
+        role: Role, implemented: Set<Capability>, hostName: String, hostVersion: String, language: String? = nil
     ) -> [String: Any] {
         [
             "contract": ["min": major, "max": major],
             "host": ["name": hostName, "version": hostVersion, "platform": "ios"],
             "capabilities": capabilities(for: role, implemented: implemented),
+            "language": language as Any? ?? NSNull(),
         ]
     }
 }

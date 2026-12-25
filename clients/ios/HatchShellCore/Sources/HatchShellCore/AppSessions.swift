@@ -109,11 +109,14 @@ public struct AppOpenRequest: Equatable, Sendable {
 public struct AppOpenFailure: Error, Equatable, CustomStringConvertible {
     public let code: String
     public let message: String
+    /// The platform's own code for it, when the platform refused.
+    public let publicCode: String?
     public var description: String { "\(code): \(message)" }
 
-    public init(_ code: String, _ message: String) {
+    public init(_ code: String, _ message: String, publicCode: String? = nil) {
         self.code = code
         self.message = message
+        self.publicCode = publicCode
     }
 
     public static let notFound = "not_found"
@@ -122,7 +125,15 @@ public struct AppOpenFailure: Error, Equatable, CustomStringConvertible {
     public static let packageUnavailable = "package_unavailable"
     public static let untrustedPackage = "untrusted_package"
     public static let incompatiblePackage = "incompatible_package"
+    /// A web App or a page was led to one the app may not show.
+    public static let pageRefused = "page_refused"
     public static let tooMany = "too_many"
+
+    /// The key was revoked after the package opened and before its App ran.
+    /// Not `untrustedPackage`: the next start asks for the package the
+    /// instance signed again, so a background task is only skipped.
+    public static let revokedAsItStarted = AppOpenFailure(
+        packageUnavailable, "The App's package was revoked as it started.")
 
     /// Why no App opens once the user signed out (or the engine stops): the
     /// contract has no code of its own for it, and the UI is going away.
@@ -176,6 +187,8 @@ public struct AppOpenFailure: Error, Equatable, CustomStringConvertible {
 /// One running App session: a native App's engine or a web App's view.
 @MainActor
 public protocol AppSessionRunner: AnyObject {
+    /// The package it runs; nil for a web App and a page.
+    var package: RunningPackage? { get }
     /// Ends it for good; the session's view goes with it.
     func stop()
     /// The host's NSH theme, as `hatch.theme` sends it.
@@ -188,11 +201,30 @@ public protocol AppSessionRunner: AnyObject {
     func widgetUnits(_ units: WidgetUnits)
     /// The user refreshed a widget session (`hatch.widget.refresh`).
     func widgetRefresh(requestId: String)
+    /// Has the App that is open run one of its background tasks.
+    func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult
 }
 
 extension AppSessionRunner {
+    public var package: RunningPackage? { nil }
     public func widgetUnits(_ units: WidgetUnits) {}
     public func widgetRefresh(requestId: String) {}
+    public func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult { .skipped }
+}
+
+/// A native App's package as a session runs it: its file in the cache
+/// (`AppPackages`) is checked again when a key is revoked, if it is still the
+/// one of `sha256` (the instance may sign a build again).
+public struct RunningPackage: Equatable, Sendable {
+    public let appId: String
+    public let build: Int
+    public let sha256: String
+
+    public init(appId: String, build: Int, sha256: String) {
+        self.appId = appId
+        self.build = build
+        self.sha256 = sha256
+    }
 }
 
 /// What a widget engine said, for the `widgets.*` events.
@@ -302,6 +334,9 @@ public final class AppSessions {
     private var timer: Task<Void, Never>?
     /// Ended for good (the engine stops, or the user signed out).
     public private(set) var stopped = false
+    /// How many revocations came, and what the last one refuses.
+    private var revocations = 0
+    private var refuses: (RunningPackage) async -> Bool = { _ in false }
     /// The NSH theme every session gets.
     public private(set) var theme: Any?
 
@@ -404,6 +439,7 @@ public final class AppSessions {
             starting.remove(id)
             endedWhileStarting[id] = nil
         }
+        let before = revocations
         do {
             runner = try await launch(events)
         } catch let failure as AppOpenFailure where !stopped {
@@ -413,6 +449,7 @@ public final class AppSessions {
             if stopped { return Self.answer(AppOpenFailure.signedOut("Signed out.")) }
             return Self.answer(AppOpenFailure(AppOpenFailure.packageUnavailable, String(describing: error)))
         }
+        let revoked = await isRevoked(runner, since: before)
         // The engine stopped while it started: answered to no one.
         guard !stopped else {
             runner.stop()
@@ -424,6 +461,10 @@ public final class AppSessions {
             runner.stop()
             return Self.answer(
                 AppOpenFailure(AppOpenFailure.packageUnavailable, "The App ended as it started (\(reason))."))
+        }
+        guard !revoked else {
+            runner.stop()
+            return Self.answer(AppOpenFailure.revokedAsItStarted)
         }
         sessions[id] = Session(id: id, key: key, runner: runner, widget: widget)
         byKey[key] = id
@@ -489,6 +530,28 @@ public final class AppSessions {
         }
     }
 
+    // MARK: - Background tasks
+
+    public enum TaskEngine {
+        /// The App does not run: its task needs an engine of its own.
+        case none
+        /// The App starts now, or the sessions end: no task runs beside it.
+        case busy
+        /// The App runs, on screen or off: it runs the task itself.
+        case open(AppSessionRunner)
+    }
+
+    /// What runs a background task of the App. A session that is past the
+    /// background minutes ends first: iOS may have suspended the app, and
+    /// the timer with it.
+    public func taskEngine(for appId: String) -> TaskEngine {
+        guard !stopped else { return .busy }
+        refreshVisibility(returning: !appActive)
+        let key = "\(appId)\napp"
+        if opening[key] != nil { return .busy }
+        return byKey[key].flatMap { sessions[$0] }.map { .open($0.runner) } ?? .none
+    }
+
     // MARK: - Surfaces
 
     /// A `HatchAppSurface` got its `viewId`: an `apps.attach` waiting for
@@ -535,6 +598,32 @@ public final class AppSessions {
         answerWaiting(for: sessionId)
         if let reason { closed(sessionId, reason) }
         refreshVisibility()
+    }
+
+    /// Ends the sessions whose package `revoked` refuses now: a revoked
+    /// package must not keep the user's session. The UI offers to open the
+    /// App again, and that open says why it is refused. An App that opens
+    /// meanwhile is asked about before it becomes a session.
+    public func endRevoked(_ revoked: @escaping (RunningPackage) async -> Bool) async {
+        revocations += 1
+        refuses = revoked
+        for (id, session) in sessions {
+            guard let package = session.runner.package, await revoked(package) else { continue }
+            // One that ended meanwhile changes nothing: ids are not reused.
+            end(id, reason: Reason.closed)
+        }
+    }
+
+    /// Whether a revocation that came after the `before`th refuses what
+    /// `runner` runs: its package may have opened first.
+    private func isRevoked(_ runner: AppSessionRunner, since before: Int) async -> Bool {
+        guard let package = runner.package else { return false }
+        var asked = before
+        while asked != revocations {
+            asked = revocations
+            if await refuses(package) { return true }
+        }
+        return false
     }
 
     /// Ends every session (`signed_out` when the engine stops or the user

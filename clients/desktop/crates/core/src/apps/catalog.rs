@@ -13,14 +13,13 @@ use std::collections::{BTreeMap, HashSet};
 
 pub const CATALOG_VERSION: u32 = 1;
 
-pub const IDS: [&str; 11] = [
+pub const IDS: [&str; 10] = [
     "background-task",
     "menu-bar",
     "live-activity",
     "media",
     "fullscreen",
     "widget",
-    "shortcut",
     "device-http",
     "siri",
     "alarm",

@@ -3,8 +3,7 @@
 Read this reference when a native App (`app.runtime: 'native'`) needs a
 device feature the web cannot give it: work in the background, a menu bar
 item, a Live Activity, audio and video or recording, full screen, home
-widgets, a home-screen shortcut, HTTP from other devices, Siri and
-Shortcuts, alarms, or health data.
+widgets, HTTP from other devices, Siri and Shortcuts, alarms, or health data.
 
 Hatch's Mobile and Desktop apps (the shells) implement each capability once,
 for every App. An App asks for a capability by declaring it; it can use the
@@ -37,7 +36,6 @@ app: {
 | `media`           | Native audio and video; `capture` records                       | `capture`: `camera`, `microphone`                                                                                                                                                         | only with capture |
 | `fullscreen`      | The App fills the screen without the shell's chrome             |                                                                                                                                                                                           | no                |
 | `widget`          | Home-screen and desktop widgets                                 |                                                                                                                                                                                           | no                |
-| `shortcut`        | A home-screen shortcut that opens the App                       |                                                                                                                                                                                           | no                |
 | `device-http`     | HTTP requests other devices make to this device                 |                                                                                                                                                                                           | yes               |
 | `siri`            | Siri and Shortcuts actions                                      |                                                                                                                                                                                           | no                |
 | `alarm`           | Alarms that ring when the device is silenced                    |                                                                                                                                                                                           | yes               |
@@ -48,12 +46,21 @@ app: {
   and `app.native` in a web App.
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
-- Hatch's native iOS app (iOS 17 and later) and its Android app offer
-  `widget` and `live-activity`, and Hatch for Mac offers `menu-bar`; no shell
-  offers any other capability yet. Declare one only when the user asks for it,
-  and build the App so it works without it (below).
+- Hatch's native iOS app offers `background-task`, and `widget` and
+  `live-activity` on iOS 17 and later. Its Android app offers `widget` and
+  `live-activity`, and Hatch for Mac offers `menu-bar`. No shell offers any
+  other capability yet. Declare one only when the user asks for it, and build
+  the App so it works without it (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
   [Home-screen widgets, Live Activities and the menu bar](glance.md).
+- `background-task` is for work that lives on the device: sending what was
+  saved offline, or fetching ahead. The phone decides when it runs. Work that
+  can run on the server belongs in an App task:
+  [Background tasks on the device](background-tasks.md).
+
+An icon on a phone's home screen that opens the App is no capability and needs
+nothing from the App: any App with a UI can have one. Run
+`hatch app shortcut enable <app>` and give the user the address it prints.
 
 ## Granting
 

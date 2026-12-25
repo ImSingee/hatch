@@ -3,7 +3,7 @@
  * clients/android): a signed package that needs every optional runtime part NSH 0.11.0 records (`nsh publish` lists them:
  * diff, editor, emoji-picker, plot, rich-editor, term). An engine without
  * one refuses the package ("it needs the runtime part `…`"); this one runs,
- * draws a plot, and says so.
+ * draws a plot, and says so. It then waits for changes to a table of its own.
  */
 import { host, mount, Text, View } from 'nsh';
 import { DiffView, Editor, EmojiPicker, RichEditor, Terminal } from 'nsh/base';
@@ -27,3 +27,4 @@ mount(() => (
   </View>
 ));
 void host.call('hatch.theme.get', {});
+void host.call('hatch.data.events', { table: 'beds', since: 0 });

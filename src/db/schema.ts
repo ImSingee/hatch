@@ -268,6 +268,17 @@ export const apps = snakeCase.table(
      * every time the icon is replaced. Null means the monogram fallback.
      */
     icon: text(),
+    /**
+     * Names the App's home-screen page (`/s/<token>`), which anyone may
+     * open; null while the shortcut is off. Changes only when the user asks
+     * for a new address, because icons on home screens hold the old one.
+     */
+    shortcutToken: text(),
+    /**
+     * Key of the shortcut's own picture, stored beside the App's icon; null
+     * means the shortcut shows the App's icon, or else its monogram.
+     */
+    shortcutIcon: text(),
     currentDeploymentId: ulid(),
     /**
      * Grows by one in every transaction that makes a deployment live
@@ -279,7 +290,10 @@ export const apps = snakeCase.table(
     createdAt,
     updatedAt,
   },
-  (table) => [uniqueIndex('apps_slug_idx').on(table.slug)],
+  (table) => [
+    uniqueIndex('apps_slug_idx').on(table.slug),
+    uniqueIndex('apps_shortcut_token_idx').on(table.shortcutToken),
+  ],
 );
 
 /**

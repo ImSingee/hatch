@@ -41,11 +41,12 @@ object HostContract {
     }
 
     /** The `hello` answer. */
-    fun hello(role: Role, implemented: Set<Capability>, hostName: String, hostVersion: String): Map<String, Any?> =
+    fun hello(role: Role, implemented: Set<Capability>, hostName: String, hostVersion: String, language: String? = null): Map<String, Any?> =
         mapOf(
             "contract" to mapOf("min" to MAJOR, "max" to MAJOR),
             "host" to mapOf("name" to hostName, "version" to hostVersion, "platform" to "android"),
             "capabilities" to capabilities(role, implemented),
+            "language" to language,
         )
 
     /** An engine without a session has nothing to sign out of, run, receive or switch from. */

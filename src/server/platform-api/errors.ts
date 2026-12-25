@@ -124,6 +124,11 @@ const definitions = {
     400,
     'The params go beyond what the live deployment declares.',
   ],
+  APP_SHORTCUT_OFF: [
+    Code.FailedPrecondition,
+    409,
+    "The App's home-screen page is off.",
+  ],
   DEVICE_NOT_REGISTERED: [
     Code.FailedPrecondition,
     409,
@@ -159,6 +164,7 @@ const DOMAIN_CODES = {
   'nativeGrants.unknownCapability': 'NATIVE_CAPABILITY_UNKNOWN',
   'nativeGrants.notDeclared': 'NATIVE_CAPABILITY_NOT_DECLARED',
   'nativeGrants.paramsNotDeclared': 'NATIVE_CAPABILITY_PARAMS_NOT_DECLARED',
+  'appShortcut.off': 'APP_SHORTCUT_OFF',
   DEVICE_NOT_REGISTERED: 'DEVICE_NOT_REGISTERED',
   GLANCE_ACTIVITY_ENDED: 'LIVE_ACTIVITY_ENDED',
 } as const satisfies Record<string, PublicErrorCode>;

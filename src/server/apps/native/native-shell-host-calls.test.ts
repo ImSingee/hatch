@@ -184,7 +184,7 @@ describe('shell native capability catalogs', () => {
   it('the desktop host has the platform catalog', () => {
     const file = 'catalog.rs';
     expect(
-      namesIn(file, 'pub const IDS: [&str; 11] = [', '];', desktop),
+      namesIn(file, 'pub const IDS: [&str; 10] = [', '];', desktop),
     ).toEqual(NATIVE_CAPABILITY_IDS);
     expect(
       version(file, /pub const CATALOG_VERSION: u32 = (\d+)/, desktop),

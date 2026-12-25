@@ -112,6 +112,17 @@ describe('host contract', () => {
       expect(() => readHello(value)).toThrow(HostContractError);
   });
 
+  it('tells a host that keeps no language from one whose user picked none', () => {
+    const answer = hello({ min: 1, max: 1 });
+    expect(readHello(answer)).not.toHaveProperty('language');
+    for (const [language, read] of [
+      [null, null],
+      ['zh-CN', 'zh-CN'],
+      [7, null],
+    ])
+      expect(readHello({ ...answer, language }).language).toBe(read);
+  });
+
   it('knows the application of one App by the App it names, whole', () => {
     const app = {
       origin: 'https://Hatch.example.test',
