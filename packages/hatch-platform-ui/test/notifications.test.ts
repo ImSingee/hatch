@@ -751,7 +751,7 @@ describe('the section state', () => {
     vi.useFakeTimers();
     let asked = 0;
     const notifications = state({
-      followNotificationEvents: async (options: { signal: AbortSignal }) => {
+      followEvents: async (options: { signal: AbortSignal }) => {
         asked += 1;
         if (asked === 1) throw new UiError('unauthenticated', 'Refused.');
         await new Promise((done) =>
