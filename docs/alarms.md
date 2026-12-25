@@ -106,7 +106,8 @@ alarms silences the other; and one posted during a call never sounds.
 
 - The sound is the user's own for alarms. Where they chose none, or it cannot
   be played, it is one that comes with the client.
-- Alarms that ring at once share one sound, until each is stopped.
+- Alarms that ring at once share one sound, until each is stopped. The
+  screen and the one notification show the newest, then the one before it.
 - During a call it is quieter, and loud again after. It takes the audio focus,
   so that music pauses, but sounds without it too.
 - What rings is kept, so that it goes on should the process end and start

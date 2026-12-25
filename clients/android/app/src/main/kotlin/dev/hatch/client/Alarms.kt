@@ -61,8 +61,8 @@ import kotlinx.coroutines.launch
  * but for [consented] and [calls]' handler.
  */
 class Alarms(private val app: HatchApplication, private val shell: Shell) : AlarmSystem {
-    /** An alarm that rings since [at], or was missed then. [notice]: the id of the notification of one that rings. */
-    data class Shown(val key: AlarmKey, val alarm: KeptAlarm, val at: Long, val notice: Int = NO_NOTICE)
+    /** An alarm that rings since [at], or was missed then. */
+    data class Shown(val key: AlarmKey, val alarm: KeptAlarm, val at: Long)
 
     private val apps = File(app.filesDir, "apps")
     private val manager = NotificationManagerCompat.from(app)
@@ -74,6 +74,14 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
     /** Those that ring, the newest last. Kept, so that they go on in a process started since, and are missed rather than forgotten. */
     private val mutableRinging = MutableStateFlow(keptRinging())
     val ringing: StateFlow<List<Shown>> = mutableRinging.asStateFlow()
+
+    /**
+     * The id of the one notification that shows what rings: the newest, then the one before it, as [AlarmActivity]
+     * does. The system would fold two into a group, whose tap opens the client and which hides how to stop them.
+     * Another id each time one starts to ring, since only a new notification lights the screen.
+     */
+    var notice = NOTICES.first()
+        private set
 
     /** When each of them stops by itself, as `SystemClock.elapsedRealtime`. */
     private val ends = mutableMapOf<AlarmKey, Long>()
@@ -223,14 +231,15 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         val now = System.currentTimeMillis()
         // Nobody could stop it, or tell what sounds.
         if (!mayShow()) return missed(key, alarm, now)
-        val others = ringing.value.filterNot { it.key == key }
-        val notice = ringing.value.find { it.key == key }?.notice ?: generateSequence(FIRST_NOTICE) { it + 1 }.first { id -> others.none { it.notice == id } }
-        val shown = Shown(key, alarm, now, notice)
         // Late rather than twice: the one that said it was missed goes.
         manager.cancel(tag(key), ID_MISSED)
-        rings(others + shown)
+        val before = notice
+        notice = NOTICES.first { it != before }
+        rings(ringing.value.filterNot { it.key == key } + Shown(key, alarm, now))
         ends[key] = SystemClock.elapsedRealtime() + AlarmRecord.LATE_MILLIS
-        notify(null, notice, notification(shown))
+        show()
+        // Where it is the service's, that lets go of it.
+        manager.cancel(before)
         sounds()
     }
 
@@ -240,10 +249,17 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         for (shown in ringing.value) {
             if (shown.key in ends) continue
             ends[shown.key] = SystemClock.elapsedRealtime() + AlarmRecord.LATE_MILLIS - (System.currentTimeMillis() - shown.at).coerceIn(0, AlarmRecord.LATE_MILLIS)
-            notify(null, shown.notice, notification(shown))
         }
+        // What the process before showed.
+        NOTICES.filter { it != notice }.forEach(manager::cancel)
+        show()
         expire()
         if (ringing.value.isNotEmpty()) sounds()
+    }
+
+    private fun show() {
+        val newest = ringing.value.lastOrNull()
+        if (newest == null) manager.cancel(notice) else notify(null, notice, notification(newest))
     }
 
     /** Sounds until none rings any more. */
@@ -355,9 +371,8 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
 
     private fun end(key: AlarmKey): Shown? {
         val shown = ringing.value.find { it.key == key } ?: return null
-        // The service lets go of it, if it is its own.
-        manager.cancel(shown.notice)
         rings(ringing.value - shown)
+        show()
         return shown
     }
 
@@ -404,9 +419,9 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         private const val MISSED = "alarms-missed"
         private const val ID_MISSED = 2
 
-        /** The notifications of those that ring have no tag, as a service shows them so: nothing else of the app's may use these ids without one. */
-        private const val FIRST_NOTICE = 1_000
-        const val NO_NOTICE = FIRST_NOTICE - 1
+        /** Without a tag, as a service shows them: nothing else of the app's may use these ids without one. */
+        private val NOTICES = listOf(1_000, 1_001)
+        const val NO_NOTICE = 999
         private const val EXTRA = "dev.hatch.client.alarm"
         private const val TAG_PREFIX = "alarm/"
         private const val ASKED = "asked-for-notifications"
@@ -436,7 +451,6 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
                     "slug" to shown.alarm.slug,
                     "record" to shown.alarm.record.json(),
                     "at" to shown.at,
-                    "notice" to shown.notice,
                 )
             )
 
@@ -449,7 +463,6 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
                     AlarmKey(DeviceAccount(map["origin"] as String, map["user"] as String), app, record.alarm.id),
                     KeptAlarm(app, map["appName"] as String, map["slug"] as String, record),
                     (map["at"] as Number).toLong(),
-                    (map["notice"] as Number).toInt(),
                 )
             }.getOrNull()
 
