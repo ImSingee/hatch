@@ -10,6 +10,7 @@ import android.media.AudioPlaybackConfiguration
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.hatch.app.core.AlarmRecord
@@ -50,6 +51,10 @@ class AlarmTest {
 
     @Before
     fun allow() {
+        // These tests notify faster than any user is woken: the system would mute the second of two notifications that
+        // come close together, and drop the updates of one.
+        shell("settings put system notification_cooldown_enabled 0")
+        shell("settings put global max_notification_enqueue_rate 1000")
         if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
     }
 
@@ -58,8 +63,14 @@ class AlarmTest {
         onMain { listOf(tea, wake).forEach { app.shell.alarms.silence(it.first) } }
         system.cancel(OTHER)
         // The next test would take one that is still there for its own.
+        shell("settings delete system notification_cooldown_enabled")
+        shell("settings delete global max_notification_enqueue_rate")
         eventually("nothing rings") { !sounds() && notices().isEmpty() }
     }
+
+    /** Runs as the shell, to its end. */
+    private fun shell(command: String) =
+        ParcelFileDescriptor.AutoCloseInputStream(instrumentation.uiAutomation.executeShellCommand(command)).use { it.readBytes() }
 
     private fun onMain(work: () -> Unit) = instrumentation.runOnMainSync(work)
 
