@@ -130,8 +130,15 @@ public struct NativeGrants: Sendable, Equatable {
 /// (`hatch.native.<id>.<method>`, registered with NSH by exact name) and how.
 public protocol NativeCapabilityHandler: Sendable {
     var methods: Set<String> { get }
+    /// Those of a sensitive capability that need no consent of the device's
+    /// user: they use nothing sensitive.
+    var withoutConsent: Set<String> { get }
     /// Answers `method` with an envelope, for the App `scope` describes.
     func call(_ method: String, _ args: [String: Any], scope: AppScope) async -> [String: Any]
+}
+
+extension NativeCapabilityHandler {
+    public var withoutConsent: Set<String> { [] }
 }
 
 /// Native components of a capability render only for an App that holds it,

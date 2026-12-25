@@ -12,11 +12,13 @@ public struct AppScope: Sendable, Equatable {
     public var hasData: Bool
     /// Native capabilities the App holds: what its engine was granted.
     public var nativeGrants: NativeGrants
+    /// What the platform calls the App: for what the shell says of it.
+    public var appName: String
 
     /// Nil for an id that is not a plain App id (it becomes a URL segment).
     public init?(
         appId: String, deploymentId: String, rpcMethods: [String: Set<String>], hasData: Bool,
-        nativeGrants: NativeGrants = .none
+        nativeGrants: NativeGrants = .none, appName: String = ""
     ) {
         guard AppScope.isAppId(appId) else { return nil }
         self.appId = appId
@@ -24,6 +26,7 @@ public struct AppScope: Sendable, Equatable {
         self.rpcMethods = rpcMethods
         self.hasData = hasData
         self.nativeGrants = nativeGrants
+        self.appName = appName
     }
 
     public static func isAppId(_ value: String) -> Bool {
@@ -72,6 +75,9 @@ public final class HostBridge: @unchecked Sendable {
     public let offered: Set<String>
     /// The implementation of each offered capability, by id.
     private let capabilityHandlers: [String: NativeCapabilityHandler]
+    /// The device user's say over sensitive capabilities, for this run of
+    /// the App; without one they are refused.
+    private let consent: NativeConsentGate?
 
     public var scope: AppScope {
         get { lock.withLock { _scope } }
@@ -82,7 +88,7 @@ public final class HostBridge: @unchecked Sendable {
         origin: URL, scope: AppScope, credential: @escaping @Sendable () -> String?, transport: HTTPTransport,
         shell: BridgeShell?, eventsWait: TimeInterval = HostBridge.eventsWait,
         offered: Set<String> = NativeCapabilities.offered,
-        capabilityHandlers: [String: NativeCapabilityHandler] = [:]
+        capabilityHandlers: [String: NativeCapabilityHandler] = [:], consent: NativeConsentGate? = nil
     ) {
         self.origin = origin
         self._scope = scope
@@ -92,6 +98,7 @@ public final class HostBridge: @unchecked Sendable {
         self.eventsWait = eventsWait
         self.offered = offered.filter(NativeCapabilities.isCatalogId)
         self.capabilityHandlers = capabilityHandlers
+        self.consent = consent
     }
 
     // MARK: - Envelopes
@@ -219,7 +226,9 @@ public final class HostBridge: @unchecked Sendable {
         ]
     }
 
-    /// A capability's call, `hatch.native.<id>.<method>`.
+    /// A capability's call, `hatch.native.<id>.<method>`. One that uses the
+    /// sensitive part of a sensitive capability needs the device user's
+    /// consent.
     private func native(_ name: String, _ input: [String: Any]) async -> [String: Any] {
         let rest = name.dropFirst(Self.nativePrefix.count)
         guard let dot = rest.firstIndex(of: "."), !rest[rest.index(after: dot)...].isEmpty else {
@@ -236,7 +245,25 @@ public final class HostBridge: @unchecked Sendable {
         guard handler.methods.contains(method) else {
             return Self.refuse("unimplemented", "\(name) is not a host function.")
         }
+        if !handler.withoutConsent.contains(method) {
+            switch await consented(id) {
+            case .allowed: break
+            case .refused:
+                return Self.refuse("not_consented", "The user of this device did not allow \(id) for this App.")
+            case .notInFront:
+                return Self.refuse(
+                    "not_in_front",
+                    "The user of this device has to allow \(id) first, and is asked only while the App is on screen.")
+            }
+        }
         return await handler.call(method, input, scope: scope)
+    }
+
+    private func consented(_ id: String) async -> NativeConsentDecision {
+        let scope = self.scope
+        let params = scope.nativeGrants.params(id) ?? [:]
+        guard NativeConsent.scope(id, params: params) != nil else { return .allowed }
+        return await consent?.decide(appId: scope.appId, appName: scope.appName, capability: id, params: params) ?? .refused
     }
 
     // MARK: - Requests

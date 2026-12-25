@@ -145,30 +145,94 @@ public final class NativeConsentStore: @unchecked Sendable {
     }
 }
 
+/// What came of asking the device's user.
+public enum NativeConsentAnswer: Sendable {
+    case yes
+    case no
+    /// They were not asked, or did not answer: no window, the App left the
+    /// screen, the prompt was closed for them.
+    case unanswered
+}
+
 /// Asks the device's user; the shell's prompt names the App.
 public protocol NativeConsentPrompt: Sendable {
-    func ask(appName: String, capability: String, scope: [String: [String]]) async -> Bool
+    /// Calls `keep` as the user says yes, before anything else runs: a shell
+    /// that ends its prompts before a sign-out then keeps none after it.
+    func ask(
+        appName: String, capability: String, scope: [String: [String]], keep: @escaping @Sendable () -> Void
+    ) async -> NativeConsentAnswer
+}
+
+/// For an engine nobody looks at (a task, a tap, a widget): it only uses
+/// what the user agreed to before.
+public struct NeverAsks: NativeConsentPrompt {
+    public init() {}
+    public func ask(
+        appName: String, capability: String, scope: [String: [String]], keep: @escaping @Sendable () -> Void
+    ) async -> NativeConsentAnswer { .unanswered }
+}
+
+public enum NativeConsentDecision: Sendable {
+    case allowed
+    case refused
+    /// The user would have to be asked, and cannot be now.
+    case notInFront
 }
 
 /// Decides whether an App may use a capability's sensitive part now: yes
 /// when it has none or the user consented before; otherwise the user is
-/// asked, and only a yes is kept (a no asks again next time).
-public struct NativeConsentGate: Sendable {
-    public let store: NativeConsentStore
-    public let prompt: NativeConsentPrompt
+/// asked. Only a yes is kept. After a no this gate, which is one run of the
+/// App, asks no more; the next run may. One question at a time: calls made
+/// meanwhile wait and share its answer.
+///
+/// Every shell's gate runs the cases of
+/// `mobile/native/fixtures/native-consent/gate.json`.
+public actor NativeConsentGate {
+    private struct Question: Hashable {
+        let capability: String
+        let scope: [String: [String]]
+    }
+
+    public nonisolated let store: NativeConsentStore
+    private let prompt: NativeConsentPrompt
+    private var refused: Set<Question> = []
+    private var asking: Task<NativeConsentAnswer, Never>?
 
     public init(store: NativeConsentStore, prompt: NativeConsentPrompt) {
         self.store = store
         self.prompt = prompt
     }
 
-    public func allow(appId: String, appName: String, capability: String, params: [String: [String]]) async
-        -> Bool
+    public func decide(appId: String, appName: String, capability: String, params: [String: [String]]) async
+        -> NativeConsentDecision
     {
-        guard let scope = NativeConsent.scope(capability, params: params) else { return true }
-        if store.isConsented(appId: appId, capability: capability, scope: scope) { return true }
-        guard await prompt.ask(appName: appName, capability: capability, scope: scope) else { return false }
-        try? store.record(appId: appId, capability: capability, scope: scope)
-        return true
+        guard let scope = NativeConsent.scope(capability, params: params) else { return .allowed }
+        let question = Question(capability: capability, scope: scope)
+        while true {
+            if store.isConsented(appId: appId, capability: capability, scope: scope) { return .allowed }
+            if refused.contains(question) { return .refused }
+            guard let asking else { break }
+            _ = await asking.value
+        }
+        let asked = Task { await ask(appId, appName, question) }
+        asking = asked
+        switch await asked.value {
+        case .yes: return .allowed
+        case .no: return .refused
+        case .unanswered: return .notInFront
+        }
+    }
+
+    /// Has noted the answer once it returns, so that whoever waited for it
+    /// finds it.
+    private func ask(_ appId: String, _ appName: String, _ question: Question) async -> NativeConsentAnswer {
+        let answer = await prompt.ask(appName: appName, capability: question.capability, scope: question.scope) {
+            [store] in
+            // Not kept when the file cannot be written: asked again next time.
+            try? store.record(appId: appId, capability: question.capability, scope: question.scope)
+        }
+        asking = nil
+        if answer == .no { refused.insert(question) }
+        return answer
     }
 }
