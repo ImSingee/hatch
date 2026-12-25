@@ -139,8 +139,10 @@ background; what it runs is what iOS would, and only the launch differs.
 ## The Android client
 
 One periodic work of WorkManager, whose next run is moved to when the first
-task is due (Android may run it later) and which waits for a network. It is
-moved at each `set`, when the client comes to the front, and after each time
+task is due and which waits for a network. Android gathers such work into
+batches, so it runs up to half an hour later while nobody uses the phone, and
+WorkManager runs it at most every 15 minutes. It is moved at each `set`, when
+the client comes to the front, when an account signs in, and after each time
 the system gave; with no task left it is cancelled. If the app ends before it
 can move it, it runs again after 15 minutes. It survives a restart of the
 phone.
