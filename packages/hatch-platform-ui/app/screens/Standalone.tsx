@@ -92,31 +92,39 @@ function createStandalone(
   let version: number | null = null;
   /** The toast that offers it. */
   let offer: string | null = null;
-  /** Opens what the list says is live. */
-  const start = () => {
-    const now = untracked(app);
-    if (!now?.live) return;
+  /** Opens what the list says is live. The list may be old, and another
+   * version live since: `again` reads it first, while the App shows as
+   * opening. */
+  const start = (again: boolean) => {
+    const listed = untracked(app);
+    if (!listed?.live) return;
     begun = true;
     const link = asked;
     asked = null;
     // One that runs is shown where it is.
-    if (!needsOpen(untracked(state.sessions), now.id)) return;
-    version = now.version;
-    // A link with another slug is to another App (the host opens it in
-    // Hatch), which took the one this App had when its application was made.
-    state.open(now, link?.slug === now.slug ? link.route : '');
+    if (!needsOpen(untracked(state.sessions), listed.id)) return;
+    state.open(listed, '', async () => {
+      if (again) await state.refresh();
+      const now = untracked(app) ?? listed;
+      version = now.version;
+      // A link with another slug is to another App (the host opens it in
+      // Hatch), which took the one this App had when its application was
+      // made.
+      return { app: now, route: link?.slug === now.slug ? link.route : '' };
+    });
   };
-  /** The same after a new look at the list, which may be old: another
-   * version may be live since. */
   const open = async () => {
+    if (untracked(app)?.live) return start(true);
+    // Nothing to open that is known of.
     await state.refresh();
-    start();
+    start(false);
   };
   // At once, and as soon as there is something to open: the instance
   // answered after all, or the App was deployed.
   effect(() => {
     const now = app();
-    if (now?.live && now.status !== 'archived' && !begun) untracked(start);
+    if (now?.live && now.status !== 'archived' && !begun)
+      untracked(() => start(false));
   });
   const reload = async () => {
     const now = untracked(app);
