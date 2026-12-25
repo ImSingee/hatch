@@ -3776,6 +3776,36 @@ mod standalone {
         assert_eq!(end(&mut store), Ok(()));
     }
 
+    /// The user signed out, and the application stopped before the instance
+    /// was asked: that session ends with the one since.
+    #[test]
+    fn an_application_ends_the_session_a_sign_out_left() {
+        const SIGN_OUT: &str = "POST /api/auth/sign-out";
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let stub = StubInstance::start();
+        let origin = stub.origin();
+        let credentials = Arc::new(MemoryCredentials::default());
+        let mut store = InstanceStore::load(None, credentials.clone());
+        let mut asked = 0;
+        for (since, answer) in [(None, 200), (Some("t2"), 200), (None, 503)] {
+            stub.route(SIGN_OUT, Answer::json(answer, json!({})));
+            signed_in(&origin, "t1")(&mut store);
+            assert!(store.forget(&origin).held);
+            if let Some(token) = since {
+                signed_in(&origin, token)(&mut store);
+            }
+            let instances = Instances::new("test");
+            let ended = end_session(&mut store, &instances, &origin, Duration::from_secs(5));
+            assert_eq!(runtime.block_on(ended), Ok(()));
+            asked += 1 + usize::from(since.is_some());
+            assert_eq!(stub.requests().len(), asked);
+            let last = stub.header_of(SIGN_OUT, "authorization");
+            assert_eq!(last.as_deref(), Some("Bearer t1"));
+            assert!(store.unrevoked().is_empty());
+            assert_eq!(credentials.get(&origin), Ok(None));
+        }
+    }
+
     /// Its list goes with it, the only place that names a token a sign-in
     /// left behind when it was cut off.
     #[test]

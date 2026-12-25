@@ -11,7 +11,7 @@ use crate::downloads::unseen;
 use crate::instance::Instances;
 use crate::standalone::StandaloneApp;
 use crate::store::InstanceStore;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Raised when what Hatch makes changes, so that making an application again
 /// replaces one of the form before.
@@ -80,19 +80,32 @@ pub trait Applications: Send + Sync + 'static {
 /// when the instance ended it, what the App saved stays for the next sign-in
 /// of the same user. An error where a token may be left in the credential
 /// store; nothing changed when that is the session, which could not be read.
+/// `deadline` is for all the instance is asked.
 pub async fn end_session(
     store: &mut InstanceStore,
     instances: &Instances,
     origin: &str,
     deadline: Duration,
 ) -> Result<(), String> {
+    let until = Instant::now() + deadline;
+    let left = || until.saturating_duration_since(Instant::now());
     if let Some(token) = store.any_token(origin) {
-        if !instances.revoke(origin, &token, deadline).await {
+        if !instances.revoke(origin, &token, left()).await {
             log::warn!("hatch: {origin} did not revoke the session");
         }
         store.expire(origin, &token);
     } else if store.session_read(origin).is_some() {
         return Err("the credential store did not give the session".into());
+    }
+    // The user signed out, and the application stopped before the instance
+    // was asked.
+    for (unrevoked, read) in store.unrevoked() {
+        if let Some(token) = read.run()
+            && !instances.revoke(unrevoked.origin(), &token, left()).await
+        {
+            log::warn!("hatch: {origin} did not revoke the session signed out of");
+        }
+        store.finish_revoke(&unrevoked);
     }
     // Also what an earlier sign-in or its end left there.
     if store.delete_all_unused() {
