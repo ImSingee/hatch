@@ -1496,3 +1496,31 @@ dropped, and the dedupe key is free again. An unknown id is not found (exit 5).
 Webhooks take edits and recalls only with `webhook create --lifecycle-events`
 or `webhook update <id> --lifecycle-events` (`--no-lifecycle-events` turns it
 off); `destination list` marks them `edits+recalls`.
+
+`hatch notification apns-credential` manages the APNs keys for iOS apps with
+another bundle id than the instance's default key is for, such as a standalone
+build of one App (`docs/notifications.md`, "Keys for other iOS apps"):
+
+```sh
+hatch notification apns-credential list --json
+hatch notification apns-credential add --topic com.example.todo --team ABCDE12345 \
+  --key-id KEYID12345 --key-file ./AuthKey_KEYID12345.p8 --environment production --json
+hatch notification apns-credential replace <id> --key-id KEYID67890 --key-file - < AuthKey_KEYID67890.p8
+hatch notification apns-credential delete <id> --yes
+```
+
+`list` prints `{defaultCredential, credentials}`; the default key (built in, or
+set with `HATCH_APNS_*`) is read-only here. `deviceCount` is how many
+registered devices a key signs for, and `devicesWithoutKey` how many of them
+have no key once a stored one is deleted; the default key takes over the
+others. A key may serve one environment or both, so `--environment` is what
+Apple shows for it: `production` (TestFlight, ad hoc and App Store builds),
+`sandbox` (builds run from Xcode) or `both`. The key is read only from
+`--key-file` (a path, or `-` for stdin, at most 4096 bytes) and never printed.
+A file that is not a `.p8` key exits 2 (`invalid_input`, or `BAD_REQUEST` when
+the platform refuses the key). A second key for the same app and environment,
+or one of another team, is a conflict (exit 6): use `replace`, which keeps the
+team and environments unless `--team` or `--environment` changes them. `delete`
+needs `--yes`, cannot be undone and prints `{devicesWithoutKey}`: those devices
+stay registered but receive no pushes until their app has a key again.
+`destination list` names each device's app and says when it has no key.

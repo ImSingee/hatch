@@ -8,6 +8,7 @@ const WEBHOOK_SECRET_DOMAIN =
   'my-space/notification-webhook-secret/aes-256-gcm/v1';
 const DEVICE_KEY_DOMAIN = 'my-space/notification-device-key/aes-256-gcm/v1';
 const AAD_DOMAIN = 'my-space/notification-destination';
+const APNS_KEY_DOMAIN = 'hatch/apns-private-key/aes-256-gcm/v1';
 
 /** Raw bytes of a device end-to-end key (AES-256-GCM). */
 export const DEVICE_KEY_BYTES = 32;
@@ -67,6 +68,24 @@ export function decryptDeviceKey(destinationId: string, envelope: string) {
     decryptEnvelope(envelope, context(destinationId, 'device-key', 64)),
     'base64url',
   );
+}
+
+function apnsKeyContext(credentialId: string) {
+  return {
+    label: 'APNs private key',
+    domain: APNS_KEY_DOMAIN,
+    aad: JSON.stringify(['hatch/apns-credential', 'v1', credentialId]),
+    maxPlaintextBytes: 1024,
+  } as const;
+}
+
+/** An APNs signing key (PKCS#8 PEM), bound to its credential row. */
+export function encryptApnsPrivateKey(credentialId: string, pem: string) {
+  return encryptEnvelope(pem, apnsKeyContext(credentialId));
+}
+
+export function decryptApnsPrivateKey(credentialId: string, envelope: string) {
+  return decryptEnvelope(envelope, apnsKeyContext(credentialId));
 }
 
 export function isValidDeviceKey(keyBase64url: string): boolean {

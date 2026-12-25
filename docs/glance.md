@@ -291,7 +291,9 @@ struct HatchGlanceAttributes: ActivityAttributes {
 
 The platform starts, updates and ends activities with APNs pushes
 (`apns-push-type: liveactivity`, topic `<bundle id>.push-type.liveactivity`,
-priority 10):
+priority 10). The bundle id is the one the device registered with, and picks
+the key ([notifications.md](notifications.md#keys-for-other-ios-apps)); a
+device whose app has no key counts as failed:
 
 - **start** goes to each iOS device's push-to-start token, with
   `attributes-type: "HatchGlanceAttributes"`, the attributes, the document as

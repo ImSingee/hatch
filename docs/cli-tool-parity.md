@@ -216,7 +216,7 @@ computer: no instance knows it, so there is no RPC and no CLI command.
 
 ## Notification center: CLI only, no Agent Tool
 
-`hatch notification ...` (history, test/send/update/recall/delete/respond/retry, sources, APNs status,
+`hatch notification ...` (history, test/send/update/recall/delete/respond/retry, sources, APNs status and keys,
 destinations, webhooks, groups, routes, response routes and channels) calls
 `NotificationService` and has no Agent Tool counterpart: the platform Agent
 uses the CLI for platform capabilities. The
@@ -235,6 +235,13 @@ is bound to the device as well; the CLI answers the same forms with
 `hatch notification respond` (the required `--round <n>` binds the answer to the question read, as the
 web and the phone app do), and a Run answers as `Hatch Agent`. Secrets (webhook signing secrets, channel
 tokens) are printed only by the create/rotate commands that mint them.
+
+`notification apns-credential list|add|replace|delete` covers Settings →
+Notifications → iOS push keys (`ListApnsCredentials`, `CreateApnsCredential`,
+`ReplaceApnsCredential`, `DeleteApnsCredential`): every field the form sets is a
+flag, and the `.p8` key is read from `--key-file`. The default key comes from the
+build or `HATCH_APNS_*` and is read-only in both. No operation is bound to a
+device: a phone names only its own app, in `RegisterDevice`.
 
 `notification list --order activity` lists in the web timeline's order (last
 push or content/alerting edit first) and prints that time; it uses the same

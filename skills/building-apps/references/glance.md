@@ -92,7 +92,10 @@ await glance.liveActivities.end({ key: 'order-1042' });
   private details in one; use a widget or a notification for those.
 - Results say where the push went: `delivery.ios` counts devices, sent and
   failed. Nothing is pushed to Android (`android: "unsupported"`), whose app
-  reads the App's widgets and activities itself.
+  reads the App's widgets and activities itself. A device whose iOS app
+  has no APNs key on the instance always counts as failed;
+  `hatch notification destination list` names those devices, and the user
+  adds the key (`hatch notification apns-credential add`).
 
 ## On Android
 
