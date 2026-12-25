@@ -28,8 +28,9 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 SetupMutex={#AppId}.setup
-; Not the Restart Manager's: it closes whatever has the files open, a virus
-; scanner or a system service too where Setup may. See `CloseApp`.
+; Not the Restart Manager's: it closes every program that has the files open,
+; also one of Windows that only looks at them (the Start menu's was seen, and
+; CI lost whole machines). `CloseApp` closes the app alone.
 CloseApplications=no
 ChangesAssociations=yes
 Compression=lzma2/max
