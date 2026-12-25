@@ -59,9 +59,10 @@ matches the engine) and NSH's notice into `build/assets/notices`. The
 build adds the notice of every library the APK bundles: it lists the
 modules of the Release runtime classpath with the license their POM names,
 and fails on a license it does not know, so a new dependency never ships
-without one (all are Apache-2.0 today, whose text NSH's notice carries). The
-notice of code copied into a library, such as Tink's Protocol Buffers, is
-committed in `app/src/main/assets/notices`.
+without one (all but Glance's Protocol Buffers are Apache-2.0, whose text
+NSH's notice carries). The notice of a library under another license
+(`ownNotice` in `app/build.gradle`) or of code copied into a library, such as
+Tink's Protocol Buffers, is committed in `app/src/main/assets/notices`.
 Open
 `clients/android` in Android Studio, or run `clients/android/scripts/build.sh`
 to build the debug APK (`HATCH_ANDROID_VARIANT=release` builds Release). Run
@@ -146,6 +147,28 @@ which the platform UI opens in a view of the same kind, may move between the
 instance's pages and takes files from the system's picker:
 `docs/platform-ui-host.md`, "Pages of the instance".) A web App cannot choose or
 download files yet.
+
+## Widgets and Live Activities
+
+The Apps' home-screen widgets and Live Activities (`docs/glance.md`,
+"Android", says what they do and when they change). There is no push: the
+host reads them (`GlanceHost` in `shell-core`, with what it keeps and when
+it clears it) and `app` shows them.
+
+| File                     | What it is                                                                               |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| `Glances.kt`             | When they are read: in front, after an App's call or a tap, and every 15 minutes at best |
+| `HatchWidget.kt`         | The widget, the screen that chooses what it shows, and opening an App from it            |
+| `GlanceNotifications.kt` | A Live Activity as an ongoing notification, which Android 16 and later may promote       |
+| `HeadlessApps.kt`        | The work a tapped button starts, and the App's engine with no window                     |
+
+What the Apps sent is in `files/glances/<instance>/glances.json`. In a Debug
+build,
+this prints it:
+
+```sh
+adb shell "run-as app.hatch.mobile.next.dev sh -c 'cat files/glances/*/glances.json'"
+```
 
 ## Announcements
 
