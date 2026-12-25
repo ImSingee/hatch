@@ -2,6 +2,7 @@ import { Text, View, cleanup, computed, effect, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { TextView } from 'nsh/base';
 import { If } from '../core/control';
+import { readableMarkdown } from '../markdown';
 
 type Block = ReturnType<typeof TextView.parse>['blocks'][number];
 
@@ -32,7 +33,7 @@ export function markdownText(
   streaming = false,
 ): string | null {
   try {
-    const document = TextView.parse(markdown, { streaming });
+    const document = TextView.parse(readableMarkdown(markdown), { streaming });
     const text = TextView.plainText(document);
     return streaming ||
       text.trim() !== '' ||
@@ -102,7 +103,7 @@ export function ChatMarkdown(props: {
     >
       <TextView
         class={props.class}
-        markdown={readable() ? props.markdown : ''}
+        markdown={readable() ? readableMarkdown(props.markdown) : ''}
         options={{ streaming: props.streaming === true }}
         classes={{ root: props.root }}
         selectable={props.selectable}
