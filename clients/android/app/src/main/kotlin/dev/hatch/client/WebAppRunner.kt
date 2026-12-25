@@ -296,6 +296,7 @@ class WebAppRunner(
         if (stopped) return
         stopped = true
         downloads.left(this)
+        files.close()
         failStart("Stopped.")
         cancelDialog()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) back?.end()

@@ -243,7 +243,9 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
             self.saving = nil
             // With whatever stands above it.
             saving.picker.presentingViewController?.dismiss(animated: false)
-            discard(saving.items)
+            discard(saving.items.filter(theirs))
+            // Those of another instance are asked for again.
+            ready = saving.items.filter { !theirs($0) } + ready
         }
         discard((running + ready).filter(theirs))
         settle()

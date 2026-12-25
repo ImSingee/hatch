@@ -402,6 +402,25 @@ class WebAppRunnerTest {
         assertNull(failure)
     }
 
+    /** The App closes while its page hands over a file it made: the user hears at once that it did not come. */
+    @Test
+    fun aFileThePageDidNotHandOverIsSaidWhenItsAppCloses() {
+        val failure = open { surface ->
+            val web = (surface as ViewGroup).getChildAt(0) as WebView
+            // The page is too busy to answer.
+            web.evaluateJavascript(
+                "const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['x']));a.download='x.txt';a.click();" +
+                    "FileReader.prototype.readAsDataURL=()=>{}",
+                null,
+            )
+            delay(2_000)
+            assertEquals(emptyList(), offered + failures.map { "$it" })
+        }
+        assertNull(failure)
+        runBlocking { withTimeoutOrNull(3_000) { while (failures.isEmpty()) delay(50) } }
+        assertEquals(1, failures.size)
+    }
+
     /** A new window leaves for the browser, wherever it leads; the page stays. */
     @Test
     fun anAppsNewWindowLeavesTheApp() {

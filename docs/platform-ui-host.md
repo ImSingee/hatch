@@ -1179,7 +1179,9 @@ may save what it made itself (`blob:`, `data:`) and the instance's files; a link
 to the App's backend (`/api/app/…`) saves a file, says when the instance
 refused it, and otherwise leaves the page as it is. Such a download goes on
 after the App closes (on iOS once the backend has answered: until then it is a
-load of the App's page). An App whose page has not shown yet downloads nothing.
+load of the App's page). On Android a file the page made needs the page until
+it is handed over; when the App closes first, the host says that it did not
+come. An App whose page has not shown yet downloads nothing.
 
 On a phone a page may start downloads without a tap, so they stay within
 bounds. What it starts while its App is off screen runs, but shows nothing (no

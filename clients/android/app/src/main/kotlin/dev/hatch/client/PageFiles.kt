@@ -80,6 +80,13 @@ class PageFiles(webView: WebView) {
         }
     }
 
+    /** The page goes: what it has not handed over by now does not come. */
+    fun close() {
+        main = null
+        frames.clear()
+        for ((_, answers) in reads.values) answers.close(IOException("The page is gone."))
+    }
+
     /** The name a link gave the file at [url], if one did. */
     fun nameOf(url: String): String? = names[url.take(LONGEST_KEY)]
 
@@ -132,8 +139,8 @@ class PageFiles(webView: WebView) {
         /**
          * Keeps each file a page gives a `blob:` address for as long as the
          * address, a while after (pages take it back as soon as they
-         * clicked), and until a read that began by then ends. A link that is not in the page is clicked without an event
-         * the document sees.
+         * clicked), and until a read that began by then ends. A link that is
+         * not in the page is clicked without an event the document sees.
          */
         val SCRIPT =
             """

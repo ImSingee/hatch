@@ -273,6 +273,35 @@ final class DownloadsTests: XCTestCase {
         instance.release()
     }
 
+    /// Two instances' files share one picker: leaving one asks again for the
+    /// other's.
+    func testLeavingAnInstanceKeepsTheFilesOfAnother() async throws {
+        let file = "/api/agent/attachments/at_1"
+        var instances: [LoopbackInstance] = []
+        defer { for instance in instances { instance.close() } }
+        let downloads = Self.downloads()
+        for name in ["a.txt", "b.txt"] {
+            let instance = try await LoopbackInstance(
+                answering: "/", with: 200, body: "",
+                files: [file: ("200 OK\r\nContent-Disposition: attachment; filename=\(name)", "hello")])
+            instances.append(instance)
+            instance.hold(file)
+            _ = downloads.fetch(URL(string: instance.origin + file)!, from: instance.origin, token: "token-1") {}
+        }
+        for instance in instances {
+            try await waitUntil { instance.asked == [file] }
+            instance.release()
+        }
+        try await waitUntil { picker != nil }
+        let both = try XCTUnwrap(picker)
+        XCTAssertEqual(held(downloads).keys.sorted(), ["a.txt", "b.txt"])
+        downloads.stopAll(from: instances[0].origin)
+        try await waitUntil { picker != nil && picker !== both }
+        XCTAssertEqual(held(downloads), ["b.txt": "hello"])
+        try await close(XCTUnwrap(picker))
+        XCTAssertEqual(held(downloads), [:])
+    }
+
     /// Signing out takes away what waits to be saved.
     func testLeavingTheInstanceStopsItsDownloads() async throws {
         let file = "/api/agent/attachments/at_1"
