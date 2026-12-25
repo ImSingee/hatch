@@ -19,6 +19,12 @@ pub const TOUCH: Duration = Duration::from_secs(5);
 /// ([`Fullscreen::overdue`]).
 pub const BEGINS: Duration = Duration::from_secs(2);
 
+/// How long the App that is full screen may be without a place in the
+/// platform UI: a UI that lays itself out for the new width may take the
+/// place away and make another. Past it the App's page is gone, and full
+/// screen ends.
+pub const PLACE: Duration = Duration::from_secs(1);
+
 /// How long the host's words on the way out stay.
 pub const NOTE: Duration = Duration::from_secs(3);
 
@@ -256,6 +262,13 @@ impl<A> Fullscreen<A> {
 
     // ---- the window ----
 
+    /// Whether the system is still to be asked for the change numbered
+    /// `turn`. A platform asks a moment after [`Do::Window`]: AppKit ignores
+    /// what is asked while it says that the last change ended.
+    pub fn asks(&self, turn: u64) -> bool {
+        self.asked.is_some_and(|(_, asked)| asked == turn)
+    }
+
     /// The system begins to change the window: as asked, or because the user
     /// did it by themselves, which ends an App's full screen.
     pub fn window_will(&mut self, full: bool, now: Instant) -> Vec<Do<A>> {
@@ -289,8 +302,13 @@ impl<A> Fullscreen<A> {
         // It is what it was: nothing asks again by itself.
         self.full = !to;
         self.ours = false;
-        self.closing = false;
-        let todo = if to { self.uncover(None) } else { vec![] };
+        let mut todo = if to { self.uncover(None) } else { vec![] };
+        // The user closed it all the same. No App is in it: that ended one,
+        // and none enters meanwhile.
+        if std::mem::take(&mut self.closing) {
+            todo.push(Do::Close);
+            return todo;
+        }
         self.settle(todo)
     }
 
@@ -345,9 +363,11 @@ impl<A> Fullscreen<A> {
         }
         if let Some(covering) = self.covering.as_mut().filter(|c| !c.entered) {
             covering.entered = true;
+            // The event first, as when it leaves: an App that waited for
+            // the answer finds its state right.
+            todo.push(Do::Tell(covering.session.clone(), true));
             let waits = std::mem::take(&mut covering.waits).into_iter();
             todo.extend(waits.map(|answer| Do::Answer(answer, Ok(()))));
-            todo.push(Do::Tell(covering.session.clone(), true));
         } else if std::mem::take(&mut self.closing) {
             todo.push(Do::Close);
         }
@@ -435,7 +455,7 @@ mod tests {
         assert_eq!(f.enter("s1", 2), []);
         assert_eq!(
             f.moves(true),
-            [Answer(1, Ok(())), Answer(2, Ok(())), tell("s1", true)]
+            [tell("s1", true), Answer(1, Ok(())), Answer(2, Ok(()))]
         );
         assert_eq!(f.enter("s1", 3), [Answer(3, Ok(()))]);
         assert_eq!(
@@ -465,7 +485,7 @@ mod tests {
         f.state.touched("s2", f.now);
         assert_eq!(f.enter("s2", 4), [cover("s2")]);
         assert_eq!(f.moves(false), [Window(true, 3)]);
-        assert_eq!(f.moves(true), [Answer(4, Ok(())), tell("s2", true)]);
+        assert_eq!(f.moves(true), [tell("s2", true), Answer(4, Ok(()))]);
     }
 
     /// The host takes the Esc that leaves, as it is held and as it goes up.
@@ -495,7 +515,7 @@ mod tests {
         assert_eq!(f.moves(true), []);
         assert_eq!(
             f.enter("s1", 1),
-            [cover("s1"), Answer(1, Ok(())), tell("s1", true)]
+            [cover("s1"), tell("s1", true), Answer(1, Ok(()))]
         );
         assert_eq!(f.state.leave(f.now), [uncover("s1"), tell("s1", false)]);
         // Theirs while the App was in it, too.
@@ -550,7 +570,7 @@ mod tests {
         f.state.touched("s1", f.now);
         assert_eq!(
             f.enter("s1", 3),
-            [cover("s1"), Answer(3, Ok(())), tell("s1", true)]
+            [cover("s1"), tell("s1", true), Answer(3, Ok(()))]
         );
     }
 
@@ -590,5 +610,26 @@ mod tests {
         f.state.close(f.now);
         f.state.keep_open();
         assert_eq!(f.moves(false), []);
+    }
+
+    /// The user closed it, whatever the system does.
+    #[test]
+    fn a_window_that_cannot_leave_closes_all_the_same() {
+        let mut f = Fixture::new();
+        f.enter("s1", 1);
+        assert_eq!(f.state.window_will(true, f.now), []);
+        assert_eq!(f.state.close(f.now).len(), 2);
+        assert_eq!(f.state.window_did(true), [Window(false, 2)]);
+        assert!(f.state.asks(2) && !f.state.asks(1));
+        assert_eq!(f.state.overdue(2), [Close]);
+        assert!(!f.state.asks(2));
+        assert_eq!(f.state.leave(f.now), []);
+
+        // It never became full screen.
+        let mut f = Fixture::new();
+        f.enter("s1", 1);
+        assert_eq!(f.state.window_will(true, f.now), []);
+        assert_eq!(f.state.close(f.now).len(), 2);
+        assert_eq!(f.state.window_failed(), [Close]);
     }
 }

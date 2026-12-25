@@ -1347,6 +1347,9 @@ impl<S: Shell> Host<S> {
         if let Some((id, sessions)) = &state.apps
             && *id == engine
         {
+            // They may be older than the UI's hello, which tells what it
+            // can do: a menu bar action makes them too.
+            sessions.offer(self.offered(state));
             return Some(sessions.clone());
         }
         let session = state.store.session(origin)?;

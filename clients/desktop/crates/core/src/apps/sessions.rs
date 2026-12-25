@@ -203,7 +203,8 @@ pub struct Account {
     pub cache: PathBuf,
     /// `macos`, `windows`: what an App's page and engine are told.
     pub platform: String,
-    /// The native capabilities this host implements ([`catalog`]).
+    /// The native capabilities this host implements ([`catalog`]), until
+    /// [`AppSessions::offer`] says otherwise.
     pub offered: &'static [&'static str],
     /// In the application of one App: it runs until the application ends,
     /// on screen or not.
@@ -313,6 +314,8 @@ impl Drop for Shared<'_> {
 }
 
 struct State {
+    /// The native capabilities an App opened now can use here.
+    offered: &'static [&'static str],
     running: HashMap<String, Running>,
     /// The Apps and widgets being opened.
     opening: HashMap<Runs, Opening>,
@@ -419,13 +422,8 @@ impl AppSessions {
             ledger.keep_off_screen();
         }
         let sessions = Arc::new(Self {
-            account,
-            instances,
-            runtime: runtime.clone(),
-            packages,
-            runner,
-            events,
             state: Mutex::new(State {
+                offered: account.offered,
                 running: HashMap::new(),
                 opening: HashMap::new(),
                 acting: HashMap::new(),
@@ -435,6 +433,12 @@ impl AppSessions {
                 visible: HashSet::new(),
                 next: 0,
             }),
+            account,
+            instances,
+            runtime: runtime.clone(),
+            packages,
+            runner,
+            events,
             ended: AtomicBool::new(false),
             wake: Notify::new(),
             settle: Notify::new(),
@@ -453,6 +457,11 @@ impl AppSessions {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The native capabilities an App opened from now on can use here.
+    pub fn offer(&self, offered: &'static [&'static str]) {
+        self.state().offered = offered;
     }
 
     fn is_ended(&self) -> bool {
@@ -630,7 +639,7 @@ impl AppSessions {
         let deployment = live.deployment_id.clone().unwrap_or_default();
         let scope = AppScope::new(&live.app_id, &deployment, live.native_grants.clone())
             .ok_or_else(|| OpenFailure::new(OpenFailure::NOT_FOUND, "Not a plain App id."))?
-            .offering(self.account.offered);
+            .offering(self.state().offered);
         let widget = matches!(purpose, Purpose::Widget { .. });
         let scope = if widget { scope.for_widget() } else { scope };
         let mut calls: Vec<&'static str> = catalog::host_calls(widget).collect();

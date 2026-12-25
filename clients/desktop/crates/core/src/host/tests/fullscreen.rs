@@ -17,6 +17,15 @@ struct Water {
 }
 
 fn water(minor: u32) -> Water {
+    water_of(Some(minor))
+}
+
+fn hello(minor: u32) -> Value {
+    json!({ "contract": { "major": 1, "minor": minor } })
+}
+
+/// Without `minor` the UI has not said its hello.
+fn water_of(minor: Option<u32>) -> Water {
     let stub = StubInstance::start();
     Keys::new().serve_app(&stub, WATER, 4);
     stub.route(
@@ -36,8 +45,9 @@ fn water(minor: u32) -> Water {
     signed_in(&stub.origin(), "t1")(&mut saved);
     let dir = tempfile::tempdir().unwrap();
     let (f, runner) = launch_with(None, saved, dir.path(), |_| {});
-    let hello = json!({ "contract": { "major": 1, "minor": minor } });
-    f.call(f.engine(), HELLO, hello).unwrap();
+    if let Some(minor) = minor {
+        f.call(f.engine(), HELLO, hello(minor)).unwrap();
+    }
     Water {
         f,
         runner,
@@ -65,6 +75,11 @@ impl Water {
         rx.recv_timeout(Duration::from_secs(20)).unwrap()
     }
 
+    /// What native capabilities `session` is told of.
+    fn supports(&self, session: &str) -> Value {
+        self.ask(session, "hatch.native.supports", json!({}))["offered"].clone()
+    }
+
     fn left(&self) -> Vec<String> {
         std::mem::take(&mut *self.runner.left.lock().unwrap())
     }
@@ -75,9 +90,21 @@ impl Water {
 fn it_is_offered_over_a_ui_that_hears_it_is_covered() {
     for (minor, offered) in [(18, json!([])), (19, json!(["fullscreen"]))] {
         let it = water(minor);
-        let supports = it.ask(&it.open(), "hatch.native.supports", json!({}));
-        assert_eq!(supports["offered"], offered, "1.{minor}");
+        assert_eq!(it.supports(&it.open()), offered, "1.{minor}");
     }
+}
+
+/// An action of a menu bar item makes the engine's sessions before the UI
+/// said which contract it has.
+#[test]
+fn an_app_opened_after_the_hello_is_offered_what_the_ui_can_do() {
+    let it = water_of(None);
+    let session = it.open();
+    assert_eq!(it.supports(&session), json!([]));
+    it.f.call(it.f.engine(), HELLO, hello(19)).unwrap();
+    let ended = json!({ "sessionId": session });
+    it.f.call(it.f.engine(), APPS_CLOSE, ended).unwrap();
+    assert_eq!(it.supports(&it.open()), json!(["fullscreen"]));
 }
 
 #[test]
