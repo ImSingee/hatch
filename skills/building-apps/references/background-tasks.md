@@ -13,9 +13,10 @@ only for what lives on the device:
   network, and it should go out before they open the App again.
 - **Fetching ahead**, so the next open shows fresh data at once.
 
-A phone runs a device task when it likes: often hours late, not at all in Low
-Power Mode, after the user turned background refresh off, or on a phone where
-the App was never opened. So never promise a time, and always do the same
+A phone runs a device task when it likes, often hours late. It runs none in Low
+Power Mode, while background refresh is off for Hatch, after the user
+force-quits Hatch until they open it again, or where the App was never opened.
+So never promise a time, and always do the same
 work when the App opens. For something the user must hear about, send a
 notification from the backend.
 
@@ -49,8 +50,9 @@ if (
 - The object is the App's whole list. A task left out of it is gone.
 - `everyMinutes` is the least time between runs, 15 to 10080. Names have
   letters, digits, `-` and `_`; at most 8 tasks.
-- If the App is open when a task is due, `run` is called in the open App, so
-  it must not touch the screen's state in a way that surprises the user.
+- If the App is open when a task is due, `run` is called in the open App, and
+  the user may come back to it meanwhile. So `run` must not navigate or show a
+  dialog or a toast.
 - A task has the App's backend, Data Tables and `Storage`, and no other
   native capability.
 - `run` has up to 25 s and must end before `deadline`. Await everything,

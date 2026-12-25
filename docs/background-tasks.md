@@ -61,7 +61,9 @@ ways, and `backgroundTasks` answers both:
   capability the App holds.
 - **The App runs**, on screen or off. The shell sends its engine the event
   `hatch.background-task` with the request. An App that does not call
-  `started` within 2 s is skipped.
+  `started` within 2 s is skipped. If the user comes back to the App
+  meanwhile, the run goes on; the shell changes nothing on screen for it,
+  and `run` must not either (no navigation, no dialog).
 
 **Only one engine of an App runs.** Engines that name one `Storage`
 directory share its entries, so neither loses a write; but an App that reads
@@ -85,6 +87,8 @@ The rule is the same on every shell, and pure:
   signed-in instances and Apps, one at a time and each once. It gets 25 s, or
   what is left if that is less; nothing starts with under 10 s left. An
   instance that does not answer is left out until the next time.
+- After the user force-quits the client (on Android, force-stops it), the
+  system runs nothing until they open it again. What was due then still is.
 - A run is saved as a failure before its App starts, so an App that takes the
   client down is not run again at once. How the run ended replaces that.
 

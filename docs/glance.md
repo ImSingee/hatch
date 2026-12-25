@@ -262,7 +262,9 @@ widget's tap came from, where `source` is
   and Apps await their writes before they answer.
 - In the iOS client a tap's engine has the App's own `Storage`, also while
   the App is open: NSH gives the engines of one process that name the same
-  directory one set of entries, so neither loses what the other saves.
+  directory one set of entries, so neither loses what the other saves. A
+  value that both read, change and write back can still lose one change:
+  an App keeps one entry per item instead of a list.
 - Signing out of an instance ends the taps on it whose engines are running
   or loading, at once, on both platforms. In the iOS client it also ends
   those still waiting for their turn, and so does any other end of the

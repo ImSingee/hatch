@@ -317,7 +317,11 @@ export type BackgroundTask = {
    * decides when it really runs, often much later.
    */
   everyMinutes: number;
-  /** Await everything it does, `Storage` writes included. */
+  /**
+   * Await everything it does, `Storage` writes included. It may run in the
+   * App the user has open, or comes back to: it must not navigate or show a
+   * dialog or a toast.
+   */
   run: (run: BackgroundTaskRun) => void | Promise<void>;
 };
 
