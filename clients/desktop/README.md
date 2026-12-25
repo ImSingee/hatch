@@ -141,13 +141,16 @@ What it keeps:
   in the same write until the credential store deletes it; each start tries
   again, but only from a list read whole: once a list is marked incomplete,
   its unused credentials stay until the instance is signed in to or removed
-  again.
+  again. The token of a sign-out is listed as `unrevoked` until the instance
+  was asked to revoke it: a start asks for a sign-out that stopped before.
 - The platform UI's storage beside it, under `ui/`: one directory per saved
   instance, named by its entry's random id (new each time the instance is
   saved, so an instance added again starts empty), and one for the picker.
   The instance's platform UI package and its trust store are kept the same
-  way, under `platform-ui/` and `trust/`. Removing an instance takes it off
-  the list first, then deletes its directories. A start whose list was read
+  way, under `platform-ui/` and `trust/`. What its Apps save has the same name
+  until a sign-out could not clear it: then the entry names new storage for
+  them (`apps`), and the next start deletes the old one.
+  Removing an instance takes it off the list first, then deletes its directories. A start whose list was read
   whole deletes any directory no entry names; one whose list could not be
   read deletes none, and deletes no credential. The next change to the list
   still writes over one it could not read, so the entries it held are lost
@@ -247,10 +250,11 @@ only brings that window to the front.
 
 Downloads (`url.open` with `download`, and what a web App's page
 starts) are written under `downloads/` in the app's data, which each launch
-empties, and move to the user's Downloads folder once whole: numbered beside
+empties, and copied to the user's Downloads folder once whole: numbered beside
 a file of the same name, never over it, and marked as coming from the
-network. A failure shows on the window, once that is in view. On Windows a link
-answered with nothing (204) shows as one too: WebView2 does not tell it from a 404.
+network. The app only creates files in that folder, and neither lists it nor
+links into it, which macOS would ask the user about. A failure shows on the
+window, once that is in view. On Windows a link answered with nothing (204) shows as one too: WebView2 does not tell it from a 404.
 
 The signed-in instance's new notifications show in the system's while
 the app runs ("Notifications on the desktop" in `docs/platform-ui-host.md`).

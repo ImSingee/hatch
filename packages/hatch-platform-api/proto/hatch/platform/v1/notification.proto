@@ -873,6 +873,16 @@ message NotificationDeviceInfo {
   // Whether this instance has an APNs key for the app in its environment:
   // ready | no_credential | no_environment_key | misconfigured
   string push_credential = 7;
+  // Set for an iOS app made for one App: it gets that App's notifications and
+  // Live Activities, without a route, and no others (but test sends). No
+  // group or route may name it.
+  NotificationDeviceOnlyApp only_app = 8;
+}
+
+message NotificationDeviceOnlyApp {
+  string app_id = 1;
+  string slug = 2;
+  string name = 3;
 }
 
 message NotificationWebhookInfo {
@@ -996,6 +1006,17 @@ message RegisterDeviceRequest {
   // picks the APNs key for this device's notifications and Live Activities.
   // Unset means the app of the instance's default APNs credential.
   optional string apns_topic = 7 [(buf.validate.field).string.pattern = "^[A-Za-z0-9.-]{1,155}$"];
+  // For an iOS app made for one App: that App's id. The device then gets only
+  // that App's notifications and Live Activities, and joins no group. Unset
+  // for Hatch itself. Another value than before registers the device anew: a
+  // new destination id, and its glance tokens must be registered again.
+  // NOT_FOUND when the instance has no such App (any more); deleting the App
+  // removes the registration. An instance that predates this field ignores
+  // it, so check `destination.device.only_app` in the response.
+  optional string app_id = 8 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+  }];
 }
 message RegisterDeviceResponse {
   NotificationDestination destination = 1;

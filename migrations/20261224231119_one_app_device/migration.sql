@@ -1,0 +1,3 @@
+ALTER TABLE "notification_destinations" ADD COLUMN "only_app_id" text;--> statement-breakpoint
+ALTER TABLE "notification_destinations" ADD CONSTRAINT "notification_destinations_only_app_id_apps_id_fkey" FOREIGN KEY ("only_app_id") REFERENCES "apps"("id") ON DELETE CASCADE;--> statement-breakpoint
+ALTER TABLE "notification_destinations" ADD CONSTRAINT "notification_destinations_only_app_check" CHECK ("notification_destinations"."only_app_id" is null or "notification_destinations"."type" = 'device');
