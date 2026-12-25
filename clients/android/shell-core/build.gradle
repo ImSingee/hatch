@@ -30,7 +30,7 @@ dependencies {
 
 // The built-in platform UI's grant and the origins the UI writes, which
 // the tests check the host against (scripts/build.sh prepare writes the
-// grant). They are the task's inputs too: the build cache would otherwise
+// grant), and an activity as the platform sends it. They are the task's inputs too: the build cache would otherwise
 // give back an earlier pass after the UI's contract changed.
 tasks.named('test') {
     def repo = rootProject.projectDir.toPath().resolve('../..').normalize()
@@ -43,6 +43,7 @@ tasks.named('test') {
         repo.resolve('packages/hatch-platform-ui/announcement-vectors.json').toFile(),
         repo.resolve('packages/hatch-platform-ui/page-vectors.json').toFile(),
         repo.resolve('packages/hatch-platform-api/deep-link-vectors.json').toFile(),
+        repo.resolve('mobile/native/fixtures/glance/activity-push-start.json').toFile(),
         platformUi.resolve('capabilities.json').toFile(),
     ).withPropertyName('platformUiContract').withPathSensitivity(PathSensitivity.NAME_ONLY)
 }

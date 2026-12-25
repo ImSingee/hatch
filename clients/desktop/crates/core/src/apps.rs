@@ -166,8 +166,8 @@ impl OpenRequest {
 pub struct OpenFailure {
     pub code: &'static str,
     pub message: String,
-    /// The instance refused the session (`unauthenticated`): it ended, which
-    /// the contract's codes do not say.
+    /// The call was refused the session (`unauthenticated`), which the
+    /// contract's codes do not say: the host asks whether it ended.
     pub session_refused: bool,
 }
 

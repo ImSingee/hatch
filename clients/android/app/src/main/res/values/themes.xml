@@ -12,5 +12,8 @@
         <item name="android:windowBackground">@android:color/white</item>
     </style>
 
+    <!-- Choosing what a home-screen widget shows; dark in values-night. -->
+    <style name="Theme.Hatch.Widget" parent="android:Theme.Material.Light.NoActionBar" />
+
     <color name="shell_background">#EDEBE6</color>
 </resources>

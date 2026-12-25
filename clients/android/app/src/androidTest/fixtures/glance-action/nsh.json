@@ -1,0 +1,12 @@
+{
+  "name": "Glance action",
+  "id": "dev.hatch.test.glance-action",
+  "version": "1.0.0",
+  "build": 1,
+  "capabilities": {
+    "host": [
+      "hatch.native.widget.actionDone",
+      "hatch.native.live-activity.actionDone"
+    ]
+  }
+}

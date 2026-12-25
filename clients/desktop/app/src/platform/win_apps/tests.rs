@@ -7,7 +7,7 @@ use serde_json::json;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
 use windows::Win32::UI::Input::KeyboardAndMouse::{MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A};
-use windows::Win32::UI::WindowsAndMessaging::{GetParent, SetForegroundWindow};
+use windows::Win32::UI::WindowsAndMessaging::{GetParent, SetForegroundWindow, WM_NCCALCSIZE};
 
 fn start(session: &str) -> (Rc<NativeApp>, Said) {
     let (options, channel, bundle, said) = bench::app(&format!("com.example.{session}"));
@@ -125,6 +125,75 @@ fn an_app_hears_the_mouse_and_the_keyboard() {
             "{:?}",
             said.take()
         );
+    });
+}
+
+/// What stands beside a surface that clips nothing takes its own clicks: the
+/// button that closes the open App is in a strip above it.
+#[test]
+fn a_surface_takes_the_mouse_only_where_it_is() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (app, said) = start("a");
+        attach("a", "v1");
+        desk.channel.send("strip", json!(true)).unwrap();
+        desk.shows(400, 80, "#00ffff");
+        desk.shows(400, 330, "#0000ff");
+        desk.point_at(400, 30);
+        forget(&app, &said);
+
+        desk.click(400, 80);
+        desk.said.hears(&["strip"]);
+        desk.wheel(400, 80);
+        forget(&app, &said);
+        desk.click(400, 330);
+        said.hears(&["in", "focus", "press"]);
+        assert!(desk.said.take().is_empty());
+    });
+}
+
+/// The platform UI is seen after the last surface went, its App stopped
+/// already: Server 2022 shows a blank window then ([`recompose`]). Others do
+/// not, so the change of the frame that cures it is looked for too.
+#[test]
+fn the_ui_is_seen_after_the_last_surface() {
+    thread_local! {
+        static FRAMED: Cell<u32> = const { Cell::new(0) };
+    }
+    unsafe extern "system" fn heard(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _id: usize,
+        _data: usize,
+    ) -> LRESULT {
+        if msg == WM_NCCALCSIZE {
+            FRAMED.set(FRAMED.get() + 1);
+        }
+        // SAFETY: the message as it came.
+        unsafe { DefSubclassProc(hwnd, msg, wparam, lparam) }
+    }
+    on_ui(|| {
+        let desk = Desk::new();
+        // SAFETY: a window of this thread, with a procedure that stays.
+        unsafe { SetWindowSubclass(desk.window, Some(heard), 7, 0).unwrap() };
+        let (app, _said) = start("a");
+        attach("a", "v1");
+        desk.shows(400, 330, "#0000ff");
+        desk.shows(400, 30, "#ffff00");
+        stop_session("a");
+        drop(app);
+        bench::pump(300);
+        FRAMED.set(0);
+        desk.channel.send("views", json!([])).unwrap();
+        until("the surface is gone", || slots().is_empty());
+        settle();
+        assert_eq!(FRAMED.get(), 1);
+        for _ in 0..10 {
+            bench::pump(100);
+            assert_eq!(desk.color(400, 30), "#ffff00");
+        }
     });
 }
 

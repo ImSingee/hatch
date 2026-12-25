@@ -8,6 +8,8 @@
  * - `mobile/native/android/core/src/main/kotlin/dev/hatch/app/core/glance/GlanceIcons.kt`
  * - `clients/desktop/crates/core/src/glance-icons.json` (icons only: the menu
  *   bar has the system's colors)
+ * - `mobile/native/fixtures/glance-themes/resolved-themes.json`: resolved themes with
+ *   the colors `glanceThemeColors` takes from them, for the shells that do it
  *
  * `--check` fails when a written file differs instead of writing it.
  */
@@ -52,8 +54,22 @@ export function glanceIconFiles(): Record<string, string> {
   if (GLANCE_COLOR_NAMES.join() !== GLANCE_COLORS.join()) {
     throw new Error('glance colors differ between the tokens and the format');
   }
-  const light = glanceThemeColors(resolvePreset('desk'));
-  const dark = glanceThemeColors(resolvePreset('desk-dark'));
+  const themes = {
+    light: resolvePreset('desk'),
+    dark: resolvePreset('desk-dark'),
+    // A pale accent: its first text shade does not read on every surface.
+    pale: resolvePreset('desk', '#FFD400'),
+  };
+  const light = glanceThemeColors(themes.light);
+  const dark = glanceThemeColors(themes.dark);
+  const resolved = Object.values(themes).map((theme) => ({
+    appearance: theme.appearance,
+    colors: theme.colors,
+    ramps: Object.fromEntries(
+      Object.entries(theme.ramps).map(([name, shades]) => [name, { shades }]),
+    ),
+    glance: glanceThemeColors(theme),
+  }));
   const swiftColors = (colors: Record<string, string>) =>
     GLANCE_COLORS.map((name) => `            "${name}": "${colors[name]}",`);
   const kotlinColors = (colors: Record<string, string>) =>
@@ -76,6 +92,12 @@ export function glanceIconFiles(): Record<string, string> {
     '        "dark": [',
     ...swiftColors(dark),
     '        ],',
+    '    ]',
+    '',
+    '    /// The backgrounds those colors are drawn on, by appearance.',
+    '    public static let defaultSurfaces: [String: String] = [',
+    `        "light": "${themes.light.colors.background}",`,
+    `        "dark": "${themes.dark.colors.background}",`,
     '    ]',
     '}',
     '',
@@ -115,6 +137,7 @@ export function glanceIconFiles(): Record<string, string> {
       null,
       2,
     )}\n`,
+    'mobile/native/fixtures/glance-themes/resolved-themes.json': `${JSON.stringify(resolved, null, 2)}\n`,
   };
 }
 

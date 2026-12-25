@@ -4,14 +4,14 @@
  */
 import type { JsonObject } from '@bufbuild/protobuf';
 import { parseArgs } from 'node:util';
-import { configPath, resolveCredential } from './config';
+import { configPath, type Profile, resolveCredential } from './config';
 import {
   type AppTaskRunSummaryView,
   type AppTaskRunView,
   type AppTaskView,
   platformClient,
 } from './client';
-import { CliError, argumentsError } from './error';
+import { CliError, argumentsError, withDeadline } from './error';
 import { readInput } from './input';
 
 const ACTIONS = [
@@ -250,10 +250,17 @@ export async function runTask(
     configPath(process.env, command.config),
     command.profile,
   );
-  const deadline = AbortSignal.any([
-    signal,
-    AbortSignal.timeout(command.timeoutMs),
-  ]);
+  await withDeadline(signal, command.timeoutMs, (deadline) =>
+    requestTask(command, credential, deadline, signal),
+  );
+}
+
+async function requestTask(
+  command: TaskCommand,
+  credential: Profile,
+  deadline: AbortSignal,
+  signal: AbortSignal,
+) {
   // Every request shares the overall deadline, so `--timeout` bounds the
   // whole command, including each poll of a waited run.
   const { task } = platformClient(credential, command.timeoutMs, deadline).apps;

@@ -22,7 +22,6 @@ import {
   type SurfaceMessage,
 } from '../../../sdk-internal/app/src/native-surface';
 import { useSurfaceTheme } from '~/ui/theme';
-import { isDesktopHost } from '~components/desktop-host/host';
 import { appSurfaceSource } from '~components/desk/app-surface-source';
 import { useEventCallback } from '~hooks/use-latest-committed';
 import type { DashboardItem } from '~server/dashboards';
@@ -41,17 +40,9 @@ export const OFF_SCREEN_STOP_MS = 1_500;
  */
 export const NATIVE_WIDGET_START_TIMEOUT_MS = 30_000;
 
-/**
- * The player page a native widget's frame loads. In the macOS app it names
- * the platform, as App surfaces do, so the widget takes the macOS look.
- */
-export function nativeWidgetSource(
-  appSlug: string,
-  widgetId: string,
-  macApp = isDesktopHost(),
-): string {
+/** The player page a native widget's frame loads. */
+function nativeWidgetSource(appSlug: string, widgetId: string): string {
   const query = new URLSearchParams({ surface: `widget:${widgetId}` });
-  if (macApp) query.set('platform', 'macos');
   return `${appSurfaceSource(appSlug)}?${query.toString()}`;
 }
 

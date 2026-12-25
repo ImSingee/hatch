@@ -230,9 +230,6 @@ function RunningAppWindow({
   const placementAtReload = useLatestCommitted(placement);
   const [reloading, setReloading] = useState(false);
   const [pageTitle, setPageTitle] = useState<string | null>(null);
-  // How the running App's frontend runs, as it was loaded: a new deployment
-  // that changes it applies on reload, like any new deployment.
-  const [runtime, setRuntime] = useState(app.frontendRuntime);
   const { slug } = session;
   const { pendingRevision, updateAvailable } = useAppDeploymentUpdate({
     appId: app.id,
@@ -317,7 +314,6 @@ function RunningAppWindow({
       }
       const renamed = session.frameSlug !== current;
       store.reloaded(current, fresh.deploymentRevision);
-      setRuntime(fresh.frontendRuntime);
       // A renamed App's frame source changes, which loads it afresh anyway.
       if (!renamed) surface.current?.reload();
     } catch (error) {
@@ -371,12 +367,7 @@ function RunningAppWindow({
         ref={surface}
         // The slug the running frame was loaded from: renaming the App keeps
         // the frame; the next reload uses the new slug.
-        app={{
-          slug: session.frameSlug,
-          name: app.name,
-          id: app.id,
-          runtime,
-        }}
+        app={{ slug: session.frameSlug, name: app.name }}
         route={session.route}
         visible={placement !== 'hidden'}
         reservedShortcuts={app.reservedShortcuts}

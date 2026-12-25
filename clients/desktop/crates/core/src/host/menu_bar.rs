@@ -88,9 +88,10 @@ impl<S: Shell> Host<S> {
     }
 
     /// Reads the items anew. Any failure but a refused session only marks
-    /// them as old.
+    /// them as old: also a 401 to this alone, once the instance said that the
+    /// session lives.
     pub(super) async fn read_menu_bar(
-        &self,
+        self: &Arc<Self>,
         engine: EngineId,
         session: &Session,
     ) -> Result<bool, StatusError> {
@@ -101,7 +102,16 @@ impl<S: Shell> Host<S> {
         let items = match answer.await {
             Ok(answer) => read(&answer),
             Err(why) => match why.code.as_str() {
-                "unauthenticated" => return Err(StatusError::Unauthorized),
+                "unauthenticated" => {
+                    if let Some(check) = self.ask_session(origin, token) {
+                        let _ = check.await;
+                    }
+                    let kept = self.state().store.session(origin);
+                    if kept.is_none_or(|kept| kept.token != *token) {
+                        return Err(StatusError::Unauthorized);
+                    }
+                    None
+                }
                 // An instance older than the menu bar.
                 "unimplemented" | "not_found" => Some(vec![]),
                 _ => {

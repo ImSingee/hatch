@@ -18,15 +18,15 @@ const FULLSCREEN = 'fullscreen';
  */
 export const fullscreen = {
   /**
-   * Enters full screen and resolves once the App fills the screen. Call it
-   * as the user presses something in the App. Fails with a `HostCallError`,
-   * whose `code` says why: `needs_touch` (they did not touch the App in the
-   * last five seconds, or not since they last left its full screen; while a
-   * screen reader runs, only: it ended less than five seconds ago),
-   * `not_in_front` (the App is not on screen, or a dialog of the system is
-   * over it, on a phone any dialog) or `failed` (the system did not make the
-   * change, or full screen ended before it was complete). `onChange` hears of
-   * it first.
+   * Enters full screen and resolves once the App fills the screen, after
+   * `onChange` heard of it. Call it as the user presses something in the
+   * App. Fails with a `HostCallError`, whose `code` says why: `needs_touch`
+   * (they did not touch the App in the last five seconds, or not since they
+   * last left its full screen; while a screen reader runs, only: it ended
+   * less than five seconds ago), `not_in_front` (the App is not on screen, or
+   * a dialog of the system is over it, on a phone any dialog) or `failed`
+   * (the system did not make the change, or full screen ended before it was
+   * complete).
    */
   async enter(): Promise<void> {
     await native.call(FULLSCREEN, 'enter');
