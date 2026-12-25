@@ -94,6 +94,32 @@ public final class AppPackages {
     public func open(_ appId: String, _ app: AppDescription, source: AppPackageSource) async throws
         -> (package: OpenedPackage, app: AppDescription, running: RunningPackage)
     {
+        do {
+            return try await openDescribed(appId, app, source: source)
+        } catch let error as Undescribed {
+            throw Self.failure(error.cause)
+        }
+    }
+
+    /// The instance did not describe the App again within the load.
+    private struct Undescribed: Error { let cause: Error }
+
+    private static func failure(_ error: Error) -> Error {
+        switch error {
+        case let error as PackageRefused: return AppOpenFailure.refused(error.description)
+        case let error as AppOpenFailure: return error
+        case is CancellationError, is InstanceTrust.Removed: return CancellationError()
+        default:
+            return AppOpenFailure(
+                AppOpenFailure.packageUnavailable, String(describing: error),
+                publicCode: (error as? PlatformError)?.publicCode)
+        }
+    }
+
+    /// `open`, which throws `Undescribed` too.
+    private func openDescribed(_ appId: String, _ app: AppDescription, source: AppPackageSource) async throws
+        -> (package: OpenedPackage, app: AppDescription, running: RunningPackage)
+    {
         guard !removed else { throw CancellationError() }
         // The id names a directory of the cache: it is checked before any
         // path is made of it.
@@ -113,18 +139,10 @@ public final class AppPackages {
         defer { endTurn(appId) }
         do {
             return try await load(appId, app, source: source)
-        } catch let error as PackageRefused {
-            throw AppOpenFailure.refused(error.description)
-        } catch let error as AppOpenFailure {
+        } catch let error as Undescribed {
             throw error
-        } catch is CancellationError {
-            throw CancellationError()
-        } catch is InstanceTrust.Removed {
-            throw CancellationError()
         } catch {
-            throw AppOpenFailure(
-                AppOpenFailure.packageUnavailable, String(describing: error),
-                publicCode: (error as? PlatformError)?.publicCode)
+            throw Self.failure(error)
         }
     }
 
@@ -139,7 +157,13 @@ public final class AppPackages {
         // Before its package: an App that is not native has none.
         let described = try await source.describe(appId)
         try described.checkHeadless(appId, capability: capability, loaded: described.deploymentId)
-        let opened = try await open(appId, described, source: source)
+        let opened: (package: OpenedPackage, app: AppDescription, running: RunningPackage)
+        do {
+            opened = try await openDescribed(appId, described, source: source)
+        } catch let error as Undescribed {
+            // Says the same as when it is asked before and after the load.
+            throw error.cause
+        }
         // The package may have taken a while to load: the App's grants
         // are those it has now.
         let app = try await source.describe(appId)
@@ -208,7 +232,7 @@ public final class AppPackages {
                 // The package is the live one: describe that deployment.
                 var live = app
                 if downloaded.deploymentId != app.deploymentId {
-                    live = try await source.describe(appId)
+                    do { live = try await source.describe(appId) } catch { throw Undescribed(cause: error) }
                     try self.ensure()
                     guard live.appId == appId, live.deploymentId == downloaded.deploymentId else {
                         throw AppOpenFailure(

@@ -49,4 +49,29 @@ final class GlanceTapsTests: XCTestCase {
         let outcome = await other.value
         XCTAssertEqual(outcome, .timedOut)
     }
+
+    /// Before its engine starts, a tap waits for its App's background task
+    /// to stop. The session may end meanwhile, and another account sign in.
+    func testATapWhoseSessionEndsBeforeItIsReadyNeverRuns() async throws {
+        let launcher = Launcher()
+        let taps = GlanceTaps(dispatcher: GlanceActionDispatcher(launcher: launcher, timeout: 1, drain: 0))
+        var stopped: CheckedContinuation<Void, Never>?
+        let tap = Task {
+            await taps.run(
+                GlanceActionRequest(appId: "app1", actionId: "add", source: .widget("today")), on: "one",
+                ready: { await withCheckedContinuation { stopped = $0 } })
+        }
+        for _ in 0..<200 where stopped == nil { try await Task.sleep(nanoseconds: 5_000_000) }
+        // No task of the App takes the place of the one that stops.
+        XCTAssertTrue(taps.atWork("one", appId: "app1"))
+        XCTAssertFalse(taps.atWork("one", appId: "app2"))
+        XCTAssertFalse(taps.atWork("two", appId: "app1"))
+
+        taps.endAll("one")
+        try XCTUnwrap(stopped).resume()
+        let outcome = await tap.value
+        XCTAssertEqual(outcome, .failed)
+        XCTAssertEqual(launcher.started, [])
+        XCTAssertFalse(taps.atWork("one", appId: "app1"))
+    }
 }

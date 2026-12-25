@@ -8,17 +8,23 @@ import HatchAppCore
 @MainActor
 public final class GlanceTaps {
     private let dispatcher: GlanceActionDispatcher
-    private var running: [String: [UUID: Task<GlanceActionOutcome, Never>]] = [:]
+    private var running: [String: [UUID: (appId: String, task: Task<GlanceActionOutcome, Never>)]] = [:]
 
     public init(dispatcher: GlanceActionDispatcher) { self.dispatcher = dispatcher }
 
-    /// Runs the tap on `origin`.
-    public func run(_ tap: GlanceActionRequest, on origin: String) async -> GlanceActionOutcome {
+    /// Runs the tap on `origin` once `ready` returned. It counts as at work
+    /// from the start: a session that ends while `ready` waits ends it too.
+    public func run(
+        _ tap: GlanceActionRequest, on origin: String, ready: @escaping @MainActor () async -> Void = {}
+    ) async -> GlanceActionOutcome {
         let request = GlanceActionRequest(
             appId: tap.appId, actionId: tap.actionId, source: tap.source, instance: origin)
         let id = UUID()
-        let task = Task { [dispatcher] in await dispatcher.run(request) }
-        running[origin, default: [:]][id] = task
+        let task = Task { [dispatcher] in
+            await ready()
+            return await dispatcher.run(request)
+        }
+        running[origin, default: [:]][id] = (tap.appId, task)
         defer { running[origin]?[id] = nil }
         return await withTaskCancellationHandler {
             await task.value
@@ -27,8 +33,13 @@ public final class GlanceTaps {
         }
     }
 
+    /// Whether a tap of the App waits or runs.
+    public func atWork(_ origin: String, appId: String) -> Bool {
+        (running[origin] ?? [:]).values.contains { $0.appId == appId }
+    }
+
     /// The instance's session ends.
     public func endAll(_ origin: String) {
-        for task in (running[origin] ?? [:]).values { task.cancel() }
+        for tap in (running[origin] ?? [:]).values { tap.task.cancel() }
     }
 }

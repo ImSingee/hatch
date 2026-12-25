@@ -207,6 +207,8 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
             case .none: break
             }
         }
+        // The user goes first, also while the tap has no engine yet.
+        guard !taps.atWork(request.origin, appId: request.appId) else { return .skipped }
         // One that still stops does not take the next one's place.
         let id = UUID()
         taskEngine = (id, request.origin, request.appId)
@@ -255,10 +257,11 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
             return
         }
         // The user goes first: the tap's engine would wait for the task's.
-        if let taskEngine, taskEngine.origin == origin, taskEngine.appId == tap.appId {
-            await tasks.userOpens(origin, appId: tap.appId)
+        let outcome = await taps.run(tap, on: origin) { [self] in
+            if let taskEngine, taskEngine.origin == origin, taskEngine.appId == tap.appId {
+                await tasks.userOpens(origin, appId: tap.appId)
+            }
         }
-        let outcome = await taps.run(tap, on: origin)
         if outcome != .ok {
             Self.log.notice("a glance tap ended: \(String(describing: outcome), privacy: .public)")
         }
