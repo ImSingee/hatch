@@ -113,7 +113,7 @@
             android:label="@string/alarms"
             android:launchMode="singleInstance"
             android:taskAffinity=""
-            android:theme="@style/Theme.Hatch.Widget" />
+            android:theme="@style/Theme.Hatch.Alarm" />
 
         <activity
             android:name=".AlarmOpenActivity"

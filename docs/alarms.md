@@ -31,7 +31,8 @@ Host calls `hatch.native.alarm.<method>`; answers are the usual envelope.
 | `status` |                                                         | `{ consent, system, reasons }` | no            |
 
 - `id`: 1 to 64 letters, digits, `-` or `_`. Setting an id that exists
-  replaces that alarm. `title`: one line of plain text, at most 80 characters.
+  replaces that alarm; if it rings now it goes on ringing, so that an App that
+  sets its alarms anew cannot silence one (`remove` ends it). `title`: one line of plain text, at most 80 characters.
 - `at` is a moment in Unix milliseconds and must be to come. `time` is
   `HH:MM` in the zone the phone is in then; `weekdays` are 1 (Monday) to 7
   (Sunday), and without any the alarm rings once, the next time it is that

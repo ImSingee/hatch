@@ -216,7 +216,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
                 .setTimeoutAfter(AlarmRecord.LATE_MILLIS)
                 .setContentIntent(screen)
                 .setFullScreenIntent(screen, true)
-                .setDeleteIntent(AlarmReceiver.over(app, key, AlarmReceiver.GONE))
+                .setDeleteIntent(AlarmReceiver.gone(app, shown))
                 .addAction(0, app.getString(R.string.alarm_stop), AlarmReceiver.over(app, key, AlarmReceiver.STOPPED))
         AlarmOpenActivity.pending(app, shown)?.let { builder.addAction(0, app.getString(R.string.alarm_open), it) }
         val notification = builder.build()
@@ -271,11 +271,10 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         mutableRinging.value = ringing.value.filterNot { it.key == key }
     }
 
-    /** The system took the notification away: the user did, or its time was up. */
-    fun gone(key: AlarmKey) {
-        val shown = ringing.value.find { it.key == key } ?: return
+    /** The system took the notification of [shown] away: the user did, or its time was up. This process may have started for it. */
+    fun gone(shown: Shown) {
         mutableRinging.value = ringing.value - shown
-        if (System.currentTimeMillis() - shown.at >= AlarmRecord.LATE_MILLIS - TIMEOUT_SLACK) missed(key, shown.alarm, shown.at)
+        if (System.currentTimeMillis() - shown.at >= AlarmRecord.LATE_MILLIS - TIMEOUT_SLACK) missed(shown.key, shown.alarm, shown.at)
     }
 
     private fun up(channel: String): List<Shown> {
@@ -395,7 +394,7 @@ class AlarmReceiver : BroadcastReceiver() {
         when (intent.action) {
             DUE -> key(intent)?.let { alarms.host.fired(it) }
             STOPPED -> key(intent)?.let(alarms::silence)
-            GONE -> key(intent)?.let(alarms::gone)
+            GONE -> intent.getStringExtra(SHOWN)?.let(Alarms::decode)?.let(alarms::gone)
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             Intent.ACTION_TIME_CHANGED,
@@ -412,7 +411,8 @@ class AlarmReceiver : BroadcastReceiver() {
     companion object {
         private const val DUE = "dev.hatch.client.ALARM_DUE"
         const val STOPPED = "dev.hatch.client.ALARM_STOPPED"
-        const val GONE = "dev.hatch.client.ALARM_GONE"
+        private const val GONE = "dev.hatch.client.ALARM_GONE"
+        private const val SHOWN = "shown"
         private const val ORIGIN = "origin"
         private const val USER = "user"
         private const val APP = "app"
@@ -420,7 +420,9 @@ class AlarmReceiver : BroadcastReceiver() {
 
         fun due(context: Context, key: AlarmKey): PendingIntent = over(context, key, DUE)
 
-        fun over(context: Context, key: AlarmKey, action: String): PendingIntent {
+        fun gone(context: Context, shown: Alarms.Shown): PendingIntent = over(context, shown.key, GONE) { putExtra(SHOWN, Alarms.encode(shown)) }
+
+        fun over(context: Context, key: AlarmKey, action: String, more: Intent.() -> Unit = {}): PendingIntent {
             val intent =
                 Intent(context, AlarmReceiver::class.java)
                     .setAction(action)
@@ -431,6 +433,7 @@ class AlarmReceiver : BroadcastReceiver() {
                     .putExtra(USER, key.account.user)
                     .putExtra(APP, key.appId)
                     .putExtra(ID, key.id)
+                    .apply(more)
             return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         }
     }

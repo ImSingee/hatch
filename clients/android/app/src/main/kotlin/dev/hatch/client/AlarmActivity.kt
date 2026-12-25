@@ -5,6 +5,8 @@ import android.app.KeyguardManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
@@ -19,6 +21,7 @@ import android.widget.Space
 import android.widget.TextClock
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import dev.hatch.shell.HostOpen
@@ -41,7 +44,7 @@ class AlarmActivity : ComponentActivity() {
     private lateinit var content: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        enableEdgeToEdge()
+        enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         super.onCreate(savedInstanceState)
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true)
@@ -86,7 +89,7 @@ class AlarmActivity : ComponentActivity() {
             ViewCompat.setAccessibilityHeading(this, true)
         }, spaced(8))
         content.addView(Space(this), LinearLayout.LayoutParams(0, 0, 1f))
-        content.addView(button(R.string.alarm_stop) { shell.alarms.silence(shown.key) }, spaced(32))
+        content.addView(stop(shown), spaced(32))
         if (Alarms.path(shown) != null) content.addView(button(R.string.alarm_open, android.R.attr.borderlessButtonStyle) { open(shown) }, spaced(8))
     }
 
@@ -112,6 +115,12 @@ class AlarmActivity : ComponentActivity() {
         startActivity(AlarmOpenActivity.intent(this, shown))
         finish()
     }
+
+    private fun stop(shown: Alarms.Shown) =
+        button(R.string.alarm_stop) { shell.alarms.silence(shown.key) }.apply {
+            backgroundTintList = ColorStateList.valueOf(Color.WHITE)
+            setTextColor(Color.BLACK)
+        }
 
     private fun button(label: Int, style: Int = android.R.attr.buttonStyle, action: () -> Unit) =
         Button(this, null, style).apply {
