@@ -158,8 +158,8 @@ background; what it runs is what iOS would, and only the launch differs.
 
 One periodic work of WorkManager, whose next run is moved to when the first
 task is due and which waits for a network. WorkManager runs it at most every 15
-minutes, and Android decides when: on a locked phone that was charging it ran
-up to half an hour late. By Android's documentation it can be hours. In Doze
+minutes, and Android decides when: on a locked, charging emulator it ran 17
+minutes after it was due. By Android's documentation it can be hours. In Doze
 (unplugged, still, screen off) work waits for maintenance windows that grow
 rarer, and an app the user seldom opens gets a total of 10 minutes for its jobs
 in 24 hours.
@@ -169,9 +169,13 @@ account signs in, and after each time the system gave; with no task left it is
 cancelled. WorkManager keeps when it last ran: where that lies ahead, because
 the clock did and was set back, the client replaces the work. The network must
 be one Android found to reach the internet: on a local network without it,
-tasks for an instance there wait. The work survives a restart of the phone. If
-the client's process ends in the middle of it, it runs again at once; that the
-start of each run is saved first keeps the task that ran from being repeated.
+tasks for an instance there wait. The work survives a restart of the phone.
+
+If the client's process ends in the middle of the work, Android starts both
+again at once. On an emulator WorkManager ended that second start within
+moments, and the work waited for the time last asked for, 15 minutes on or
+less. Either way the task that ran is not repeated: the start of each run is
+saved before the App starts.
 
 Each time, tasks run for up to 2 minutes, so several fit where iOS runs one.
 They run whether or not Hatch is in front: an App that is not open gets an
