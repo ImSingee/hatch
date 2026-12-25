@@ -369,6 +369,19 @@ const definitions: readonly CliCommandDefinition[] = [
     description: 'Delete an App KV entry.',
   },
   {
+    path: ['app', 'cron', 'run'],
+    usage: 'app cron run <id-or-slug> <job> [--json]',
+    description:
+      "Run one job of the manifest's cron list now and wait for it (app get --json lists the jobs with their next run in ops.cron.jobs). These are the App's cron jobs, not task schedules; for tasks use app task run. Side effect: runs App code, starting the backend when it is stopped; the schedule is unchanged. Prints the recorded run: {id, job, trigger, ok, status, target, detail, durationMs, createdAt}, with detail the first 1000 characters of the answer. A run that did not answer with a 2xx status, or not at all, exits 6 with cron_run_failed and the run in error.details.run. An unknown job, or an archived App, answers NOT_FOUND (exit 5). The backend has 5 minutes to answer, so --timeout defaults to 360s; after outcome_unknown (exit 7) look at app cron runs before running it again.",
+  },
+  {
+    path: ['app', 'cron', 'runs'],
+    usage:
+      'app cron runs <id-or-slug> [--job <name>] [--limit <1-200>] [--cursor <run-id>] [--json]',
+    description:
+      'List scheduled and manual cron runs newest first, 50 per page by default; pass the printed nextCursor as --cursor for the next page (null on the last). Runs are kept for 30 days, also those of jobs the App no longer has. A run in progress is listed once it ends.',
+  },
+  {
     path: ['app', 'data-table', 'inspect'],
     usage: 'app data-table inspect <app-id> [--table <name>]',
     description: 'Inspect App Data Table metadata.',
@@ -391,6 +404,19 @@ const definitions: readonly CliCommandDefinition[] = [
       'app data-table sql <app-id> --file <path|-> [--statement-timeout-ms <ms>]',
     description:
       'Execute the App data operation with domain limits and complete results.',
+  },
+  {
+    path: ['app', 'data-table', 'delete-database'],
+    usage:
+      'app data-table delete-database <id-or-slug> --delete-table-data [--json]',
+    description:
+      "Permanently delete the Data Table database of an App that no longer uses it, and keep the App: every table and row in it. There is no undo and no backup. --delete-table-data is required (--yes is not enough) and the command never asks. It works only on a retained database: while the App's live version has capabilities.dataTable on, it is refused with CONFLICT (exit 6), so a running App never loses the database under it; deploy a version with the capability off first. Also refused while a deployment is in progress or when there is no such database. Afterwards an earlier version that needs the database can no longer be restored with app rollback (app get shows it as rollbackBlockedReason), and a later deployment that turns the capability on again starts with an empty database. The live version notices nothing: its access to Data Tables ended when the capability was turned off. So did that of the other app data-table commands, which answer NOT_FOUND (exit 5) from then on, also while the database is retained: the output of this command is the only look at what it held. To delete rows of tables in use, run app data-table mutate. If the drop fails the App keeps its record of the database and the command can be run again. A release in progress finishes first, so --timeout defaults to 300s. Prints {id, slug, database, contents: {sizeBytes, tables: [{name, sizeBytes}]}}: what was there; contents is null when the database was already gone or could not be read.",
+  },
+  {
+    path: ['app', 'db', 'delete'],
+    usage: 'app db delete <id-or-slug> --delete-sql-data [--json]',
+    description:
+      "Permanently delete the SQL database of an App that no longer uses it, and keep the App: every table and row in it. There is no undo and no backup. --delete-sql-data is required (--yes is not enough) and the command never asks. It works only on a retained database: while the App's live version has capabilities.database on, it is refused with CONFLICT (exit 6), so a running App never loses the database under it; deploy a version with the capability off first. Also refused while a deployment is in progress or when there is no such database (APP_DATABASE_NOT_PROVISIONED). Afterwards an earlier version that needs the database can no longer be restored with app rollback (app get shows it as rollbackBlockedReason), and a later deployment that turns the capability on again starts with an empty database. The live version notices nothing: its backend has had no DATABASE_URL since the capability was turned off; app db query then answers APP_DATABASE_NOT_PROVISIONED (exit 6). If the drop fails the App keeps its record of the database and the command can be run again. A release in progress finishes first, so --timeout defaults to 300s. Prints {id, slug, database, contents: {sizeBytes, tables: [{name, sizeBytes}]}}: what was there; contents is null when the database was already gone or could not be read.",
   },
   {
     path: ['app', 'db', 'query'],
@@ -1057,6 +1083,7 @@ export const commandGroups: Readonly<Record<string, string>> = {
   'app invoke': 'Call a deployed App backend or webhook.',
   'app backend': 'Inspect and control App backend processes.',
   'app task': 'List, run and inspect App tasks and their runs.',
+  'app cron': 'Run an App cron job now and read the run history.',
   'app deployments':
     'List, follow and cancel App deployments and read their logs.',
   'app docs':
@@ -1067,8 +1094,9 @@ export const commandGroups: Readonly<Record<string, string>> = {
   'app glance':
     "Inspect an App's widget layouts and Live Activities, and end an activity.",
   'app kv': 'Read and write App key-value data.',
-  'app data-table': 'Inspect and change App data tables.',
-  'app db': 'Query App databases.',
+  'app data-table':
+    'Inspect and change App data tables and delete a retained database.',
+  'app db': 'Query App databases and delete a retained one.',
   'app icon': 'Show, set or clear an App icon.',
   'app release-key':
     'Rotate or revoke the release key that signs native App packages.',
