@@ -11,7 +11,10 @@ use hatch_desktop_core::menu_bar::{LoginItem, LoginItems};
 use nsh_platform_macos::objc2::msg_send;
 use nsh_platform_macos::objc2::rc::{Retained, autoreleasepool};
 use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject};
-use nsh_platform_macos::objc2_foundation::{NSBundle, NSError, NSString};
+use nsh_platform_macos::objc2_foundation::{
+    NSBundle, NSError, NSNumber, NSString, NSURL, NSURLVolumeIsReadOnlyKey,
+};
+use std::path::Path;
 use std::sync::Arc;
 
 /// `SMAppServiceStatus` (`SMAppService.h`).
@@ -20,8 +23,19 @@ const NOT_REGISTERED: isize = 0;
 const ENABLED: isize = 1;
 const REQUIRES_APPROVAL: isize = 2;
 
-pub(super) fn login_item() -> Arc<dyn LoginItems> {
-    Arc::new(MainApp)
+/// For the app at `bundle`; `None` on a volume that is not there at the next
+/// login, as a disk image.
+pub(super) fn login_item(bundle: &Path) -> Option<Arc<dyn LoginItems>> {
+    (!on_read_only_volume(bundle)).then(|| Arc::new(MainApp) as Arc<dyn LoginItems>)
+}
+
+fn on_read_only_volume(path: &Path) -> bool {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    let mut value = None;
+    // SAFETY: a key of the framework's, whose value is a number.
+    let read = unsafe { url.getResourceValue_forKey_error(&mut value, NSURLVolumeIsReadOnlyKey) };
+    let value = value.and_then(|it| it.downcast::<NSNumber>().ok());
+    read.is_ok() && value.is_some_and(|it| it.boolValue())
 }
 
 struct MainApp;

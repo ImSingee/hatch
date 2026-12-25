@@ -21,20 +21,20 @@ validators are in `app/host/contract.ts`; keep the two in step.
 
 ## Layout
 
-| Path                        | What it is                                                                                                                                                         |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `app/main.tsx`              | The built-in bundle: connects to the native host over `hatch.host.*` (`app/host/bridge.ts`).                                                                       |
-| `app/dev.tsx`               | The dev harness: the same screens with a mock host (`app/dev/`) that keeps instances and signs in to them as a host does.                                          |
-| `app/host/`                 | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                                                                 |
-| `app/core/`                 | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.                                                   |
-| `app/screens/`              | `Root` (host and sign-in state, the sections), `Instances` (the picker), `Desk`, `Agent`, `Chat`, `Apps`, `AppDetails`, `Notifications`, `Me`, `Standalone`.       |
-| `locales/`                  | `en.json` (source) and `zh-CN.json`, loaded with `nsh/i18n`.                                                                                                       |
-| `scripts/prepare.ts`        | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored).                                     |
-| `scripts/dev-sign-in.ts`    | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                                                            |
-| `scripts/identity.ts`       | The package's NSH id and the version string that signs its host contract (see "The instance's package").                                                           |
-| `announcement-vectors.json` | Answers of the central server signed with test keys, and what a host makes of each (`docs/central-server-protocol.md`).                                            |
-| `page-vectors.json`         | Addresses of an instance and what each is to a page of it that shows inside the app (see "Pages of the instance"); the UI's tests and every native host read them. |
-| `origin-vectors.json`       | Addresses and the origin each names (or `null`), as `instanceOrigin` writes them; the UI's tests and every native host read them.                                  |
+| Path                        | What it is                                                                                                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/main.tsx`              | The built-in bundle: connects to the native host over `hatch.host.*` (`app/host/bridge.ts`).                                                                                    |
+| `app/dev.tsx`               | The dev harness: the same screens with a mock host (`app/dev/`) that keeps instances and signs in to them as a host does.                                                       |
+| `app/host/`                 | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                                                                              |
+| `app/core/`                 | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.                                                                |
+| `app/screens/`              | `Root` (host and sign-in state, the sections), `Instances` (the picker), `Desk`, `Agent`, `Chat`, `Apps`, `AppDetails`, `Notifications`, `Me`, `MenuBarSettings`, `Standalone`. |
+| `locales/`                  | `en.json` (source) and `zh-CN.json`, loaded with `nsh/i18n`.                                                                                                                    |
+| `scripts/prepare.ts`        | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored).                                                  |
+| `scripts/dev-sign-in.ts`    | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                                                                         |
+| `scripts/identity.ts`       | The package's NSH id and the version string that signs its host contract (see "The instance's package").                                                                        |
+| `announcement-vectors.json` | Answers of the central server signed with test keys, and what a host makes of each (`docs/central-server-protocol.md`).                                                         |
+| `page-vectors.json`         | Addresses of an instance and what each is to a page of it that shows inside the app (see "Pages of the instance"); the UI's tests and every native host read them.              |
+| `origin-vectors.json`       | Addresses and the origin each names (or `null`), as `instanceOrigin` writes them; the UI's tests and every native host read them.                                               |
 
 The package is an NSH app root, not a pnpm workspace member. Each entry
 picks its host adapter, so the harness's credential code never reaches the
@@ -1386,8 +1386,8 @@ null
   so `hello` there lists no `menuBar` and the calls are refused.
 - **`openAtLogin`** is the system's list of login items, which the user changes
   in the system's settings too. Off until the user turns it on, and only for
-  Hatch itself: never for an application of one App, a copy that runs from a disk
-  image, or one with another profile's data. `needsApproval`: the user has
+  Hatch itself: never for an application of one App, a copy on a read-only
+  volume (a disk image), or one with another profile's data. `needsApproval`: the user has
   to allow it in the system's settings.
 - **A UI older than minor 18** has no page that brings an item back, so the host
   offers it no way to hide one and sends it no `menuBar.changed`.

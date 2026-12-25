@@ -55,7 +55,8 @@ pub fn menu_bar(paths: &Paths, app: Option<&StandaloneApp>) -> Option<MenuBar> {
     });
     // The system keeps one list for a bundle id: only the app that is it,
     // where it stays, may be on it. An application of one App never is.
-    let login = (app.is_none() && own_bundle(paths).is_some()).then(macos_login::login_item);
+    let place = own_bundle(paths).filter(|_| app.is_none());
+    let login = place.and_then(|place| macos_login::login_item(&place));
     Some(MenuBar {
         hidden: paths.menu_bar_file(),
         claims,

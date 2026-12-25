@@ -357,7 +357,7 @@ fn the_user_hides_an_item_and_brings_it_back() {
             { "appId": "train", "name": "TRAIN", "shown": true, "fits": true },
         ])
     };
-    assert_eq!(it.call(MENU_BAR_GET, json!({}))["items"], listed(false));
+    assert_eq!(it.call(MENU_BAR_GET, Value::Null)["items"], listed(false));
     // It stays hidden when it changes.
     it.list(&[item("water", "6"), item("train", "U")]);
     it.event("menu-bar.updated");
@@ -393,7 +393,7 @@ fn a_dozen_items_show_and_the_settings_name_the_others() {
             .map(|item| item["appId"].as_str().unwrap().to_owned())
             .collect()
     };
-    assert_eq!(out(&it.call(MENU_BAR_GET, json!({}))), ["a12", "a13"]);
+    assert_eq!(out(&it.call(MENU_BAR_GET, Value::Null)), ["a12", "a13"]);
     // One the user hides makes room.
     let list = it.call(MENU_BAR_SET, json!({ "appId": "a3", "shown": false }));
     assert_eq!(out(&list), ["a13"]);
@@ -481,7 +481,7 @@ fn an_application_draws_its_own_item_and_hatch_leaves_it_out() {
     let capabilities = hello["capabilities"].as_array().unwrap();
     assert!(!capabilities.contains(&json!("menuBar")));
     let engine = own.f.engine();
-    assert!(own.f.call(engine, MENU_BAR_GET, json!({})).is_err());
+    assert!(own.f.call(engine, MENU_BAR_GET, Value::Null).is_err());
     assert_eq!(own.own_rows(), ["Open TRAIN", "Hide from Menu Bar"]);
     assert_eq!(own.f.host.own_menu_bar_item(), Some(true));
     // Hidden there, it is still its own: Hatch does not bring it back.
@@ -502,7 +502,7 @@ fn an_application_draws_its_own_item_and_hatch_leaves_it_out() {
     hatch.others.drawing.lock().unwrap().insert("train".into());
     hatch.f.host.applications_changed();
     hatch.shows(&["5"]);
-    let list = hatch.call(MENU_BAR_GET, json!({}));
+    let list = hatch.call(MENU_BAR_GET, Value::Null);
     assert_eq!(list["items"][1]["shown"], true);
     // Also for a list read while that one runs.
     hatch.list(&[item("water", "6"), item("train", "U")]);
@@ -519,7 +519,7 @@ fn only_the_user_has_hatch_open_at_login() {
     it.shows(&["5"]);
     it.ui(MENU_BAR_MINOR);
     let login = |answer: Value| answer["openAtLogin"].clone();
-    assert_eq!(login(it.call(MENU_BAR_GET, json!({}))), "off");
+    assert_eq!(login(it.call(MENU_BAR_GET, Value::Null)), "off");
     it.call(MENU_BAR_SET, json!({ "appId": "water", "shown": false }));
     assert_eq!(it.login.0.lock().unwrap().1, 0);
     let on = it.call(MENU_BAR_LOGIN, json!({ "open": true }));
