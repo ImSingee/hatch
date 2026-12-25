@@ -21,7 +21,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import copy from 'copy-to-clipboard';
 import { toast } from 'sonner';
 import { GroupBlock, GroupCard, Row, Section } from '~components/page/page';
-import { useI18n } from '~i18n';
+import { useErrorText, useI18n } from '~i18n';
 import { ICON_FILE_ACCEPT, iconFileBase64 } from '~lib/icon-file';
 import { appShortcutQueryOptions } from '~queries/app-shortcut';
 import {
@@ -36,6 +36,7 @@ import {
  */
 export function ShortcutSection({ appId }: { appId: string }) {
   const { t } = useI18n();
+  const errorText = useErrorText();
   const queryClient = useQueryClient();
   const options = appShortcutQueryOptions(appId);
   const { data, error } = useQuery(options);
@@ -94,7 +95,7 @@ export function ShortcutSection({ appId }: { appId: string }) {
           <Text size="sm">{t('appShortcut.intro')}</Text>
           {error ? (
             <Text size="sm" c="red" role="alert">
-              {error.message}
+              {errorText(error, 'error.generic')}
             </Text>
           ) : null}
         </GroupBlock>

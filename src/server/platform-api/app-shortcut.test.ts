@@ -8,6 +8,7 @@ import { runInNewContext } from 'node:vm';
 import { eq } from 'drizzle-orm';
 import sharp from 'sharp';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { appMonogram } from '~lib/app-monogram';
 import type { PublicApiContext } from './auth';
 
 const fixture = vi.hoisted(() => {
@@ -97,14 +98,20 @@ async function call(method: string, body: object = { id: 'tracker' }) {
 }
 
 /** Anonymous, and through another host than the configured one. */
-async function visit(path: string, language = 'en') {
+async function visit(path: string, language = 'en', userAgent = '') {
   const response = await handleShortcutRequest({
     request: new Request(
       new URL(
         new URL(path, 'https://hatch.example.test').pathname,
         'http://evil.example',
       ),
-      { headers: { host: 'evil.example', 'accept-language': language } },
+      {
+        headers: {
+          host: 'evil.example',
+          'accept-language': language,
+          'user-agent': userAgent,
+        },
+      },
     ),
   });
   return response;
@@ -148,17 +155,55 @@ async function served(path: string) {
 const OPENS_TRACKER =
   'opens hatch://app/tracker?instance=https%3A%2F%2Fhatch.example.test';
 
-/** The page's own script, as iOS runs it for a page opened from its icon. */
-async function launch(url: string, online = true) {
+/** What the script reads of a browser, and how the page was loaded. */
+type Browser = {
+  /** `navigator.standalone`, which Apple's browsers alone have. */
+  standalone?: boolean;
+  userAgent: string;
+  search?: string;
+  loadedBy?: 'navigate' | 'reload';
+  online?: boolean;
+};
+const IPHONE: Browser = { standalone: true, userAgent: 'iPhone' };
+const ANDROID: Browser = { userAgent: 'Linux; Android 17' };
+const DESKTOP: Browser = { userAgent: 'Windows NT 10.0' };
+
+/** The page's own script, run as `browser` runs it. */
+async function launch(url: string, browser: Browser = IPHONE) {
   const script = /<script[^>]*>([\s\S]*)<\/script>/.exec(await text(url))![1];
   const went: string[] = [];
   const listeners: [string, () => void][] = [];
   const timers = new Map<number, [() => void, number]>();
+  let timerId = 0;
   const addEventListener = (type: string, listener: () => void) =>
     listeners.push([type, listener]);
+  const classes = new Set<string>();
+  const body = {
+    parts: ['ios', 'android', 'buttons'],
+    append: (part: { dataset: { for: string } }) => {
+      const name = part.dataset.for;
+      body.parts = [...body.parts.filter((one) => one !== name), name];
+    },
+  };
+  const sections = ['ios', 'android'].map((name) => ({
+    dataset: { for: name },
+    hidden: false,
+    parentNode: body,
+  }));
+  const path = new URL(url).pathname;
+  let address = path + (browser.search ?? '');
+  const document = {
+    hidden: false,
+    documentElement: { classList: classes },
+    querySelectorAll: () => sections,
+    addEventListener,
+  };
+  // A class list and a set differ in one name.
+  Object.assign(classes, { remove: (name: string) => classes.delete(name) });
   runInNewContext(script, {
     location: {
-      search: '',
+      search: browser.search ?? '',
+      pathname: path,
       get href() {
         return url;
       },
@@ -167,35 +212,57 @@ async function launch(url: string, online = true) {
       },
       reload: () => went.push('reloads'),
     },
+    history: {
+      replaceState: (_state: null, _title: string, to: string) => {
+        address = to.startsWith('?') ? path + to : to;
+      },
+    },
+    performance: {
+      getEntriesByType: () => [{ type: browser.loadedBy ?? 'navigate' }],
+    },
     URLSearchParams,
     AbortSignal,
     setTimeout: (run: () => void, ms: number) => {
-      const id = timers.size + 1;
-      timers.set(id, [run, ms]);
-      return id;
+      timers.set((timerId += 1), [run, ms]);
+      return timerId;
     },
     clearTimeout: (id: number) => timers.delete(id),
-    navigator: { standalone: true, userAgent: 'iPhone', maxTouchPoints: 5 },
+    navigator: {
+      ...(browser.standalone === undefined
+        ? {}
+        : { standalone: browser.standalone }),
+      userAgent: browser.userAgent,
+      maxTouchPoints: 5,
+    },
     addEventListener,
-    fetch: async (address: string) => {
-      if (!online) throw new TypeError('Load failed');
-      return visit(address);
+    fetch: async (to: string) => {
+      if (browser.online === false) throw new TypeError('Load failed');
+      return visit(to);
     },
-    document: {
-      hidden: false,
-      documentElement: { classList: { add() {}, remove() {} } },
-      querySelectorAll: () => [],
-      addEventListener,
-    },
+    document,
   });
   return {
     went,
+    /** What a person can copy from the address bar. */
+    address: () => address.slice(path.length),
+    /** What a person sees of the page, top to bottom. */
+    shows: () =>
+      classes.has('opening')
+        ? []
+        : body.parts.filter(
+            (part) => !sections.find((one) => one.dataset.for === part)?.hidden,
+          ),
     fire(type: string) {
       for (const [name, listener] of listeners) if (name === type) listener();
     },
+    hide(hidden: boolean) {
+      document.hidden = hidden;
+      this.fire('visibilitychange');
+    },
     /** What was set to run within `ms`. */
     runTimers(ms: number) {
-      for (const [run, after] of timers.values()) if (after <= ms) run();
+      for (const [id, [run, after]] of timers)
+        if (after <= ms && timers.delete(id)) run();
     },
   };
 }
@@ -286,11 +353,65 @@ describe('App home-screen page', () => {
     ['the page was turned off', () => call('DisableAppShortcut'), 'reloads'],
     ['the instance does not answer', null, OPENS_TRACKER],
   ])('goes to the App again when %s', async (_case, change, expected) => {
-    const page = await launch((await enable()).url, change !== null);
+    const page = await launch((await enable()).url, {
+      ...IPHONE,
+      online: change !== null,
+    });
     await change?.();
     page.fire('visibilitychange');
     while (page.went.length === 0) await delay(5);
     expect(page.went).toEqual([expected]);
+  });
+
+  it('opens like an app on Apple systems before iOS 26, and only there', async () => {
+    const { url } = await enable();
+    const capable = '<meta name="apple-mobile-web-app-capable" content="yes">';
+    const head = async (userAgent: string) =>
+      (await visit(url, 'en', userAgent)).text();
+    for (const device of [
+      'iPhone; CPU iPhone OS 16_4 like Mac OS X',
+      // An iPad says it is a Mac.
+      'Macintosh; Intel Mac OS X 10_15_7',
+    ])
+      expect(await head(`Mozilla/5.0 (${device})`)).toContain(capable);
+    // Chrome would take the page for a web app and ask before each jump.
+    expect(await head('Mozilla/5.0 (Linux; Android 17)')).not.toContain(
+      'web-app-capable',
+    );
+  });
+
+  it('marks its address for the icon on Android while it is on screen', async () => {
+    const { url } = await enable();
+    const android = await launch(url, ANDROID);
+    expect(android.address()).toBe('?home');
+    android.hide(true);
+    expect(android.address()).toBe('');
+    android.hide(false);
+    expect(android.address()).toBe('?home');
+    expect((await launch(url, DESKTOP)).address()).toBe('');
+  });
+
+  it('goes to the App from its icon on Android, then shows the steps last', async () => {
+    const { url } = await enable();
+    const page = await launch(url, { ...ANDROID, search: '?home' });
+    page.fire('DOMContentLoaded');
+    page.fire('load');
+    expect(page.went).toEqual([OPENS_TRACKER]);
+    expect(page.shows()).toEqual([]);
+    page.runTimers(4000);
+    expect(page.shows()).toEqual(['buttons', 'android']);
+  });
+
+  it.each([
+    ['a reload on Android', { ...ANDROID, loadedBy: 'reload' }, ['android']],
+    ['a copied address on a desktop', DESKTOP, ['ios', 'android']],
+  ] as const)('shows the steps at once after %s', async (_case, as, steps) => {
+    const page = await launch((await enable()).url, { ...as, search: '?home' });
+    page.fire('DOMContentLoaded');
+    page.fire('load');
+    page.runTimers(4000);
+    expect(page.went).toEqual([]);
+    expect(page.shows()).toEqual([...steps, 'buttons']);
   });
 
   it('shows a name with markup as text, in the browser language', async () => {
@@ -311,8 +432,12 @@ describe('App home-screen page', () => {
   it("shows its own picture, else the App's icon, else a monogram", async () => {
     const monogram = await enable();
     expect(monogram.iconSource).toBe('monogram');
-    const tile = await served(monogram.iconPath);
-    expect(tile).toMatchObject({ width: 256, height: 256 });
+    const { r, g, b } = rgb(appMonogram('Tracker', 'app-tracker').color);
+    expect(await served(monogram.iconPath)).toMatchObject({
+      width: 256,
+      height: 256,
+      corner: [r, g, b],
+    });
 
     await setAppIcon('app-tracker', await picture('#2f9e68'));
     const app = (await call('GetAppShortcut')).shortcut;

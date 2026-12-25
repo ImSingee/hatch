@@ -86,6 +86,7 @@ import {
   normalizedManifestQueryOptions,
 } from '~queries/apps';
 import { appNativeGrantsQueryOptions } from '~queries/app-native-grants';
+import { appShortcutQueryOptions } from '~queries/app-shortcut';
 import { sidebarItemsQueryOptions } from '~queries/sidebar';
 import { archiveAppFn, deleteAppFn, setAppSlugFn } from '~server/apps';
 import { setSidebarPin } from '~server/sidebar';
@@ -107,6 +108,13 @@ function AppDetailPage() {
   const isPinned = Boolean(pins?.some((p) => p.appId === app.id));
   const capabilities = app.capabilities ?? null;
   const hasFrontend = Boolean(capabilities?.frontend);
+  // An App that lost its UI keeps the section while its page is on, so that it
+  // can be turned off here.
+  const { data: shortcut } = useQuery({
+    ...appShortcutQueryOptions(app.id),
+    enabled: !hasFrontend,
+  });
+  const hasShortcut = hasFrontend || Boolean(shortcut?.enabled);
   const runtimeSupported = app.compatibility?.isSupported ?? false;
 
   const isArchived = app.status === 'archived';
@@ -191,7 +199,7 @@ function AppDetailPage() {
 
   const sections = useManageSections(
     app.id,
-    hasFrontend,
+    hasShortcut,
     Boolean(capabilities?.backend),
     isArchived,
   );
@@ -420,7 +428,7 @@ function AppDetailPage() {
                 </GroupCard>
               </Section>
 
-              {hasFrontend ? <ShortcutSection appId={app.id} /> : null}
+              {hasShortcut ? <ShortcutSection appId={app.id} /> : null}
 
               <OperationsPanel
                 appId={app.id}
@@ -458,7 +466,7 @@ type ManageSection = {
  * its published docs and its deployments, in page order. */
 function useManageSections(
   appId: string,
-  hasFrontend: boolean,
+  hasShortcut: boolean,
   hasApi: boolean,
   isArchived: boolean,
 ): ManageSection[] {
@@ -479,7 +487,7 @@ function useManageSections(
       icon: icon(IconLayoutDashboard),
       color: 'primary',
     },
-    hasFrontend && {
+    hasShortcut && {
       key: 'home-screen',
       label: t('appManage.section.homeScreen'),
       icon: icon(IconDeviceMobile),

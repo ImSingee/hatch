@@ -71,7 +71,8 @@ const config = defineConfig(({ mode, isPreview }) => ({
       // A native App's player, styles, module and fonts (under its embed
       // page) and the NSH runtime files are served by platform routes, so
       // mark those requests as documents: Vite then leaves them alone and
-      // Nitro routes them as it does a page.
+      // Nitro routes them as it does a page. The same goes for the picture of
+      // an App's home-screen page: its `.png` would be looked up as a file.
       name: 'hatch-api-is-not-an-asset',
       apply: 'serve',
       enforce: 'pre',
@@ -80,6 +81,7 @@ const config = defineConfig(({ mode, isPreview }) => ({
           const url = req.url ?? '';
           if (
             /^\/app\/[^/]+\/embed\//.test(url) ||
+            /^\/s\/[^/]+\/icon\.png/.test(url) ||
             url.startsWith('/api/app-runtime/')
           ) {
             req.headers['sec-fetch-dest'] = 'document';

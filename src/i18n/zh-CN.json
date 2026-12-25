@@ -908,7 +908,7 @@
   "appShortcut.pictureRemoved": "图片已移除",
   "error.appShortcut.off": "主屏幕页面已关闭。请刷新页面。",
   "shortcutPage.ios.title": "添加到 iPhone 或 iPad",
-  "shortcutPage.ios.steps": "在 Safari 中轻点“共享”，再选“添加到主屏幕”（没有列出时，先展开更多操作）。请保持“作为网页 App 打开”开启。",
+  "shortcutPage.ios.steps": "在 Safari 中轻点“共享”，再选“添加到主屏幕”（没有列出时，先展开更多操作）。如果有“作为网页 App 打开”开关，请保持开启。",
   "shortcutPage.android.title": "添加到 Android 手机",
   "shortcutPage.android.steps": "在 Chrome 中打开菜单，然后点按“添加到主屏幕”。",
   "shortcutPage.openInHatch": "在 Hatch 中打开",

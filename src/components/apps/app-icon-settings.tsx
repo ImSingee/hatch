@@ -6,6 +6,7 @@ import { AppGlyph } from '~components/apps/app-glyph';
 import { appIconsQueryOptions } from '~components/apps/use-app-icon';
 import { useI18n } from '~i18n';
 import { ICON_FILE_ACCEPT, iconFileBase64 } from '~lib/icon-file';
+import { appShortcutQueryOptions } from '~queries/app-shortcut';
 import { clearAppIconFn, uploadAppIconFn } from '~server/app-icons';
 
 /** Upload or remove an App's icon. Generating one is the Agent's job. */
@@ -20,8 +21,14 @@ export function AppIconSettings({
   const queryClient = useQueryClient();
   const { data: icons } = useQuery(appIconsQueryOptions);
   const hasIcon = Boolean(icons?.[appId]);
+  // The home-screen icon shows the App's own picture unless it has one.
   const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: appIconsQueryOptions.queryKey });
+    Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: appIconsQueryOptions.queryKey,
+      }),
+      queryClient.invalidateQueries(appShortcutQueryOptions(appId)),
+    ]);
 
   const upload = useMutation({
     mutationFn: async (file: File) =>

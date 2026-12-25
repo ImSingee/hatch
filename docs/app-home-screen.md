@@ -10,13 +10,16 @@ Hatch. Turn it on under Home screen on the App's manage page or with
 `hatch app shortcut enable <app>`, then open the address on the phone:
 
 - **iPhone and iPad:** in Safari, Share, Add to Home Screen (under View More
-  on iOS 27). Keep "Open as Web App" on; without it the icon opens Safari,
-  where the page only shows its button.
+  on iOS 27). Keep "Open as Web App" on where there is such a switch (iOS 26
+  and later); without it the icon opens Safari, where the page only shows its
+  steps and buttons. Tried in the iOS 27.2 Simulator only. Older systems have
+  no switch and go by a tag the page has for them.
 - **Android:** in Chrome, the menu, Add to Home screen. The icon carries a
   small Chrome badge.
 
-The same page works in other browsers and on a Mac or Windows PC, but how they
-treat its icon has not been tried.
+Opened in a browser on a Mac or Windows PC, the page shows its steps and
+buttons and does not go to the App by itself. How an icon made there or with
+another browser behaves has not been tried.
 
 ## What the page does
 
@@ -27,10 +30,10 @@ app and asks before each jump.
 
 Opened from its icon, the page goes to
 `hatch://app/<slug>?instance=<origin>`. If it is still there after four
-seconds, it shows "Open in Hatch" and "Open as a web page". Opened in a
-browser tab, it shows how to add it. Neither Apple nor Google promises that
-the jump happens without a question, so a later system may ask first; the
-button is then the way.
+seconds, it shows "Open in Hatch" and "Open as a web page", and on Android how
+to add it below them. Opened in a browser tab, it shows how to add it first.
+Neither Apple nor Google promises that the jump happens without a question, so
+a later system may ask first; the button is then the way.
 
 Without Hatch on the phone the same buttons show. On an iPhone a second press
 may first bring up Safari's note that the address is invalid.
@@ -38,10 +41,15 @@ may first bring up Safari's note that the address is invalid.
 - On Apple systems the page knows it was opened from its icon by
   `navigator.standalone`. iOS keeps the page in memory, so it goes to the App
   again each time it is shown. It asks the instance first, for at most two
-  seconds, and loads again when the App has a new slug or the page is off. iOS leaves an extra card in the app switcher.
-- Elsewhere the page puts `?home` into its own address while it is on screen,
+  seconds, and loads again when the App has a new slug or the page is off. iOS
+  leaves an extra card in the app switcher.
+- Only Apple systems get the tag `apple-mobile-web-app-capable`. Before iOS 26
+  it is what makes the icon open the page like an app; Chrome on Android may
+  read it too and ask before each jump.
+- On Android the page puts `?home` into its own address while it is on screen,
   so the browser saves it with the icon, and takes it out when it is left. An
-  open tab with the icon's address would make Chrome ask first.
+  open tab with the icon's address would make Chrome ask first. A reload is
+  not taken for a press on the icon.
 
 The link and every address on the page come from the instance's configured
 public origin (`APP_URL`), never from the request's `Host` header.

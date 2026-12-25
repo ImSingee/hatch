@@ -46,6 +46,16 @@ function requestLocale(request: Request): Locale {
   return detectLocale(null, first ? [first] : []);
 }
 
+/**
+ * Before iOS 26 an icon opens a page like an app only if the page has this.
+ * Chrome on Android may read it too, and ask before each jump, so only Apple's
+ * systems get it. An iPad says it is a Mac.
+ */
+const appleHead = (request: Request) =>
+  /iPhone|iPad|iPod|Macintosh/.test(request.headers.get('user-agent') ?? '')
+    ? '<meta name="apple-mobile-web-app-capable" content="yes">'
+    : '';
+
 /** Catalog texts, escaped for HTML. */
 function texts(locale: Locale) {
   const catalog = resources[locale].translation;
@@ -61,6 +71,7 @@ main{width:100%;max-width:340px;text-align:center}
 img{width:88px;height:88px;border-radius:20px}
 h1{margin:16px 0 24px;font-size:22px;line-height:1.3;overflow-wrap:anywhere}
 a{display:block;margin-top:12px;padding:12px 16px;border:1px solid var(--line);border-radius:12px;color:inherit;font-weight:600;text-decoration:none}
+a+section{margin:24px 0 0}
 a.main{background:var(--fill);border-color:var(--fill);color:var(--on)}
 section{margin:0 0 24px;padding:16px;border:1px solid var(--line);border-radius:12px;text-align:start}
 h2{margin:0 0 4px;font-size:15px}
@@ -75,10 +86,14 @@ p+p{margin-top:8px}
  * the page that stays would be empty. For the picture it waits a second.
  *
  * `navigator.standalone` exists in Safari and is true for a page opened from
- * its icon. Elsewhere the page knows its icon by `?home`: it puts the mark
+ * its icon. On Android the page knows its icon by `?home`: it puts the mark
  * into its own address while it is on screen, so the browser saves it with
  * the icon, and takes it out when it is left, so no open tab has the icon's
  * address (Chrome would show that tab again and ask before leaving it).
+ *
+ * A marked address can also be reloaded or copied. A reload is no press on the
+ * icon, and a page that is still there after the jump shows the steps below
+ * its buttons, so no address hides them for good.
  *
  * iOS keeps a page opened from an icon in memory and shows it again for the
  * next press, so there it goes to the App each time it is shown. The App may
@@ -89,7 +104,8 @@ p+p{margin-top:8px}
 const SCRIPT = `
 const root=document.documentElement;
 const apple=typeof navigator.standalone==='boolean';
-const launched=apple?navigator.standalone:new URLSearchParams(location.search).has('home');
+const android=/Android/.test(navigator.userAgent);
+const launched=apple?navigator.standalone:android&&new URLSearchParams(location.search).has('home')&&performance.getEntriesByType('navigation')[0]?.type!=='reload';
 let timer;
 const open=()=>{
   clearTimeout(timer);
@@ -104,7 +120,7 @@ const again=()=>{
     else open();
   },open);
 };
-if(!apple){
+if(android){
   const mark=()=>history.replaceState(null,'',document.hidden?location.pathname:'?home');
   mark();
   document.addEventListener('visibilitychange',mark);
@@ -118,9 +134,11 @@ if(launched){
   if(apple)document.addEventListener('visibilitychange',()=>{if(!document.hidden)again();});
 }
 document.addEventListener('DOMContentLoaded',()=>{
-  const phone=/Android/.test(navigator.userAgent)?'android':apple&&navigator.maxTouchPoints>1?'ios':null;
-  for(const part of document.querySelectorAll('[data-for]'))
-    part.hidden=launched||(phone!==null&&part.dataset.for!==phone);
+  const phone=android?'android':apple&&navigator.maxTouchPoints>1?'ios':null;
+  for(const part of document.querySelectorAll('[data-for]')){
+    part.hidden=apple&&launched||phone!==null&&part.dataset.for!==phone;
+    if(launched)part.parentNode.append(part);
+  }
 });
 `;
 
@@ -168,7 +186,8 @@ function notFoundPage(locale: Locale): Response {
   );
 }
 
-async function page(token: string, locale: Locale): Promise<Response> {
+async function page(token: string, request: Request): Promise<Response> {
+  const locale = requestLocale(request);
   const app = await findShortcut(token);
   if (!app) return notFoundPage(locale);
   const t = texts(locale);
@@ -181,6 +200,7 @@ async function page(token: string, locale: Locale): Promise<Response> {
   return html(
     locale,
     `<title>${name}</title>` +
+      appleHead(request) +
       `<meta name="apple-mobile-web-app-title" content="${name}">` +
       `<link rel="apple-touch-icon" href="${icon}">` +
       `<link rel="icon" type="image/png" href="${icon}">` +
@@ -224,5 +244,5 @@ export async function handleShortcutRequest({
 }): Promise<Response> {
   const match = TOKEN_PATH.exec(new URL(request.url).pathname);
   const token = match?.[1] ?? '';
-  return match?.[2] ? icon(token) : page(token, requestLocale(request));
+  return match?.[2] ? icon(token) : page(token, request);
 }
