@@ -609,6 +609,22 @@
       "invalid": "Needs fixing on the web"
     }
   },
+  "menuBar": {
+    "title": "Menu bar",
+    "description": "Apps that show in this Mac's menu bar",
+    "apps": "Apps",
+    "appsDescription": "Which Apps show in the menu bar of this Mac.",
+    "label": "Show %{name} in the menu bar",
+    "full": "The menu bar has no more room. Hide another App to see this one.",
+    "emptyTitle": "No Apps for the menu bar",
+    "emptyDescription": "An App shows here once it is allowed its menu bar item, in Native capabilities on the web.",
+    "readFailed": "Could not load the menu bar settings",
+    "changeFailed": "Could not change the menu bar",
+    "login": "Open Hatch at login",
+    "loginDescription": "Apps show in the menu bar only while Hatch is open.",
+    "loginFailed": "Could not change whether Hatch opens at login",
+    "needsApproval": "macOS is waiting for you to allow it, in System Settings › General › Login Items."
+  },
   "appDetails": {
     "title": "App details",
     "loadFailed": "Could not load this App",

@@ -33,6 +33,8 @@ import {
   readSessionSignOut,
   readSignInBegin,
   readSignInEnded,
+  readMenuBar,
+  readMenuBarOpenAtLogin,
   readStandaloneCreate,
   readStandaloneGet,
   readStandaloneOpen,
@@ -707,6 +709,19 @@ describe('host contract', () => {
       expect(() => readStandaloneCreate(bad)).toThrow(HostContractError);
       expect(() => readStandaloneRemove(bad)).toThrow(HostContractError);
     }
+  });
+
+  it('reads the menu bar', () => {
+    const items = [{ appId: 'a1', name: 'Water', shown: true, fits: false }];
+    const state = { items, openAtLogin: 'needsApproval' };
+    expect(readMenuBar(state)).toEqual(state);
+    // A state this UI does not know is no switch.
+    expect(readMenuBar({ items, openAtLogin: 'later' }).openAtLogin).toBeNull();
+    expect(readMenuBarOpenAtLogin(state)).toEqual(state);
+    const error = { code: 'failed', message: 'Not permitted.' };
+    expect(readMenuBarOpenAtLogin({ error })).toEqual({ error });
+    for (const bad of [null, {}, { items: [{ appId: 'a1' }] }, { error }])
+      expect(() => readMenuBar(bad)).toThrow(HostContractError);
   });
 
   it('grants every host call the UI and @hatch/ui make', () => {

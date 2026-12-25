@@ -232,6 +232,9 @@ class PlatformEngineHost(
             HostCall.StandaloneCreate,
             HostCall.StandaloneOpen,
             HostCall.StandaloneRemove,
+            HostCall.MenuBarGet,
+            HostCall.MenuBarSet,
+            HostCall.MenuBarOpenAtLogin,
             -> throw Refusal("${call.wire} is not handled here.")
         }
     }
@@ -413,6 +416,9 @@ class PlatformEngineHost(
                 HostCall.StandaloneCreate,
                 HostCall.StandaloneOpen,
                 HostCall.StandaloneRemove,
+                HostCall.MenuBarGet,
+                HostCall.MenuBarSet,
+                HostCall.MenuBarOpenAtLogin,
             )
 
         private val OPENABLE = setOf("https", "http", "mailto", "tel")

@@ -55,6 +55,7 @@ public final class PlatformEngineHost {
     /// its role, and `hello` lists no capability for them.
     public static let notServed: Set<HostContract.Call> = [
         .cameraCapture, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove,
+        .menuBarGet, .menuBarSet, .menuBarOpenAtLogin,
     ]
 
     public let role: HostContract.Role
@@ -244,7 +245,8 @@ public final class PlatformEngineHost {
             return await services.pushSet(origin, enabled: enabled)
         case .pushOpenSettings:
             return ["opened": await services?.pushOpenSettings() ?? false]
-        case .cameraCapture, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove:
+        case .cameraCapture, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove,
+            .menuBarGet, .menuBarSet, .menuBarOpenAtLogin:
             throw Refusal(message: "\(call.rawValue) is not handled here.")
         }
     }

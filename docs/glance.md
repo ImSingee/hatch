@@ -275,6 +275,11 @@ revoked), `app.deployment.activated` and each `resync`.
 
 `hatch app glance menu-bar <app>` prints an App's item.
 
+Hatch for Mac draws them (`docs/platform-ui-host.md`, "The menu bar"): 12 at
+most, of the instance it shows, while it runs, with its window open or closed.
+An App with an application of its own that runs signed in has its item there
+instead. Windows shows none.
+
 ## Taps
 
 A button's tap runs the App on the device without opening it. The shell
@@ -308,7 +313,7 @@ receives `(appId, actionId, source)`, where `source` is
   reported as failed may still take effect. Before it sends the event the
   shell reads the App's grant again (an open App keeps the one it started
   with), and it takes `actionDone` only for a request it waits for. The desktop
-  host is to do so for the menu bar; the phones start an engine for every
+  host does so for the menu bar; the phones start an engine for every
   tap.
 - In the App, `onGlanceAction(handler)` from `@hatch/app/native` does all of
   this: it runs the handler for the action the engine was started for (and

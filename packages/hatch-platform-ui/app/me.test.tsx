@@ -802,6 +802,89 @@ test('offers no application of an App that does not open', async () => {
   expect(app.shows('text:On this Mac')).toBe(false);
 });
 
+test('chooses the Apps in the menu bar, and whether Hatch opens at login', async () => {
+  const { network } = instance();
+  let items = [
+    { appId: 'a1', name: 'Garden desk', shown: true, fits: true },
+    { appId: 'a2', name: 'Seed swap', shown: true, fits: false },
+  ];
+  let openAtLogin = 'off';
+  let refused = false;
+  const state = () => ({ items, openAtLogin });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 1100,
+    network,
+    host: host([...ALL, 'menuBar'], {
+      'hatch.host.menuBar.get': state,
+      'hatch.host.menuBar.set': (data: unknown) => {
+        const { appId, shown } = data as { appId: string; shown: boolean };
+        items = items.map((item) => ({
+          ...item,
+          shown: item.appId === appId ? shown : item.shown,
+          fits: true,
+        }));
+        return state();
+      },
+      'hatch.host.menuBar.openAtLogin': (data: unknown) => {
+        if (refused)
+          return { error: { code: 'failed', message: 'Not permitted.' } };
+        openAtLogin = (data as { open: boolean }).open
+          ? 'needsApproval'
+          : 'off';
+        return state();
+      },
+    }),
+  });
+  await app.press('label:Me');
+  await app.press('text:Menu bar');
+  await app.waitFor(
+    'text:The menu bar has no more room. Hide another App to see this one.',
+  );
+  // One that is hidden makes room for the other.
+  await app.press('label:Show Garden desk in the menu bar');
+  await app.waitUntil(
+    () =>
+      !app.shows(
+        'text:The menu bar has no more room. Hide another App to see this one.',
+      ),
+  );
+  expect(calls(app, 'menuBar.set')[0]?.data).toEqual({
+    appId: 'a1',
+    shown: false,
+  });
+
+  refused = true;
+  await app.press('label:Open Hatch at login');
+  await app.waitFor('text:Could not change whether Hatch opens at login');
+  const waits =
+    'text:macOS is waiting for you to allow it, in System Settings › General › Login Items.';
+  expect(app.shows(waits)).toBe(false);
+  refused = false;
+  await app.press('label:Open Hatch at login');
+  await app.waitFor(waits);
+
+  // An App lost its item elsewhere.
+  items = [];
+  await app.host.send('hatch.host.menuBar.changed', null);
+  await app.waitFor('text:No Apps for the menu bar');
+});
+
+test('offers no menu bar where the host has none', async () => {
+  const { network } = instance();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 1100,
+    network,
+    host: host(),
+  });
+  await app.press('label:Me');
+  await app.waitFor('text:Interface version');
+  expect(app.shows('text:Menu bar')).toBe(false);
+});
+
 test('opens an App with nothing deployed from its details, where Apps says why', async () => {
   const { network } = instance();
   const app = await open('./main.tsx', {

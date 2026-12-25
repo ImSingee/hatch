@@ -22,6 +22,7 @@ import {
   IconExternalLink,
   IconFileText,
   IconLogout,
+  IconMenu2,
   IconMessage,
   IconPalette,
   IconRepeat,
@@ -57,12 +58,14 @@ import type {
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import type { LanguageState } from './language-state';
+import { MenuBarSettings } from './MenuBarSettings';
 import { NotificationSettings } from './NotificationSettings';
 import { RetryNote } from './notification-parts';
 
 type Route =
   | { name: 'me' }
   | { name: 'notifications' }
+  | { name: 'menuBar' }
   | { name: 'appearance' };
 
 /** Each language by its own name, as every language picker shows it. */
@@ -178,6 +181,8 @@ export function Me(props: { ctx: Ctx; language: LanguageState }) {
         switch (route.name) {
           case 'notifications':
             return <NotificationSettings ctx={props.ctx} />;
+          case 'menuBar':
+            return <MenuBarSettings ctx={props.ctx} />;
           case 'appearance':
             return <Appearance ctx={props.ctx} theme={theme} />;
           default:
@@ -199,7 +204,7 @@ function Overview(props: {
   ctx: Ctx;
   language: LanguageState;
   theme: ThemeStore;
-  open: (name: 'notifications' | 'appearance') => void;
+  open: (name: 'notifications' | 'menuBar' | 'appearance') => void;
 }) {
   const { ctx, language } = props;
   const { host, instance } = ctx;
@@ -518,6 +523,14 @@ function Overview(props: {
               title={t('me.interfaceVersion')}
               value={appVersion}
             />
+            {host.menuBar ? (
+              <ListItem
+                icon={IconMenu2}
+                title={t('menuBar.title')}
+                description={t('menuBar.description')}
+                onPress={() => props.open('menuBar')}
+              />
+            ) : null}
             {showLicenses ? (
               <ListItem
                 icon={IconFileText}

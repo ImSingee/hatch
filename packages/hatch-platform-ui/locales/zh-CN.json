@@ -609,6 +609,22 @@
       "invalid": "需要在网页上修复"
     }
   },
+  "menuBar": {
+    "title": "菜单栏",
+    "description": "在这台 Mac 的菜单栏中显示的 App",
+    "apps": "App",
+    "appsDescription": "哪些 App 显示在这台 Mac 的菜单栏中。",
+    "label": "在菜单栏中显示 %{name}",
+    "full": "菜单栏已放不下。隐藏另一个 App 后，这个才会显示。",
+    "emptyTitle": "没有可放入菜单栏的 App",
+    "emptyDescription": "在网页的“原生能力”中允许 App 使用菜单栏项目后，它会出现在这里。",
+    "readFailed": "无法加载菜单栏设置",
+    "changeFailed": "无法更改菜单栏",
+    "login": "登录时打开 Hatch",
+    "loginDescription": "只有 Hatch 开着时，App 才会显示在菜单栏中。",
+    "loginFailed": "无法更改登录时是否打开 Hatch",
+    "needsApproval": "macOS 正在等你允许：系统设置 › 通用 › 登录项。"
+  },
   "appDetails": {
     "title": "App 详情",
     "loadFailed": "无法读取这个 App",
