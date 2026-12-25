@@ -19,6 +19,9 @@ output, reasoning, thinking levels, request compat flags and prices.
   aidy-models has no notion of "recommended", so Hatch owns it.
 - `src/server/model-catalog/catalog.json`: the bundled snapshot, generated.
   Never edit it by hand.
+- `src/server/model-catalog/index.ts`: the catalog in use and its lookups.
+  A downloaded catalog is kept on `globalThis`, because the production build
+  bundles this module twice, for Nitro's plugins and for server functions.
 - `src/server/model-catalog/refresh.ts`: the background refresh. It checks
   every 6 hours with an ETag, builds and validates, stores the result in
   `model_catalog_snapshots`, and uses whichever data is newer, downloaded

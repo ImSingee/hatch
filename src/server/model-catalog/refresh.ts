@@ -260,7 +260,9 @@ export async function refreshModelCatalog(): Promise<{
     outcome = 'failed';
   }
   if (statusChange) await recordStatus(statusChange).catch(() => undefined);
-  if (outcome === 'updated') await loadModelCatalog();
+  // Also when unchanged: the stored copy may be newer than the one in use,
+  // for example when another platform process downloaded it.
+  if (outcome !== 'failed') await loadModelCatalog();
   return { outcome, status: await getCatalogStatus() };
 }
 
