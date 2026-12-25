@@ -60,7 +60,8 @@ try {
 } catch (error) {
   const code = error instanceof HostCallError ? error.code : '';
   if (code === 'not_consented') {
-    // They said no. Say what will not work, and leave it at that.
+    // They said no. Say what will not work, and leave it at that. They can
+    // allow it the next time they open the App and it asks.
   } else if (code === 'system_denied') {
     // The phone's settings silence Hatch: ask them to allow notifications
     // and alarms for Hatch there.
@@ -71,7 +72,9 @@ try {
 ```
 
 `alarms.status()` never asks. Show a hint when `system` is `denied` or
-`limited`, or when `consent` is false while the App counts on alarms.
+`limited`, or when `consent` is false while the App counts on alarms. The user
+can take the consent back in Hatch (Me, "App permissions"), which removes the
+App's alarms from that phone.
 
 A background task may set alarms only after the user allowed them in the App;
 before that it fails with `not_in_front`.

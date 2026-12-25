@@ -684,8 +684,9 @@ generic feature; no App ever needs a shell build of its own.
     it again knows of no end, and does not ask.
   - Every shell runs the cases of
     `mobile/native/fixtures/native-consent/gate.json`. The Android client is
-    the first to ask, for [alarms](alarms.md). The list where the user
-    withdraws a consent is not there yet.
+    the first to ask, for [alarms](alarms.md). The user withdraws a consent
+    in Me, "App permissions"
+    ([platform-ui-host.md](platform-ui-host.md), `consents.list`).
 
 ## Surface channel
 

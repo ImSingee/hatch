@@ -212,7 +212,8 @@ have no CLI command:
 The alarms a native App set, and what a device's user allowed its Apps
 (`docs/alarms.md`, `docs/app-native-runtime.md`, "Device consent"), are kept
 on that device. The instance never hears of them, so there is no RPC and no
-command; the App itself lists its alarms with `alarms.list`. Whether an App
+command; the user sees and withdraws what they allowed in the client (Me, "App
+permissions"), and the App itself lists its alarms with `alarms.list`. Whether an App
 may use them at all is its `alarm` grant: `hatch app native list / grant /
 revoke`.
 

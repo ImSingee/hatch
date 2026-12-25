@@ -17,7 +17,8 @@ Only the Android client offers it yet. Desktop and the web player do not.
 
 `alarm` is sensitive: besides the platform's grant, the phone's user allows
 it per App, when the App first sets one
-([Device consent](app-native-runtime.md)).
+([Device consent](app-native-runtime.md)), and takes it back in Me, "App
+permissions".
 
 ## Contract
 
@@ -79,7 +80,7 @@ It rings for 10 minutes at most, then it was missed.
 | Event                                                        | Its alarms                                                                                                                                                                                         |
 | ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Sign-out, instance removed                                   | Go at once                                                                                                                                                                                         |
-| Consent withdrawn on the device                              | Go at once                                                                                                                                                                                         |
+| Consent withdrawn on the device (Me, "App permissions")      | Go at once                                                                                                                                                                                         |
 | Grant revoked or no longer declared, App archived or deleted | Go when the client next learns of it: the App or the client opens, or its periodic refresh runs. Until then one may still ring. Only the instance's definite answer counts, never a failed request |
 | Session expired                                              | Stay, and ring: the user did not sign out                                                                                                                                                          |
 | Another account signs in to the instance                     | The other accounts' go                                                                                                                                                                             |

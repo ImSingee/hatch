@@ -1,6 +1,7 @@
 package dev.hatch.shell
 
 import dev.hatch.app.core.AppDescription
+import dev.hatch.app.core.NativeConsentEntry
 import dev.hatch.app.core.NativeConsentStore
 import dev.hatch.app.core.PlatformException
 import java.io.IOException
@@ -34,15 +35,22 @@ class NativeStanding(
     private val io: CoroutineContext = Dispatchers.IO,
     private val failed: (Exception) -> Unit = {},
 ) {
-    /** The user took the consent back, or it ended. */
-    suspend fun withdraw(account: DeviceAccount, appId: String, capability: String) {
-        try {
-            withContext(io) { store(account).revoke(appId, capability) }
-        } catch (error: IOException) {
-            // The App is asked for again only once this is written; what it kept goes all the same.
-            failed(error)
-        }
+    /** What the account's user allows the Apps on this device now. */
+    suspend fun consents(account: DeviceAccount): List<NativeConsentEntry> = withContext(io) { store(account).entries() }
+
+    /** The user took the consent back, or it ended; false when that could not be written, so the App may still use it. */
+    suspend fun withdraw(account: DeviceAccount, appId: String, capability: String): Boolean {
+        val written =
+            try {
+                withContext(io) { store(account).revoke(appId, capability) }
+                true
+            } catch (error: IOException) {
+                // The App is asked for again only once this is written; what it kept goes all the same.
+                failed(error)
+                false
+            }
         withdrawn(account, appId, capability)
+        return written
     }
 
     /** Learned of the App, as it opened say. */
@@ -56,7 +64,7 @@ class NativeStanding(
     suspend fun check(origin: String) {
         val (token, user) = session(origin) ?: return
         val account = DeviceAccount(origin, user.id)
-        val apps = holders(account) + withContext(io) { store(account).entries() }.map { it.appId }
+        val apps = holders(account) + consents(account).map { it.appId }
         for (appId in apps) {
             val app =
                 try {

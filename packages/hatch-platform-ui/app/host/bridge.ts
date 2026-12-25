@@ -17,6 +17,8 @@ import {
   readAppsNavigate,
   readAppsOpen,
   readCameraCapture,
+  readConsentsList,
+  readConsentsWithdraw,
   readHello,
   readInstancesAdd,
   readInstancesList,
@@ -44,6 +46,7 @@ import type {
   PageOpenRequest,
   AppsAttachRequest,
   AppsCloseRequest,
+  ConsentsWithdrawRequest,
   HelloRequest,
   InstanceRequest,
   InstancesAddRequest,
@@ -388,6 +391,26 @@ export async function connectHost(): Promise<HostApi> {
               timeout: CALL_TIMEOUT_MS,
             }),
           ).opened
+      : null,
+    consents: can('consents')
+      ? {
+          async list() {
+            return readConsentsList(
+              await host.call(HOST_CALLS.consentsList, null, {
+                timeout: CALL_TIMEOUT_MS,
+              }),
+            );
+          },
+          async withdraw({ appId, capability }) {
+            return readConsentsWithdraw(
+              await host.call(
+                HOST_CALLS.consentsWithdraw,
+                { appId, capability } satisfies ConsentsWithdrawRequest,
+                { timeout: CALL_TIMEOUT_MS },
+              ),
+            ).withdrawn;
+          },
+        }
       : null,
     async session() {
       return readSession(

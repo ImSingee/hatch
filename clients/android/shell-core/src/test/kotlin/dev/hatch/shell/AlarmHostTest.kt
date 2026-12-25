@@ -333,6 +333,28 @@ class AlarmHostTest {
     }
 
     @Test
+    fun `the user takes a consent back, with the App's alarms, and hears when that was not written`() = runTest {
+        val host = host()
+        store.record("notes", "alarm", emptyMap())
+        store.record("tea", "alarm", emptyMap())
+        host.set(at("tea", 5))
+        val standing = standing(host, { live })
+        assertTrue(standing.withdraw(avery, "notes", "alarm"))
+        assertEquals(listOf("tea"), standing.consents(avery).map { it.appId })
+        assertFalse(host.any)
+        assertTrue(system.set.isEmpty())
+        // Nothing can be written there any more.
+        val directory = File(apps, "consents")
+        assertTrue(directory.setWritable(false))
+        try {
+            assertFalse(standing.withdraw(avery, "tea", "alarm"))
+        } finally {
+            directory.setWritable(true)
+        }
+        assertEquals(listOf("tea"), standing.consents(avery).map { it.appId })
+    }
+
+    @Test
     fun `an alarm rings under the App's name now`() = runTest {
         val host = host()
         host.set(at("tea", 5))

@@ -19,6 +19,7 @@ import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.PlatformUiGrant
 import dev.hatch.app.core.StrictJson
 import dev.hatch.app.core.UrlConnectionTransport
+import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.WaitingAlert
 import dev.hatch.shell.WidgetWebDataOwner
 import dev.hatch.shell.AnnouncementClient
@@ -648,6 +649,11 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         screen.startActivity(Intent(screen, NoticesActivity::class.java))
         return true
     }
+
+    override suspend fun consents(account: DeviceAccount) = alarms.standing.consents(account)
+
+    override suspend fun withdraw(account: DeviceAccount, appId: String, capability: String) =
+        alarms.standing.withdraw(account, appId, capability)
 
     override fun languageChanged(language: String?) {
         HostText.language = language

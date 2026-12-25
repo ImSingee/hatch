@@ -159,7 +159,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 11** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 17** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -1421,6 +1421,47 @@ and then starts the picker. It draws the user's
 theme from `/api/theme/native` at start and after `theme.changed`, and
 logs the language and the licenses it would show.
 
+#### What Apps may use on this device: `hatch.host.consents.list`, `consents.withdraw`
+
+Capability `consents`, since 1.17; a signed-in engine's only. An App's
+sensitive native capability needs the consent of the device's user, which
+the host asks for and keeps on the device
+([app-native-runtime.md](app-native-runtime.md), "Device consent"). Me then
+has "App permissions", the list where the user takes one back; without the
+capability it has no such row. The Android host lists it; the iOS and desktop
+hosts ask for no consent yet and do not.
+
+`consents.list` (request `null`) answers what the signed-in user of this
+engine's instance allowed on this device, and nothing of another account or
+instance:
+
+```ts
+{
+  consents: Array<{
+    appId: string;
+    capability: string; // `alarm`
+    at: string | null; // when last allowed, ISO 8601
+  }>;
+}
+```
+
+The instance names the Apps (`ListApps`): one it does not list shows as
+"Unknown App", and a capability the UI does not know by its id. Both can be
+withdrawn.
+
+`consents.withdraw` takes `{ appId, capability }` and answers
+`{ withdrawn: boolean }`. The account is always the engine's own, never one
+the request names. The host forgets the consent, then clears what the App
+kept on the device by it (its alarms, also one that rings now), and answers.
+Withdrawing one that is gone answers `true`. `false`: the host could not write
+it, so the App may still use the capability, though what it kept is cleared;
+the UI says it failed and shows the list again. The App may ask again the next
+time it needs it, also in the run that is open.
+
+There is no event: the UI reads the list each time its page comes on screen.
+
+The mock host keeps one consent, of an App the instance does not have.
+
 #### The instance picker
 
 A host keeps the instances the user signs in to and a session for each,
@@ -2011,7 +2052,7 @@ signs them on request, as it does an App's live package
   the same build. After a revocation the old key's package stops verifying,
   and the next request is signed with the active key.
 - **Version** `<release>+hostapi.<major>.<minor>.<commit>`, for example
-  `0.1.0+hostapi.1.11.30741956de20` (`dev` for a build without a commit,
+  `0.1.0+hostapi.1.17.30741956de20` (`dev` for a build without a commit,
   such as a plain `docker build`). `<release>` is the product version
   without its build metadata (a release `1.2.3+build.7` gives `1.2.3`), so
   the version has one `+`. `hostapi` is the contract in
