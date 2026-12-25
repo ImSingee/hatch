@@ -201,6 +201,13 @@ SDK): `GLANCE_NOT_GRANTED` (403), `GLANCE_INVALID_REQUEST` and
   ([Android](#android)).
 - iOS ends an activity 8 hours after it started; the platform then lists it
   as ended and its key is free again.
+- The platform keeps an ended activity for 3 days, then deletes it with its
+  update tokens (`src/server/retention.ts`, a sweep every 12 hours, so up to
+  half a day later). One that nobody ended counts from the 8 hours after its
+  start, or from its last change if that was later. No device shows it by
+  then: iOS removes an ended activity within 4 hours, whatever `dismissAt`
+  says. From then on its id answers `GLANCE_ACTIVITY_NOT_FOUND` (404) instead
+  of `GLANCE_ACTIVITY_ENDED`.
 
 Operators read and end them with `hatch app glance widgets|activities|end`
 (`AppService/ListAppGlanceWidgets`, `ListAppLiveActivities`,

@@ -52,8 +52,6 @@
     "mobile:check": "pnpm --dir mobile check:types",
     "mobile:test": "pnpm --dir mobile test",
     "mobile:export:ios": "pnpm --dir mobile export:ios",
-    "mobile:release:ios": "pnpm --dir mobile release:ios",
-    "mobile:submit:ios": "pnpm --dir mobile submit:ios",
     "i18n:types": "tsx scripts/i18n.ts",
     "i18n:check": "tsx scripts/i18n.ts --check",
     "release:set-version": "tsx scripts/set-release-version.ts"
