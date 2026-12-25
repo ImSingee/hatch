@@ -281,6 +281,30 @@ test('opens a link that names the App by id at its route, under any slug', async
   ]);
 });
 
+test('starts the running App again on the page a link names, and only then', async () => {
+  const app = await start({});
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  const link = (path: string) =>
+    app.host.send('hatch.host.link.open', { path });
+  // No page, another App's page, and the page it was opened at.
+  await link('/app/seed-swap');
+  await link('/app/old-swap#/bed');
+  await link('/app/seed-swap#/bed');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 2);
+  await link('/app/seed-swap#/bed');
+  await link('/app/old-swap?appId=a1#/shed');
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 3);
+  expect(calls(app, 'apps.open').map((call) => call.route)).toEqual([
+    '',
+    '/bed',
+    '/shed',
+  ]);
+  expect(calls(app, 'apps.close')).toEqual([
+    { sessionId: 's1' },
+    { sessionId: 's2' },
+  ]);
+});
+
 test('says why there is no App to show, and opens it once there is', async () => {
   let own: Listed | 'down' = 'down';
   const app = await start({ own: () => own });

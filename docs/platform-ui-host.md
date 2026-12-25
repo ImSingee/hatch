@@ -1418,9 +1418,12 @@ sections, no list, no Desk.
   App's slug from `apps.open`. A link before the first one may have the slug
   in `app`, which another App may have taken since a rename: the UI opens a
   link's route only when its slug is the one the instance lists for the App,
-  and the host then hands the link to Hatch. The iPhone app also learns the
-  slug when it lists the Apps for its widgets, and keeps it for its next start,
-  as a link may start it. Its own widgets and Live Activities add the App's id
+  and the host then hands the link to Hatch. An App that runs starts again for
+  a link to another page than it was opened at, as in Hatch's Apps section.
+  An App asks to open another one only while the user sees it
+  (`not_in_front`), also when that one is not in this application. The iPhone
+  app also learns the slug when it lists the Apps for its widgets, and keeps it
+  for its next start, as a link may start it. Its own widgets and Live Activities add the App's id
   to their links (`/app/<slug>?appId=<id>#<route>`), since iOS may still show one
   drawn before a rename: such a link is the App's under any slug, for the host
   and for the UI.

@@ -27,7 +27,7 @@ import {
   Toast,
   signal,
 } from '@hatch/ui';
-import { needsOpen, sessionOf } from '../core/app-sessions';
+import { elsewhere, needsOpen, sessionOf } from '../core/app-sessions';
 import type { AppSummary } from '../core/apps';
 import type { Language } from '../core/account';
 import { Instance } from '../core/instance';
@@ -145,6 +145,11 @@ function createStandalone(
    * the link has for the App, with its id perhaps. */
   type Asked = { slug: string; route: string; appId?: string };
   let asked: Asked | null = null;
+  /** The route `link` asks of `now`. A link with another slug is to another
+   * App (the host opens it in Hatch), which took the one this App had when
+   * its application was made; unless it names this App by id. */
+  const routeIn = (now: AppSummary, link: Asked | null) =>
+    link && (link.slug === now.slug || link.appId === own.id) ? link.route : '';
   /** The App opened, or the user closed what did: from then on it opens
    * when they ask. */
   let begun = false;
@@ -161,17 +166,19 @@ function createStandalone(
     begun = true;
     const link = asked;
     asked = null;
-    // One that runs is shown where it is.
+    const route = routeIn(listed, link);
+    // One that runs is shown where it is, unless the link names another page
+    // than it was opened at: it starts again there, as in Hatch's Apps.
+    if (elsewhere(untracked(state.sessions), listed.id, route)) {
+      asked = link;
+      return void reload();
+    }
     if (!needsOpen(untracked(state.sessions), listed.id)) return;
-    state.open(listed, '', async () => {
+    state.open(listed, route, async () => {
       if (again) await state.refresh();
       const now = untracked(app) ?? listed;
       version = now.version;
-      // A link with another slug is to another App (the host opens it in
-      // Hatch), which took the one this App had when its application was
-      // made; unless it names this App by id.
-      const mine = link?.slug === now.slug || link?.appId === own.id;
-      return { app: now, route: link && mine ? link.route : '' };
+      return { app: now, route: routeIn(now, link) };
     });
   };
   const open = async () => {
@@ -192,6 +199,8 @@ function createStandalone(
     if (offer) Toast.dismiss(offer);
     if (!now) return state.refresh();
     if (await actions.close(now)) await open();
+    // It runs as before, where it was.
+    else asked = null;
   };
   effect(() => {
     const now = app();
