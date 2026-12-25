@@ -933,8 +933,11 @@ impl NativeComponent for Surface {
                 shown.place(&self.slot, at.as_ref());
             }
         }
-        if at.is_none() {
-            self.slot.stand_reader();
+        // Only hidden, not made: an App enters it as it is made.
+        if at.is_none()
+            && let Some(reader) = &*self.slot.reader.borrow()
+        {
+            reader.hide();
         }
         if before.is_some() != at.is_some() {
             on_main(Box::new(report_visible));
