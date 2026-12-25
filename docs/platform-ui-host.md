@@ -613,8 +613,10 @@ the UI shows those widgets itself. A widget reports `widgets.started` when it fi
 (`@hatch/ui` does before it draws anything, on every surface), as NSH
 tells the host nothing when a module ran. Unlike the web player, where a
 widget shares its App's `Storage`, each placement keeps a `Storage` of its
-own: NSH holds a storage directory in memory and writes it back whole, so
-two engines on one directory would overwrite each other. The host is not
+own, so what one placement saves does not show in another. No entry would be
+lost if they shared one: NSH 0.11.0 gives the engines of one process that name
+the same directory one set of entries (measured on iOS by
+`SharedStorageTests`, not on Android or the desktop). The host is not
 told when a placement goes, so its `Storage` stays until the instance is
 removed, as an App's does. It answers a `native` App's `hatch.nav.open`
 with `apps.navigate`. It lists `push` (APNs, with the Notification Service
