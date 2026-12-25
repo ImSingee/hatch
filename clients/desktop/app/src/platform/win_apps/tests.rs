@@ -360,3 +360,52 @@ fn the_runner_starts_shows_and_stops_both_kinds() {
         desk.shows(600, 330, "#ffffff");
     });
 }
+
+/// What moves under the resting mouse in an App hears it, as in any window.
+#[test]
+fn an_app_finds_the_mouse_over_it() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (app, said) = start("a");
+        attach("a", "v1");
+        desk.shows(400, 330, "#0000ff");
+        desk.point_at(400, 330);
+        until("the mouse is over it", || said.has("in"));
+        said.take();
+        app.channel.send("top", json!(400)).unwrap();
+        until("the mouse is no longer over it", || said.has("out"));
+        app.channel.send("top", json!(0)).unwrap();
+        until("the mouse is over it again", || said.has("in"));
+    });
+}
+
+/// A file dragged from another program is dropped in the App under the
+/// mouse, not under the platform UI's dialog.
+#[test]
+fn an_app_takes_a_dropped_file() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (_app, said) = start("a");
+        attach("a", "v1");
+        desk.shows(400, 330, "#0000ff");
+        let drop = || {
+            let mut source = bench::file_source();
+            desk.shows(900, 100, "#ff00ff");
+            desk.point_at(900, 100);
+            mouse(MOUSEEVENTF_LEFTDOWN, 0);
+            for x in [880, 850, 700, 500, 410, 400] {
+                desk.point_at(x, 330);
+            }
+            mouse(MOUSEEVENTF_LEFTUP, 0);
+            until("the drag ends", || source.try_wait().unwrap().is_some());
+            bench::pump(500);
+        };
+        drop();
+        assert!(said.has("files 1"), "{:?}", said.take());
+        said.take();
+        desk.channel.send("dialog", json!(true)).unwrap();
+        desk.shows(400, 300, "#ff0000");
+        drop();
+        assert!(!said.has("files 1"));
+    });
+}

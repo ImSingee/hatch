@@ -1,0 +1,81 @@
+name: Fixes 2 trial
+on:
+  push:
+    branches: [claude/s10n-review-trial, claude/s10n-review-trial-m]
+permissions:
+  contents: read
+env:
+  NSH_VERSION: '0.11.0'
+  NSH_WINDOWS_X86_64_SHA256: 3872f4cb9644823488c3324f5f98fb683cda577813d0f3163d3d110a228822f6
+  CARGO_TERM_COLOR: always
+jobs:
+  host:
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26.x
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install NSH (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $base = "https://github.com/longbridge/nsh/releases/download/v$env:NSH_VERSION"
+          $zip = Join-Path $env:RUNNER_TEMP 'nsh.zip'
+          Invoke-WebRequest -Uri "$base/nsh-windows-x86_64.zip" -OutFile $zip
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          if ($hash -ne $env:NSH_WINDOWS_X86_64_SHA256) { throw "nsh-windows-x86_64.zip: SHA-256 $hash" }
+          $dir = Join-Path $env:RUNNER_TEMP 'nsh-cli'
+          Expand-Archive -Path $zip -DestinationPath $dir
+          $bin = (Get-ChildItem -Path $dir -Recurse -Filter 'nsh.exe' | Select-Object -First 1).FullName
+          if (-not $bin) { throw 'nsh.exe is not in the archive' }
+          & $bin --version
+          "HATCH_DESKTOP_NSH_BIN=$bin" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+
+      # Pull requests restore master's cache but do not save their own.
+      # Restored before the platform UI is built into target/: a restore
+      # cleans what it did not cache there.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: clients/desktop -> target
+          save-if: ${{ github.event_name == 'push' }}
+
+      - name: Build the built-in platform UI
+        run: pnpm desktop:platform-ui
+
+      - name: Machine
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion, CurrentHorizontalResolution | Format-List
+          [Environment]::OSVersion.Version
+      - name: The newest WebView2
+        if: matrix.os == 'windows-2022'
+        shell: pwsh
+        run: |
+          Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile "$env:RUNNER_TEMP\wv.exe"
+          $un = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application" -Recurse -Filter setup.exe | Select-Object -First 1
+          Start-Process $un.FullName -Wait -ArgumentList '--uninstall', '--msedgewebview', '--system-level', '--force-uninstall'
+          Start-Process "$env:RUNNER_TEMP\wv.exe" -Wait -ArgumentList '/silent', '/install'
+          Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application" | Select-Object Name
+      - name: Tests
+        working-directory: clients/desktop
+        run: cargo test --locked -p hatch-desktop --no-fail-fast -- --nocapture --test-threads=1 win_apps

@@ -412,6 +412,32 @@ fn keys(strokes: &[(VIRTUAL_KEY, KEYBD_EVENT_FLAGS)]) {
     pump(200);
 }
 
+/// Another program with a file to drag: a small magenta window right of the
+/// main one, which goes with the end of the drag.
+pub fn file_source() -> std::process::Child {
+    const SOURCE: &str = "
+        Add-Type -AssemblyName System.Windows.Forms
+        $form = New-Object Windows.Forms.Form
+        $form.TopMost = $true
+        $form.FormBorderStyle = 'None'
+        $form.StartPosition = 'Manual'
+        $form.Bounds = '870, 80, 100, 100'
+        $form.BackColor = 'Magenta'
+        $form.Add_MouseDown({
+            $files = New-Object Collections.Specialized.StringCollection
+            [void]$files.Add((Get-Command powershell).Source)
+            $data = New-Object Windows.Forms.DataObject
+            $data.SetFileDropList($files)
+            [void]$form.DoDragDrop($data, 'Copy')
+            $form.Close()
+        })
+        [void]$form.ShowDialog()";
+    std::process::Command::new("powershell")
+        .args(["-NoProfile", "-STA", "-Command", SOURCE])
+        .spawn()
+        .unwrap()
+}
+
 pub fn exists(window: HWND) -> bool {
     // SAFETY: a plain query.
     unsafe { IsWindow(Some(window)) }.as_bool()
