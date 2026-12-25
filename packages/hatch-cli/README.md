@@ -565,7 +565,8 @@ has the capability on they answer `CONFLICT` (exit 6). Afterwards an earlier
 version that needs the database cannot be restored with `app rollback`, and
 turning the capability on again starts with an empty database. Without a SQL
 database `db query` and `db delete` answer `APP_DATABASE_NOT_PROVISIONED`
-(exit 6). Output:
+(exit 6). The other `data-table` commands answer `NOT_FOUND` (exit 5) as soon
+as the capability is off, also while the database is retained. Output:
 `{id, slug, database, contents}`, where `contents` has the `sizeBytes` and the
 `tables` that were there, or is `null` when that could not be read.
 `--timeout` defaults to 300s.
