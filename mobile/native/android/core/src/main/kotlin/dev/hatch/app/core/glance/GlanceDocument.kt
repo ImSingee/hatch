@@ -261,14 +261,3 @@ enum class GlanceActivityFamily(val family: GlanceFamily) {
         fun of(family: GlanceFamily): GlanceActivityFamily? = entries.firstOrNull { it.family == family }
     }
 }
-
-/**
- * Android has no Live Activity: the closest system surface is a promoted
- * `ProgressStyle` notification, and the platform has no FCM to reach
- * Android devices, so the platform reports Android as `unsupported`.
- */
-object GlanceLiveActivities {
-    const val supported = false
-    const val reason =
-        "Android has no Live Activity, and the platform has no FCM to start or update one on an Android device."
-}

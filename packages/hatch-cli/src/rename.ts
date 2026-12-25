@@ -7,7 +7,7 @@ import { APP_SLUG_MAX_LENGTH } from '../../hatch-manifest/src/app-identity.js';
 import { isValidAppSlug } from '../../hatch-manifest/src/identifiers.js';
 import { configPath, resolveCredential } from './config';
 import { type AppRenameView, platformClient } from './client';
-import { CliError, argumentsError } from './error';
+import { CliError, argumentsError, withDeadline } from './error';
 
 export type RenameCommand = {
   /** App id or current slug. */
@@ -100,15 +100,12 @@ export async function runRename(
     configPath(process.env, command.config),
     command.profile,
   );
-  const deadline = AbortSignal.any([
-    signal,
-    AbortSignal.timeout(command.timeoutMs),
-  ]);
-  const view = await platformClient(
-    credential,
-    command.timeoutMs,
-    deadline,
-  ).apps.rename({ id: command.id, slug: command.slug });
+  const view = await withDeadline(signal, command.timeoutMs, (deadline) =>
+    platformClient(credential, command.timeoutMs, deadline).apps.rename({
+      id: command.id,
+      slug: command.slug,
+    }),
+  );
   process.stdout.write(
     command.json ? `${JSON.stringify(view)}\n` : `${renameText(view)}\n`,
   );

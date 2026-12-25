@@ -38,6 +38,11 @@ describe('hatch app glance arguments', () => {
     expect(parse('activities', 'tracker', '--state', 'ended').state).toBe(
       'ended',
     );
+    expect(parse('menu-bar', 'tracker', '--json')).toMatchObject({
+      action: 'menu-bar',
+      id: 'tracker',
+      json: true,
+    });
     expect(parse('end', 'tracker', ACTIVITY)).toMatchObject({
       action: 'end',
       id: 'tracker',
@@ -70,6 +75,8 @@ describe('hatch app glance arguments', () => {
         /--limit and --cursor apply only/,
         ['end', 'tracker', ACTIVITY, '--limit', '5'],
       ],
+      [/exactly one App/, ['menu-bar']],
+      [/--limit and --cursor apply only/, ['menu-bar', 'tracker', '--limit=5']],
     ];
     for (const [message, args] of cases) {
       let error: unknown;

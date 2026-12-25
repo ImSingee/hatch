@@ -424,8 +424,8 @@ export function aiUrl(id: string): string {
 }
 
 /**
- * Per-app glance endpoint base (widgets and Live Activities), called by the
- * backend with HMAC.
+ * Per-app glance endpoint base (widgets, Live Activities and the menu bar
+ * item), called by the backend with HMAC.
  */
 export function glanceUrl(id: string): string {
   return `${appBasePath(id)}/glance`;

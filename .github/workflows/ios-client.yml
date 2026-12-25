@@ -45,8 +45,6 @@ jobs:
     timeout-minutes: 45
     env:
       HATCH_NSH_SDK_CACHE: ${{ github.workspace }}/.nsh-sdk-cache
-      XCODEGEN_VERSION: 2.49.0
-      XCODEGEN_SHA256: ae5598b33a19ad1e23e775d6648f97375c3529c970905f489358a21055b65e53
     steps:
       - uses: actions/checkout@v7
         with:
@@ -68,16 +66,11 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # The release the project file is written for, checked against its
-      # published digest.
       - name: Install xcodegen
         run: |
-          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" \
-            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
-          echo "$XCODEGEN_SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
-          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
-          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/xcodegen/bin/xcodegen" --version
+          bin="$(clients/ios/scripts/install-xcodegen.sh "$RUNNER_TEMP")"
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/xcodegen" --version
 
       # The NSH SDK archives, fetched again only when the pins change.
       - name: Cache the NSH SDK

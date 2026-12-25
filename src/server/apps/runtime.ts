@@ -55,6 +55,7 @@ import {
   extraPermissionsSchema,
   mergeDenoPermissionFlags,
 } from '~/extra-permissions';
+import { GLANCE_CAPABILITIES } from '../../../packages/hatch-platform-api/glance';
 import { readTextPrefix } from '../http-body';
 import { internalPlatformUrl } from '../internal-platform-url';
 import { subprocessSandboxEnv } from '../sandbox-env';
@@ -98,14 +99,14 @@ import {
   recordBackendStopped,
 } from './runtime-state';
 
-/** Whether a deployment declares a widget or a Live Activity. */
+/** Whether a deployment declares a capability whose content its backend sends. */
 async function deploymentDeclaresGlance(deploymentId: string) {
   const deployment = await db.query.deployments.findFirst({
     where: { id: deploymentId },
     columns: { manifestNormalized: true },
   });
   return nativeDeclaration(deployment?.manifestNormalized).declared.some(
-    (entry) => entry.id === 'widget' || entry.id === 'live-activity',
+    (entry) => (GLANCE_CAPABILITIES as readonly string[]).includes(entry.id),
   );
 }
 
