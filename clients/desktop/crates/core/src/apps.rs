@@ -276,6 +276,9 @@ pub struct AppDescription {
     pub runtime: Option<String>,
     /// The signed package's build number (its activation counter).
     pub package_build: Option<u64>,
+    /// Where the instance serves its icon; `None` while it shows its
+    /// monogram.
+    pub icon_path: Option<String>,
     pub deployment_id: Option<String>,
     /// Unary methods by fully-qualified service name.
     pub rpc_methods: BTreeMap<String, BTreeSet<String>>,
@@ -323,6 +326,7 @@ impl AppDescription {
             package_build: frontend
                 .and_then(|f| f.get("packageBuild"))
                 .and_then(Value::as_u64),
+            icon_path: text(answer.pointer("/resource/iconPath")),
             deployment_id: text(view.get("currentDeploymentId")),
             rpc_methods,
             has_data: view

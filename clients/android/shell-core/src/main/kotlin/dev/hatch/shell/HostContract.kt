@@ -65,6 +65,7 @@ object HostContract {
             Capability.Downloads,
             Capability.Pages,
             Capability.Commands,
+            Capability.Standalone,
         )
 }
 
@@ -103,6 +104,8 @@ enum class Capability(val wire: String) {
     Pages("pages"),
     /** The host sends `hatch.host.command` for what the user chose in the app's menu. A phone has none. */
     Commands("commands"),
+    /** The host makes an application of one App. A phone does not. */
+    Standalone("standalone"),
 }
 
 /**
@@ -135,6 +138,11 @@ enum class HostCall(val wire: String, val capability: Capability?) {
     InstancesSelect("hatch.host.instances.select", Capability.Instances),
     SignInBegin("hatch.host.signIn.begin", Capability.Instances),
     SignInCancel("hatch.host.signIn.cancel", Capability.Instances),
+    // The application of one App: the macOS app's alone.
+    StandaloneGet("hatch.host.standalone.get", Capability.Standalone),
+    StandaloneCreate("hatch.host.standalone.create", Capability.Standalone),
+    StandaloneOpen("hatch.host.standalone.open", Capability.Standalone),
+    StandaloneRemove("hatch.host.standalone.remove", Capability.Standalone),
     // `@hatch/ui`'s own calls, granted to the UI as to every App.
     ThemeGet("hatch.theme.get", null),
     NavSetTitle("hatch.nav.setTitle", null),

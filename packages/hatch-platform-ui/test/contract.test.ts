@@ -33,6 +33,10 @@ import {
   readSessionSignOut,
   readSignInBegin,
   readSignInEnded,
+  readStandaloneCreate,
+  readStandaloneGet,
+  readStandaloneOpen,
+  readStandaloneRemove,
   readWidgetRefreshable,
   readWidgetRefreshed,
   readWidgetStarted,
@@ -697,6 +701,23 @@ describe('host contract', () => {
     expect(read.announcements[0]?.actions).toHaveLength(3);
     for (const bad of [null, [], {}, { announcements: {} }])
       expect(() => readAnnouncementsChanged(bad)).toThrow(HostContractError);
+  });
+
+  it('reads what the host did with an application of one App', () => {
+    expect(readStandaloneGet({ made: false })).toEqual({ made: false });
+    expect(readStandaloneCreate({ made: true })).toEqual({ made: true });
+    expect(readStandaloneOpen({ opened: false })).toEqual({ opened: false });
+    expect(readStandaloneRemove({ signedOut: false })).toEqual({
+      signedOut: false,
+    });
+    const error = { code: 'running', message: 'It is open.' };
+    expect(readStandaloneCreate({ error })).toEqual({ error });
+    expect(readStandaloneRemove({ error })).toEqual({ error });
+    // Never taken for done.
+    for (const bad of [null, {}, { made: false }, { signedOut: 'yes' }]) {
+      expect(() => readStandaloneCreate(bad)).toThrow(HostContractError);
+      expect(() => readStandaloneRemove(bad)).toThrow(HostContractError);
+    }
   });
 
   it('grants every host call the UI and @hatch/ui make', () => {
