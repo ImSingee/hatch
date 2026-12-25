@@ -1,9 +1,10 @@
 import Foundation
 
-/// The engines a runtime started with no window for glance taps, each from
-/// the moment its start begins until it is released. Leaving the instance
-/// (signing out, another instance) ends them all: each tap ends at once,
-/// whether its App runs or its package still loads, and not at its timeout.
+/// The engines a runtime started with no window for glance taps and
+/// background tasks, each from the moment its start begins until it is
+/// released. Leaving the instance (signing out, another instance) ends them
+/// all: each run ends at once, whether its App runs or its package still
+/// loads, and not at its timeout.
 @MainActor
 public final class HeadlessEngines {
     private var engines: [UUID: Engine] = [:]
@@ -13,7 +14,7 @@ public final class HeadlessEngines {
     /// The engines not released yet.
     public var count: Int { engines.count }
 
-    /// Registers an engine whose start begins now. `failed` is the tap's
+    /// Registers an engine whose start begins now. `failed` is the run's
     /// (`HeadlessEngineLauncher.start`); `released` lets go of what the
     /// runtime holds for it (its view and bridge) and runs once.
     public func begin(failed: @escaping HeadlessEngineFailure, released: @escaping () -> Void = {}) -> Engine {
@@ -22,7 +23,7 @@ public final class HeadlessEngines {
         return engine
     }
 
-    /// Ends every engine from outside its tap; see `Engine.end`.
+    /// Ends every engine from outside its run; see `Engine.end`.
     public func endAll(code: String, message: String) {
         for engine in Array(engines.values) {
             engine.end(code: code, message: message)
@@ -45,8 +46,8 @@ public final class HeadlessEngines {
             self.released = released
         }
 
-        /// Stops the engine from outside its tap and tells the tap, so it
-        /// ends now; a released engine's tap has its outcome already.
+        /// Stops the engine from outside its run and tells the run, so it
+        /// ends now; a released engine's run has its outcome already.
         public func end(code: String, message: String) {
             let wasRunning = running
             release()

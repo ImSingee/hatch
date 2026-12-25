@@ -134,7 +134,9 @@ bridge for this yourself.
    replies, empty tables) and must not throw while rendering or starting.
    Code that runs at start-up must handle empty data and failed calls.
 
-`app/custom/` is for what the catalogue cannot express (a canvas, a game).
+`app/custom/` is for what the catalogue cannot express (a canvas, a game),
+and for code that needs `Storage` from `nsh`, as an
+[offline outbox](background-tasks.md#an-outbox-that-sends-nothing-twice) does.
 Files there may import `nsh` directly but still use only theme tokens in
 classes (`bg-card`, `text-muted-foreground`, `rounded-(--radius-md)`). The
 build log lists every custom file; use the catalogue whenever it can do the

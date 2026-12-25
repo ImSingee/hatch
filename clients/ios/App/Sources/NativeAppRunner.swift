@@ -26,13 +26,15 @@ final class NativeAppRunner: ShownRunner {
     let engine = NshAppView()
     var view: UIView { engine }
     private let token: TokenBox
-    private let bridge: HostBridge
+    let bridge: HostBridge
     private let build: Int
     let package: RunningPackage?
     /// `hatch.data.events` waits under way: they end with the session.
     private var waits: [UUID: Task<[String: Any], Never>] = [:]
     /// Set for a Desk widget's engine.
     private let widget: WidgetSurface?
+    /// The background task the open App runs.
+    private let task: OpenAppTask
 
     /// What the App's calls change outside it.
     final class Shell: BridgeShell, @unchecked Sendable {
@@ -62,7 +64,10 @@ final class NativeAppRunner: ShownRunner {
             await MainActor.run { runner?.token.value == nil ? .unavailable : navigate(slug, route) }
         }
         func unauthorized() async {
-            await MainActor.run { if runner?.token.value != nil { unauthorized() } }
+            // A background task's 401 ends no session (`HeadlessShell`).
+            await MainActor.run {
+                if let runner, runner.token.value != nil, !OpenAppCall.inTask { unauthorized() }
+            }
         }
         /// The deployment is no longer live: the App hears of a newer build.
         func deploymentStale() async {
@@ -78,15 +83,18 @@ final class NativeAppRunner: ShownRunner {
     /// Desk widget `widget`, whose reports go to `report`. `offered` are
     /// the native capabilities this device has. `acted` runs after each
     /// call to the backend of an App with a glance capability: the call may
-    /// have written a widget or a Live Activity.
+    /// have written a widget or a Live Activity. `tasks` keeps the App's
+    /// background tasks; a widget has none.
     init(
         package: NshPackage, running: RunningPackage, app: AppDescription, route: String,
-        widget: WidgetSurface? = nil, origin: URL, token: String, transport: HTTPTransport, accountDirectory: URL,
-        cacheRoot: URL, offered: Set<String>, shell: Shell,
+        widget: WidgetSurface? = nil, instance: String, origin: URL, token: String, transport: HTTPTransport,
+        accountDirectory: URL, cacheRoot: URL, offered: Set<String>, shell: Shell,
         report: @escaping @MainActor (WidgetReport) -> Void = { _ in },
-        acted: @escaping @MainActor () -> Void = {}
+        acted: @escaping @MainActor () -> Void = {}, tasks: BackgroundTaskCenter? = nil
     ) throws {
         let box = TokenBox(token)
+        let task = OpenAppTask()
+        self.task = task
         self.token = box
         self.widget = widget
         build = Int(package.info.build)
@@ -96,9 +104,13 @@ final class NativeAppRunner: ShownRunner {
                 appId: app.appId, deploymentId: app.deploymentId ?? "", rpcMethods: app.rpcMethods,
                 hasData: app.hasData, nativeGrants: app.nativeGrants)
         else { throw AppOpenFailure(AppOpenFailure.notFound, "Not an App id.") }
+        // Offered where something answers for it: a Desk widget has no tasks.
+        let handlers: [String: any NativeCapabilityHandler] = tasks.map {
+            [BackgroundTasks.capability: BackgroundTaskCalls(center: $0, origin: instance, token: token, open: task)]
+        } ?? [:]
         bridge = HostBridge(
             origin: origin, scope: scope, credential: { box.value }, transport: transport, shell: shell,
-            offered: offered)
+            offered: offered.union(handlers.keys), capabilityHandlers: handlers)
         shell.runner = self
         let setup = EngineSetup(
             platform: "ios", route: route, packageBuild: build, appId: app.appId, accountDirectory: accountDirectory,
@@ -122,20 +134,25 @@ final class NativeAppRunner: ShownRunner {
                         started = true
                         report(.started)
                     }
-                    return await bridge.call(name, data)
+                    return await task.call { await bridge.call(name, data) }
                 }
             } else if name == "hatch.rpc", glances {
                 engine.handle(name) { [weak box] data in
-                    let answer = await bridge.call(name, data)
-                    if box?.value != nil { acted() }
-                    return answer
+                    await task.call {
+                        let answer = await bridge.call(name, data)
+                        if box?.value != nil, OpenAppCall.mayHaveActed(answer) { acted() }
+                        return answer
+                    }
                 }
             } else if name == "hatch.data.events" {
                 engine.handle(name) { [weak self] data in
-                    await self?.wait { await bridge.call(name, data) } ?? HostBridge.refuse("unavailable", "The App stopped.")
+                    await task.call {
+                        await self?.wait { await bridge.call(name, data) }
+                            ?? HostBridge.refuse("unavailable", "The App stopped.")
+                    }
                 }
             } else {
-                engine.handle(name) { data in await bridge.call(name, data) }
+                engine.handle(name) { data in await task.call { await bridge.call(name, data) } }
             }
         }
         if widget != nil { Self.handleWidgetPosts(engine, token: box, report: report) }
@@ -186,6 +203,7 @@ final class NativeAppRunner: ShownRunner {
     func stop() {
         token.value = nil
         for wait in waits.values { wait.cancel() }
+        task.end()
         engine.onError = nil
         engine.removeFromSuperview()
     }
@@ -206,6 +224,11 @@ final class NativeAppRunner: ShownRunner {
     func widgetRefresh(requestId: String) {
         guard widget != nil else { return }
         engine.send(HostEvents.widgetRefresh, ["requestId": requestId])
+    }
+
+    func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult {
+        guard token.value != nil, widget == nil else { return .skipped }
+        return await task.run(request) { engine.send(BackgroundTasks.event, $0) }
     }
 
     var isOnScreen: Bool { engine.isOnScreen }

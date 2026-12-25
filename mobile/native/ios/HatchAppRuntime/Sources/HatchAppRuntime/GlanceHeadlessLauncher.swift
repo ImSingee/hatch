@@ -125,7 +125,7 @@ extension AppEngineManager {
             // Nothing below waits: once these hold, the App runs.
             guard engine.running, self.session === session else { throw CancellationError() }
             try Task.checkCancellation()
-            if let refusal = app.glanceTapRefusal(capability: capability, loadedDeployment: opened.deploymentId) {
+            if let refusal = app.headlessRefusal(capability: capability, loadedDeployment: opened.deploymentId) {
                 throw refusal
             }
             let build = Int(opened.package.info.build)

@@ -415,6 +415,36 @@ final class AppSessionsTests: XCTestCase {
         XCTAssertTrue(launcher.runners[0].stopped)
     }
 
+    /// Only one engine of an App runs at a time: its open session, or one
+    /// a background task gets of its own.
+    func testABackgroundTaskRunsInTheOpenSessionAndNeverBesideAnOpen() async {
+        func engine() -> String {
+            switch sessions.taskEngine(for: "a1") {
+            case .none: return "none"
+            case .busy: return "busy"
+            case .open(let runner): return (runner as? Runner)?.appId ?? ""
+            }
+        }
+        sessions.setBackgroundMinutes(1)
+        sessions.setAppActive(false)
+        _ = await sessions.open(widget("a1", "p1"))
+        XCTAssertEqual(engine(), "none", "a widget is not the App")
+        let gate = Gate()
+        launcher.gate = gate
+        let open = Task { await sessions.open(AppOpenRequest(appId: "a1")) }
+        while launcher.launched.count < 2 { await Task.yield() }
+        XCTAssertEqual(engine(), "busy")
+        gate.open()
+        _ = await open.value
+        XCTAssertEqual(engine(), "a1")
+        // iOS suspended the app, and the timer that ends the session.
+        clock = clock.advanced(by: .seconds(120))
+        XCTAssertEqual(engine(), "none")
+        XCTAssertEqual(closed.map(\.1), ["closed"])
+        sessions.endAll(reason: "signed_out")
+        XCTAssertEqual(engine(), "busy")
+    }
+
     func testASessionBackOnScreenAfterTheBackgroundMinutesStillEnds() async {
         // iOS suspends the app: no timer runs, and the next thing the
         // sessions hear is that the app is active again.
