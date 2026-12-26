@@ -61,9 +61,26 @@ function following(menuBar: HostMenuBar) {
       }
     }
   });
+  /** Asks the host for a change. Its answer is no newer than the moment it
+   * was asked: with a state shown since then, or an error, the switches show
+   * what a new read says. */
+  const change = async (
+    ask: () => ReturnType<HostMenuBar['setOpenAtLogin']>,
+  ) => {
+    const before = shown;
+    let answer: Awaited<ReturnType<HostMenuBar['setOpenAtLogin']>> | null =
+      null;
+    try {
+      answer = await ask();
+      return answer;
+    } finally {
+      if (answer && !('error' in answer) && shown === before) show(answer);
+      else void read();
+    }
+  };
   void read();
   cleanup(menuBar.onChanged(() => void read()));
-  return { state, failed, show, read };
+  return { state, failed, change, read };
 }
 
 /** Why an App's switch does not do what it says, if it does not. */
@@ -95,26 +112,24 @@ function NotLoaded() {
 
 function Settings(props: { menuBar: HostMenuBar }) {
   const { menuBar } = props;
-  const { state, failed, show, read } = following(menuBar);
+  const { state, failed, change, read } = following(menuBar);
   const saving = signal(false);
 
   const save = async (
-    change: () => Promise<Awaited<ReturnType<HostMenuBar['setOpenAtLogin']>>>,
+    ask: () => ReturnType<HostMenuBar['setOpenAtLogin']>,
     title: string,
   ) => {
     if (untracked(saving)) return;
     saving.set(true);
     try {
-      const answer = await change();
-      if (!('error' in answer)) return show(answer);
-      Toast.error(title, answer.error.message || undefined);
+      const answer = await change(ask);
+      if ('error' in answer)
+        Toast.error(title, answer.error.message || undefined);
     } catch (error) {
       Toast.error(title, errorText(error));
     } finally {
       saving.set(false);
     }
-    // The switches show what is true, not what was asked for.
-    void read();
   };
 
   const openAtLogin = () => state()?.openAtLogin ?? null;
