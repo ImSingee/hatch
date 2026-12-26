@@ -283,6 +283,26 @@
       "expected": null
     },
     {
+      "name": "a whole number written with a point",
+      "tasks": [
+        {
+          "name": "a",
+          "triggers": [
+            {
+              "kind": "interval",
+              "everyMinutes": 60.0
+            }
+          ]
+        }
+      ],
+      "expected": [
+        {
+          "name": "a",
+          "everyMinutes": 60
+        }
+      ]
+    },
+    {
       "name": "not a number",
       "tasks": [
         {

@@ -1,5 +1,5 @@
 diff --git a/dist/presets/node/runtime/node-server.mjs b/dist/presets/node/runtime/node-server.mjs
-index cd13e631c0eec61671c662a7dfe3f6f0fe919e13..6da5e0ad25c2067fe80d13f5c7b7fe56161c0556 100644
+index cd13e631c0eec61671c662a7dfe3f6f0fe919e13..d004a9f173c3e17c54aedf322cfe86dc7bff73db 100644
 --- a/dist/presets/node/runtime/node-server.mjs
 +++ b/dist/presets/node/runtime/node-server.mjs
 @@ -14,6 +14,10 @@ const key = process.env.NITRO_SSL_KEY;
@@ -21,3 +21,119 @@ index cd13e631c0eec61671c662a7dfe3f6f0fe919e13..6da5e0ad25c2067fe80d13f5c7b7fe56
  				req,
  				upgrade: {
  					socket,
+diff --git a/dist/runtime/internal/static.mjs b/dist/runtime/internal/static.mjs
+index d942003403adc1287ace15839d8f7df077118c26..4bd0ff6ea263748927bd485676dbb3fd6c8225bb 100644
+--- a/dist/runtime/internal/static.mjs
++++ b/dist/runtime/internal/static.mjs
+@@ -3,47 +3,40 @@ import { decodePath, joinURL, withLeadingSlash, withoutTrailingSlash } from "ufo
+ import { getAsset, isPublicAssetURL, readAsset } from "#nitro/virtual/public-assets";
+ const METHODS = new Set(["HEAD", "GET"]);
+ const EncodingMap = {
+-	gzip: ".gz",
+ 	br: ".br",
+-	zstd: ".zst"
++	zstd: ".zst",
++	gzip: ".gz"
+ };
+ export default defineHandler((event) => {
+ 	if (event.req.method && !METHODS.has(event.req.method)) {
+ 		return;
+ 	}
+-	let id = decodePath(withLeadingSlash(withoutTrailingSlash(event.url.pathname)));
+-	let asset;
+-	const encodingHeader = event.req.headers.get("accept-encoding") || "";
+-	const encodings = [...encodingHeader.split(",").map((e) => EncodingMap[e.trim()]).filter(Boolean).sort(), ""];
+-	for (const encoding of encodings) {
+-		for (const _id of [id + encoding, joinURL(id, "index.html" + encoding)]) {
+-			const _asset = getAsset(_id);
+-			if (_asset) {
+-				asset = _asset;
+-				id = _id;
+-				break;
+-			}
+-		}
+-	}
+-	if (!asset) {
+-		if (isPublicAssetURL(id)) {
++	const path = decodePath(withLeadingSlash(withoutTrailingSlash(event.url.pathname)));
++	const file = [path, joinURL(path, "index.html")].find((id) => getAsset(id));
++	if (!file) {
++		if (isPublicAssetURL(path)) {
+ 			event.res.headers.delete("Cache-Control");
+ 			throw new HTTPError({ status: 404 });
+ 		}
+ 		return;
+ 	}
+-	if (encodings.length > 1) {
++	const variants = Object.keys(EncodingMap).filter((name) => getAsset(file + EncodingMap[name]));
++	// The answer depends on `Accept-Encoding` whenever compressed copies exist,
++	// also when this request gets the plain file (RFC 9110 12.5.5)
++	if (variants.length > 0) {
+ 		event.res.headers.append("Vary", "Accept-Encoding");
+ 	}
+-	const ifNotMatch = event.req.headers.get("if-none-match") === asset.etag;
+-	if (ifNotMatch) {
+-		event.res.status = 304;
+-		event.res.statusText = "Not Modified";
+-		return "";
+-	}
+-	const ifModifiedSinceH = event.req.headers.get("if-modified-since");
++	const encoding = selectEncoding(event.req.headers.get("accept-encoding") || "", variants);
++	const id = encoding ? file + EncodingMap[encoding] : file;
++	const asset = getAsset(id);
+ 	const mtimeDate = new Date(asset.mtime);
+-	if (ifModifiedSinceH && asset.mtime && new Date(ifModifiedSinceH) >= mtimeDate) {
++	if (asset.etag && !event.res.headers.has("ETag")) {
++		event.res.headers.set("ETag", asset.etag);
++	}
++	if (asset.mtime && !event.res.headers.has("Last-Modified")) {
++		event.res.headers.set("Last-Modified", mtimeDate.toUTCString());
++	}
++	if (isNotModified(event.req.headers, asset, mtimeDate)) {
+ 		event.res.status = 304;
+ 		event.res.statusText = "Not Modified";
+ 		return "";
+@@ -51,12 +44,6 @@ export default defineHandler((event) => {
+ 	if (asset.type) {
+ 		event.res.headers.set("Content-Type", asset.type);
+ 	}
+-	if (asset.etag && !event.res.headers.has("ETag")) {
+-		event.res.headers.set("ETag", asset.etag);
+-	}
+-	if (asset.mtime && !event.res.headers.has("Last-Modified")) {
+-		event.res.headers.set("Last-Modified", mtimeDate.toUTCString());
+-	}
+ 	if (asset.encoding && !event.res.headers.has("Content-Encoding")) {
+ 		event.res.headers.set("Content-Encoding", asset.encoding);
+ 	}
+@@ -65,3 +52,30 @@ export default defineHandler((event) => {
+ 	}
+ 	return readAsset(id);
+ });
++// The available encoding the client prefers, or undefined for the plain file.
++// Ties go to the order of EncodingMap (RFC 9110 12.5.3)
++function selectEncoding(header, variants) {
++	const weights = new Map();
++	for (const entry of header.split(",")) {
++		const [name, ...parameters] = entry.split(";");
++		const quality = parameters.map((parameter) => parameter.trim().split("=")).find(([key]) => key.trim().toLowerCase() === "q")?.[1];
++		const weight = quality === undefined ? 1 : Number.parseFloat(quality);
++		// An unreadable weight is an invalid parameter, not a rejection
++		weights.set(name.trim().toLowerCase(), Number.isNaN(weight) ? 1 : weight);
++	}
++	const weightOf = (name) => weights.get(name) ?? weights.get("*") ?? 0;
++	const [best] = variants.filter((name) => weightOf(name) > 0).sort((a, b) => weightOf(b) - weightOf(a));
++	// The plain file wins only when the client asks for it by a higher weight
++	return best && weightOf(best) >= (weights.get("identity") ?? 0) ? best : undefined;
++}
++// `If-None-Match` decides alone when it is present, by weak comparison
++// (RFC 9110 13.1.2 and 13.1.3); HTTP dates have a resolution of one second
++function isNotModified(headers, asset, mtimeDate) {
++	const ifNoneMatch = headers.get("if-none-match");
++	if (ifNoneMatch !== null) {
++		const opaque = (etag) => etag.trim().replace(/^W\//, "");
++		return ifNoneMatch.trim() === "*" || ifNoneMatch.split(",").some((etag) => opaque(etag) === opaque(asset.etag));
++	}
++	const since = Date.parse(headers.get("if-modified-since") ?? "");
++	return !Number.isNaN(since) && Math.floor(mtimeDate.getTime() / 1000) * 1000 <= since;
++}
