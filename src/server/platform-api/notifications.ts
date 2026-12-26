@@ -472,7 +472,9 @@ export function registerNotificationApi(router: ConnectRouter) {
             userId: sender.type === 'user' ? sender.userId : null,
             name: sender.name,
             via:
-              input.via === 'mobile' || input.via === 'desktop'
+              input.via === 'mobile' ||
+              input.via === 'desktop' ||
+              input.via === 'web'
                 ? input.via
                 : 'cli',
           },

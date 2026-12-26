@@ -409,8 +409,9 @@ Answers come from:
 - The Web detail page (`respondToNotificationFn`, `via: web`).
 - `NotificationService.RespondToNotification` for the mobile app, the
   platform UI and the CLI (`hatch notification respond`). The request names
-  `via` (`mobile` for a phone or tablet, `desktop` for the desktop app, or
-  `cli`, the default); it is history only and changes no permission.
+  `via` (`mobile` for a phone or tablet, `desktop` for the desktop app, `web`
+  for the platform UI in a browser, or `cli`, the default); it is history
+  only and changes no permission.
 - `POST /api/notifications/device-response`, a button or text reply on the
   notification itself. It is described in the phone section.
 

@@ -44,6 +44,7 @@ it('rejects unusable input before any request', () => {
     ['server'],
     ['server', 'status'],
     ['server', 'info', 'extra'],
+    ['server', 'agent-runner', 'runner-1'],
     ['server', 'info', '--commit', 'abc'],
     ['server', 'platform-ui', 'extra'],
     ['server', 'platform-ui', '--force'],

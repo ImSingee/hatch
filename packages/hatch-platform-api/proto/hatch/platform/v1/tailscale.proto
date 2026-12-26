@@ -1,0 +1,78 @@
+syntax = "proto3";
+
+package hatch.platform.v1;
+
+import "buf/validate/validate.proto";
+
+// This instance's own node in a Tailscale network, as in the Web UI's
+// Settings → Tailscale: a private HTTPS address next to APP_URL.
+service TailscaleService {
+  rpc GetTailscaleStatus(GetTailscaleStatusRequest) returns (GetTailscaleStatusResponse);
+  // Turns the connection on and starts it anew, also when it is already on.
+  // It answers at once; read the status until it is settled. The address
+  // stops answering in between, for a call that came through it too.
+  // TAILSCALE_UNAVAILABLE (409) when the instance has no Tailscale program.
+  rpc ConnectTailscale(ConnectTailscaleRequest) returns (ConnectTailscaleResponse);
+  // Turns the connection off and closes the address. The device stays
+  // enrolled for the next connection.
+  rpc DisconnectTailscale(DisconnectTailscaleRequest) returns (DisconnectTailscaleResponse);
+}
+
+message TailscaleStatus {
+  // The connection is turned on; it also starts again with the platform.
+  bool enabled = 1;
+  // Device name in the tailnet.
+  string hostname = 2;
+  // The instance has the Tailscale program.
+  bool available = 3;
+  // disconnected, starting, preparing-https, needs-login (open login_url),
+  // needs-approval (approve the device in the Tailscale admin console),
+  // connected or error. The platform keeps retrying some errors by itself;
+  // message says so.
+  string state = 4;
+  // Where a person signs this device in to Tailscale.
+  optional string login_url = 5;
+  // The private HTTPS address, once connected.
+  optional string origin = 6;
+  // English.
+  optional string message = 7;
+  // Tailnet settings the address needs; left out when they are not known.
+  optional bool magic_dns_enabled = 8;
+  optional bool https_certificates_enabled = 9;
+  // Set while HTTPS is being prepared, and after.
+  optional TailscaleHttps https = 10;
+}
+
+message TailscaleHttps {
+  // certificate, certificate-delayed, rate-limited, listener-error or ready.
+  string phase = 1;
+  // RFC 3339.
+  optional string retry_at = 2;
+}
+
+message GetTailscaleStatusRequest {}
+
+message GetTailscaleStatusResponse {
+  TailscaleStatus status = 1;
+}
+
+message ConnectTailscaleRequest {
+  // Device name; left out, the current one stays.
+  optional string hostname = 1 [(buf.validate.field).string.pattern = "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"];
+  // Signs a device in that is not enrolled yet, instead of login_url. Used
+  // for this connection only; never stored or returned.
+  optional string auth_key = 2 [(buf.validate.field).string = {
+    max_len: 4096
+    pattern: "^[!-~]+$"
+  }];
+}
+
+message ConnectTailscaleResponse {
+  TailscaleStatus status = 1;
+}
+
+message DisconnectTailscaleRequest {}
+
+message DisconnectTailscaleResponse {
+  TailscaleStatus status = 1;
+}

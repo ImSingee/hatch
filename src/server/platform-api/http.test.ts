@@ -8,8 +8,8 @@ import { PublicErrorSchema } from '../../../packages/hatch-platform-api/gen/hatc
 vi.mock('./auth', () => ({
   authenticatePublicApi: async () => ({ run: null }),
 }));
-vi.mock('~/env', () => ({
-  getPlatformEnv: () => ({ appUrl: 'https://platform.test' }),
+vi.mock('~server/session-http-auth', () => ({
+  isTrustedSessionOrigin: () => false,
 }));
 vi.mock('~server/agent-runner/run-auth', () => ({
   RunTokenError: class extends Error {},

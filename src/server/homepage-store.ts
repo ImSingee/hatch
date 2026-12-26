@@ -63,16 +63,31 @@ export async function homepageDestination(
   return { href: '/dashboard', available: false };
 }
 
+export type HomepageState = {
+  homepage: HomepageTarget;
+  /** Whether the target still exists; `path` falls back when it does not. */
+  available: boolean;
+  /** The platform path to open now. */
+  path: string;
+};
+
+/** The user's saved homepage and where it leads now. */
+export async function homepageState(userId: string): Promise<HomepageState> {
+  const homepage = await readHomepage(userId);
+  const { href, available } = await homepageDestination(homepage);
+  return { homepage, available, path: href };
+}
+
 export async function saveHomepage(
   userId: string,
   input: HomepageTarget,
-): Promise<HomepageTarget> {
+): Promise<HomepageState> {
   const parsed = homepageTargetSchema.parse(input);
   const homepage: HomepageTarget =
     parsed.kind === 'app'
       ? { ...parsed, entryHash: normalizeEntryHash(parsed.entryHash ?? '') }
       : parsed;
-  const { available } = await homepageDestination(homepage);
+  const { href, available } = await homepageDestination(homepage);
   if (!available)
     throw new AppError(
       'This homepage is no longer available. Choose another page.',
@@ -86,5 +101,5 @@ export async function saveHomepage(
       target: schema.userPreferences.userId,
       set: { homepage, updatedAt: new Date() },
     });
-  return homepage;
+  return { homepage, available, path: href };
 }

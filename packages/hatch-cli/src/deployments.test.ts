@@ -37,7 +37,10 @@ describe('app deployments arguments', () => {
   });
 
   it.each([
-    [['remove', 'notes', 'dep-1'], /list, queue, get, logs or cancel/],
+    [
+      ['remove', 'notes', 'dep-1'],
+      /list, queue, get, logs, build-log or cancel/,
+    ],
     [['queue', 'notes'], /no positional arguments/],
     [['queue', '--cursor', '12'], /--cursor must be the nextCursor/],
     [['queue', '--after', '3'], /--after applies only/],
@@ -45,6 +48,8 @@ describe('app deployments arguments', () => {
     [['cancel', 'notes', 'dep-1'], /pass --yes/],
     [['get', 'notes', 'dep-1', '--yes'], /--yes applies only/],
     [['get', 'notes'], /deployment ID/],
+    [['build-log', 'notes'], /deployment ID/],
+    [['build-log', 'notes', 'dep-1', '--follow'], /--follow applies only/],
     [['list', 'notes', 'dep-1'], /exactly one App/],
     [['list', 'notes', '--limit', '0'], /--limit/],
     [['list', 'notes', '--cursor', 'abc'], /--cursor/],

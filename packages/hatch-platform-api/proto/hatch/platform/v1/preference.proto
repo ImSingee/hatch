@@ -13,6 +13,10 @@ service PreferenceService {
   rpc UpdateInterfacePreferences(UpdateInterfacePreferencesRequest) returns (UpdateInterfacePreferencesResponse);
   rpc GetDeskPreferences(GetDeskPreferencesRequest) returns (GetDeskPreferencesResponse);
   rpc UpdateDeskPreferences(UpdateDeskPreferencesRequest) returns (UpdateDeskPreferencesResponse);
+  // The page the platform opens on.
+  rpc GetHomepage(GetHomepageRequest) returns (GetHomepageResponse);
+  // Replaces the homepage as a whole.
+  rpc SetHomepage(SetHomepageRequest) returns (SetHomepageResponse);
 }
 
 message AgentPreferences {
@@ -90,4 +94,68 @@ message UpdateDeskPreferencesRequest {
 
 message UpdateDeskPreferencesResponse {
   DeskPreferences preferences = 1;
+}
+
+message HomepageApp {
+  // An App ID; SetHomepage also takes a current slug.
+  string app_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+  // The page inside the App (its hash route); unset opens its first page.
+  optional string entry_hash = 2 [(buf.validate.field).string.max_len = 512];
+}
+
+message HomepageTarget {
+  oneof target {
+    option (buf.validate.oneof).required = true;
+    // A platform page. `dashboard` is the default dashboard.
+    string page = 1 [(buf.validate.field).string = {
+      in: [
+        "dashboard",
+        "agent",
+        "apps",
+        "dashboards",
+        "executions",
+        "settings"
+      ]
+    }];
+    string dashboard_id = 2 [(buf.validate.field).string = {
+      min_len: 1
+      max_len: 200
+    }];
+    HomepageApp app = 3;
+  }
+}
+
+// An App that can be a homepage: its live deployment has a page.
+message HomepageAppOption {
+  string id = 1;
+  string name = 2;
+}
+
+message Homepage {
+  // The saved choice, or the default dashboard when none was saved.
+  HomepageTarget target = 1;
+  // Whether the target still exists. Otherwise the platform opens the
+  // default dashboard and keeps the choice.
+  bool available = 2;
+  // The platform path to open now.
+  string path = 3;
+}
+
+message GetHomepageRequest {}
+
+message GetHomepageResponse {
+  Homepage homepage = 1;
+  // By name.
+  repeated HomepageAppOption apps = 2;
+}
+
+message SetHomepageRequest {
+  HomepageTarget target = 1 [(buf.validate.field).required = true];
+}
+
+message SetHomepageResponse {
+  Homepage homepage = 1;
 }
