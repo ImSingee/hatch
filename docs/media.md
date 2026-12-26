@@ -174,6 +174,8 @@ token of the item's own instance, never that of the one on screen.
 
 The webhook does not know of the `media` grant, so the client asks for the
 App's grant before each new item. Only the instance's definite answer counts.
+It asks once at a time for an App: an App that moves on before the answer gets
+that answer for the item it is at. The sound and the artwork load after it.
 
 An App's engine is not kept alive for its sound: one that starts anew reads
 `status`. The user closes an App in the platform UI, which tells the client

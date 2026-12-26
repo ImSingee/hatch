@@ -208,6 +208,33 @@ final class MediaCenterTests: XCTestCase {
         XCTAssertEqual(device.loaded?.rate, 2)
     }
 
+    func testMovesThroughTheQueueShareOneQuestionForTheGrant() async throws {
+        let gate = Gate()
+        apps.gate = gate
+        let (app, _) = engine()
+        await play(app)
+        for _ in 0..<50 {
+            _ = await call(app, "next")
+            _ = await call(app, "previous")
+        }
+        _ = await call(app, "next")
+        await waitUntil { !self.apps.asked.isEmpty }
+        XCTAssertEqual(apps.asked, ["podcasts"])
+        XCTAssertEqual(transport.requests.count, 0, "no artwork before the answer")
+        // Another App's answer is its own.
+        let (other, _) = engine("radio")
+        await play(other)
+        await waitUntil { self.apps.asked.count == 2 }
+        XCTAssertEqual(apps.asked, ["podcasts", "radio"])
+        gate.open()
+        await waitUntil { self.device.loaded != nil }
+        XCTAssertEqual(device.calls, ["stop", "load 41.m4a 0.0 true"])
+        // The next item is asked for again.
+        _ = await call(other, "next")
+        await waitUntil { self.device.calls.count == 3 }
+        XCTAssertEqual(apps.asked, ["podcasts", "radio", "radio"])
+    }
+
     func testTheAppHearsEachSecondOnScreenOnlyAndWhereItIsIsSaved() async {
         let (app, heard) = engine()
         await play(app)

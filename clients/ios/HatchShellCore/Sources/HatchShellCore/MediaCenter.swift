@@ -165,7 +165,7 @@ public final class MediaCenter {
         let token: String
         let addresses: MediaAddresses
         var playback: MediaPlayback
-        /// The load under way or done; reports of an older one are dropped.
+        /// The load under way or done; artwork of an older one is dropped.
         var load = UUID()
         /// The grant is asked for; the device has nothing yet.
         var waits = true
@@ -198,6 +198,8 @@ public final class MediaCenter {
     private var engines: [WeakCalls] = []
     private var pictures: [WeakPicture] = []
     private var plays: [Owner: [Int]] = [:]
+    /// Whose grant is being asked for.
+    private var asked: Set<Owner> = []
     private var artwork: Task<Void, Never>?
     private var clock: Task<Void, Never>?
 
@@ -358,12 +360,18 @@ public final class MediaCenter {
         let previous = queue?.artwork
         queue?.load = id
         queue?.waits = true
-        queue?.artwork = nil
-        guard let owner = queue?.owner else { return }
-        loadArtwork(id, showing: previous)
+        // The same picture is not loaded again for each item of an album.
+        let keepsArtwork = previous != nil && shownArtwork == queue?.playback.item.artwork
+        queue?.artwork = keepsArtwork ? previous : nil
+        artwork?.cancel()
+        artwork = nil
+        // One question at a time: its answer serves whichever item the queue
+        // is at by then, however often the App moved on.
+        guard let owner = queue?.owner, asked.insert(owner).inserted else { return }
         Task {
             let grant = await apps.mediaGrant(owner.origin, appId: owner.appId)
-            guard let queue, queue.load == id else { return }
+            asked.remove(owner)
+            guard let queue, queue.owner == owner, queue.waits else { return }
             guard grant != .gone else { return refuse(owner) }
             self.queue!.waits = false
             let playback = queue.playback
@@ -371,6 +379,7 @@ public final class MediaCenter {
                 MediaLoad(
                     request: playback.item.source, addresses: queue.addresses, token: queue.token,
                     seconds: playback.seconds, rate: playback.rate, plays: playback.status != .paused))
+            if queue.artwork == nil { loadArtwork() }
         }
     }
 
@@ -486,19 +495,11 @@ public final class MediaCenter {
 
     // MARK: - Artwork
 
-    /// Loads the item's artwork beside its sound; `showing` is what the item
-    /// before had. One that fails is left out.
-    private func loadArtwork(_ load: UUID, showing previous: Data?) {
-        artwork?.cancel()
-        artwork = nil
+    /// Loads the item's artwork beside its sound. One that fails is left out.
+    private func loadArtwork() {
         guard let queue, let request = queue.playback.item.artwork else { return }
-        // The same picture is not loaded again for each item of an album.
-        if previous != nil, shownArtwork == request {
-            self.queue!.artwork = previous
-            return
-        }
         shownArtwork = nil
-        let (addresses, token, transport) = (queue.addresses, queue.token, transport)
+        let (load, addresses, token, transport) = (queue.load, queue.addresses, queue.token, transport)
         artwork = Task { [weak self] in
             let data = await Self.fetch(request, addresses: addresses, token: token, transport: transport)
             guard let self, let data, !Task.isCancelled, self.queue?.load == load else { return }
