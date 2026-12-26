@@ -15,6 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { WORKSPACE_ROOT } from '~agent/paths';
+import { acceptedCodings } from '~lib/accept-encoding';
 import { isRuntimeFileName } from './runtime-names';
 
 export { isRuntimeFileName };
@@ -149,28 +150,6 @@ const CONTENT_TYPES: Record<string, string> = {
  * for every viewer, so it needs no session; names change with content, so
  * responses are immutable. Precompressed copies are used when accepted.
  */
-/**
- * Whether an `Accept-Encoding` header accepts a content coding: listed by
- * name or `*`, with a quality above zero (RFC 9110, section 12.5.3).
- */
-function acceptedCodings(header: string | null): (coding: string) => boolean {
-  const quality = new Map<string, number>();
-  for (const part of (header ?? '').split(',')) {
-    const [name, ...params] = part.trim().toLowerCase().split(';');
-    if (!name) continue;
-    const q = params
-      .map((param) => /^\s*q\s*=\s*([0-9.]+)\s*$/.exec(param)?.[1])
-      .find((value) => value !== undefined);
-    quality.set(name.trim(), q === undefined ? 1 : Number(q));
-  }
-  return (coding) => {
-    // `identity` is acceptable unless excluded by name or by `*;q=0`.
-    const fallback = coding === 'identity' ? 1 : 0;
-    const q = quality.get(coding) ?? quality.get('*') ?? fallback;
-    return Number.isFinite(q) && q > 0;
-  };
-}
-
 export async function serveNshRuntimeFile(
   version: string,
   relative: string,
