@@ -32,6 +32,7 @@ final class HealthTests: XCTestCase {
     func testTheTypes() throws {
         let types = try XCTUnwrap(fixture()["types"] as? [String: [String: Any]])
         XCTAssertEqual(Set(types.keys), Set(HealthType.allCases.map(\.rawValue)))
+        XCTAssertEqual(WorkoutActivity.allCases.map(\.rawValue), try fixture()["activities"] as? [String])
         for type in HealthType.allCases {
             let expected = try XCTUnwrap(types[type.rawValue])
             XCTAssertEqual(type.kind.rawValue, expected["kind"] as? String, type.rawValue)
@@ -87,9 +88,11 @@ final class HealthTests: XCTestCase {
     }
 
     func testTheMinutesOfANight() throws {
-        let day = try XCTUnwrap(
-            Health.days(["from": "2027-03-10", "to": "2027-03-10"], of: .sleep, now: Date(), zone: TimeZone(secondsFromGMT: 0)!).first)
         for (name, entry) in try cases("sleep") {
+            let named = entry["day"] as? String ?? "2027-03-10"
+            let zone = try XCTUnwrap(TimeZone(identifier: entry["zone"] as? String ?? "UTC"))
+            let day = try XCTUnwrap(
+                Health.days(["from": named, "to": named], of: .sleep, now: Date(), zone: zone).first)
             let samples = try XCTUnwrap(entry["samples"] as? [[String: Any]]).map {
                 let stage = try XCTUnwrap(SleepStage(rawValue: XCTUnwrap($0["stage"] as? String)))
                 return sample(
@@ -142,6 +145,10 @@ final class HealthTests: XCTestCase {
         ] as [String: [String: Any]] {
             assertRefused(name, try Health.page(args, now: now))
         }
+    }
+
+    func testWhatTheStoreDoesNotSayIsNull() {
+        XCTAssertEqual(HealthValue.flow(.light, cycleStart: nil).json as NSDictionary, ["flow": "light", "cycleStart": NSNull()])
     }
 
     func testARecordAsAnAppReadsIt() {

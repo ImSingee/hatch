@@ -159,7 +159,7 @@ final class SystemHealth: HealthStore {
         case let sample as HKCategorySample where type == .menstruation:
             return .flow(
                 flows.first { $0.value == sample.value }?.key ?? .unspecified,
-                cycleStart: sample.metadata?[HKMetadataKeyMenstrualCycleStart] as? Bool ?? false)
+                cycleStart: sample.metadata?[HKMetadataKeyMenstrualCycleStart] as? Bool)
         default: return .period
         }
     }
@@ -208,7 +208,8 @@ final class SystemHealth: HealthStore {
             if case .sleep(let stage) = entry.value { value = stages[stage]!.rawValue }
             if case .flow(let flow, let cycleStart) = entry.value {
                 value = flows[flow]!
-                metadata[HKMetadataKeyMenstrualCycleStart] = cycleStart
+                // HealthKit takes none without it.
+                metadata[HKMetadataKeyMenstrualCycleStart] = cycleStart ?? false
             }
             return HKCategorySample(
                 type: Self.type(type) as! HKCategoryType, value: value, start: entry.start, end: entry.end,

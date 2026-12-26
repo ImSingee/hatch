@@ -127,7 +127,8 @@ public enum MenstrualFlow: String, CaseIterable, Sendable {
     case unspecified, light, medium, heavy, none
 }
 
-/// What a workout was, as far as both phone systems know it by one name.
+/// What a workout was, as far as both phone systems know it by one name; any
+/// other is `other`, never an error.
 public enum WorkoutActivity: String, CaseIterable, Sendable {
     case walking, running, cycling, hiking, swimming, rowing, elliptical, stairs, strength, yoga, pilates, hiit, dance
     case other
@@ -139,7 +140,8 @@ public enum HealthValue: Equatable, Sendable {
     case number(Double)
     case pressure(systolic: Double, diastolic: Double)
     case sleep(SleepStage)
-    case flow(MenstrualFlow, cycleStart: Bool)
+    /// `cycleStart` is nil where the store does not say.
+    case flow(MenstrualFlow, cycleStart: Bool?)
     case workout(WorkoutActivity)
     /// The period alone.
     case period
@@ -150,7 +152,8 @@ public enum HealthValue: Equatable, Sendable {
         case .pressure(let systolic, let diastolic):
             return ["systolic": Health.rounded(systolic), "diastolic": Health.rounded(diastolic)]
         case .sleep(let stage): return ["stage": stage.rawValue]
-        case .flow(let flow, let cycleStart): return ["flow": flow.rawValue, "cycleStart": cycleStart]
+        case .flow(let flow, let cycleStart):
+            return ["flow": flow.rawValue, "cycleStart": cycleStart ?? NSNull()]
         case .workout(let activity): return ["activity": activity.rawValue]
         case .period: return [:]
         }
@@ -383,14 +386,15 @@ public enum Health {
         case .pressure: return .pressure(systolic: try amount("systolic"), diastolic: try amount("diastolic"))
         case .period: return .period
         case .workout:
-            return .workout(given(args, "activity") == nil ? .other : try one("activity", WorkoutActivity.self))
+            guard let activity = given(args, "activity") else { return .workout(.other) }
+            guard let name = activity as? String else { throw wrong("activity is the name of one.") }
+            return .workout(WorkoutActivity(rawValue: name) ?? .other)
         case .sleep: return .sleep(try one("stage", SleepStage.self))
         case .flow:
-            guard let cycleStart = given(args, "cycleStart") else {
-                return .flow(try one("flow", MenstrualFlow.self), cycleStart: false)
+            guard let cycleStart = given(args, "cycleStart"), JSON.isBool(cycleStart) else {
+                throw wrong("cycleStart is true or false.")
             }
-            guard JSON.isBool(cycleStart) else { throw wrong("cycleStart is true or false.") }
-            return .flow(try one("flow", MenstrualFlow.self), cycleStart: cycleStart as? Bool ?? false)
+            return .flow(try one("flow", MenstrualFlow.self), cycleStart: cycleStart as? Bool)
         }
     }
 }

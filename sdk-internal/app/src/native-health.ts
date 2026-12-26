@@ -80,6 +80,7 @@ export type MenstrualFlow =
   | 'heavy'
   | 'none';
 
+/** Any other a phone knows is `other`. */
 export type WorkoutActivity =
   | 'walking'
   | 'running'
@@ -112,7 +113,11 @@ type Holds<T extends HealthType> = T extends 'heart-rate-variability'
         : T extends 'sleep'
           ? { stage: SleepStage }
           : T extends 'menstruation'
-            ? { flow: MenstrualFlow; cycleStart: boolean }
+            ? {
+                flow: MenstrualFlow;
+                /** The first day of a cycle; null: the phone does not say. */
+                cycleStart: boolean | null;
+              }
             : unknown;
 
 /** A record. Times are Unix milliseconds; `end` is `start` for a moment. */
@@ -165,7 +170,7 @@ export type HealthEntry<T extends WritableHealthType> = T extends
   : { start: Moment; end: Moment } & (T extends 'workouts'
       ? { activity?: WorkoutActivity }
       : T extends 'menstruation'
-        ? { flow: MenstrualFlow; cycleStart?: boolean }
+        ? { flow: MenstrualFlow; cycleStart: boolean }
         : Holds<T>);
 
 /**
@@ -238,8 +243,10 @@ export const health = {
 
   /**
    * What each day comes to, the oldest first: the last `days` with today, or
-   * `from` to `to` (`YYYY-MM-DD`), both included; at most 366. A day
-   * without data is left out: nobody can tell none from not known. Use this
+   * `from` to `to` (`YYYY-MM-DD`), both included; at most 366, in the time
+   * zone the phone is in now. A day without data is left out, never 0: there
+   * is none, or the user does not let the App read it. An App that keeps the
+   * days elsewhere removes there one it asked for and did not get. Use this
    * rather than adding up samples, which a phone and a watch both record. A
    * night counts for the day it ends on, from 18:00 to 18:00.
    */

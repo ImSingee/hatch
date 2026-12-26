@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import type {
   HealthType,
+  WorkoutActivity,
   WritableHealthType,
 } from '../../../../sdk-internal/app/src/native-health';
 import {
@@ -49,6 +50,23 @@ const SDK: {
   menstruation: true,
 };
 
+const ACTIVITIES: Record<WorkoutActivity, true> = {
+  walking: true,
+  running: true,
+  cycling: true,
+  hiking: true,
+  swimming: true,
+  rowing: true,
+  elliptical: true,
+  stairs: true,
+  strength: true,
+  yoga: true,
+  pilates: true,
+  hiit: true,
+  dance: true,
+  other: true,
+};
+
 describe('health data types', () => {
   it('are the same in the catalog, the SDK and the shells', () => {
     const shells = Object.entries(fixture.types).map(([type, { writable }]) => [
@@ -61,5 +79,9 @@ describe('health data types', () => {
     ]);
     expect(catalog).toEqual(shells);
     expect(Object.entries(SDK)).toEqual(shells);
+  });
+
+  it('name workouts alike in the SDK and the shells', () => {
+    expect(Object.keys(ACTIVITIES)).toEqual(fixture.activities);
   });
 });

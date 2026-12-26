@@ -1,5 +1,5 @@
 {
-  "about": "Health data (docs/health.md). `types` is every type with its unit (null: no number), its kind and whether an App may write it. `days` is what `hatch.native.health.daily` covers, `entries` what `write` takes (no `expected`: refused as invalid_argument), `covered` the minutes of a day that periods cover, `sleep` the minutes of a night. Moments are ISO 8601 here and Unix milliseconds (`at`, `start`, `end`) in `entries`.",
+  "about": "Health data (docs/health.md). `types` is every type with its unit (null: no number), its kind and whether an App may write it. `days` is what `hatch.native.health.daily` covers, `entries` what `write` takes (no `expected`: refused as invalid_argument), `covered` the minutes of a day that periods cover, `sleep` the minutes of a night, of `day` (2027-03-10) in `zone` (UTC). `activities` are the names of workouts. Moments are ISO 8601 here and Unix milliseconds (`at`, `start`, `end`) in `entries`.",
   "types": {
     "steps": { "kind": "amount", "unit": "count", "writable": true },
     "distance": { "kind": "amount", "unit": "m", "writable": true },
@@ -39,7 +39,37 @@
     "caffeine": { "kind": "intake", "unit": "mg", "writable": true },
     "menstruation": { "kind": "flow", "unit": null, "writable": true }
   },
+  "activities": [
+    "walking",
+    "running",
+    "cycling",
+    "hiking",
+    "swimming",
+    "rowing",
+    "elliptical",
+    "stairs",
+    "strength",
+    "yoga",
+    "pilates",
+    "hiit",
+    "dance",
+    "other"
+  ],
   "days": [
+    {
+      "name": "a night the clocks go forward has 23 hours",
+      "type": "sleep",
+      "args": { "from": "2027-03-14", "to": "2027-03-14" },
+      "now": "2027-03-20T12:00:00Z",
+      "zone": "America/New_York",
+      "expected": [
+        {
+          "day": "2027-03-14",
+          "start": "2027-03-13T23:00:00Z",
+          "end": "2027-03-14T22:00:00Z"
+        }
+      ]
+    },
     {
       "name": "today alone",
       "type": "steps",
@@ -339,7 +369,8 @@
       "sample": {
         "start": 1804676400000,
         "end": 1804680000000,
-        "flow": "none"
+        "flow": "none",
+        "cycleStart": false
       },
       "expected": {
         "start": 1804676400000,
@@ -415,12 +446,31 @@
       }
     },
     {
-      "name": "no such activity",
+      "name": "no word for an activity",
+      "type": "workouts",
+      "sample": { "start": 1804676400000, "end": 1804680000000, "activity": 3 }
+    },
+    {
+      "name": "no word on the cycle",
+      "type": "menstruation",
+      "sample": {
+        "start": 1804676400000,
+        "end": 1804680000000,
+        "flow": "light"
+      }
+    },
+    {
+      "name": "an activity no shell knows",
       "type": "workouts",
       "sample": {
         "start": 1804676400000,
         "end": 1804680000000,
         "activity": "chess"
+      },
+      "expected": {
+        "start": 1804676400000,
+        "end": 1804680000000,
+        "activity": "other"
       }
     },
     {
@@ -460,6 +510,79 @@
     }
   ],
   "sleep": [
+    {
+      "name": "a night the clocks go forward: from 22:00 to 7:00 is 8 hours",
+      "day": "2027-03-14",
+      "zone": "America/New_York",
+      "samples": [
+        {
+          "source": "Watch",
+          "stage": "asleep",
+          "start": "2027-03-14T03:00:00Z",
+          "end": "2027-03-14T11:00:00Z"
+        }
+      ],
+      "expected": {
+        "asleep": 480,
+        "light": 0,
+        "deep": 0,
+        "rem": 0,
+        "awake": 0,
+        "inBed": 480
+      }
+    },
+    {
+      "name": "a night the clocks go back: from 23:00 to 7:00 is 9 hours",
+      "day": "2027-11-07",
+      "zone": "America/New_York",
+      "samples": [
+        {
+          "source": "Watch",
+          "stage": "asleep",
+          "start": "2027-11-07T03:00:00Z",
+          "end": "2027-11-07T12:00:00Z"
+        }
+      ],
+      "expected": {
+        "asleep": 540,
+        "light": 0,
+        "deep": 0,
+        "rem": 0,
+        "awake": 0,
+        "inBed": 540
+      }
+    },
+    {
+      "name": "a nap in the afternoon counts for its day, one in the evening for the next",
+      "samples": [
+        {
+          "source": "Watch",
+          "stage": "asleep",
+          "start": "2027-03-09T18:30:00Z",
+          "end": "2027-03-09T19:00:00Z"
+        },
+        {
+          "source": "Watch",
+          "stage": "asleep",
+          "start": "2027-03-10T15:00:00Z",
+          "end": "2027-03-10T15:40:00Z"
+        },
+        {
+          "source": "Watch",
+          "stage": "asleep",
+          "start": "2027-03-10T18:30:00Z",
+          "end": "2027-03-10T19:00:00Z"
+        }
+      ],
+      "expected": {
+        "asleep": 70,
+        "light": 0,
+        "deep": 0,
+        "rem": 0,
+        "awake": 0,
+        "inBed": 70
+      }
+    },
     {
       "name": "a watch alone",
       "samples": [

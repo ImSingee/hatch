@@ -93,10 +93,15 @@ Times are Unix milliseconds.
 | `write`   | `{ type, samples }`                      | `{ ids }`, in the same order                                  |
 | `remove`  | `{ type, ids }`                          | `{ removed }`: how many                                       |
 
-- A **day** runs from midnight to midnight in the zone the device is in, 23 or
-  25 hours long when the clocks change. For `sleep` it runs from 18:00 the
-  evening before to 18:00, so a night counts whole for the day it ends on.
-  A day without data is left out: none and not known look the same.
+- A **day** runs from midnight to midnight in the time zone the device is in
+  now, whatever zone the data was recorded in, 23 or 25 hours long when the
+  clocks change. For `sleep` it runs from 18:00 the evening before to 18:00,
+  so a night counts whole for the day it ends on, a nap in the afternoon for
+  its own day and one after 18:00 for the next.
+- A day without data is **left out**, never 0. One that was asked for and is
+  missing has no data now: whoever keeps the days elsewhere removes it there,
+  or a value deleted in Health stays. That there is none and that the App may
+  not read it look the same on iOS.
 - **Daily numbers** count every moment once, however many devices recorded it.
   Workouts and mindful minutes that overlap count once.
 - **A night** is joined from what phone, watch and other apps recorded. At
@@ -109,6 +114,10 @@ Times are Unix milliseconds.
   the app or device) and `own`: this App wrote it. One of
   `heart-rate-variability` also says by which formula: `measure`, `sdnn` or
   `rmssd`, whose numbers must not be compared.
+- `activity` is one of 13 names both phone systems know, or `other`; what has
+  none of them is `other`, in an answer and in `write`, never an error.
+- `cycleStart` says whether a cycle begins there. `write` needs it, as
+  HealthKit does; in an answer it is null where the store does not say.
 - `write` takes `at` for a moment, `start` and `end` for a period of up to 24
   hours, none in the future. All records are written or none.
 - Limits: 366 days, 1000 records a page, 500 a `write` or `remove`, 60 calls

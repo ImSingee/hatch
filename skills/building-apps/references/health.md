@@ -53,8 +53,11 @@ if (await native.supports('health')) {
 
 - For anything that adds up use `daily`, never the sum of `samples`: a phone and
   a watch both record the same steps, and `daily` counts them once.
-- A day without data is left out. Show it as "no data", not as 0.
-- A night counts for the day the user wakes up.
+- A day without data is left out, never 0. Show it as "no data". On an iPhone
+  that also means "not allowed": the App cannot tell which.
+- Days are those of the time zone the phone is in now. A night counts for the
+  day the user wakes up: sleep from 18:00 to 18:00.
+- `activity` of a workout may be `other`: show it as "Workout".
 - `samples(type, { from, to, limit })` gives single records, to draw a day's
   heart rate for example. Go on with `cursor: next` until `next` is null.
 - Read again when the App becomes visible. Nothing tells it of new data.
@@ -107,7 +110,8 @@ await health.remove('weight', [id]);
 ```
 
 - `at` for a moment; `start` and `end` for `steps` and the other activity
-  types, `workouts`, `sleep`, `mindfulness` and `menstruation`.
+  types, `workouts`, `sleep`, `mindfulness` and `menstruation`,
+  which also needs `cycleStart`, true on the first day of a cycle: ask the user.
 - It goes into the user's health record, which other apps and perhaps their
   doctor read. Write only what the user entered or did, never an estimate, a
   test value or something the App read there before.
@@ -119,8 +123,11 @@ await health.remove('weight', [id]);
 ## Keeping it on the backend
 
 To show history on other devices, or let the server work with it, send `daily`
-of the last days to the App's backend when the App opens, and overwrite those
+of the last days to the App's backend when the App opens, and replace those
 days there: a watch delivers late, so yesterday's numbers may still change.
+Send the range too. A day of the range that is missing from the answer has no
+data now, so delete it on the backend; a value the user deleted in the Health
+app would stay there otherwise.
 
 Health data is private. Send it only to the App's own backend; never to a
 service of someone else, an AI model included, unless the user asked for exactly
