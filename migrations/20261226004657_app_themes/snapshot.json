@@ -10,11 +10,7 @@
   "footprints": [
     {
       "statementType": "create_table",
-      "statementTarget": [
-        "table",
-        "public",
-        "user_app_themes"
-      ],
+      "statementTarget": ["table", "public", "user_app_themes"],
       "writes": [
         "s|tbl|public.user_app_themes",
         "n|tbl|public.user_app_themes",
@@ -23,17 +19,11 @@
         "n|type|public.user_app_themes",
         "n|rel|public.user_app_themes_pkey"
       ],
-      "reads": [
-        "n|sch|public"
-      ]
+      "reads": ["n|sch|public"]
     },
     {
       "statementType": "create_fk",
-      "statementTarget": [
-        "table",
-        "public",
-        "user_app_themes"
-      ],
+      "statementTarget": ["table", "public", "user_app_themes"],
       "writes": [
         "s|fk|public.user_app_themes.user_app_themes_user_id_user_id_fkey",
         "n|fk|public.user_app_themes.user_app_themes_user_id_user_id_fkey",
@@ -52,11 +42,7 @@
     },
     {
       "statementType": "create_fk",
-      "statementTarget": [
-        "table",
-        "public",
-        "user_app_themes"
-      ],
+      "statementTarget": ["table", "public", "user_app_themes"],
       "writes": [
         "s|fk|public.user_app_themes.user_app_themes_app_id_apps_id_fkey",
         "n|fk|public.user_app_themes.user_app_themes_app_id_apps_id_fkey",
@@ -75,11 +61,7 @@
     },
     {
       "statementType": "create_fk",
-      "statementTarget": [
-        "table",
-        "public",
-        "user_app_themes"
-      ],
+      "statementTarget": ["table", "public", "user_app_themes"],
       "writes": [
         "s|fk|public.user_app_themes.user_app_themes_custom_theme_id_themes_id_fkey",
         "n|fk|public.user_app_themes.user_app_themes_custom_theme_id_themes_id_fkey",
@@ -210,14 +192,10 @@
         "table": "user_app_themes",
         "name": "user_app_themes_user_id_user_id_fkey",
         "nameExplicit": false,
-        "columns": [
-          "user_id"
-        ],
+        "columns": ["user_id"],
         "schemaTo": "public",
         "tableTo": "user",
-        "columnsTo": [
-          "id"
-        ],
+        "columnsTo": ["id"],
         "onUpdate": "NO ACTION",
         "onDelete": "CASCADE",
         "entityType": "fks"
@@ -230,14 +208,10 @@
         "table": "user_app_themes",
         "name": "user_app_themes_app_id_apps_id_fkey",
         "nameExplicit": false,
-        "columns": [
-          "app_id"
-        ],
+        "columns": ["app_id"],
         "schemaTo": "public",
         "tableTo": "apps",
-        "columnsTo": [
-          "id"
-        ],
+        "columnsTo": ["id"],
         "onUpdate": "NO ACTION",
         "onDelete": "CASCADE",
         "entityType": "fks"
@@ -250,14 +224,10 @@
         "table": "user_app_themes",
         "name": "user_app_themes_custom_theme_id_themes_id_fkey",
         "nameExplicit": false,
-        "columns": [
-          "custom_theme_id"
-        ],
+        "columns": ["custom_theme_id"],
         "schemaTo": "public",
         "tableTo": "themes",
-        "columnsTo": [
-          "id"
-        ],
+        "columnsTo": ["id"],
         "onUpdate": "NO ACTION",
         "onDelete": "SET NULL",
         "entityType": "fks"
@@ -269,10 +239,7 @@
         "schema": "public",
         "table": "user_app_themes",
         "name": "user_app_themes_pkey",
-        "columns": [
-          "user_id",
-          "app_id"
-        ],
+        "columns": ["user_id", "app_id"],
         "nameExplicit": false,
         "entityType": "pks"
       }

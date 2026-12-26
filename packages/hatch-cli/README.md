@@ -1180,6 +1180,11 @@ hatch theme update <theme-id> --file meadow.json
 hatch theme set --theme <theme-id>
 hatch theme delete <theme-id> --yes
 hatch theme reset
+hatch theme set --app my-app --theme desk-dark
+hatch theme set --app my-app --accent teal
+hatch theme get --app my-app --json
+hatch theme apps --json
+hatch theme reset --app my-app
 hatch pin list --json
 hatch pin list --limit 20 --cursor <next-cursor> --json
 hatch pin add --app my-app --label Inbox --entry /inbox
@@ -1224,7 +1229,10 @@ accent; another user whose accent no longer reads on it sees the theme's own
 primary instead. `theme delete <id> --yes` deletes a custom theme permanently (without
 `--yes` it is rejected locally, since it cannot be undone); your own
 active theme cannot be deleted (`CONFLICT`, exit 6), activate another first.
-Other users who have it active fall back to `desk`.
+So cannot one you gave an App of yours: the message names the Apps, change or
+reset those first. Other users who have it active fall back to `desk`, and an
+App they gave it to follows their own theme again (with the App's accent, when
+it has one).
 An unknown id is `NOT_FOUND` (exit 5).
 
 `theme set` changes only the settings it is given, for you only, and your
@@ -1238,7 +1246,28 @@ activated theme's own primary, `theme set --theme` notes it on stderr with the
 `--clear-accent` fix. `theme check --file` validates a document without saving
 it and prints it resolved. `theme reset` activates `desk` with no accent for
 you (`desk`'s primary is the default accent, so it looks the same) in one
-change, keeping your dock labels and the custom themes.
+change, keeping your dock labels, the themes of single Apps and the custom
+themes.
+
+An App can have a theme of its own, also personal to you. `theme set --app
+<id-or-slug>` changes only that App, in its window, its widgets and every open
+copy: `--theme <id>` draws it in a theme of the library, with that theme's own
+primary unless the App also has an accent; `--accent <name>` alone draws your
+active theme in that accent; `--clear-theme` and `--clear-accent` take each back,
+and with neither left the App follows your theme again. `--clear-theme`
+without `--app`, dock labels with it, and a flag together with its `--clear-`
+form are rejected locally (`invalid_arguments`, exit 2). `theme get --app`
+prints `app` (`id`, `slug`, `name`), `chosenTheme` and `chosenAccent` (what
+you gave the App, `null` for a part that follows you), `followsPlatform`, and
+the `theme` and `accent` the App draws; the two differ when a chosen custom
+theme is not valid any more (the App draws yours until it is fixed) or the
+chosen accent does not read on the theme (the App shows the theme's own
+primary). `--resolved` adds the drawn tokens. `theme apps` lists the Apps you
+gave something of their own, in the same form, with `--limit` (1–100) and
+`--cursor`. `theme reset --app` makes the App follow your theme again and prints
+`{reset, state}`. Only an App with `app.runtime` `native` takes a theme: `get`
+and `set` on a `web` App, or one with no deployed interface, are `CONFLICT`
+(exit 6), while `reset` works for every App (`state` is then `null`).
 
 A theme document is `{"name"?, "appearance", "colors": {background,
 foreground, card, primary, secondary, muted, muted-foreground, border,

@@ -116,11 +116,7 @@ export const getAppThemesFn = createServerFn({ method: 'GET' })
 export const setAppThemeFn = createServerFn({ method: 'POST' })
   .middleware([authMiddleware])
   .validator(
-    (input: {
-      appId: string;
-      theme?: string | null;
-      accent?: string | null;
-    }) =>
+    (input: { appId: string; theme?: string | null; accent?: string | null }) =>
       z
         .object({
           appId: idSchema,

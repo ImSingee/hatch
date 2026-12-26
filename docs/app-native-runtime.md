@@ -458,11 +458,13 @@ frame-ancestors 'self'
 The page has no inline script. It carries `<meta name="hatch-app-runtime"
 content="native">` and its configuration as JSON in `#hatch-player`: App and
 deployment ids, the shared runtime's files, the App's module, the grant, the
-App's unary RPC methods, its Data API base and one theme per accent. Its
+App's unary RPC methods, its Data API base and one theme per accent. When the
+platform serves the page it writes the viewer's theme for the App over them
+([Theme](#theme)). Its
 `<meta name="hatch-package-build">` is written empty; whenever the platform
 serves the page it fills in the App's activation counter, read with the live
 deployment it serves, so a rollback (a new activation of an older page) names
-its own build. The page is `no-cache` and the pinned `_deployments/` files
+its own build. The page and `player.css` are `private, no-cache` and the pinned `_deployments/` files
 never carry the value, so nothing caches a stale one.
 
 The player script loads the runtime from `/api/app-runtime/nsh/<version>/`
@@ -714,8 +716,8 @@ posts `{ protocol: 'hatch.app-surface/1', type: 'connect' }` with a
 `MessagePort` to the frame's window on the platform origin, and both sides
 then use only that port (`sdk-internal/app/src/native-surface.ts`):
 
-- surface to player: `init { route, accent, visible, units? }` first, then
-  `navigate { route }`, `theme { accent }`, `visibility { visible }`,
+- surface to player: `init { route, accent, themeKey, visible, units? }` first,
+  then `navigate { route }`, `theme { accent, themeKey }`, `visibility { visible }`,
   `update-available` (when a deployment of the App named in `hello`, other
   than its `deploymentId`, is activated), and for a widget
   `widget-units { w, h }` and `widget-refresh { requestId }`;
@@ -748,8 +750,8 @@ answers 409 for a native widget, which has no script.
 
 The player mirrors the route into its own fragment and the title into its
 document, so a reload or another reader still finds them. Opened directly
-(no surface within 3 s), the player starts from its fragment and the last
-accent the browser used. "Update available" is sent when a platform
+(no surface within 3 s), the player starts from its fragment and the theme its
+page was served with. "Update available" is sent when a platform
 `app.deployment.activated` event names another deployment of the App than
 the one in the frame.
 
@@ -790,18 +792,98 @@ otherwise the shadcn tokens filled from the resolved theme. NSH applies the
 `light` block as the theme, so a dark theme's values go there too, and every
 theme names the same tokens (`setTheme` replaces the whole theme).
 
-`nsh.json` and the player's built-in themes are `desk` with each accent, for
-the first frame and for a platform that does not answer. The player then
-reads the viewing user's theme from `GET /api/theme/native`, with no
-parameters: the player runs on the platform's origin, so the request carries
-the user's session (on the phone, the surface handoff's), and without one the
-route answers the default `desk`. No client follows the device's light or
-dark setting. `init` and `theme`
+`nsh.json` and a deployment's player page hold `desk` with each accent. When
+the platform serves the page it writes the viewer's theme for the App into
+`#hatch-player` (`theme { key, theme }`, and the same theme under every
+accent), and the page's ground into `player.css`
+(`src/server/apps/native/viewer-theme.ts`), so the first frame is already
+right. The player then reads `GET /api/theme/native?app=<App id>`: it runs on
+the platform's origin, so the request carries the user's session (on the
+phone, the surface handoff's), and without one the route answers the default
+`desk`. No client follows the device's light or dark setting. `init` and `theme`
 messages carry a `themeKey` that changes with the resolved theme. The player
 asks again when the surface reports a change and, when it runs alone (the
 mobile app's WebView), when the page returns to the foreground, and pushes
 `hatch.theme` when the answer differs. A refresh the platform does not answer
 is retried after 1, 4 and 15 seconds, and again whenever the App is shown. So `hatch theme set --accent teal` or
-`--theme desk-dark` restyles open Apps without a redeploy. Players built before
-this (deployments made before themes became data) follow only the accent
-until the App is deployed again.
+`--theme desk-dark` restyles open Apps without a redeploy.
+
+### The theme of one App
+
+A user can give a `native` App a theme, an accent or both of its own
+(`user_app_themes`; the App's Manage page, `hatch theme set --app`). It is
+personal: other users see their own. What the App draws (`appState` in
+`src/server/theme-settings.ts`):
+
+- a theme chosen: that theme, with the App's accent, or with the theme's own
+  primary when the App has none;
+- only an accent chosen: the user's active theme with that accent, also after
+  they change their active theme;
+- nothing chosen: the user's active theme and accent.
+
+An accent that does not read on the theme is refused when it is chosen, and not
+drawn when the theme changes under it later. A chosen custom theme that is no
+longer valid is kept but not drawn until it is fixed. A custom theme its deleter
+gave a live App of theirs cannot be deleted; other users' Apps fall back.
+
+`GET /api/theme/native?app=<App id>` answers that App's theme for the viewer,
+as `{ appearance, key, theme }`: `key` changes with anything the App would draw.
+An App that is unknown, `web` or without a setting gets the user's own
+theme, as a request without `app` does. A change publishes `theme.updated` with
+`appId`, to that user's clients only; `accent` in it stays the platform's.
+
+On the web, the App's window and its widget cards are drawn in the App's theme
+too (`src/ui/theme/app-theme.tsx`). They open once the user's App themes are
+known, so nothing shows in the platform's theme first. Menus and tooltips, which
+open over the whole page, keep the platform's. A `web` widget of a `native` App
+draws its own page and takes no theme.
+
+Deployments made before Apps had themes keep their `player.js`, which asks
+without `app` and starts from `themes[accent]`. They need no redeploy: the
+served page holds the App's theme under every accent, and the platform finds the
+App from the request's `Referer` (`/app/<slug>/embed/`), which the page's
+`Referrer-Policy: same-origin` makes the browser send. What remains: where
+something strips `Referer`, such a player goes back to the user's platform
+theme after its first frame; and one deployed before themes became data follows
+only the accent the page passes, so it starts right but takes a later change of
+its App's theme on its next load. Deploying the App again removes both.
+
+### What the native hosts still have to do
+
+The hosts in `clients/` and the platform UI in `packages/hatch-platform-ui` do
+not know the theme of one App yet: they read `/api/theme/native` once, without
+`app`, and give every App that theme. They keep working and draw the user's
+platform theme. To follow the theme of an App:
+
+1. **Read it per App.** For each App session, and each engine that runs a
+   native Desk widget, read `/api/theme/native?app=<App id>` with the user's
+   token before the engine starts. Use the App's id, not its slug. An older
+   platform ignores the parameter and answers the user's theme, so no version
+   check is needed. Answer `hatch.theme.get` from it and send `hatch.theme`
+   only to that session. The platform UI's own engine keeps reading without
+   `app`.
+2. **First frame.** Paint what the App has not drawn yet (the view's ground,
+   the loading screen, on Windows the opaque widget view) in the answer's
+   `background`, not the platform's. Keep the last answer per instance, user and
+   App for the next start, and drop it with the user's other data at sign-out.
+3. **Around the App.** While an App is in front, its `appearance` decides the
+   status and navigation bars, the window's appearance on macOS and Windows and
+   what the platform UI draws around it (title bar, loading and error screens,
+   widget cards). Go back to the platform's when it leaves.
+4. **Changes.** `/api/events` sends `theme.updated { userId, accent, appId? }`.
+   With `appId`, read again for that App only; without it, or on
+   `themes.updated`, read the platform theme and every running App's, since an
+   App may follow the user's theme in part. The phone hosts follow no events:
+   `hatch.host.theme.changed` from the platform UI has to say which App changed,
+   or the host reads all of them. Also read again on return to the foreground,
+   and send `hatch.theme` only when `key` differs.
+5. **Glance widgets, Live Activities and other system surfaces** compute their
+   colors from `ThemeService.GetTheme` with `resolve`. For an App with an entry
+   in `ListAppThemes` use `GetAppTheme` with `resolve` instead. `GetAppTheme`
+   refuses (`CONFLICT`) an App that is not `native`: it takes the user's theme.
+6. **An App built as an iPhone app of its own** reads its one App's theme the
+   same way, including for its launch and sign-in screens once signed in.
+7. **The setting.** The platform UI's App page needs what the web's Manage page
+   has: `GetAppTheme`, `SetAppTheme`, `ResetAppTheme`. Deleting a theme is now
+   also refused (`CONFLICT`) while the user gave it to one of their Apps; the
+   message names them.

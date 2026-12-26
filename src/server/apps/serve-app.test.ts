@@ -7,9 +7,10 @@ import { LATEST_APP_COMPATIBILITY_VERSION } from '~/app-compatibility';
 const mocks = vi.hoisted(() => ({
   liveAppDeployment:
     vi.fn<(id: string, capability: string) => Promise<unknown>>(),
-  readLiveBuildFile: vi.fn<
-    (id: string, deploymentId: string, rel: string) => Promise<unknown>
-  >(),
+  readLiveBuildFile:
+    vi.fn<
+      (id: string, deploymentId: string, rel: string) => Promise<unknown>
+    >(),
   drawnTheme:
     vi.fn<(userId: string | null, appId?: string | null) => Promise<unknown>>(),
   artifacts: '',

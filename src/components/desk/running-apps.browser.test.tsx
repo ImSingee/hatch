@@ -1126,7 +1126,7 @@ test('an App with a theme of its own opens in it, and takes a change without rel
   expect(getComputedStyle(appWindow).color).toBe(rgb(dark.colors.foreground));
   expect(getComputedStyle(appWindow).colorScheme).toBe('dark');
   const key = () =>
-    player.received.findLast(({ themeKey }) => themeKey)?.themeKey;
+    player.received.filter((message) => message.themeKey).at(-1)?.themeKey;
   const darkKey = key();
   expect(darkKey).toBeTruthy();
 
