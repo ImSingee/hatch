@@ -154,8 +154,6 @@ export function Agent(props: {
       }),
   );
 
-  /** The last page asked for did not come. */
-  let pageFailed = false;
   /** `quiet`: nobody asked, so nobody is told that it failed. */
   const more = (quiet = false) => {
     const cursor = list().nextCursor;
@@ -165,15 +163,13 @@ export function Agent(props: {
     ctx.instance
       .listSessions({ limit: PAGE, cursor })
       .then((page) => {
-        pageFailed = false;
         const next = appendPage(list(), page, cursor);
         if (next) list.set(next);
         else stale = true;
       })
       .catch((error) => {
-        if (isCancelled(error)) return;
-        pageFailed = true;
-        if (!quiet) Toast.error(t('agent.loadFailed'), errorText(error));
+        if (!quiet && !isCancelled(error))
+          Toast.error(t('agent.loadFailed'), errorText(error));
       })
       .finally(() => {
         loadingMore.set(false);
@@ -249,7 +245,6 @@ export function Agent(props: {
     if (!request) return;
     untracked(() => {
       search = { askedFrom: null, quiet: false };
-      pageFailed = false;
       reread.set('no');
       unread.set(null);
       seeking.set(request.chatId);
@@ -280,8 +275,9 @@ export function Agent(props: {
           if (mine === search) reread.set('read');
         });
       } else {
-        // Not on any page: the list, not the chat open before.
-        unread.set(pageFailed || loadFailed() !== null ? id : null);
+        // Not on any page: the list, not the chat open before. A list that
+        // goes on was asked for its next page, which did not come.
+        unread.set(nextCursor !== null || loadFailed() !== null ? id : null);
         seeking.set(null);
         show(null);
       }
