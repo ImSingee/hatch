@@ -64,7 +64,7 @@ public final class AppActionCenter {
     /// the front.
     static let interval: TimeInterval = 30
     /// The longest the user waits for the lists as they pick from them.
-    public static let patience: TimeInterval = 3
+    public nonisolated static let patience: TimeInterval = 3
     static let file = "app-actions.json"
     static let icons = "app-icons"
     /// Icons are read for this many Apps, those opened last first.

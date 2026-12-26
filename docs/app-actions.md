@@ -146,16 +146,18 @@ its actions, the options of Choice, the questions and the answer. A saved
 shortcut keeps the names `RunAppActionIntent` and `OpenAppIntent`, those of
 their fields and the ids of what the user picked: none of them may change.
 
-- **What the user picks from** is the kept list, with no request: the actions
-  of the 50 Apps opened last on this device, those of the others by a search
-  over the names of actions and Apps. Below an action is its App's name; among
+- **What the user picks from** is the kept list: the actions of the 50 Apps
+  opened last on this device, those of the others by a search over the names of
+  actions and Apps. Below an action is its App's name; among
   Apps of one name also the slug, on several instances the host. The list is
-  read again as the app starts, comes to the front or signs in, at most every
-  30 s, and what a run reads goes into it. A read that fails changes nothing.
+  read again, at most every 30 s, as the app starts, comes to the front or
+  signs in, and as the user opens the choice, which waits up to 3 s for it.
+  What a run reads goes into it. A read that fails changes nothing.
 - **An id that is on no list still stands** in its shortcut, and the run says
   what is wrong with it. Signing in to the same instance again makes it work.
 - **The result** of the step is text. `say` is the dialog that is shown and
-  spoken. Each input the action has no field for adds a line to it.
+  spoken; without it that is "Done: Log water". Each field that is filled in
+  and that the action has no input for adds a line to it.
 - **Time.** iOS gives an app in the background about 30 s, and none of it goes
   while a question waits for the user. The 25 s therefore begin after the last
   answer, and contain the check of the App's grant.

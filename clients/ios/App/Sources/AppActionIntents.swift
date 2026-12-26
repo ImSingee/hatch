@@ -2,7 +2,6 @@ import AppIntents
 import Foundation
 import HatchAppCore
 import HatchShellCore
-import OSLog
 
 // The Apps' actions in the Shortcuts app and Siri (`docs/app-actions.md`).
 // What an intent shows is fixed as the app is built, so one intent stands
@@ -13,7 +12,8 @@ import OSLog
 /// An action of an App. Its id is `ShortcutActionID.string`.
 @available(iOS 17.2, *)
 struct AppActionEntity: AppEntity {
-    static let typeDisplayRepresentation = TypeDisplayRepresentation(name: LocalizedStringResource("actionType"))
+    static let typeDisplayRepresentation = TypeDisplayRepresentation(
+        name: LocalizedStringResource("actionType", defaultValue: "Action"))
     static let defaultQuery = AppActionQuery()
 
     let id: String
@@ -64,17 +64,20 @@ struct AppActionChoices: DynamicOptionsProvider {
 
 @available(iOS 17.2, *)
 struct RunAppActionIntent: AppIntent {
-    static let title = LocalizedStringResource("runActionTitle")
-    static let description = IntentDescription(LocalizedStringResource("runActionDescription"))
+    static let title = LocalizedStringResource("runActionTitle", defaultValue: "Run App Action")
+    static let description = IntentDescription(
+        LocalizedStringResource(
+            "runActionDescription", defaultValue: "Runs an action of one of your Apps and returns its answer."))
     /// App code runs with the user's session.
     static let authenticationPolicy = IntentAuthenticationPolicy.requiresAuthentication
-    private static let log = Logger(subsystem: "app.hatch.mobile", category: "actions")
 
-    @Parameter(title: LocalizedStringResource("actionType")) var action: AppActionEntity
-    @Parameter(title: LocalizedStringResource("inputText")) var text: String?
-    @Parameter(title: LocalizedStringResource("inputNumber")) var number: Double?
-    @Parameter(title: LocalizedStringResource("inputDate")) var date: Date?
-    @Parameter(title: LocalizedStringResource("inputChoice"), optionsProvider: AppActionChoices()) var choice: String?
+    @Parameter(title: LocalizedStringResource("actionType", defaultValue: "Action")) var action: AppActionEntity
+    @Parameter(title: LocalizedStringResource("inputText", defaultValue: "Text")) var text: String?
+    @Parameter(title: LocalizedStringResource("inputNumber", defaultValue: "Number")) var number: Double?
+    @Parameter(title: LocalizedStringResource("inputDate", defaultValue: "Date")) var date: Date?
+    @Parameter(
+        title: LocalizedStringResource("inputChoice", defaultValue: "Choice"), optionsProvider: AppActionChoices())
+    var choice: String?
 
     static var parameterSummary: some ParameterSummary {
         Summary("Run \(\.$action)") {
@@ -96,15 +99,12 @@ struct RunAppActionIntent: AppIntent {
             fields: AppAction.Fields(
                 text: text, number: number, date: date.map { AppAction.stamp($0) }, choice: choice)
         ) { input, fields in
-            do {
-                try await ask(input, &fields)
-            } catch {
-                Self.log.notice("a question ended: \(String(describing: error), privacy: .public)")
-                throw error
-            }
+            try await ask(input, &fields)
         }
         let unused = result.unused.map { AppActionText.unused($0, by: result.action.title) }
-        let said = ([result.say].compactMap { $0 } + unused).joined(separator: "\n")
+        // The system shows an empty box for no words at all.
+        let say = result.say.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
+        let said = ([say ?? AppActionText.done(result.action.title)] + unused).joined(separator: "\n")
         return .result(value: result.value, dialog: "\(said)")
     }
 
@@ -126,7 +126,8 @@ struct RunAppActionIntent: AppIntent {
     /// An App of an instance. Its id is `ShortcutAppID.string`.
     @available(iOS 17.2, *)
     struct HatchAppEntity: AppEntity {
-        static let typeDisplayRepresentation = TypeDisplayRepresentation(name: LocalizedStringResource("appType"))
+        static let typeDisplayRepresentation = TypeDisplayRepresentation(
+            name: LocalizedStringResource("appType", defaultValue: "App"))
         static let defaultQuery = HatchAppQuery()
 
         let id: String
@@ -163,10 +164,11 @@ struct RunAppActionIntent: AppIntent {
 
     @available(iOS 17.2, *)
     struct OpenAppIntent: OpenIntent {
-        static let title = LocalizedStringResource("openAppTitle")
-        static let description = IntentDescription(LocalizedStringResource("openAppDescription"))
+        static let title = LocalizedStringResource("openAppTitle", defaultValue: "Open App")
+        static let description = IntentDescription(
+            LocalizedStringResource("openAppDescription", defaultValue: "Opens one of your Apps."))
 
-        @Parameter(title: LocalizedStringResource("appType")) var target: HatchAppEntity
+        @Parameter(title: LocalizedStringResource("appType", defaultValue: "App")) var target: HatchAppEntity
 
         static var parameterSummary: some ParameterSummary { Summary("Open \(\.$target)") }
 
@@ -190,14 +192,17 @@ struct HatchShortcuts: AppShortcutsProvider {
         #if HATCH_ONE_APP
             AppShortcut(
                 intent: RunAppActionIntent(), phrases: ["\(\.$action) in \(.applicationName)"],
-                shortTitle: LocalizedStringResource("runActionTitle"), systemImageName: "play.fill")
+                shortTitle: LocalizedStringResource("runActionTitle", defaultValue: "Run App Action"),
+                systemImageName: "play.fill")
         #else
             AppShortcut(
                 intent: RunAppActionIntent(), phrases: ["Run \(\.$action) in \(.applicationName)"],
-                shortTitle: LocalizedStringResource("runActionTitle"), systemImageName: "play.fill")
+                shortTitle: LocalizedStringResource("runActionTitle", defaultValue: "Run App Action"),
+                systemImageName: "play.fill")
             AppShortcut(
                 intent: OpenAppIntent(), phrases: ["Open \(\.$target) in \(.applicationName)"],
-                shortTitle: LocalizedStringResource("openAppTitle"), systemImageName: "square.grid.2x2")
+                shortTitle: LocalizedStringResource("openAppTitle", defaultValue: "Open App"),
+                systemImageName: "square.grid.2x2")
         #endif
     }
 }
@@ -218,6 +223,10 @@ extension ShortcutItem {
 enum AppActionText {
     /// This app's name, as under its icon.
     static let hatch = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Hatch"
+
+    static func done(_ action: String) -> String {
+        String(localized: "actionDone", defaultValue: "Done: \(action)")
+    }
 
     static func unused(_ kind: AppAction.Input.Kind, by action: String) -> String {
         let field: LocalizedStringResource =

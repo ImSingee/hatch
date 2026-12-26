@@ -39,6 +39,7 @@
 "inputChoice" = "选项";
 "Run ${action}" = "运行${action}";
 "Open ${target}" = "打开${target}";
+"actionDone" = "已完成：%@";
 "actionUnused" = "“%1$@”用不到%2$@。";
 "actionCouldNot" = "“%@”未能完成此操作。";
 "actionTooMuch" = "“%@”返回的内容过多。";

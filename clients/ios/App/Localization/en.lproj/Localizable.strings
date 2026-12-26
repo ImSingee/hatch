@@ -39,6 +39,7 @@
 "inputChoice" = "Choice";
 "Run ${action}" = "Run ${action}";
 "Open ${target}" = "Open ${target}";
+"actionDone" = "Done: %@";
 "actionUnused" = "%1$@ does not use %2$@.";
 "actionCouldNot" = "%@ could not do this.";
 "actionTooMuch" = "%@ returned too much.";
