@@ -1465,6 +1465,8 @@ and `CONFLICT` (6) for a Run credential whose run has no recorded user.
 ## Account
 
 ```sh
+hatch account name get --json
+hatch account name set "Ada Lovelace"
 hatch account avatar get --json
 hatch account avatar set --file me.png
 hatch account avatar clear
@@ -1474,6 +1476,10 @@ hatch account session revoke <session-id> --yes
 
 These act on the caller's own account (with a Run credential, on the account
 of the user who sent the prompt the run answers).
+
+`name` prints `name`, the nickname the platform shows for the user. `name set`
+removes surrounding spaces and prints the name as stored; the email used to
+sign in stays the same.
 
 `avatar` prints `key`, the authenticated image `path` and its `sizes`; `key`
 and `path` are `null` while initials are shown. `avatar set` takes a PNG, JPEG
@@ -1490,8 +1496,8 @@ itself signs in with is refused (`LOGIN_SESSION_CURRENT`, 6): use
 `hatch auth logout`. An API key or a Run is no session, so with one of those
 `current` is false everywhere and every session can be signed out.
 
-Local rejections exit 2: `invalid_arguments` (a missing `--file`, `--yes` or
-session id, a bad `--limit` or `--cursor`), `invalid_input` (not an image) and
+Local rejections exit 2: `invalid_arguments` (a missing or blank name, a missing `--file`,
+`--yes` or session id, a bad `--limit` or `--cursor`), `invalid_input` (not an image) and
 `input_too_large`. Platform errors: `BAD_REQUEST` (2) for an image that cannot
 be decoded or has unusable sides, and `CONFLICT` (6) for a Run credential
 whose run has no recorded user.

@@ -9,7 +9,12 @@ const homepage = (...args: string[]) =>
   parseHomepageCommand(['homepage', ...args], 0).command;
 
 describe('hatch account', () => {
-  it('maps avatar and session commands', () => {
+  it('maps name, avatar and session commands', () => {
+    expect(account('name', 'get')).toEqual({ kind: 'name-get' });
+    expect(account('name', 'set', 'Ada Lovelace')).toEqual({
+      kind: 'name-set',
+      name: 'Ada Lovelace',
+    });
     expect(account('avatar', 'get')).toEqual({ kind: 'avatar-get' });
     expect(account('avatar', 'clear')).toEqual({ kind: 'avatar-clear' });
     expect(account('avatar', 'set', '--file', '-')).toEqual({
@@ -30,6 +35,10 @@ describe('hatch account', () => {
   });
 
   it.each([
+    [['name', 'set'], /one name/],
+    [['name', 'set', '  '], /not blank/],
+    [['name', 'set', 'Ada', 'Lovelace'], /quote/],
+    [['name', 'get', 'u2'], /no positional/],
     [['avatar'], /account avatar get/],
     [['session', 'delete', 's1'], /account session list/],
     [['avatar', 'set'], /--file/],

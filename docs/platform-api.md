@@ -474,6 +474,9 @@ link (`hatch app get <old-slug> --by-address`). See `hatch app rename` in the
 calling user; a Run credential acts for the user who sent the prompt its run
 answers, and a Run without one gets `CONFLICT`.
 
+- `GetName` and `SetName` read and replace the user's nickname. A blank name is
+  refused with `BAD_REQUEST`. Better Auth's `/update-user` stays for clients
+  with a login session, but an API key or a Run cannot use it.
 - `GetAvatar`, `SetAvatar` and `ClearAvatar` read, replace and remove the
   user's avatar. The image rules are those of App icons.
 - `ListLoginSessions` lists the user's active login sessions, never with a

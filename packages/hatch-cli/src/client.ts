@@ -1690,6 +1690,12 @@ export function cliClient(transport: Transport) {
       },
     },
     account: {
+      name: {
+        get: async () => ({ name: (await account.getName({})).name }),
+        set: async (input: { name: string }) => ({
+          name: (await account.setName(input)).name,
+        }),
+      },
       avatar: {
         get: async () => avatarView((await account.getAvatar({})).avatar),
         set: async (input: { image: Uint8Array }) =>

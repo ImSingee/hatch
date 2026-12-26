@@ -1,5 +1,6 @@
-/** Public RPCs on the acting user's own account: avatar and login sessions. */
+/** Public RPCs on the acting user's own account: name, avatar and login sessions. */
 import type { ConnectRouter, HandlerContext } from '@connectrpc/connect';
+import { getUserName, setUserName } from '~server/account-name-store';
 import {
   listUserSessions,
   revokeUserSession,
@@ -29,6 +30,12 @@ const currentSessionId = (context: HandlerContext) =>
   context.values.get(publicApiContext).session?.id ?? null;
 
 export function registerAccountApi(router: ConnectRouter, framing: number) {
+  router.rpc(AccountService.method.getName, async (_input, context) => ({
+    name: await getUserName(await accountUserId(context)),
+  }));
+  router.rpc(AccountService.method.setName, async (input, context) => ({
+    name: await setUserName(await accountUserId(context), input.name),
+  }));
   router.rpc(AccountService.method.getAvatar, async (_input, context) =>
     avatarMessage(await getUserAvatar(await accountUserId(context))),
   );

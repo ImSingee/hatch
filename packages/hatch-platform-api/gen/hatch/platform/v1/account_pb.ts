@@ -21,9 +21,80 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_hatch_platform_v1_account: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch9oYXRjaC9wbGF0Zm9ybS92MS9hY2NvdW50LnByb3RvEhFoYXRjaC5wbGF0Zm9ybS52MSJNCgZBdmF0YXISEAoDa2V5GAEgASgJSACIAQESEQoEcGF0aBgCIAEoCUgBiAEBEg0KBXNpemVzGAMgAygNQgYKBF9rZXlCBwoFX3BhdGgiEgoQR2V0QXZhdGFyUmVxdWVzdCI+ChFHZXRBdmF0YXJSZXNwb25zZRIpCgZhdmF0YXIYASABKAsyGS5oYXRjaC5wbGF0Zm9ybS52MS5BdmF0YXIiLwoQU2V0QXZhdGFyUmVxdWVzdBIbCgVpbWFnZRgBIAEoDEIMukgJegcQARiAgIACIj4KEVNldEF2YXRhclJlc3BvbnNlEikKBmF2YXRhchgBIAEoCzIZLmhhdGNoLnBsYXRmb3JtLnYxLkF2YXRhciIUChJDbGVhckF2YXRhclJlcXVlc3QiQAoTQ2xlYXJBdmF0YXJSZXNwb25zZRIpCgZhdmF0YXIYASABKAsyGS5oYXRjaC5wbGF0Zm9ybS52MS5BdmF0YXIitwEKDExvZ2luU2Vzc2lvbhIKCgJpZBgBIAEoCRISCgpjcmVhdGVkX2F0GAIgASgJEhIKCnVwZGF0ZWRfYXQYAyABKAkSEgoKZXhwaXJlc19hdBgEIAEoCRIXCgppcF9hZGRyZXNzGAUgASgJSACIAQESFwoKdXNlcl9hZ2VudBgGIAEoCUgBiAEBEg8KB2N1cnJlbnQYByABKAhCDQoLX2lwX2FkZHJlc3NCDQoLX3VzZXJfYWdlbnQiaQoYTGlzdExvZ2luU2Vzc2lvbnNSZXF1ZXN0EhgKBWxpbWl0GAEgASgFQgm6SAYaBBhkKAASKAoGY3Vyc29yGAIgASgJQhO6SBByDjIMXlswLTldezEsOX0kSACIAQFCCQoHX2N1cnNvciJ4ChlMaXN0TG9naW5TZXNzaW9uc1Jlc3BvbnNlEjEKCHNlc3Npb25zGAEgAygLMh8uaGF0Y2gucGxhdGZvcm0udjEuTG9naW5TZXNzaW9uEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQFCDgoMX25leHRfY3Vyc29yIjsKGVJldm9rZUxvZ2luU2Vzc2lvblJlcXVlc3QSHgoKc2Vzc2lvbl9pZBgBIAEoCUIKukgHcgUQARj/ASItChpSZXZva2VMb2dpblNlc3Npb25SZXNwb25zZRIPCgdyZXZva2VkGAEgASgIMoEECg5BY2NvdW50U2VydmljZRJWCglHZXRBdmF0YXISIy5oYXRjaC5wbGF0Zm9ybS52MS5HZXRBdmF0YXJSZXF1ZXN0GiQuaGF0Y2gucGxhdGZvcm0udjEuR2V0QXZhdGFyUmVzcG9uc2USVgoJU2V0QXZhdGFyEiMuaGF0Y2gucGxhdGZvcm0udjEuU2V0QXZhdGFyUmVxdWVzdBokLmhhdGNoLnBsYXRmb3JtLnYxLlNldEF2YXRhclJlc3BvbnNlElwKC0NsZWFyQXZhdGFyEiUuaGF0Y2gucGxhdGZvcm0udjEuQ2xlYXJBdmF0YXJSZXF1ZXN0GiYuaGF0Y2gucGxhdGZvcm0udjEuQ2xlYXJBdmF0YXJSZXNwb25zZRJuChFMaXN0TG9naW5TZXNzaW9ucxIrLmhhdGNoLnBsYXRmb3JtLnYxLkxpc3RMb2dpblNlc3Npb25zUmVxdWVzdBosLmhhdGNoLnBsYXRmb3JtLnYxLkxpc3RMb2dpblNlc3Npb25zUmVzcG9uc2UScQoSUmV2b2tlTG9naW5TZXNzaW9uEiwuaGF0Y2gucGxhdGZvcm0udjEuUmV2b2tlTG9naW5TZXNzaW9uUmVxdWVzdBotLmhhdGNoLnBsYXRmb3JtLnYxLlJldm9rZUxvZ2luU2Vzc2lvblJlc3BvbnNlYgZwcm90bzM',
+    'Ch9oYXRjaC9wbGF0Zm9ybS92MS9hY2NvdW50LnByb3RvEhFoYXRjaC5wbGF0Zm9ybS52MSIQCg5HZXROYW1lUmVxdWVzdCIfCg9HZXROYW1lUmVzcG9uc2USDAoEbmFtZRgBIAEoCSInCg5TZXROYW1lUmVxdWVzdBIVCgRuYW1lGAEgASgJQge6SARyAhABIh8KD1NldE5hbWVSZXNwb25zZRIMCgRuYW1lGAEgASgJIk0KBkF2YXRhchIQCgNrZXkYASABKAlIAIgBARIRCgRwYXRoGAIgASgJSAGIAQESDQoFc2l6ZXMYAyADKA1CBgoEX2tleUIHCgVfcGF0aCISChBHZXRBdmF0YXJSZXF1ZXN0Ij4KEUdldEF2YXRhclJlc3BvbnNlEikKBmF2YXRhchgBIAEoCzIZLmhhdGNoLnBsYXRmb3JtLnYxLkF2YXRhciIvChBTZXRBdmF0YXJSZXF1ZXN0EhsKBWltYWdlGAEgASgMQgy6SAl6BxABGICAgAIiPgoRU2V0QXZhdGFyUmVzcG9uc2USKQoGYXZhdGFyGAEgASgLMhkuaGF0Y2gucGxhdGZvcm0udjEuQXZhdGFyIhQKEkNsZWFyQXZhdGFyUmVxdWVzdCJAChNDbGVhckF2YXRhclJlc3BvbnNlEikKBmF2YXRhchgBIAEoCzIZLmhhdGNoLnBsYXRmb3JtLnYxLkF2YXRhciK3AQoMTG9naW5TZXNzaW9uEgoKAmlkGAEgASgJEhIKCmNyZWF0ZWRfYXQYAiABKAkSEgoKdXBkYXRlZF9hdBgDIAEoCRISCgpleHBpcmVzX2F0GAQgASgJEhcKCmlwX2FkZHJlc3MYBSABKAlIAIgBARIXCgp1c2VyX2FnZW50GAYgASgJSAGIAQESDwoHY3VycmVudBgHIAEoCEINCgtfaXBfYWRkcmVzc0INCgtfdXNlcl9hZ2VudCJpChhMaXN0TG9naW5TZXNzaW9uc1JlcXVlc3QSGAoFbGltaXQYASABKAVCCbpIBhoEGGQoABIoCgZjdXJzb3IYAiABKAlCE7pIEHIOMgxeWzAtOV17MSw5fSRIAIgBAUIJCgdfY3Vyc29yIngKGUxpc3RMb2dpblNlc3Npb25zUmVzcG9uc2USMQoIc2Vzc2lvbnMYASADKAsyHy5oYXRjaC5wbGF0Zm9ybS52MS5Mb2dpblNlc3Npb24SGAoLbmV4dF9jdXJzb3IYAiABKAlIAIgBAUIOCgxfbmV4dF9jdXJzb3IiOwoZUmV2b2tlTG9naW5TZXNzaW9uUmVxdWVzdBIeCgpzZXNzaW9uX2lkGAEgASgJQgq6SAdyBRABGP8BIi0KGlJldm9rZUxvZ2luU2Vzc2lvblJlc3BvbnNlEg8KB3Jldm9rZWQYASABKAgypQUKDkFjY291bnRTZXJ2aWNlElAKB0dldE5hbWUSIS5oYXRjaC5wbGF0Zm9ybS52MS5HZXROYW1lUmVxdWVzdBoiLmhhdGNoLnBsYXRmb3JtLnYxLkdldE5hbWVSZXNwb25zZRJQCgdTZXROYW1lEiEuaGF0Y2gucGxhdGZvcm0udjEuU2V0TmFtZVJlcXVlc3QaIi5oYXRjaC5wbGF0Zm9ybS52MS5TZXROYW1lUmVzcG9uc2USVgoJR2V0QXZhdGFyEiMuaGF0Y2gucGxhdGZvcm0udjEuR2V0QXZhdGFyUmVxdWVzdBokLmhhdGNoLnBsYXRmb3JtLnYxLkdldEF2YXRhclJlc3BvbnNlElYKCVNldEF2YXRhchIjLmhhdGNoLnBsYXRmb3JtLnYxLlNldEF2YXRhclJlcXVlc3QaJC5oYXRjaC5wbGF0Zm9ybS52MS5TZXRBdmF0YXJSZXNwb25zZRJcCgtDbGVhckF2YXRhchIlLmhhdGNoLnBsYXRmb3JtLnYxLkNsZWFyQXZhdGFyUmVxdWVzdBomLmhhdGNoLnBsYXRmb3JtLnYxLkNsZWFyQXZhdGFyUmVzcG9uc2USbgoRTGlzdExvZ2luU2Vzc2lvbnMSKy5oYXRjaC5wbGF0Zm9ybS52MS5MaXN0TG9naW5TZXNzaW9uc1JlcXVlc3QaLC5oYXRjaC5wbGF0Zm9ybS52MS5MaXN0TG9naW5TZXNzaW9uc1Jlc3BvbnNlEnEKElJldm9rZUxvZ2luU2Vzc2lvbhIsLmhhdGNoLnBsYXRmb3JtLnYxLlJldm9rZUxvZ2luU2Vzc2lvblJlcXVlc3QaLS5oYXRjaC5wbGF0Zm9ybS52MS5SZXZva2VMb2dpblNlc3Npb25SZXNwb25zZWIGcHJvdG8z',
     [file_buf_validate_validate],
   );
+
+/**
+ * @generated from message hatch.platform.v1.GetNameRequest
+ */
+export type GetNameRequest = Message<'hatch.platform.v1.GetNameRequest'> & {};
+
+/**
+ * Describes the message hatch.platform.v1.GetNameRequest.
+ * Use `create(GetNameRequestSchema)` to create a new message.
+ */
+export const GetNameRequestSchema: GenMessage<GetNameRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 0);
+
+/**
+ * @generated from message hatch.platform.v1.GetNameResponse
+ */
+export type GetNameResponse = Message<'hatch.platform.v1.GetNameResponse'> & {
+  /**
+   * The nickname shown for the user, not their login.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message hatch.platform.v1.GetNameResponse.
+ * Use `create(GetNameResponseSchema)` to create a new message.
+ */
+export const GetNameResponseSchema: GenMessage<GetNameResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 1);
+
+/**
+ * @generated from message hatch.platform.v1.SetNameRequest
+ */
+export type SetNameRequest = Message<'hatch.platform.v1.SetNameRequest'> & {
+  /**
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message hatch.platform.v1.SetNameRequest.
+ * Use `create(SetNameRequestSchema)` to create a new message.
+ */
+export const SetNameRequestSchema: GenMessage<SetNameRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 2);
+
+/**
+ * @generated from message hatch.platform.v1.SetNameResponse
+ */
+export type SetNameResponse = Message<'hatch.platform.v1.SetNameResponse'> & {
+  /**
+   * As stored.
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message hatch.platform.v1.SetNameResponse.
+ * Use `create(SetNameResponseSchema)` to create a new message.
+ */
+export const SetNameResponseSchema: GenMessage<SetNameResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_account, 3);
 
 /**
  * The user's stored avatar; every field is unset while initials are shown.
@@ -58,7 +129,7 @@ export type Avatar = Message<'hatch.platform.v1.Avatar'> & {
  */
 export const AvatarSchema: GenMessage<Avatar> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_account, 0);
+  messageDesc(file_hatch_platform_v1_account, 4);
 
 /**
  * @generated from message hatch.platform.v1.GetAvatarRequest
@@ -72,7 +143,7 @@ export type GetAvatarRequest =
  */
 export const GetAvatarRequestSchema: GenMessage<GetAvatarRequest> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_account, 1);
+  messageDesc(file_hatch_platform_v1_account, 5);
 
 /**
  * @generated from message hatch.platform.v1.GetAvatarResponse
@@ -91,7 +162,7 @@ export type GetAvatarResponse =
  */
 export const GetAvatarResponseSchema: GenMessage<GetAvatarResponse> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_account, 2);
+  messageDesc(file_hatch_platform_v1_account, 6);
 
 /**
  * @generated from message hatch.platform.v1.SetAvatarRequest
@@ -111,7 +182,7 @@ export type SetAvatarRequest = Message<'hatch.platform.v1.SetAvatarRequest'> & {
  */
 export const SetAvatarRequestSchema: GenMessage<SetAvatarRequest> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_account, 3);
+  messageDesc(file_hatch_platform_v1_account, 7);
 
 /**
  * @generated from message hatch.platform.v1.SetAvatarResponse
@@ -130,7 +201,7 @@ export type SetAvatarResponse =
  */
 export const SetAvatarResponseSchema: GenMessage<SetAvatarResponse> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_account, 4);
+  messageDesc(file_hatch_platform_v1_account, 8);
 
 /**
  * @generated from message hatch.platform.v1.ClearAvatarRequest
@@ -144,7 +215,7 @@ export type ClearAvatarRequest =
  */
 export const ClearAvatarRequestSchema: GenMessage<ClearAvatarRequest> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_account, 5);
+  messageDesc(file_hatch_platform_v1_account, 9);
 
 /**
  * @generated from message hatch.platform.v1.ClearAvatarResponse
@@ -163,7 +234,7 @@ export type ClearAvatarResponse =
  */
 export const ClearAvatarResponseSchema: GenMessage<ClearAvatarResponse> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_account, 6);
+  messageDesc(file_hatch_platform_v1_account, 10);
 
 /**
  * An active login session. Its token is never sent.
@@ -216,7 +287,7 @@ export type LoginSession = Message<'hatch.platform.v1.LoginSession'> & {
  */
 export const LoginSessionSchema: GenMessage<LoginSession> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_account, 7);
+  messageDesc(file_hatch_platform_v1_account, 11);
 
 /**
  * @generated from message hatch.platform.v1.ListLoginSessionsRequest
@@ -244,7 +315,7 @@ export type ListLoginSessionsRequest =
  */
 export const ListLoginSessionsRequestSchema: GenMessage<ListLoginSessionsRequest> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_account, 8);
+  messageDesc(file_hatch_platform_v1_account, 12);
 
 /**
  * @generated from message hatch.platform.v1.ListLoginSessionsResponse
@@ -272,7 +343,7 @@ export type ListLoginSessionsResponse =
  */
 export const ListLoginSessionsResponseSchema: GenMessage<ListLoginSessionsResponse> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_account, 9);
+  messageDesc(file_hatch_platform_v1_account, 13);
 
 /**
  * @generated from message hatch.platform.v1.RevokeLoginSessionRequest
@@ -291,7 +362,7 @@ export type RevokeLoginSessionRequest =
  */
 export const RevokeLoginSessionRequestSchema: GenMessage<RevokeLoginSessionRequest> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_account, 10);
+  messageDesc(file_hatch_platform_v1_account, 14);
 
 /**
  * @generated from message hatch.platform.v1.RevokeLoginSessionResponse
@@ -312,7 +383,7 @@ export type RevokeLoginSessionResponse =
  */
 export const RevokeLoginSessionResponseSchema: GenMessage<RevokeLoginSessionResponse> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_account, 11);
+  messageDesc(file_hatch_platform_v1_account, 15);
 
 /**
  * The calling user's own account. A Run credential acts for the user who
@@ -321,6 +392,24 @@ export const RevokeLoginSessionResponseSchema: GenMessage<RevokeLoginSessionResp
  * @generated from service hatch.platform.v1.AccountService
  */
 export const AccountService: GenService<{
+  /**
+   * @generated from rpc hatch.platform.v1.AccountService.GetName
+   */
+  getName: {
+    methodKind: 'unary';
+    input: typeof GetNameRequestSchema;
+    output: typeof GetNameResponseSchema;
+  };
+  /**
+   * Surrounding whitespace is removed; a blank name is refused.
+   *
+   * @generated from rpc hatch.platform.v1.AccountService.SetName
+   */
+  setName: {
+    methodKind: 'unary';
+    input: typeof SetNameRequestSchema;
+    output: typeof SetNameResponseSchema;
+  };
   /**
    * @generated from rpc hatch.platform.v1.AccountService.GetAvatar
    */

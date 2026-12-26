@@ -1,4 +1,4 @@
-/** The caller's own account: avatar and login sessions (`hatch account …`). */
+/** The caller's own account: name, avatar and login sessions (`hatch account …`). */
 import {
   invalid,
   onePositional,
@@ -16,6 +16,8 @@ import {
 import { assertIconFile, readBinary } from './image';
 
 export type AccountCommand =
+  | { kind: 'name-get' }
+  | { kind: 'name-set'; name: string }
   | { kind: 'avatar-get' }
   | { kind: 'avatar-set'; file: string }
   | { kind: 'avatar-clear' }
@@ -23,7 +25,7 @@ export type AccountCommand =
   | { kind: 'session-revoke'; id: string };
 
 const USAGE =
-  'Use hatch account avatar get, set or clear, or hatch account session list or revoke.';
+  'Use hatch account name get or set, hatch account avatar get, set or clear, or hatch account session list or revoke.';
 
 /** Map argv to one command; rejects anything unusable before any RPC. */
 export function parseAccountCommand(
@@ -43,6 +45,16 @@ export function parseAccountCommand(
       throw invalid('This command takes no positional arguments.');
     return flags;
   };
+  if (action === 'name get')
+    return { command: { kind: 'name-get' }, flags: withoutPositionals({}) };
+  if (action === 'name set') {
+    const { flags, positionals } = parse({});
+    if (positionals.length !== 1 || !positionals[0].trim())
+      throw invalid(
+        'Supply one name that is not blank; quote a name with spaces.',
+      );
+    return { command: { kind: 'name-set', name: positionals[0] }, flags };
+  }
   if (action === 'avatar get')
     return { command: { kind: 'avatar-get' }, flags: withoutPositionals({}) };
   if (action === 'avatar clear')
@@ -90,7 +102,10 @@ export async function runAccount(
     assertIconFile(image);
   }
   const { account } = await openClient(flags, signal);
-  if (command.kind === 'avatar-get')
+  if (command.kind === 'name-get') printResult(await account.name.get(), flags);
+  else if (command.kind === 'name-set')
+    printResult(await account.name.set({ name: command.name }), flags);
+  else if (command.kind === 'avatar-get')
     printResult(await account.avatar.get(), flags);
   else if (command.kind === 'avatar-set')
     printResult(await account.avatar.set({ image: image! }), flags);

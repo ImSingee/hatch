@@ -60,6 +60,7 @@ The capabilities below never had an Agent Tool.
 | Server info            | server info                                                                                                         | ServerService/GetServerInfo; commit and commit time of the running server build, as on Settings → About                                                                                                                                                          |
 | Agent Runner status    | server agent-runner                                                                                                 | ServerService/GetAgentRunnerStatus; connected Runners, active runs and their leases, the same snapshot as Settings → Agent runner                                                                                                                                |
 | Homepage               | homepage get / set                                                                                                  | PreferenceService/GetHomepage, SetHomepage; the caller's start page, where it leads now and the Apps that can be one, the same service as Settings → Homepage                                                                                                    |
+| Nickname               | account name get / set                                                                                              | AccountService/GetName, SetName; the caller's own nickname with the rule of the Web form, written as Better Auth's `/update-user` writes it, which needs a login session                                                                                         |
 | Avatar                 | account avatar get / set / clear                                                                                    | AccountService/GetAvatar, SetAvatar, ClearAvatar; the caller's own avatar, validated and re-encoded                                                                                                                                                              |
 | Login sessions         | account session list / revoke                                                                                       | AccountService/ListLoginSessions, RevokeLoginSession; the caller's signed-in browsers, apps and CLIs without tokens, the same service as Settings → Account; the session of the call itself is refused                                                           |
 | Runs of every App      | app task runs --all                                                                                                 | AppService/ListTaskRuns; status filter and paging over the same query as the Executions page, which shows the newest 100                                                                                                                                         |
@@ -738,11 +739,9 @@ together, so Run credentials gain the same authority. `AuthService.CreateHandoff
 stays session-only because it exchanges the caller's native login session for
 a browser session.
 
-The account's nickname is Web-only: Settings → Account edits it through Better
-Auth's `/update-user`, and no `hatch` command or public RPC changes it. The
-avatar and the login sessions are covered (`account avatar`, `account
-session`); a Run credential acts there for the user who sent the prompt its
-run answers, as with `PreferenceService`.
+The account's nickname, avatar and login sessions are covered (`account name`,
+`account avatar`, `account session`); a Run credential acts there for the user
+who sent the prompt its run answers, as with `PreferenceService`.
 
 The desk menu bar's "Runner offline" warning reads the same Agent Runner
 status as `/settings/agent-runner` and `server agent-runner`. The

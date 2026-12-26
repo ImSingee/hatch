@@ -7,6 +7,9 @@ import "buf/validate/validate.proto";
 // The calling user's own account. A Run credential acts for the user who
 // sent the prompt its run answers.
 service AccountService {
+  rpc GetName(GetNameRequest) returns (GetNameResponse);
+  // Surrounding whitespace is removed; a blank name is refused.
+  rpc SetName(SetNameRequest) returns (SetNameResponse);
   rpc GetAvatar(GetAvatarRequest) returns (GetAvatarResponse);
   rpc SetAvatar(SetAvatarRequest) returns (SetAvatarResponse);
   rpc ClearAvatar(ClearAvatarRequest) returns (ClearAvatarResponse);
@@ -16,6 +19,22 @@ service AccountService {
   // Signs one of them out. An ID the user has no active session for changes
   // nothing. The session that authenticates the call is refused.
   rpc RevokeLoginSession(RevokeLoginSessionRequest) returns (RevokeLoginSessionResponse);
+}
+
+message GetNameRequest {}
+
+message GetNameResponse {
+  // The nickname shown for the user, not their login.
+  string name = 1;
+}
+
+message SetNameRequest {
+  string name = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+message SetNameResponse {
+  // As stored.
+  string name = 1;
 }
 
 // The user's stored avatar; every field is unset while initials are shown.

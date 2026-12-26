@@ -103,10 +103,22 @@ const definitions: readonly CliCommandDefinition[] = [
     description: 'Revoke and remove the selected local login credential.',
   },
   {
+    path: ['account', 'name', 'get'],
+    usage: 'account name get',
+    description:
+      "Show the caller's nickname. With a Run credential, the nickname of the user who sent the run's prompt; the same holds for every account command.",
+  },
+  {
+    path: ['account', 'name', 'set'],
+    usage: 'account name set <name>',
+    description:
+      "Replace the caller's nickname, which every user of the instance sees. Quote a name with spaces; surrounding spaces are removed and a blank name is refused. Prints the name as stored. The email used to sign in does not change.",
+  },
+  {
     path: ['account', 'avatar', 'get'],
     usage: 'account avatar get',
     description:
-      "Show the caller's avatar: key, authenticated image path and sizes (append &size=<n> to the path); key and path are null while initials are shown. With a Run credential, the avatar of the user who sent the run's prompt; the same holds for every account command.",
+      "Show the caller's avatar: key, authenticated image path and sizes (append &size=<n> to the path); key and path are null while initials are shown. With a Run credential, the avatar of the user who sent the run's prompt.",
   },
   {
     path: ['account', 'avatar', 'set'],
@@ -1234,7 +1246,8 @@ export const commandDefinitions = definitions.map((definition) => ({
 export const commandGroups: Readonly<Record<string, string>> = {
   auth: 'Sign in, inspect the current credential and sign out.',
   server: 'Inspect the connected platform server.',
-  account: 'Manage your avatar and your login sessions.',
+  account: 'Manage your nickname, your avatar and your login sessions.',
+  'account name': 'Show or change your nickname.',
   'account avatar': 'Show, set or clear your avatar.',
   'account session': 'List your login sessions and sign one out.',
   homepage: 'Show or change the page the platform opens on.',

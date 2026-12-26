@@ -195,6 +195,35 @@ beforeEach(async () => {
 afterAll(() => rm(fixture.dataDir, { recursive: true, force: true }));
 
 describe('AccountService', () => {
+  const names = async () =>
+    (await db.query.user.findMany({ orderBy: { id: 'asc' } })).map(
+      (row) => row.name,
+    );
+
+  it.each(Object.keys(CREDENTIALS))(
+    "reads and replaces the user's nickname with a %s credential",
+    async (type) => {
+      fixture.credential = CREDENTIALS[type];
+      expect((await call('AccountService/GetName')).data).toEqual({
+        name: 'Owner',
+      });
+      const set = await call('AccountService/SetName', { name: ' Ada  L. ' });
+      expect(set.data).toEqual({ name: 'Ada  L.' });
+      expect((await call('AccountService/GetName')).data).toEqual(set.data);
+      expect(await names()).toEqual(['Ada  L.', 'Other']);
+    },
+  );
+
+  it.each(['', '   ', '\u3000\n'])(
+    'refuses the blank name %j',
+    async (name) => {
+      const result = await call('AccountService/SetName', { name });
+      expect(result.status).toBe(400);
+      expect(result.data.code).toBe('invalid_argument');
+      expect(await names()).toEqual(['Owner', 'Other']);
+    },
+  );
+
   it.each(Object.keys(CREDENTIALS))(
     "sets, reads and clears the user's avatar with a %s credential",
     async (type) => {
@@ -278,6 +307,8 @@ describe('AccountService', () => {
   it('refuses a Run no user prompted', async () => {
     fixture.credential = USERLESS_RUN;
     for (const [method, body] of [
+      ['AccountService/GetName', {}],
+      ['AccountService/SetName', { name: 'Run' }],
       ['AccountService/GetAvatar', {}],
       ['AccountService/ClearAvatar', {}],
       ['AccountService/ListLoginSessions', {}],
@@ -287,6 +318,7 @@ describe('AccountService', () => {
     ] as const)
       expect(refusal(await call(method, body))).toBe('CONFLICT');
     expect(await sessionIds()).toHaveLength(5);
+    expect(await names()).toEqual(['Owner', 'Other']);
   });
 });
 

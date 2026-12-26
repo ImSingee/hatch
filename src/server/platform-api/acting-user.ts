@@ -46,7 +46,7 @@ export async function preferenceUserId(
 }
 
 /**
- * Whose account a call reads and changes (avatar, login sessions): the acting
+ * Whose account a call reads and changes (name, avatar, login sessions): the acting
  * user, or a 409 for a Run no user prompted.
  */
 export async function accountUserId(context: HandlerContext): Promise<string> {
