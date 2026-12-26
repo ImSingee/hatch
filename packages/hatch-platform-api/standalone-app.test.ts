@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import originVectors from '../hatch-platform-ui/origin-vectors.json' with { type: 'json' };
 import {
+  applicationIdProblem,
   bundleIdProblem,
   instanceOrigin,
   parseAppConfig,
@@ -40,7 +41,13 @@ describe('hatch-app.json', () => {
     [{ icon: '../icon.png' }, 'icon'],
     [{ icon: 'icon.jpg' }, 'icon'],
     [{ 'ios.bundleId': 'todo' }, 'ios.bundleId'],
-    [{ ios: null }, 'ios'],
+    [{ ios: null }, 'it'],
+    [{ ios: 'com.example.todo' }, 'ios'],
+    [
+      { android: { applicationId: 'com.example.to-do' } },
+      'android.applicationId',
+    ],
+    [{ ios: null, android: {} }, 'android.applicationId'],
   ])('refuses %j and names the field', (set, field) => {
     expect(() => parseAppConfig(changed(set))).toThrow(
       `hatch-app.json: ${field} `,
@@ -63,6 +70,21 @@ describe('hatch-app.json', () => {
     ])
       expect([id, bundleIdProblem(id)]).not.toEqual([id, null]);
     expect(bundleIdProblem('app.hatching.todo')).toBeNull();
+  });
+
+  it('takes only an application id that Android and a scheme take', () => {
+    expect(applicationIdProblem('com.example1.todo')).toBeNull();
+    for (const id of [
+      'todo',
+      'com.example.to-do',
+      'com.example.to_do',
+      'com.example.2do',
+      'com.Example.todo',
+      'com..todo',
+      'app.hatch.todo',
+      `com.${'a'.repeat(130)}`,
+    ])
+      expect([id, applicationIdProblem(id)]).not.toEqual([id, null]);
   });
 
   it('writes an origin as the hosts do', () => {

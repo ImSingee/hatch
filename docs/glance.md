@@ -333,11 +333,23 @@ widget's tap came from, where `source` is
   `actionDone`, which that engine must be granted; there is no other
   answer, and an action without one fails after the same 25 s. The shell
   cannot stop a handler there as it stops an engine of its own, so an action
-  reported as failed may still take effect. Before it sends the event the
+  reported as failed may still take effect, and one that ran out of time may
+  still run when the next comes: the next does not wait for it, or a handler
+  that never ends would block every later tap. Before it sends the event the
   shell reads the App's grant again (an open App keeps the one it started
-  with), and it takes `actionDone` only for a request it waits for. The desktop
-  host does so for the menu bar; the phones start an engine for every
-  tap.
+  with), and it takes `actionDone` only for a request it waits for. The iOS
+  client does so for each tap of an App that is open, on screen or off, and
+  the desktop host for the menu bar. The Android client starts an engine for
+  every tap.
+- In the iOS client an open App gets its taps one after the other, each once
+  the one before it was answered or ran out of time, on the
+  deployment it was opened with, also when a newer one is live. A tap while
+  the App opens waits for it. An App the user opens while a tap runs with no
+  window waits up to 5 s for that tap, which then ends as failed; the taps
+  behind it go to the App. A tap that was sent to the App never runs a second
+  time, also when the App closes before it answers. Two kinds of open App
+  could not answer, so their taps still get an engine: one opened before it
+  was granted the capability, and one whose page is still a `web` frontend.
 - In the App, `onGlanceAction(handler)` from `@hatch/app/native` does all of
   this: it runs the handler for the action the engine was started for (and
   returns `true`) or for each event in the App's own engine (and returns
@@ -383,9 +395,10 @@ widget's tap came from, where `source` is
 - After the App answers, the iOS engine runs on for 0.25 s before it stops,
   so work the App started but did not await can finish; that is no promise,
   and Apps await their writes before they answer.
-- In the iOS client a tap's engine has the App's own `Storage`, also while
-  the App is open: NSH gives the engines of one process that name the same
-  directory one set of entries, so neither loses what the other saves. A
+- In the iOS client a tap's engine has the App's own `Storage`, also in the
+  two cases in which it runs beside the open App: NSH gives the engines of
+  one process that name the same directory one set of entries, so neither
+  loses what the other saves. A
   value that both read, change and write back can still lose one change:
   an App keeps one entry per item instead of a list.
 - Signing out of an instance ends the taps on it whose engines are running
@@ -538,7 +551,7 @@ user to sign in.
   and drops the document.
 - A tap outside a button opens
   `<scheme>://app/<slug>?instance=<origin>#<route>`, like any other Hatch
-  link. In an iPhone app made for one App it has `&appId=<id>` too, so it opens
+  link. In a phone app made for one App it has `&appId=<id>` too, so it opens
   there also when iOS drew it before the App was renamed.
 
 ### Lock Screen widgets
@@ -603,7 +616,9 @@ A widget's button says which instance it is on. A Live Activity's attributes
 do not, so its tap goes to the one signed-in instance that lists the
 activity, and is refused when none or several do. A tap on an app that is not
 running launches it in the background; the client waits until its saved
-instances can be read, which is after the first unlock.
+instances can be read, which is after the first unlock. The iPhone app made
+for one App ([standalone-ios.md](standalone-ios.md)) runs the taps of that App
+alone, also where a widget of another is left from an earlier build.
 
 ### What clears it
 

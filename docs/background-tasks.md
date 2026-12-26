@@ -22,8 +22,9 @@ neither: the system decides when it runs, and whether.
 | `BackgroundApps.kt` (`clients/android`)   | WorkManager behind it, and where a run gets its engine                  |
 
 The iOS client offers it, also as the app of one App
-([standalone-ios.md](standalone-ios.md)), and so does the Android client. The
-desktop app, the web player and the Expo app in `mobile/` do not yet.
+([standalone-ios.md](standalone-ios.md)), and so does the Android client
+([standalone-android.md](standalone-android.md)). The desktop app and the web
+player do not yet.
 
 **On iOS it is built, not proven.** iOS never starts a background refresh on
 a Simulator, so that iOS wakes the app at all, how often, on a locked device
@@ -83,13 +84,12 @@ ways, and `backgroundTasks` answers both:
 **A task never starts beside another engine of its App.** Engines that name
 one `Storage` directory share its entries, so neither loses a write; but an
 App that reads a list, waits for the network and writes the list back in two
-engines at once loses an entry or sends one twice. So a task never starts beside an
-open App or one that is opening. An App the user opens, or whose glance button
-they tap, waits until its task's engine is stopped, and none of its other
-tasks starts in the same window. Two engines still meet when a glance button
-is tapped while the App is open: the tap's runs beside the App's own, and
-beside a task that runs there ([glance.md](glance.md#taps)). So an App keeps
-one `Storage` entry per item instead of a list.
+engines at once loses an entry or sends one twice. So a task never starts
+beside an open App or one that is opening. An App the user opens, or whose
+glance button they tap, waits until its task's engine is stopped, and none of
+its other tasks starts in the same window. Glance taps follow the same rule on
+iOS, with two exceptions ([glance.md](glance.md#taps)). Two engines can still
+meet in those, so an App keeps one `Storage` entry per item instead of a list.
 
 ## When tasks run
 
@@ -111,6 +111,8 @@ The rule is the same on every shell, and pure:
   is left out until the next time.
 - With a task due that was skipped, the system is asked for time 15 minutes
   after the last try.
+- While the lists of a signed-in account cannot be read, the client asks the
+  system for nothing new and takes nothing back. Damaged lists count as none.
 - A time ahead of the clock, which was set back since, says nothing: a task
   that started then is due, and one tried then was not.
 - After the user force-quits the client (on Android, force-stops it), the
@@ -159,8 +161,10 @@ iOS gives an app one pending `BGAppRefreshTask`
 (`<bundle id>.background-tasks` in `Info.plist`, with the `fetch` background
 mode) and up to 30 s for it. The client asks for one whenever it goes to the
 background and at the start and end of each, no sooner than the first task is
-due, and for none without tasks. When iOS takes the time back, the run is
-saved as skipped before the client calls the work complete.
+due, and for none without tasks. iOS uses up the request when it starts the
+task, so if the lists cannot be read then, the client asks again for 15
+minutes later. When iOS takes the time back, the run is saved as skipped
+before the client calls the work complete.
 
 A Simulator never starts one. A Debug build launched there with
 `HATCH_RUN_BACKGROUND_TASKS=1` runs what is due whenever it goes to the

@@ -172,7 +172,9 @@ the background minutes off screen, on sign-out and when the engine stops.
   client"). The `Widgets` extension reads what the app shares through the
   same Keychain group as push; a build signed without that group offers
   neither. iOS launches the app without a scene for a button's tap, so
-  `HatchHost`, not a scene, owns the instances and sessions.
+  `HatchHost`, not a scene, owns the instances and sessions. An open App runs
+  its taps itself (`GlanceTaps`), any other gets an engine with no window
+  (`HeadlessApps`).
 - **Background tasks.** A `native` App that holds `background-task` runs its
   due tasks when iOS gives the app a background refresh
   (`docs/background-tasks.md`): `BackgroundTaskCenter` picks them, an open App

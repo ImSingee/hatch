@@ -81,6 +81,12 @@ final class GlanceCenterTests: XCTestCase {
         XCTAssertTrue(device.shown.isEmpty)
         // Another App's Live Activities start none here.
         XCTAssertFalse(instance.tokens.contains { $0.hasPrefix("token start") })
+        // Neither does a tap run one, as on a widget left from an earlier build.
+        for (appId, runs) in [("app1", one), ("app2", nil)] {
+            let found = await center.instance(
+                for: .init(appId: appId, actionId: "add", source: .widget("w"), instance: one))
+            XCTAssertEqual(found, runs, appId)
+        }
     }
 
     func testAnAppThatDeclaresNoGlanceIsAskedOncePerVersion() async {

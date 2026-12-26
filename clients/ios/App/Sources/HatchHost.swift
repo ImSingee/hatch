@@ -13,7 +13,7 @@ import UIKit
 /// activity runs the app with no scene, so none of it belongs to one; the
 /// screen (`ShellController`) is told what concerns it.
 @MainActor
-final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps {
+final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps, GlanceTapApps {
     nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "host")
     #if DEBUG
         static let loopbackHTTP = true
@@ -57,7 +57,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
     private lazy var headless = HeadlessApps(host: self)
     /// The engines with no window, for taps and background tasks alike.
     private lazy var runs = HeadlessRuns(launcher: headless)
-    private lazy var taps = GlanceTaps(dispatcher: GlanceActionDispatcher(runs: runs))
+    private(set) lazy var taps = GlanceTaps(dispatcher: GlanceActionDispatcher(runs: runs), apps: self)
     private let refresh = BackgroundRefresh()
     private(set) lazy var tasks = BackgroundTaskCenter(apps: self, system: refresh)
     /// The App whose background task runs in an engine of its own.
@@ -220,8 +220,8 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
     func runTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult {
         guard apps(request.origin) != nil else { return .skipped }
         if let sessions = shell?.sessions(of: request.origin) {
-            switch sessions.taskEngine(for: request.appId) {
-            case .busy: return .skipped
+            switch sessions.engine(for: request.appId) {
+            case .starting, .ended: return .skipped
             case .open(let runner): return await runner.backgroundTask(request)
             case .none: break
             }
@@ -272,7 +272,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
     /// reads the App again: the action may have changed its widget.
     func run(_ tap: GlanceActionRequest) async {
         guard let origin = await glance.instance(for: tap) else {
-            Self.log.notice("a glance tap names no signed-in instance")
+            Self.log.notice("a glance tap is for no App this app may run")
             return
         }
         // The user goes first: the tap's engine would wait for the task's.
@@ -285,6 +285,22 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps 
             Self.log.notice("a glance tap ended: \(String(describing: outcome), privacy: .public)")
         }
         await glance.syncApp(origin, tap.appId)
+    }
+
+    func appEngine(_ origin: String, appId: String) -> AppSessions.Engine {
+        shell?.sessions(of: origin)?.engine(for: appId) ?? .none
+    }
+
+    func appStarted(_ origin: String, appId: String) async {
+        await shell?.sessions(of: origin)?.started(appId)
+    }
+
+    func describeApp(_ origin: String, appId: String) async throws -> AppDescription {
+        guard let apps = apps(origin) else {
+            throw PlatformError(code: "unauthenticated", message: "Sign in to this instance again.")
+        }
+        return try await PlatformClient(origin: apps.url, credential: { apps.token }, transport: transport)
+            .describeApp(appId)
     }
 
     var glanceOrigins: [String] { instances.signedInOrigins }
