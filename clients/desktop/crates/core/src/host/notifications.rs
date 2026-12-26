@@ -4,7 +4,9 @@
 //! The same events say when the user's theme changed, and the Apps' items in
 //! the menu bar.
 
-use super::{Checks, EngineId, FIRST_RETRY, Host, LONGEST_RETRY, Role, Shell, State, Tell, menu_bar};
+use super::{
+    Checks, EngineId, FIRST_RETRY, Host, LONGEST_RETRY, Role, Shell, State, Tell, menu_bar,
+};
 use crate::contract::{MAX_URL, OPENABLE_SCHEMES};
 use crate::instance::StatusError;
 use crate::links::{self, Link};

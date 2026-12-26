@@ -358,9 +358,8 @@ fn the_window_follows_the_ground_and_an_app_draws_its_own() {
 fn an_app_that_has_not_drawn_shows_its_themes_ground() {
     on_ui(|| {
         let desk = Desk::new();
-        let ground = |color: &str| {
-            Ground::of(&json!({ "cssVars": { "light": { "background": color } } }))
-        };
+        let ground =
+            |color: &str| Ground::of(&json!({ "cssVars": { "light": { "background": color } } }));
         let (options, channel, _bundle, _said) = bench::app("com.example.waits");
         let app = Rc::new(NativeApp::new(options, channel, ground("#22242c")).unwrap());
         add_session("waits".into(), Shown::Native(app.clone()));

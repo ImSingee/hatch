@@ -64,16 +64,16 @@ impl Ground {
 
 /// Whether text on `color` is light: its WCAG luminance is below mid grey's.
 fn is_dark(color: [u8; 3]) -> bool {
-        let linear = |channel: u8| {
-            let value = f64::from(channel) / 255.0;
-            if value <= 0.03928 {
-                value / 12.92
-            } else {
-                ((value + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        let [r, g, b] = color.map(linear);
-        0.2126 * r + 0.7152 * g + 0.0722 * b < 0.18
+    let linear = |channel: u8| {
+        let value = f64::from(channel) / 255.0;
+        if value <= 0.03928 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let [r, g, b] = color.map(linear);
+    0.2126 * r + 0.7152 * g + 0.0722 * b < 0.18
 }
 
 fn hex(text: &str) -> Option<[u8; 3]> {

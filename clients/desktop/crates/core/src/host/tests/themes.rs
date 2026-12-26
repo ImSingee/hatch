@@ -238,7 +238,8 @@ fn a_new_theme_of_an_app_reaches_that_app_alone() {
     let heard = it.hears(&notes).len();
     let ui = it.f.shell.sent(THEME_EVENT).len();
 
-    let given = json!({ "type": "theme.updated", "userId": "u1", "accent": "teal", "appId": "notes" });
+    let given =
+        json!({ "type": "theme.updated", "userId": "u1", "accent": "teal", "appId": "notes" });
     let before = it.reads("app=notes");
     it.says(given.clone());
     it.wait("the App's read", || it.reads("app=notes") == before + 1);

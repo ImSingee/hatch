@@ -1483,9 +1483,10 @@ fn themes_reach_the_engine_in_the_order_they_were_asked_for() {
     let engine = fx.engine();
     let host = fx.host.clone();
     let origin = stub.origin();
-    let first = fx
-        .runtime
-        .spawn(async move { host.read_theme(&origin, None, Some((engine, Tell::Always))).await });
+    let first = fx.runtime.spawn(async move {
+        host.read_theme(&origin, None, Some((engine, Tell::Always)))
+            .await
+    });
     gate.wait_reached();
     // A second change is read while the first is still under way, and
     // answers first.
@@ -2853,7 +2854,8 @@ mod apps {
         let opened = open(f, engine);
         let session = opened["sessionId"].as_str().expect("the App opens");
         let given = theme("#778899");
-        w.stub.route("GET /api/theme/native", Answer::json(200, given));
+        w.stub
+            .route("GET /api/theme/native", Answer::json(200, given));
         f.call(engine, THEME_CHANGED, Value::Null).unwrap();
         f.wait_until("the App hears of the theme", |_| {
             w.runner
