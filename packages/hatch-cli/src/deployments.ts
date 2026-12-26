@@ -1,6 +1,7 @@
 /**
- * App deployments: list, inspect, follow the log of, and cancel; and the
- * queue of unfinished deployments across every App.
+ * App deployments: list, inspect, follow the log of, and cancel; the build
+ * log of a released version; and the queue of unfinished deployments across
+ * every App.
  */
 import { parseArgs } from 'node:util';
 import { configPath, resolveCredential } from './config';
@@ -8,7 +9,14 @@ import { type DeploymentView, platformClient } from './client';
 import { CliError, argumentsError } from './error';
 import { followDeployment } from './lifecycle';
 
-const ACTIONS = ['list', 'queue', 'get', 'logs', 'cancel'] as const;
+const ACTIONS = [
+  'list',
+  'queue',
+  'get',
+  'logs',
+  'build-log',
+  'cancel',
+] as const;
 type Action = (typeof ACTIONS)[number];
 
 export type DeploymentsCommand = {
@@ -39,7 +47,7 @@ export function parseDeploymentsCommand(
   const action = args[offset + 2] as Action | undefined;
   if (!action || !ACTIONS.includes(action))
     throw invalid(
-      'Use hatch app deployments list, queue, get, logs or cancel. See hatch help app deployments.',
+      'Use hatch app deployments list, queue, get, logs, build-log or cancel. See hatch help app deployments.',
     );
   let parsed;
   try {
@@ -216,6 +224,18 @@ export async function runDeployments(
   if (command.action === 'get') {
     const deployment = await deployments.get(target);
     write(deployment, deploymentText(deployment));
+    return;
+  }
+  if (command.action === 'build-log') {
+    const release = await deployments.buildLog(target);
+    write(
+      release,
+      [
+        `${release.deploymentId}  version=${release.version}  ${release.status}`,
+        ...(release.error ? [`error: ${release.error}`] : []),
+        release.log ?? 'No build log was stored.',
+      ].join('\n'),
+    );
     return;
   }
   if (command.action === 'cancel') {

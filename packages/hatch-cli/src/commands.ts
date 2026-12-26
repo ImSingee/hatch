@@ -33,10 +33,59 @@ const definitions: readonly CliCommandDefinition[] = [
       'Show the source revision the connected platform server was built from (the full commit SHA and its commit time, or null for each when the build recorded none) and its dedicated Builders: builder.configured says whether the platform accepts Builder builds, and builder.builders lists each Builder heard from in the last day (id, concurrency, running builds, lastSeenAt, online). Without a configured, online Builder, deploy with hatch app deploy --local. Unlike version, this asks the server, so it needs a credential.',
   },
   {
+    path: ['server', 'agent-runner'],
+    usage: 'server agent-runner',
+    description:
+      "Read-only. Show the Agent Runners connected to the platform and the Agent runs in progress, as Settings → Agent runner does. state is offline without a connected Runner (chats then wait), attention when a run's lease is expired or missing (the platform interrupts that run), else connected. runners lists each Runner (id, protocolVersion, activeRuns, connectedAt, lastSeenAt); activeRuns lists the runs newest first (runId, sessionId, sessionTitle, status running or blocked, runnerId or null while it waits for a Runner, runnerConnected, lease live|expired|missing, startedAt); blockedRuns and staleLeases count them. heartbeatIntervalMs and leaseTtlMs are the limits in force.",
+  },
+  {
     path: ['server', 'platform-ui'],
     usage: 'server platform-ui [--out <path|-> [--force]] [--json]',
     description:
       "Read-only. Show the signed platform UI package this instance serves to the native desktop, iOS and Android apps (built with the instance, matching its version): {nshAppId, version, build, hostApi: {major, minor}, commit, commitTime, nshVersion, sha256, size, keyId, bytecode}. hostApi is the host contract it was built for: it runs on a host that serves that major, any minor; version carries the same contract as <release>+hostapi.<major>.<minor>.<commit>. keyId is the release key that signed it, the one that signs native App packages; verify it with the trust app runtime-trust prints (app id dev.hatch.app.platform-ui). Its build grows whenever the instance serves a different UI (another instance build, also after a rollback), so it never goes back; a key rotation re-signs the same build. Without --out only the description is fetched. --out writes the package (.nshpkg) to a file (- writes the bytes to stdout and cannot be combined with --json); the file is written whole or not at all, after its size and SHA-256 match the description (otherwise package_incomplete, exit 7), and an existing file is refused with output_exists (exit 6) unless --force replaces it; the JSON then adds path. The first request signs the package with the active release key (after a rotation, with the new key), and creates the instance's signing keys if no native deployment created them yet. PLATFORM_UI_UNAVAILABLE (exit 6) when the instance was built without the package or cannot read it (from source: pnpm build:platform-ui); PLATFORM_UI_CHANGED (exit 6, retry as is) when the instance began serving another build while answering (a rolling upgrade).",
+  },
+  {
+    path: ['server', 'tailscale', 'status'],
+    usage: 'server tailscale status',
+    description:
+      "Read-only. Show the instance's own device in a Tailscale network (Settings → Tailscale): {enabled, hostname, available, state, loginUrl, origin, message, magicDnsEnabled, httpsCertificatesEnabled, https: {phase, retryAt}}, null where nothing is known. state is disconnected, starting, preparing-https, needs-login (a person opens loginUrl), needs-approval (approve the device in the Tailscale admin console), connected (origin is the private HTTPS address) or error (message says why, and whether it retries by itself).",
+  },
+  {
+    path: ['server', 'tailscale', 'connect'],
+    usage:
+      'server tailscale connect [--hostname <name>] [--auth-key-file <path|->] [--yes]',
+    description:
+      'Turn the Tailscale connection on, or restart it. It stays on across platform restarts. Answers at once, usually with state starting: repeat server tailscale status until it settles; in needs-login a person opens its loginUrl. --hostname sets the device name (lowercase letters, digits, hyphens; without it the current name stays). --auth-key-file signs a device that is not enrolled yet in without a loginUrl; the key is read only from the file or stdin (-), used once, and never stored or printed. When the command itself reaches the platform through the Tailscale address it is refused with tailscale_in_use (exit 6) unless --yes, because the address closes for a moment and the answer is lost. TAILSCALE_UNAVAILABLE (exit 6) when available is false.',
+  },
+  {
+    path: ['server', 'tailscale', 'disconnect'],
+    usage: 'server tailscale disconnect [--yes]',
+    description:
+      'Turn the Tailscale connection off and close its address for everyone who uses it; it stays off across platform restarts. The device stays enrolled, so a later connect needs no sign-in; remove it for good in the Tailscale admin console. Refused with tailscale_in_use (exit 6) unless --yes when the command itself reaches the platform through that address: it could not turn it on again.',
+  },
+  {
+    path: ['user', 'list'],
+    usage: 'user list [--limit <1-100>] [--cursor <cursor>]',
+    description:
+      'List the accounts of this instance, oldest first (all without --limit): id, name, email, emailVerified, image (avatar path or null), createdAt, updatedAt. currentUserId is the account this command acts for (null for an Agent Run no user prompted). Every account has the same rights.',
+  },
+  {
+    path: ['user', 'delete'],
+    usage: 'user delete <user-id> --yes',
+    description:
+      'Permanently delete an account with its sessions, passkeys, avatar, theme, pins and other personal settings; its API keys stop working. Apps, dashboards and Agent chats stay. Cannot be undone, so --yes is required. The account the command acts for and the last account are refused (BAD_REQUEST). New accounts are created by signing up in the browser, not by a command.',
+  },
+  {
+    path: ['user', 'signup', 'get'],
+    usage: 'user signup get',
+    description:
+      'Show {allowSignup}: whether anyone who can open the sign-in page may create an account.',
+  },
+  {
+    path: ['user', 'signup', 'set'],
+    usage: 'user signup set (--open | --closed)',
+    description:
+      'Open or close sign-up, at once and for everyone. Every account has full rights on the platform, so open it only while someone needs to sign up. Existing accounts are not affected.',
   },
   {
     path: ['auth', 'login'],
@@ -52,6 +101,61 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['auth', 'logout'],
     usage: 'auth logout [--local-only]',
     description: 'Revoke and remove the selected local login credential.',
+  },
+  {
+    path: ['account', 'name', 'get'],
+    usage: 'account name get',
+    description:
+      "Show the caller's nickname. With a Run credential, the nickname of the user who sent the run's prompt; the same holds for every account command.",
+  },
+  {
+    path: ['account', 'name', 'set'],
+    usage: 'account name set <name>',
+    description:
+      "Replace the caller's nickname, which every user of the instance sees. Quote a name with spaces; surrounding spaces are removed and a blank name is refused. Prints the name as stored. The email used to sign in does not change.",
+  },
+  {
+    path: ['account', 'avatar', 'get'],
+    usage: 'account avatar get',
+    description:
+      "Show the caller's avatar: key, authenticated image path and sizes (append &size=<n> to the path); key and path are null while initials are shown. With a Run credential, the avatar of the user who sent the run's prompt.",
+  },
+  {
+    path: ['account', 'avatar', 'set'],
+    usage: 'account avatar set --file <path|->',
+    description:
+      "Replace the caller's avatar with a PNG, JPEG or WebP image of at most 4 MB (- reads stdin). The platform crops it to a centred square, re-encodes it and deletes the previous one. Prints the new avatar.",
+  },
+  {
+    path: ['account', 'avatar', 'clear'],
+    usage: 'account avatar clear',
+    description:
+      "Delete the caller's avatar, so initials are shown. Succeeds when there is none.",
+  },
+  {
+    path: ['account', 'session', 'list'],
+    usage: 'account session list [--limit <1-100>] [--cursor <cursor>]',
+    description:
+      'List the active login sessions of the caller (browsers, Hatch apps and CLIs that signed in), newest first: id, createdAt, updatedAt, expiresAt, ipAddress, userAgent and current. Session tokens are never printed. current marks the session this command signs in with; none is current with an API key or a Run credential. API keys are not sessions and are not listed. Without --limit every session is printed; with it, pass the printed nextCursor as --cursor (null on the last page). These are not Agent chats: see agent session list.',
+  },
+  {
+    path: ['account', 'session', 'revoke'],
+    usage: 'account session revoke <session-id> --yes',
+    description:
+      "Sign out one of the caller's login sessions: that browser, app or CLI must sign in again. Prints {id, revoked}; revoked is false when the caller has no active session with that id, so repeating it is harmless. The session this command signs in with is refused with LOGIN_SESSION_CURRENT (exit 6): use auth logout. With an API key or a Run credential any session of the user can be signed out, also the browser they are using.",
+  },
+  {
+    path: ['homepage', 'get'],
+    usage: 'homepage get',
+    description:
+      "Show the page the platform opens on for the caller: target ({kind: page, page}, {kind: dashboard, dashboardId} or {kind: app, appId, entryHash}), available (false when that dashboard or App page no longer exists; the platform then opens the default dashboard and keeps the choice), path (the platform path it opens now) and apps (the Apps with a page, which can be a homepage). With a Run credential, the homepage of the user who sent the run's prompt.",
+  },
+  {
+    path: ['homepage', 'set'],
+    usage:
+      'homepage set (--page dashboard|agent|apps|dashboards|executions|settings | --dashboard <id> | --app <id-or-slug> [--entry <hash-route>])',
+    description:
+      'Replace the page the platform opens on for the caller; exactly one of --page, --dashboard and --app is required. --page dashboard is the default dashboard, the choice a new user has. --entry opens a page inside the App (its hash route, for example /inbox); without it the App opens on its first page, also when an entry was set before. Prints the saved homepage. An unknown App is NOT_FOUND (exit 5); an unknown dashboard, or an App whose live deployment has no page, HOMEPAGE_UNAVAILABLE (exit 6).',
   },
   {
     path: ['app', 'list'],
@@ -152,6 +256,12 @@ const definitions: readonly CliCommandDefinition[] = [
       'app deployments logs <id-or-slug> <deployment-id> [--after <seq>] [--follow] [--timeout <seconds>] [--json]',
     description:
       'Print the build and release log after line --after (default 0). --follow streams new lines to stderr until the deployment finishes, reconnecting as needed, then prints the deployment; --timeout (default 1800s with --follow) expiring exits 7 with deployment_in_progress, or with deployment_log_incomplete when the deployment finished but the rest of its log did not arrive (or could no longer be read). Both carry afterSeq (the --after to resume from) in the error details; deployment_log_incomplete also carries the finished deployment (and, when reading failed, the failing error code as cause), and deployment_in_progress the deployment only when one was read (otherwise deployment is null). Without --follow, --json prints {deployment, lines:[{seq,stream,text,at}]} (stream is build or platform). With --follow the lines go to stderr as text and --json prints only the final deployment object, the same DTO as deployments get.',
+  },
+  {
+    path: ['app', 'deployments', 'build-log'],
+    usage: 'app deployments build-log <id-or-slug> <deployment-id> [--json]',
+    description:
+      'Print the build log stored with a version in the history app get --json lists (deployments[].id), with its version, status and error; log is null when none was stored. It is the only log of a version released before deployments had a record of their own, which app deployments logs answers with NOT_FOUND; for newer ones logs has more (release steps, line numbers, --follow). Deployments that never became a version have no build-log.',
   },
   {
     path: ['app', 'deployments', 'cancel'],
@@ -272,9 +382,9 @@ const definitions: readonly CliCommandDefinition[] = [
   {
     path: ['app', 'task', 'runs'],
     usage:
-      'app task runs <id-or-slug> [--task <name>] [--status <queued|running|succeeded|failed|canceled>] [--limit <1-200>] [--cursor <run-id>] [--json]',
+      'app task runs (<id-or-slug> [--task <name>] | --all) [--status <queued|running|succeeded|failed|canceled>] [--limit <1-200>] [--cursor <run-id>] [--json]',
     description:
-      'List task runs newest first, 50 per page by default; pass the printed nextCursor as --cursor for the next page (null on the last). Each run carries id, task, trigger (manual, cron, webhook or app), cron name, status, version, error, timestamps, duration and step count.',
+      'List task runs of one App, or with --all of every App (each run then also carries appId, appSlug and appName), newest first, 50 per page by default; pass the printed nextCursor as --cursor for the next page (null on the last). Each run carries id, task, trigger (manual, cron, webhook or app), cron name, status, version, error, timestamps, duration and step count.',
   },
   {
     path: ['app', 'task', 'get-run'],
@@ -825,6 +935,12 @@ const definitions: readonly CliCommandDefinition[] = [
       'Permanently delete a dashboard and its widget placements; cannot be undone, so --yes is required. Apps and their widgets are kept. The last dashboard cannot be deleted.',
   },
   {
+    path: ['dashboard', 'save'],
+    usage: 'dashboard save <dashboard-id> --file <path|-> [--remove-missing]',
+    description:
+      "Save the widgets and the layout of every breakpoint as one change, as the editor's Save does: edit the output of dashboard get --json and pass it back. Reads revision, widgets (id, appId, widgetId) and layouts; settings and widget names in the file are ignored (change them with dashboard update). Replaces the whole layout: every widget needs exactly one place at desktop, tablet and mobile. To add a widget, give it an id of your own, the appId and widgetId of dashboard widget available, and its places; it comes back with its placement id. A widget the file leaves out is refused unless --remove-missing takes it off. Refused with DASHBOARD_CHANGED (exit 6) when the dashboard changed since the file's revision: read it again. Positions are saved as written; one that overlaps another widget or a size the widget does not support is refused with BAD_REQUEST naming the nearest that fits. Prints the saved dashboard.",
+  },
+  {
     path: ['dashboard', 'widget', 'available'],
     usage: 'dashboard widget available [--limit <n>] [--cursor <cursor>]',
     description:
@@ -1143,6 +1259,14 @@ export const commandDefinitions = definitions.map((definition) => ({
 export const commandGroups: Readonly<Record<string, string>> = {
   auth: 'Sign in, inspect the current credential and sign out.',
   server: 'Inspect the connected platform server.',
+  account: 'Manage your nickname, your avatar and your login sessions.',
+  'account name': 'Show or change your nickname.',
+  'account avatar': 'Show, set or clear your avatar.',
+  'account session': 'List your login sessions and sign one out.',
+  homepage: 'Show or change the page the platform opens on.',
+  'server tailscale': "The instance's own address in a Tailscale network.",
+  user: 'Accounts of the instance, and who may sign up.',
+  'user signup': 'Whether new accounts can be created.',
   app: 'Create, sync, deploy and operate Apps.',
   'app invoke': 'Call a deployed App backend or webhook.',
   'app backend': 'Inspect and control App backend processes.',

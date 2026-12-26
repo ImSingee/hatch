@@ -1163,8 +1163,7 @@ the event once it listens. A link to an instance the host does not hold
 is not sent: the host may offer to add it. The path the UI gets never
 names an instance; one that does, or that is not a path, is dropped.
 
-The UI shows these pages, by the same table as the Mobile app
-(`platformTarget` in `mobile/src/core/deep-link.ts`):
+The UI shows these pages, as the app of 0.1.7 does:
 
 | Path                                                         | Shows                                                                                                                                                                                           |
 | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

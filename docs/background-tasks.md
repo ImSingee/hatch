@@ -23,8 +23,8 @@ neither: the system decides when it runs, and whether.
 
 The iOS client offers it, also as the app of one App
 ([standalone-ios.md](standalone-ios.md)), and so does the Android client
-([standalone-android.md](standalone-android.md)). The desktop app, the web
-player and the Expo app in `mobile/` do not yet.
+([standalone-android.md](standalone-android.md)). The desktop app and the web
+player do not yet.
 
 **On iOS it is built, not proven.** iOS never starts a background refresh on
 a Simulator, so that iOS wakes the app at all, how often, on a locked device

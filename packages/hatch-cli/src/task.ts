@@ -32,7 +32,9 @@ const POLL_MS = 1000;
 
 export type TaskCommand = {
   action: Action;
+  /** Empty for `runs --all`, which spans every App. */
   id: string;
+  all: boolean;
   /** Task name (run) or run id (get-run, cancel). */
   target?: string;
   input?: { inline: JsonObject } | { file: string };
@@ -78,6 +80,7 @@ export function parseTaskCommand(
         status: { type: 'string' },
         limit: { type: 'string' },
         cursor: { type: 'string' },
+        all: { type: 'boolean' },
       },
       allowPositionals: true,
     });
@@ -90,11 +93,18 @@ export function parseTaskCommand(
     action === 'list' ||
     action === 'runs' ||
     action === 'rotate-webhook-secret';
-  const arity = appOnly ? 1 : 2;
+  const all = v.all === true;
+  if (all && action !== 'runs')
+    throw invalid('--all applies only to task runs.');
+  if (all && (positionals.length || v.task !== undefined))
+    throw invalid(
+      '--all lists the runs of every App; it takes no App ID or slug and no --task.',
+    );
+  const arity = all ? 0 : appOnly ? 1 : 2;
   if (positionals.length !== arity || positionals.some((p) => !p))
     throw invalid(
       appOnly
-        ? `Supply exactly one App ID or slug to task ${action}.`
+        ? `Supply exactly one App ID or slug to task ${action}${action === 'runs' ? ', or --all' : ''}.`
         : action === 'run'
           ? 'Supply an App ID or slug and a task name to task run.'
           : `Supply an App ID or slug and a run ID to task ${action}.`,
@@ -158,7 +168,8 @@ export function parseTaskCommand(
   if (v.config === '') throw invalid('--config must not be empty.');
   return {
     action,
-    id: positionals[0],
+    id: positionals[0] ?? '',
+    all,
     target: positionals[1],
     input,
     wait: v.wait === true,
@@ -279,6 +290,28 @@ async function requestTask(
             ...view.tasks.map(taskText),
           ].join('\n')
         : `${view.appId}  No runnable tasks (not deployed, archived or none declared).`,
+    );
+    return;
+  }
+  if (command.action === 'runs' && command.all) {
+    const page = await task.allRuns({
+      status: command.status,
+      limit: command.limit,
+      cursor: command.cursor,
+    });
+    write(
+      page,
+      [
+        ...(page.runs.length
+          ? page.runs.map(
+              (run) =>
+                `${runSummaryText(run)}  app=${run.appSlug} (${run.appId})`,
+            )
+          : ['No runs.']),
+        ...(page.nextCursor === null
+          ? []
+          : [`next cursor: ${page.nextCursor}`]),
+      ].join('\n'),
     );
     return;
   }

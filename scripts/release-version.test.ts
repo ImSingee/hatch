@@ -44,8 +44,8 @@ describe('setReleaseVersion', () => {
         .split('\n')
         .filter((line, index) => line !== old[index]);
       // iOS takes the core version; everything else takes the full one.
-      const ios = ['mobile/app.config.ts', 'clients/ios/project.yml'];
-      const version = ios.includes(path) ? '2.3.4' : '2.3.4-rc.1';
+      const ios = path === 'clients/ios/project.yml';
+      const version = ios ? '2.3.4' : '2.3.4-rc.1';
       const quoted = new RegExp(
         `(['"]|: )${version.replaceAll('.', '\\.')}(['"]|$)`,
       );
@@ -68,12 +68,12 @@ describe('setReleaseVersion', () => {
   });
 
   it('writes nothing when a file no longer matches', async () => {
-    const config = join(root, 'mobile/app.config.ts');
-    await writeFile(config, 'export default {};\n');
+    const project = join(root, 'clients/ios/project.yml');
+    await writeFile(project, 'name: Hatch\n');
     const cli = await read('packages/hatch-cli/package.json');
 
     await expect(setReleaseVersion(root, '3.0.0')).rejects.toThrow(
-      'mobile/app.config.ts: expected exactly one version match, found 0.',
+      'clients/ios/project.yml: expected exactly one version match, found 0.',
     );
     expect(await read('packages/hatch-cli/package.json')).toBe(cli);
   });

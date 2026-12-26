@@ -11,6 +11,7 @@ import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 import { clampRefreshSeconds } from '../../packages/hatch-platform-api/dashboard-refresh';
 import { db, schema, type TX } from '~/db';
 import {
+  dashboardItemsOverlap,
   DASHBOARD_BREAKPOINT_ORDER,
   DASHBOARD_COLUMNS,
   DASHBOARD_MAX_HEIGHT,
@@ -441,6 +442,12 @@ export type DashboardDraftInput = {
   removedWidgetIds: string[];
   widgets: DashboardDraftWidget[];
   layouts: DashboardLayouts;
+  /**
+   * Refuse a layout the dashboard cannot take as it is, instead of moving and
+   * resizing to what fits. The editor drags on a grid that already fits and
+   * leaves this off; a caller that names numbers gets them or an error.
+   */
+  exact?: boolean;
 };
 
 export type DashboardDraftSaveResult =
@@ -463,6 +470,48 @@ function assertCompleteLayouts(
         `${breakpoint} layout must contain every dashboard widget exactly once.`,
         400,
       );
+    }
+  }
+}
+
+/** Refuse a draft whose normalized layouts are not the ones it asked for. */
+function assertLayoutsKept(
+  requested: DashboardLayouts,
+  normalized: DashboardLayouts,
+  widgetInfo: Map<string, Pick<DashboardItem, 'name' | 'supportedSizes'>>,
+): void {
+  const text = (item: DashboardLayoutItem) =>
+    `x=${item.x} y=${item.y} ${sizeText(item)}`;
+  for (const breakpoint of DASHBOARD_BREAKPOINT_ORDER) {
+    const kept = new Map(normalized[breakpoint].map((item) => [item.id, item]));
+    for (const item of requested[breakpoint]) {
+      const fit = kept.get(item.id);
+      const info = widgetInfo.get(item.id);
+      if (!fit || !info || text(item) === text(fit)) continue;
+      const sizes = supportedSizesForBreakpoint(
+        info.supportedSizes,
+        breakpoint,
+      );
+      throw new AppError(
+        `Widget ${item.id} (${info.name}) cannot be at ${text(item)} on ${breakpoint}; the nearest place that fits is ${text(fit)}.${
+          sizes.length
+            ? ` It supports only these sizes there: ${sizes.map(sizeText).join(', ')}.`
+            : ''
+        }`,
+        400,
+      );
+    }
+    // At the last row nothing is left to move to, so an overlap survives
+    // normalization unchanged.
+    for (const [index, item] of requested[breakpoint].entries()) {
+      const other = requested[breakpoint]
+        .slice(index + 1)
+        .find((candidate) => dashboardItemsOverlap(item, candidate));
+      if (other)
+        throw new AppError(
+          `Widgets ${item.id} and ${other.id} overlap on ${breakpoint}.`,
+          400,
+        );
     }
   }
 }
@@ -541,6 +590,23 @@ async function commitDraft(
     }),
     data.layouts,
   );
+  if (data.exact) {
+    assertLayoutsKept(data.layouts, normalizedLayouts, widgetInfo);
+    // A widget the draft forgot keeps its place, which could push others away.
+    const named = new Set(data.widgets.map(dashboardWidgetKey));
+    const removed = new Set(data.removedWidgetIds);
+    const forgotten = (
+      await readDashboardData(tx, data.dashboardId)
+    ).widgets.find(
+      (widget) =>
+        !named.has(dashboardWidgetKey(widget)) && !removed.has(widget.id),
+    );
+    if (forgotten)
+      throw new AppError(
+        `The layout leaves out widget ${forgotten.id} (${forgotten.name}). Give it a place or remove it.`,
+        400,
+      );
+  }
 
   const existing = await tx
     .select({
@@ -636,34 +702,20 @@ async function commitDraft(
       .where(eq(schema.dashboardWidgets.id, id));
   }
 
-  const revision = current.editorRevision + 1;
   await tx
     .update(schema.dashboards)
-    .set({ editorRevision: revision, updatedAt: new Date() })
+    .set({
+      editorRevision: current.editorRevision + 1,
+      updatedAt: new Date(),
+    })
     .where(eq(schema.dashboards.id, data.dashboardId));
 
-  const layouts = Object.fromEntries(
-    DASHBOARD_BREAKPOINT_ORDER.map((breakpoint) => [
-      breakpoint,
-      normalizedLayouts[breakpoint].map((item): DashboardLayoutItem => ({
-        ...item,
-        id: clientToActual.get(item.id) as string,
-      })),
-    ]),
-  ) as DashboardLayouts;
-  const desktopOrder = new Map(
-    normalizedLayouts.desktop.map((item, index) => [item.id, index]),
-  );
-  const widgets = data.widgets
-    .map((widget): DashboardItem => {
-      const info = widgetInfo.get(widget.id);
-      const id = clientToActual.get(widget.id);
-      if (!info || !id) throw new Error('Saved dashboard data is incomplete.');
-      return { id, ...info, sortOrder: desktopOrder.get(widget.id) ?? 0 };
-    })
-    .sort((left, right) => left.sortOrder - right.sortOrder);
-
-  return { status: 'saved', data: { revision, widgets, layouts } };
+  // Read back rather than assembled from the draft, which need not name every
+  // placement the dashboard keeps.
+  return {
+    status: 'saved',
+    data: await readDashboardData(tx, data.dashboardId),
+  };
 }
 
 /**

@@ -23,8 +23,8 @@ Users describe apps in natural language and you create, modify, and deploy them.
   as this Run: never log in, create keys, or pass credentials to it.
 - Use the CLI for everything a user can view, configure, or operate on the
   platform. Command groups: \`app\`, \`agent\`, \`dashboard\`, \`pin\`,
-  \`theme\`, \`preferences\`, \`notification\`, \`model\`, \`image-model\`,
-  \`image\`, and \`server\`. The matching Skill names the commands for its task; otherwise run
+  \`theme\`, \`preferences\`, \`homepage\`, \`account\`, \`notification\`, \`model\`, \`image-model\`,
+  \`image\`, \`user\`, and \`server\`. The matching Skill names the commands for its task; otherwise run
   \`hatch help <group>\` or \`hatch help <command>\` (offline) for exact flags.
 - Pass \`--json\` and branch on \`error.code\` and the exit code, never on prose;
   a failure prints \`{ok:false,error:{code,message}}\`. Destructive commands

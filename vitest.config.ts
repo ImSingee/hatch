@@ -43,14 +43,16 @@ const NATIVE_PLAYER_FIXTURE = `<!doctype html>
   });
 </script>`;
 
-// App views embed `/app/<slug>/embed/`. Serve a blank same-origin document
+// App views embed `/app/<slug>/embed/`, and the web host's widgets
+// `/mobile/widget/<dashboard>/<placement>`. Serve a blank same-origin document
 // there so the iframe never boots the Browser Mode runner page instead.
 function appEmbedFixture(): Plugin {
   return {
     name: 'app-embed-test-fixture',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
-        if (!/^\/app\/[^/]+\/embed\//.test(req.url ?? '')) return next();
+        if (!/^\/(app\/[^/]+\/embed|mobile\/widget)\//.test(req.url ?? ''))
+          return next();
         res.setHeader('Content-Type', 'text/html');
         // `native-*` slugs get a stand-in for the native player page: it
         // records what the surface sends and answers like the player.
@@ -58,6 +60,9 @@ function appEmbedFixture(): Plugin {
           res.end(NATIVE_PLAYER_FIXTURE);
           return;
         }
+        // `/app/<slug>/embed/404` answers with that status.
+        const status = /\/embed\/([45]\d\d)$/.exec(req.url ?? '')?.[1];
+        if (status) res.statusCode = Number(status);
         res.end('<!doctype html><title>Embedded app</title>');
       });
     },
@@ -87,8 +92,6 @@ export default defineConfig({
             'packages/hatch-cli/src/**/*.{test,spec}.ts',
             'packages/hatch-platform-api/*.test.ts',
             'packages/hatch-design-tokens/test/**/*.test.ts',
-            'mobile/src/**/*.test.ts',
-            'mobile/plugins/**/*.test.ts',
             'scripts/**/*.test.ts',
             'clients/{android,ios}/scripts/*.test.ts',
             'sdk-internal/ui/test/**/*.test.ts',
@@ -125,7 +128,10 @@ export default defineConfig({
           name: 'browser',
           globals: true,
           setupFiles: ['./vitest.browser.setup.ts'],
-          include: ['src/**/*.browser.{test,spec}.{ts,tsx}'],
+          include: [
+            'src/**/*.browser.{test,spec}.{ts,tsx}',
+            'clients/web/test/**/*.browser.test.ts',
+          ],
           deps: {
             optimizer: {
               client: {
