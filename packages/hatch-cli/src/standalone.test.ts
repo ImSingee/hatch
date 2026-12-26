@@ -140,9 +140,12 @@ describe('hatch app standalone', () => {
   it('writes one folder for an iPhone app and an Android app', async () => {
     await run(
       'todo',
-      '--ios-bundle-id', 'com.example.to-do',
-      '--android-app-id', 'com.example.todo',
-      '--out', 'out',
+      '--ios-bundle-id',
+      'com.example.to-do',
+      '--android-app-id',
+      'com.example.todo',
+      '--out',
+      'out',
     );
     expect(await written()).toMatchObject({
       ios: { bundleId: 'com.example.to-do' },
@@ -151,8 +154,11 @@ describe('hatch app standalone', () => {
     // `--force` replaces the whole file: an id left out is gone.
     await run(
       'todo',
-      '--android-app-id', 'com.example.todo',
-      '--out', 'out', '--force',
+      '--android-app-id',
+      'com.example.todo',
+      '--out',
+      'out',
+      '--force',
     );
     expect(await written()).not.toHaveProperty('ios');
     const [both, one] = stdout.mock.calls.map(([text]) =>

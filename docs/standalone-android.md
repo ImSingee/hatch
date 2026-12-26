@@ -27,11 +27,15 @@ platform holds no signing key and signs for nobody.
 - A link to this App opens here, with the scheme below; anything else of the
   instance opens in Hatch, or on the web when the phone has no Hatch. So does
   another App that this one opens. An `https` link opens in the browser.
-- After the App was renamed its links open here still, without a new build, once
-  this app has read the App from the instance again.
+- After the App's slug changed, links with the new one open here without a new
+  build, once this app has read the App from the instance again. Links with the
+  old one then go to Hatch, as another App may have it. The app's own widgets,
+  Live Activities and alarms open here in any case.
 - The App keeps running in the background until Android stops the app; then it
   starts anew.
-- With one widget the App offers, a placed "App Widget" shows it without asking.
+- With one widget the App offers, a placed "App widget" shows it without asking.
+- [Alarms](alarms.md) the App sets ring under this app's name and icon. The user
+  allows them here, apart from Hatch.
 - To sign in, the browser asks to approve "Hatch Mobile", not this app's name.
 - It always runs the platform UI it was built with, not the instance's newer one.
 - To Android it is another app than Hatch: with both on a phone each has its own
