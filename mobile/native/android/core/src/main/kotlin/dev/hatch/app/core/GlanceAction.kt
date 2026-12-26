@@ -74,18 +74,26 @@ sealed class GlanceActionSource {
 data class GlanceActionRequest(val appId: String, val actionId: String, val source: GlanceActionSource) {
     /** The host call the App answers with: `hatch.native.<capability>.actionDone`. */
     val doneCall: String
-        get() = "${HostBridge.NATIVE_PREFIX}${source.capability}.actionDone"
+        get() = doneCall(source.capability)
 
     /** What the engine adds to `host.params` for this tap. */
     fun engineParams(requestId: String): Map<String, Any> =
-        mapOf(
-            "surface" to SURFACE,
-            "glanceAction" to mapOf("requestId" to requestId, "actionId" to actionId, "source" to source.toParams()),
-        )
+        mapOf("surface" to SURFACE, "glanceAction" to payload(requestId))
+
+    /** The tap as the App reads it, in its engine's `host.params` or from [EVENT]. */
+    fun payload(requestId: String): Map<String, Any> = mapOf("requestId" to requestId, "actionId" to actionId, "source" to source.toParams())
 
     companion object {
         /** `host.params.surface` of an engine started for a tap. */
         const val SURFACE = "glance-action"
+
+        /** The event that brings a tap to an App that is open. */
+        const val EVENT = "hatch.glance-action"
+
+        /** The method of each glance capability that answers a tap. */
+        const val DONE = "actionDone"
+
+        fun doneCall(capability: String) = "${HostBridge.NATIVE_PREFIX}$capability.$DONE"
 
         private val ACTION_ID = Regex("^[a-z][a-z0-9._-]{0,63}$")
 
@@ -134,6 +142,12 @@ sealed class GlanceActionResult {
 
     /** The App did not answer in time. */
     object TimedOut : GlanceActionResult()
+
+    companion object {
+        /** The App's own answer to [request]. */
+        fun answered(request: GlanceActionRequest, ok: Boolean): GlanceActionResult =
+            if (ok) Ok else Failed(GlanceActionDispatcher.ACTION_FAILED, "The App could not do ${request.actionId}.")
+    }
 }
 
 /**
@@ -172,9 +186,7 @@ class GlanceActionDispatcher(
         runs.dispatch(HeadlessRun(request.appId, request.source.capability, request.doneCall, request::engineParams), timeoutMillis, ready) { outcome ->
             done(
                 when (outcome) {
-                    is HeadlessOutcome.Answered ->
-                        if (outcome.ok) GlanceActionResult.Ok
-                        else GlanceActionResult.Failed(ACTION_FAILED, "The App could not do ${request.actionId}.")
+                    is HeadlessOutcome.Answered -> GlanceActionResult.answered(request, outcome.ok)
                     is HeadlessOutcome.Failed -> GlanceActionResult.Failed(outcome.code, outcome.message)
                     is HeadlessOutcome.TimedOut -> GlanceActionResult.TimedOut
                 }

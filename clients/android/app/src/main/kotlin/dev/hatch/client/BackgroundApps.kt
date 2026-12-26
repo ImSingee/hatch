@@ -15,6 +15,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.await
 import dev.hatch.app.core.BackgroundTasks
+import dev.hatch.shell.AppEngine
 import dev.hatch.shell.BackgroundTaskApps
 import dev.hatch.shell.BackgroundTaskCalls
 import dev.hatch.shell.BackgroundTaskFiles
@@ -26,7 +27,6 @@ import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.GlanceTaps
 import dev.hatch.shell.InstanceAppSource
 import dev.hatch.shell.OpenAppTask
-import dev.hatch.shell.TaskEngine
 import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -65,12 +65,12 @@ class BackgroundApps(private val app: HatchApplication, private val shell: Shell
     // BackgroundTaskApps
 
     override suspend fun run(account: DeviceAccount, token: String, request: BackgroundTaskRequest): BackgroundTaskResult {
-        val engine = shell.taskEngine(account.origin, request.appId)
-        return shell.glances.taps.unlessTapped(account.origin, request.appId, open = engine is TaskEngine.Open) {
+        val engine = shell.appEngine(account.origin, request.appId)
+        return shell.glances.taps.unlessTapped(account.origin, request.appId, open = engine is AppEngine.Open) {
             when (engine) {
-                is TaskEngine.Open -> engine.runner.backgroundTask(request)
-                TaskEngine.Busy -> BackgroundTaskResult.SKIPPED
-                TaskEngine.Own -> shell.glances.headless.run(account, token, request)
+                is AppEngine.Open -> engine.runner.backgroundTask(request)
+                AppEngine.Starting -> BackgroundTaskResult.SKIPPED
+                AppEngine.None -> shell.glances.headless.run(account, token, request)
             }
         } ?: BackgroundTaskResult.SKIPPED
     }

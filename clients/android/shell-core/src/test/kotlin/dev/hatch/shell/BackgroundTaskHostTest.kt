@@ -506,7 +506,15 @@ class BackgroundTaskHostTest {
     fun `no task starts beside its App's tap, and a tap ends only one in an engine of its own`() = runTest {
         val gate = CompletableDeferred<Unit>()
         val order = mutableListOf<String>()
-        val taps = GlanceTaps({ _, _, _ -> gate.await().let { order.add("tap") }.let { GlanceActionResult.Ok } }, { currentTime })
+        val apps =
+            object : PlayedTapApps() {
+                override suspend fun windowless(origin: String, account: String, request: GlanceActionRequest): GlanceActionResult {
+                    gate.await()
+                    order += "tap"
+                    return GlanceActionResult.Ok
+                }
+            }
+        val taps = GlanceTaps(apps) { currentTime }
         suspend fun task(open: Boolean, app: String = "notes", body: suspend () -> Unit = {}) = taps.unlessTapped(ORIGIN, app, open) { body().also { order += "task" } }
         fun tap() = async { taps.run(ORIGIN, "u1", GlanceActionRequest("notes", "add", GlanceActionSource.Widget("w")), currentTime) }
 

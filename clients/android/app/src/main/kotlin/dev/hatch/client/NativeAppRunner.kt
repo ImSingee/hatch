@@ -13,6 +13,8 @@ import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.BackgroundTasks
 import dev.hatch.app.core.BridgeShell
 import dev.hatch.app.core.EngineSetup
+import dev.hatch.app.core.GlanceActionRequest
+import dev.hatch.app.core.GlanceActionResult
 import dev.hatch.app.core.HandOff
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostEvents
@@ -28,8 +30,10 @@ import dev.hatch.app.core.WidgetSurface
 import dev.hatch.app.core.cancelledBy
 import dev.hatch.shell.BackgroundTaskRequest
 import dev.hatch.shell.BackgroundTaskResult
+import dev.hatch.shell.GlanceTapCalls
 import dev.hatch.shell.HostContract
 import dev.hatch.shell.OpenAppTask
+import dev.hatch.shell.OpenAppTaps
 import dev.hatch.shell.RunningPackage
 import dev.hatch.shell.WidgetReport
 import dev.hatch.shell.WidgetUnits
@@ -126,6 +130,10 @@ class NativeAppRunner(
     /** The background task it runs. */
     private val task = OpenAppTask()
 
+    /** The glance taps it runs, and the capabilities it can answer them for. */
+    private val taps = OpenAppTaps()
+    private val tapCapabilities: Set<String>
+
     /** Whether the call this thread answers began while the App ran a task. */
     private val inTask = ThreadLocal<Boolean>()
 
@@ -144,6 +152,9 @@ class NativeAppRunner(
                     changes.lines(request, deadlineMillis, line)
             }
         val shown = Glances.offered(activity)
+        // A Desk widget's engine is not the App's: it runs neither its tasks nor its taps.
+        val glanceTaps = if (widget == null) shown.associateWith { GlanceTapCalls(it, taps) } else emptyMap()
+        tapCapabilities = glanceTaps.keys.filter(app.nativeGrants::holds).toSet()
         bridge =
             HostBridge(
                 origin,
@@ -153,7 +164,7 @@ class NativeAppRunner(
                 Bridge(),
                 offered = shown + shell.device.offered + if (widget == null) setOf(BackgroundTasks.CAPABILITY) else emptySet(),
                 capabilityHandlers =
-                    shell.device.handlers(::asksOnScreen) +
+                    shell.device.handlers(::asksOnScreen) + glanceTaps +
                         if (widget == null) mapOf(BackgroundTasks.CAPABILITY to shell.device.tasks(task)) else emptyMap(),
                 consent = NativeConsentGate(shell.device.consents, questions ?: NativeConsentPrompt.NEVER),
             )
@@ -273,6 +284,7 @@ class NativeAppRunner(
         questions?.end()
         task.end()
         waits.cancel()
+        taps.end()
         release(engine)
         // The engine closes the package it runs.
         engine.destroy()
@@ -296,6 +308,11 @@ class NativeAppRunner(
 
     override suspend fun backgroundTask(request: BackgroundTaskRequest): BackgroundTaskResult =
         if (token == null || widget != null) BackgroundTaskResult.SKIPPED else task.run(request) { engine.send(BackgroundTasks.EVENT, it) }
+
+    override fun takesGlanceActions(capability: String): Boolean = token != null && capability in tapCapabilities
+
+    override suspend fun glanceAction(request: GlanceActionRequest): GlanceActionResult =
+        if (takesGlanceActions(request.source.capability)) taps.run(request) { engine.send(GlanceActionRequest.EVENT, it) } else super.glanceAction(request)
 
     override fun widgetUnits(units: WidgetUnits) {
         if (token != null && widget != null) engine.send(HostEvents.WIDGET_UNITS, units.json)

@@ -29,7 +29,9 @@ import dev.hatch.shell.GlanceNotification
 import dev.hatch.shell.GlanceSurface
 import dev.hatch.shell.GlanceSync
 import dev.hatch.shell.GlanceSystem
+import dev.hatch.shell.GlanceTapApps
 import dev.hatch.shell.GlanceTaps
+import dev.hatch.shell.InstanceAppSource
 import dev.hatch.shell.InstanceGlanceSource
 import dev.hatch.shell.LatestSetting
 import dev.hatch.shell.NotificationAsk
@@ -51,10 +53,10 @@ import kotlinx.coroutines.withContext
  * 15 minutes at best while the app is closed ([GlanceRefreshWorker]).
  * On the main thread, but for [appCalled].
  */
-class Glances(private val app: HatchApplication, private val shell: Shell) : GlanceSystem {
+class Glances(private val app: HatchApplication, private val shell: Shell) : GlanceSystem, GlanceTapApps {
     private val notifications = GlanceNotifications(app)
     val headless = HeadlessApps(app, shell)
-    val taps = GlanceTaps(headless::act)
+    val taps = GlanceTaps(this)
 
     val host =
         GlanceHost(
@@ -146,6 +148,23 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
         headless.stop(origin)
         host.expired(origin)
     }
+
+    // GlanceTapApps
+
+    override fun session(origin: String) = shell.instances.session(origin)
+
+    override fun engine(origin: String, appId: String) = shell.appEngine(origin, appId)
+
+    override suspend fun started(origin: String, appId: String) = shell.appStarted(origin, appId)
+
+    override suspend fun describe(origin: String, token: String, appId: String) =
+        InstanceAppSource(origin, token, shell.transport, shell.network).describe(appId)
+
+    override fun refused(origin: String, token: String) = shell.sessionRefused(origin, token)
+
+    override fun locked() = locked(app)
+
+    override suspend fun windowless(origin: String, account: String, request: GlanceActionRequest) = headless.act(origin, account, request)
 
     // GlanceSystem
 
