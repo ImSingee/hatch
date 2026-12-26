@@ -29,7 +29,7 @@ sealed class GlanceWidgetView {
     data object Refused : GlanceWidgetView()
 
     /** Nothing to draw yet: not read, or the App has no layout under this id. */
-    data class Empty(val origin: String, val slug: String, val name: String) : GlanceWidgetView()
+    data class Empty(val origin: String, val appId: String, val slug: String, val name: String) : GlanceWidgetView()
 
     data class Shown(
         val origin: String,
@@ -117,6 +117,8 @@ class GlanceHost(
     private val now: () -> Long = System::currentTimeMillis,
     private val io: CoroutineContext = Dispatchers.IO,
     private val failed: (origin: String, error: Exception) -> Unit = { _, _ -> },
+    /** Whether this app is for the App at all: the one made for one App may hold what an earlier build, for another, left. */
+    private val own: (origin: String, appId: String) -> Boolean = { _, _ -> true },
 ) {
     /** One instance's glances. */
     private class Line {
@@ -159,15 +161,22 @@ class GlanceHost(
             // Only [expired] comes before this: the rest waits for it. A session may also have ended with the last
             // process, before that one cleared what it showed.
             val (ended, going) = kept.partition { line(it.origin).generation > 0 || session(it.origin) == null }
-            for (state in going) line(state.origin).state = state
+            val changed = ended.toMutableList()
+            for (state in going) {
+                val left = state.only { own(state.origin, it) }
+                line(state.origin).state = left
+                if (left == state) continue
+                changed += state
+                (system.shown(state.origin) - left.notifications.keys).forEach { system.cancel(state.origin, it) }
+            }
             for (state in ended) {
-                line(state.origin).state = state.emptied()
+                line(state.origin).state = state.emptied().only { own(state.origin, it) }
                 system.shown(state.origin).forEach { system.cancel(state.origin, it) }
             }
             publish()
             // The last process may have ended before a cleared widget was drawn again.
             (system.widgets() - views.value.keys).takeIf { it.isNotEmpty() }?.let(system::widgetsChanged)
-            for (state in ended) saveSoon(state.origin)
+            for (state in changed) saveSoon(state.origin)
         }
 
     /** What every placed widget draws, by the system's widget id; a widget that is absent has nothing chosen. */
@@ -629,7 +638,7 @@ class GlanceHost(
                     when {
                         user == null -> GlanceWidgetView.SignedOut(state.origin)
                         at.appId in state.refused -> GlanceWidgetView.Refused
-                        app == null || document == null -> GlanceWidgetView.Empty(state.origin, app?.slug ?: "", app?.name ?: "")
+                        app == null || document == null -> GlanceWidgetView.Empty(state.origin, at.appId, app?.slug ?: "", app?.name ?: "")
                         else -> GlanceWidgetView.Shown(state.origin, state.user, at.appId, app.slug, app.name, at.widgetId, document, state.surfaceOf(at.appId))
                     }
             }
@@ -689,10 +698,15 @@ class GlanceHost(
         /** The document of a widget view, null when this app cannot read it. */
         fun document(value: Map<*, *>): GlanceDocument? = runCatching { GlanceDocument.from(value) }.getOrNull()
 
-        /** The page that opens the App on its instance at the document's [route] (`docs/platform-ui-host.md`, "Links"). */
-        fun appPath(slug: String, route: String?): String? {
+        /**
+         * The page that opens the App on its instance at the document's
+         * [route] (`docs/platform-ui-host.md`, "Links"). It names the App by
+         * id too: the app made for one App then opens it whatever the App's
+         * slug is by now ([StandaloneLinks]).
+         */
+        fun appPath(appId: String, slug: String, route: String?): String? {
             if (slug.isEmpty()) return null
-            val path = "/app/$slug"
+            val path = "/app/$slug?appId=$appId"
             // A route a link cannot carry opens the App at its start.
             val fragment = route?.takeIf { it.length <= HatchLinks.MAX_FRAGMENT && !HatchLinks.hasForbidden(it) }?.trimStart('/')
             return if (fragment.isNullOrEmpty()) path else "$path#/$fragment"

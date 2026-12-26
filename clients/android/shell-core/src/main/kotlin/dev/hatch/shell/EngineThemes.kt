@@ -71,12 +71,14 @@ data class ThemeGround(val color: Int, val isDark: Boolean) {
  */
 class EngineThemes(
     private val origin: String,
+    /** The App the platform UI is drawn as: in the app made for one App. */
+    private val own: String?,
     private val client: InstanceClient,
     /** The account's own directory, which a sign-out takes away. */
     private val directory: File?,
     private val scope: CoroutineScope,
     private val token: () -> String?,
-    /** The user's own theme was read. */
+    /** The platform UI's theme was read. */
     private val ownRead: (NativeTheme) -> Unit,
     /** The theme of an App changed. */
     private val appChanged: (appId: String, NativeTheme) -> Unit,
@@ -113,7 +115,7 @@ class EngineThemes(
     }
 
     /** What an App is drawn on until it draws. */
-    fun ground(appId: String): ThemeGround = (current(appId) ?: current(null))?.ground ?: ThemeGround.BUILT_IN
+    fun ground(appId: String): ThemeGround = (current(appId) ?: current(own))?.ground ?: ThemeGround.BUILT_IN
 
     /**
      * The theme of an App: the one read last at once, which is why an App
@@ -127,10 +129,10 @@ class EngineThemes(
         return current(appId) ?: ownTheme()
     }
 
-    /** The user's own, once the newest read of it ended. */
+    /** The platform UI's, once the newest read of it ended. */
     suspend fun ownTheme(): NativeTheme? {
-        entries[null]?.read?.join()
-        return current(null)
+        entries[own]?.read?.join()
+        return current(own)
     }
 
     /** An App starts: its theme is read while its package is checked, once for all its widgets that start together. */
@@ -145,10 +147,10 @@ class EngineThemes(
         if (appId != null && current(appId) == null) startsApp(appId)
     }
 
-    /** Reads the user's theme and those of [apps]. The platform UI hears of its own even if it is the same ([always]): it asked. */
+    /** Reads the platform UI's theme and those of [apps]. The platform UI hears of its own even if it is the same ([always]): it asked. */
     fun refresh(apps: Set<String>, always: Boolean) {
-        read(null, always)
-        for (app in apps) read(app)
+        read(own, always)
+        for (app in apps) if (app != own) read(app)
     }
 
     fun stop() {
@@ -188,14 +190,14 @@ class EngineThemes(
         val changed = current(appId) != theme
         entry(appId).theme = theme
         if (changed) save(appId, theme)
-        if (appId == null || appId == shown) tellGround()
-        if (appId == null && (changed || always)) ownRead(theme)
+        if (appId == own || appId == shown) tellGround()
+        if (appId == own && (changed || always)) ownRead(theme)
         if (appId != null && changed) appChanged(appId, theme)
     }
 
     /** Tells what the bars lie on now, if a theme says. */
-    private fun tellGround() {
-        (shown?.let(::current) ?: current(null))?.let { groundRead(it.ground) }
+    internal fun tellGround() {
+        (shown?.let(::current) ?: current(own))?.let { groundRead(it.ground) }
     }
 
     private fun file(appId: String?): File? =

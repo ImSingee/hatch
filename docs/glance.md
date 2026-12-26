@@ -553,7 +553,7 @@ user to sign in.
   and drops the document.
 - A tap outside a button opens
   `<scheme>://app/<slug>?instance=<origin>#<route>`, like any other Hatch
-  link. In an iPhone app made for one App it has `&appId=<id>` too, so it opens
+  link. In a phone app made for one App it has `&appId=<id>` too, so it opens
   there also when iOS drew it before the App was renamed.
 
 ### Lock Screen widgets

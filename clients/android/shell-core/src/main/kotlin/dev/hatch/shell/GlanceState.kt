@@ -62,6 +62,17 @@ data class GlanceState(
     /** This without anything an App sent: what stays once the session ended without a sign-out. */
     fun emptied() = GlanceState(origin, user, placements)
 
+    /** This without anything of an App that is not [own]. */
+    fun only(own: (appId: String) -> Boolean) =
+        copy(
+            placements = placements.filterValues { own(it.appId) },
+            apps = apps.filterKeys(own),
+            refused = refused.filter(own).toSet(),
+            notifications = notifications.filterValues { own(it.appId) },
+            activityApps = activityApps.filter(own).toSet(),
+            declared = declared.filterKeys(own),
+        )
+
     fun json(): Map<String, Any?> =
         mapOf(
             "version" to VERSION,

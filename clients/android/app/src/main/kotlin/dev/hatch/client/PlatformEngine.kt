@@ -155,6 +155,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
             BuildConfig.VERSION_NAME,
             shell.scope,
             shell.announcements,
+            shell.standalone?.links,
             (role as? Role.SignedIn)?.let { (origin) -> shell.instances.session(origin)?.let { (_, user) -> accountDirectory(origin, user) } },
         )
 
@@ -199,7 +200,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
         view.setStorageDirectory(storage)
         view.setCacheOptions(NshCacheOptions.builder().location(BuiltInPlatformUi.cache(context, role)).build())
         // Set before the bundle loads: its own capabilities.json never widens it.
-        check(view.setGrantedCapabilities(PlatformGrant.narrowed(grant, role, host.implemented))) { "NSH refused the grant." }
+        check(view.setGrantedCapabilities(PlatformGrant.narrowed(grant, role, host.implemented, shell.standalone != null))) { "NSH refused the grant." }
         for (call in host.handled) {
             view.handle(call.wire) { data, reply ->
                 shell.scope.launch {
@@ -275,6 +276,8 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                 closed = { id, reason -> send(HostEvent.AppsClosed.wire, mapOf("sessionId" to id, "reason" to reason)) },
                 send = ::send,
                 now = SystemClock::elapsedRealtime,
+                stays = shell.standalone != null,
+                leaves = { slug, route -> shell.standalone?.links?.leaves(slug, route) == true },
             )
         launcher.themes = host.themes
         sessions.setAppActive(shell.inForeground)

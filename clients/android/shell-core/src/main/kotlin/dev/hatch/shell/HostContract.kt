@@ -67,7 +67,6 @@ object HostContract {
             Capability.Links,
             Capability.Downloads,
             Capability.Pages,
-            Capability.Commands,
             Capability.Standalone,
             Capability.MenuBar,
         )
@@ -112,7 +111,7 @@ enum class Capability(val wire: String) {
     Announcements("announcements"),
     /** 1.10: `apps.open` takes a page of the instance ([InstancePages]). */
     Pages("pages"),
-    /** The host sends `hatch.host.command` for what the user chose in the app's menu. A phone has none. */
+    /** The host sends `hatch.host.command`: here for the shortcuts of the icon of an app made for one App, signed out too. */
     Commands("commands"),
     /** The host makes an application of one App. A phone does not. */
     Standalone("standalone"),
@@ -189,6 +188,8 @@ enum class HostEvent(val wire: String) {
     WindowChanged("hatch.host.window.changed"),
     /** The announcements to show now ([AnnouncementFeed]). */
     AnnouncementsChanged("hatch.host.announcements.changed"),
+    /** What the user chose outside the engine ([Capability.Commands]). */
+    Command("hatch.host.command"),
     /** `@hatch/ui`'s theme event, as every App gets it. */
     Theme("hatch.theme"),
 }

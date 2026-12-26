@@ -49,7 +49,7 @@ class EngineThemesTest {
     }
 
     /** An engine on the instance, as the app starts one. */
-    private fun TestScope.engine(): PlatformEngineHost {
+    private fun TestScope.engine(standalone: StandaloneLinks? = null): PlatformEngineHost {
         val storage = MemoryStorage()
         val user = mapOf("id" to "u1", "name" to "Avery", "email" to null)
         val saved = mapOf("origin" to ORIGIN, "user" to user, "expired" to false)
@@ -60,7 +60,7 @@ class EngineThemesTest {
         sessions = AppSessions(launcher, 3, backgroundScope, closed = { _, _ -> }, send = { _, _ -> }, now = { 0 })
         val engine =
             PlatformEngineHost(
-                Role.SignedIn(ORIGIN), instances, InstanceClient(http), events, services, "1.0", backgroundScope, accountDirectory = directory)
+                Role.SignedIn(ORIGIN), instances, InstanceClient(http), events, services, "1.0", backgroundScope, standalone = standalone, accountDirectory = directory)
         engine.apps = sessions
         engine.start()
         return engine
@@ -177,5 +177,28 @@ class EngineThemesTest {
 
     private companion object {
         const val ORIGIN = PlayedInstance.ORIGIN
+    }
+
+    /** The app made for one App, its own screens included. */
+    @Test
+    fun theAppMadeForOneAppIsDrawnInItsTheme() = runTest {
+        served["a1"] = "#101418"
+        val slug =
+            object : SlugStore {
+                override fun read(): String? = null
+
+                override fun write(value: String) = Unit
+            }
+        val links = StandaloneLinks(StandaloneApp(ORIGIN, "a1", "todo", "To do"), slug)
+        val first = engine(links)
+        runCurrent()
+        assertEquals(listOf(true), services.grounds.map { it.isDark })
+        assertEquals(listOf("a1"), reads)
+        first.stop()
+        // The next launch is dark before anything answered.
+        services.grounds.clear()
+        val second = engine(links)
+        assertEquals(listOf(true), services.grounds.map { it.isDark })
+        assertFalse(HostCall.ThemeShown in second.handled)
     }
 }
