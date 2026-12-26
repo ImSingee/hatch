@@ -29,11 +29,14 @@ struct AlarmFiles {
     struct Damaged: Error { let file: URL }
 
     private struct Book: Codable {
-        /// One entry that does not parse loses no other.
+        /// One entry that does not parse, or that no App could have set,
+        /// loses no other.
         struct Entry: Codable {
             let alarm: KeptAlarm?
             init(_ alarm: KeptAlarm) { self.alarm = alarm }
-            init(from decoder: Decoder) throws { alarm = try? KeptAlarm(from: decoder) }
+            init(from decoder: Decoder) throws {
+                alarm = (try? KeptAlarm(from: decoder)).flatMap { $0.record.isSound ? $0 : nil }
+            }
             func encode(to encoder: Encoder) throws { try alarm?.encode(to: encoder) }
         }
         let origin: String

@@ -157,6 +157,8 @@ final class AppLauncher: AppSessionLauncher {
         guard let package = opened.package.handle as? NshPackage else {
             throw AppOpenFailure(AppOpenFailure.untrustedPackage, "The package was not opened by NSH.")
         }
+        // Deployed anew since it was described: another grant, maybe.
+        if opened.app != app { await described(opened.app) }
         try Task.checkCancellation()
         let client = client
         let shell = NativeAppRunner.Shell(

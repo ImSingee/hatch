@@ -79,7 +79,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
                     guard standalone == nil || standalone?.app.id == appId else { return false }
                     return consents(account).stands(appId: appId, capability: Alarm.capability, scope: [:])
                 },
-                signingOut: { [instances] in instances.interruptedSignOuts.contains($0) },
+                signedOut: { [instances] in instances.signedOutOrigins.contains($0) },
                 failed: { Self.log.error("alarms: \(String(describing: $0), privacy: .public)") }))
         system.watch { [weak host] in await host?.settle() }
         return host

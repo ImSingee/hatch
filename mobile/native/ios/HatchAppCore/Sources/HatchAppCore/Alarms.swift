@@ -5,6 +5,8 @@ import Foundation
 public struct Alarm: Codable, Equatable, Sendable {
     public static let capability = "alarm"
     static let maxTitleLength = 80
+    /// Up to the largest whole number JavaScript holds exactly.
+    static let moments = 0...9_007_199_254_740_991
 
     /// The App's own name for it.
     public let id: String
@@ -54,8 +56,7 @@ public struct Alarm: Codable, Equatable, Sendable {
         }
         var at: Int?
         if let value = given("at") {
-            // The largest whole number JavaScript holds exactly.
-            guard let moment = whole(value), (0...9_007_199_254_740_991).contains(moment) else {
+            guard let moment = whole(value), moments.contains(moment) else {
                 throw wrong("An alarm's at is a time in Unix milliseconds.")
             }
             at = moment
@@ -116,6 +117,13 @@ public struct AlarmRecord: Codable, Equatable, Sendable {
         self.alarm = alarm
         self.next = next
         self.day = day
+    }
+
+    /// Whether it is one that `first` or `settle` could have made: of a
+    /// record read from a file, any other is damaged.
+    public var isSound: Bool {
+        let isDay = day.map { $0.utf8.count == 10 && $0.split(separator: "-").compactMap { Int($0) }.count == 3 } ?? true
+        return isDay && Alarm.moments.contains(next) && (try? Alarm.read(alarm.json)) == alarm
     }
 
     /// The alarm as an App reads it.
