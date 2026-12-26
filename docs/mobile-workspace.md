@@ -22,9 +22,10 @@ The response contains:
   per-user resource ownership.
 
 The phone clients (`clients/ios`, `clients/android`) run the platform UI
-(`docs/platform-ui-host.md`), which reads this workspace. The pages under
-`/mobile/` below serve the phone app of 0.1.7 and earlier, which stays
-installed on phones.
+(`docs/platform-ui-host.md`), which reads this workspace and shows a widget
+through `/mobile/widget/:dashboardId/:placementId`. The dashboard canvas below
+(`/mobile/dashboard/:dashboardId`) is what the phone app of 0.1.7 and earlier
+shows; it stays for the phones that still run it.
 
 ## App icons
 
