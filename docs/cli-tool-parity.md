@@ -678,6 +678,17 @@ revoking. The second gate of sensitive capabilities, each device user's
 consent, is kept on the device and changed only in the shell's settings: it is
 bound to the device, so it has no CLI command. No Agent Tool is added.
 
+## App actions: CLI only, no Agent Tool
+
+`hatch app actions [<app>]` calls `AppService/ListAppActions`, the list the
+clients read ([app-actions.md](app-actions.md)), with every field and paged.
+There is no Web UI for it. Actions change only with a deployment, so there is
+nothing to write; the capability is granted with `hatch app native grant`.
+Running an action is bound to the device: it runs the App's own frontend code
+in the client, which the platform has no copy of to run. The backend method a
+handler calls is reached with `hatch app invoke backend`. No Agent Tool is
+added.
+
 ## App widgets, menu bar item and Live Activities: CLI only, no Agent Tool
 
 `hatch app glance widgets|menu-bar|activities|end` calls

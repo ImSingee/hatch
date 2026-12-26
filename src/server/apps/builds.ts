@@ -45,6 +45,7 @@ import {
 } from './deploy';
 import { appDeployLock } from './deploy-lock';
 import { BuildPackageError, finalizeBuild } from './finalize';
+import { manifestWarnings } from './manifest';
 import { checkoutAppCommit, resolveDeployCommit } from './git';
 import { COMMIT_NOT_ON_MASTER_ERROR } from '../source-git';
 import { evaluateAppSourceManifest } from '../../app-build/produce';
@@ -1013,6 +1014,13 @@ export async function acceptArtifact(
           .update(schema.appBuilds)
           .set({ buildMetadata: { tooling } as unknown as JsonObject })
           .where(eq(schema.appBuilds.id, row.id));
+        for (const warning of manifestWarnings(result.normalized)) {
+          await appendBuildLogQuietly(
+            row.id,
+            'platform',
+            `Warning: ${warning}`,
+          );
+        }
         // A local build streamed nothing here; its package carries the log.
         if (row.mode === 'local' && result.log) {
           await appendBuildLogQuietly(row.id, 'build', result.log);

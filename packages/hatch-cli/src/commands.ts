@@ -335,6 +335,13 @@ const definitions: readonly CliCommandDefinition[] = [
       "Revoke a native capability's grant; a capability without one is left as it is. Side effect: native shells stop giving the App the capability the next time they start it (open it while it is not running, or reload it); an App already running keeps it until then. Prints the App's capabilities.",
   },
   {
+    path: ['app', 'actions'],
+    usage:
+      'app actions [<id-or-slug>] [--limit <1-100>] [--cursor <next-cursor>] [--json]',
+    description:
+      "List the actions Apps offer in Siri, Shortcuts and behind the Hatch icon on Android (app.actions in the manifest), of every App that offers some, in App id order, or of one App: each action's name, title, icon and inputs (name, type text, number, date or choice, title, ask, options, default). default null means that the user is asked for the value; a date's default now is the time of the run. An App is listed while its live deployment declares actions, its actions native capability is granted and it is not archived; otherwise it is left out. Pages hold --limit Apps (default 50); pass the printed nextCursor as --cursor for the next page. Read-only: a deploy or rollback changes them. This command does not run an action, which only a device does.",
+  },
+  {
     path: ['app', 'glance', 'widgets'],
     usage:
       'app glance widgets <id-or-slug> [--limit <1-100>] [--cursor <next-cursor>] [--json]',

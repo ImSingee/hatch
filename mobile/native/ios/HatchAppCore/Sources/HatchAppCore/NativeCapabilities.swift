@@ -19,7 +19,7 @@ public enum NativeCapabilities {
         "fullscreen",
         "widget",
         "device-http",
-        "siri",
+        "actions",
         "alarm",
         "health",
     ]
