@@ -161,7 +161,11 @@ export function createSelecting(
       rows
         .order()
         .slice(from, to)
-        .map((key) => shownText(shown.get(key), rows.textOf(key)));
+        .map((key) =>
+          rows.grows(key)
+            ? rows.textOf(key)
+            : shownText(shown.get(key), rows.textOf(key)),
+        );
     return (
       all
         ? between(0, now.last + 1)
@@ -300,14 +304,7 @@ export function createSelecting(
   // The browser's menu offers Copy only for a selection of its own, and Paste
   // for a caret in a field.
   on('contextmenu', ({ target }) => {
-    const [row] = rows.shown().values();
-    if (
-      row &&
-      target instanceof Element &&
-      listOf(row).contains(target) &&
-      !target.closest(FIELD) &&
-      !inField()
-    )
+    if (!inField() && !(target instanceof Element && target.closest(FIELD)))
       handOver();
   });
   // A field shows what is selected in it.

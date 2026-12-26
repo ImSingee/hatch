@@ -355,8 +355,6 @@ test('a menu over a field leaves its caret, one over the chat offers Copy', asyn
   document.execCommand('insertText', false, ' more');
   expect(field.value).toContain(' more');
   field.blur();
-  menu(document.body);
-  expect(getSelection()!.toString()).not.toContain(TEXTS.m12);
   menu(rowOf('m12'));
   expect(getSelection()!.toString()).toContain(TEXTS.m12);
 });
@@ -394,6 +392,14 @@ test('a copy has what the rows show, also what came after the press', async () =
   expect(copied()).toBe(
     `text of m11 and more\n\n${TEXTS.m12}\nits output\nand more\n\n${TEXTS.m14}`,
   );
+});
+
+test('a reply being written is copied as the UI says it, a little behind', async () => {
+  mouse('pointerdown', 'm12');
+  rowOf('m14').innerHTML = '<b>a</b> <b>b</b> and more words by now';
+  view.setProp('live', { m14: 'a\tb and' });
+  expect(selectAll()).toBe(true);
+  expect(copied()).toContain('a\tb and\n\n');
 });
 
 test('what lies under a dialog is neither found nor copied', async () => {

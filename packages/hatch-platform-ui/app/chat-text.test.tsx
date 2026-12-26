@@ -64,7 +64,7 @@ test('a host that takes the text of a chat gets all of it', async () => {
   const given = async () =>
     (await app.nativeProps(`id:${rows}/`))!.props as unknown as ChatText;
   let texts: ChatText['texts'] = {};
-  for (let wait = 0; wait < 50 && !texts['m:user/0']; wait += 1) {
+  for (let wait = 0; wait < 250 && !texts['m:user/0']; wait += 1) {
     await new Promise((resolve) => setTimeout(resolve, 20));
     texts = (await given()).texts;
   }

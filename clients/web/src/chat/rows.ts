@@ -35,6 +35,8 @@ export function createRows() {
     order: () => order,
     indexOf: (key: string) => index.get(key),
     textOf: (key: string) => live[key] ?? texts[key] ?? '',
+    /** Whether the message still changes: its row is ahead of its text. */
+    grows: (key: string) => key in live,
     /** The rows in the page, by key. */
     shown(): Map<string, HTMLElement> {
       const rows = new Map<string, HTMLElement>();

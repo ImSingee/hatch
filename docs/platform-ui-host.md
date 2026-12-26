@@ -1592,7 +1592,8 @@ The limits of the web host (`clients/web/src/chat`):
 
 - What only the row shows is copied while the row is in the page, and found
   only there: what an opened step holds, and of a question the card's title,
-  "Other" and the answers.
+  "Other" and the answers. Of steps that still run, their lines alone are
+  copied.
 - A selection over several messages that starts or ends in a reply still
   being written goes when the reply is saved, as its row gets another key.
   Select all stays.
