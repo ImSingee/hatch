@@ -13,9 +13,10 @@ use crate::apps::packages::describe;
 use crate::apps::{OpenFailure, is_app_id};
 use crate::contract::{STANDALONE_CREATE, STANDALONE_GET, STANDALONE_OPEN};
 use crate::links::{self, Link};
-use crate::standalone::StandaloneApp;
+use crate::standalone::{LastSlug, StandaloneApp};
 use crate::store::Session;
 use serde_json::{Value, json};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 /// The codes `standalone.create` and `standalone.remove` add to those of
@@ -37,11 +38,14 @@ fn refused(trouble: Trouble) -> Value {
 }
 
 impl<S: Shell> Host<S> {
-    /// Saves the App's instance, the only one this application has. Before
-    /// [`Self::launch`].
-    pub fn keep_to_the_app(&self) {
+    /// Saves the App's instance, the only one this application has, and
+    /// keeps the App's slug in `slug_file`. Before [`Self::launch`] and any
+    /// link.
+    pub fn keep_to_the_app(&self, slug_file: PathBuf) {
         let Some(app) = &self.info.app else { return };
         let mut state = self.state();
+        state.last_slug = LastSlug::read(&slug_file, app);
+        let _ = self.slug_file.set(slug_file);
         if !state.store.contains(&app.origin)
             && let Err(why) = state.store.add(&app.origin)
         {
@@ -182,7 +186,7 @@ impl<S: Shell> Host<S> {
     /// (what brings an app to the front) nowhere, anything else in Hatch.
     pub(super) fn open_for_app(self: &Arc<Self>, app: &StandaloneApp, link: Link) {
         let mut state = self.state();
-        if app.opens(&link, state.app_slug.as_deref()) {
+        if app.opens(&link, state.slug_now()) {
             if state.app_slug.is_none() {
                 state.guessed = Some(link.clone());
             }
@@ -199,13 +203,18 @@ impl<S: Shell> Host<S> {
     }
 
     /// The UI opens the App, whose slug is `slug` now. A link that was taken
-    /// for it under the slug the application was made with may turn out to
-    /// be another App's, which has that slug since: Hatch opens it, and the
-    /// UI leaves its route alone.
+    /// for it under a slug it had before may turn out to be another App's,
+    /// which has that slug since: Hatch opens it, and the UI leaves its
+    /// route alone.
     pub(super) fn app_is_now(self: &Arc<Self>, app: &StandaloneApp, slug: &str) {
         let guessed = {
             let mut state = self.state();
-            state.app_slug = Some(slug.to_owned());
+            let known = state.app_slug.replace(slug.to_owned());
+            if known.or(state.last_slug.take()).as_deref() != Some(slug)
+                && let Some(file) = self.slug_file.get()
+            {
+                LastSlug::of(app, slug).write(file);
+            }
             state.guessed.take()
         };
         if let Some(link) = guessed.filter(|link| !app.opens(link, Some(slug))) {
@@ -232,7 +241,7 @@ impl<S: Shell> Host<S> {
             },
         };
         let home = link("");
-        if app.opens(&home, self.state().app_slug.as_deref()) {
+        if app.opens(&home, self.state().slug_now()) {
             return false;
         }
         // A route no link can carry gives way to the App's home.

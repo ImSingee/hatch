@@ -723,6 +723,8 @@ Mac that draws them all; the CLI reads one App's, with every field, and
 
 Whether a Mac hides an App's menu bar item is kept on that Mac and changed
 only there: it is bound to the device, so it has no RPC and no CLI command.
+So is whether Hatch opens when the user logs in to that Mac
+(`hatch.host.menuBar.*`, `docs/platform-ui-host.md`).
 
 Two operations are named exceptions, bound to the caller's native login
 session: `NotificationService/RegisterGlanceTokens` (the device's Live

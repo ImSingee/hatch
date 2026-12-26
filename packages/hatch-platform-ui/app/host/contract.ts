@@ -14,7 +14,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 17;
+export const HOST_CONTRACT_MINOR = 18;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -85,6 +85,12 @@ export const HOST_CALLS = {
   standaloneOpen: 'hatch.host.standalone.open',
   /** Ends its session and deletes it with its data. */
   standaloneRemove: 'hatch.host.standalone.remove',
+  /** The Apps' items in this computer's menu bar. */
+  menuBarGet: 'hatch.host.menuBar.get',
+  /** Shows or hides one of them. */
+  menuBarSet: 'hatch.host.menuBar.set',
+  /** Whether the system opens the app when the user logs in. */
+  menuBarOpenAtLogin: 'hatch.host.menuBar.openAtLogin',
 } as const;
 
 /** The events of version 1 (`host.on`). */
@@ -121,6 +127,8 @@ export const HOST_EVENTS = {
   /** In a signed-in engine: the user chose a command of the app's
    * menu that is about what the UI shows. */
   command: 'hatch.host.command',
+  /** What `menuBar.get` answers may have changed. */
+  menuBarChanged: 'hatch.host.menuBar.changed',
 } as const;
 
 /** Calls `@hatch/ui` makes on its own (`docs/app-native-runtime.md`): the
@@ -211,7 +219,10 @@ export type HostCapability =
   | 'commands'
   /** The host makes an application of one App on this computer: it answers
    * `standalone.get`, `create`, `open` and `remove`. */
-  | 'standalone';
+  | 'standalone'
+  /** The host shows Apps' items in the menu bar: it answers `menuBar.get`,
+   * `set` and `openAtLogin`, and sends `menuBar.changed`. */
+  | 'menuBar';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -236,6 +247,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'pages',
   'commands',
   'standalone',
+  'menuBar',
 ];
 
 /** What the UI sends with `hello`. */
@@ -407,6 +419,32 @@ export type StandaloneOpenResponse = { opened: boolean };
 export type StandaloneRemoveResponse =
   | { signedOut: boolean }
   | { error: StandaloneError };
+
+/** `menuBar.set`: the App, of the instance the UI is signed in to. */
+export type MenuBarSetRequest = { appId: string; shown: boolean };
+export type MenuBarOpenAtLoginRequest = { open: boolean };
+/** An App that may have an item and sent one. `shown`: the user has not
+ * hidden it on this computer. `fits` is false for one that shows once
+ * another leaves: the host draws only so many. `elsewhere`: the App's own
+ * application runs and has the item, so `shown` counts once it has quit. */
+export type MenuBarApp = {
+  appId: string;
+  name: string;
+  shown: boolean;
+  fits: boolean;
+  elsewhere: boolean;
+};
+/** What every `menuBar.*` call answers. `items` is `null` until the host read
+ * them from the instance, `openAtLogin` where the host offers no such
+ * setting; `needsApproval` waits for the user in the system's settings. */
+export type MenuBarState = {
+  items: MenuBarApp[] | null;
+  openAtLogin: 'off' | 'on' | 'needsApproval' | null;
+};
+/** `menuBar.openAtLogin` was refused: `not_offered` or `failed`. */
+export type MenuBarOpenAtLoginResponse =
+  | MenuBarState
+  | { error: { code: string; message: string } };
 
 /** `apps.attach`: shows a running App session in the view the UI names:
  * the `viewId` of a `HatchAppSurface` native component the UI renders
@@ -868,6 +906,8 @@ export function readAppsAttach(value: unknown): AppsAttachResponse {
   return { attached: value.attached };
 }
 
+const OPEN_AT_LOGIN = ['off', 'on', 'needsApproval'] as const;
+
 /** Reads `standalone.get`'s answer. */
 export function readStandaloneGet(value: unknown): StandaloneGetResponse {
   if (!record(value) || typeof value.made !== 'boolean')
@@ -899,6 +939,40 @@ export function readStandaloneRemove(value: unknown): StandaloneRemoveResponse {
   if (typeof value.signedOut !== 'boolean')
     throw invalid('standalone.remove answer');
   return { signedOut: value.signedOut };
+}
+
+/** Reads the answer of `menuBar.get` and `menuBar.set`. */
+export function readMenuBar(value: unknown): MenuBarState {
+  if (!record(value) || !(value.items === null || Array.isArray(value.items)))
+    throw invalid('menuBar answer');
+  const items: unknown[] | null = value.items;
+  return {
+    items:
+      items &&
+      items.map((item) => {
+        if (
+          !record(item) ||
+          !text(item.appId, 200) ||
+          !text(item.name, 1000) ||
+          typeof item.shown !== 'boolean' ||
+          typeof item.fits !== 'boolean' ||
+          typeof item.elsewhere !== 'boolean'
+        )
+          throw invalid('menuBar answer');
+        const { appId, name, shown, fits, elsewhere } = item;
+        return { appId, name, shown, fits, elsewhere };
+      }),
+    openAtLogin:
+      OPEN_AT_LOGIN.find((known) => known === value.openAtLogin) ?? null,
+  };
+}
+
+/** Reads `menuBar.openAtLogin`'s answer. */
+export function readMenuBarOpenAtLogin(
+  value: unknown,
+): MenuBarOpenAtLoginResponse {
+  const error = record(value) ? readError(value, 'menuBar.openAtLogin') : null;
+  return error ? { error } : readMenuBar(value);
 }
 
 /** Reads `apps.closed`'s payload; `null` when it names no session. */

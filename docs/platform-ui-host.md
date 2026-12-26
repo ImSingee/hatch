@@ -21,20 +21,20 @@ validators are in `app/host/contract.ts`; keep the two in step.
 
 ## Layout
 
-| Path                        | What it is                                                                                                                                                         |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `app/main.tsx`              | The built-in bundle: connects to the native host over `hatch.host.*` (`app/host/bridge.ts`).                                                                       |
-| `app/dev.tsx`               | The dev harness: the same screens with a mock host (`app/dev/`) that keeps instances and signs in to them as a host does.                                          |
-| `app/host/`                 | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                                                                 |
-| `app/core/`                 | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.                                                   |
-| `app/screens/`              | `Root` (host and sign-in state, the sections), `Instances` (the picker), `Desk`, `Agent`, `Chat`, `Apps`, `AppDetails`, `Notifications`, `Me`, `Standalone`.       |
-| `locales/`                  | `en.json` (source) and `zh-CN.json`, loaded with `nsh/i18n`.                                                                                                       |
-| `scripts/prepare.ts`        | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored).                                     |
-| `scripts/dev-sign-in.ts`    | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                                                            |
-| `scripts/identity.ts`       | The package's NSH id and the version string that signs its host contract (see "The instance's package").                                                           |
-| `announcement-vectors.json` | Answers of the central server signed with test keys, and what a host makes of each (`docs/central-server-protocol.md`).                                            |
-| `page-vectors.json`         | Addresses of an instance and what each is to a page of it that shows inside the app (see "Pages of the instance"); the UI's tests and every native host read them. |
-| `origin-vectors.json`       | Addresses and the origin each names (or `null`), as `instanceOrigin` writes them; the UI's tests and every native host read them.                                  |
+| Path                        | What it is                                                                                                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app/main.tsx`              | The built-in bundle: connects to the native host over `hatch.host.*` (`app/host/bridge.ts`).                                                                                    |
+| `app/dev.tsx`               | The dev harness: the same screens with a mock host (`app/dev/`) that keeps instances and signs in to them as a host does.                                                       |
+| `app/host/`                 | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                                                                              |
+| `app/core/`                 | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.                                                                |
+| `app/screens/`              | `Root` (host and sign-in state, the sections), `Instances` (the picker), `Desk`, `Agent`, `Chat`, `Apps`, `AppDetails`, `Notifications`, `Me`, `MenuBarSettings`, `Standalone`. |
+| `locales/`                  | `en.json` (source) and `zh-CN.json`, loaded with `nsh/i18n`.                                                                                                                    |
+| `scripts/prepare.ts`        | Lays the root out for NSH: `@hatch/ui` from `sdk-internal/ui/src`, `nsh.json` and `app/tsconfig.json` (generated, gitignored).                                                  |
+| `scripts/dev-sign-in.ts`    | Signs the harness in and writes `app/dev/instance.gen.ts` (gitignored).                                                                                                         |
+| `scripts/identity.ts`       | The package's NSH id and the version string that signs its host contract (see "The instance's package").                                                                        |
+| `announcement-vectors.json` | Answers of the central server signed with test keys, and what a host makes of each (`docs/central-server-protocol.md`).                                                         |
+| `page-vectors.json`         | Addresses of an instance and what each is to a page of it that shows inside the app (see "Pages of the instance"); the UI's tests and every native host read them.              |
+| `origin-vectors.json`       | Addresses and the origin each names (or `null`), as `instanceOrigin` writes them; the UI's tests and every native host read them.                                               |
 
 The package is an NSH app root, not a pnpm workspace member. Each entry
 picks its host adapter, so the harness's credential code never reaches the
@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 17** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 18** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -220,7 +220,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 17 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 18 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1418,8 +1418,9 @@ sections, no list, no Desk.
   `apps.open` for any other App, and lists neither `pages` nor `widgets`.
 - **Links** (`link.open`) and `apps.navigate` name only this App: the host
   hands every other address of the instance to Hatch itself. It learns the
-  App's slug from `apps.open`. A link before the first one may have the slug
-  in `app`, which another App may have taken since a rename: the UI opens a
+  App's slug from `apps.open` and keeps it for the next start. A link before
+  the first one has the slug kept, or the one in `app`, which another App may
+  have taken since a rename: the UI opens a
   link's route only when its slug is the one the instance lists for the App,
   and the host then hands the link to Hatch. An App that runs starts again for
   a link to another page than it was opened at, as in Hatch's Apps section.
@@ -1498,6 +1499,73 @@ its library and in its own place), and an application of one App never does.
   expires or the user ends it, as after signing out of Hatch offline.
 - These calls answer after the instance did, and after an application that
   runs has quit: the UI waits two minutes for `create` and `remove`.
+
+#### The menu bar: `hatch.host.menuBar.*` (capability `menuBar`)
+
+On macOS Hatch draws the Apps' items in the menu bar (`docs/glance.md`, "The
+macOS menu bar"), of the instance its signed-in engine runs in. The host reads
+them, draws them and runs their actions itself; the UI has only the page where
+the user chooses which show on this Mac (Me, "Menu bar").
+
+```ts
+// hatch.host.menuBar.get
+null
+// hatch.host.menuBar.set: shows or hides an App's item on this Mac.
+{ appId: string; shown: boolean }
+// hatch.host.menuBar.openAtLogin
+{ open: boolean }
+// Each answers what is true now:
+{
+  // Every App that is granted `menu-bar` and sent an item, those granted
+  // first first. null: not read from the instance yet.
+  items: {
+    appId: string;
+    name: string;
+    shown: boolean; // The user has not hidden it here.
+    fits: boolean; // false: it shows once another leaves (12 are drawn).
+    elsewhere: boolean; // The App's own application runs and has the item.
+  }[] | null;
+  // null: this copy of the app cannot open at login, and the UI does not
+  // offer it.
+  openAtLogin: 'off' | 'on' | 'needsApproval' | null;
+}
+// openAtLogin only, when nothing was changed:
+| { error: { code: 'not_offered' | 'failed'; message: string } }
+```
+
+- **Which show.** An item shows once the App is granted `menu-bar` and sent
+  one, until the user hides it: here, with "Hide from Menu Bar" in its menu, or
+  by dragging it out of the bar with Command held. An item the system takes out
+  (macOS 26 does so to all of an app's when "Allow in Menu Bar" is turned off in
+  System Settings) is not hidden: it asks to show again whenever the user goes
+  to another app. The choice is kept on the Mac, per instance, account and App,
+  over a sign-out; removing the instance forgets it.
+- **How it follows.** Over the connection of the notifications, whether or not
+  the system shows those: the host reads the list when it connects and after
+  `menu-bar.updated`, `apps.updated` and `app.deployment.activated`. When the
+  instance does not answer, the items stay with a "Not connected" row. They go
+  at once on a sign-out, a refused session, a switch or a removal.
+- **`hatch.host.menuBar.changed`** (no payload) says that `get` may answer
+  something else: also when the app comes to the front and opening at login was
+  changed in System Settings meanwhile.
+- **An action** goes to the App's own engine when it runs, on screen or not,
+  else to an engine without a window; a row with a route opens the App in the
+  window. "Taps" in `docs/glance.md` has the rules. One that fails leaves a row
+  that says so until the next press. An App that runs since before the grant
+  refuses its actions, and the row says to close it (in its own application, to
+  quit it) and open it again.
+- **An application of one App** draws its App's item while it runs signed in,
+  and Hatch leaves that item to it (`elsewhere`, and the UI's switch for it is
+  disabled): it holds a lock in its data directory, which
+  ends with the process however that ends. Its own menu has "Show in Menu Bar",
+  so `hello` there lists no `menuBar` and the calls are refused.
+- **`openAtLogin`** is the system's list of login items, which the user changes
+  in the system's settings too. Off until the user turns it on, and only for
+  Hatch itself: never for an application of one App, a copy on a read-only
+  volume (a disk image), or one with another profile's data. `needsApproval`: the user has
+  to allow it in the system's settings.
+- **A UI older than minor 18** has no page that brings an item back, so the host
+  offers it no way to hide one and sends it no `menuBar.changed`.
 
 #### Announcements: `hatch.host.announcements.changed`
 
@@ -1946,6 +2014,7 @@ per-instance storage to clear on a removal.
 | `hatch.host.window.changed`        | `{ folds: HostFold[] }`: where the display folds across the engine, sent after `hello` and on every change (see "Folds").                                                                                      |
 | `hatch.host.announcements.changed` | `{ announcements: HostAnnouncement[] }`: every announcement to show now, sent after `hello` and on every change (see "Announcements").                                                                         |
 | `hatch.host.command`               | `{ command: string }`: the user chose this in the app's menu, about the page on screen (see "The app's menu").                                                                                                 |
+| `hatch.host.menuBar.changed`       | None: what `menuBar.get` answers may have changed (see "The menu bar").                                                                                                                                        |
 | `hatch.host.signIn.ended`          | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
 
 ### Library calls
@@ -2768,13 +2837,13 @@ Not in this slice:
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
-  it but pages, commands and `standalone`, the iOS host (`clients/ios`) serves it all but camera capture
+  it but pages, commands, `standalone` and `menuBar`, the iOS host (`clients/ios`) serves it all but camera capture
   and `consents`, the Android host (`clients/android`) all but camera capture
   and push so far (neither lists `commands`, but for the iPhone app of one
-  App, nor makes applications of one App, `standalone`), and the desktop host (`clients/desktop`) the
+  App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance,
-  the menu and, on macOS, applications of one App (the Expo app will not
+  the menu and, on macOS, applications of one App and the menu bar (the Expo app will not
   host the platform UI);
 - keeping each web widget's website data in its own view on Android
   (NSH's `incognito` does not there): the host clears WebView's default

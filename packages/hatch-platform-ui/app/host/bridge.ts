@@ -28,6 +28,8 @@ import {
   readLicensesShow,
   readCommand,
   readLinkOpen,
+  readMenuBar,
+  readMenuBarOpenAtLogin,
   readPushOpened,
   readPushSet,
   readPushState,
@@ -56,6 +58,8 @@ import type {
   InstanceRequest,
   InstancesAddRequest,
   LanguageChangedPost,
+  MenuBarOpenAtLoginRequest,
+  MenuBarSetRequest,
   NotificationsDeletedPost,
   PushSetRequest,
   SessionExpired,
@@ -396,10 +400,32 @@ export async function connectHost(): Promise<HostApi> {
         },
       }
     : null;
+  const menuBarCall = (name: string, request: unknown): Promise<unknown> =>
+    host.call(name, request, { timeout: CALL_TIMEOUT_MS });
+  const menuBar: HostApi['menuBar'] = can('menuBar')
+    ? {
+        async get() {
+          return readMenuBar(await menuBarCall(HOST_CALLS.menuBarGet, null));
+        },
+        async set(appId, shown) {
+          const request: MenuBarSetRequest = { appId, shown };
+          return readMenuBar(await menuBarCall(HOST_CALLS.menuBarSet, request));
+        },
+        async setOpenAtLogin(open) {
+          const request: MenuBarOpenAtLoginRequest = { open };
+          return readMenuBarOpenAtLogin(
+            await menuBarCall(HOST_CALLS.menuBarOpenAtLogin, request),
+          );
+        },
+        onChanged: (listener) =>
+          host.on(HOST_EVENTS.menuBarChanged, () => listener()),
+      }
+    : null;
   return {
     hello,
     apps,
     standalone,
+    menuBar,
     widgets,
     push,
     links,

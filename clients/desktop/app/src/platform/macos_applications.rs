@@ -4,13 +4,14 @@
 //! application is found by its bundle id, there and wherever else the system
 //! knows it, so the user may rename and move it.
 
-use super::macos::bundle_id;
+use super::macos::own_bundle;
 use super::macos_icon;
 use crate::END_SESSION;
 use crate::paths::Paths;
 use hatch_desktop_core::applications::{
     APP_NAME, Applications, EXECUTABLE, ICON, OWNER, Trouble, info_plist, name_of,
 };
+use hatch_desktop_core::menu_bar::claimed;
 use hatch_desktop_core::standalone::{self, StandaloneApp};
 use nsh_platform_macos::objc2::msg_send;
 use nsh_platform_macos::objc2::rc::Retained;
@@ -42,16 +43,13 @@ const ASIDE: &str = "before";
 /// application would find again: one the system runs from a place of its own
 /// (App Translocation), or with another profile's data.
 pub fn applications(paths: &Paths) -> Option<Arc<dyn Applications>> {
-    let owner = bundle_id().filter(|id| *id == paths.id())?;
-    let bundle = NSBundle::mainBundle();
-    let place = PathBuf::from(bundle.bundlePath().to_string());
-    if !place.join(LIBRARY).is_file() || place.to_string_lossy().contains("/AppTranslocation/") {
+    if !own_bundle(paths)?.join(LIBRARY).is_file() {
         return None;
     }
     let home = std::env::home_dir()?;
     Some(Arc::new(Maker {
-        owner,
-        launcher: PathBuf::from(bundle.executablePath()?.to_string()),
+        owner: paths.id(),
+        launcher: PathBuf::from(NSBundle::mainBundle().executablePath()?.to_string()),
         folder: home.join("Applications"),
         library: home.join("Library"),
         system: System { known, register },
@@ -143,6 +141,12 @@ impl Applications for Maker {
         (self.system.register)(&place);
         log::info!("hatch: made {}", place.display());
         Ok(())
+    }
+
+    fn has_menu_bar_item(&self, origin: &str, id: &str) -> bool {
+        // Its data directory (`Paths::of`), made or not.
+        let data = self.library.join("Application Support");
+        claimed(&data.join(self.id(origin, id)))
     }
 
     fn open(&self, origin: &str, id: &str) -> bool {
@@ -832,6 +836,13 @@ mod tests {
                 fs::write(file, "x").unwrap();
             }
         }
+        // Its data is where it says that it has its App's menu bar item.
+        assert!(!mac.maker.has_menu_bar_item(ORIGIN, "app1"));
+        let data = library.join("Application Support").join(&id);
+        let held = hatch_desktop_core::menu_bar::claim(&data).unwrap();
+        assert!(mac.maker.has_menu_bar_item(ORIGIN, "app1"));
+        assert!(!mac.maker.has_menu_bar_item(ORIGIN, "app2"));
+        drop(held);
         assert_eq!(mac.maker.remove(ORIGIN, "app1"), Ok(true));
         assert_eq!(mac.sessions_ended(), 1);
         assert!(mac.names().is_empty());
