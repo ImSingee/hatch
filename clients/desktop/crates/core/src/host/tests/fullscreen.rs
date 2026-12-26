@@ -44,7 +44,7 @@ fn water_of(minor: Option<u32>) -> Water {
     let mut saved = InstanceStore::load(None, Arc::new(MemoryCredentials::default()));
     signed_in(&stub.origin(), "t1")(&mut saved);
     let dir = tempfile::tempdir().unwrap();
-    let (f, runner) = launch_with(None, saved, dir.path(), |_| {});
+    let (f, runner) = launch_with(None, saved, dir.path(), |_, _| {});
     if let Some(minor) = minor {
         f.call(f.engine(), HELLO, hello(minor)).unwrap();
     }
