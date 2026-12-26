@@ -190,9 +190,16 @@ export function createSelecting(
     });
 
   on('pointerdown', (event) => {
-    // Ctrl and a press is a Mac's other way to open the menu.
-    if (event.pointerType !== 'mouse' || event.button !== 0 || event.ctrlKey)
+    if (event.pointerType !== 'mouse') {
+      // What a finger or a pen selects is the browser's.
+      if (!span()) return;
+      held = null;
+      getSelection()?.removeAllRanges();
+      leave();
       return;
+    }
+    // Ctrl and a press is a Mac's other way to open the menu.
+    if (event.button !== 0 || event.ctrlKey) return;
     const shown = rows.shown();
     const [row] = shown.values();
     const target = event.target as Element | null;

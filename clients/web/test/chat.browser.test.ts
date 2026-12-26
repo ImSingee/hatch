@@ -302,6 +302,18 @@ test('a selection the keyboard changes is the browser’s again', async () => {
   expect(CSS.highlights.get('hatch-chat')!.size).toBe(0);
 });
 
+test('a finger or a pen takes over from a selection', async () => {
+  mouse('pointerdown', 'm11');
+  expect(selectAll()).toBe(true);
+  await frame();
+  expect(hidden()).toBe(true);
+  mouse('pointerdown', 'm12', 'start', { pointerType: 'touch' });
+  expect(copied()).toBeNull();
+  await frame();
+  expect(hidden()).toBe(false);
+  expect(CSS.highlights.get('hatch-chat')!.size).toBe(0);
+});
+
 test('the browser’s own selections are seen while the chat is not', async () => {
   mouse('pointerdown', 'm11');
   expect(selectAll()).toBe(true);

@@ -1,5 +1,5 @@
-import { expect, it } from 'vitest';
-import { isGrowing, rowText } from '../app/core/chat-text';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createChatReader, isGrowing, rowText } from '../app/core/chat-text';
 import type { ChatItem } from '../app/core/transcript';
 
 const words = {
@@ -49,4 +49,54 @@ it('tells a row that still grows', () => {
     isGrowing({ kind: 'steps', steps: [{ state }] } as unknown as ChatItem);
   expect(steps('running')).toBe(true);
   expect(steps('done')).toBe(false);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+it('reads all of a chat while a long answer comes, and that one now and then', () => {
+  vi.useFakeTimers();
+  let long = 0;
+  const reader = createChatReader({
+    ...words,
+    reply(markdown) {
+      // A long answer takes more than one part's time by itself.
+      const comes = markdown.startsWith('Long');
+      if (comes) long += 1;
+      vi.advanceTimersByTime(comes ? 20 : 5);
+      return markdown;
+    },
+  });
+  const items = [
+    ...Array.from({ length: 6 }, (_, at) => ({
+      kind: 'agent',
+      key: `m${at}`,
+      text: `Answer ${at}`,
+    })),
+    { kind: 'agent', key: 'last', text: 'Long', streaming: true },
+  ] as unknown as ChatItem[];
+
+  let reading = reader.read(items);
+  expect(reading.live).toEqual({ last: 'Long' });
+  for (let part = 0; part < 6 && reading.more === 0; part += 1)
+    reading = reader.read(items);
+  expect(Object.keys(reading.texts)).toHaveLength(6);
+  expect(reading.live).toEqual({ last: 'Long' });
+  expect(long).toBe(1);
+
+  // It grew in the meantime: the rest is read when that is due.
+  const grown = [
+    ...items.slice(0, -1),
+    { ...items.at(-1)!, text: 'Long and longer' },
+  ] as ChatItem[];
+  reading = reader.read(grown);
+  expect(reading.live).toEqual({ last: 'Long' });
+  expect(reading.more).toBeGreaterThan(0);
+  vi.advanceTimersByTime(reading.more!);
+  reading = reader.read(grown);
+  expect(reading).toMatchObject({
+    live: { last: 'Long and longer' },
+    more: null,
+  });
 });
