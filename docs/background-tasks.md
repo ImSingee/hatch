@@ -143,7 +143,8 @@ What a run came to:
 
 Lists are kept per instance and account beside what Apps save, on the device
 only: signing out deletes both, and tasks of an account that is not signed in
-do not run. A run uses the account's session and
+do not run. They are in no backup of the device: a new phone starts with none,
+until the Apps set theirs there. A run uses the account's session and
 reaches what the App reaches when it is open. A 401 in a run ends no
 session: nobody is there to sign in again, and a captive portal answers so
 too. In an open App that holds for each call made while the run is under way,
@@ -157,14 +158,15 @@ do most of this work while they are locked.
 
 ## The iOS client
 
-iOS gives an app one pending `BGAppRefreshTask`
-(`<bundle id>.background-tasks` in `Info.plist`, with the `fetch` background
-mode) and up to 30 s for it. The client asks for one whenever it goes to the
-background and at the start and end of each, no sooner than the first task is
-due, and for none without tasks. iOS uses up the request when it starts the
-task, so if the lists cannot be read then, the client asks again for 15
-minutes later. When iOS takes the time back, the run is saved as skipped
-before the client calls the work complete.
+iOS gives an app one pending `BGAppRefreshTask` (`<bundle
+id>.background-tasks` in `Info.plist`, with the `fetch` background mode) and
+up to 30 s for it. The client asks for one whenever it goes to the background
+and at the start and end of each, no sooner than the first task is due.
+Without tasks it asks for none, unless there are [alarms](alarms.md#ios): then
+for one to ask the instances whether their Apps may still have them. iOS uses
+up the request when it starts the task, so if the lists cannot be read then,
+the client asks again for 15 minutes later. When iOS takes the time back, the
+run is saved as skipped before the client calls the work complete.
 
 A Simulator never starts one. A Debug build launched there with
 `HATCH_RUN_BACKGROUND_TASKS=1` runs what is due whenever it goes to the

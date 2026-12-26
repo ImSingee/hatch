@@ -47,12 +47,12 @@ app: {
   and `app.native` in a web App.
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
-- Hatch's native iOS app offers `background-task`, and `widget` and
-  `live-activity` on iOS 17 and later. Its Android app offers
-  `background-task`, `widget`, `live-activity` and `alarm`, and Hatch for Mac
-  offers `menu-bar` and `fullscreen` ([below](#full-screen)). No shell offers
-  any other capability yet. Declare one only when the user asks for it, and
-  build the App so it works without it (below).
+- Hatch's native iOS app offers `background-task`; on iOS 17 and later also
+  `widget` and `live-activity`, and on iOS 26 and later `alarm`. Its Android
+  app offers `background-task`, `widget`, `live-activity` and `alarm`, and
+  Hatch for Mac offers `menu-bar` and `fullscreen` ([below](#full-screen)). No
+  shell offers any other capability yet. Declare one only when the user asks
+  for it, and build the App so it works without it (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
   [Home-screen widgets, Live Activities and the menu bar](glance.md).
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
