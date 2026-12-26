@@ -8,8 +8,8 @@ offline. No App code runs as one rings, and the instance never hears of them.
 | Piece                                                   | Where                                                                                               |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
 | App API                                                 | `sdk-internal/app/src/native-alarm.ts`; for App authors `skills/building-apps/references/alarms.md` |
-| Arguments, next ring time, what becomes of a kept alarm | `Alarms.kt` in `clients/phone-core/android/core`                                                         |
-| Shared cases, which every shell's core runs             | `clients/phone-core/fixtures/alarms/schedule.json`                                                       |
+| Arguments, next ring time, what becomes of a kept alarm | `Alarms.kt` in `clients/phone-core/android/core`                                                    |
+| Shared cases, which every shell's core runs             | `clients/phone-core/fixtures/alarms/schedule.json`                                                  |
 | What is kept, the limits, when alarms go                | `AlarmHost.kt`, `NativeStanding.kt` in `clients/android/shell-core`                                 |
 | Setting, ringing, settings                              | `Alarms.kt`, `AlarmService.kt`, `AlarmSound.kt`, `AlarmActivity.kt` in `clients/android/app`        |
 
