@@ -42,7 +42,11 @@ export function linkPage(
         [win, 'popstate'],
         [win, 'hashchange'],
       ];
-  for (const [target, type] of events) target.addEventListener(type, moved);
+  // A signal also lets go of a window that now shows another origin, whose
+  // `removeEventListener` throws.
+  const listening = new AbortController();
+  for (const [target, type] of events)
+    target.addEventListener(type, moved, { signal: listening.signal });
   const titles = new MutationObserver(title);
   titles.observe(doc.head ?? doc.documentElement, {
     childList: true,
@@ -52,10 +56,16 @@ export function linkPage(
   moved();
   return {
     navigate,
-    route: () => fragment(win.location.href),
+    route() {
+      try {
+        return fragment(win.location.href);
+      } catch {
+        // The App followed a link to another origin.
+        return null;
+      }
+    },
     close() {
-      for (const [target, type] of events)
-        target.removeEventListener(type, moved);
+      listening.abort();
       titles.disconnect();
     },
   };

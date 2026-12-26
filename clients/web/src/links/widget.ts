@@ -54,7 +54,11 @@ export function linkWidget(win: Window, reports: AppReports): AppLink {
     read((event as CustomEvent<WidgetState>).detail);
   const send = (type: string, detail?: unknown) =>
     win.dispatchEvent(new page.CustomEvent(type, { detail }));
-  win.addEventListener('hatch:widget-state', changed);
+  // A signal, as in `page.ts`: the window may show another origin by then.
+  const listening = new AbortController();
+  win.addEventListener('hatch:widget-state', changed, {
+    signal: listening.signal,
+  });
   // What the page said before anyone listened.
   read(page.hatchWidgetState);
   return {
@@ -63,6 +67,6 @@ export function linkWidget(win: Window, reports: AppReports): AppLink {
       refresh = { requestId, begun: false };
       send('hatch:widget-refresh');
     },
-    close: () => win.removeEventListener('hatch:widget-state', changed),
+    close: () => listening.abort(),
   };
 }

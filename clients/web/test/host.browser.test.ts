@@ -348,6 +348,50 @@ test('a moved web App goes on where the user left it', async () => {
   );
 });
 
+test.each([true, false])(
+  'an App that went to another site still leaves its view (Navigation API: %s)',
+  async (navigationApi) => {
+    const apps = reloading();
+    const { sessionId } = (await apps.open(
+      app('plain', { route: 'start' }) as never,
+    )) as { sessionId: string };
+    const first = mount('x1', apps.view);
+    await apps.attach(sessionId, 'x1');
+    const frame = frameOf('plain')!;
+    if (!navigationApi)
+      Object.defineProperty(frame.contentWindow, 'navigation', {
+        value: undefined,
+      });
+    await vi.waitFor(() =>
+      expect(frame.contentWindow?.location.hash).toBe('#start'),
+    );
+    // Before the other page has loaded, the host has heard of nothing.
+    frame.addEventListener(
+      'load',
+      (event) => event.stopImmediatePropagation(),
+      {
+        capture: true,
+        once: true,
+      },
+    );
+    frame.contentWindow!.location.href = 'data:text/html,elsewhere';
+    await vi.waitFor(() => expect(frame.contentDocument).toBeNull());
+    first.destroy?.();
+    first.element.remove();
+    expect(frameOf('plain')).toBeNull();
+    mount('x2', apps.view);
+    await apps.attach(sessionId, 'x2');
+    await vi.waitFor(() =>
+      expect(frame.contentWindow?.location.hash).toBe('#start'),
+    );
+    // Once it has loaded, ending the App works as well.
+    frame.contentWindow!.location.href = 'data:text/html,elsewhere';
+    await vi.waitFor(() => expect(frame.contentDocument).toBeNull());
+    apps.close(sessionId);
+    expect(frame.isConnected).toBe(false);
+  },
+);
+
 test('a moved web widget comes back at its size', async () => {
   const apps = reloading();
   const { sessionId } = (await apps.open(

@@ -13,8 +13,9 @@ export type SurfaceTheme = { accent: string } & ThemeIdentity;
 
 /** Host to App. A link leaves out what its kind of App has no use for. */
 export type AppLink = {
-  /** Where the App is now, for one whose moves may go unreported. */
-  route?(): string;
+  /** Where the App is now, for one whose moves may go unreported; `null`
+   * when it cannot be read. */
+  route?(): string | null;
   navigate?(route: string): void;
   theme?(theme: SurfaceTheme): void;
   visible?(visible: boolean): void;

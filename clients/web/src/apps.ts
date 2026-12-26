@@ -266,6 +266,9 @@ export function createApps(options: {
     if (!win || !doc) {
       if (frame.contentDocument === null && !session.document)
         lose(session, 'package_unavailable', 'The App did not arrive.');
+      // Another origin's page is there now: nothing to talk to.
+      session.link?.close();
+      session.link = null;
       return;
     }
     const refused = refusal(win);
