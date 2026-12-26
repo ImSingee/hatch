@@ -953,10 +953,8 @@ and `EngineThemes` in the iOS and Android shells do the same:
   platform UI's own engine reads without `app`. An older platform ignores the
   parameter and answers the user's theme.
 - **First frame.** What an App has not drawn yet shows the theme's
-  `background`; on Windows, where NSH paints the window itself until then, it
-  is only dark or light with the theme. The last answer is kept per App in the
-  account's directory (`.themes/<App id>.json`) for the next start, and goes
-  with it at sign-out.
+  `background`. The last answer is kept per App in the account's directory
+  (`.themes/<App id>.json`) for the next start, and goes with it at sign-out.
 - **Around the App.** The platform UI says which App with a theme of its own
   has the whole surface (`hatch.host.theme.shown`, `docs/platform-ui-host.md`).
   The status and navigation bars, and a desktop window with its title bar, go

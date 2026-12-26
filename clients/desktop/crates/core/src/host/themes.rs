@@ -11,7 +11,7 @@ use crate::ground::Ground;
 use crate::instance::NativeTheme;
 use crate::notices::ThemeChange;
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::OnceCell;
@@ -21,8 +21,10 @@ pub(super) type Whose = Option<String>;
 
 #[derive(Default)]
 pub(super) struct Themes {
-    /// The session `kept` was read with: its instance's origin, and token.
-    session: Option<(String, String)>,
+    /// The instance the running engine is signed in to.
+    origin: Option<String>,
+    /// The session of it `kept` was read with, by its token.
+    session: Option<String>,
     kept: HashMap<Whose, NativeTheme>,
     /// Reads begun, and of each theme the latest one that was kept: an older
     /// read that ends later is neither kept nor sent.
@@ -32,6 +34,8 @@ pub(super) struct Themes {
     reading: HashMap<(String, Whose), Arc<OnceCell<Option<NativeTheme>>>>,
     /// The App that fills the window, as the platform UI says.
     shown: Whose,
+    /// Held by each task that reads one: how many run is what tests wait on.
+    tasks: Arc<()>,
 }
 
 impl Themes {
@@ -39,8 +43,8 @@ impl Themes {
     /// another instance goes, and no App shows yet.
     pub(super) fn engine_starts(&mut self, origin: Option<&str>) {
         self.shown = None;
-        let same = self.session.as_ref().map(|(o, _)| o.as_str()) == origin;
-        if !same || origin.is_none() {
+        if self.origin.as_deref() != origin {
+            self.origin = origin.map(str::to_owned);
             self.session = None;
             self.kept.clear();
         }
@@ -48,10 +52,15 @@ impl Themes {
 
     /// The instance was removed from this device.
     pub(super) fn forget(&mut self, origin: &str) {
-        if self.session.as_ref().is_some_and(|(o, _)| o == origin) {
+        if self.origin.as_deref() == Some(origin) {
             self.session = None;
             self.kept.clear();
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn reading_now(&self) -> usize {
+        Arc::strong_count(&self.tasks) - 1
     }
 
     #[cfg(test)]
@@ -71,16 +80,23 @@ impl<S: Shell> Host<S> {
     /// what the user's Apps saved, which a sign-out deletes.
     fn theme_file(&self, state: &mut State, origin: &str, whose: &Whose) -> Option<PathBuf> {
         let app = whose.as_deref().filter(|id| is_app_id(id))?;
+        Some(self.themes_dir(state, origin)?.join(format!("{app}.json")))
+    }
+
+    fn themes_dir(&self, state: &mut State, origin: &str) -> Option<PathBuf> {
         let user = state.store.session(origin)?.user.id;
         let storage = state.store.app_storage(origin)?;
         let account = app_data::account_dir(&self.apps.get()?.data, &storage, &user);
-        Some(account.join(app_data::THEMES).join(format!("{app}.json")))
+        Some(account.join(app_data::THEMES))
     }
 
-    /// The theme read last with `origin`'s session, now or in a run before.
+    /// The theme read last with `origin`'s session, now or in a run before;
+    /// none once the engine of another instance runs.
     fn kept(&self, state: &mut State, origin: &str, whose: &Whose) -> Option<NativeTheme> {
-        let token = state.store.session(origin)?.token;
-        let session = Some((origin.to_owned(), token));
+        if state.themes.origin.as_deref() != Some(origin) {
+            return None;
+        }
+        let session = Some(state.store.session(origin)?.token);
         if state.themes.session != session {
             state.themes.kept.clear();
             state.themes.session = session;
@@ -106,6 +122,36 @@ impl<S: Shell> Host<S> {
             .and_then(|()| std::fs::write(&file, theme.answer().to_string()));
         if let Err(error) = written {
             log::warn!("hatch: an App's theme was not kept: {error}");
+        }
+    }
+
+    /// The user has another theme, and so has each App they gave none: what
+    /// was read of the Apps before is not what they start in now. The Apps
+    /// that run or show are read again, as is one that is being read.
+    fn forget_apps(&self, state: &mut State, origin: &str, own: &Whose) {
+        let mut stay: HashSet<Whose> = state
+            .themes
+            .reading
+            .keys()
+            .map(|(_, w)| w.clone())
+            .collect();
+        stay.extend([own.clone(), state.themes.shown.clone()]);
+        if let Some((_, sessions)) = &state.apps {
+            stay.extend(sessions.native_apps().into_iter().map(Some));
+        }
+        state.themes.kept.retain(|whose, _| stay.contains(whose));
+        let Some(kept) = self.themes_dir(state, origin) else {
+            return;
+        };
+        for file in std::fs::read_dir(kept).into_iter().flatten().flatten() {
+            let path = file.path();
+            let app = path.file_stem().and_then(|id| id.to_str());
+            if stay.contains(&app.map(str::to_owned)) {
+                continue;
+            }
+            if let Err(error) = std::fs::remove_file(&path) {
+                log::warn!("hatch: an App may open in its last theme: {error}");
+            }
         }
     }
 
@@ -158,7 +204,9 @@ impl<S: Shell> Host<S> {
             return;
         }
         let host = self.clone();
+        let task = self.state().themes.tasks.clone();
         self.runtime.spawn(async move {
+            let _task = task;
             let read = host.read_once(&origin, whose, None).await;
             let theme = read.or_else(|| host.kept(&mut host.state(), &origin, &host.own()));
             reply(theme.map(|theme| theme.theme().clone()));
@@ -170,7 +218,9 @@ impl<S: Shell> Host<S> {
     pub(super) fn app_theme_ahead(self: &Arc<Self>, engine: EngineId, origin: &str, app_id: &str) {
         let (host, origin) = (self.clone(), origin.to_owned());
         let whose = Some(app_id.to_owned());
+        let task = self.state().themes.tasks.clone();
         self.runtime.spawn(async move {
+            let _task = task;
             let to = Some((engine, Tell::IfChanged));
             host.read_once(&origin, whose, to).await;
         });
@@ -209,7 +259,7 @@ impl<S: Shell> Host<S> {
     /// what is drawn in them.
     pub(super) fn refresh_themes(self: &Arc<Self>, change: &ThemeChange, tell: Tell) {
         let own = self.own();
-        let (engine, origin, sessions) = {
+        let (engine, origin, sessions, shown) = {
             let state = self.state();
             match &state.engine {
                 Some((engine, Role::SignedIn { origin }))
@@ -217,7 +267,12 @@ impl<S: Shell> Host<S> {
                 {
                     let sessions = state.apps.as_ref().filter(|(id, _)| id == engine);
                     let sessions = sessions.map(|(_, sessions)| sessions.clone());
-                    (*engine, origin.clone(), sessions)
+                    (
+                        *engine,
+                        origin.clone(),
+                        sessions,
+                        state.themes.shown.clone(),
+                    )
                 }
                 _ => return,
             }
@@ -227,14 +282,17 @@ impl<S: Shell> Host<S> {
             ThemeChange::Of(app) => read.push(Some(app.clone())),
             ThemeChange::All => {
                 read.push(own.clone());
-                let running = sessions.map(|s| s.native_apps()).unwrap_or_default();
-                read.extend(running.into_iter().map(Some).filter(|app| *app != own));
+                let mut drawn = sessions.map(|s| s.native_apps()).unwrap_or_default();
+                drawn.extend(shown);
+                read.extend(drawn.into_iter().map(Some).filter(|app| *app != own));
             }
         }
         for whose in read {
             let (host, origin) = (self.clone(), origin.clone());
             let tell = if whose == own { tell } else { Tell::IfChanged };
+            let task = self.state().themes.tasks.clone();
             self.runtime.spawn(async move {
+                let _task = task;
                 host.read_theme(&origin, whose, Some((engine, tell))).await;
             });
         }
@@ -270,7 +328,8 @@ impl<S: Shell> Host<S> {
     /// sessions, for an App's. A read is kept and sent only if no read begun
     /// after it was: themes arrive in the order they were asked for, and one
     /// that comes too late gives the theme kept since. One that ends after
-    /// its session did is dropped: it is not the user's now.
+    /// its session did, or after the user went to another instance, is
+    /// dropped: nothing is drawn in it now.
     pub(super) async fn read_theme(
         &self,
         origin: &str,
@@ -288,7 +347,9 @@ impl<S: Shell> Host<S> {
             .await
             .ok()?;
         let mut state = self.state();
-        if state.store.session(origin).map(|now| now.token) != Some(session.token) {
+        if state.store.session(origin).map(|now| now.token) != Some(session.token)
+            || state.themes.origin.as_deref() != Some(origin)
+        {
             return None;
         }
         let had = self.kept(&mut state, origin, &whose);
@@ -316,6 +377,9 @@ impl<S: Shell> Host<S> {
             return Some(theme);
         };
         let own = whose == self.own();
+        if own && changed && had.is_some() {
+            self.forget_apps(&mut state, origin, &whose);
+        }
         if own || whose == state.themes.shown {
             self.draw_ground(&mut state);
         }
@@ -329,7 +393,7 @@ impl<S: Shell> Host<S> {
             && let Some((id, sessions)) = &state.apps
             && *id == engine
         {
-            sessions.theme_changed(app, theme.theme(), theme.ground());
+            sessions.theme_changed(app, &theme);
         }
         Some(theme)
     }

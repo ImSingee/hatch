@@ -33,7 +33,7 @@ use super::{
     nsh_app_id,
 };
 use crate::ground::Ground;
-use crate::instance::Instances;
+use crate::instance::{Instances, NativeTheme};
 use crate::pages::{self, Place};
 
 /// The JS heap of an App's engine, as on iOS (`EngineSetup`).
@@ -1168,18 +1168,19 @@ impl AppSessions {
     }
 
     /// The theme of the App `app_id` changed: its native sessions hear it.
-    pub fn theme_changed(&self, app_id: &str, theme: &Value, ground: Ground) {
-        let natives: Vec<String> = self
+    pub fn theme_changed(&self, app_id: &str, theme: &NativeTheme) {
+        let natives: Vec<(String, bool)> = self
             .state()
             .running
             .iter()
             .filter(|(_, r)| r.runtime == Runtime::Native && r.runs.app_id() == Some(app_id))
-            .map(|(id, _)| id.clone())
+            .map(|(id, r)| (id.clone(), r.runs.is_widget()))
             .collect();
-        for session in natives {
+        for (session, widget) in natives {
+            let ground = if widget { theme.card() } else { theme.ground() };
             self.runner.set_ground(&session, ground);
             self.runner
-                .send(&session, THEME_EVENT, json!({ "theme": theme }));
+                .send(&session, THEME_EVENT, json!({ "theme": theme.theme() }));
         }
     }
 

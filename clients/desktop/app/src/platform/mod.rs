@@ -109,6 +109,8 @@ mod win_apps;
 #[cfg(all(windows, test))]
 mod win_bench;
 #[cfg(windows)]
+mod win_cover;
+#[cfg(windows)]
 mod win_dialog;
 #[cfg(windows)]
 mod win_downloads;

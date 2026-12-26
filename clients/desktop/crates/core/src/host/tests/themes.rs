@@ -20,6 +20,15 @@ fn on(color: [u8; 3]) -> Value {
     })
 }
 
+/// The same, whose cards are on `card`.
+fn cards(color: [u8; 3], card: [u8; 3]) -> Value {
+    let [r, g, b] = card;
+    let mut theme = on(color);
+    theme["key"] = json!(format!("{color:?} {card:?}"));
+    theme["theme"]["cssVars"]["light"]["card"] = json!(format!("#{r:02X}{g:02X}{b:02X}"));
+    theme
+}
+
 struct Themed {
     f: Fixture,
     runner: Arc<FakeRunner>,
@@ -178,6 +187,14 @@ impl Themed {
     fn wait(&self, what: &str, done: impl Fn() -> bool) {
         self.f.wait_until(what, |_| done());
     }
+
+    /// Waits for the read the events begin with, and for every one under way.
+    fn settle(&self) {
+        self.wait("the first read of all", || self.reads("") > 0);
+        self.wait("the reads under way", || {
+            self.f.host.state().themes.reading_now() == 0
+        });
+    }
 }
 
 /// An App and its widget get the App's theme, another App the one the user
@@ -232,7 +249,7 @@ fn a_new_theme_of_an_app_reaches_that_app_alone() {
     for session in [&notes, &widget, &mail] {
         assert_eq!(it.asks(session), "#F4E8D0");
     }
-    it.wait("the first read of all", || it.reads("") == 1);
+    it.settle();
     let own = it.reads("");
     let mails = it.reads("app=mail");
     let heard = it.hears(&notes).len();
@@ -243,7 +260,7 @@ fn a_new_theme_of_an_app_reaches_that_app_alone() {
     let before = it.reads("app=notes");
     it.says(given.clone());
     it.wait("the App's read", || it.reads("app=notes") == before + 1);
-    std::thread::sleep(Duration::from_millis(200));
+    it.settle();
     assert_eq!(it.hears(&notes).len(), heard, "it is the one it has");
 
     it.gives("notes", DARK);
@@ -255,6 +272,7 @@ fn a_new_theme_of_an_app_reaches_that_app_alone() {
         });
         assert_eq!(it.grounds(session).last(), Some(&DARK));
     }
+    it.settle();
     assert!(it.hears(&mail).is_empty());
     assert_eq!(it.f.shell.sent(THEME_EVENT).len(), ui);
     assert_eq!(it.reads(""), own);
@@ -282,6 +300,7 @@ fn a_change_of_the_users_theme_reads_the_running_apps_too() {
         ("in the background", &|| it.f.host.foreground()),
     ];
     for (n, (what, change)) in (1u8..).zip(changes) {
+        it.settle();
         let theme = [n, n, n];
         it.gives("notes", theme);
         let (own, its) = (it.reads(""), it.reads("app=notes"));
@@ -289,6 +308,7 @@ fn a_change_of_the_users_theme_reads_the_running_apps_too() {
         let name = json!(format!("#{n:02X}{n:02X}{n:02X}"));
         it.wait(what, || it.hears(&notes).last() == Some(&name));
         it.wait(what, || it.reads("") > own);
+        it.settle();
         assert_eq!(it.reads("app=notes"), its + 1, "{what}: once for the App");
     }
 }
@@ -346,7 +366,8 @@ fn the_theme_an_app_had_last_is_kept_until_the_sign_out() {
         let mut files = vec![];
         let mut left = vec![it.dir.path().to_owned()];
         while let Some(dir) = left.pop() {
-            for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            // A sign-out may take a folder away meanwhile.
+            for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
                 let path = entry.path();
                 if path.is_dir() {
                     left.push(path);
@@ -396,4 +417,100 @@ fn an_application_of_one_app_has_that_apps_theme() {
     it.f.wait_until("the UI hears", |f| !f.shell.sent(THEME_EVENT).is_empty());
     assert_eq!(it.window().0.color, [1, 2, 3]);
     assert_eq!(it.reads(""), 0);
+}
+
+/// A theme of the instance just left that ends late takes nothing from the
+/// one shown now.
+#[test]
+fn a_late_read_of_the_instance_left_keeps_the_themes_of_the_one_shown() {
+    let it = Themed::with(DARK);
+    let other = StubInstance::start();
+    other.route(THEME, Answer::json(200, on([1, 2, 3])));
+    let origin = other.origin();
+    let there = signed_in(&origin, "t2");
+    there(&mut it.f.host.state().store);
+    it.settle();
+    let gate = Gate::new();
+    let answer = Answer::json(200, on([4, 5, 6])).gated(&gate);
+    it.stub.route(&format!("{THEME}?app=notes"), answer);
+    it.says(json!({ "type": "theme.updated", "userId": "u1", "appId": "notes" }));
+    gate.wait_reached();
+
+    it.call(INSTANCES_CHOOSE, Value::Null);
+    it.call(INSTANCES_SELECT, json!({ "origin": other.origin() }));
+    it.call(THEME_GET, Value::Null);
+    assert_eq!(it.window().0.color, [1, 2, 3]);
+    let asked = other.queries(THEME).len();
+    gate.open();
+    it.wait("the late read", || {
+        it.f.host.state().themes.reading_now() == 0
+    });
+    it.call(THEME_GET, Value::Null);
+    assert_eq!(other.queries(THEME).len(), asked, "it is read once");
+}
+
+/// A widget is drawn on its card, an App on its background, when the theme
+/// changes as when they start.
+#[test]
+fn a_widget_is_drawn_on_the_card_of_a_new_theme() {
+    let it = Themed::with(DARK);
+    let route = format!("{THEME}?app=notes");
+    it.stub
+        .route(&route, Answer::json(200, cards(DARK, [1, 2, 3])));
+    it.asks(&it.open("notes", None));
+    it.settle();
+    let notes = it.open("notes", None);
+    let widget = it.open("notes", Some("p1"));
+    assert_eq!(it.grounds(&widget), [[1, 2, 3]]);
+    it.stub
+        .route(&route, Answer::json(200, cards(SAND, [4, 5, 6])));
+    it.f.host.foreground();
+    it.wait("the App's ground", || {
+        it.grounds(&notes).last() == Some(&SAND)
+    });
+    it.wait("the widget's", || {
+        it.grounds(&widget).last() == Some(&[4, 5, 6])
+    });
+}
+
+/// An App the user gave no theme has theirs, so one that did not run when
+/// they changed it does not start in the one from before, now or in the next
+/// run. One that runs keeps what it was just given.
+#[test]
+fn an_app_that_did_not_run_starts_in_the_users_new_theme() {
+    let mut it = Themed::with(SAND);
+    let mail = it.open("mail", None);
+    let notes = it.open("notes", None);
+    assert_eq!(it.asks(&mail), "#F4E8D0");
+    assert_eq!(it.asks(&notes), "#F4E8D0");
+    it.settle();
+    it.call(APPS_CLOSE, json!({ "sessionId": notes }));
+
+    it.stub.route(THEME, Answer::json(200, on(DARK)));
+    it.gives("notes", DARK);
+    it.call(THEME_CHANGED, Value::Null);
+    it.wait("the change", || it.hears(&mail) == [json!("#101418")]);
+    it.settle();
+    let gate = Gate::new();
+    let answer = Answer::json(200, on(DARK)).gated(&gate);
+    it.stub.route(&format!("{THEME}?app=notes"), answer);
+    let notes = it.open("notes", None);
+    assert_eq!(it.grounds(&notes), [DARK]);
+    gate.open();
+    assert_eq!(it.asks(&notes), "#101418");
+    it.settle();
+
+    it.call(APPS_CLOSE, json!({ "sessionId": notes }));
+    it.stub.route(THEME, Answer::json(200, on([1, 2, 3])));
+    it.call(THEME_CHANGED, Value::Null);
+    it.wait("the next change", || it.window().1.color == [1, 2, 3]);
+    it.settle();
+    it.restart();
+    it.call(THEME_GET, Value::Null);
+    let gate = Gate::new();
+    let answer = Answer::json(200, on([1, 2, 3])).gated(&gate);
+    it.stub.route(&format!("{THEME}?app=notes"), answer);
+    let notes = it.open("notes", None);
+    assert_eq!(it.grounds(&notes), [[1, 2, 3]]);
+    gate.open();
 }

@@ -353,23 +353,21 @@ fn the_window_follows_the_ground_and_an_app_draws_its_own() {
     });
 }
 
-/// Until an App draws, its window is dark or light with its own theme, in
-/// NSH's colors, not with the platform UI's.
+/// Until an App draws, its window shows the ground of its own theme, at
+/// whatever size: not white, nor the platform UI's.
 #[test]
-fn an_app_that_has_not_drawn_is_dark_or_light_with_its_theme() {
+fn an_app_that_has_not_drawn_shows_its_themes_ground() {
     on_ui(|| {
         let desk = Desk::new();
-        for (session, background, shown) in [
-            ("dark", "#22242c", "#0a0a0a"),
-            ("light", "#fdf6e3", "#ffffff"),
-        ] {
-            let theme = json!({ "cssVars": { "light": { "background": background } } });
-            let (options, channel, _bundle, _said) = bench::app("com.example.waits");
-            let app = NativeApp::new(options, channel, Ground::of(&theme)).unwrap();
-            add_session(session.into(), Shown::Native(Rc::new(app)));
-            attach(session, "v1");
-            desk.shows(400, 330, shown);
-        }
+        let ground =
+            |color: &str| Ground::of(&json!({ "cssVars": { "light": { "background": color } } }));
+        let (options, channel, _bundle, _said) = bench::app("com.example.waits");
+        let app = Rc::new(NativeApp::new(options, channel, ground("#22242c")).unwrap());
+        add_session("waits".into(), Shown::Native(app.clone()));
+        attach("waits", "v1");
+        desk.shows(400, 330, "#22242c");
+        app.set_ground(ground("#fdf6e3"));
+        desk.shows(400, 330, "#fdf6e3");
     });
 }
 
