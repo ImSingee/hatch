@@ -1537,6 +1537,37 @@ run waits for a Runner), `runnerConnected`, `lease` (`live`, `expired` or
 `missing`) and `startedAt`. `blockedRuns` and `staleLeases` count them;
 `heartbeatIntervalMs` and `leaseTtlMs` are the limits in force.
 
+### Tailscale
+
+```sh
+hatch server tailscale status --json
+hatch server tailscale connect --hostname hatch
+hatch server tailscale connect --auth-key-file key.txt
+hatch server tailscale disconnect
+```
+
+The instance's own device in a Tailscale network, as in Web Settings →
+Tailscale. `connect` answers at once, usually with `state` `starting`; repeat
+`status` until it settles:
+
+| `state`                       | What to do                                           |
+| ----------------------------- | ---------------------------------------------------- |
+| `starting`, `preparing-https` | Wait a few seconds and read it again                 |
+| `needs-login`                 | A person opens `loginUrl`                            |
+| `needs-approval`              | Approve the device in the Tailscale admin console    |
+| `connected`                   | `origin` is the private HTTPS address                |
+| `error`                       | `message` says why, and whether it retries by itself |
+
+`--auth-key-file <path|->` signs in without a person. The key is never taken
+as an argument, stored or printed; it only matters for a device that is not
+enrolled yet.
+
+`connect` and `disconnect` close the address before they answer. A command
+that itself reaches the platform through that address is refused with
+`tailscale_in_use` (exit 6); `--yes` runs it anyway, and its answer is lost
+(`outcome_unknown`). An instance without the Tailscale program answers
+`TAILSCALE_UNAVAILABLE` (exit 6).
+
 ### Platform UI package
 
 ```sh
@@ -1578,6 +1609,29 @@ serving another build while answering, during a rolling upgrade) exits 6 and
 can be retried as is. A download
 that does not match its announced size and SHA-256 writes nothing and exits 7
 with `package_incomplete`.
+
+## Users
+
+```sh
+hatch user list --json
+hatch user delete <user-id> --yes
+hatch user signup get
+hatch user signup set --open
+hatch user signup set --closed
+```
+
+The accounts of the instance and who may create one, as in Web Settings →
+Users. Every account has the same rights. `list` prints them oldest first with
+`currentUserId`, the account the command acts for.
+
+`user delete` is permanent and needs `--yes`. It removes the account's
+sessions, passkeys, avatar and personal settings, and its API keys stop
+working; Apps, dashboards and Agent chats stay. The account the command acts
+for and the last account are refused with `BAD_REQUEST`.
+
+`user signup set` opens or closes sign-up at once. There is no command that
+creates an account: a new user signs up in the browser and chooses their own
+password there.
 
 ## Notifications
 

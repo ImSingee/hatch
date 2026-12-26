@@ -70,6 +70,11 @@ import {
   type ServerInfo,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/server_pb';
 import {
+  TailscaleService,
+  type TailscaleStatus,
+} from '../../hatch-platform-api/gen/hatch/platform/v1/tailscale_pb';
+import { UserService } from '../../hatch-platform-api/gen/hatch/platform/v1/user_pb';
+import {
   ModelService,
   type ProviderModel,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/model_pb';
@@ -1123,6 +1128,8 @@ export function cliClient(transport: Transport) {
   const images = createClient(ImageService, transport);
   const themes = createClient(ThemeService, transport);
   const servers = createClient(ServerService, transport);
+  const users = createClient(UserService, transport);
+  const tailscale = createClient(TailscaleService, transport);
   const models = createClient(ModelService, transport);
   const pins = createClient(PinService, transport);
   const agent = createClient(AgentService, transport);
@@ -1478,6 +1485,45 @@ export function cliClient(transport: Transport) {
         sourceUrl?: string;
         clearSourceUrl?: boolean;
       }) => catalogStatus((await catalog.updateCatalogSettings(input)).status),
+    },
+    users: {
+      list: async (page: { limit: number; cursor?: string }) => {
+        const result = await users.listUsers(page);
+        return {
+          users: result.users.map((entry) => ({
+            id: entry.id,
+            name: entry.name,
+            email: entry.email,
+            emailVerified: entry.emailVerified,
+            image: entry.image ?? null,
+            createdAt: entry.createdAt,
+            updatedAt: entry.updatedAt,
+          })),
+          currentUserId: result.currentUserId ?? null,
+          ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
+        };
+      },
+      delete: async (id: string) => {
+        await users.deleteUser({ id });
+        return { id, deleted: true };
+      },
+      signup: async () => ({
+        allowSignup: required((await users.getSignupSettings({})).settings)
+          .allowSignup,
+      }),
+      setSignup: async (allowSignup: boolean) => ({
+        allowSignup: required(
+          (await users.updateSignupSettings({ allowSignup })).settings,
+        ).allowSignup,
+      }),
+    },
+    tailscale: {
+      status: async () =>
+        tailscaleView((await tailscale.getTailscaleStatus({})).status),
+      connect: async (input: { hostname?: string; authKey?: string }) =>
+        tailscaleView((await tailscale.connectTailscale(input)).status),
+      disconnect: async () =>
+        tailscaleView((await tailscale.disconnectTailscale({})).status),
     },
     server: {
       info: async () => {
@@ -2497,6 +2543,28 @@ export function cliClient(transport: Transport) {
   };
 }
 export type PlatformClient = ReturnType<typeof cliClient>;
+
+function tailscaleView(value: TailscaleStatus | undefined) {
+  const status = required(value);
+  return {
+    enabled: status.enabled,
+    hostname: status.hostname,
+    available: status.available,
+    state: status.state,
+    loginUrl: status.loginUrl ?? null,
+    origin: status.origin ?? null,
+    message: status.message ?? null,
+    // null: not known.
+    magicDnsEnabled: status.magicDnsEnabled ?? null,
+    httpsCertificatesEnabled: status.httpsCertificatesEnabled ?? null,
+    https: status.https
+      ? {
+          phase: status.https.phase,
+          retryAt: status.https.retryAt ?? null,
+        }
+      : null,
+  };
+}
 
 export function platformClient(
   credential: Profile,

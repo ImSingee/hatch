@@ -45,6 +45,49 @@ const definitions: readonly CliCommandDefinition[] = [
       "Read-only. Show the signed platform UI package this instance serves to the native desktop, iOS and Android apps (built with the instance, matching its version): {nshAppId, version, build, hostApi: {major, minor}, commit, commitTime, nshVersion, sha256, size, keyId, bytecode}. hostApi is the host contract it was built for: it runs on a host that serves that major, any minor; version carries the same contract as <release>+hostapi.<major>.<minor>.<commit>. keyId is the release key that signed it, the one that signs native App packages; verify it with the trust app runtime-trust prints (app id dev.hatch.app.platform-ui). Its build grows whenever the instance serves a different UI (another instance build, also after a rollback), so it never goes back; a key rotation re-signs the same build. Without --out only the description is fetched. --out writes the package (.nshpkg) to a file (- writes the bytes to stdout and cannot be combined with --json); the file is written whole or not at all, after its size and SHA-256 match the description (otherwise package_incomplete, exit 7), and an existing file is refused with output_exists (exit 6) unless --force replaces it; the JSON then adds path. The first request signs the package with the active release key (after a rotation, with the new key), and creates the instance's signing keys if no native deployment created them yet. PLATFORM_UI_UNAVAILABLE (exit 6) when the instance was built without the package or cannot read it (from source: pnpm build:platform-ui); PLATFORM_UI_CHANGED (exit 6, retry as is) when the instance began serving another build while answering (a rolling upgrade).",
   },
   {
+    path: ['server', 'tailscale', 'status'],
+    usage: 'server tailscale status',
+    description:
+      "Read-only. Show the instance's own device in a Tailscale network (Settings → Tailscale): {enabled, hostname, available, state, loginUrl, origin, message, magicDnsEnabled, httpsCertificatesEnabled, https: {phase, retryAt}}, null where nothing is known. state is disconnected, starting, preparing-https, needs-login (a person opens loginUrl), needs-approval (approve the device in the Tailscale admin console), connected (origin is the private HTTPS address) or error (message says why, and whether it retries by itself).",
+  },
+  {
+    path: ['server', 'tailscale', 'connect'],
+    usage:
+      'server tailscale connect [--hostname <name>] [--auth-key-file <path|->] [--yes]',
+    description:
+      'Turn the Tailscale connection on, or restart it. It stays on across platform restarts. Answers at once, usually with state starting: repeat server tailscale status until it settles; in needs-login a person opens its loginUrl. --hostname sets the device name (lowercase letters, digits, hyphens; without it the current name stays). --auth-key-file signs a device that is not enrolled yet in without a loginUrl; the key is read only from the file or stdin (-), used once, and never stored or printed. When the command itself reaches the platform through the Tailscale address it is refused with tailscale_in_use (exit 6) unless --yes, because the address closes for a moment and the answer is lost. TAILSCALE_UNAVAILABLE (exit 6) when available is false.',
+  },
+  {
+    path: ['server', 'tailscale', 'disconnect'],
+    usage: 'server tailscale disconnect [--yes]',
+    description:
+      'Turn the Tailscale connection off and close its address for everyone who uses it; it stays off across platform restarts. The device stays enrolled, so a later connect needs no sign-in; remove it for good in the Tailscale admin console. Refused with tailscale_in_use (exit 6) unless --yes when the command itself reaches the platform through that address: it could not turn it on again.',
+  },
+  {
+    path: ['user', 'list'],
+    usage: 'user list [--limit <1-100>] [--cursor <cursor>]',
+    description:
+      'List the accounts of this instance, oldest first (all without --limit): id, name, email, emailVerified, image (avatar path or null), createdAt, updatedAt. currentUserId is the account this command acts for (null for an Agent Run no user prompted). Every account has the same rights.',
+  },
+  {
+    path: ['user', 'delete'],
+    usage: 'user delete <user-id> --yes',
+    description:
+      'Permanently delete an account with its sessions, passkeys, avatar, theme, pins and other personal settings; its API keys stop working. Apps, dashboards and Agent chats stay. Cannot be undone, so --yes is required. The account the command acts for and the last account are refused (BAD_REQUEST). New accounts are created by signing up in the browser, not by a command.',
+  },
+  {
+    path: ['user', 'signup', 'get'],
+    usage: 'user signup get',
+    description:
+      'Show {allowSignup}: whether anyone who can open the sign-in page may create an account.',
+  },
+  {
+    path: ['user', 'signup', 'set'],
+    usage: 'user signup set (--open | --closed)',
+    description:
+      'Open or close sign-up, at once and for everyone. Every account has full rights on the platform, so open it only while someone needs to sign up. Existing accounts are not affected.',
+  },
+  {
     path: ['auth', 'login'],
     usage: 'auth login [--url <url>] [--no-browser | --api-key-file <path>]',
     description: 'Save a browser-approved session credential.',
@@ -1195,6 +1238,9 @@ export const commandGroups: Readonly<Record<string, string>> = {
   'account avatar': 'Show, set or clear your avatar.',
   'account session': 'List your login sessions and sign one out.',
   homepage: 'Show or change the page the platform opens on.',
+  'server tailscale': "The instance's own address in a Tailscale network.",
+  user: 'Accounts of the instance, and who may sign up.',
+  'user signup': 'Whether new accounts can be created.',
   app: 'Create, sync, deploy and operate Apps.',
   'app invoke': 'Call a deployed App backend or webhook.',
   'app backend': 'Inspect and control App backend processes.',

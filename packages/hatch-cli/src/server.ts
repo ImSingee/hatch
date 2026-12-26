@@ -13,10 +13,16 @@ import {
 } from './command-session';
 import { CliError } from './error';
 import { exists, writeWhole } from './native-package';
+import {
+  parseTailscaleCommand,
+  runTailscale,
+  type TailscaleCommand,
+} from './tailscale';
 
 export type ServerCommand =
   | { kind: 'info' }
   | { kind: 'agent-runner' }
+  | TailscaleCommand
   /** `out`: where to write the package (`-` for stdout); without it only
    * the description is fetched. */
   | { kind: 'platform-ui'; out: string | undefined; force: boolean };
@@ -59,8 +65,9 @@ export function parseServerCommand(
       flags,
     };
   }
+  if (operation === 'tailscale') return parseTailscaleCommand(args, offset);
   throw invalid(
-    'Use hatch server info, hatch server agent-runner or hatch server platform-ui.',
+    'Use hatch server info, agent-runner, platform-ui or tailscale.',
   );
 }
 
@@ -89,6 +96,10 @@ export async function runServer(
   if (command.kind === 'agent-runner') {
     const client = await openClient(flags, signal);
     printResult(await client.server.agentRunner(), flags);
+    return;
+  }
+  if (command.kind !== 'platform-ui') {
+    await runTailscale(command, flags, signal);
     return;
   }
   const target =

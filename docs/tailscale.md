@@ -39,6 +39,14 @@ origin used by the Agent and external integrations; connecting Tailscale adds
 an access address without changing that deployment contract. App and Workflow
 links copied from the browser use the address you are currently visiting.
 
+## From the CLI
+
+`hatch server tailscale status`, `connect` and `disconnect` do the same through
+`TailscaleService`. `connect` prints the status at once; repeat `status` until
+it settles. When it says `needs-login`, open its `loginUrl`, or connect with
+`--auth-key-file <path|->`. A command that itself uses the Tailscale address is
+refused unless `--yes` is given, because the address closes first.
+
 ## Passkeys
 
 Passkeys registered at the original address can also be used at the active

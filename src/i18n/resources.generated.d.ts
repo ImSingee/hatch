@@ -1948,6 +1948,7 @@ export type TranslationResource = {
   'tailscale.authKey.invalid': 'Enter the key exactly as Tailscale shows it, without spaces.';
   'tailscale.footer': 'Hatch restores this connection after a restart. Disconnecting turns off private access and keeps the device identity for next time. Your original Hatch address keeps working.';
   'error.tailscale.invalidSettings': 'Invalid Tailscale connection settings.';
+  'error.tailscale.unavailable': 'Tailscale is not included in this installation. See the setup instructions.';
   'error.tailscale.status.certificateDelayed': 'Your device is connected to Tailscale, but its HTTPS certificate is taking longer than expected. Hatch is still retrying automatically. Check this installation’s internet connection and Tailscale DNS settings.';
   'error.tailscale.status.rateLimited': 'The certificate provider has temporarily limited HTTPS certificate requests. Hatch will retry automatically. Reconnecting will not speed this up.';
   'error.tailscale.status.listenerError': 'Your HTTPS certificate is ready, but Hatch could not start its private HTTPS listener. Retrying automatically.';

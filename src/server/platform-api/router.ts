@@ -158,6 +158,11 @@ import {
 
 import { ThemeService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/theme_pb';
 import { ServerService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/server_pb';
+import { TailscaleService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/tailscale_pb';
+import { UserService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/user_pb';
+import { getPlatformConfig, setPlatformConfig } from '~server/platform-config';
+import { listPlatformUsers, removePlatformUser } from '~server/users-store';
+import { tailscaleHandlers } from './tailscale';
 import { buildInfo } from '~/build-info';
 import { registerModelServices } from './model-rpc';
 import {
@@ -1317,6 +1322,31 @@ export function registerPlatformApi(
     getPlatformUiPackage,
   });
   registerAccountApi(router, ORDINARY_FRAMING_BYTES);
+  router.service(TailscaleService, tailscaleHandlers);
+  router.service(UserService, {
+    listUsers: async (input, context) => {
+      const page = listPage(await listPlatformUsers(), input);
+      return {
+        users: page.items.map((entry) => ({
+          ...entry,
+          image: entry.image ?? undefined,
+        })),
+        nextCursor: page.nextCursor,
+        currentUserId: (await actingUserId(context)) ?? undefined,
+      };
+    },
+    deleteUser: async (input, context) => {
+      await removePlatformUser(input.id, await actingUserId(context));
+      return {};
+    },
+    getSignupSettings: async () => ({
+      settings: { allowSignup: await getPlatformConfig('auth.allowSignup') },
+    }),
+    updateSignupSettings: async ({ allowSignup = false }) => {
+      await setPlatformConfig('auth.allowSignup', allowSignup);
+      return { settings: { allowSignup } };
+    },
+  });
   router.service(PinService, {
     listPins: async (input, context) => {
       const pins = await listPins(await preferenceUserId(context));

@@ -129,6 +129,11 @@ const definitions = {
     400,
     'The params go beyond what the live deployment declares.',
   ],
+  TAILSCALE_UNAVAILABLE: [
+    Code.FailedPrecondition,
+    409,
+    'Tailscale is not included in this installation.',
+  ],
   APP_SHORTCUT_OFF: [
     Code.FailedPrecondition,
     409,
@@ -182,6 +187,7 @@ const DOMAIN_CODES = {
   'appShortcut.off': 'APP_SHORTCUT_OFF',
   'homepage.unavailable': 'HOMEPAGE_UNAVAILABLE',
   'account.currentSessionRevoke': 'LOGIN_SESSION_CURRENT',
+  'tailscale.unavailable': 'TAILSCALE_UNAVAILABLE',
   DEVICE_NOT_REGISTERED: 'DEVICE_NOT_REGISTERED',
   GLANCE_ACTIVITY_ENDED: 'LIVE_ACTIVITY_ENDED',
 } as const satisfies Record<string, PublicErrorCode>;
