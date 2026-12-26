@@ -151,13 +151,18 @@ async function addPhotos() {
   helpful message and in the backend for safety.
 - Picking, saving, opening and copying need the App on screen (`not_in_front`
   otherwise). An upload that began goes on while the user looks at something
-  else, until Hatch stops the App; there is no upload in a background task.
+  else, until Hatch stops the App; on a phone that can be half a minute after
+  the user leaves Hatch. Offer to send again when it fails with `unavailable`.
+  There is no upload in a background task.
 - Pass `signal` of an `AbortController` to `upload` and `saveFile` for a Cancel
   button. An answer outside 2xx rejects with `code: 'refused'` and the
   backend's `status` and `body`.
-- Hatch for Mac, Hatch for Windows and the web have it; the phone apps do not
-  yet. Hide what cannot work: `await device.supports('files')`, also
-  `'links'` and `'clipboard'`. Widgets have none of it.
+- Every Hatch app and the web have it; widgets have none of it. In code that a
+  widget shares, ask `await device.supports('files')`, also `'links'` and
+  `'clipboard'`.
+- A photo keeps the format of the device, except that an iPhone gives JPEG for
+  HEIC. Let the backend accept what `file.type` says, or answer with a message
+  that names the formats it takes.
 - On the web `saveFile({ path })` needs an instance served over https, or
   `localhost`. Elsewhere it fails with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`;
   show the message. Saving needs no press of its own there, so it may follow a

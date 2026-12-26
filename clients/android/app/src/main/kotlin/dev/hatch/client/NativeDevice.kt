@@ -26,6 +26,7 @@ import dev.hatch.shell.SavedFile
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 
@@ -150,27 +151,29 @@ class NativeDevice(
         val type =
             resolver.getType(uri)
                 ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()).orEmpty()
-        val length = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: throw IOException("no file")
-        if (length >= 0) return Document(context, uri, name, type, length, null)
-        // One that is made as it is read tells its size to no one before.
-        val copy = File(copies(context), UUID.randomUUID().toString()).apply { parentFile?.mkdirs() }
-        try {
-            (resolver.openInputStream(uri) ?: throw IOException("no file")).use { from ->
-                copy.outputStream().use { to ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        if (session.isCancelled) throw IOException("The App stopped.")
-                        val count = from.read(buffer)
-                        if (count < 0) break
-                        to.write(buffer, 0, count)
-                    }
-                }
+        val opened = resolver.openAssetFileDescriptor(uri, "r") ?: throw IOException("no file")
+        opened.use {
+            if (it.length >= 0) return Document(context, uri, name, type, it.length, null)
+            // One that is made as it is read tells its size to no one before.
+            val copy = File(copies(context), UUID.randomUUID().toString()).apply { parentFile?.mkdirs() }
+            try {
+                it.createInputStream().use { from -> copy.outputStream().use { to -> copy(from, to, session) } }
+            } catch (error: Exception) {
+                copy.delete()
+                throw error
             }
-        } catch (error: Exception) {
-            copy.delete()
-            throw error
+            return Document(context, uri, name, type, copy.length(), copy)
         }
-        return Document(context, uri, name, type, copy.length(), copy)
+    }
+
+    private fun copy(from: InputStream, to: OutputStream, session: HttpCancellation) {
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            if (session.isCancelled) throw IOException("The App stopped.")
+            val count = from.read(buffer)
+            if (count < 0) return
+            to.write(buffer, 0, count)
+        }
     }
 
     private class Document(

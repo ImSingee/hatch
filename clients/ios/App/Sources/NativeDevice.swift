@@ -15,6 +15,8 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
     /// How long a dialog on its way in or out has to get there.
     private static let arrival = 20
     nonisolated private static let arrivalCheck: UInt64 = 100_000_000
+    /// How long a picker has to come up.
+    nonisolated private static let start: UInt64 = 15_000_000_000
 
     /// A picker the App has up, or what the user picked coming in.
     private final class Picking {
@@ -95,21 +97,24 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
         return try await withCheckedThrowingContinuation { answer in
             picking = Picking(controller, directory, answer)
             opening = false
-            top.present(controller, animated: true)
+            top.present(controller, animated: true) { [weak self] in
+                // The App left meanwhile, or gave up on it.
+                if self?.picking?.controller !== controller { Self.takeAway(controller) }
+            }
             Task {
-                // UIKit drops without a word what it cannot show now.
-                guard await !isUp(controller), picking?.controller === controller else { return }
+                // UIKit drops without a word what it cannot show now, and a
+                // picker is a process of its own, which can take its time.
+                try? await Task.sleep(nanoseconds: Self.start)
+                guard controller.presentingViewController == nil, picking?.controller === controller else { return }
                 finish(.failure(Unpicked.busy))
             }
         }
     }
 
-    /// Whether a picker came up: UIKit makes one ready for a moment before.
-    private func isUp(_ controller: UIViewController) async -> Bool {
-        for _ in 0..<Self.arrival where controller.presentingViewController == nil || controller.isBeingPresented {
-            try? await Task.sleep(nanoseconds: Self.arrivalCheck)
-        }
-        return controller.presentingViewController != nil
+    /// With whatever stands above it. UIKit takes none away that is still on
+    /// its way up: that one goes once it is there (`pick`).
+    private static func takeAway(_ controller: UIViewController) {
+        if !controller.isBeingPresented { controller.presentingViewController?.dismiss(animated: false) }
     }
 
     /// What a picker shows over. An App picks from a sheet of its own too, but
@@ -135,11 +140,7 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
         guard let picking else { return }
         let controller = picking.controller
         finish(.success([]))
-        Task {
-            // UIKit does not take away one that is still on its way up. What
-            // stands above it goes too.
-            if await isUp(controller) { controller.presentingViewController?.dismiss(animated: false) }
-        }
+        Self.takeAway(controller)
     }
 
     private func finish(_ outcome: Result<[PickedCopy], Error>) {

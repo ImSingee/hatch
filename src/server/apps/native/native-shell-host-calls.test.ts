@@ -106,6 +106,23 @@ describe('phone runtime host calls', () => {
     ).toEqual([...NATIVE_HOST_CALLS]);
   });
 
+  it("grants an App's own session exactly the platform's device calls", () => {
+    expect(
+      namesIn(
+        'ios/HatchAppCore/Sources/HatchAppCore/HostCalls.swift',
+        'static let deviceNames: [String] = [',
+        ']',
+      ),
+    ).toEqual([...NATIVE_DEVICE_CALLS]);
+    expect(
+      namesIn(
+        'android/core/src/main/kotlin/dev/hatch/app/core/HostBridge.kt',
+        'val deviceNames: List<String> = listOf(',
+        ')',
+      ),
+    ).toEqual([...NATIVE_DEVICE_CALLS]);
+  });
+
   it('iOS grants widget engines exactly the platform widget calls', () => {
     expect(
       namesIn(

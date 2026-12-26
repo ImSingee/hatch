@@ -688,14 +688,22 @@ can no longer be read), `no_handler` (nothing opens this link), `cancelled`
 gone as it closes; its uploads and saves stop then. `release()` lets go of a
 file earlier; an upload of it that runs goes on.
 
-|                          | Hatch for Mac                  | Hatch for Windows      | Web                    |
-| ------------------------ | ------------------------------ | ---------------------- | ---------------------- |
-| Picking files and photos | the system's panel, as a sheet | the system's dialog    | `<input type="file">`  |
-| Saving                   | the Downloads folder           | the Downloads folder   | the browser's download |
-| A link                   | the application for it         | the application for it | a new tab              |
+|                | iOS                     | Android                 | Mac and Windows         | Web                    |
+| -------------- | ----------------------- | ----------------------- | ----------------------- | ---------------------- |
+| Picking files  | the Files picker        | the system's documents  | the system's panel      | `<input type="file">`  |
+| Picking photos | the photo picker        | the photo picker        | the same, pictures only | the same               |
+| Saving         | the user picks a folder | the user picks a folder | the Downloads folder    | the browser's download |
+| A link         | the app for it          | the app for it          | the application for it  | a new tab              |
 
-- **Hatch for iOS and Android** do not have it yet: `supports()` is false and
-  the calls answer `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`.
+- **Phones.** Neither picker needs a permission: the App sees only what the
+  user picked. iOS gives a copy, and a photo that the camera keeps as HEIC
+  comes as JPEG. Android reads the file where it is, copies only one whose
+  size nobody knows, and gives a photo as it is kept. While a system picker is
+  open the App counts as shown. An upload in the background goes on for as
+  long as the system lets Hatch run: iOS stops it after about half a minute,
+  Android may stop it with the app. It then ends with `unavailable`, or never
+  answers because the App is gone. When Android ends Hatch while a picker is
+  open, what the user picks there reaches nobody.
 - **Desktop.** A picker goes away with its App, and when the App leaves the
   UI's page. A file is saved as a download of the UI is
   ([platform-ui-host.md](platform-ui-host.md), "Downloads"): under a number
