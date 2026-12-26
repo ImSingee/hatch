@@ -327,7 +327,8 @@ an id of the client's choice and come back with a placement id. A placement
 the request neither lists nor removes stays as it is, because it can be one
 `GetDashboard` leaves out. Without `exact` the platform moves and resizes what
 does not fit and returns the result, which is what an editor wants; with
-`exact` it refuses.
+`exact` it refuses, also when the request forgets a visible widget. The answer
+is the whole dashboard, as `GetDashboard` returns it.
 
 ### Native App packages and the platform UI package
 

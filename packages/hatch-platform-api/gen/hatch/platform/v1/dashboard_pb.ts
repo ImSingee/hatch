@@ -911,7 +911,8 @@ export type SaveDashboardLayoutRequest =
      * How to treat a position or size the dashboard cannot take: a footprint
      * the widget does not support, widgets that overlap, a place outside the
      * grid. False moves and resizes to the nearest one that fits; the response
-     * has the result. True refuses the request and names the widget.
+     * has the result. True refuses the request and names the widget; it also
+     * refuses one that neither lists nor removes a widget GetDashboard returns.
      *
      * @generated from field: bool exact = 6;
      */
@@ -932,6 +933,8 @@ export const SaveDashboardLayoutRequestSchema: GenMessage<SaveDashboardLayoutReq
 export type SaveDashboardLayoutResponse =
   Message<'hatch.platform.v1.SaveDashboardLayoutResponse'> & {
     /**
+     * The whole dashboard as saved, as GetDashboard returns it.
+     *
      * @generated from field: hatch.platform.v1.DashboardDetail detail = 1;
      */
     detail?: DashboardDetail | undefined;

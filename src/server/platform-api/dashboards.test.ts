@@ -430,6 +430,40 @@ describe('dashboard RPCs', () => {
       expect((await read('other')).widgets).toEqual(elsewhere.widgets);
     });
 
+    it('answers with the widgets it kept, too, and refuses to guess when exact', async () => {
+      const [first, second] = ((await save(both)).data.detail as Detail)
+        .widgets!;
+      const partial = {
+        expectedRevision: 1,
+        widgets: [second],
+        layouts: everywhere([{ id: second.id, x: 0, y: 2, w: 4, h: 4 }]),
+      };
+      const refused = await save({ ...partial, exact: true });
+      expect(refused.status).toBe(400);
+      expect(refused.data.message).toContain(first.id);
+      const saved = await save(partial);
+      expect(saved.data.detail.widgets).toHaveLength(2);
+      expect(await read()).toEqual(saved.data.detail);
+    });
+
+    it('refuses an overlap at the bottom of the grid when exact', async () => {
+      // No row is left to move to, so fitting the layout changes nothing.
+      const refused = await save({
+        ...both,
+        layouts: {
+          ...both.layouts,
+          mobile: [
+            { id: 'new-1', x: 0, y: 10_000, w: 4, h: 2 },
+            { id: 'new-2', x: 0, y: 10_000, w: 4, h: 2 },
+          ],
+        },
+        exact: true,
+      });
+      expect(refused.status).toBe(400);
+      expect(refused.data.message).toMatch(/overlap on mobile/);
+      expect((await read()).widgets ?? []).toEqual([]);
+    });
+
     it('refuses a draft that contradicts itself', async () => {
       const [placed] = ((await save(both)).data.detail as Detail).widgets!;
       const before = await read();
