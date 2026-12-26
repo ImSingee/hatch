@@ -33,7 +33,6 @@ ed25519-dalek = { version = "3", default-features = false }
 libc = "0.2"
 # Which network interfaces are Wi-Fi or Ethernet.
 system-configuration = "0.8"
-core-foundation = "0.10"
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }

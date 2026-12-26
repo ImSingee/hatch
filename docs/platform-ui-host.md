@@ -1851,8 +1851,8 @@ and be able to end it, so the UI marks them in the list of Apps and offers
   on screen. The consent stays: that is taken back in "App permissions".
 - **A UI older than minor 21** shows neither, so with it the host offers Apps
   no server and lists neither `servers` nor `consents`.
-- The application of one App has no list of Apps and no "App permissions": the
-  host offers no server there and refuses the calls.
+- The application of one App has no list of Apps, and on a Mac no way to "App
+  permissions" yet: the host offers no server there and refuses the calls.
 
 #### The instance picker
 

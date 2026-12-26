@@ -104,7 +104,9 @@ describe('deviceServer', () => {
       await request({ path: '/echo', query: 'q=a%20b', body: '{"n":1}' }),
     ).toMatchObject({ status: 201, body: '{"got":{"n":1},"q":"a b"}' });
     // Larger than one call takes arguments, and no UTF-8.
-    const bytes = Buffer.alloc(300_000, (index) => index % 251);
+    const bytes = Buffer.from(
+      Uint8Array.from({ length: 300_000 }, (_, index) => index % 251),
+    );
     const back = await request({
       path: '/bytes',
       body: bytes.toString('base64'),

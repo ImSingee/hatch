@@ -9,14 +9,14 @@ a script. Requests from the internet come in by the App's
 Hatch listens, not the App. It judges who asks, hands the App what it let in,
 and sends the App's answer back.
 
-| Piece                                                | Where                                                                                                             |
-| ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| App API                                              | `sdk-internal/app/src/native-http-server.ts`; for App authors `skills/building-apps/references/device-server.md`  |
-| Shared cases, for every shell's core                 | `mobile/native/fixtures/device-http/requests.json`, `answers.json`                                                |
-| Who gets in, what the App hears and may answer       | `apps/device_http/check.rs` in `clients/desktop/crates/core/src`                                                  |
-| When it listens, connections, limits, keys, networks | `apps/device_http.rs`, `device_http/{serve,keys,net}.rs` there                                                    |
-| Grant, consent, sessions, Apps kept running          | `apps/sessions/serving.rs`, `apps/consent.rs`, `apps/ledger.rs`, `host/serving.rs` there                          |
-| The question, App Nap                                | `platform/macos_serving.rs` in `clients/desktop/app/src`                                                          |
+| Piece                                                | Where                                                                                                            |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| App API                                              | `sdk-internal/app/src/native-http-server.ts`; for App authors `skills/building-apps/references/device-server.md` |
+| Shared cases, for every shell's core                 | `mobile/native/fixtures/device-http/requests.json`, `answers.json`                                               |
+| Who gets in, what the App hears and may answer       | `apps/device_http/check.rs` in `clients/desktop/crates/core/src`                                                 |
+| When it listens, connections, limits, keys, networks | `apps/device_http.rs`, `device_http/{serve,keys,net}.rs` there                                                   |
+| Grant, consent, sessions, Apps kept running          | `apps/sessions/serving.rs`, `apps/consent.rs`, `apps/ledger.rs`, `host/serving.rs` there                         |
+| The question, App Nap                                | `platform/macos_serving.rs` in `clients/desktop/app/src`                                                         |
 
 Only Hatch for Mac offers it yet. `device-http` is sensitive: besides the
 platform's grant, the user allows it per App on each device
@@ -25,12 +25,12 @@ permissions".
 
 ## Who may reach it
 
-|          | `link` (default)                               | `open`                         |
-| -------- | ---------------------------------------------- | ------------------------------ |
-| Declared | `device-http`                                  | its param `access: ['open']`   |
-| Who      | who has the server's link, with a key          | every device on the network    |
-| For      | the user's phone, their family, a script       | devices that can send no key   |
-| Consent  | for `link`; the first `open` asks another time | covers `link`, which is less   |
+|          | `link` (default)                               | `open`                       |
+| -------- | ---------------------------------------------- | ---------------------------- |
+| Declared | `device-http`                                  | its param `access: ['open']` |
+| Who      | who has the server's link, with a key          | every device on the network  |
+| For      | the user's phone, their family, a script       | devices that can send no key |
+| Consent  | for `link`; the first `open` asks another time | covers `link`, which is less |
 
 `open` needs all three: declared by the App, granted with that value, and
 allowed by the device's user.
@@ -78,20 +78,20 @@ a browser would send the App's own forms with `Origin: null`) and
 
 Host calls `hatch.native.device-http.<method>`; answers are the usual envelope.
 
-| Method      | Arguments                                                               | Answer      | Needs consent |
-| ----------- | ----------------------------------------------------------------------- | ----------- | ------------- |
-| `start`     | `{ access?: 'link' \| 'open', background?: boolean, port?: number }`    | the state   | yes           |
-| `stop`      |                                                                         |             | no            |
-| `status`    |                                                                         | the state   | no            |
-| `renewLink` |                                                                         | the state   | yes           |
-| `respond`   | `{ requestId, status, headers, body, encoding: 'utf8' \| 'base64' }`    |             | no            |
+| Method      | Arguments                                                            | Answer    | Needs consent |
+| ----------- | -------------------------------------------------------------------- | --------- | ------------- |
+| `start`     | `{ access?: 'link' \| 'open', background?: boolean, port?: number }` | the state | yes           |
+| `stop`      |                                                                      |           | no            |
+| `status`    |                                                                      | the state | no            |
+| `renewLink` |                                                                      | the state | yes           |
+| `respond`   | `{ requestId, status, headers, body, encoding: 'utf8' \| 'base64' }` |           | no            |
 
 The state: `{ running, link, addresses, port, reason, inBackground }`.
 
-| Event                              | Payload                                                                  |
-| ---------------------------------- | ------------------------------------------------------------------------ |
-| `hatch.native.device-http.request` | `{ requestId, method, path, query, headers, body, encoding, from }`      |
-| `hatch.native.device-http.changed` | the state, when it is another one than the App was told last             |
+| Event                              | Payload                                                             |
+| ---------------------------------- | ------------------------------------------------------------------- |
+| `hatch.native.device-http.request` | `{ requestId, method, path, query, headers, body, encoding, from }` |
+| `hatch.native.device-http.changed` | the state, when it is another one than the App was told last        |
 
 - `running` is true while the App has a server, also one that waits; then
   `link` is `null`, `addresses` is empty and `reason` says why: `no-network`,
@@ -115,16 +115,16 @@ The state: `{ running, link, addresses, port, reason, inBackground }`.
 
 ## Limits
 
-|                                           |                             |
-| ----------------------------------------- | --------------------------- |
-| Body of a request, of an answer           | 1 MiB, 4 MiB                |
-| First line and headers                    | 32 KiB, 100 headers         |
-| Requests an App answers at once           | 8, then 503                 |
-| Connections of one sender, of all servers | 32, 96, then 503            |
-| The App's answer                          | 25 s, then 504              |
-| A connection on which nothing moves       | 15 s                        |
-| An answer that is taken too slowly        | 2 minutes in all            |
-| Protocol                                  | HTTP/1.1, read by `hyper`   |
+|                                           |                           |
+| ----------------------------------------- | ------------------------- |
+| Body of a request, of an answer           | 1 MiB, 4 MiB              |
+| First line and headers                    | 32 KiB, 100 headers       |
+| Requests an App answers at once           | 8, then 503               |
+| Connections of one sender, of all servers | 32, 96, then 503          |
+| The App's answer                          | 25 s, then 504            |
+| A connection on which nothing moves       | 15 s                      |
+| An answer that is taken too slowly        | 2 minutes in all          |
+| Protocol                                  | HTTP/1.1, read by `hyper` |
 
 There is no limit on wrong keys: 128 random bits need none, and it would lock
 out devices that share an address.
@@ -146,13 +146,13 @@ with the old address no longer lead there. The user is not asked again. An
 `open` server off screen waits (`network-changed`) until they see the App
 again: they allowed it in another network.
 
-| Event                                                   | What happens                                                                                               |
-| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| The App closes, crashes or reloads                      | The server ends; requests under way get 503. The App starts it again itself                                |
-| The user presses "Stop server" in the list of Apps      | It ends, and the App hears it                                                                              |
-| Consent withdrawn                                       | It ends; the key is deleted                                                                                |
-| Grant ended or narrowed, App archived or deleted        | Hatch reads the grant again on the instance's `apps.updated` event. The server ends, consent and key go too |
-| Signed out, or another instance chosen                  | It ends with every App session. Signing out deletes the key and the consent with the account's data        |
+| Event                                              | What happens                                                                                                |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| The App closes, crashes or reloads                 | The server ends; requests under way get 503. The App starts it again itself                                 |
+| The user presses "Stop server" in the list of Apps | It ends, and the App hears it                                                                               |
+| Consent withdrawn                                  | It ends; the key is deleted                                                                                 |
+| Grant ended or narrowed, App archived or deleted   | Hatch reads the grant again on the instance's `apps.updated` event. The server ends, consent and key go too |
+| Signed out, or another instance chosen             | It ends with every App session. Signing out deletes the key and the consent with the account's data         |
 
 A device that was offline while a grant ended and was given again knows of
 neither.
@@ -162,7 +162,7 @@ neither.
 - Under a platform UI older than contract minor 21, which can neither show
   which Apps have a server nor take the consent back
   ([platform-ui-host.md](platform-ui-host.md)).
-- In the application of one App, which has no such page either.
+- In the application of one App, which on a Mac has no way to that page yet.
 - On Windows, whose firewall asks for an administrator, and on phones: not
   built yet.
 
