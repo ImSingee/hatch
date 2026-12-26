@@ -10,6 +10,8 @@ import type { Rows } from './rows';
 
 export type Selecting = {
   paint(shown: Map<string, HTMLElement>): void;
+  /** "Find in page" went to this message: the selection is there now. */
+  found(key: string): void;
   end(): void;
 };
 
@@ -123,6 +125,9 @@ export function createSelecting(
   let held: { x: number; y: number } | null = null;
   /** The last key was one that moves a caret. */
   let moved = false;
+  /** Nothing was typed or found since the last press: what the browser
+   * selects comes of that press. */
+  let pressed = false;
   /** The browser's own selection is not drawn. */
   let hiding = false;
 
@@ -213,6 +218,22 @@ export function createSelecting(
     changed();
   }
 
+  /** The browser's own selection, if it lies in the text of one message. */
+  function ownInRow(own: Selection): End | null {
+    const { anchorNode, focusNode } = own;
+    for (const [key, row] of own.isCollapsed ? [] : rows.shown()) {
+      const nodes: Node[] = textNodes(row);
+      const at = nodes.indexOf(anchorNode!);
+      if (at < 0 || !nodes.includes(focusNode!)) continue;
+      const offset = nodes
+        .slice(0, at)
+        .reduce((sum, node) => sum + (node as Text).length, own.anchorOffset);
+      const said = rows.textOf(key);
+      return { key, offset, said, ...splitText(row, offset, said) };
+    }
+    return null;
+  }
+
   const listeners = new AbortController();
   const on = <K extends keyof WindowEventMap>(
     name: K,
@@ -224,6 +245,7 @@ export function createSelecting(
     });
 
   const press = (event: PointerEvent) => {
+    pressed = true;
     // The UI takes this one itself, as on its scroll bar.
     if (event.defaultPrevented) return;
     if (event.pointerType !== 'mouse') {
@@ -276,7 +298,12 @@ export function createSelecting(
   };
   on('pointerup', release);
   on('pointercancel', release);
+  // The browser's find bar takes the focus.
+  on('blur', ({ target }) => {
+    if (target === window) pressed = false;
+  });
   on('keydown', (event) => {
+    pressed = false;
     moved = MOVES.test(event.key) && !inField();
     // The browser moves the end of its own, and that is the selection then.
     if (moved && event.shiftKey && !held && handOver()) leave();
@@ -293,13 +320,22 @@ export function createSelecting(
     all = true;
     changed();
   });
-  // A caret the keys move (caret browsing) ends a selection. One whose row
-  // left the page is in no text.
+  // A caret the keys move (caret browsing) ends a selection, and so does what
+  // the browser found. A caret whose row left the page is in no text.
   document.addEventListener(
     'selectionchange',
     () => {
       const own = getSelection();
-      if (moved && !held && own?.isCollapsed && own.anchorNode instanceof Text)
+      const match = own && !pressed && !held && span() ? ownInRow(own) : null;
+      if (match) {
+        anchor = match;
+        leave();
+      } else if (
+        moved &&
+        !held &&
+        own?.isCollapsed &&
+        own.anchorNode instanceof Text
+      )
         leave();
     },
     { signal: listeners.signal },
@@ -307,6 +343,7 @@ export function createSelecting(
   // The browser's menu offers Copy only for a selection of its own, and Paste
   // for a caret in a field.
   on('contextmenu', ({ target }) => {
+    pressed = true;
     if (!inField() && !(target instanceof Element && target.closest(FIELD)))
       handOver();
   });
@@ -345,6 +382,12 @@ export function createSelecting(
 
   return {
     paint,
+    found(key) {
+      if (!span()) return;
+      const said = rows.textOf(key);
+      anchor = { key, offset: 0, before: '', after: said, said };
+      leave();
+    },
     end() {
       listeners.abort();
       hide(false);

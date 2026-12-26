@@ -304,6 +304,47 @@ test('a selection the keyboard changes is the browser’s again', async () => {
   expect(CSS.highlights.get('hatch-chat')!.size).toBe(0);
 });
 
+test('what the browser finds is the selection then', async () => {
+  const all = KEYS.map((key) => TEXTS[key]).join('\n\n');
+  const select = (key: string) => {
+    mouse('pointerdown', key);
+    mouse('pointerup', key);
+    expect(selectAll()).toBe(true);
+    expect(copied()).toBe(all);
+  };
+  // In a message without a row.
+  select('m12');
+  document
+    .querySelector('[data-chat-text="below"] > *')!
+    .dispatchEvent(new Event('beforematch', { bubbles: true }));
+  await frame();
+  expect(copied()).toBeNull();
+  expect(hidden()).toBe(false);
+
+  // In one with a row: the find bar takes the focus, and leaves the match
+  // selected.
+  select('m12');
+  window.dispatchEvent(new Event('blur'));
+  const { find } = window as unknown as { find(text: string): boolean };
+  expect(find.call(window, TEXTS.m13!)).toBe(true);
+  expect(String(getSelection())).toBe(TEXTS.m13);
+  await frame();
+  expect(copied()).toBeNull();
+  expect(hidden()).toBe(false);
+  // It goes on from there.
+  mouse('pointerdown', 'm14', 'end', { shiftKey: true });
+  mouse('pointerup', 'm14', 'end', { shiftKey: true });
+  expect(copied()).toBe(`${TEXTS.m13}\n\n${TEXTS.m14}`);
+
+  // The menu's own selection of a painted part is not a match.
+  await draw(13, 13);
+  select('m13');
+  await frame();
+  rowOf('m13').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+  await frame();
+  expect(copied()).toBe(all);
+});
+
 test('a press the UI takes, as on its scroll bar, leaves the selection', async () => {
   mouse('pointerdown', 'm11');
   mouse('pointermove', 'm12', 'end');

@@ -20,6 +20,8 @@ const TRY_MS = 120;
 export function createFind(
   rows: Rows,
   reveal: (key: string) => void,
+  /** The browser went to a match in this message. */
+  found: (key: string) => void,
 ): Find | null {
   if (!('onbeforematch' in document.body)) return null;
 
@@ -72,6 +74,7 @@ export function createFind(
       const made = document.createElement('div');
       made.setAttribute('hidden', 'until-found');
       made.addEventListener('beforematch', () => {
+        found(key);
         void show(key);
         // The browser takes `hidden` away right after this event.
         setTimeout(() => made.setAttribute('hidden', 'until-found'), 0);

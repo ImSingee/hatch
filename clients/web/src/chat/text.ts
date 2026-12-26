@@ -13,8 +13,12 @@ export function createChatText({
   emit,
 }: ComponentContext): NativeComponentView {
   const rows = createRows();
-  const find = createFind(rows, (key) => emit('reveal', key));
   const selecting = createSelecting(rows, soon);
+  const find = createFind(
+    rows,
+    (key) => emit('reveal', key),
+    (key) => selecting?.found(key),
+  );
 
   let due = 0;
   function soon() {
