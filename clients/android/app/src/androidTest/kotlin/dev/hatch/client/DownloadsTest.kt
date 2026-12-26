@@ -5,9 +5,12 @@ import android.content.Context
 import android.net.Uri
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import dev.hatch.shell.SavedFile
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.Executor
+import java.util.concurrent.RejectedExecutionException
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -33,6 +36,7 @@ class DownloadsTest {
     private val uri = place.uri
     private val offered = CopyOnWriteArrayList<String>()
     private val failures = CopyOnWriteArrayList<String?>()
+    private var executor: Executor = Dispatchers.IO.asExecutor()
     private val downloads: Downloads by lazy {
         val screen =
             object : Downloads.Screen {
@@ -50,7 +54,7 @@ class DownloadsTest {
             place.context(context),
             File(directory, "staging"),
             MainScope(),
-            Dispatchers.IO.asExecutor(),
+            executor,
             { screen },
         ) { name, _ ->
             failures += name
@@ -69,6 +73,18 @@ class DownloadsTest {
     private fun onMain(body: suspend () -> Unit) = runBlocking { withContext(Dispatchers.Main) { body() } }
 
     private suspend fun until(done: () -> Boolean) = withTimeout(10_000) { while (!done()) delay(20) }
+
+    /** A native App says itself what went wrong, also when nothing could begin. */
+    @Test
+    fun anAppHearsOfASaveThatCouldNotBegin() = onMain {
+        executor = Executor { throw RejectedExecutionException() }
+        val page = object : Downloads.Page { override val isOnScreen = true }
+        val outcomes = CopyOnWriteArrayList<SavedFile>()
+        downloads.hand(ORIGIN, page, outcomes::add) { _, _ -> null }
+        until { outcomes.isNotEmpty() }
+        assertTrue(outcomes.single() is SavedFile.Failed, "$outcomes")
+        assertEquals(emptyList<String?>(), failures.toList())
+    }
 
     /** The user may pick a file of theirs to write over: it is never deleted, and what went wrong is said. */
     @Test

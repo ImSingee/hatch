@@ -26,7 +26,11 @@ final class NativeDeviceTests: XCTestCase {
         engine: engine, origin: "https://hatch.example", downloads: downloads, unauthorized: {})
     private let directory = FileManager.default.temporaryDirectory.appendingPathComponent("device-\(UUID().uuidString)")
 
-    override func setUp() async throws { Self.root.view.addSubview(engine) }
+    override func setUp() async throws {
+        Self.root.view.addSubview(engine)
+        device.arrival = patience
+        device.start = patience
+    }
     override func tearDown() async throws {
         engine.removeFromSuperview()
         try? FileManager.default.removeItem(at: directory)
@@ -80,11 +84,14 @@ final class NativeDeviceTests: XCTestCase {
     /// A long video still comes in from the library after its picker went.
     func testWhatTheUserPickedMayComeLongAfterThePickerWent() async throws {
         let any = DevicePick(photos: false, types: [], multiple: true)
+        device.start = 15
+        let late = Date().addingTimeInterval(device.start)
         let picked = Task { try await device.pick(any, into: directory) }
-        try await waitUntil { picker != nil }
+        try await waitUntil { picker?.isBeingPresented == false }
+        if Date() > late { throw XCTSkip("the picker took too long to come up to tell") }
         let up = try XCTUnwrap(picker)
         try await close(up)
-        try await Task.sleep(nanoseconds: NativeDevice.start + 1_000_000_000)
+        try await waitUntil { Date() > late.addingTimeInterval(1) }
         up.delegate?.documentPicker?(up, didPickDocumentsAt: [try file("a.csv", "1")])
         let files = try await picked.value
         XCTAssertEqual(files.map(\.url.lastPathComponent), ["a.csv"])

@@ -12,11 +12,11 @@ import UniformTypeIdentifiers
 final class NativeDevice: NSObject, DeviceShell, DownloadPage {
     /// Copies of what users picked, a directory for each App session.
     static let picked = FileManager.default.temporaryDirectory.appendingPathComponent("Picked", isDirectory: true)
-    /// How long a dialog on its way in or out has to get there.
-    private static let arrival = 100
-    nonisolated private static let arrivalCheck: UInt64 = 100_000_000
+    /// How long a dialog on its way in or out has to get there. A picker, a
+    /// process of its own, takes seconds to go on a busy device.
+    var arrival: TimeInterval = 10
     /// How long a picker has to come up.
-    nonisolated static let start: UInt64 = 15_000_000_000
+    var start: TimeInterval = 15
 
     /// A picker the App has up, or what the user picked coming in.
     private final class Picking {
@@ -110,7 +110,7 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
             Task {
                 // UIKit drops without a word what it cannot show now, and a
                 // picker is a process of its own, which can take its time.
-                try? await Task.sleep(nanoseconds: Self.start)
+                try? await Task.sleep(nanoseconds: UInt64(start * 1e9))
                 guard let picking, picking.controller === controller, !picking.wasUp,
                     controller.presentingViewController == nil
                 else { return }
@@ -128,7 +128,7 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
     /// What a picker shows over. An App picks from a sheet of its own too, but
     /// not from under a dialog.
     private func free() async throws -> UIViewController {
-        for _ in 0..<Self.arrival {
+        for _ in 0..<Int(arrival * 10) {
             guard !ended, let top = engine?.window?.topmost else { break }
             if !top.isBeingPresented, !top.isBeingDismissed {
                 let isDialog =
@@ -138,7 +138,7 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
                 if isDialog { break }
                 return top
             }
-            try await Task.sleep(nanoseconds: Self.arrivalCheck)
+            try await Task.sleep(nanoseconds: 100_000_000)
         }
         throw Unpicked.busy
     }
