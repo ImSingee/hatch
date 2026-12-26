@@ -1,8 +1,11 @@
 import { createRouterTransport } from '@connectrpc/connect';
-import { describe, expect, it } from 'vitest';
-import { DashboardService } from '../../hatch-platform-api/gen/hatch/platform/v1/dashboard_pb';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  DashboardService,
+  type SaveDashboardLayoutRequest,
+} from '../../hatch-platform-api/gen/hatch/platform/v1/dashboard_pb';
 import { cliClient } from './client';
-import { parseDashboardCommand } from './dashboard';
+import { parseDashboardCommand, parseLayoutFile } from './dashboard';
 
 const command = (...args: string[]) => parseDashboardCommand(args, 0).command;
 const rejected = (...args: string[]) => {
@@ -214,11 +217,133 @@ describe('dashboard command arguments', () => {
       ['dashboard', 'widget', 'layout', 'd1', 'p1', '--x', '8', '--w', '6'],
       ['dashboard', 'widget', 'layout', 'd1', 'p1', '--h', '0'],
       ['dashboard', 'widget', 'remove', 'd1'],
+      ['dashboard', 'save', 'd1'],
+      ['dashboard', 'save', '--file', 'layout.json'],
+      ['dashboard', 'save', 'd1', '--file', ''],
     ])
       expect({ args, code: rejected(...args) }).toEqual({
         args,
         code: 'invalid_arguments',
       });
+  });
+});
+
+describe('dashboard save', () => {
+  const place = (id: string, x = 0, y = 0) => ({ id, x, y, w: 2, h: 2 });
+  const widget = (id: string) => ({
+    id,
+    appId: 'app-notes',
+    widgetId: `widget-${id}`,
+    name: `Widget ${id}`,
+  });
+  const file = (...ids: string[]) => {
+    const items = ids.map((id, index) => place(id, 0, index * 2));
+    return {
+      dashboard: { id: 'home', name: 'Home' },
+      revision: 4,
+      widgets: ids.map(widget),
+      layouts: { desktop: items, tablet: items, mobile: items },
+    };
+  };
+  const platform = (revision: number) => {
+    const save = vi.fn<
+      (request: SaveDashboardLayoutRequest) => {
+        detail: { dashboard: { id: string }; revision: number };
+      }
+    >((request) => ({
+      detail: { dashboard: { id: request.dashboardId }, revision: 5 },
+    }));
+    const client = cliClient(
+      createRouterTransport(({ service }) => {
+        service(DashboardService, {
+          getDashboard: () => ({
+            detail: {
+              dashboard: { id: 'home', name: 'Home' },
+              revision,
+              widgets: [widget('p1'), widget('p2')],
+            },
+          }),
+          saveDashboardLayout: save,
+        });
+      }),
+    );
+    return {
+      save,
+      run: (ids: string[], removeMissing = false) =>
+        client.dashboards.saveLayout({
+          dashboardId: 'home',
+          layout: parseLayoutFile(file(...ids), 'home'),
+          removeMissing,
+        }),
+    };
+  };
+
+  it('maps the file and the flag', () => {
+    expect(
+      command('dashboard', 'save', 'd1', '--file', '-', '--remove-missing'),
+    ).toEqual({
+      kind: 'save',
+      dashboardId: 'd1',
+      file: '-',
+      removeMissing: true,
+    });
+  });
+
+  it.each([
+    ['another dashboard', { dashboard: { id: 'other' } }, /of dashboard other/],
+    ['no revision', { revision: undefined }, /revision/],
+    ['an unknown field', { layout: {} }, /layout/],
+    ['a widget twice', { widgets: [widget('p1'), widget('p1')] }, /p1/],
+    [
+      'an unplaced widget',
+      { widgets: [widget('p1'), widget('p3')] },
+      /desktop has no place for p3/,
+    ],
+    [
+      'a place outside the grid',
+      { layouts: { ...file('p1').layouts, mobile: [place('p1', 4)] } },
+      /layouts.mobile.0.x/,
+    ],
+    [
+      'a place for a widget it lacks',
+      { layouts: { ...file('p1').layouts, tablet: [place('p9')] } },
+      /tablet places p9/,
+    ],
+  ])('refuses a file with %s', (_name, change, message) => {
+    expect(() => parseLayoutFile({ ...file('p1'), ...change }, 'home')).toThrow(
+      message,
+    );
+  });
+
+  it('saves the whole layout at the revision it was edited from', async () => {
+    const { save, run } = platform(4);
+    await run(['p1', 'p2', 'mine']);
+    expect(save.mock.calls[0][0]).toMatchObject({
+      expectedRevision: 4,
+      exact: true,
+      removedPlacementIds: [],
+      widgets: [{ id: 'p1' }, { id: 'p2' }, { id: 'mine' }],
+    });
+  });
+
+  it('removes what the file leaves out only when told to', async () => {
+    const { save, run } = platform(4);
+    await expect(run(['p1'])).rejects.toMatchObject({
+      code: 'invalid_input',
+      message: expect.stringContaining('p2 (Widget p2)'),
+    });
+    expect(save).not.toHaveBeenCalled();
+    await run(['p1'], true);
+    expect(save.mock.calls[0][0].removedPlacementIds).toEqual(['p2']);
+  });
+
+  it('saves nothing over a dashboard that changed', async () => {
+    const { save, run } = platform(6);
+    await expect(run(['p1'], true)).rejects.toMatchObject({
+      code: 'DASHBOARD_CHANGED',
+      exitCode: 6,
+    });
+    expect(save).not.toHaveBeenCalled();
   });
 });
 
