@@ -171,8 +171,11 @@ so the title starts with the App's: "Notes: Tea is ready".
   it rings: that one goes on until it is stopped or removed.
 - `at` is given as a moment, `time` as a time of day, which the system follows
   into another zone.
-- Apple names no number for how many alarms an app may have. Where the system
-  takes no more, `set` answers `too_many`.
+- Apple names no number for how many alarms an app may have; the Simulator
+  took 1000. Where the system takes no more, `set` answers `too_many`.
+- The system lets one ring until the user stops it. The client ends one that
+  has rung for more than 10 minutes, when it next compares, which needs it to
+  run: see the restart below.
 - As the client starts or comes to the front, and whenever the system says
   that its alarms or the permission changed, the client compares: an alarm
   the system misses is set again, and one that is not in the record goes.
@@ -183,7 +186,19 @@ so the title starts with the App's: "Notes: Tea is ready".
   whether their Apps still may have them, every 4 hours at most
   (`StandingSchedule`). iOS decides when it runs, if at all.
 
-**Built, not proven.** The rules run in tests; what AlarmKit does with the
-alarms has not been tried yet, on a Simulator or a device: how long one
-rings, what outlives a restart, a force quit or an update, and how many it
-takes.
+What AlarmKit does with them, as seen in the iOS 27.2 Simulator. A real
+device has not been tried, nor how it sounds:
+
+- One rings on after the client's process ended, and until it is stopped: one
+  rang for 19 minutes. Open starts the client, but ends nothing by itself:
+  the client has to (`OpenAlarmApp`).
+- On a phone in use it is a banner with Open and Stop, over a locked one the
+  whole screen, with about 45 characters of the title. The side button stops
+  it there, and only locks a phone in use.
+- Of two that ring, the second shows once the first was stopped.
+- All that wait outlive a restart. One that comes due while the device is
+  off, or that rang as it went off, counts as ringing afterwards, but shows
+  nowhere, and no later alarm shows until it is ended. That is why the client
+  ends it.
+- A moment that has passed is refused. A time of day that has passed today is
+  taken for tomorrow.

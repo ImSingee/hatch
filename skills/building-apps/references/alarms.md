@@ -4,7 +4,8 @@ Read this reference when the user wants a native App to wake them, or to
 ring at a time or when a timer ends.
 
 An alarm rings aloud on the phone until the user stops it (an Android phone
-gives up after 10 minutes), also while the App and Hatch are closed, the phone is silent or it has no network. For
+gives up after 10 minutes), also while the App and Hatch are closed, the
+phone is silent or it has no network. For
 anything the user may read later, send a
 [notification](backend-integrations.md#notifications) instead: it reaches every device and needs
 no permission on the phone.
@@ -43,7 +44,8 @@ if (await native.supports('alarm')) {
 - `set` with an id that exists replaces that alarm. Use a stable id, such as
   the record the alarm is for.
 - `title` is all the user sees beside the App's name: one line, at most 80
-  characters. It shows on the lock screen, so put nothing private in it.
+  characters. An iPhone shows about 45 with the App's name, so begin with
+  what matters. It shows on the lock screen, so put nothing private in it.
 - At most 20 alarms per App. For a longer schedule set the next few, and more
   when the App opens.
 - Alarms belong to one phone. To have one on each, the App sets it on each.
@@ -97,10 +99,12 @@ background task that runs while the App is closed. Open the App from there.
 
 Tell the user of these where the App is meant to wake them:
 
-- The phone restarted, by itself for an update at night for example, and
-  nobody unlocked it since. Alarms due before the first unlock do not ring.
-- Hatch was force-stopped in the phone's settings, or by a battery saver, and
-  not opened since.
-- The user turned off notifications for Hatch, or turned on Do Not Disturb without
-  alarms.
+- The phone was off, or restarted by itself, for an update at night for
+  example. An Android phone rings no alarm that is due before it is unlocked
+  for the first time. On an iPhone one that came due while it was off may
+  keep later ones from showing until Hatch is opened.
+- On Android: Hatch was force-stopped in the phone's settings, or by a
+  battery saver, and not opened since; notifications are off for Hatch; or Do
+  Not Disturb is on without alarms.
+- On an iPhone: alarms are off for Hatch in the Settings app.
 - The user signed out of Hatch, or the App lost its grant.
