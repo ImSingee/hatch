@@ -161,7 +161,7 @@ neither.
 
 ## Where it is not offered
 
-- Under a platform UI older than contract minor 21, which can neither show
+- Under a platform UI older than contract minor 23, which can neither show
   which Apps have a server nor take the consent back
   ([platform-ui-host.md](platform-ui-host.md)).
 - In the application of one App, which on a Mac has no way to that page yet.

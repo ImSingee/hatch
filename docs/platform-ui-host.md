@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 21** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 23** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -220,7 +220,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 21 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 23 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1785,7 +1785,7 @@ the host asks for and keeps on the device
 ([app-native-runtime.md](app-native-runtime.md), "Device consent"). Me then
 has "App permissions", the list where the user takes one back; without the
 capability it has no such row. The Android host lists it, and so does the
-desktop host on macOS, to a UI of minor 21 or later and not in the application
+desktop host on macOS, to a UI of minor 23 or later and not in the application
 of one App; the iOS host asks for no consent yet and does not.
 
 `consents.list` (request `null`) answers what the signed-in user of this
@@ -1822,7 +1822,7 @@ The mock host keeps one consent, of an App the instance does not have.
 
 #### The Apps' servers: `hatch.host.servers.*` (capability `servers`)
 
-Since 1.21; a signed-in engine's only. An App with the native capability
+Since 1.23; a signed-in engine's only. An App with the native capability
 `device-http` can answer other devices on the network, also while it is off
 screen ([device-http.md](device-http.md)). The user has to see which Apps do,
 and be able to end it, so the UI marks them in the list of Apps and offers
@@ -1849,7 +1849,7 @@ and be able to end it, so the UI marks them in the list of Apps and offers
 - `servers.stop` answers `null`, also when that session has no server any more.
   The App hears that its server ended, and may start it again only while it is
   on screen. The consent stays: that is taken back in "App permissions".
-- **A UI older than minor 21** shows neither, so with it the host offers Apps
+- **A UI older than minor 23** shows neither, so with it the host offers Apps
   no server and lists neither `servers` nor `consents`.
 - The application of one App has no list of Apps, and on a Mac no way to "App
   permissions" yet: the host offers no server there and refuses the calls.

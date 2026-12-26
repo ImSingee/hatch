@@ -50,7 +50,7 @@ pub const CONSENTS_WITHDRAW: &str = "hatch.host.consents.withdraw";
 pub const SERVERS_STOP: &str = "hatch.host.servers.stop";
 pub const SERVERS_CHANGED: &str = "hatch.host.servers.changed";
 /// The first contract whose UI shows the servers, and what the user allowed.
-pub const SERVERS_MINOR: u32 = 21;
+pub const SERVERS_MINOR: u32 = 23;
 pub const COMMAND: &str = "hatch.host.command";
 /// Whether an App covers the platform UI, full screen: what the UI shows
 /// meanwhile, nobody sees.
