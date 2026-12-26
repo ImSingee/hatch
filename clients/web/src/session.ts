@@ -4,7 +4,8 @@
  * to its own origin without one.
  *
  * Only the instance ends a session: a refused request, coming back to the
- * tab and a sign-out in another one all make the host ask who is signed in
+ * tab and a sign-in or sign-out in another one, with either web UI, all make
+ * the host ask who is signed in
  * (`GetStatus`), and the page leaves only on a clear answer. The question is
  * always about the cookie the browser has now, so a refusal of an earlier
  * session, replaced in another tab, ends nothing by itself.
@@ -22,7 +23,26 @@ const FOREGROUND_CHECK_MS = 30_000;
 /** The UI stops waiting for a sign-out after 30 seconds. */
 const SIGN_OUT_MS = 20_000;
 const STATUS = '/api/rpc/hatch.platform.v1.AuthService/GetStatus';
-const CHANNEL = 'hatch.session';
+/** Where Better Auth, which the React UI signs in and out with, tells the
+ * other tabs: they hear of a change to this entry. */
+const ANNOUNCEMENT = 'better-auth.message';
+
+function announceSignOut(): void {
+  try {
+    localStorage.setItem(
+      ANNOUNCEMENT,
+      JSON.stringify({
+        event: 'session',
+        data: { trigger: 'signout' },
+        // Another value each time, or nobody hears of it.
+        clientId: crypto.randomUUID(),
+        timestamp: Math.floor(Date.now() / 1000),
+      }),
+    );
+  } catch {
+    // The other tabs ask when the user comes back to them.
+  }
+}
 
 export type Sessions = {
   /** The session; leaves for the sign-in page without one. */
@@ -66,7 +86,6 @@ export function createSessions(options: {
   let leaving = false;
   let checkedAt = 0;
   let checking: Promise<void> | null = null;
-  const channel = new BroadcastChannel(CHANNEL);
 
   const leave = (address: string | null) => {
     if (leaving) return;
@@ -112,7 +131,10 @@ export function createSessions(options: {
   const onShow = (event: PageTransitionEvent) => {
     if (event.persisted) check();
   };
-  channel.onmessage = check;
+  const onAnnounced = ({ key }: StorageEvent) => {
+    if (key === ANNOUNCEMENT) check();
+  };
+  window.addEventListener('storage', onAnnounced);
   document.addEventListener('visibilitychange', onVisible);
   window.addEventListener('pageshow', onShow);
 
@@ -132,12 +154,12 @@ export function createSessions(options: {
       // The cookie is the instance's to clear: without its answer the
       // browser is still signed in.
       if (!response?.ok) return { signedOut: false };
-      channel.postMessage('signed-out');
+      announceSignOut();
       leave('/login');
       return { signedOut: true };
     },
     dispose() {
-      channel.close();
+      window.removeEventListener('storage', onAnnounced);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('pageshow', onShow);
     },

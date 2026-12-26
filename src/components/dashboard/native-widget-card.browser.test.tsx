@@ -287,6 +287,11 @@ test('shows the error state when the widget fails to start, and tries again', as
   await expect
     .element(screen.getByText('This widget didn’t load'))
     .not.toBeInTheDocument();
+  // The engine of a running widget can stop too.
+  player().surfacePort!.postMessage({ type: 'stopped', message: 'panicked' });
+  await expect
+    .element(screen.getByText('This widget didn’t load'))
+    .toBeInTheDocument();
 });
 
 test('connects each player document once, however its load is reported', async () => {

@@ -41,12 +41,15 @@ type AppSession = {
   document: Document | null;
   link: AppLink | null;
   route: string;
-  /** The frame loads because the host put it somewhere. */
+  /** The frame loads because the host put it somewhere: what arrives is the
+   * App's own first page. */
   placed: boolean;
   title: string | null;
   view: HTMLElement | null;
-  /** On screen; a widget counts as seen as long as it runs. */
+  /** On screen. */
   visible: boolean;
+  /** It was on screen before. */
+  seen: boolean;
   units: WidgetUnits | undefined;
   /** `apps.open` answered with this session: the UI knows it. */
   opened: boolean;
@@ -112,9 +115,17 @@ export function createApps(options: {
     const shown = [...onScreen].at(-1);
     options.onTitle(shown ? (shown.title ?? shown.request.name) : null);
   };
+  /** Whether the session may take the user to another App. From off screen
+   * it would pull them out of what they do; an App may do it as it opens. */
+  const mayOpen = ({ request, seen, visible }: AppSession) =>
+    visible || (!request.widget && !seen);
   const setVisible = (session: AppSession, visible: boolean) => {
-    if (session.request.widget || session.visible === visible) return;
+    if (session.visible === visible) return;
     session.visible = visible;
+    session.seen ||= visible;
+    session.link?.mayOpen?.(mayOpen(session));
+    // A widget counts as shown to itself as long as it runs.
+    if (session.request.widget) return;
     session.link?.visible?.(visible);
     if (visible) onScreen.add(session);
     else onScreen.delete(session);
@@ -218,12 +229,14 @@ export function createApps(options: {
         session.title = title;
         if (session.visible) showTitle();
       },
-      open: (slug, route) => say(HOST_EVENTS.appsNavigate, { slug, route }),
+      open(slug, route) {
+        if (mayOpen(session)) say(HOST_EVENTS.appsNavigate, { slug, route });
+      },
       started() {
         session.settle({ sessionId, presentation: 'embedded' });
         if (session.request.widget) say(HOST_EVENTS.widgetsStarted, {});
       },
-      failed(message) {
+      ended(message) {
         console.warn(`Hatch: ${session.request.slug} stopped: ${message}`);
         lose(session, 'start_failed', message);
       },
@@ -241,6 +254,7 @@ export function createApps(options: {
     const status = (navigation as PerformanceNavigationTiming | undefined)
       ?.responseStatus;
     if (status === 401 || win.location.pathname === '/login') {
+      // Also for a page the App went to: the user may be signed out.
       options.onRefused();
       return ['package_unavailable', 'The instance refused the App.'];
     }
@@ -261,24 +275,31 @@ export function createApps(options: {
       if (!win || !doc || win.location.href === 'about:blank') doc = null;
       else if (doc === session.document) return;
     } catch {
-      // A page of another origin: the browser's own, for a failed load.
+      // Its window shows another origin.
     }
+    const { placed } = session;
     if (!win || !doc) {
-      if (frame.contentDocument === null && !session.document)
-        lose(session, 'package_unavailable', 'The App did not arrive.');
       // Another origin's page is there now: nothing to talk to.
       session.link?.close();
       session.link = null;
+      if (frame.contentDocument !== null) return;
+      session.placed = false;
+      if (request.runtime === 'web' && !request.widget)
+        // The App may have led there at once, to sign in. The browser's own
+        // page for a failed load looks the same, and says what happened.
+        session.settle({ sessionId: session.id, presentation: 'embedded' });
+      else if (placed)
+        lose(session, 'package_unavailable', 'The App did not arrive.');
       return;
     }
+    // A page an open App went to may say what it likes.
     const refused = refusal(win);
-    if (refused) return lose(session, ...refused);
+    if (refused && placed) return lose(session, ...refused);
     session.document = doc;
     session.link?.close();
     session.link = null;
     // Another document without a move: the App loaded itself again, and is
     // where its own address says.
-    const { placed } = session;
     session.placed = false;
     listenForPresses(doc, (press) => {
       if (session.view) options.onPress(session.view, press);
@@ -292,6 +313,7 @@ export function createApps(options: {
           route: request.widget ? '' : session.route,
           theme: options.theme(),
           visible: session.visible || !!request.widget,
+          mayOpen: mayOpen(session),
           units: session.units,
         },
         reports,
@@ -299,7 +321,8 @@ export function createApps(options: {
     else if (request.runtime === 'native')
       // Its live deployment is no longer native, or its page is broken.
       return lose(session, 'package_unavailable', 'The App has no player.');
-    else if (request.widget) session.link = linkWidget(win, reports);
+    else if (request.widget)
+      session.link = linkWidget(win, session.units, reports);
     else
       session.link = linkPage(win, doc, placed ? session.route : null, reports);
     // A player says when its App started; any other page shows now.
@@ -322,6 +345,10 @@ export function createApps(options: {
     const id = `web-${run}-${(count += 1)}`;
     const frame = document.createElement('iframe');
     frame.title = request.name;
+    // As on the React Desk: a widget that misbehaves cannot take the page
+    // away, open windows or block it. No isolation: the origin is the same.
+    if (request.widget)
+      frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
     Object.assign(frame.style, {
       position: 'absolute',
       inset: '0',
@@ -346,6 +373,7 @@ export function createApps(options: {
       title: null,
       view: null,
       visible: false,
+      seen: false,
       units: request.widget?.units,
       opened: false,
       answer,

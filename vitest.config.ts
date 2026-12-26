@@ -60,6 +60,9 @@ function appEmbedFixture(): Plugin {
           res.end(NATIVE_PLAYER_FIXTURE);
           return;
         }
+        // `/app/<slug>/embed/404` answers with that status.
+        const status = /\/embed\/([45]\d\d)$/.exec(req.url ?? '')?.[1];
+        if (status) res.statusCode = Number(status);
         res.end('<!doctype html><title>Embedded app</title>');
       });
     },

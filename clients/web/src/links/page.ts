@@ -22,9 +22,17 @@ export function linkPage(
   route: string | null,
   reports: AppReports,
 ): AppLink {
+  /** Where the page is; `null` once the App went to another origin. */
+  const address = () => {
+    try {
+      return win.location.href;
+    } catch {
+      return null;
+    }
+  };
   const navigate = (next: string) => {
-    const { href } = win.location;
-    if (canonical(fragment(href)) !== canonical(next))
+    const href = address();
+    if (href !== null && canonical(fragment(href)) !== canonical(next))
       // Absolute: a relative address resolves against the host's page.
       win.location.replace(`${href.split('#')[0]}#${next}`);
   };
@@ -57,12 +65,8 @@ export function linkPage(
   return {
     navigate,
     route() {
-      try {
-        return fragment(win.location.href);
-      } catch {
-        // The App followed a link to another origin.
-        return null;
-      }
+      const href = address();
+      return href === null ? null : fragment(href);
     },
     close() {
       listening.abort();
