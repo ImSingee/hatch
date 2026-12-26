@@ -14,7 +14,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 18;
+export const HOST_CONTRACT_MINOR = 20;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -129,6 +129,8 @@ export const HOST_EVENTS = {
   command: 'hatch.host.command',
   /** What `menuBar.get` answers may have changed. */
   menuBarChanged: 'hatch.host.menuBar.changed',
+  /** An App fills the screen over the UI, or no longer does. */
+  covered: 'hatch.host.covered',
 } as const;
 
 /** Calls `@hatch/ui` makes on its own (`docs/app-native-runtime.md`): the
@@ -426,7 +428,8 @@ export type MenuBarOpenAtLoginRequest = { open: boolean };
 /** An App that may have an item and sent one. `shown`: the user has not
  * hidden it on this computer. `fits` is false for one that shows once
  * another leaves: the host draws only so many. `elsewhere`: the App's own
- * application runs and has the item, so `shown` counts once it has quit. */
+ * application runs and holds the item, shown there or hidden, so `shown`
+ * counts once it has quit. */
 export type MenuBarApp = {
   appId: string;
   name: string;
@@ -445,6 +448,10 @@ export type MenuBarState = {
 export type MenuBarOpenAtLoginResponse =
   | MenuBarState
   | { error: { code: string; message: string } };
+
+/** `covered`: an App fills the screen over the UI, which stays as it is
+ * under it. `false` comes however that ends. */
+export type CoveredEvent = { covered: boolean };
 
 /** `apps.attach`: shows a running App session in the view the UI names:
  * the `viewId` of a `HatchAppSurface` native component the UI renders
@@ -982,6 +989,12 @@ export function readAppsClosed(value: unknown): AppsClosedEvent | null {
     sessionId: value.sessionId,
     reason: CLOSED_REASONS.find((known) => known === value.reason) ?? 'closed',
   };
+}
+
+/** Reads `covered`'s payload; `null` when it does not say. */
+export function readCovered(value: unknown): CoveredEvent | null {
+  if (!record(value) || typeof value.covered !== 'boolean') return null;
+  return { covered: value.covered };
 }
 
 /** Reads `camera.capture`'s answer. */

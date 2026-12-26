@@ -275,6 +275,7 @@ export function Notifications(props: {
               <Stream
                 actions={actions}
                 section={section}
+                covered={ctx.host.covered}
                 onSettings={() => nav.push({ name: 'settings' })}
               />
             );
@@ -293,6 +294,8 @@ type OpenGroups = {
 function Stream(props: {
   actions: NotificationActions;
   section: () => boolean;
+  /** An App fills the screen over the UI. */
+  covered: () => boolean;
   onSettings: () => void;
 }) {
   const { actions } = props;
@@ -347,8 +350,9 @@ function Stream(props: {
 
   /** Someone may be looking: the page is on screen, and the app in use. A
    * desktop window stays open behind others, or closed, with this section
-   * selected; what arrives then is still to be read. */
-  const watched = () => shown() && lifecycle() === 'active';
+   * selected, and an App may fill the screen over it; what arrives then is
+   * still to be read. */
+  const watched = () => shown() && lifecycle() === 'active' && !props.covered();
   // The newest on screen for a moment marks the stream read through it. A
   // mark that failed is asked again a few times, waiting longer each time,
   // while that newest one still shows; once they run out, the stream

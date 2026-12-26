@@ -6,7 +6,6 @@
 
 use super::{EngineId, Host, Reply, Role, Shell, State, error};
 use crate::apps::OpenFailure;
-use crate::apps::catalog;
 use crate::contract::{MENU_BAR_CHANGED, MENU_BAR_GET, MENU_BAR_LOGIN, MENU_BAR_MINOR};
 use crate::instance::StatusError;
 use crate::links::{self, Link};
@@ -86,14 +85,6 @@ impl<S: Shell> Host<S> {
     pub fn serve_menu_bar(&self, menu_bar: MenuBar) {
         self.state().bar.hidden = Hidden::open(menu_bar.hidden.clone());
         let _ = self.menu_bar.set(menu_bar);
-    }
-
-    /// The native capabilities an App can use here.
-    pub(super) fn offered(&self) -> &'static [&'static str] {
-        match self.menu_bar.get() {
-            Some(_) => &catalog::WITH_MENU_BAR,
-            None => &[],
-        }
     }
 
     /// Reads the items anew. Any failure but a refused session only marks

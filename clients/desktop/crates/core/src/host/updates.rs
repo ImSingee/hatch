@@ -5,6 +5,7 @@
 
 use super::links::Asking;
 use super::{Host, Question, Shell, State, now_ms};
+use crate::apps::sessions::Leaves;
 use crate::updates::{Offer, Staged, Updates};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -83,9 +84,12 @@ fn offer_question(offer: &Offer, current: &str, sudden: bool) -> Question {
 
 impl State {
     /// Takes the turn to show a dialog; `false` while the window is out of
-    /// view or another dialog of the host shows.
+    /// view, an App is full screen or another dialog of the host shows.
     fn take_turn(&mut self) -> bool {
-        let free = !self.files.hidden && !self.files.telling && self.opens.asking.is_none();
+        let free = !self.files.hidden
+            && !self.covered
+            && !self.files.telling
+            && self.opens.asking.is_none();
         if free {
             self.opens.asking = Some(Asking::Update);
         }
@@ -122,6 +126,7 @@ impl<S: Shell> Host<S> {
 
     /// The menu's item was pressed. Any thread.
     pub fn update_pressed(self: &Arc<Self>) {
+        self.uncover(Leaves::Any);
         let host = self.clone();
         self.runtime.spawn(async move {
             if matches!(host.state().update.step, Step::Ready { .. }) {

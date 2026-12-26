@@ -21,7 +21,7 @@
  */
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { REPO_ROOT, WORKSPACE_ROOT } from '~agent/paths';
+import { WORKSPACE_ROOT } from '~agent/paths';
 import { AppError } from '~server/errors';
 import {
   NATIVE_PACKAGE_INPUT_DIR,
@@ -36,23 +36,13 @@ import {
   withPlatformConfigLock,
   writeLockedPlatformConfig,
 } from '~server/platform-config';
+import { platformUiBuildDir } from './build-dir';
 import {
   PLATFORM_UI_DESCRIPTION_FILE,
   platformUiDescriptionSchema,
   type PlatformUiDescription,
 } from './description';
 import { PLATFORM_UI_NSH_APP_ID } from '../../../packages/hatch-platform-ui/scripts/identity';
-
-/**
- * Where the instance's build put the package input: `dist/platform-ui`, or
- * `HATCH_PLATFORM_UI_DIR` for a platform run from elsewhere.
- */
-export function platformUiBuildDir(): string {
-  const configured = process.env.HATCH_PLATFORM_UI_DIR?.trim();
-  return configured
-    ? path.resolve(REPO_ROOT, configured)
-    : path.join(REPO_ROOT, 'dist', 'platform-ui');
-}
 
 export function platformUiPackagesDir(): string {
   return path.join(WORKSPACE_ROOT, 'platform-ui-packages');

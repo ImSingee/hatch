@@ -1,5 +1,4 @@
 /** `hatch server tailscale`: the instance's node in a Tailscale network. */
-import path from 'node:path';
 import { platformClient } from './client';
 import {
   invalid,
@@ -93,11 +92,7 @@ async function readAuthKey(
       'Pipe the auth key for --auth-key-file -.',
     );
   const key = (
-    await readTextInput(
-      file === '-' ? '-' : path.resolve(workdir, file),
-      signal,
-      MAX_AUTH_KEY_LENGTH + 2,
-    )
+    await readTextInput(file, workdir, signal, MAX_AUTH_KEY_LENGTH + 2)
   ).trim();
   if (!/^[!-~]+$/.test(key) || key.length > MAX_AUTH_KEY_LENGTH)
     throw new CliError(

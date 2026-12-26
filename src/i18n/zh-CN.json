@@ -2137,6 +2137,7 @@
   "window.maximize": "最大化窗口",
   "window.restore": "还原窗口",
   "page.rail.noMatch": "没有与“{{query}}”匹配的项。",
+  "system.classicUi": "打开经典版",
   "system.notFound.title": "找不到页面",
   "system.notFound.heading": "这个地址下什么都没有",
   "system.notFound.body": "地址可能输错了，或者页面已被移动、重命名或删除。",
