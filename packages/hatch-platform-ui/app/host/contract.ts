@@ -14,7 +14,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 18;
+export const HOST_CONTRACT_MINOR = 19;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -419,7 +419,7 @@ export type AppsAttachResponse = { attached: boolean };
  * changes nothing. */
 export type AppsCloseRequest = {
   sessionId: string;
-  /** 1.18: the user closes the App, so what it plays stops too. Left out
+  /** 1.19: the user closes the App, so what it plays stops too. Left out
    * for any other end, as when the App starts again. */
   byUser?: true;
 };
