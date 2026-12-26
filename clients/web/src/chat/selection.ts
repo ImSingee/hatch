@@ -10,7 +10,7 @@ import type { Rows } from './rows';
 
 export type Selecting = {
   paint(shown: Map<string, HTMLElement>): void;
-  /** "Find in page" went to this message: the selection is there now. */
+  /** "Find in page" went to this message: a selection starts there now. */
   found(key: string): void;
   end(): void;
 };
@@ -218,6 +218,21 @@ export function createSelecting(
     changed();
   }
 
+  /** Whether the browser's own selection is text beside the chat: neither in
+   * its list nor one of the texts for find, whose message `found` names. */
+  function ownBeside({ anchorNode, isCollapsed }: Selection): boolean {
+    const [row] = rows.shown().values();
+    const at = anchorNode instanceof Text ? anchorNode.parentElement : null;
+    return Boolean(
+      row &&
+      at &&
+      !isCollapsed &&
+      !inField() &&
+      !listOf(row).contains(at) &&
+      !at.closest('[data-chat-text]'),
+    );
+  }
+
   /** The browser's own selection, if it lies in the text of one message. */
   function ownInRow(own: Selection): End | null {
     const { anchorNode, focusNode } = own;
@@ -320,14 +335,16 @@ export function createSelecting(
     all = true;
     changed();
   });
-  // A caret the keys move (caret browsing) ends a selection, and so does what
-  // the browser found. A caret whose row left the page is in no text.
+  // What the browser found is the selection then, and Shift and a press go on
+  // from it. A caret the keys move (caret browsing) ends a selection; one
+  // whose row left the page is in no text.
   document.addEventListener(
     'selectionchange',
     () => {
       const own = getSelection();
-      const match = own && !pressed && !held && span() ? ownInRow(own) : null;
-      if (match) {
+      const found = own && !pressed && !held ? own : null;
+      const match = found && ownInRow(found);
+      if (match || (found && ownBeside(found))) {
         anchor = match;
         leave();
       } else if (
@@ -383,7 +400,6 @@ export function createSelecting(
   return {
     paint,
     found(key) {
-      if (!span()) return;
       const said = rows.textOf(key);
       anchor = { key, offset: 0, before: '', after: said, said };
       leave();

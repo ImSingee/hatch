@@ -304,6 +304,69 @@ test('a selection the keyboard changes is the browser’s again', async () => {
   expect(CSS.highlights.get('hatch-chat')!.size).toBe(0);
 });
 
+/** The find bar takes the focus, and leaves the match selected. */
+async function find(key: string) {
+  window.dispatchEvent(new Event('blur'));
+  getSelection()!.removeAllRanges();
+  const page = window as unknown as { find(text: string): boolean };
+  expect(page.find(TEXTS[key]!)).toBe(true);
+  expect(String(getSelection())).toBe(TEXTS[key]);
+  await frame();
+}
+
+test('Shift and a press go on from the last match', async () => {
+  const goOn = (to: string) => {
+    mouse('pointerdown', to, 'end', { shiftKey: true });
+    mouse('pointerup', to, 'end', { shiftKey: true });
+    return copied()?.split('\n\n');
+  };
+  const texts = (first: number, last: number) =>
+    KEYS.slice(first, last + 1).map((key) => TEXTS[key]);
+  // After a click, with nothing selected.
+  mouse('pointerdown', 'm10');
+  mouse('pointerup', 'm10');
+  await find('m13');
+  expect(goOn('m14')).toEqual(texts(13, 14));
+
+  // The second match after select all.
+  mouse('pointerdown', 'm10');
+  mouse('pointerup', 'm10');
+  expect(selectAll()).toBe(true);
+  await find('m11');
+  await find('m12');
+  expect(goOn('m14')).toEqual(texts(12, 14));
+
+  // The match had no row.
+  mouse('pointerdown', 'm14');
+  mouse('pointerup', 'm14');
+  document
+    .querySelector('[data-chat-text="above"] > *')!
+    .dispatchEvent(new Event('beforematch', { bubbles: true }));
+  await vi.waitFor(() => expect(revealed).toContain('m0'));
+  await draw(0, 4);
+  await frame();
+  expect(goOn('m4')).toEqual(texts(0, 4));
+});
+
+test('a match outside the chat ends its selection', async () => {
+  const aside = document.createElement('p');
+  aside.textContent = 'a section of the app';
+  document.body.append(aside);
+  mouse('pointerdown', 'm12');
+  mouse('pointerup', 'm12');
+  expect(selectAll()).toBe(true);
+  await frame();
+  expect(hidden()).toBe(true);
+  const [text] = aside.childNodes;
+  getSelection()!.setBaseAndExtent(text!, 2, text!, 9);
+  await vi.waitFor(() => expect(hidden()).toBe(false));
+  // The match is what Copy takes, and Shift and a press are the browser's.
+  expect(copied()).toBeNull();
+  mouse('pointerdown', 'm14', 'end', { shiftKey: true });
+  mouse('pointerup', 'm14', 'end', { shiftKey: true });
+  expect(copied()).toBeNull();
+});
+
 test('what the browser finds is the selection then', async () => {
   const all = KEYS.map((key) => TEXTS[key]).join('\n\n');
   const select = (key: string) => {
@@ -321,14 +384,12 @@ test('what the browser finds is the selection then', async () => {
   expect(copied()).toBeNull();
   expect(hidden()).toBe(false);
 
-  // In one with a row: the find bar takes the focus, and leaves the match
-  // selected.
-  select('m12');
-  window.dispatchEvent(new Event('blur'));
-  const { find } = window as unknown as { find(text: string): boolean };
-  expect(find.call(window, TEXTS.m13!)).toBe(true);
-  expect(String(getSelection())).toBe(TEXTS.m13);
-  await frame();
+  // In one with a row.
+  mouse('pointerdown', 'm11');
+  mouse('pointermove', 'm12', 'end');
+  mouse('pointerup', 'm12', 'end');
+  expect(copied()).not.toBeNull();
+  await find('m13');
   expect(copied()).toBeNull();
   expect(hidden()).toBe(false);
   // It goes on from there.
