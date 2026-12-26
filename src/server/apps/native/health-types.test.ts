@@ -13,6 +13,7 @@ import {
   HEALTH_DATA_TYPES,
   WRITABLE_HEALTH_DATA_TYPES,
 } from '../../../../packages/hatch-manifest/src/native-capabilities';
+import english from '../../../../packages/hatch-platform-ui/locales/en.json';
 import fixture from '../../../../mobile/native/fixtures/health/health.json';
 
 /** Whether the SDK lets an App write each of its types: `tsc` checks it. */
@@ -79,6 +80,14 @@ describe('health data types', () => {
     ]);
     expect(catalog).toEqual(shells);
     expect(Object.entries(SDK)).toEqual(shells);
+  });
+
+  it('have a name in "App permissions"', () => {
+    const camelCase = (type: string) =>
+      type.replace(/-(\w)/g, (_, letter: string) => letter.toUpperCase());
+    expect(Object.keys(english.me.permissions.healthTypes)).toEqual(
+      HEALTH_DATA_TYPES.map(camelCase),
+    );
   });
 
   it('name workouts alike in the SDK and the shells', () => {

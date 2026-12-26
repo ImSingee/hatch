@@ -24,6 +24,7 @@ import {
   signal,
 } from '@hatch/ui';
 import type { AppSummary } from '../core/apps';
+import { healthTypeName } from '../core/health-types';
 import { oneAtATime } from '../core/promises';
 import type { HostConsents } from '../host/api';
 import type { HostConsent } from '../host/contract';
@@ -45,14 +46,7 @@ function capabilityName(capability: string): string {
 function covered({ capability, params }: HostConsent): string[] {
   if (capability !== 'health') return [];
   const types = (values: string[] = []) =>
-    values
-      .map((type) => {
-        const key = `me.permissions.healthTypes.${type}`;
-        const name = t(key as 'me.permissions.healthTypes.steps');
-        // A newer host's type, by its id.
-        return name.endsWith(key) ? type : name;
-      })
-      .join(t('me.permissions.healthSeparator'));
+    values.map(healthTypeName).join(t('me.permissions.healthSeparator'));
   const read = types(params?.read);
   const write = types(params?.write);
   return [
