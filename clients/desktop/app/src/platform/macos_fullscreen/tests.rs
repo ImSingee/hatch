@@ -62,6 +62,9 @@ thread_local! {
     pub static HEARD: Cell<usize> = const { Cell::new(0) };
     /// The system says how a change of the window ended.
     static TELLING: Cell<bool> = const { Cell::new(false) };
+    /// The window goes into full screen or out of it. Its style tells that
+    /// only as it begins, and until it ends AppKit hands the window no press.
+    static CHANGING: Cell<bool> = const { Cell::new(false) };
 }
 
 pub struct Telling;
@@ -69,6 +72,7 @@ pub struct Telling;
 impl Telling {
     pub fn begin() -> Self {
         TELLING.set(true);
+        CHANGING.set(false);
         Self
     }
 }
@@ -91,6 +95,7 @@ define_class!(
         #[unsafe(method(toggleFullScreen:))]
         fn toggle(&self, sender: Option<&AnyObject>) {
             if !TELLING.get() {
+                CHANGING.set(true);
                 // SAFETY: NSWindow's own.
                 let _: () = unsafe { msg_send![super(self), toggleFullScreen: sender] };
             }
@@ -242,6 +247,7 @@ impl Screen {
 
     /// A press in the App, once the platform UI has laid it out there.
     fn touch(&self) {
+        assert!(!CHANGING.get(), "AppKit would drop the press");
         let (x, y) = (300.0, 170.0);
         wait("App under the pointer", || {
             let base = self.window.contentView().unwrap();
@@ -296,8 +302,8 @@ impl Screen {
     /// Full screen, after a press in the App.
     fn fill(&self) {
         self.touch();
-        wait("focus", || Focus::find(&self.window, &self.view).is_some());
         let focus = Focus::find(&self.window, &self.view);
+        assert!(focus.is_some(), "the App did not get the press");
         self.enter();
         assert_eq!(self.answer(), Ok(()));
         self.covers();
@@ -326,7 +332,7 @@ impl Screen {
         self.is_in_place();
         assert!(!self.root.isHidden());
         assert!(covering().is_none());
-        wait("window of its own", || !self.is_full());
+        wait("window of its own", || !self.is_full() && !CHANGING.get());
         // The platform UI lays itself out again.
         run(0.2);
     }
