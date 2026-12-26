@@ -111,9 +111,10 @@ async function addPhotos() {
   }
 }
 
-<Button onPress={() => addPhotos().catch((e) => Toast.error(e.message))}>
-  Add photos
-</Button>;
+<Button
+  label="Add photos"
+  onPress={() => addPhotos().catch((error) => Toast.error(error.message))}
+/>;
 ```
 
 | To                                  | Call                                                      |
