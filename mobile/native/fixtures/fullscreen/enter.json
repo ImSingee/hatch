@@ -1,0 +1,183 @@
+{
+  "about": "When an App on screen may enter full screen (docs/app-native-runtime.md, \"Full screen\"), which every shell that offers it runs. `at` is milliseconds of a clock that never goes back. `touched`: the user touched the App or pressed a key in it. `left`: its full screen ended, whoever ended it. `enter`: the App asks while it is not in full screen, with `screenReader` while one runs; `expected` says whether it may.",
+  "cases": [
+    {
+      "name": "not before the user touched it",
+      "steps": [
+        {
+          "at": 10000,
+          "enter": true,
+          "expected": false
+        }
+      ]
+    },
+    {
+      "name": "within five seconds of a touch",
+      "steps": [
+        {
+          "at": 1000,
+          "touched": true
+        },
+        {
+          "at": 6000,
+          "enter": true,
+          "expected": true
+        }
+      ]
+    },
+    {
+      "name": "not later than that",
+      "steps": [
+        {
+          "at": 1000,
+          "touched": true
+        },
+        {
+          "at": 6001,
+          "enter": true,
+          "expected": false
+        }
+      ]
+    },
+    {
+      "name": "the last touch counts",
+      "steps": [
+        {
+          "at": 1000,
+          "touched": true
+        },
+        {
+          "at": 5000,
+          "touched": true
+        },
+        {
+          "at": 9000,
+          "enter": true,
+          "expected": true
+        }
+      ]
+    },
+    {
+      "name": "not back in at once after it ended, though the touch is recent",
+      "steps": [
+        {
+          "at": 1000,
+          "touched": true
+        },
+        {
+          "at": 1100,
+          "enter": true,
+          "expected": true
+        },
+        {
+          "at": 1200,
+          "touched": true
+        },
+        {
+          "at": 1300,
+          "left": true
+        },
+        {
+          "at": 1300,
+          "enter": true,
+          "expected": false
+        },
+        {
+          "at": 3000,
+          "enter": true,
+          "expected": false
+        }
+      ]
+    },
+    {
+      "name": "again after a new touch",
+      "steps": [
+        {
+          "at": 1000,
+          "touched": true
+        },
+        {
+          "at": 1100,
+          "enter": true,
+          "expected": true
+        },
+        {
+          "at": 1300,
+          "left": true
+        },
+        {
+          "at": 2000,
+          "touched": true
+        },
+        {
+          "at": 2100,
+          "enter": true,
+          "expected": true
+        }
+      ]
+    },
+    {
+      "name": "without a touch while a screen reader runs, whose presses no shell sees",
+      "steps": [
+        {
+          "at": 10000,
+          "enter": true,
+          "screenReader": true,
+          "expected": true
+        }
+      ]
+    },
+    {
+      "name": "but not in the five seconds after it ended",
+      "steps": [
+        {
+          "at": 1000,
+          "enter": true,
+          "screenReader": true,
+          "expected": true
+        },
+        {
+          "at": 2000,
+          "left": true
+        },
+        {
+          "at": 2000,
+          "enter": true,
+          "screenReader": true,
+          "expected": false
+        },
+        {
+          "at": 6999,
+          "enter": true,
+          "screenReader": true,
+          "expected": false
+        },
+        {
+          "at": 7000,
+          "enter": true,
+          "screenReader": true,
+          "expected": true
+        }
+      ]
+    },
+    {
+      "name": "a touch the shell sees still counts then",
+      "steps": [
+        {
+          "at": 1000,
+          "left": true
+        },
+        {
+          "at": 2000,
+          "touched": true
+        },
+        {
+          "at": 2100,
+          "enter": true,
+          "screenReader": true,
+          "expected": true
+        }
+      ]
+    }
+  ]
+}

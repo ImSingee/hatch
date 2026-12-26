@@ -2139,6 +2139,7 @@ export type TranslationResource = {
   'window.maximize': 'Maximize window';
   'window.restore': 'Restore window';
   'page.rail.noMatch': 'Nothing matches “{{query}}”.';
+  'system.classicUi': 'Open the classic version';
   'system.notFound.title': 'Page not found';
   'system.notFound.heading': 'Nothing lives at this address';
   'system.notFound.body': 'The address may be mistyped, or the page was moved, renamed or deleted.';

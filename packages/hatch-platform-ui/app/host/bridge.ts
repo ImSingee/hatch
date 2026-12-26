@@ -2,7 +2,7 @@
  * The native host, over `hatch.host.*` (`contract.ts`): what the built-in
  * bundle (`main.tsx`) runs with.
  */
-import { host, openUrl } from 'nsh';
+import { host, openUrl, signal } from 'nsh';
 import { downloadNotStarted, linkNotOpened } from '../core/errors';
 import type { HostApi, LocalFile, PickSource } from './api';
 import {
@@ -27,6 +27,7 @@ import {
   readInstancesSelect,
   readLicensesShow,
   readCommand,
+  readCovered,
   readLinkOpen,
   readMenuBar,
   readMenuBarOpenAtLogin,
@@ -421,8 +422,14 @@ export async function connectHost(): Promise<HostApi> {
           host.on(HOST_EVENTS.menuBarChanged, () => listener()),
       }
     : null;
+  // A host without full screen, or older than 1.20, never sends it.
+  const covered = signal(false);
+  listen(HOST_EVENTS.covered, readCovered, (event) =>
+    covered.set(event.covered),
+  );
   return {
     hello,
+    covered,
     apps,
     standalone,
     menuBar,

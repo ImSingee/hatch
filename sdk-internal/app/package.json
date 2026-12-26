@@ -63,6 +63,10 @@
       "types": "./dist/native-alarm.d.ts",
       "default": "./dist/native-alarm.js"
     },
+    "./native/fullscreen": {
+      "types": "./dist/native-fullscreen.d.ts",
+      "default": "./dist/native-fullscreen.js"
+    },
     "./widget": {
       "types": "./dist/widget.d.ts",
       "default": "./dist/widget.js"

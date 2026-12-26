@@ -13,6 +13,7 @@ import {
 import { rememberThemeScript } from '~/ui/theme/theme-cache';
 import { readBoundedText } from './platform-api/body';
 import { getTheme } from './theme-settings';
+import { webUiCookie } from './web-ui';
 
 const TICKET_LIFETIME_MS = 60_000;
 const PREFIX = 'handoff:';
@@ -160,7 +161,7 @@ async function consumeHandoff(request: Request) {
     Math.floor((session.expiresAt.getTime() - Date.now()) / 1000),
   );
   const secure = cookie.attributes.secure || origin.startsWith('https:');
-  return new Response(null, {
+  const response = new Response(null, {
     status: 303,
     headers: {
       location: COMPLETION_PATH,
@@ -170,6 +171,10 @@ async function consumeHandoff(request: Request) {
       'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
     },
   });
+  // An installed app draws the platform UI itself and opens only the pages
+  // it has no screen for here: never the platform inside the platform.
+  response.headers.append('set-cookie', webUiCookie('react'));
+  return response;
 }
 
 /**

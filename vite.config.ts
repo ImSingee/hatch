@@ -69,7 +69,8 @@ const config = defineConfig(({ mode, isPreview }) => ({
       //
       // Vite also takes any `.js`/`.css` URL for a source module of its own.
       // A native App's player, styles, module and fonts (under its embed
-      // page) and the NSH runtime files are served by platform routes, so
+      // page), the NSH runtime files and the platform UI's web files
+      // (`/api/platform-ui/`) are served by platform routes, so
       // mark those requests as documents: Vite then leaves them alone and
       // Nitro routes them as it does a page. The same goes for the picture of
       // an App's home-screen page: its `.png` would be looked up as a file.
@@ -82,7 +83,8 @@ const config = defineConfig(({ mode, isPreview }) => ({
           if (
             /^\/app\/[^/]+\/embed\//.test(url) ||
             /^\/s\/[^/]+\/icon\.png/.test(url) ||
-            url.startsWith('/api/app-runtime/')
+            url.startsWith('/api/app-runtime/') ||
+            url.startsWith('/api/platform-ui/')
           ) {
             req.headers['sec-fetch-dest'] = 'document';
           } else if (url.startsWith('/api/')) {
