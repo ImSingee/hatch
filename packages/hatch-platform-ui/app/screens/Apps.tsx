@@ -27,6 +27,7 @@ import {
   IconLayoutSidebar,
   IconLoader2,
   IconPlayerPlay,
+  IconPlayerStop,
   IconPlus,
   IconRefresh,
   IconRocket,
@@ -561,12 +562,48 @@ function AppList(props: {
     });
   });
 
+  /** The server the App has on this device. */
+  const serverOf = (session: AppSession | null) =>
+    session?.kind === 'running'
+      ? props.ctx.host.servers
+          ?.running()
+          .find((server) => server.sessionId === session.sessionId)
+      : undefined;
+  const stopServer = (sessionId: string) => {
+    props.ctx.host.servers
+      ?.stop(sessionId)
+      .catch((error) =>
+        Toast.error(t('apps.stopServerFailed'), errorText(error)),
+      );
+  };
+  const status = (session: AppSession | null): ListItemProps['status'] => {
+    switch (session?.kind) {
+      case 'running':
+        // One that waits for a network is reachable again without a word.
+        switch (serverOf(session)?.reachable) {
+          case true:
+            return { tone: 'warning', label: t('apps.reachable') };
+          case false:
+            return { tone: 'success', label: t('apps.serverWaits') };
+          default:
+            return { tone: 'success', label: t('apps.running') };
+        }
+      case 'opening':
+        return { tone: 'accent', label: t('apps.openingShort') };
+      case 'failed':
+        return { tone: 'danger', label: t('apps.failedShort') };
+      default:
+        return undefined;
+    }
+  };
+
   const rowActions = (
     app: AppSummary,
     session: AppSession | null,
   ): Pick<ListItemProps, 'menu' | 'swipeActions'> => {
     const running = session?.kind === 'running';
     const opening = session?.kind === 'opening';
+    const server = serverOf(session);
     return {
       swipeActions: running
         ? [
@@ -623,6 +660,15 @@ function AppList(props: {
                           selected.set(app.id);
                         void actions.reload(app);
                       },
+                    },
+                  ]
+                : []),
+              ...(server
+                ? [
+                    {
+                      label: t('apps.stopServer'),
+                      icon: IconPlayerStop,
+                      onSelect: () => stopServer(server.sessionId),
                     },
                   ]
                 : []),
@@ -725,14 +771,7 @@ function AppList(props: {
             shape: 'tile',
             colorKey: app.id,
           },
-          status:
-            session?.kind === 'running'
-              ? { tone: 'success', label: t('apps.running') }
-              : session?.kind === 'opening'
-                ? { tone: 'accent', label: t('apps.openingShort') }
-                : session?.kind === 'failed'
-                  ? { tone: 'danger', label: t('apps.failedShort') }
-                  : undefined,
+          status: status(session),
           badge: stateBadge(app),
           ...rowActions(app, session),
         };
