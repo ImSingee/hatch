@@ -428,9 +428,8 @@ export async function runImage(
     const prompt =
       command.prompt ??
       (await readTextInput(
-        command.promptFile === '-'
-          ? '-'
-          : resolve(workdir, command.promptFile!),
+        command.promptFile!,
+        workdir,
         signal,
         MAX_PROMPT_LENGTH * 4,
       ));

@@ -1,12 +1,16 @@
 import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import { addAbortSignal } from 'node:stream';
 import { CliError } from './error';
+
+/** A JSON object from `path`, read as `readTextInput` reads it. */
 export async function readInput(
   path: string,
+  workdir: string,
   signal: AbortSignal,
   maxBytes = 16384,
 ): Promise<Record<string, unknown>> {
-  const contents = await readTextInput(path, signal, maxBytes);
+  const contents = await readTextInput(path, workdir, signal, maxBytes);
   try {
     const value: unknown = JSON.parse(contents);
     if (!value || typeof value !== 'object' || Array.isArray(value))
@@ -16,8 +20,14 @@ export async function readInput(
     throw new CliError('invalid_input', 'Input must be a JSON object.');
   }
 }
+
+/**
+ * The text of an input file. A relative `path` is read from `workdir`, the
+ * value of `--workdir` (default `.`); `-` is stdin.
+ */
 export async function readTextInput(
   path: string,
+  workdir: string,
   signal: AbortSignal,
   maxBytes: number,
   options: { preserveBOM?: boolean } = {},
@@ -57,7 +67,7 @@ export async function readTextInput(
       );
     }
   } else
-    bytes = await readFile(path, { signal }).catch(() => {
+    bytes = await readFile(resolve(workdir, path), { signal }).catch(() => {
       throw new CliError('input_unreadable', 'Cannot read UTF-8 input file.');
     });
   if (bytes.byteLength > maxBytes)
