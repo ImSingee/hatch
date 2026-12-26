@@ -27,15 +27,17 @@ Apps their tests run. The engines and views themselves are the clients'.
   revocation list of `GetAppRuntimeTrust`. The store refuses older builds.
   The live build is cached; a cached package the store refuses (its release
   key was revoked since, say) is deleted and the live package is downloaded
-  and opened at once, once. Only a package
-  just downloaded that is refused fails the open.
+  and opened at once, once. Only a package just downloaded that is refused
+  fails the open.
 - Packages built with an older NSH release run on the newer runtime, their
   bytecode included while its version is unchanged. A package built for a
   newer runtime than the app's is refused as `incompatible_package`
   (`AppOpenFailure.refused` in both clients).
-- A 96 MB heap and exactly the grant `{ "host": [the nine hatch.* calls] }`.
-  The grant is always set: without one NSH lets a package do whatever it
-  declares (the engine tests show both).
+- A 96 MB heap (32 MB for a widget's engine) and exactly the grant
+  `{ "host": [...] }` of `HostCalls`: the platform's host calls, the widget
+  calls for a widget's engine, and the calls of each native capability the App
+  holds. The grant is always set: without one NSH lets a package do whatever
+  it declares (the engine tests show both).
 - `host.params`: `platform`, `route` and `packageBuild` (the package header's
   build; NSH's `appInfo().build` is the bundle's compiled-in 1).
 - A bridge that checks every argument and builds every request from the App's
