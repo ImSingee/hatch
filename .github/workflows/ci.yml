@@ -167,10 +167,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      # The core of the phone runtimes (clients/phone-core): the host bridge, the
-      # platform client and the run rules, without NSH. The engine tests
-      # need the iOS Simulator or an Android device: scripts/test-ios.sh and
-      # scripts/test-android.sh run them locally.
+      # The core of the phone runtimes (clients/phone-core): the host bridge,
+      # the platform client and the run rules, without NSH. The clients' own
+      # tests run it on an engine (clients/ios, clients/android).
       - name: Swift core
         working-directory: clients/phone-core/ios/HatchAppCore
         run: swift test

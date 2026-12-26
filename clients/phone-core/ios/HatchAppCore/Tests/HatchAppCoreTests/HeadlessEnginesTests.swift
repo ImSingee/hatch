@@ -3,8 +3,7 @@ import XCTest
 
 @testable import HatchAppCore
 
-/// Leaving the instance (`AppEngineManager.configure` signing out) ends
-/// every headless engine: its tap fails at once, whether the App runs or
+/// Leaving the instance (signing out) ends every headless engine: its tap fails at once, whether the App runs or
 /// its package still loads, and an engine still loading never runs its App.
 @MainActor
 final class HeadlessEnginesTests: XCTestCase {

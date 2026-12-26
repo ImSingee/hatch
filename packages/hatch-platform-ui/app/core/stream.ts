@@ -2,8 +2,6 @@
  * The Agent run event stream (`GET /api/agent/runs/:id/events`): the event
  * union, its validator, an incremental SSE parser, one connection's reader
  * and the reducer that turns events into what the live reply shows.
- * Ported from the Mobile app (`mobile/src/core/stream.ts`), which the iOS
- * shell replaces; keep the two in step until then.
  */
 import { UiError, throwIfAborted } from './errors';
 import { readParts } from './mentions';

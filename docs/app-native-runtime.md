@@ -118,8 +118,7 @@ the platform and their apps separately, so an upgrade goes in two steps:
 
 1. **The apps first.** The iOS and Android apps
    (`clients/phone-core/nsh-sdk.json`, and the `com.longbridge.nsh:nsh` coordinate
-   in `clients/android/app/build.gradle` and
-   `clients/phone-core/android/runtime/build.gradle`) and the desktop app
+   in `clients/android/app/build.gradle`) and the desktop app
    (`clients/desktop/Cargo.toml`) move to the new runtime and are
    released while the platform still builds with the old one. A newer runtime
    runs the packages older releases built, their bytecode too while its

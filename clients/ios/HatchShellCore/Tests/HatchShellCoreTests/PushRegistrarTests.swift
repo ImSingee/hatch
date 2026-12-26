@@ -4,9 +4,8 @@ import XCTest
 
 @testable import HatchShellCore
 
-/// Push per instance, as `PushRegistrar` in `mobile/src/core/push.ts` does
-/// it: what stays on the device after each outcome decides what a later
-/// push can decrypt.
+/// Push per instance: what stays on the device after each outcome decides
+/// what a later push can decrypt.
 @MainActor
 final class PushRegistrarTests: XCTestCase {
     final class Platform: PushPlatform {

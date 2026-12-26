@@ -5,8 +5,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 /**
- * Where a link or an opened push goes (`deliveryPlan` in
- * `mobile/src/core/deep-link.ts`), and the one open that waits for a
+ * Where a link or an opened push goes, and the one open that waits for a
  * signed-in engine to listen.
  */
 class HostOpensTest {

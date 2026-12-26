@@ -4,7 +4,7 @@
 // is the model, the binding rules, the theme and the icon paths, Foundation
 // only, so it builds and tests anywhere Swift runs. `HatchGlanceUI` draws
 // them with SwiftUI and holds the Live Activity attributes and the tap
-// intent. No NSH, no JS, no React Native: it is linked into WidgetKit and
+// intent. No NSH and no JS: it is linked into WidgetKit and
 // ActivityKit extensions, where memory is tight.
 import PackageDescription
 
