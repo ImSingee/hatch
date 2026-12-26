@@ -148,6 +148,9 @@ pub struct WebSurface {
     pub completion_url: String,
     /// The exact completion page loaded: the session cookie is stored.
     pub signed_in: bool,
+    /// The view's page is in the view, though it may load still
+    /// ([`Self::committed`]).
+    shown: bool,
     /// The view's page finished loading.
     pub ready: bool,
 }
@@ -160,8 +163,36 @@ impl WebSurface {
             ticket: handoff.ticket.clone(),
             completion_url: handoff.completion_url.clone(),
             signed_in: false,
+            shown: false,
             ready: false,
         }
+    }
+
+    /// The view shows the document of `value` now: its load committed.
+    pub fn committed(&mut self, value: &str) {
+        self.shown |= self.signed_in && self.is_own_page(value);
+    }
+
+    /// Whether refusing this load ends the open. Before the view's page is
+    /// there nothing else is on its way (a proxy's sign-in page on another
+    /// site stands where it should come). While that page still loads, a
+    /// load the instance sent on elsewhere (`redirected`) ends it too, as in
+    /// WebKit, where the page then never finishes ([`LoadError::Refused`]);
+    /// a page that only asks to go straight to a refused place stays, and
+    /// the App opens. A link the view may not lead away by is refused too.
+    pub fn refusal_ends_open(
+        &self,
+        decision: &Decision,
+        top_frame: bool,
+        redirected: bool,
+        on_screen: bool,
+    ) -> bool {
+        let refused = match decision {
+            Decision::Block => true,
+            Decision::External(_) | Decision::Link(_) => !self.leads_away(on_screen),
+            _ => false,
+        };
+        refused && top_frame && !self.ready && (redirected || !self.shown)
     }
 
     /// A load inside the view: `top_frame` false for a subframe; `kind`
@@ -209,9 +240,13 @@ impl WebSurface {
         }
         // Followed links leave the view. Script navigation counts only
         // once the page is showing, so a page cannot send the person away
-        // while it loads.
-        let followed =
-            kind == NavigationType::Click || (kind == NavigationType::Other && self.ready);
+        // while it loads. Nobody clicked before the page shows: WebView2
+        // counts what the host's own script loads as the user's.
+        let followed = match kind {
+            NavigationType::Click => self.shown || self.ready,
+            NavigationType::Other => self.ready,
+            _ => false,
+        };
         let Scope::App { target } = &self.scope else {
             return match self.decide_page(value) {
                 Decision::External(_) | Decision::Link(_) if !followed => Decision::Block,
@@ -224,7 +259,7 @@ impl WebSurface {
             // takes the page's place.
             Some(own) if self.ready && serves_files(&own) => Decision::Load,
             Some(own) if own == "/login" => Decision::Expired,
-            Some(_) if kind == NavigationType::Click => self.instance_link(value),
+            Some(_) if followed && kind == NavigationType::Click => self.instance_link(value),
             Some(_) => Decision::Block,
             None if followed => self.leave(value),
             None => Decision::Block,
@@ -873,6 +908,51 @@ mod tests {
         assert_eq!(LoadError::of("NSURLErrorDomain", -999), LoadError::Replaced);
         assert_eq!(LoadError::of("WebKitErrorDomain", 102), LoadError::Refused);
         assert_eq!(LoadError::of("NSURLErrorDomain", -1004), LoadError::Failed);
+    }
+
+    /// A refused load ends the open until the view's page is there, and a
+    /// refused redirect until it loaded.
+    #[test]
+    fn a_refused_load_ends_an_open_whose_page_cannot_come() {
+        let mut view = surface(false);
+        let ends = |view: &WebSurface, url: &str, top, redirected| {
+            let decision = view.decide_load(url, top, NavigationType::Other);
+            view.refusal_ends_open(&decision, top, redirected, false)
+        };
+        let elsewhere = "https://sso.example/login";
+        let page = format!("{ORIGIN}/app/notes/embed/");
+        let completion = format!("{ORIGIN}{COMPLETION_PATH}");
+        // The sign-in, then the App's page, answered by another site.
+        assert!(ends(&view, elsewhere, true, false));
+        assert!(!ends(&view, &completion, true, false));
+        view.committed(&completion);
+        view.signed_in = true;
+        assert!(ends(&view, elsewhere, true, false));
+        // WebView2 counts what the host's script loads as the user's.
+        let clicks = |view: &WebSurface| view.decide_load(elsewhere, true, NavigationType::Click);
+        assert_eq!(clicks(&view), Decision::Block, "no one saw a link yet");
+        let own = format!("{ORIGIN}/apps");
+        let click = |view: &WebSurface| view.decide_load(&own, true, NavigationType::Click);
+        assert_eq!(click(&view), Decision::Block, "nor one to Hatch");
+        assert!(ends(&view, &format!("{ORIGIN}/settings"), true, true));
+        assert!(!ends(&view, &page, true, true));
+        assert!(!ends(&view, elsewhere, false, false));
+        // In the view and still loading: its script cannot leave, and the
+        // page stays; one sent on elsewhere does not come.
+        view.committed(&page);
+        assert!(!ends(&view, elsewhere, true, false));
+        assert!(ends(&view, elsewhere, true, true));
+        assert_eq!(clicks(&view), Decision::External(elsewhere.into()));
+        // So does one WebView2 calls a click, unless the user sees the App.
+        for led in [clicks(&view), click(&view)] {
+            assert!(view.refusal_ends_open(&led, true, true, false), "{led:?}");
+            assert!(!view.refusal_ends_open(&led, true, false, false));
+            assert!(!view.refusal_ends_open(&led, true, true, true));
+        }
+        // The sign-in page is the session's end, not a page of another.
+        assert!(!ends(&view, &format!("{ORIGIN}/login"), true, true));
+        view.ready = true;
+        assert!(!ends(&view, elsewhere, true, true));
     }
 
     /// Only a page the user sees, or one that opens for them, leads away.

@@ -21,6 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
+use tokio::sync::watch;
 
 /// The digests a build of the app remembers refusing, per instance.
 const REFUSED_KEPT: usize = 8;
@@ -112,11 +113,32 @@ struct Shared {
     /// Instances whose material [`PlatformUiPackages::apply`] changed since
     /// a refresh last checked the running package against it.
     unchecked: HashSet<String>,
+    /// How often an instance's material took something back
+    /// ([`Applied::revokes_since`]).
+    revocations: HashMap<String, watch::Sender<u64>>,
     /// Instances removed this run: nothing is written for them again.
     removed: HashSet<String>,
     /// The staging file and asset directory of each download being
     /// checked: pruning removes every other one, what a crash left.
     staging: HashSet<PathBuf>,
+}
+
+impl Shared {
+    /// Packages verify against `applied` from now on: what they verified
+    /// against before.
+    fn hold(&mut self, key: &str, applied: &Applied) -> Option<Applied> {
+        let before = self.applied.insert(key.to_owned(), applied.clone());
+        if let Some(before) = &before
+            && applied.revokes_since(before)
+        {
+            self.revocations(key).send_modify(|count| *count += 1);
+        }
+        before
+    }
+
+    fn revocations(&mut self, key: &str) -> &watch::Sender<u64> {
+        self.revocations.entry(key.to_owned()).or_default()
+    }
 }
 
 /// Takes a download's staging paths off [`Shared::staging`] when it ends.
@@ -298,12 +320,8 @@ impl PlatformUiPackages {
             return Err("the instance was removed".into());
         }
         let applied = Applied::read(material)?;
-        let changed = shared
-            .applied
-            .get(key)
-            .is_none_or(|before| !before.same_as(&applied));
-        shared.applied.insert(key.to_owned(), applied.clone());
-        if changed {
+        let before = shared.hold(key, &applied);
+        if before.is_none_or(|before| !before.same_as(&applied)) {
             shared.unchecked.insert(key.to_owned());
             // A permit: a check under way when it changed runs once more.
             self.trust_changed.notify_one();
@@ -314,6 +332,13 @@ impl PlatformUiPackages {
     /// Wakes once after [`Self::apply`] changed an instance's material.
     pub fn trust_changed(&self) -> &tokio::sync::Notify {
         &self.trust_changed
+    }
+
+    /// How often the instance's material took something back this run, a
+    /// newer list or a dropped root: a package that runs may be refused now.
+    /// It is counted once packages verify against that material.
+    pub fn revocations(&self, key: &str) -> watch::Receiver<u64> {
+        self.lock().revocations(key).subscribe()
     }
 
     /// What this host offers a package (its runtime and parts).
@@ -651,7 +676,7 @@ impl PlatformUiPackages {
             // it cannot read changes nothing, but the package that runs is
             // still checked against what was applied before.
             let saved = Applied::read(material).and_then(|applied| {
-                shared.applied.insert(key.to_owned(), applied.clone());
+                shared.hold(key, &applied);
                 self.trust_in(&shared, key).save(&applied)
             });
             shared.unchecked.remove(key);
