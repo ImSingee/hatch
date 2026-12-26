@@ -1,0 +1,123 @@
+/**
+ * The signed-in user. The browser holds the session as a cookie that scripts
+ * cannot read, so the UI gets no token (`token: null`) and sends its requests
+ * to its own origin without one.
+ *
+ * Only the instance ends a session: a refused request, coming back to the
+ * tab and a sign-out in another one all make the host ask who is signed in,
+ * and the page leaves only on a clear answer.
+ */
+import type { HostUser } from '../../../packages/hatch-platform-ui/app/host/contract';
+
+export type WebSession = { origin: string; token: null; user: HostUser };
+
+/** Coming back to the tab asks at most this often. */
+const FOREGROUND_CHECK_MS = 30_000;
+const CHANNEL = 'hatch.session';
+
+export type Sessions = {
+  /** The session; leaves for the sign-in page without one. */
+  get(): Promise<WebSession | null>;
+  /** Asks the instance whether the session lives. */
+  check(): void;
+  signOut(): Promise<{ signedOut: boolean }>;
+  /** Stops listening to the browser. */
+  dispose(): void;
+};
+
+async function readUser(): Promise<HostUser | null> {
+  const response = await fetch('/api/auth/get-session', { cache: 'no-store' });
+  if (!response.ok)
+    throw new Error(`The session did not arrive (HTTP ${response.status}).`);
+  const body = (await response.json()) as { user?: HostUser } | null;
+  if (!body?.user) return null;
+  const { id, name, email } = body.user;
+  return { id, name, email: email ?? null };
+}
+
+export function createSessions(options: {
+  /** Before the page leaves, or shows another user. */
+  onEnded: () => void;
+  /** Replaces the page; `null`: loads it again. */
+  leave: (address: string | null) => void;
+}): Sessions {
+  let user: HostUser | null = null;
+  let leaving = false;
+  let checkedAt = 0;
+  let checking: Promise<void> | null = null;
+  const channel = new BroadcastChannel(CHANNEL);
+
+  const leave = (address: string | null) => {
+    if (leaving) return;
+    leaving = true;
+    options.onEnded();
+    options.leave(address);
+  };
+  const signIn = () => {
+    const { pathname, search, hash } = location;
+    leave(
+      `/login?redirect=${encodeURIComponent(`${pathname}${search}${hash}`)}`,
+    );
+  };
+  const ask = async () => {
+    checkedAt = Date.now();
+    const now = await readUser();
+    if (leaving) return null;
+    if (!now) signIn();
+    // Somebody else signed in, in another tab: nothing on screen is theirs.
+    else if (user && user.id !== now.id) leave(null);
+    else user = now;
+    return leaving ? null : now;
+  };
+  const check = () => {
+    checking ??= ask()
+      // No answer says nothing about the session.
+      .then(
+        () => undefined,
+        () => undefined,
+      )
+      .finally(() => {
+        checking = null;
+      });
+  };
+  const onVisible = () => {
+    if (
+      document.visibilityState === 'visible' &&
+      Date.now() - checkedAt >= FOREGROUND_CHECK_MS
+    )
+      check();
+  };
+  /** Back from the browser's page cache, where the page stood still. */
+  const onShow = (event: PageTransitionEvent) => {
+    if (event.persisted) check();
+  };
+  channel.onmessage = check;
+  document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('pageshow', onShow);
+
+  return {
+    async get() {
+      const now = await ask();
+      return now && { origin: location.origin, token: null, user: now };
+    },
+    check,
+    async signOut() {
+      const response = await fetch('/api/auth/sign-out', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{}',
+      }).catch(() => null);
+      // The cookie is the instance's to clear: without its answer the
+      // browser is still signed in.
+      if (!response?.ok) return { signedOut: false };
+      channel.postMessage('signed-out');
+      leave('/login');
+      return { signedOut: true };
+    },
+    dispose() {
+      channel.close();
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('pageshow', onShow);
+    },
+  };
+}

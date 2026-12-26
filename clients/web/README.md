@@ -1,0 +1,56 @@
+# Hatch for the web
+
+The host of the platform UI (`packages/hatch-platform-ui`) in a browser page.
+NSH's web player runs the UI; this module answers its `hatch.host.*` calls,
+as the iOS, Android and desktop hosts do in their shells. The contract is
+[`docs/platform-ui-host.md`](../../docs/platform-ui-host.md); its types and
+constants are imported from the UI's `app/host/contract.ts`.
+
+Nothing serves it yet: the instance's web UI is the React one in `src/`.
+
+## Build
+
+```bash
+pnpm exec tsx clients/web/scripts/build.ts [out]
+```
+
+It writes `src/host.ts` as one ES module, the `web.host` of the `nsh.json`
+that `nsh package --target web` reads.
+
+## What differs from the native hosts
+
+- **Session.** The browser holds it as a cookie scripts cannot read, so
+  `session.get` answers `token: null`: the UI sends its requests to its own
+  origin without an `Authorization` header. Only the instance ends a session.
+  After a refused request, on coming back to the tab (at most every 30
+  seconds) and when another tab signed out, the host asks who is signed in;
+  without a clear answer the page stays. Nobody: `/login`, which leads back
+  here. Somebody else: the page loads again.
+- **Apps** run in same-origin frames, which lie inside the UI's own view, so
+  menus and dialogs lie above them. A press inside a frame is repeated on the
+  page, or an open menu would not close. A native App talks over the port of
+  `sdk-internal/app/src/native-surface.ts`; a web App's route and title are
+  read from its page.
+- **Moving a frame** loads it again, except in browsers with `moveBefore`
+  (Chrome 133, Firefox 144). There, an App that no view shows goes on unseen.
+  In Safari it starts in the first view that shows it, and starts again, at
+  the route it was on, when the UI moves it to another view.
+- **Web widgets** run in the instance's page for one widget
+  (`/mobile/widget/<dashboard>/<placement>`), so `apps.open` has to name the
+  dashboard (`widget.dashboardId`).
+- **Links.** Pages of the platform that the UI has no screen for load in this
+  tab (the host does not list `pages`); everything else opens a new one.
+  Browsers open a tab only while a press is fresh: otherwise the answer is
+  `opened: false`. The address this page itself was loaded from is never
+  loaded again, which would not end.
+- **Not here**: push, the camera, instances, licences, consents and
+  applications of single Apps. These belong to a device or an installed host.
+  The UI hides what the host does not list.
+
+A running App is not told of a new deployment yet. The React UI hears of one
+through the platform's events, which the host does not follow.
+
+## Tests
+
+`pnpm test:browser clients/web` runs the host against stand-ins for the player
+and the frames, in Chromium.

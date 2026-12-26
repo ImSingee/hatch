@@ -1,0 +1,495 @@
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import {
+  GRANTED_HOST_CALLS,
+  HOST_CALLS,
+  HOST_EVENTS,
+  type AppsOpenResponse,
+} from '../../../packages/hatch-platform-ui/app/host/contract';
+import { createApps } from '../src/apps';
+import { createHost, type WebHost } from '../src/host';
+import type { NativeComponentView } from '../src/player';
+
+type Sent = { name: string; payload: unknown };
+
+const OWNER = { id: 'u1', name: 'Owner', email: 'owner@example.test' };
+const THEME = {
+  appearance: 'dark',
+  key: 'k1',
+  theme: { cssVars: { light: { background: '#101010' } } },
+};
+
+let host: WebHost;
+let sent: Sent[];
+let left: (string | null)[];
+let view: () => NativeComponentView;
+/** What the instance answers, by path. */
+let answers: Record<string, () => Response>;
+
+const json =
+  (body: unknown, status = 200) =>
+  () =>
+    new Response(JSON.stringify(body), { status });
+
+/** A laid-out view of the UI with its id. */
+function mount(viewId: string, make = view): NativeComponentView {
+  const made = make();
+  Object.assign(made.element.style, {
+    position: 'relative',
+    width: '300px',
+    height: '200px',
+  });
+  document.body.append(made.element);
+  made.setProp('viewId', viewId);
+  return made;
+}
+
+const app = <T extends object>(slug: string, more: T = {} as T) => ({
+  appId: `id-${slug}`,
+  slug,
+  name: `App ${slug}`,
+  runtime: slug.startsWith('native-') ? 'native' : 'web',
+  surface: 'app',
+  route: '',
+  ...more,
+});
+
+async function open(request: object): Promise<string> {
+  const answer = (await host.call(
+    HOST_CALLS.appsOpen,
+    request,
+  )) as AppsOpenResponse;
+  if ('error' in answer) throw new Error(answer.error.code);
+  return answer.sessionId;
+}
+
+const frameOf = (slug: string) =>
+  document.querySelector<HTMLIFrameElement>(
+    `iframe[src^="/app/${slug}/embed/"]`,
+  );
+
+type PlayerWindow = Window & {
+  received: { type: string; [key: string]: unknown }[];
+  surfacePort: MessagePort;
+};
+const playerOf = (slug: string) =>
+  frameOf(slug)?.contentWindow as PlayerWindow | undefined;
+
+const events = (name: string) =>
+  sent.filter((one) => one.name === name).map((one) => one.payload);
+
+beforeEach(() => {
+  sent = [];
+  left = [];
+  answers = {
+    '/api/auth/get-session': json({ user: OWNER }),
+    '/api/auth/sign-out': json({ success: true }),
+    '/api/theme/native': json(THEME),
+  };
+  vi.stubGlobal('fetch', async (path: string) => {
+    const answer = answers[path];
+    if (!answer) throw new TypeError(`offline: ${path}`);
+    return answer();
+  });
+  host = createHost(
+    {
+      hostEvent: (name, payload) => void sent.push({ name, payload }),
+      registerComponent(_name, factory) {
+        view = factory;
+      },
+    },
+    (address) => void left.push(address),
+  );
+});
+
+afterEach(() => {
+  host.dispose();
+  vi.unstubAllGlobals();
+  localStorage.clear();
+  document.body.replaceChildren();
+});
+
+test('answers the calls its capabilities promise and refuses the rest', () => {
+  const refused = GRANTED_HOST_CALLS.filter(
+    (name) => !host.calls.includes(name),
+  );
+  // A call added to the contract lands here until this host decides on it.
+  expect(refused.map((name) => name.replace('hatch.host.', '')).sort()).toEqual(
+    [
+      'camera.capture',
+      'consents.list',
+      'consents.withdraw',
+      'instances.add',
+      'instances.choose',
+      'instances.list',
+      'instances.remove',
+      'instances.select',
+      'licenses.show',
+      'notifications.deleted',
+      'push.get',
+      'push.openSettings',
+      'push.set',
+      'signIn.begin',
+      'signIn.cancel',
+      'standalone.create',
+      'standalone.get',
+      'standalone.open',
+      'standalone.remove',
+    ],
+  );
+  expect(() => host.call(HOST_CALLS.pushGet, {})).toThrow('push.get');
+  expect(() => host.call('toString', {})).toThrow('toString');
+});
+
+test('a native App answers its open when it started, and keeps running', async () => {
+  localStorage.setItem('hatch.accent', 'teal');
+  const answer = host.call(
+    HOST_CALLS.appsOpen,
+    app('native-a'),
+  ) as Promise<unknown>;
+  let answered = false;
+  void answer.then(() => {
+    answered = true;
+  });
+  await vi.waitFor(() =>
+    expect(playerOf('native-a')?.received?.[0]).toMatchObject({
+      type: 'init',
+      route: '',
+      accent: 'teal',
+      visible: false,
+    }),
+  );
+  expect(answered).toBe(false);
+  playerOf('native-a')?.surfacePort.postMessage({ type: 'started' });
+  const { sessionId } = (await answer) as { sessionId: string };
+
+  const first = mount('v1');
+  expect(
+    await host.call(HOST_CALLS.appsAttach, { sessionId, viewId: 'v1' }),
+  ).toEqual({ attached: true });
+  expect(first.element.contains(frameOf('native-a'))).toBe(true);
+  const running = playerOf('native-a')!;
+  await vi.waitFor(() =>
+    expect(running.received.at(-1)).toEqual({
+      type: 'visibility',
+      visible: true,
+    }),
+  );
+  await vi.waitFor(() => expect(document.title).toBe('Native home'));
+
+  // The view goes; the App does not start again.
+  host.call('hatch.nav.setTitle', { title: 'Apps' });
+  first.destroy?.();
+  first.element.remove();
+  await vi.waitFor(() =>
+    expect(running.received.at(-1)).toEqual({
+      type: 'visibility',
+      visible: false,
+    }),
+  );
+  expect(document.title).toBe('Apps');
+  expect(await open(app('native-a', { route: 'notes/1' }))).toBe(sessionId);
+  await vi.waitFor(() =>
+    expect(running.received.at(-1)).toEqual({
+      type: 'navigate',
+      route: 'notes/1',
+    }),
+  );
+  mount('v2');
+  await host.call(HOST_CALLS.appsAttach, { sessionId, viewId: 'v2' });
+  expect(playerOf('native-a')).toBe(running);
+  expect(running.received.filter(({ type }) => type === 'init')).toHaveLength(
+    1,
+  );
+});
+
+test('an App in a section that hides is no longer on screen', async () => {
+  host.call('hatch.nav.setTitle', { title: 'Agent' });
+  const sessionId = await open(app('plain'));
+  const { element } = mount('s1');
+  await host.call(HOST_CALLS.appsAttach, { sessionId, viewId: 's1' });
+  await vi.waitFor(() => expect(document.title).toBe('Embedded app'));
+  // How the UI hides a section it keeps: the view stays, without a size.
+  Object.assign(element.style, { width: '0', height: '0' });
+  await vi.waitFor(() => expect(document.title).toBe('Agent'));
+  Object.assign(element.style, { width: '300px', height: '200px' });
+  await vi.waitFor(() => expect(document.title).toBe('Embedded app'));
+});
+
+test('an attach waits for its view, and says when the session is gone', async () => {
+  const sessionId = await open(app('plain'));
+  const attached = host.call(HOST_CALLS.appsAttach, {
+    sessionId,
+    viewId: 'late',
+  });
+  mount('late');
+  expect(await attached).toEqual({ attached: true });
+  host.call(HOST_CALLS.appsClose, { sessionId });
+  expect(frameOf('plain')).toBeNull();
+  expect(events(HOST_EVENTS.appsClosed)).toEqual([]);
+  expect(
+    await host.call(HOST_CALLS.appsAttach, { sessionId, viewId: 'late' }),
+  ).toEqual({ attached: false });
+});
+
+test('an App that fails says so once, before or after it opened', async () => {
+  const failing = host.call(HOST_CALLS.appsOpen, app('native-b'));
+  await vi.waitFor(() =>
+    expect(playerOf('native-b')?.surfacePort).toBeTruthy(),
+  );
+  playerOf('native-b')?.surfacePort.postMessage({
+    type: 'failed',
+    message: 'no',
+  });
+  expect(await failing).toMatchObject({ error: { code: 'start_failed' } });
+  expect(frameOf('native-b')).toBeNull();
+  expect(events(HOST_EVENTS.appsClosed)).toEqual([]);
+
+  const again = host.call(HOST_CALLS.appsOpen, app('native-b'));
+  await vi.waitFor(() =>
+    expect(playerOf('native-b')?.surfacePort).toBeTruthy(),
+  );
+  const port = playerOf('native-b')!.surfacePort;
+  port.postMessage({ type: 'started' });
+  const { sessionId } = (await again) as { sessionId: string };
+  port.postMessage({ type: 'failed', message: 'later' });
+  await vi.waitFor(() =>
+    expect(events(HOST_EVENTS.appsClosed)).toEqual([
+      { sessionId, reason: 'crashed' },
+    ]),
+  );
+});
+
+test('a browser that reloads moved frames goes on at the same route', async () => {
+  let make: () => NativeComponentView = view;
+  const apps = createApps({
+    event: () => undefined,
+    theme: () => ({ accent: '' }),
+    onTitle: () => undefined,
+    onPress: () => undefined,
+    onRefused: () => undefined,
+    keepsFrames: false,
+  });
+  make = apps.view;
+  const answer = await apps.open(app('native-c') as never);
+  const { sessionId } = answer as { sessionId: string };
+  // Nothing loads before a view shows it: it would load twice.
+  expect(frameOf('native-c')).toBeNull();
+  const first = mount('w1', make);
+  await apps.attach(sessionId, 'w1');
+  await vi.waitFor(() =>
+    expect(playerOf('native-c')?.surfacePort).toBeTruthy(),
+  );
+  playerOf('native-c')?.surfacePort.postMessage({
+    type: 'route',
+    route: 'deep/2',
+  });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  first.destroy?.();
+  first.element.remove();
+  mount('w2', make);
+  await apps.attach(sessionId, 'w2');
+  await vi.waitFor(() =>
+    expect(playerOf('native-c')?.received?.[0]).toMatchObject({
+      type: 'init',
+      route: 'deep/2',
+    }),
+  );
+});
+
+test('a widget reports after its open, with the refreshes it was asked for', async () => {
+  const sessionId = await open(
+    app('native-w', {
+      surface: 'widget:clock',
+      widget: { instanceId: 'i1', units: { w: 2, h: 1 } },
+    }),
+  );
+  await vi.waitFor(() =>
+    expect(playerOf('native-w')?.received?.[0]).toMatchObject({
+      type: 'init',
+      visible: true,
+      units: { w: 2, h: 1 },
+    }),
+  );
+  const { surfacePort } = playerOf('native-w')!;
+  surfacePort.postMessage({ type: 'started' });
+  surfacePort.postMessage({ type: 'widget-refreshable', supported: true });
+  await vi.waitFor(() => {
+    expect(events(HOST_EVENTS.widgetsStarted)).toEqual([{ sessionId }]);
+    expect(events(HOST_EVENTS.widgetsRefreshable)).toEqual([
+      { sessionId, supported: true },
+    ]);
+  });
+  host.call(HOST_CALLS.widgetsUnits, { sessionId, units: { w: 4, h: 2 } });
+  host.call(HOST_CALLS.widgetsRefresh, { sessionId, requestId: 'r1' });
+  await vi.waitFor(() =>
+    expect(playerOf('native-w')?.received.slice(-2)).toEqual([
+      { type: 'widget-units', w: 4, h: 2 },
+      { type: 'widget-refresh', requestId: 'r1' },
+    ]),
+  );
+  surfacePort.postMessage({
+    type: 'widget-refreshed',
+    requestId: 'r1',
+    ok: false,
+  });
+  await vi.waitFor(() =>
+    expect(events(HOST_EVENTS.widgetsRefreshed)).toEqual([
+      { sessionId, requestId: 'r1', ok: false },
+    ]),
+  );
+});
+
+test('a web widget runs in the page of its placement', async () => {
+  const request = app('plain', {
+    surface: 'widget:clock',
+    widget: { instanceId: 'i1', units: { w: 2, h: 1 } },
+  });
+  await expect(open(request)).rejects.toThrow('not_found');
+  const sessionId = await open({
+    ...request,
+    widget: { ...request.widget, dashboardId: 'd1' },
+  });
+  const page = document.querySelector<HTMLIFrameElement>(
+    'iframe[src="/mobile/widget/d1/i1#w=2&h=1"]',
+  )!.contentWindow as Window & typeof globalThis;
+  const say = (refreshing: boolean) =>
+    page.dispatchEvent(
+      new page.CustomEvent('hatch:widget-state', {
+        detail: { status: 'ready', refreshable: true, refreshing },
+      }),
+    );
+  say(false);
+  await vi.waitFor(() => {
+    expect(events(HOST_EVENTS.widgetsStarted)).toEqual([{ sessionId }]);
+    expect(events(HOST_EVENTS.widgetsRefreshable)).toEqual([
+      { sessionId, supported: true },
+    ]);
+  });
+  host.call(HOST_CALLS.widgetsRefresh, { sessionId, requestId: 'r1' });
+  say(false);
+  say(true);
+  say(false);
+  await vi.waitFor(() =>
+    expect(events(HOST_EVENTS.widgetsRefreshed)).toEqual([
+      { sessionId, requestId: 'r1', ok: true },
+    ]),
+  );
+});
+
+test('only the instance ends a session', async () => {
+  expect(await host.call(HOST_CALLS.sessionGet, {})).toEqual({
+    origin: location.origin,
+    token: null,
+    user: OWNER,
+  });
+  const sessionId = await open(app('plain'));
+
+  // Refused once, or out of reach, while the instance still knows the user.
+  host.call(HOST_CALLS.sessionExpired, {});
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  delete answers['/api/auth/get-session'];
+  host.call(HOST_CALLS.sessionExpired, {});
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(left).toEqual([]);
+
+  answers['/api/auth/get-session'] = json(null);
+  host.call(HOST_CALLS.sessionExpired, {});
+  await vi.waitFor(() => expect(left).toHaveLength(1));
+  const { pathname, search, hash } = location;
+  expect(left[0]).toBe(
+    `/login?redirect=${encodeURIComponent(pathname + search + hash)}`,
+  );
+  expect(events(HOST_EVENTS.appsClosed)).toEqual([
+    { sessionId, reason: 'signed_out' },
+  ]);
+  expect(events(HOST_EVENTS.sessionChanged)).toEqual([null]);
+});
+
+test('another user in this browser loads the page again', async () => {
+  await host.call(HOST_CALLS.sessionGet, {});
+  answers['/api/auth/get-session'] = json({ user: { ...OWNER, id: 'u2' } });
+  host.call(HOST_CALLS.sessionExpired, {});
+  await vi.waitFor(() => expect(left).toEqual([null]));
+});
+
+test('signs out once the instance has, and tells the other tabs', async () => {
+  const told: unknown[] = [];
+  const other = new BroadcastChannel('hatch.session');
+  other.onmessage = ({ data }) => void told.push(data);
+  answers['/api/auth/sign-out'] = json({}, 500);
+  expect(await host.call(HOST_CALLS.sessionSignOut, {})).toEqual({
+    signedOut: false,
+  });
+  expect(left).toEqual([]);
+  answers['/api/auth/sign-out'] = json({ success: true });
+  expect(await host.call(HOST_CALLS.sessionSignOut, {})).toEqual({
+    signedOut: true,
+  });
+  expect(left).toEqual(['/login']);
+  await vi.waitFor(() => expect(told).toHaveLength(1));
+  other.close();
+});
+
+test('running Apps read the theme again when it changed', async () => {
+  const opening = host.call(HOST_CALLS.appsOpen, app('native-t'));
+  await vi.waitFor(() =>
+    expect(playerOf('native-t')?.surfacePort).toBeTruthy(),
+  );
+  expect(await host.call('hatch.theme.get', {})).toEqual(THEME);
+  answers['/api/theme/native'] = json({ ...THEME, key: 'k2' });
+  await host.call(HOST_CALLS.themeChanged, {});
+  expect(events('hatch.theme')).toMatchObject([{ key: 'k2' }]);
+  await vi.waitFor(() =>
+    expect(playerOf('native-t')?.received.at(-1)).toMatchObject({
+      type: 'theme',
+      themeKey: 'k2',
+    }),
+  );
+  playerOf('native-t')?.surfacePort.postMessage({ type: 'started' });
+  await opening;
+});
+
+test('opens only what is safe to open', () => {
+  const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+  const call = (url: string, mode?: string) =>
+    host.call(HOST_CALLS.urlOpen, { url, mode });
+  expect(() => call('javascript:alert(1)')).toThrow('javascript:');
+  expect(() => call('https://elsewhere.test/f.zip', 'download')).toThrow(
+    'this instance',
+  );
+  vi.stubGlobal('navigator', { userActivation: { isActive: false } });
+  expect(call('https://elsewhere.test/')).toEqual({ opened: false });
+  expect(opened).not.toHaveBeenCalled();
+  vi.stubGlobal('navigator', { userActivation: { isActive: true } });
+  expect(call('https://elsewhere.test/')).toEqual({ opened: true });
+  expect(opened).toHaveBeenCalledWith(
+    'https://elsewhere.test/',
+    '_blank',
+    'noopener,noreferrer',
+  );
+  opened.mockRestore();
+});
+
+test('does not load the page it came with again and again', () => {
+  // The instance answered this address with this very page.
+  expect(
+    host.call(HOST_CALLS.urlOpen, {
+      url: `${location.href.split('#')[0]}#elsewhere`,
+    }),
+  ).toEqual({ opened: false });
+});
+
+test('a press inside a frame reaches the page as one on its view', async () => {
+  const sessionId = await open(app('plain'));
+  const { element } = mount('p1');
+  await host.call(HOST_CALLS.appsAttach, { sessionId, viewId: 'p1' });
+  const pressed: EventTarget[] = [];
+  const listen = (event: Event) => void pressed.push(event.target!);
+  document.addEventListener('pointerdown', listen);
+  const inside = frameOf('plain')!.contentWindow as Window & typeof globalThis;
+  inside.document.documentElement.dispatchEvent(
+    new inside.PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }),
+  );
+  document.removeEventListener('pointerdown', listen);
+  expect(pressed).toEqual([element]);
+});
