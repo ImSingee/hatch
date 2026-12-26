@@ -1,0 +1,365 @@
+// @ts-self-types="./native-http-server.d.ts"
+/**
+ * @hatch/app/native/http-server — an HTTP server on the user's device, for an
+ * App that holds the native capability `device-http`. Hatch listens, checks
+ * who asks and hands each request to the App; other devices on the same Wi-Fi
+ * or Ethernet network reach it, the internet does not (a webhook does that).
+ *
+ * The handler runs with the user's session: what it does, it does as the
+ * user, whoever sent the request. Never pass a path, a method or an address
+ * from a request on to the backend, and change nothing for a GET.
+ */
+import { host, signal } from 'nsh';
+import { native } from './native.js';
+
+const DEVICE_HTTP = 'device-http';
+
+/**
+ * `link`: only who has the server's link, which carries a secret key. `open`:
+ * every device on the network; declare `{ id: 'device-http', params:
+ * { access: ['open'] } }` for it.
+ */
+export type DeviceServerAccess = 'link' | 'open';
+
+export type DeviceServerOptions = {
+  /** `link` when absent. */
+  access?: DeviceServerAccess;
+  /**
+   * Goes on while the App is off screen, where the device can do that (a Mac
+   * as long as Hatch runs, not an iPhone): see `inBackground`. Without it the
+   * server pauses there, and comes back with the App.
+   */
+  background?: boolean;
+  /**
+   * A wish, 1024 to 65535; another one is used when it is taken. Without it
+   * the App keeps the port it had last, if that is free.
+   */
+  port?: number;
+};
+
+/** A request from another device, after Hatch let it in. */
+export type DeviceRequest = {
+  method: string;
+  /** Starts with `/`, percent-encoded as it was sent. */
+  path: string;
+  query: URLSearchParams;
+  /** By lower-case name; without what let the sender in. */
+  headers: Record<string, string>;
+  /** The sender's address. Others on the network can take the same one. */
+  from: string;
+  text(): string;
+  /** One that is no JSON answers the request with 400 unless caught. */
+  // The sender decides what is in it.
+  // oxlint-disable-next-line typescript/no-explicit-any
+  json(): any;
+  bytes(): Uint8Array;
+};
+
+/** At most one of `html`, `text`, `json` and `bytes`: at most 4 MiB. */
+export type DeviceResponse = {
+  html?: string;
+  text?: string;
+  json?: unknown;
+  bytes?: Uint8Array;
+  /** 200 when absent. */
+  status?: number;
+  /**
+   * Hatch sets the length and the connection's headers itself, and drops
+   * those that would let pages of other sites read the answer
+   * (`Access-Control-*`).
+   */
+  headers?: Record<string, string | string[]>;
+};
+
+/** Has 25 seconds; one that throws answers with 500, without the reason. */
+export type DeviceRequestHandler = (
+  request: DeviceRequest,
+) => DeviceResponse | Promise<DeviceResponse>;
+
+export type DeviceServerState = {
+  /** The App has a server here, even one that waits for its `reason`. */
+  running: boolean;
+  /**
+   * The address to give away, for example as a QR code; with `link` it
+   * carries the key. `null` while nobody can reach the server.
+   */
+  link: string | null;
+  /** Without the key, such as `http://192.168.1.7:8421`; one per network. */
+  addresses: string[];
+  /**
+   * Why nobody can reach a running server now: `no-network` (neither Wi-Fi
+   * nor Ethernet), `off-screen` (it comes back with the App) or
+   * `network-changed` (an `open` one waits until the user sees the App
+   * again). More may come.
+   */
+  reason: string | null;
+  /** It goes on while the App is off screen. */
+  inBackground: boolean;
+};
+
+/** The App's server; `link`, `addresses` and the rest are the current ones. */
+export type DeviceServer = Readonly<DeviceServerState> & {
+  /** Ends it. No error when it has ended already. */
+  stop(): Promise<void>;
+  /** Makes a new key: the links given away before stop working. */
+  renewLink(): Promise<string | null>;
+};
+
+const STOPPED: DeviceServerState = {
+  running: false,
+  link: null,
+  addresses: [],
+  reason: null,
+  inBackground: false,
+};
+
+const state = signal<DeviceServerState>(STOPPED);
+let handler: DeviceRequestHandler | null = null;
+let following = false;
+/** Counts what was heard of the server, and the shell's events among it, so
+ * that an answer older than those changes nothing. */
+let heard = 0;
+let events = 0;
+
+function readState(value: unknown): DeviceServerState {
+  const said = (value ?? {}) as Partial<DeviceServerState>;
+  return {
+    running: said.running === true,
+    link: typeof said.link === 'string' ? said.link : null,
+    addresses: Array.isArray(said.addresses) ? said.addresses : [],
+    reason: typeof said.reason === 'string' ? said.reason : null,
+    inBackground: said.inBackground === true,
+  };
+}
+
+function hear(value: unknown): void {
+  heard += 1;
+  state.set(readState(value));
+}
+
+async function askState(): Promise<void> {
+  const before = heard;
+  const said = await native.call(DEVICE_HTTP, 'status');
+  if (heard === before) hear(said);
+}
+
+function follow(): void {
+  if (following) return;
+  following = true;
+  host.on('hatch.native.device-http.changed', (payload) => {
+    events += 1;
+    hear(payload);
+  });
+  host.on('hatch.native.device-http.request', (payload) => {
+    void answer(payload as SentRequest);
+  });
+}
+
+type SentRequest = {
+  requestId: string;
+  method: string;
+  path: string;
+  query: string;
+  headers: Record<string, string>;
+  body: string;
+  encoding: 'utf8' | 'base64';
+  from: string;
+};
+
+/** The sender's fault, so 400 and not 500. */
+class BadBody extends Error {
+  override name = 'BadBody';
+}
+
+function fromBase64(text: string): Uint8Array {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function toBase64(bytes: Uint8Array): string {
+  // In parts: a call takes only so many arguments.
+  const part = 0x2000;
+  const binary: string[] = [];
+  for (let at = 0; at < bytes.length; at += part)
+    binary.push(String.fromCharCode(...bytes.subarray(at, at + part)));
+  return btoa(binary.join(''));
+}
+
+function readRequest(sent: SentRequest): DeviceRequest {
+  const { method, path, query, headers, body, encoding, from } = sent;
+  const bytes = () =>
+    encoding === 'base64' ? fromBase64(body) : new TextEncoder().encode(body);
+  const text = () =>
+    encoding === 'base64' ? new TextDecoder().decode(bytes()) : body;
+  return {
+    method,
+    path,
+    query: new URLSearchParams(query),
+    headers,
+    from,
+    text,
+    json() {
+      try {
+        return JSON.parse(text());
+      } catch {
+        throw new BadBody('The body of the request is no JSON.');
+      }
+    },
+    bytes,
+  };
+}
+
+type Answer = {
+  status: number;
+  headers: Record<string, string | string[]>;
+  body: string;
+  encoding: 'utf8' | 'base64';
+};
+
+function writeAnswer(response: DeviceResponse): Answer {
+  const { html, text, json, bytes, status = 200, headers = {} } = response;
+  const given = { html, text, json, bytes };
+  const kinds = Object.entries(given).filter(([, it]) => it !== undefined);
+  if (kinds.length > 1)
+    throw new TypeError(
+      `An answer has one body, not ${kinds.map(([kind]) => kind).join(', ')}.`,
+    );
+  const as = (type: string, body: string, encoding: Answer['encoding']) => {
+    const typed = Object.keys(headers).some(
+      (name) => name.toLowerCase() === 'content-type',
+    );
+    return {
+      status,
+      headers: typed ? headers : { 'Content-Type': type, ...headers },
+      body,
+      encoding,
+    };
+  };
+  if (html !== undefined) return as('text/html; charset=utf-8', html, 'utf8');
+  if (text !== undefined) return as('text/plain; charset=utf-8', text, 'utf8');
+  if (json !== undefined)
+    return as('application/json', JSON.stringify(json), 'utf8');
+  if (bytes !== undefined)
+    return as('application/octet-stream', toBase64(bytes), 'base64');
+  return { status, headers, body: '', encoding: 'utf8' };
+}
+
+async function answer(sent: SentRequest): Promise<void> {
+  const failed = (status: number): Answer => ({
+    status,
+    headers: {},
+    body: '',
+    encoding: 'utf8',
+  });
+  const respond = (it: Answer) =>
+    native.call(DEVICE_HTTP, 'respond', { requestId: sent.requestId, ...it });
+  let done: Answer;
+  try {
+    done = handler
+      ? writeAnswer(await handler(readRequest(sent)))
+      : failed(503);
+  } catch (error) {
+    if (!(error instanceof BadBody))
+      console.error('A request to the device server failed:', error);
+    done = failed(error instanceof BadBody ? 400 : 500);
+  }
+  try {
+    await respond(done);
+  } catch (error) {
+    // The shell answered the request itself: with 500 where it refused this
+    // answer, or because the sender left or the time was up.
+    console.error('An answer of the device server was not sent:', error);
+  }
+}
+
+function server(): DeviceServer {
+  return {
+    get running() {
+      return state().running;
+    },
+    get link() {
+      return state().link;
+    },
+    get addresses() {
+      return state().addresses;
+    },
+    get reason() {
+      return state().reason;
+    },
+    get inBackground() {
+      return state().inBackground;
+    },
+    async stop() {
+      await native.call(DEVICE_HTTP, 'stop');
+      hear(STOPPED);
+    },
+    async renewLink() {
+      const before = events;
+      const { link } = await native.call<{ link: string | null }>(
+        DEVICE_HTTP,
+        'renewLink',
+      );
+      if (events === before) hear({ ...state(), link });
+      return link;
+    },
+  };
+}
+
+/**
+ * Check `native.supports('device-http')` first; no phone and no Windows
+ * computer offers it yet.
+ */
+export const deviceServer = {
+  /**
+   * Starts the App's server, or gives the running one a new handler and new
+   * options. Call it as the user asks for it, with the App on screen: the
+   * first call, and the first with `open`, asks them. It waits for their
+   * answer.
+   *
+   * Fails with a `HostCallError`, whose `code` says why: `not_consented` (the
+   * user said no: do not ask again until they act), `not_in_front` (the App is
+   * not on screen, or they did not answer), `permission_denied` (`open` is
+   * not declared or not granted), `too_many` (as many Apps as may go on in the
+   * background do) or `invalid_argument`. One that fails changes nothing.
+   */
+  async start(
+    next: DeviceRequestHandler,
+    options: DeviceServerOptions = {},
+  ): Promise<DeviceServer> {
+    follow();
+    const before = handler;
+    // First: a request may come before the answer to the call.
+    handler = next;
+    const { access = 'link', background = false, port } = options;
+    const said = events;
+    try {
+      const started = await native.call(
+        DEVICE_HTTP,
+        'start',
+        { access, background, ...(port === undefined ? {} : { port }) },
+        // No time limit: the user may take a while to answer.
+        0,
+      );
+      if (events === said) hear({ ...started, running: true });
+    } catch (error) {
+      if (handler === next) handler = before;
+      throw error;
+    }
+    return server();
+  },
+};
+
+/**
+ * The state of the App's server, for a component to show: call what it
+ * returns while rendering.
+ */
+export function useDeviceServer(): () => DeviceServerState {
+  if (!following) {
+    follow();
+    // Without the capability there is none, as `state` says already.
+    void askState().catch(() => undefined);
+  }
+  return state;
+}

@@ -21,11 +21,22 @@ nsh-engine.workspace = true
 nsh-package.workspace = true
 nsh-updater.workspace = true
 base64 = "0.22"
+# The HTTP server on the device (`src/apps/device_http.rs`).
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+subtle = "2"
 # The release NSH verifies its packages with.
 ed25519-dalek = { version = "3", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"
+# Which network interfaces are Wi-Fi or Ethernet.
+system-configuration = "0.8"
+core-foundation = "0.10"
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 
 [lints]
 workspace = true

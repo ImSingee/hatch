@@ -356,7 +356,7 @@ pub(crate) fn now_ms() -> u64 {
         .unwrap_or_default()
 }
 
-fn random_id() -> String {
+pub(crate) fn random_id() -> String {
     let mut bytes = [0u8; 9];
     getrandom::fill(&mut bytes).expect("the system has randomness");
     bytes.iter().map(|b| format!("{b:02x}")).collect()

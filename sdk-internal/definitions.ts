@@ -93,6 +93,11 @@ export const APP_SDK: SdkDefinition = {
       source: 'native-fullscreen.ts',
       runtime: 'native',
     },
+    // An HTTP server on the user's device.
+    './native/http-server': {
+      source: 'native-http-server.ts',
+      runtime: 'native',
+    },
     // Hooks of a native widget: its size, grid units and refresh.
     './widget': { source: 'widget.ts', runtime: 'native' },
     // Not for App source: the platform bundles it as the native web player.

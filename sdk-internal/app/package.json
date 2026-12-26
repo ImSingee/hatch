@@ -67,6 +67,10 @@
       "types": "./dist/native-fullscreen.d.ts",
       "default": "./dist/native-fullscreen.js"
     },
+    "./native/http-server": {
+      "types": "./dist/native-http-server.d.ts",
+      "default": "./dist/native-http-server.js"
+    },
     "./widget": {
       "types": "./dist/widget.d.ts",
       "default": "./dist/widget.js"

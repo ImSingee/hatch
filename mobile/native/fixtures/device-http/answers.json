@@ -1,0 +1,234 @@
+{
+  "about": "What becomes of an App's answer (`respond`). `headers` are those it has at least, each with all its values, `without` those it must not have; `body` is base64. A refused one fails the call, and the sender gets 500.",
+  "cases": [
+    {
+      "name": "a page",
+      "given": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "text/html"
+        },
+        "body": "<p>",
+        "encoding": "utf8"
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "content-type": ["text/html"],
+          "referrer-policy": ["same-origin"],
+          "x-frame-options": ["SAMEORIGIN"]
+        },
+        "body": "PHA+"
+      }
+    },
+    {
+      "name": "bytes",
+      "given": {
+        "status": 200,
+        "headers": {},
+        "body": "/wD+",
+        "encoding": "base64"
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "referrer-policy": ["same-origin"],
+          "x-frame-options": ["SAMEORIGIN"]
+        },
+        "body": "/wD+"
+      }
+    },
+    {
+      "name": "nothing but a status",
+      "given": {
+        "status": 404
+      },
+      "expect": {
+        "status": 404,
+        "headers": {
+          "referrer-policy": ["same-origin"],
+          "x-frame-options": ["SAMEORIGIN"]
+        },
+        "body": ""
+      }
+    },
+    {
+      "name": "what the connection needs is the client's",
+      "given": {
+        "status": 200,
+        "headers": {
+          "Connection": "upgrade",
+          "Upgrade": "x",
+          "Content-Length": "9",
+          "Transfer-Encoding": "chunked",
+          "Keep-Alive": "5"
+        },
+        "body": ""
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "referrer-policy": ["same-origin"],
+          "x-frame-options": ["SAMEORIGIN"]
+        },
+        "without": [
+          "connection",
+          "upgrade",
+          "content-length",
+          "transfer-encoding",
+          "keep-alive"
+        ],
+        "body": ""
+      }
+    },
+    {
+      "name": "no other site reads an answer",
+      "given": {
+        "status": 200,
+        "headers": {
+          "Access-Control-Allow-Origin": "*",
+          "access-control-allow-headers": "*"
+        },
+        "body": ""
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "referrer-policy": ["same-origin"],
+          "x-frame-options": ["SAMEORIGIN"]
+        },
+        "without": [
+          "access-control-allow-origin",
+          "access-control-allow-headers"
+        ],
+        "body": ""
+      }
+    },
+    {
+      "name": "the App's cookies, and none of Hatch's",
+      "given": {
+        "status": 200,
+        "headers": {
+          "Set-Cookie": ["a=1", " hatch-8421=x", "HATCH-8421=x", "b=2"]
+        },
+        "body": ""
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "set-cookie": ["a=1", "b=2"]
+        },
+        "body": ""
+      }
+    },
+    {
+      "name": "the App says who may show its page in a frame",
+      "given": {
+        "status": 200,
+        "headers": {
+          "Content-Security-Policy": "frame-ancestors *",
+          "Referrer-Policy": "unsafe-url"
+        },
+        "body": ""
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "referrer-policy": ["same-origin"]
+        },
+        "without": ["x-frame-options"],
+        "body": ""
+      }
+    },
+    {
+      "name": "a status that is none",
+      "given": {
+        "status": 99,
+        "body": ""
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a status before the answer",
+      "given": {
+        "status": 101,
+        "body": ""
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "no status",
+      "given": {
+        "body": ""
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a header with a line of its own",
+      "given": {
+        "status": 200,
+        "headers": {
+          "X-A": "1\r\nX-B: 2"
+        },
+        "body": ""
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a name that is no header's",
+      "given": {
+        "status": 200,
+        "headers": {
+          "X A": "1"
+        },
+        "body": ""
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a header that is no text",
+      "given": {
+        "status": 200,
+        "headers": {
+          "X-A": 1
+        },
+        "body": ""
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "a body that is no base64",
+      "given": {
+        "status": 200,
+        "body": "?",
+        "encoding": "base64"
+      },
+      "expect": {
+        "refused": true
+      }
+    },
+    {
+      "name": "an encoding nobody knows",
+      "given": {
+        "status": 200,
+        "body": "",
+        "encoding": "gzip"
+      },
+      "expect": {
+        "refused": true
+      }
+    }
+  ]
+}
