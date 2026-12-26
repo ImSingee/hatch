@@ -112,6 +112,11 @@ test('the native host drives refresh and opens Apps outside the canvas router', 
       .querySelector('iframe')
       ?.contentDocument?.getElementById('hatch-widget-root')?.textContent;
   await expect.poll(widgetText).toBe('Refresh 0');
+  // The card takes a refresh once the widget has reported back, which it does
+  // only after it drew.
+  await expect
+    .element(screen.getByRole('article', { name: 'Widget' }))
+    .toHaveAttribute('data-status', 'ready');
   expect(fixture.list).not.toHaveBeenCalled();
   expect(screen.queryClient.getQueryState(['dashboards'])).toBeUndefined();
   expect(document.querySelector('[data-editing]')).toBeNull();
