@@ -1,0 +1,272 @@
+/**
+ * `hatch app standalone`: write the folder an iPhone app of its own is built
+ * from, for one App: `hatch-app.json` and `icon.png`. Building and signing it
+ * is the deployer's (docs/standalone-ios.md); the platform signs for nobody.
+ */
+import { mkdir, readFile, stat } from 'node:fs/promises';
+import path from 'node:path';
+import {
+  APP_CONFIG_FILE,
+  appNameProblem,
+  bundleIdProblem,
+  instanceOrigin,
+  isDevelopmentOrigin,
+  parseAppConfig,
+  pngSize,
+} from '../../hatch-platform-api/standalone-app';
+import { credentialHeaders, platformClient } from './client';
+import {
+  invalid,
+  onePositional,
+  parseCommandArgs,
+  resolveSession,
+  textFlag,
+  timeoutSeconds,
+  type Flags,
+} from './command-session';
+import type { Profile } from './config';
+import { CliError, fetchFailure, withDeadline } from './error';
+import { exists, writeWhole } from './native-package';
+
+/** What iOS asks of an app's icon. The platform stores up to 256 px. */
+const ICON_SIZE = 1024;
+const STORED_ICON_SIZE = 256;
+const MAX_ICON_FILE_BYTES = 16 * 1024 * 1024;
+const ICON_FILE = 'icon.png';
+
+export type StandaloneCommand = {
+  /** App id or slug. */
+  app: string;
+  bundleId: string;
+  out: string;
+  name: string | undefined;
+  icon: string | undefined;
+  origin: string | undefined;
+  force: boolean;
+};
+
+/** Map argv to the command; rejects anything unusable before any request. */
+export function parseStandaloneCommand(
+  args: readonly string[],
+  offset: number,
+): { command: StandaloneCommand; flags: Flags } {
+  const { flags, positionals } = parseCommandArgs(args, offset, 2, {
+    'ios-bundle-id': { type: 'string' },
+    out: { type: 'string' },
+    name: { type: 'string' },
+    icon: { type: 'string' },
+    origin: { type: 'string' },
+    force: { type: 'boolean' },
+  });
+  textFlag(flags, 'workdir');
+  timeoutSeconds(flags);
+  const app = onePositional(positionals, 'App ID or slug to app standalone');
+  const bundleId = textFlag(flags, 'ios-bundle-id');
+  if (bundleId === undefined)
+    throw invalid(
+      'Supply --ios-bundle-id <id>: the bundle id of the new app, such as com.example.todo.',
+    );
+  const idProblem = bundleIdProblem(bundleId);
+  if (idProblem) throw invalid(`--ios-bundle-id ${idProblem}.`);
+  const out = textFlag(flags, 'out');
+  if (out === undefined)
+    throw invalid('Supply --out <dir>: the folder to write.');
+  const name = textFlag(flags, 'name');
+  const nameProblem = name === undefined ? null : appNameProblem(name);
+  if (nameProblem) throw invalid(`--name ${nameProblem}.`);
+  const given = textFlag(flags, 'origin');
+  const origin = given === undefined ? undefined : instanceOrigin(given);
+  if (origin === null)
+    throw invalid(
+      '--origin must be the instance as https://host[:port] (http:// only on localhost, for a development build).',
+    );
+  return {
+    command: {
+      app,
+      bundleId,
+      out,
+      name,
+      icon: textFlag(flags, 'icon'),
+      origin,
+      force: flags.force === true,
+    },
+    flags,
+  };
+}
+
+/** The address the new app opens: `--origin`, or the one the CLI uses. */
+function appOrigin(command: StandaloneCommand, credential: Profile): string {
+  if (command.origin) return command.origin;
+  const origin = instanceOrigin(credential.url);
+  // A Run may reach the platform at an address only its Runner knows.
+  const inRun = process.env.HATCH_CLI_RUN_ENDPOINT !== undefined;
+  if (!origin || (inRun && isDevelopmentOrigin(origin)))
+    throw invalid(
+      `Supply --origin <url>: a phone cannot open ${credential.url}, the address this command uses.`,
+    );
+  return origin;
+}
+
+/** `value` as one word of a POSIX shell command. */
+const shellWord = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+
+async function readIconFile(file: string): Promise<Uint8Array> {
+  try {
+    if ((await stat(file)).size > MAX_ICON_FILE_BYTES)
+      throw invalid('--icon must be at most 16 MiB.');
+    return await readFile(file);
+  } catch (error) {
+    if (error instanceof CliError) throw error;
+    throw invalid(`--icon ${file} cannot be read.`);
+  }
+}
+
+const iconFailure = (status?: number) =>
+  new CliError(
+    'download_failed',
+    "The App's icon could not be downloaded; nothing was written. Try again, or supply --icon <file>.",
+    7,
+    status,
+  );
+
+/** The App's own icon, or null when it shows its monogram. */
+async function storedIcon(
+  credential: Profile,
+  id: string,
+  signal: AbortSignal,
+): Promise<Uint8Array | null> {
+  const target = new URL(
+    `/api/app/${encodeURIComponent(id)}/icon?size=${STORED_ICON_SIZE}`,
+    credential.url,
+  );
+  let response: Response;
+  let body: ArrayBuffer;
+  try {
+    response = await fetch(target, {
+      redirect: 'error',
+      headers: credentialHeaders(credential),
+      signal,
+    });
+    body = await response.arrayBuffer();
+  } catch (error) {
+    if (!signal.aborted) throw fetchFailure(credential.url, error);
+    const timedOut = (signal.reason as Error)?.name === 'TimeoutError';
+    throw timedOut
+      ? iconFailure()
+      : new CliError('cancelled', 'Cancelled.', 130);
+  }
+  if (response.status === 404) return null;
+  if (!response.ok) throw iconFailure(response.status);
+  return new Uint8Array(body);
+}
+
+export async function runStandalone(
+  args: readonly string[],
+  offset: number,
+  signal: AbortSignal,
+): Promise<void> {
+  const { command, flags } = parseStandaloneCommand(args, offset);
+  const local = (file: string) =>
+    path.resolve(textFlag(flags, 'workdir') ?? '.', file);
+  const out = local(command.out);
+  const files = {
+    config: path.join(out, APP_CONFIG_FILE),
+    icon: path.join(out, ICON_FILE),
+  };
+  const unwritable = () =>
+    invalid(`--out ${out} is not a folder that can be written.`);
+  if (!command.force)
+    for (const file of Object.values(files))
+      if (
+        await exists(file).catch(() => {
+          throw unwritable();
+        })
+      )
+        throw new CliError(
+          'output_exists',
+          `${file} already exists; pass --force to replace it.`,
+          6,
+        );
+  // Before any request: a wrong file costs none.
+  const chosen = command.icon && (await readIconFile(local(command.icon)));
+
+  const { credential, timeoutMs } = await resolveSession(flags);
+  const origin = appOrigin(command, credential);
+  const { app, appName, name, icon } = await withDeadline(
+    signal,
+    timeoutMs,
+    async (deadline) => {
+      const app = await platformClient(
+        credential,
+        timeoutMs,
+        deadline,
+      ).apps.get({ id: command.app });
+      const appName = typeof app.name === 'string' ? app.name : app.slug;
+      const name = command.name ?? appName;
+      const nameProblem = appNameProblem(name);
+      if (nameProblem)
+        throw invalid(
+          `The App's name cannot be the new app's: it ${nameProblem}. Supply --name.`,
+        );
+      const icon = chosen || (await storedIcon(credential, app.id, deadline));
+      return { app, appName, name, icon };
+    },
+  );
+  if (!icon)
+    throw invalid(
+      `${appName} has no icon and iOS needs one. Supply --icon <file> (a square PNG, ${ICON_SIZE} px).`,
+    );
+  const size = pngSize(icon);
+  if (!size || size.width !== size.height)
+    throw chosen
+      ? invalid('--icon must be a square PNG.')
+      : new CliError(
+          'invalid_response',
+          'The platform returned an icon that is not a square PNG.',
+          7,
+        );
+
+  const text = `${JSON.stringify(
+    {
+      version: 1,
+      app: { origin, id: app.id, slug: app.slug, name: appName },
+      name,
+      icon: ICON_FILE,
+      ios: { bundleId: command.bundleId },
+    },
+    null,
+    2,
+  )}\n`;
+  // What the build reads must pass what the build checks.
+  const config = parseAppConfig(text);
+  try {
+    await mkdir(out, { recursive: true });
+    await writeWhole(files.icon, icon, command.force);
+    await writeWhole(files.config, Buffer.from(text, 'utf8'), command.force);
+  } catch (error) {
+    throw error instanceof CliError ? error : unwritable();
+  }
+
+  const warnings: string[] = [];
+  if (size.width < ICON_SIZE)
+    warnings.push(
+      `The icon is ${size.width} px and iOS shows ${ICON_SIZE} px, so it will look soft. Supply --icon <file> with a larger one.`,
+    );
+  if (isDevelopmentOrigin(origin))
+    warnings.push(
+      `${origin} is this computer: only a Debug build in the Simulator can open it. Supply --origin for a phone.`,
+    );
+  const build = {
+    ios: `HATCH_APP_CONFIG=${shellWord(out)} clients/ios/scripts/build.sh prepare`,
+  };
+  if (flags.json) {
+    process.stdout.write(
+      `${JSON.stringify({ config, files, iconSize: size.width, warnings, build })}\n`,
+    );
+    return;
+  }
+  for (const warning of warnings) process.stderr.write(`Warning: ${warning}\n`);
+  process.stdout.write(
+    `Wrote ${files.config} and ${files.icon}\n${name} (${command.bundleId}) opens ${appName} (${app.id}, ${app.slug}) on ${origin}.\nIn a checkout of Hatch, on a Mac: ${build.ios}\n`,
+  );
+}

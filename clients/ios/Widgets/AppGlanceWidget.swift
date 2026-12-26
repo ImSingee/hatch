@@ -129,7 +129,7 @@ struct AppGlanceWidget: Widget {
             AppWidgetView(entry: $0)
         }
         .configurationDisplayName(LocalizedStringResource("widgetName"))
-        .description(LocalizedStringResource("widgetDescription"))
+        .description(Glances.oneApp ? LocalizedStringResource("widgetDescriptionOne") : "widgetDescription")
         .supportedFamilies([
             .systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular, .accessoryInline,
         ])
@@ -181,7 +181,8 @@ struct AppWidgetView: View {
         switch entry.content {
         case .placeholder: WidgetNote(note: nil, accessory: accessory)
         case .notChosen: WidgetNote(note: "noteChoose", accessory: accessory)
-        case .noneOffered: WidgetNote(note: "noteNoneOffered", accessory: accessory)
+        case .noneOffered:
+            WidgetNote(note: Glances.oneApp ? "noteNoneOfferedOne" : "noteNoneOffered", accessory: accessory)
         case .signedOut, .state(_, .signedOut): WidgetNote(note: "noteSignedOut", accessory: accessory)
         case .state(_, .gone): WidgetNote(note: "noteGone", accessory: accessory)
         case .state(_, .unavailable): WidgetNote(note: "noteUnavailable", accessory: accessory)
@@ -206,15 +207,15 @@ struct AppWidgetView: View {
     }
 }
 
-/// What a widget says when it has no document to draw; a tap opens Hatch.
+/// What a widget says when it has no document to draw; a tap opens the app.
 struct WidgetNote: View {
     let note: LocalizedStringKey?
     let accessory: GlanceAccessoryShape?
 
     var body: some View {
         switch accessory {
-        case .circular: Image(systemName: "square.dashed").accessibilityLabel(Text(verbatim: "Hatch"))
-        case .inline: Text(verbatim: "Hatch")
+        case .circular: Image(systemName: "square.dashed").accessibilityLabel(Text(verbatim: Glances.appName))
+        case .inline: Text(verbatim: Glances.appName)
         case .rectangular: text.font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
         case nil:
             text.font(.footnote).foregroundStyle(.secondary)
@@ -223,5 +224,5 @@ struct WidgetNote: View {
         }
     }
 
-    private var text: Text { note.map { Text($0) } ?? Text(verbatim: "Hatch") }
+    private var text: Text { note.map { Text($0) } ?? Text(verbatim: Glances.appName) }
 }

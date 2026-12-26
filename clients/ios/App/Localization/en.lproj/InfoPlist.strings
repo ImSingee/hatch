@@ -1,3 +1,3 @@
-"NSCameraUsageDescription" = "To take a photo or video you upload to a page of your Hatch instance or to an App.";
+"NSCameraUsageDescription" = "To take a photo or video that you upload.";
 "NSLocalNetworkUsageDescription" = "To connect to a Hatch instance on your local network.";
-"NSMicrophoneUsageDescription" = "To record sound with a video you upload to a page of your Hatch instance or to an App.";
+"NSMicrophoneUsageDescription" = "To record sound with a video that you upload.";

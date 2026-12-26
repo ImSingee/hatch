@@ -110,7 +110,7 @@ export type AppActions = {
 
 /** What there is to show of an App, as `<kind>:<what it is about>`: the App
  * itself (`embedded`), or why it does not show here. */
-function viewOf(state: AppsState, app: AppSummary): string {
+export function viewOf(state: AppsState, app: AppSummary): string {
   const { hostApps, sessions, ended, unattached } = state;
   if (!app.live) return `undeployed:${app.status}`;
   if (!hostApps) return 'no-runtime';
@@ -127,11 +127,13 @@ function viewOf(state: AppsState, app: AppSummary): string {
 /** What the detail shows of an App, by kind: each kind is built once (a
  * live build would make the host's view again, and attach it again, on
  * every change of any App's session). `bare`: without its own Close row,
- * where the place it shows in has one. */
+ * where the place it shows in has one. `centered`: what it says in the
+ * App's place is in the middle, where nothing is above it. */
 export function Detail(props: {
   app: () => AppSummary;
   actions: AppActions;
   bare?: boolean;
+  centered?: boolean;
 }) {
   const { app } = props;
   const { state, open, close, showAgain, inBrowser } = props.actions;
@@ -283,7 +285,9 @@ export function Detail(props: {
     }
   };
   return (
-    <View class="flex-1 self-stretch">
+    <View
+      class={`flex-1 self-stretch ${props.centered && !view().startsWith('embedded:') ? 'justify-center' : ''}`}
+    >
       <Each of={[view()]}>{(key) => untracked(() => build(key()))}</Each>
     </View>
   );

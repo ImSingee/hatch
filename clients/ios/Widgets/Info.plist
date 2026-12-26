@@ -20,6 +20,8 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>HatchOneApp</key>
+	<string>$(HATCH_ONE_APP)</string>
 	<key>HatchSharedKeychainGroup</key>
 	<string>$(AppIdentifierPrefix)$(HATCH_SHARED_KEYCHAIN_GROUP)</string>
 	<key>HatchUrlScheme</key>

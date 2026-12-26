@@ -16,6 +16,9 @@ public struct PushTap: Equatable, Sendable {
     /// The sender asked for this URL to open on tap, with the extension's
     /// signature over it.
     public let autoOpen: AutoOpen?
+    /// It says that an answer from a notification was not taken
+    /// (`PushReply.failed`), and to open it to answer.
+    let answerFailed: Bool
     /// The extension's signature over the origin (as signed) and id.
     let opened: (signedOrigin: String, kid: String, mac: String)?
 
@@ -45,13 +48,25 @@ public struct PushTap: Equatable, Sendable {
         if let kid = body["hatchKid"] as? String, let mac = body["hatchOpenMac"] as? String {
             opened = (rawOrigin, kid, mac)
         }
-        return PushTap(origin: origin, notificationId: id, autoOpen: autoOpen, opened: opened)
+        return PushTap(
+            origin: origin, notificationId: id, autoOpen: autoOpen,
+            answerFailed: body["hatchAnswerFailed"] as? Bool == true, opened: opened)
     }
 
     public static func == (a: PushTap, b: PushTap) -> Bool {
         a.origin == b.origin && a.notificationId == b.notificationId && a.autoOpen == b.autoOpen
+            && a.answerFailed == b.answerFailed
             && a.opened?.signedOrigin == b.opened?.signedOrigin && a.opened?.kid == b.opened?.kid
             && a.opened?.mac == b.opened?.mac
+    }
+
+    /// What `action` on the notification opens. The app made for one App
+    /// (`standalone`) has no page for a notification and only comes to the
+    /// front; the form to answer one is on its page, which Hatch has.
+    public func opens(action: String, standalone: Bool) -> HostOpen {
+        let form = action == PushReply.formAction || answerFailed
+        return standalone && form
+            ? .link(path: "/notifications/log/\(notificationId)") : .push(notificationId: notificationId)
     }
 
     /// Whether the extension decrypted this push with the key this device
@@ -150,6 +165,11 @@ public struct PushReply: Equatable, Sendable {
 
     public let origin: String
     public let request: HTTPRequest
+
+    /// The `body` of the notification that says an answer was not taken.
+    public static func failed(notificationId: String, origin: String) -> [String: Any] {
+        ["hatchNotificationId": notificationId, "hatchOrigin": origin, "hatchAnswerFailed": true]
+    }
 
     /// The request for `action` on the notification whose `body` and
     /// category are given; nil unless the extension signed the reply fields
