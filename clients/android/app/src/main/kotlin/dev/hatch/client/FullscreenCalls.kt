@@ -23,6 +23,9 @@ class FullscreenCalls(
 ) : NativeCapabilityHandler {
     private val main = Handler(Looper.getMainLooper())
     private val rule = FullscreenRule(SystemClock::elapsedRealtime)
+
+    /** Counts the calls to leave: one ends an [enter] that still waits. */
+    private var exits = 0
     private val root: ShellRoot?
         get() = generateSequence(runner.view.parent) { it.parent }.filterIsInstance<ShellRoot>().firstOrNull()
 
@@ -31,7 +34,7 @@ class FullscreenCalls(
     override fun call(method: String, args: Map<*, *>, scope: AppScope): Map<String, Any?> {
         val answer = CompletableFuture<Map<String, Any?>>()
         main.post {
-            if (method == "enter") enter(scope.appName, SystemClock.elapsedRealtime() + CLOSING_MILLIS, answer)
+            if (method == "enter") enter(scope.appName, SystemClock.elapsedRealtime() + CLOSING_MILLIS, exits, answer)
             else {
                 exit()
                 answer.complete(DONE)
@@ -43,13 +46,18 @@ class FullscreenCalls(
     fun touched() = rule.touched()
 
     fun exit() {
+        exits += 1
         root?.takeIf { it.isFullscreen(runner) }?.exitFullscreen()
     }
 
     /** The focus may still be on its way back from a dialog the App just closed: waits for it, [until] then. */
-    private fun enter(name: String, until: Long, answer: CompletableFuture<Map<String, Any?>>) {
+    private fun enter(name: String, until: Long, since: Int, answer: CompletableFuture<Map<String, Any?>>) {
+        if (exits != since) {
+            answer.complete(HostBridge.refuse("failed", "The App left full screen before it was in it."))
+            return
+        }
         val covered = root?.let { !it.isFullscreen(runner) && !it.hasWindowFocus() } == true
-        if (covered && onScreen() && SystemClock.elapsedRealtime() < until) main.postDelayed({ enter(name, until, answer) }, FOCUS_CHECK_MILLIS)
+        if (covered && onScreen() && SystemClock.elapsedRealtime() < until) main.postDelayed({ enter(name, until, since, answer) }, FOCUS_CHECK_MILLIS)
         else answer.complete(enter(name))
     }
 

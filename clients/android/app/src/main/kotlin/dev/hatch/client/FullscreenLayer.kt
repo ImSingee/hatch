@@ -26,7 +26,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 class FullscreenLayer(
     private val root: ShellRoot,
     val runner: ShownRunner,
-    private val origin: AppSurfaceView,
+    val origin: AppSurfaceView,
     name: String,
     private val changed: (active: Boolean) -> Unit,
 ) : FrameLayout(root.context) {
@@ -122,6 +122,7 @@ class FullscreenLayer(
         origin.addOnAttachStateChangeListener(originGone)
         readNote(hasWindowFocus())
         changed(true)
+        origin.changed()
     }
 
     /** The App's view goes back to its place, on screen or not. The layer is out of [root] by then. */
@@ -134,6 +135,7 @@ class FullscreenLayer(
         below.forEach { it() }
         bars()?.show(WindowInsetsCompat.Type.systemBars())
         changed(false)
+        origin.changed()
     }
 
     /**

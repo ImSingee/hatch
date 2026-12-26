@@ -208,6 +208,9 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
         root.exitFullscreen()
     }
 
+    /** The platform UI is about to show [runner] in [surface]. */
+    fun attaching(runner: ShownRunner, surface: AppSurfaceView) = root.attaching(runner, surface)
+
     override fun onDestroy() {
         // Before the window lets go of the views: the engine's view leaves its parent here, not inside the
         // parent's own detach.

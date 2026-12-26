@@ -166,7 +166,9 @@ async function present() {
 
 - Call `enter()` as the user presses something. It fails with `needs_touch`
   more than five seconds after their last touch, or when they left full
-  screen and touched nothing since: never go back in from `onChange`. It
+  screen and touched nothing since: never go back in from `onChange`. While
+  a screen reader runs no touch is needed, but it fails with `needs_touch` in
+  the five seconds after the App left full screen. It
   fails with `not_in_front` while the App is not on screen or a dialog of the
   system is open, on a phone any dialog (close the App's own first), and with
   `failed` when the system does not make the change.

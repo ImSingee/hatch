@@ -58,8 +58,16 @@ class AppSurfaceView(context: Context, private val shownChanged: () -> Unit) : F
     /** The keys pressed here and not released yet. */
     private val keysDown = mutableSetOf<Int>()
 
+    /** A finger went down here and is not up yet. */
+    private var fingerDown = false
+
     /** Shows [runner] alone, out of any surface it is in. */
     fun take(runner: ShownRunner) {
+        if (this.runner !== runner) {
+            // What is down went down in the App before.
+            keysDown.clear()
+            fingerDown = false
+        }
         this.runner = runner
         val shown = runner.view
         for (index in childCount - 1 downTo 0) getChildAt(index).takeIf { it !== shown }?.let(::release)
@@ -75,7 +83,16 @@ class AppSurfaceView(context: Context, private val shownChanged: () -> Unit) : F
 
     /** The system sends a finger's release where its press went, so one that slid in from elsewhere never comes here. */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_UP) touched()
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                fingerDown = true
+                touched()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (fingerDown && event.actionMasked == MotionEvent.ACTION_UP) touched()
+                fingerDown = false
+            }
+        }
         return super.dispatchTouchEvent(event)
     }
 
@@ -95,7 +112,8 @@ class AppSurfaceView(context: Context, private val shownChanged: () -> Unit) : F
         if (!hasWindowFocus) runner?.takeIf { it.view.parent === this }?.focusLeft()
     }
 
-    private fun changed() {
+    /** What is on screen here, or anywhere else, may have changed: the sessions look at all of theirs. */
+    fun changed() {
         generateSequence(parent) { it.parent }.filterIsInstance<ShellRoot>().firstOrNull()?.surfacesChanged()
         shownChanged()
     }
@@ -126,8 +144,8 @@ class AppSurfaceView(context: Context, private val shownChanged: () -> Unit) : F
 class AppSurfaceComponent(
     context: Context,
     sessions: AppSessions,
-    /** The platform UI is about to show a session: whatever is in full screen goes back first. */
-    private val attaching: () -> Unit = {},
+    /** The platform UI is about to show a session in this surface (`ShellRoot.attaching`). */
+    private val attaching: (ShownRunner, AppSurfaceView) -> Unit = { _, _ -> },
 ) : NshComponent, AppSurfaceSlot {
     private val sessions = WeakReference(sessions)
     private val surface = AppSurfaceView(context) { this.sessions.get()?.refreshVisibility() }
@@ -148,7 +166,7 @@ class AppSurfaceComponent(
      */
     override fun show(runner: AppSessionRunner) {
         if (runner !is ShownRunner) return
-        attaching()
+        attaching(runner, surface)
         surface.take(runner)
     }
 

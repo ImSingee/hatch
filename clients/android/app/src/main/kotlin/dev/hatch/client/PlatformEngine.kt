@@ -280,7 +280,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
             )
         launcher.sessions = sessions
         sessions.setAppActive(shell.inForeground)
-        view.registerComponent(AppSurfaceComponent.NAME) { context -> AppSurfaceComponent(context.context, sessions, activity::exitFullscreen) }
+        view.registerComponent(AppSurfaceComponent.NAME) { context -> AppSurfaceComponent(context.context, sessions, activity::attaching) }
         host.apps = sessions
         this.apps = sessions
         this.launcher = launcher

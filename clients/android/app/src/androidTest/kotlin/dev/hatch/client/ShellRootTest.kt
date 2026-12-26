@@ -33,6 +33,7 @@ import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.NativeGrant
 import dev.hatch.app.core.NativeGrants
 import dev.hatch.app.core.UrlConnectionTransport
+import java.util.concurrent.CompletableFuture
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -155,9 +156,13 @@ class ShellRootTest {
         lateinit var origin: AppSurfaceView
         lateinit var app: Engine
         lateinit var other: Engine
+        lateinit var otherSurface: AppSurfaceView
         lateinit var session: Session
         val heard = mutableListOf<Boolean>()
         val covered = mutableListOf<Boolean>()
+
+        /** Whether the other App was on screen, each time the sessions were told to look again. */
+        val otherSeen = mutableListOf<Boolean>()
 
         init {
             scenario.onActivity { activity ->
@@ -167,8 +172,9 @@ class ShellRootTest {
                 other = Engine(activity, "other", asked)
                 session = Session(app, activity)
                 page = FrameLayout(activity)
-                origin = AppSurfaceView(activity) {}.apply { take(session) }
-                page.addView(AppSurfaceView(activity) {}.apply { take(Session(other, activity)) }, match)
+                origin = AppSurfaceView(activity) { otherSeen += other.isOnScreen }.apply { take(session) }
+                otherSurface = AppSurfaceView(activity) {}.apply { take(Session(other, activity)) }
+                page.addView(otherSurface, match)
                 page.addView(origin, match)
                 platform.addView(page, match)
                 root = ShellRoot(activity).apply { addView(platform, match); onCovered = { covered += it } }
@@ -277,6 +283,30 @@ class ShellRootTest {
         assertEquals(listOf(true, false, true, false), heard)
     }
 
+    @Test
+    fun theOtherAppsHearThatTheyAreCovered() = screen {
+        otherSeen.clear()
+        assertTrue(enter())
+        assertEquals(false, otherSeen.lastOrNull(), "covered")
+        otherSeen.clear()
+        on { root.exitFullscreen() }
+        assertEquals(true, otherSeen.lastOrNull(), "back in sight")
+    }
+
+    /** A widget of the page below that finishes opening is attached too. */
+    @Test
+    fun onlyAnAttachThatNeedsItsPlaceEndsFullScreen() = screen {
+        val widget = on { Session(Engine(root.context, "widget", asked), root.context as Activity) }
+        assertTrue(enter())
+        on { root.attaching(widget, otherSurface) }
+        assertTrue(on { root.isFullscreen(session) }, "something else shows elsewhere below")
+        on { root.attaching(widget, origin) }
+        assertFalse(on { root.isFullscreen(session) }, "in the place it came from")
+        assertTrue(enter())
+        on { root.attaching(session, otherSurface) }
+        assertFalse(on { root.isFullscreen(session) }, "the App itself goes elsewhere")
+    }
+
     /** The system shows its bars for a dialog too, and may say so before it says that the dialog has the focus. */
     @Test
     fun barsShownEndFullScreenUnlessTheyAreADialogs() = screen {
@@ -314,6 +344,19 @@ class ShellRootTest {
         assertEquals(2, key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
         assertEquals(3, key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
         assertEquals(3, key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOLUME_UP), "the device's own keys are not the App's")
+
+        // Another App takes the surface while a finger and a key are down in this one.
+        on {
+            val at = SystemClock.uptimeMillis()
+            fun finger(action: Int) = MotionEvent.obtain(at, at, action, 5f, 5f, 0).let { origin.dispatchTouchEvent(it); it.recycle() }
+            val next = Session(Engine(root.context, "next", asked), root.context as Activity)
+            finger(MotionEvent.ACTION_DOWN)
+            origin.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER, 0))
+            origin.take(next)
+            finger(MotionEvent.ACTION_UP)
+            origin.dispatchKeyEvent(KeyEvent(0, 0, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER, 0))
+            assertEquals(0, next.touches, "released in the next App, pressed in the one before")
+        }
     }
 
     @Test
@@ -370,5 +413,18 @@ class ShellRootTest {
         // An App closes its dialog and enters at once; the dialog takes a moment to go.
         on { root.postDelayed(dialog::dismiss, 300) }
         assertEquals(true, call("enter"))
+    }
+
+    @Test
+    fun anExitCallsOffAnEnterThatWaitsForADialogToGo() = screen {
+        session.heard = calls::touched
+        val dialog = pressInDialog(session.context)
+        val entered = CompletableFuture.supplyAsync { call("enter") }
+        Thread.sleep(200)
+        assertEquals(true, call("exit"))
+        on { dialog.dismiss() }
+        assertEquals("failed", entered.get())
+        assertFalse(on { root.isFullscreen(session) })
+        assertEquals(emptyList(), heard)
     }
 }

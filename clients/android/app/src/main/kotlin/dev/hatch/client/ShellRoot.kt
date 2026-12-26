@@ -64,6 +64,15 @@ class ShellRoot(context: Context) : FrameLayout(context) {
         return true
     }
 
+    /**
+     * The platform UI is about to show [runner] in [surface]: an App in full
+     * screen goes back first when it is that App, or its place. Anything else
+     * shows below it, such as a widget that finishes opening.
+     */
+    fun attaching(runner: ShownRunner, surface: AppSurfaceView) {
+        if (fullscreen?.let { it.runner === runner || it.origin === surface } == true) exitFullscreen()
+    }
+
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun backOrder(): BackOrder? = order as? BackOrder ?: findOnBackInvokedDispatcher()?.let { BackOrder(it).also { made -> order = made } }
 
