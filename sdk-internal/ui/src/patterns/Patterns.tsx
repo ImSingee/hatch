@@ -13,6 +13,7 @@ import {
 import { splitAtFold } from '../core/fold';
 import { ListTopContext } from '../core/list-top';
 import { SurfaceContext } from '../core/surface';
+import { DetailThemeContext, ThemeScopeContext } from '../core/theme-scope';
 import { ShellScopeContext, claimTitle } from '../core/shell';
 import type { ShellScope } from '../core/shell';
 import type { Action } from '../core/types';
@@ -291,6 +292,8 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     </>
   );
 
+  const themeOf = DetailThemeContext();
+  const ownTheme = ThemeScopeContext();
   // The selected item's page, built again only when the selection moves to
   // another item, not on every change the selection reads.
   const detail = () => (
@@ -299,12 +302,18 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
       key={(item) => props.getKey(item)}
     >
       {(item) => (
-        <Page
-          title={props.detailTitle(item())}
-          scroll={props.detailScroll ?? true}
+        <ThemeScopeContext.Provider
+          value={() =>
+            themeOf && !wide() ? themeOf(props.getKey(item())) : ownTheme()
+          }
         >
-          {untracked(() => props.renderDetail(item))}
-        </Page>
+          <Page
+            title={props.detailTitle(item())}
+            scroll={props.detailScroll ?? true}
+          >
+            {untracked(() => props.renderDetail(item))}
+          </Page>
+        </ThemeScopeContext.Provider>
       )}
     </Each>
   );

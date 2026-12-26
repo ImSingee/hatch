@@ -12,10 +12,17 @@
  * menu (`goBack`, `toggleSidebar`), keeps a text's mentions while another
  * field edits it (`moveMentions`, `trimMentioned`) and tells whether it holds
  * anything else (`onlyMentions`), shows the steps of an Agent's reply
- * (`StepRow`)
- * and lets a button's label take several lines (`WrapLabelsContext`). Not for App source.
+ * (`StepRow`),
+ * lets a button's label take several lines (`WrapLabelsContext`) and draws a
+ * part of its screen in another theme (`defineTheme`, `ThemeScope`,
+ * `DetailThemeContext`). Not for App source.
  */
-export { applyHostTheme, registerWidgets, startSurfaces } from './core/mount';
+export {
+  applyHostTheme,
+  defineTheme,
+  registerWidgets,
+  startSurfaces,
+} from './core/mount';
 export type { WidgetSurfaceHost } from './core/mount';
 export { windowSides } from './core/corner';
 export { currentPane } from './core/env';
@@ -33,5 +40,6 @@ export { MarkdownDocument } from './card/card';
 export { OverPage } from './navigation/OverPage';
 export { goBack } from './navigation/back';
 export { toggleSidebar } from './navigation/nav-context';
+export { DetailThemeContext, ThemeScope, usePaint } from './core/theme-scope';
 export { splitAtFold } from './core/fold';
 export type { PaneFold, PaneSplit } from './core/fold';

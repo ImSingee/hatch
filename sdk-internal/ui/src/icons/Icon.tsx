@@ -1,5 +1,6 @@
 import { Canvas, Path2D, token } from 'nsh';
 import type { JSX, Tokens } from 'nsh';
+import { useColor } from '../core/theme-scope';
 import type { ThemeColor } from '../core/tokens.gen';
 import type { IconData } from './icon-data';
 
@@ -67,6 +68,7 @@ export function Glyph(props: {
   color: GlyphColor;
   label?: string;
 }): JSX.Element {
+  const color = useColor();
   return (
     <Canvas
       class={`shrink-0 ${ICON_SIZE_CLASS[props.size]}`}
@@ -82,7 +84,7 @@ export function Glyph(props: {
         cx.lineWidth = STROKE;
         cx.lineCap = 'round';
         cx.lineJoin = 'round';
-        cx.strokeStyle = colorToken(props.color);
+        cx.strokeStyle = colorToken(color(props.color));
         cx.stroke(pathOf(props.icon));
       }}
     />
