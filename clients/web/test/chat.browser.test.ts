@@ -608,6 +608,24 @@ test('the browser’s own selections are seen while the chat is not', async () =
   expect(hidden()).toBe(false);
 });
 
+test('a row laid out anew keeps its ground, without a frame between', async () => {
+  mouse('pointerdown', 'm11');
+  expect(selectAll()).toBe(true);
+  await frame();
+  const painted = () => [...CSS.highlights.get('hatch-chat')!].map(String);
+  expect(painted()).toContain(TEXTS.m12);
+  // As the UI does for each word an answer grows by.
+  rowOf('m12').replaceWith(
+    Object.assign(document.createElement('span'), {
+      textContent: 'text of m12 and more',
+    }),
+  );
+  // Observers have run by then, and no frame has been drawn.
+  await Promise.resolve();
+  expect(painted()).toContain('text of m12 and more');
+  expect(painted()).toHaveLength(5);
+});
+
 test('a press on something over the messages starts no selection', async () => {
   const menu = document.createElement('div');
   menu.textContent = 'A menu';

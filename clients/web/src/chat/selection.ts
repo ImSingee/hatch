@@ -10,6 +10,9 @@ import type { Rows } from './rows';
 
 export type Selecting = {
   paint(shown: Map<string, HTMLElement>): void;
+  /** Rows changed, and a frame may be drawn before `paint`: what they no
+   * longer hold is painted again now. */
+  mend(): void;
   /** "Find in page" went to this message: a selection starts there now. */
   found(key: string): void;
   end(): void;
@@ -396,6 +399,10 @@ export function createSelecting(
 
   function paint(shown: Map<string, HTMLElement>) {
     if (held) focus = endAt(rows, shown, held.x, held.y) ?? focus;
+    draw(shown);
+  }
+
+  function draw(shown: Map<string, HTMLElement>) {
     const now = span();
     if (!now && !mine.size && !hiding) return;
     clear();
@@ -418,6 +425,15 @@ export function createSelecting(
 
   return {
     paint,
+    mend() {
+      // A range whose text left the page ends in the element that held it.
+      for (const { startContainer, endContainer } of mine) {
+        if (startContainer instanceof Text && endContainer instanceof Text)
+          continue;
+        draw(rows.shown());
+        return;
+      }
+    },
     found(key) {
       const said = rows.textOf(key);
       anchor = { key, offset: 0, before: '', after: said, said };

@@ -36,8 +36,10 @@ export function createChatText({
       changes.some(
         ({ target }) => !(target as Element).closest?.('[data-chat-text]'),
       )
-    )
+    ) {
+      selecting?.mend();
       soon();
+    }
   });
   if (find || selecting) {
     watcher.observe(document.body, {
