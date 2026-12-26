@@ -60,6 +60,9 @@ for probe in parts-probe storage-probe task-probe; do
   cp -R "$native/fixtures/$probe" "$work/$probe"
   publish "$work/$probe" "$probe"
 done
+# An App that declares every capability.
+cp -R "$native/fixtures/grant-probe" "$work/app-grant-probe"
+publish "$work/app-grant-probe" app-grant-probe
 
 # Apps started for a tap or a task, one that is open when a tap comes, and one with a server.
 for app in glance-action glance-open background-task device-server; do
