@@ -1,0 +1,134 @@
+# App actions
+
+The native capability `actions` lets a `native` App offer actions outside its
+own window: in Siri and the Shortcuts app on Apple's systems, and on Android
+when the user holds the Hatch icon. The App declares them in its manifest;
+how is in `skills/building-apps/references/app-actions.md`. This page is the
+contract between the platform, `@hatch/app/native` and the clients.
+
+**No client offers actions yet.** The platform keeps, checks and lists them
+and the SDK runs them; the iOS, Android and macOS clients follow, each on its
+own. Sentences below about a client say what it has to do.
+
+| Part                                                | What it does                                                          |
+| --------------------------------------------------- | --------------------------------------------------------------------- |
+| `packages/hatch-manifest/src/app-actions.ts`        | What `app.actions` may declare, and its form as lists                 |
+| `src/server/apps/native/actions.ts`                 | Lists what Apps offer now                                             |
+| `AppService/ListAppActions`, `hatch app actions`    | That list for clients, people and Agents                              |
+| `onAppAction`, `ActionError` in `@hatch/app/native` | The App's side                                                        |
+| `mobile/native/fixtures/app-actions`                | Filling inputs and reading answers, as cases every client's core runs |
+
+## The declaration
+
+`app.actions` is an object of at most 20 actions by name. It needs `actions`
+in `app.native`: a deploy without it is refused. The reverse, the capability
+with no action, deploys with a warning in the deployment log.
+
+- **Action**: `title` (one line, at most 60 characters), `icon` (one of
+  `GLANCE_ICONS`, optional) and `inputs` (optional). A name is a letter a-z,
+  then at most 39 lowercase letters, digits or hyphens.
+- **Input**: `type`, `title` (as above), `ask` (one line, at most 120, the
+  question when the value is missing; without it a client asks with `title`)
+  and `default`. A name is a letter a-z, then at most 39 letters or digits, a
+  property the App's code can destructure.
+- **Types**: `text`, `number`, `date` and `choice` with 1 to 20 distinct
+  `options`. An action takes at most one input of each type. Apple fixes an
+  intent's fields when a client is built, so there is one field per type, and
+  the type says which input a value is for.
+- **`default`** makes an input optional: a text of at most 300 characters, a
+  number, one of the `options`, or for a date only `now`, the time of the run.
+
+Names are a contract. A saved shortcut keeps
+`<instance origin>#<app id>#<action name>`, so an action that is renamed is
+gone from it; titles may change.
+
+The actions belong to the deployment: a deploy or a rollback changes them and
+nothing else does. The normalized manifest holds them as lists
+(`app.actions: [{ name, title, icon?, inputs: [{ name, … }] }]`), because
+`jsonb` does not keep the order of an object's keys, and the order is the
+author's.
+
+## Reading the list
+
+`AppService/ListAppActions` answers `apps`: `app_id`, `slug`, `name`,
+`icon_path` and `actions`, for every App whose live deployment declares some,
+whose `actions` grant is in effect and which is not archived, in App id order
+and in pages of `limit` Apps (default 50, at most 100) with `next_cursor`.
+With `id` it answers for one App, by id or slug: no entry means that it offers
+nothing now. An input's `default` is `default_value`, a JSON value.
+
+A client asks every instance it is signed in to, at its start and when it
+comes to the front, and keeps one list per instance and account. The macOS
+client also reads again on `apps.updated`, `app.deployment.activated` and
+`resync`. Signing out deletes that account's list. An action runs on the
+instance its id names, whichever one is on screen.
+
+## A run
+
+1. The client fills the inputs and asks the user for what is missing. All
+   questions come before the App starts, so that no run is half done.
+2. It reads the App's actions again and refuses if the action is gone.
+3. It sends the App `{ requestId, name, values, source }`, with `source`
+   `shortcuts` or `launcher`:
+   - **The App is open**, on screen or off, and was opened with the grant:
+     its engine gets the event `hatch.app-action`. The handler runs beside
+     the screen, on the deployment the App was opened with.
+   - **Otherwise** a fresh engine with no window, with `host.params.surface`
+     `"app-action"` and the request in `host.params.appAction`. It is granted
+     the base calls and `hatch.native.actions.actionDone`, as an engine of a
+     glance tap is with its own ([glance.md](glance.md#taps)).
+4. The App answers `hatch.native.actions.actionDone`. The client takes it
+   only for a request it waits for, stops an engine of its own, and gives up
+   after 25 s. It cannot stop a handler in an open App, so an action that was
+   reported as failed may still take effect there.
+
+What was sent to an App is never sent a second time. The queue is that of
+glance taps and background tasks: work of one App never overlaps, with the
+exceptions named there. A run uses the user's session, so none starts on a
+locked device. Only the user starts one, so there is no consent on the device
+beyond the grant.
+
+### Filling the inputs
+
+`values.json` has the cases.
+
+- An input takes the value of its type's field. No value, or an empty text,
+  counts as missing: the `default`, or else a question.
+- A choice that is not one of the options, exactly, is asked for, also where
+  there is a default: a value the user gave is never silently replaced.
+- A `date` is RFC 3339 with the time zone it was given in, or the device's.
+- A field the action takes no input for is left out, and the client says so:
+  "Log water does not use Text."
+- Where nobody can answer, the run ends with the name of the missing input.
+
+### The answer
+
+`actionDone` takes `{ requestId, ok, say?, value?, error? }`. The SDK sends it
+in this form; the client checks it all the same. `answers.json` has the cases.
+
+- `say` is shown and spoken, cut after 300 Unicode code points.
+- `value` is a string, the result of the shortcut's step; without it, that is
+  `say`, or an empty text. The SDK sends a handler's string as it is and
+  anything else as JSON. Over 64 KiB of UTF-8 the run failed: "Garden
+  returned too much."
+- `ok` other than `true` failed. `error` is `{ code, message? }`:
+
+| `code`            | The user reads                                                                  |
+| ----------------- | ------------------------------------------------------------------------------- |
+| `failed`          | `message`, the text of an `ActionError`; without it "Garden could not do this." |
+| `value_too_large` | "Garden returned too much."                                                     |
+| `unknown_action`  | In an open App: "Reopen Garden to use this action." Else as `failed`            |
+| any other         | "Garden could not do this."                                                     |
+
+An error that is not an `ActionError` goes to the App's console and never to
+the user, because its text may hold anything.
+
+### What else the user reads
+
+| Case                                                | Text                                     |
+| --------------------------------------------------- | ---------------------------------------- |
+| Not signed in to the action's instance              | "Sign in to hatch.example.com in Hatch." |
+| Grant revoked, App archived or deleted, action gone | "Garden no longer offers this action."   |
+| The session has ended                               | "Open Hatch and sign in again."          |
+| The instance does not answer                        | "Hatch cannot be reached."               |
+| No answer in 25 s                                   | "Garden took too long."                  |

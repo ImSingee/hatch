@@ -22,6 +22,7 @@ import {
   editAfterComposition,
   sendAfterComposition,
   takePaste,
+  uploadHoldsSend,
   writeOther,
 } from '../src/chat/rules.ts';
 import type { AskQuestion, SendState } from '../src/chat/rules.ts';
@@ -65,6 +66,23 @@ describe('canSend', () => {
     expect(with_({ id: 'a', name: 'a', progress: 0.5 })).toBe(false);
     expect(with_({ id: 'a', name: 'a', error: 'Too large' })).toBe(false);
     expect(with_({ id: 'a', name: 'a', progress: 1 })).toBe(true);
+  });
+
+  it('tells an upload that holds the message from anything else that does', () => {
+    const uploading = { id: 'a', name: 'a', progress: 0 };
+    const with_ = (state: Partial<SendState>) =>
+      uploadHoldsSend({ ...ready, attachments: [uploading], ...state });
+    expect(with_({})).toBe(true);
+    // A photo alone is a message too.
+    expect(with_({ text: '' })).toBe(true);
+    expect(with_({ attachments: [{ ...uploading, progress: 1 }] })).toBe(false);
+    expect(with_({ composing: true })).toBe(false);
+    expect(with_({ sending: true })).toBe(false);
+    expect(with_({ disabled: true })).toBe(false);
+    // The failed one says why itself.
+    expect(
+      with_({ attachments: [uploading, { id: 'b', name: 'b', error: 'No' }] }),
+    ).toBe(false);
   });
 });
 

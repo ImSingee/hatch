@@ -39,6 +39,10 @@ pub const STANDALONE_GET: &str = "hatch.host.standalone.get";
 pub const STANDALONE_CREATE: &str = "hatch.host.standalone.create";
 pub const STANDALONE_OPEN: &str = "hatch.host.standalone.open";
 pub const STANDALONE_REMOVE: &str = "hatch.host.standalone.remove";
+pub const MENU_BAR_GET: &str = "hatch.host.menuBar.get";
+pub const MENU_BAR_SET: &str = "hatch.host.menuBar.set";
+pub const MENU_BAR_LOGIN: &str = "hatch.host.menuBar.openAtLogin";
+pub const MENU_BAR_CHANGED: &str = "hatch.host.menuBar.changed";
 pub const COMMAND: &str = "hatch.host.command";
 
 /// `@hatch/ui`'s own calls (not versioned), which every engine may make.
@@ -80,7 +84,7 @@ pub const PICKER_HANDLED: [&str; 13] = [
 /// The calls the host answers for a signed-in engine, as above. The App
 /// calls are refused where the host runs no Apps (it lists them in `hello`
 /// only where it does).
-pub const SIGNED_IN_HANDLED: [&str; 21] = [
+pub const SIGNED_IN_HANDLED: [&str; 24] = [
     HELLO,
     SESSION_GET,
     SESSION_EXPIRED,
@@ -102,15 +106,21 @@ pub const SIGNED_IN_HANDLED: [&str; 21] = [
     STANDALONE_CREATE,
     STANDALONE_OPEN,
     STANDALONE_REMOVE,
+    MENU_BAR_GET,
+    MENU_BAR_SET,
+    MENU_BAR_LOGIN,
 ];
 
 /// The calls refused in an application of one App, whose instance is the
-/// App's.
-pub const NOT_STANDALONE: [&str; 4] = [
+/// App's, and so is its item in the menu bar.
+pub const NOT_STANDALONE: [&str; 7] = [
     INSTANCES_ADD,
     INSTANCES_REMOVE,
     INSTANCES_SELECT,
     INSTANCES_CHOOSE,
+    MENU_BAR_GET,
+    MENU_BAR_SET,
+    MENU_BAR_LOGIN,
 ];
 
 /// The optional capabilities (`hello`'s `capabilities`) of the picker engine.
@@ -159,6 +169,13 @@ pub const COMMANDS_CAPABILITY: &str = "commands";
 /// The capability a signed-in engine gets where the host makes an application
 /// of one App ([`crate::applications`]).
 pub const STANDALONE_CAPABILITY: &str = "standalone";
+
+/// The capability a signed-in engine gets where the host draws the Apps'
+/// items in the menu bar ([`crate::menu_bar`]); in the application of one
+/// App its own menu does what the calls do. A platform UI from before
+/// [`MENU_BAR_MINOR`] has no page that brings a hidden item back.
+pub const MENU_BAR_CAPABILITY: &str = "menuBar";
+pub const MENU_BAR_MINOR: u32 = 18;
 
 /// Schemes `url.open` opens: those the UI asks for (`app/core/links.ts`).
 pub const OPENABLE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "tel"];

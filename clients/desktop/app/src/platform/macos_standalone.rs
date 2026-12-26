@@ -3,7 +3,7 @@
 //! to; Hatch says where it is, for the launchers of its applications
 //! (`macos/launcher`).
 
-use super::macos::bundle_id;
+use super::macos::{bundle_id, own_bundle};
 use crate::paths::{BUNDLE_ID, Paths};
 use hatch_desktop_core::applications::{APP_ID, APP_NAME, APP_SLUG, ORIGIN, OWNER};
 use hatch_desktop_core::links::DEVELOPMENT_SCHEME;
@@ -103,15 +103,10 @@ fn code_owner() -> Option<PathBuf> {
 /// copy the system runs from a place of its own (App Translocation) or that
 /// is another profile's says nothing.
 pub fn say_where(paths: &Paths) {
-    if bundle_id() != Some(paths.id()) {
+    let Some(place) = own_bundle(paths) else {
         return;
-    }
-    let bundle = NSBundle::mainBundle();
-    let place = bundle.bundlePath().to_string();
-    if place.contains("/AppTranslocation/") {
-        return;
-    }
-    let bookmark = bundle
+    };
+    let bookmark = NSBundle::mainBundle()
         .bundleURL()
         .bookmarkDataWithOptions_includingResourceValuesForKeys_relativeToURL_error(
             NSURLBookmarkCreationOptions(0),
@@ -127,7 +122,7 @@ pub fn say_where(paths: &Paths) {
         }
     };
     for (file, bytes) in [
-        (path_file, place.as_bytes()),
+        (path_file, place.as_os_str().as_bytes()),
         (bookmark_file, bookmark.as_slice()),
     ] {
         if std::fs::read(&file).is_ok_and(|now| now == bytes) {

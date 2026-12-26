@@ -67,6 +67,7 @@ object HostContract {
             Capability.Downloads,
             Capability.Pages,
             Capability.Standalone,
+            Capability.MenuBar,
         )
 }
 
@@ -111,6 +112,8 @@ enum class Capability(val wire: String) {
     Commands("commands"),
     /** The host makes an application of one App. A phone does not. */
     Standalone("standalone"),
+    /** The host shows Apps' items in the menu bar. A phone has none. */
+    MenuBar("menuBar"),
 }
 
 /**
@@ -151,6 +154,10 @@ enum class HostCall(val wire: String, val capability: Capability?) {
     StandaloneCreate("hatch.host.standalone.create", Capability.Standalone),
     StandaloneOpen("hatch.host.standalone.open", Capability.Standalone),
     StandaloneRemove("hatch.host.standalone.remove", Capability.Standalone),
+    // The Apps' items in the menu bar: the macOS app's alone.
+    MenuBarGet("hatch.host.menuBar.get", Capability.MenuBar),
+    MenuBarSet("hatch.host.menuBar.set", Capability.MenuBar),
+    MenuBarOpenAtLogin("hatch.host.menuBar.openAtLogin", Capability.MenuBar),
     // `@hatch/ui`'s own calls, granted to the UI as to every App.
     ThemeGet("hatch.theme.get", null),
     NavSetTitle("hatch.nav.setTitle", null),
