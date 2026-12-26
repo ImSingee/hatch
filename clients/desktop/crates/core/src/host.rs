@@ -836,6 +836,7 @@ impl<S: Shell> Host<S> {
                 self.show_menu_bar(&mut state);
                 self.greet_announcements(&mut state, engine);
                 drop(state);
+                self.restart_servers(engine);
                 self.deliver_link();
                 return;
             }

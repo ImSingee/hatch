@@ -8,6 +8,7 @@ import { signal, untracked } from 'nsh';
 import {
   NO_APP_SESSIONS,
   NO_UNMATCHED_ENDS,
+  adopted,
   closeApp,
   heldApps,
   holderOf,
@@ -33,6 +34,7 @@ import type {
   AppsClosedReason,
   AppsOpenRequest,
   AppsOpenResponse,
+  HostServer,
 } from '../host/contract';
 import type { HostApps } from '../host/api';
 import type { Ctx } from './ctx';
@@ -215,6 +217,17 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
     icons,
     held,
     refresh,
+
+    /** The host says which Apps have a server: one it started by itself
+     * runs here too. Not while the user closes it: the host said so before
+     * it heard. */
+    adopt(servers: readonly HostServer[]) {
+      let next = untracked(sessions);
+      for (const { appId, sessionId } of servers)
+        if (appId !== null && !untracked(closing).has(appId))
+          next = adopted(next, unmatched, appId, sessionId);
+      sessions.set(next);
+    },
 
     /** Asks the host to run the App at `route` (`''` its home), unless it
      * runs or is opening. `latest` reads again what to open, once the App

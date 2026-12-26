@@ -3,6 +3,7 @@
 use super::apps::{FakeRunner, launch_with};
 use super::*;
 use crate::apps::consent::Answer as Said;
+use crate::apps::device_http::restarts;
 use crate::apps::sessions::ConsentQuestion;
 use crate::trust::tests::Keys;
 use std::sync::atomic::Ordering;
@@ -36,6 +37,11 @@ fn grant(stub: &StubInstance, grants: Value) {
 
 /// With a UI of contract 1.`minor`, in Hatch or the App's `own` application.
 fn garden(minor: u32, own: bool) -> Garden {
+    garden_left(minor, own, false)
+}
+
+/// `on`: the App had a server that went on in the background as Hatch quit.
+fn garden_left(minor: u32, own: bool, on: bool) -> Garden {
     let stub = StubInstance::start();
     Keys::new().serve_app(&stub, GARDEN, 4);
     grant(&stub, json!([{ "capability": "device-http" }]));
@@ -46,8 +52,18 @@ fn garden(minor: u32, own: bool) -> Garden {
         ..super::standalone::todo(&stub.origin())
     });
     let dir = tempfile::tempdir().unwrap();
-    let serves = |_: &Host<FakeShell>, runner: &FakeRunner| {
+    let (origin, data) = (stub.origin(), dir.path().join("apps/data"));
+    let serves = |host: &Host<FakeShell>, runner: &FakeRunner| {
         runner.serves.store(true, Ordering::SeqCst);
+        if on {
+            let mut state = host.state();
+            let storage = state.store.app_storage(&origin).unwrap();
+            let user = state.store.session(&origin).unwrap().user.id;
+            let account = app_data::account_dir(&data, &storage, &user);
+            std::fs::create_dir_all(&account).unwrap();
+            let left = json!({ GARDEN: "link" }).to_string();
+            std::fs::write(account.join(restarts::FILE), left).unwrap();
+        }
     };
     let (f, runner) = launch_with(app, saved, dir.path(), serves);
     let hello = json!({ "contract": { "major": 1, "minor": minor } });
@@ -153,7 +169,7 @@ fn the_user_sees_the_servers_and_takes_them_back() {
     assert_eq!(it.consents(), json!([]));
 
     it.allow(&session);
-    let reachable = json!([{ "sessionId": session, "reachable": true }]);
+    let reachable = json!([{ "sessionId": session, "appId": GARDEN, "reachable": true }]);
     it.f.wait_until("the UI to hear", |_| it.told() == reachable);
     let consents = it.consents();
     assert_eq!(consents[0]["appId"], GARDEN);
@@ -185,4 +201,16 @@ fn a_grant_that_ends_on_the_instance_ends_the_server() {
     it.f.host.network_changed();
     it.f.wait_until("the server to end", |_| it.told() == json!([]));
     assert_eq!(it.consents(), json!([]));
+}
+
+/// Hatch starts an App again only where the user sees that it runs.
+#[test]
+fn an_app_starts_again_for_its_server_only_under_a_ui_that_shows_it() {
+    let started = |it: &Garden| it.runner.bridges.lock().unwrap().len();
+    let new = garden_left(SERVERS_RESTART_MINOR, false, true);
+    new.f.wait_until("the App to start", |_| started(&new) == 1);
+    let old = garden_left(SERVERS_RESTART_MINOR - 1, false, true);
+    let own = garden_left(SERVERS_RESTART_MINOR, true, true);
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!((started(&old), started(&own)), (0, 0));
 }

@@ -534,12 +534,16 @@ describe('host contract', () => {
 
   it('reads the servers whole, or not at all', () => {
     const servers = [
-      { sessionId: 's1', reachable: true },
-      { sessionId: 's2', reachable: false },
+      { sessionId: 's1', appId: 'a1', reachable: true },
+      { sessionId: 's2', appId: 'a2', reachable: false },
     ];
     expect(
       readServersChanged({ servers: servers.map((s) => ({ ...s, later: 1 })) }),
     ).toEqual({ servers });
+    // A host older than 1.24 does not say whose they are.
+    expect(
+      readServersChanged({ servers: [{ sessionId: 's1', reachable: true }] }),
+    ).toEqual({ servers: [{ ...servers[0], appId: null }] });
     // Part of a list would hide a server that runs.
     for (const bad of [
       null,

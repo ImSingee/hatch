@@ -1426,6 +1426,46 @@ test('shows which Apps have a server on this device, and stops one', async () =>
   expect(app.shows('text:Stop server')).toBe(false);
 });
 
+test('shows an App that Hatch started again for its server', async () => {
+  let close: (() => void) | undefined;
+  const app = await openApps({
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'servers'], {
+      'hatch.host.apps.open': { sessionId: 's2', presentation: 'embedded' },
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': () =>
+        new Promise((resolve) => {
+          close = () => resolve(null);
+        }),
+    }),
+  });
+  await app.waitFor('text:Seed swap');
+  const server = { sessionId: 's1', appId: 'a1', reachable: true };
+  const servers = (entries: unknown[]) =>
+    app.host.send('hatch.host.servers.changed', { servers: entries });
+  await servers([server]);
+  await app.waitFor('label:Seed swap, Running, Reachable on the network');
+
+  // It shows the session that runs, and opens no other.
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => attached(app, 's1').length === 1);
+  expect(calls(app, 'apps.open')).toEqual([]);
+
+  // Closed, it does not come back by what the host said before it heard.
+  await app.rightClick('label:Seed swap, Running, Reachable on the network');
+  await app.press('text:Close >> nth=1');
+  await app.waitUntil(() => close !== undefined);
+  expect(calls(app, 'apps.close')[0].data).toEqual({ sessionId: 's1' });
+  await servers([{ ...server, reachable: false }]);
+  close?.();
+  await servers([]);
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => attached(app, 's2').length === 1);
+  // Nor does another session take the place of the one that runs.
+  await servers([server]);
+  await app.waitFor('label:Seed swap, Running');
+  expect(attached(app, 's1').length).toBe(1);
+});
+
 test('keeps a running App as it is when a link names the page it was opened at', async () => {
   let sessions = 0;
   let listDelay = 0;

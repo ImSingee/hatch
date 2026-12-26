@@ -14,7 +14,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 23;
+export const HOST_CONTRACT_MINOR = 24;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -197,7 +197,8 @@ export type HostCapability =
   | 'consents'
   /** 1.23: Apps can have an HTTP server on this device
    * (`docs/device-http.md`): the host says which do (`servers.changed`)
-   * and ends one (`servers.stop`). */
+   * and ends one (`servers.stop`). 1.24: also of an App the UI did not
+   * open, which the host started again with itself. */
   | 'servers'
   /** This engine is the instance picker: the host started the
    * built-in copy, signed out, to manage instances and sign in. It answers
@@ -468,6 +469,8 @@ export type ServersStopRequest = { sessionId: string };
 /** An App session with a server on this device. */
 export type HostServer = {
   sessionId: string;
+  /** Whose session it is; `null` from a host older than 1.24. */
+  appId: string | null;
   /** Others can reach it now, rather than once there is a network again. */
   reachable: boolean;
 };
@@ -1038,7 +1041,11 @@ export function readServersChanged(value: unknown): ServersChangedEvent | null {
       typeof entry.reachable !== 'boolean'
     )
       return null;
-    servers.push({ sessionId: entry.sessionId, reachable: entry.reachable });
+    servers.push({
+      sessionId: entry.sessionId,
+      appId: text(entry.appId, 200) ? entry.appId : null,
+      reachable: entry.reachable,
+    });
   }
   return { servers };
 }
