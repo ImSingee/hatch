@@ -1,6 +1,7 @@
 package dev.hatch.client
 
 import android.app.Application
+import android.content.res.Configuration
 
 /**
  * The process: the shell lives here, not in the activity, so the saved
@@ -15,5 +16,11 @@ class HatchApplication : Application() {
         super.onCreate()
         HostText.start(this)
         shell = Shell(this)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // The device's language may have changed.
+        shell.standalone?.offerShortcuts()
     }
 }

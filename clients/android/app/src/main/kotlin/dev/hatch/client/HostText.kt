@@ -38,6 +38,9 @@ object HostText {
             preferences.edit().putString(LANGUAGE, value).apply()
         }
 
+    /** The app's own name: Hatch, or the one the app made for one App was given. */
+    fun appName(context: Context): String = context.getString(R.string.app_name)
+
     fun get(context: Context, @StringRes id: Int, vararg arguments: Any): String {
         val picked = language ?: return context.getString(id, *arguments)
         val configuration = Configuration(context.resources.configuration)
