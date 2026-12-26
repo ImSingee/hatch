@@ -73,6 +73,14 @@ const can = signal(false);
 let server: DeviceServer | undefined;
 native.supports('device-http').then((yes) => can.set(yes));
 
+// Hatch started again: so does the server the user had on.
+deviceServer
+  .resume(answer)
+  .then((resumed) => {
+    server = resumed ?? undefined;
+  })
+  .catch((cause) => console.error('The server did not start again:', cause));
+
 async function share() {
   try {
     server = await deviceServer.start(answer, { background: true });
@@ -109,10 +117,16 @@ function Share() {
   `src` is `data:image/svg+xml,` and the encoded SVG of a package such as
   `uqr` (`renderSVG(link, { border: 2 })`). It changes with the network, so
   always show the one `useDeviceServer()` has now, never a kept copy.
-- A server ends with the App. Start it again when the App opens, if the user
-  had it on: once allowed, that asks nothing. It has to be on screen, or
-  `start` fails with `not_in_front`; that also comes when the question went
-  away unanswered.
+- A server ends with the App. One the user wants on whenever the App is open,
+  start as it opens: once allowed, that asks nothing. `start` needs the App on
+  screen, or it fails with `not_in_front`; that also comes when the question
+  went away unanswered.
+- Call `resume` in every App that uses `background: true`, as the code starts
+  and outside any component. When Hatch starts, it starts the App without a
+  window if its server was on as Hatch quit, and ends it again after half a
+  minute without a server. `resume` gives `null` when there is nothing to
+  resume, also on a phone and on the web. It needs no note of your own of
+  whether the server was on: the user may have stopped it in Hatch.
 - `background: true` keeps the server, and the App, going off screen until the
   user closes the App or presses "Stop server" in Hatch. Ask for it only when
   others need the App while the user does something else; without it the server

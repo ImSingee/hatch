@@ -321,7 +321,8 @@ the network (`docs/device-http.md`; `crates/core/src/apps/device_http.rs`).
 `hyper` reads the requests. What decides who gets in is
 `device_http/check.rs`, which has no socket and runs the shared cases;
 `crates/core/src/apps/sessions/serving.rs` ties a server to the App's session,
-grant and consent. The core asks the shell for the networks
+grant and consent, and starts the Apps in `device_http/restarts.rs` again with
+Hatch. The core asks the shell for the networks
 (`Runner::networks`): without them, as on Windows, no App is offered a server.
 The question is a sheet of ours (`app/src/platform/macos_serving.rs`) whose
 buttons work once it had the focus for a second. Tests listen on 127.0.0.1

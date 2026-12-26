@@ -15,6 +15,7 @@ and sends the App's answer back.
 | Shared cases, for every shell's core                 | `mobile/native/fixtures/device-http/requests.json`, `answers.json`                                               |
 | Who gets in, what the App hears and may answer       | `apps/device_http/check.rs` in `clients/desktop/crates/core/src`                                                 |
 | When it listens, connections, limits, keys, networks | `apps/device_http.rs`, `device_http/{serve,keys,net}.rs` there                                                   |
+| Which Apps start again with Hatch                    | `device_http/restarts.rs` there                                                                                  |
 | Grant, consent, sessions, Apps kept running          | `apps/sessions/serving.rs`, `apps/consent.rs`, `apps/ledger.rs`, `host/serving.rs` there                         |
 | The question, App Nap                                | `platform/macos_serving.rs` in `clients/desktop/app/src`                                                         |
 
@@ -79,15 +80,18 @@ a browser would send the App's own forms with `Origin: null`) and
 
 Host calls `hatch.native.device-http.<method>`; answers are the usual envelope.
 
-| Method      | Arguments                                                            | Answer    | Needs consent |
-| ----------- | -------------------------------------------------------------------- | --------- | ------------- |
-| `start`     | `{ access?: 'link' \| 'open', background?: boolean, port?: number }` | the state | yes           |
-| `stop`      |                                                                      |           | no            |
-| `status`    |                                                                      | the state | no            |
-| `renewLink` |                                                                      | the state | yes           |
-| `respond`   | `{ requestId, status, headers, body, encoding: 'utf8' \| 'base64' }` |           | no            |
+| Method      | Arguments                                                            | Answer                    | Needs consent |
+| ----------- | -------------------------------------------------------------------- | ------------------------- | ------------- |
+| `start`     | `{ access?: 'link' \| 'open', background?: boolean, port?: number }` | the state                 | yes           |
+| `stop`      |                                                                      |                           | no            |
+| `status`    |                                                                      | the state, and `restarts` | no            |
+| `renewLink` |                                                                      | the state                 | yes           |
+| `respond`   | `{ requestId, status, headers, body, encoding: 'utf8' \| 'base64' }` |                           | no            |
 
 The state: `{ running, link, addresses, port, reason, inBackground }`.
+`restarts` is the access (`link`, `open`) of the server the App may start
+again now, off screen too ([Starting again with Hatch](#starting-again-with-hatch)),
+or `null`.
 
 | Event                              | Payload                                                             |
 | ---------------------------------- | ------------------------------------------------------------------- |
@@ -109,7 +113,7 @@ The state: `{ running, link, addresses, port, reason, inBackground }`.
   grant for it), `not_consented`, `not_in_front`, `too_many` or
   `invalid_argument`. It needs the App on screen, also when nothing is asked:
   an App whose server the user just stopped does not start it again behind
-  them.
+  them. The one exception is the server that `restarts` names.
 - `renewLink` makes another key. Every link and cookie given away before is
   worth nothing from then on.
 - An answer the shell cannot send (a header that is none, a body over 4 MiB)
@@ -151,15 +155,48 @@ again: they allowed it in another network.
 
 | Event                                              | What happens                                                                                                |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| The App closes, crashes or reloads                 | The server ends; requests under way get 503. The App starts it again itself                                 |
+| The App closes, crashes or reloads                 | The server ends; requests under way get 503. An App that opens again may start it                           |
 | The user presses "Stop server" in the list of Apps | It ends, and the App hears it                                                                               |
 | Consent withdrawn                                  | It ends; the key is deleted. If the disk refuses, see below                                                 |
 | Grant ended or narrowed, App archived or deleted   | Hatch reads the grant again on the instance's `apps.updated` event. The server ends, consent and key go too |
+| Hatch quits                                        | It ends. With `background` it starts again with Hatch, see below                                            |
 | Signed out, or another instance chosen             | It ends with every App session. Signing out deletes the key and the consent with the account's data         |
+
+### Starting again with Hatch
+
+An App that is held starts again with Hatch, without a window, for its server.
+Hatch keeps which ones are, and with which access, in
+`device-http-restarts.json` with the account's data. It writes that as a server
+starts and as it ends, so a crash or a power cut changes nothing.
+
+- **When.** Once the platform UI said hello, if its contract is minor 24 or
+  later: only such a UI shows the server of an App it did not open, and can
+  stop it ([platform-ui-host.md](platform-ui-host.md)). Also when the user
+  comes back to an instance they left with a server on.
+- **Which.** Those whose server was on. One that was stopped, closed with its
+  App, lost in a crash of the App or taken back does not come back.
+- **First the grant.** Hatch asks the instance what the App is granted now. If
+  it has no server any more, nothing starts, and the consent and the key go. If
+  the instance does not answer, as often at login, Hatch tries again after 5
+  seconds, then less often, up to every 5 minutes, and at each change of
+  network.
+- **What it may do.** The App runs as one that is off screen. It cannot ask the
+  user or open another App. It may start one server, in the background and with
+  no more access than the one it had (`deviceServer.resume`). One that has not
+  after 30 seconds ends, and does not start again.
+- **`open`** waits (`network-changed`) until the user sees the App: Hatch does
+  not know that it is still in the network they allowed it in.
+- **Opening the App** shows the session that runs. The server goes on.
+
+When the disk refuses to write that a server ended, Hatch empties the file: no
+App starts again, rather than one that should not.
+
+### When the disk refuses
 
 When the disk refuses what ends a consent, the consent and the key are over
 until Hatch restarts, and gone for good with the next write that works. Until
-then the App stays in "App permissions", which says that it failed.
+then the App stays in "App permissions", which says that it failed. Its server
+does not start again with Hatch either way.
 
 A question open as the grant ends goes away, and a yes to it is none, also when
 the grant is back by then.

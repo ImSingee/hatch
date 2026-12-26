@@ -699,7 +699,10 @@ generic feature; no App ever needs a shell build of its own.
     screen (where it may run a background task) and a Desk widget's engine
     never ask: they may use what the user allowed before, and get
     `not_in_front` otherwise. So does a call whose question went away
-    unanswered. An engine with no window holds no sensitive capability.
+    unanswered. An engine with no window never asks either. It holds a
+    sensitive capability only where the grant and the user's consent on this
+    device exist already, and only for what it was started for: on a Mac to
+    start the App's [server](device-http.md#starting-again-with-hatch) again.
   - The App chooses the moment of the question and can draw over it, so an
     answer counts only once the question had the focus for a second without a
     break (`SteadyFocus`), counted anew each time something covered it; until

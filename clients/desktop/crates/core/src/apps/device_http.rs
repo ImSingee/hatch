@@ -8,6 +8,7 @@
 pub mod check;
 pub mod keys;
 pub mod net;
+pub mod restarts;
 mod serve;
 
 use check::Access;
@@ -299,6 +300,11 @@ impl Server {
         state.ended = true;
         state.wish = None;
         self.closed(&mut state);
+    }
+
+    /// Whose it is.
+    pub fn app(&self) -> &str {
+        &self.app
     }
 
     /// Whether others can reach it now.

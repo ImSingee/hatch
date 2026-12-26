@@ -97,6 +97,27 @@ fn answers_at(port: u16) -> bool {
     TcpStream::connect(("127.0.0.1", port)).is_ok()
 }
 
+/// Hatch starts again.
+fn again(fx: Fixture) -> Fixture {
+    again_with(fx, Duration::from_secs(20))
+}
+
+/// Its Apps have `patience` to start their servers.
+fn again_with(fx: Fixture, patience: Duration) -> Fixture {
+    fx.sessions.end_all(Ended::SignedOut);
+    let fx = sessions_in(fx._dir, fx.stub, fx.runtime);
+    let retry = Duration::from_millis(20);
+    fx.sessions.set_restart_times(patience, retry);
+    fx.sessions.restart_servers();
+    fx
+}
+
+/// Whether some App starts by itself, once whatever is under way was.
+fn starts_none(fx: &Fixture) -> bool {
+    std::thread::sleep(Duration::from_millis(300));
+    fx.runner.natives.lock().unwrap().is_empty()
+}
+
 fn reachable(fx: &Fixture) -> Vec<(String, bool)> {
     let servers = fx.events.servers.lock().unwrap();
     let servers = servers.iter().map(|it| (it.session.clone(), it.reachable));
@@ -418,4 +439,153 @@ fn the_question_names_the_app_in_one_plain_line() {
     assert_eq!(plain(" \u{200f}\n"), "This App");
     let long = plain(&"é".repeat(200));
     assert_eq!(long.chars().count(), 41);
+}
+
+// ---- starting again with Hatch ----
+
+fn background() -> Value {
+    json!({ "background": true })
+}
+
+#[test]
+fn a_server_that_went_on_in_the_background_starts_again_with_hatch() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    let before = allowed(&fx, &app, background());
+    let fx = again(fx);
+    let app = fx.start_native();
+    // Nobody opened it: it leads the user nowhere.
+    let leads = call(&app, "hatch.nav.open", json!({ "slug": "notes" }));
+    assert_eq!(leads["code"], "not_in_front");
+    let restarts = || call(&app, catalog::SERVER_STATUS, json!({}))["restarts"].clone();
+    assert_eq!(restarts(), "link");
+    let started = call(&app, START, background());
+    assert_eq!(started["running"], true, "{started}");
+    assert_eq!(started["link"], before["link"]);
+    assert_eq!(restarts(), Value::Null);
+    assert!(answers_at(port(&started)));
+    // The UI, which did not open it, hears whose it is.
+    until("the UI hears of it", || {
+        let servers = fx.events.servers.lock().unwrap();
+        let of = |it: &Reachable| (it.app.clone(), it.session.clone(), it.reachable);
+        servers.iter().map(of).collect::<Vec<_>>()
+            == [("garden".to_owned(), app.session.clone(), true)]
+    });
+    // The user opens the App: the same one, whose server goes on.
+    let opened = answer(&fx.ask(json!({ "appId": "garden", "surface": "app" })));
+    assert_eq!(opened["sessionId"], app.session);
+    assert!(answers_at(port(&started)));
+
+    // And the next time too.
+    let fx = again(fx);
+    let app = fx.start_native();
+    assert_eq!(call(&app, START, background())["running"], true);
+    assert!(fx.events.asks.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_server_that_ended_does_not_start_again() {
+    type Ends = fn(&Fixture, &NativeStart);
+    let ways: [(&str, Ends); 8] = [
+        ("the App stops it", |_, app| {
+            call(app, catalog::SERVER_STOP, json!({}));
+        }),
+        ("the user stops it", |fx, app| {
+            fx.sessions.stop_server(&app.session);
+        }),
+        ("the user closes the App", |fx, app| {
+            fx.sessions.close(&app.session);
+        }),
+        ("the App crashes", |fx, app| {
+            fx.sessions.end(&app.session, Ended::Crashed);
+        }),
+        ("it goes on only on screen", |_, app| {
+            call(app, START, json!({}));
+        }),
+        ("the consent ends", |fx, _| {
+            fx.sessions.withdraw_consent("garden", catalog::DEVICE_HTTP);
+        }),
+        ("the grant ends", |fx, _| {
+            serve(fx, "garden", json!([]));
+            fx.runtime.block_on(fx.sessions.check_grants());
+        }),
+        ("the grant ends while Hatch does not run", |fx, _| {
+            serve(fx, "garden", json!([]));
+        }),
+    ];
+    for (way, ends) in ways {
+        let (fx, signs) = (fixture(), Keys::new());
+        let app = open(&fx, &signs, "garden", link());
+        allowed(&fx, &app, background());
+        ends(&fx, &app);
+        assert!(starts_none(&again(fx)), "{way}");
+    }
+}
+
+/// What starts unseen is the server that was on, once, and nothing more.
+#[test]
+fn an_app_started_again_may_only_start_the_server_it_had() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", everyone());
+    allowed(&fx, &app, json!({ "access": "open" }));
+    // Everyone was allowed, but the server that goes on is for the link.
+    call(&app, START, background());
+    let fx = again(fx);
+    let app = fx.start_native();
+    let unseen = |wish: Value| {
+        let refused = call(&app, START, wish);
+        assert_eq!(refused["code"], "not_in_front", "{refused}");
+    };
+    unseen(json!({ "access": "open", "background": true }));
+    unseen(json!({}));
+    assert_eq!(call(&app, START, background())["running"], true);
+    fx.sessions.stop_server(&app.session);
+    unseen(background());
+    assert!(fx.events.asks.lock().unwrap().is_empty());
+}
+
+/// Everyone on the network: only once the user sees the App, as after any
+/// other change of network.
+#[test]
+fn a_server_for_everyone_waits_until_the_user_sees_the_app() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", everyone());
+    let wish = json!({ "access": "open", "background": true });
+    allowed(&fx, &app, wish.clone());
+    let fx = again(fx);
+    let app = fx.start_native();
+    let started = call(&app, START, wish);
+    assert_eq!(started["reason"], "network-changed", "{started}");
+    assert_eq!(reachable(&fx), [(app.session.clone(), false)]);
+    show(&fx, &[&app.session]);
+    until("it listens", || {
+        reachable(&fx) == [(app.session.clone(), true)]
+    });
+}
+
+#[test]
+fn an_app_that_does_not_start_its_server_again_goes() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    allowed(&fx, &app, background());
+    let fx = again_with(fx, Duration::from_millis(50));
+    let app = fx.start_native();
+    until("it goes", || {
+        fx.runner.stopped.lock().unwrap().contains(&app.session)
+    });
+    assert!(starts_none(&again(fx)));
+}
+
+/// At login the network often comes later than Hatch.
+#[test]
+fn a_server_starts_again_once_the_instance_answers() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    allowed(&fx, &app, background());
+    fx.stub.route(GET_APP, Answer::json(503, json!({})));
+    let fx = again(fx);
+    assert!(starts_none(&fx));
+    serve(&fx, "garden", link());
+    let app = fx.start_native();
+    assert_eq!(call(&app, START, background())["running"], true);
 }

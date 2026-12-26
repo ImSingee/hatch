@@ -152,6 +152,23 @@ function running(
   };
 }
 
+/** The host started `sessionId` of the App by itself, for its server: it is
+ * the App's, unless the App has a session, or the host ended this one. */
+export function adopted(
+  state: AppSessions,
+  unmatched: UnmatchedEnds,
+  appId: string,
+  sessionId: string,
+): AppSessions {
+  if (
+    !needsOpen(state, appId) ||
+    holderOf(state, sessionId) !== null ||
+    unmatched.has(sessionId)
+  )
+    return state;
+  return running(state, appId, { sessionId, presentation: 'embedded' });
+}
+
 /** Whether the App still runs `sessionId`: not closed, ended or opened
  * again since. */
 export function runningUnder(

@@ -3,10 +3,12 @@
 //! question itself.
 
 use super::links::{Asking, name};
-use super::{EngineEvents, EngineId, Host, Reply, Shell, State};
+use super::{EngineEvents, EngineId, Host, Reply, Role, Shell, State};
 use crate::apps::consent::{Answer, Answered};
 use crate::apps::sessions::{AppSessions, ConsentQuestion, Reachable};
-use crate::contract::{CONSENTS_LIST, CONSENTS_WITHDRAW, SERVERS_CHANGED, SERVERS_MINOR};
+use crate::contract::{
+    CONSENTS_LIST, CONSENTS_WITHDRAW, SERVERS_CHANGED, SERVERS_MINOR, SERVERS_RESTART_MINOR,
+};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -26,6 +28,26 @@ impl<S: Shell> Host<S> {
     /// Whether they can under a platform UI of contract `minor`.
     pub(super) fn serves_under(&self, minor: Option<u64>) -> bool {
         minor.is_some_and(|minor| minor >= u64::from(SERVERS_MINOR)) && self.has_servers()
+    }
+
+    /// `engine` said hello: the Apps whose servers went on in the background
+    /// start again, if its UI can show an App it did not open.
+    pub(super) fn restart_servers(self: &Arc<Self>, engine: EngineId) {
+        let sessions = {
+            let mut state = self.state();
+            let shows = state
+                .ui_minor
+                .is_some_and(|minor| minor >= u64::from(SERVERS_RESTART_MINOR));
+            let origin = match &state.engine {
+                Some((id, Role::SignedIn { origin })) if *id == engine => origin.clone(),
+                _ => return,
+            };
+            let apps = self.apps.get().filter(|_| shows && self.has_servers());
+            apps.and_then(|apps| self.sessions_for(&mut state, apps, engine, &origin))
+        };
+        if let Some(sessions) = sessions {
+            sessions.restart_servers();
+        }
     }
 
     /// The network changed, or is gone (`lost`), whether or not another one
@@ -142,9 +164,9 @@ impl<S: Shell> EngineEvents<S> {
     }
 
     pub(super) fn tell_servers(&self, servers: &[Reachable]) {
-        let servers = servers
-            .iter()
-            .map(|it| json!({ "sessionId": it.session, "reachable": it.reachable }));
+        let servers = servers.iter().map(
+            |it| json!({ "sessionId": it.session, "appId": it.app, "reachable": it.reachable }),
+        );
         let servers = json!({ "servers": servers.collect::<Vec<_>>() });
         if let Some(host) = self.host.upgrade() {
             host.shell.send(self.engine, SERVERS_CHANGED, servers);

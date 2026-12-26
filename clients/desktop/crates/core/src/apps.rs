@@ -115,6 +115,19 @@ pub struct OpenRequest {
 }
 
 impl OpenRequest {
+    /// Of App `app_id` itself, at its home.
+    pub fn app(app_id: &str) -> Self {
+        Self {
+            app_id: app_id.to_owned(),
+            slug: None,
+            name: None,
+            runtime: None,
+            surface: "app".to_owned(),
+            route: String::new(),
+            widget: None,
+        }
+    }
+
     /// `None` for a request the UI could not have sent.
     pub fn read(input: &Value) -> Option<Self> {
         let app_id = input

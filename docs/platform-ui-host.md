@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 23** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 24** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -1834,6 +1834,7 @@ and be able to end it, so the UI marks them in the list of Apps and offers
 {
   servers: Array<{
     sessionId: string;
+    appId: string; // since 1.24
     reachable: boolean;
   }>;
 }
@@ -1847,6 +1848,13 @@ and be able to end it, so the UI marks them in the list of Apps and offers
   (`reachable`), and those with a server that goes on off screen but waits for
   a network. One that only pauses while its App is off screen is not in it. The
   host sends it on every change; a new engine starts with none.
+- Since 1.24 an App may be in it that the UI did not open: the host started it
+  again with itself, for the server that was on
+  ([device-http.md](device-http.md#starting-again-with-hatch)). The UI takes
+  the session as the App's own, with `presentation` `embedded`: it shows it,
+  closes it (`apps.close`) and hears `apps.closed` as of any other. `apps.open`
+  of that App answers the same session. The host starts none for a UI older
+  than minor 24.
 - `servers.stop` answers `null`, also when that session has no server any more.
   The App hears that its server ended, and may start it again only while it is
   on screen. The consent stays: that is taken back in "App permissions".
@@ -2081,7 +2089,7 @@ per-instance storage to clear on a removal.
 | `hatch.host.command`               | `{ command: string }`: the user chose this in the app's menu, about the page on screen (see "The app's menu").                                                                                                 |
 | `hatch.host.menuBar.changed`       | None: what `menuBar.get` answers may have changed (see "The menu bar").                                                                                                                                        |
 | `hatch.host.covered`               | `{ covered: boolean }`: an App fills the screen over the UI, or no longer does (see "An App over the UI").                                                                                                     |
-| `hatch.host.servers.changed`       | `{ servers: { sessionId: string; reachable: boolean }[] }`: the Apps that have a server on this device (see "The Apps' servers").                                                                              |
+| `hatch.host.servers.changed`       | `{ servers: { sessionId: string; appId: string; reachable: boolean }[] }`: the Apps that have a server on this device (see "The Apps' servers").                                                               |
 | `hatch.host.signIn.ended`          | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
 
 ### Library calls
