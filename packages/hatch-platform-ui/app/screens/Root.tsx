@@ -37,6 +37,7 @@ import {
 import {
   OverPage,
   PaneLayout,
+  defineTheme,
   goBack,
   showLanguage,
   toggleSidebar,
@@ -177,7 +178,7 @@ function Signed(props: {
       pickedModelKey(session.origin, session.user.id),
     ),
     mentionApps: createMentionApps(instance),
-    appThemes: createAppThemes({ host, instance }),
+    appThemes: createAppThemes({ host, instance, defineTheme }),
   };
   cleanup(ctx.mentionApps.dispose);
   cleanup(ctx.appThemes.dispose);

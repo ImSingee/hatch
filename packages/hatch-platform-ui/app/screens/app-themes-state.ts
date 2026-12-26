@@ -5,7 +5,6 @@
  * the whole window, in the same themes.
  */
 import { computed, effect, signal, untracked } from 'nsh';
-import { defineTheme } from '@hatch/ui/surfaces';
 import type { AppThemeChange, AppThemeSettings } from '../core/account';
 import { isCancelled } from '../core/errors';
 import type { Instance } from '../core/instance';
@@ -31,8 +30,10 @@ export type AppThemes = {
 export function createAppThemes(ctx: {
   host: Pick<HostApi, 'themeChanged' | 'themeShown'>;
   instance: Instance;
+  /** `@hatch/ui`'s: names a theme for `ThemeScope`, unless it is none. */
+  defineTheme: (name: string, theme: unknown) => boolean;
 }): AppThemes {
-  const { host, instance } = ctx;
+  const { host, instance, defineTheme } = ctx;
   const controller = new AbortController();
   const scopeOf = (appId: string) => `app ${appId}`;
   const known = signal<ReadonlySet<string>>(new Set());
