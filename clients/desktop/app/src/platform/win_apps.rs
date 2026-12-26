@@ -37,15 +37,13 @@ use std::ffi::c_void;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock, Weak};
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::DirectComposition::{
     IDCompositionDesktopDevice, IDCompositionRectangleClip, IDCompositionVisual2,
     IDCompositionVisual3,
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
-use windows::Win32::Graphics::Gdi::{
-    CreateSolidBrush, DeleteObject, FillRect, GetDC, MapWindowPoints, ReleaseDC,
-};
+use windows::Win32::Graphics::Gdi::MapWindowPoints;
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
@@ -58,17 +56,17 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, CreateWindowExW, DestroyWindow, GWL_EXSTYLE, GWL_STYLE, GetClientRect,
-    GetCursorPos, GetWindowLongPtrW, HC_ACTION, HCBT_SETFOCUS, IsChild, IsIconic, IsWindow,
-    IsWindowVisible, LWA_ALPHA, MSG, PM_REMOVE, RegisterWindowMessageW, SW_HIDE, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW,
-    SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW,
-    ShowWindow, WH_CBT, WH_GETMESSAGE, WINDOW_EX_STYLE, WM_CAPTURECHANGED, WM_KEYDOWN,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP,
-    WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_POINTERCAPTURECHANGED,
-    WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_SETCURSOR, WM_SIZE, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_CHILD,
-    WS_CLIPCHILDREN, WS_EX_LAYERED, WindowFromPoint, XBUTTON1,
+    CallNextHookEx, CreateWindowExW, DestroyWindow, GWL_EXSTYLE, GWL_STYLE, GetCursorPos,
+    GetWindowLongPtrW, HC_ACTION, HCBT_SETFOCUS, IsChild, IsIconic, IsWindow, IsWindowVisible,
+    LWA_ALPHA, MSG, PM_REMOVE, RegisterWindowMessageW, SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+    SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetLayeredWindowAttributes,
+    SetParent, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, WH_CBT,
+    WH_GETMESSAGE, WINDOW_EX_STYLE, WM_CAPTURECHANGED, WM_KEYDOWN, WM_LBUTTONDBLCLK,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL,
+    WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN,
+    WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
+    WM_XBUTTONDBLCLK, WM_XBUTTONDOWN, WM_XBUTTONUP, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED,
+    WindowFromPoint, XBUTTON1,
 };
 use windows::core::{IUnknown, Interface, Result as WinResult, w};
 
@@ -423,7 +421,7 @@ impl NativeApp {
         .map_err(|e| format!("the App's view was not made: {e}"))?;
         view.set_appearance(appearance(ground));
         let app = Self { view, channel };
-        if let Err(error) = layer(app.hwnd(), ground) {
+        if let Err(error) = layer(app.hwnd()) {
             app.stop();
             return Err(format!("the App's window was not set up: {error}"));
         }
@@ -434,13 +432,11 @@ impl NativeApp {
         self.view.hwnd()
     }
 
-    /// What the system draws in it goes with `ground`, which shows where the
-    /// App has not drawn yet: its window is not see-through.
+    /// What the system draws in it is dark or light with `ground`, and so is
+    /// the window until the App draws: NSH paints its own white or black
+    /// there, and has no way to give it another color.
     fn set_ground(&self, ground: Ground) {
         self.view.set_appearance(appearance(ground));
-        if let Err(error) = follow(self.hwnd(), ground) {
-            log::warn!("hatch: an App's window keeps its ground: {error}");
-        }
     }
 
     fn has_focus(&self) -> bool {
@@ -469,44 +465,13 @@ impl NativeApp {
 /// Makes `hwnd` a window a visual can show: layered, as DirectComposition
 /// asks of a window it reads. A layered child window needs the app's manifest
 /// (`app.manifest`).
-fn layer(hwnd: HWND, ground: Ground) -> WinResult<()> {
+fn layer(hwnd: HWND) -> WinResult<()> {
     // SAFETY: plain calls on a window of this thread.
     unsafe {
         let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style | WS_EX_LAYERED.0 as isize);
         SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
-    }
-    follow(hwnd, ground)
-}
-
-/// Has [`app_proc`] draw an App's window on `ground`.
-fn follow(hwnd: HWND, ground: Ground) -> WinResult<()> {
-    let [red, green, blue] = ground.color.map(usize::from);
-    let color = blue << 16 | green << 8 | red;
-    // SAFETY: a plain call on a window of this thread; the same procedure
-    // and id only change its data.
-    unsafe { SetWindowSubclass(hwnd, Some(app_proc), SUBCLASS, color).ok()? };
-    fill(hwnd, color);
-    Ok(())
-}
-
-/// Fills the window behind what NSH draws in it, which covers all of it from
-/// its first frame on.
-fn fill(hwnd: HWND, color: usize) {
-    // SAFETY: GDI calls on a window of this thread; what they take is given
-    // back here.
-    unsafe {
-        let mut area = RECT::default();
-        let dc = GetDC(Some(hwnd));
-        if dc.is_invalid() {
-            return;
-        }
-        if GetClientRect(hwnd, &mut area).is_ok() {
-            let brush = CreateSolidBrush(COLORREF(color as u32));
-            FillRect(dc, &area, brush);
-            let _ = DeleteObject(brush.into());
-        }
-        ReleaseDC(Some(hwnd), dc);
+        SetWindowSubclass(hwnd, Some(app_proc), SUBCLASS, 0).ok()
     }
 }
 
@@ -1583,7 +1548,7 @@ unsafe extern "system" fn app_proc(
     wparam: WPARAM,
     lparam: LPARAM,
     _id: usize,
-    ground: usize,
+    _data: usize,
 ) -> LRESULT {
     if msg == WM_MOUSELEAVE && !TOLD_LEFT.get() {
         return LRESULT(0);
@@ -1597,7 +1562,6 @@ unsafe extern "system" fn app_proc(
     match msg {
         #[cfg(test)]
         windows::Win32::UI::WindowsAndMessaging::WM_KILLFOCUS => LOST.set(LOST.get() + 1),
-        WM_SIZE => fill(hwnd, ground),
         // The press ended: the mouse may be anywhere by now.
         WM_CAPTURECHANGED => {
             if let Some(slot) = slot_of(hwnd) {
