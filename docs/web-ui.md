@@ -19,9 +19,9 @@ fits wins:
    `/cli`, `/mobile`, `/s/<slug>`, an App's `embed`) answers as ever.
 2. `?web-ui=react` or `?web-ui=nsh` keeps the browser's choice for a year in
    the cookie `hatch_web_ui`, and `?web-ui=default` forgets it. All three lead
-   to the same address without the parameter. It counts only when the user
-   goes there themselves: not when another site leads there, nor when a page
-   asks for the address as a picture, a frame or data.
+   to the same address without the parameter. When another site leads there,
+   the parameter goes as well but nothing is kept. An address a page asks for
+   as a picture, a frame or data is no page the user opened: it has no effect.
 3. A page the platform UI has no screen for (Settings, an App's Manage) is
    React's. `nshShows` in `src/web-ui.ts` says which, through the platform
    UI's own `pagePlace`: there is no second list.

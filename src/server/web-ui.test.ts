@@ -135,7 +135,7 @@ describe('which web UI answers a page', () => {
         ...(site ? { 'sec-fetch-site': site } : {}),
         ...(destination ? { 'sec-fetch-dest': destination } : {}),
       });
-      return answer !== null;
+      return answer?.headers.has('set-cookie') ?? false;
     };
     // Typed, followed on the instance, and over plain HTTP, where a browser
     // says nothing.
@@ -147,6 +147,13 @@ describe('which web UI answers a page', () => {
     expect(await kept('same-origin', 'image')).toBe(false);
     expect(await kept('same-origin', 'empty')).toBe(false);
     expect(await kept('same-origin', 'iframe')).toBe(false);
+    // Another site's link does not leave it in the address either, where a
+    // reload would be the user's own.
+    const led = await ask(address, {
+      'sec-fetch-site': 'cross-site',
+      'sec-fetch-dest': 'document',
+    });
+    expect(led?.headers.get('location')).toBe('/dashboard');
   });
 
   it('is React’s where the NSH UI is not built', async () => {

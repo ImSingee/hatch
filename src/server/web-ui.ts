@@ -4,8 +4,9 @@
  *
  * 1. an address that is no page of the signed-in web UI (an endpoint,
  *    `/login`, `/cli`, `/mobile`, an App's own page): as if there were one;
- * 2. `?web-ui=react`, `nsh` or `default`, when the user went there: keeps or
- *    forgets the browser's choice and leads to the same address without it;
+ * 2. a page opened with `?web-ui=react`, `nsh` or `default`: leads to the same
+ *    address without it, and keeps or forgets the browser's choice, unless
+ *    another site led there;
  * 3. a page only React has: React;
  * 4. the browser's choice;
  * 5. `HATCH_WEB_UI`.
@@ -65,7 +66,7 @@ function chosenWebUi(request: Request): WebUi {
 }
 
 /** Rule 2. */
-function switchAnswer(url: URL): Response | null {
+function switchAnswer(url: URL, keep: boolean): Response | null {
   const choice = url.searchParams.get(PARAM);
   if (choice !== 'default' && !isWebUi(choice)) return null;
   // The rest of the query stays as it was written.
@@ -79,21 +80,22 @@ function switchAnswer(url: URL): Response | null {
     headers: {
       // One slash: `//host` would lead to another site.
       location: `${url.pathname.replace(/^\/+/, '/')}${rest && `?${rest}`}`,
-      'set-cookie': webUiCookie(choice === 'default' ? null : choice),
+      ...(keep
+        ? { 'set-cookie': webUiCookie(choice === 'default' ? null : choice) }
+        : {}),
       'cache-control': 'no-store',
     },
   });
 }
 
-/** Whether the user went to the address themselves: no other site led them
- * there, and no page asked for it as a picture, a frame or data. Browsers do
- * not say over plain HTTP, which counts as yes. */
-function wentThere({ headers }: Request): boolean {
-  const destination = headers.get('sec-fetch-dest') ?? 'document';
-  return (
-    destination === 'document' && headers.get('sec-fetch-site') !== 'cross-site'
-  );
-}
+/** Whether the address is opened as a page of its own, not asked for as a
+ * picture, a frame or data. Browsers do not say over plain HTTP: then it is. */
+const isOpened = ({ headers }: Request): boolean =>
+  (headers.get('sec-fetch-dest') ?? 'document') === 'document';
+
+/** Whether another site led the user here; not known over plain HTTP. */
+const isLedHere = ({ headers }: Request): boolean =>
+  headers.get('sec-fetch-site') === 'cross-site';
 
 let missingReported = false;
 
@@ -123,14 +125,16 @@ export async function answerWebUi(request: Request): Promise<Response | null> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return null;
   const url = new URL(request.url);
   if (!isPlatformPage(url)) return null;
-  if (wentThere(request)) {
-    const switched = switchAnswer(url);
+  const opened = isOpened(request);
+  if (opened) {
+    // Another site's choice is not kept, nor left in the address, where the
+    // user's reload would keep it.
+    const switched = switchAnswer(url, !isLedHere(request));
     if (switched) return switched;
   }
   if (!nshShows(url) || chosenWebUi(request) !== 'nsh') return null;
   // In a frame it would be the platform inside the platform.
-  const destination = request.headers.get('sec-fetch-dest');
-  if (destination !== null && destination !== 'document') return null;
+  if (!opened) return null;
   const page = await readNshPage();
   if (page === null) return null;
   return new Response(page, {
