@@ -1,4 +1,5 @@
 import AVFoundation
+import Combine
 import HatchAppCore
 import HatchShellCore
 import MediaPlayer
@@ -10,11 +11,9 @@ import UIKit
 @MainActor
 final class AppMedia {
     let center: MediaCenter
-    let player: AVPlayer
+    let device = AVMediaDevice()
 
     init(apps: MediaApps, transport: HTTPTransport) {
-        let device = AVMediaDevice()
-        player = device.player
         center = MediaCenter(apps: apps, device: device, controls: NowPlaying(), transport: transport)
     }
 }
@@ -25,7 +24,7 @@ final class NowPlaying: MediaControls {
     var command: (MediaCommand) -> Void = { _ in }
     private static let skip: Double = 15
     private var targets: [(command: MPRemoteCommand, token: Any)] = []
-    private var artwork: (data: Data, shown: MPMediaItemArtwork)?
+    private var artwork: (data: Data, shown: MPMediaItemArtwork?)?
 
     func show(_ shown: MediaShown?) {
         let system = MPNowPlayingInfoCenter.default()
@@ -65,16 +64,23 @@ final class NowPlaying: MediaControls {
         info[MPMediaItemPropertyAlbumTitle] = shown.album
         info[MPMediaItemPropertyPlaybackDuration] = shown.duration
         if artwork?.data != shown.artwork {
-            artwork = shown.artwork.flatMap { data in Self.picture(data).map { (data, $0) } }
+            artwork = shown.artwork.map { ($0, nil) }
+            if let data = shown.artwork { Task { [weak self] in self?.add(await Self.picture(data), of: data) } }
         }
         info[MPMediaItemPropertyArtwork] = artwork?.shown
         return info
     }
 
-    /// Not of the main actor: the system asks for the picture on a queue of
-    /// its own.
-    nonisolated private static func picture(_ data: Data) -> MPMediaItemArtwork? {
-        guard let image = UIImage(data: data) else { return nil }
+    private func add(_ picture: MPMediaItemArtwork?, of data: Data) {
+        guard artwork?.data == data else { return }
+        artwork?.shown = picture
+        MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPMediaItemPropertyArtwork] = picture
+    }
+
+    /// Not of the main actor: it takes a moment to read, and the system asks
+    /// for the picture on a queue of its own.
+    nonisolated private static func picture(_ data: Data) async -> MPMediaItemArtwork? {
+        guard let image = MediaArtwork.thumbnail(data).map({ UIImage(cgImage: $0) }) else { return nil }
         return MPMediaItemArtwork(boundsSize: image.size) { _ in image }
     }
 
@@ -116,16 +122,26 @@ final class MediaPictureComponent: NshComponent, MediaPicture {
     }
 
     private let picture = PlayerView()
-    private let player: AVPlayer
+    private var player: AVPlayer?
+    private var shows = false
+    private var watch: AnyCancellable?
     var view: UIView { picture }
 
-    init(player: AVPlayer, calls: MediaCalls) {
-        self.player = player
+    init(device: AVMediaDevice, calls: MediaCalls) {
         picture.playerLayer.videoGravity = .resizeAspect
+        watch = device.$player.sink { [weak self] player in
+            self?.player = player
+            self?.draw()
+        }
         calls.add(self)
     }
 
     func setProp(_ name: String, _ value: Any?) {}
 
-    func show(_ shows: Bool) { picture.playerLayer.player = shows ? player : nil }
+    func show(_ shows: Bool) {
+        self.shows = shows
+        draw()
+    }
+
+    private func draw() { picture.playerLayer.player = shows ? player : nil }
 }

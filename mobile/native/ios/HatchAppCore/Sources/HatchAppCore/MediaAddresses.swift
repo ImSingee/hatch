@@ -122,20 +122,43 @@ public struct MediaAddresses: Equatable, Sendable {
     }
 
     /// A path that begins with `/` and whose segments stay what they are
-    /// however often they are decoded: none is `.` or `..`, holds a slash or
-    /// is empty, but for the last.
+    /// however often they are decoded: none is `.` or `..`, holds a slash, is
+    /// not UTF-8 or is empty, but for the last.
     static func isClean(_ path: Substring) -> Bool {
         guard path.first == "/" else { return false }
         let segments = path.dropFirst().split(separator: "/", omittingEmptySubsequences: false)
         for (index, segment) in segments.enumerated() {
             if segment.isEmpty, index != segments.count - 1 { return false }
-            var text = String(segment)
+            var bytes = Array(segment.utf8)
             while true {
-                if text == "." || text == ".." || text.contains("/") || text.contains("\\") { return false }
-                guard let decoded = text.removingPercentEncoding, decoded != text else { break }
-                text = decoded
+                // Bytes that are no text are read in more than one way.
+                guard let text = String(bytes: bytes, encoding: .utf8), text != ".", text != "..",
+                    !bytes.contains(UInt8(ascii: "/")), !bytes.contains(UInt8(ascii: "\\"))
+                else { return false }
+                let decoded = decode(bytes)
+                if decoded.count == bytes.count { break }
+                bytes = decoded
             }
         }
         return true
+    }
+
+    /// Decodes every escape once. A `%` that begins none stays, and hides no
+    /// other: `removingPercentEncoding` gives up on the whole text for one.
+    private static func decode(_ bytes: [UInt8]) -> [UInt8] {
+        var decoded: [UInt8] = []
+        var index = 0
+        while index < bytes.count {
+            if bytes[index] == UInt8(ascii: "%"), index + 2 < bytes.count, let high = hex(bytes[index + 1]),
+                let low = hex(bytes[index + 2])
+            {
+                decoded.append(high << 4 | low)
+                index += 3
+            } else {
+                decoded.append(bytes[index])
+                index += 1
+            }
+        }
+        return decoded
     }
 }

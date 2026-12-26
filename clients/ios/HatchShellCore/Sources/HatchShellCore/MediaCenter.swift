@@ -69,7 +69,7 @@ public struct MediaLoad: Sendable {
 public enum MediaReport: Equatable, Sendable {
     /// Sound comes, or stands still until more is loaded.
     case moves(Bool)
-    /// How long it is became known.
+    /// How long it is, or where it is after a seek, became known.
     case measured
     /// The system paused it (the headphones were unplugged).
     case paused
@@ -399,7 +399,12 @@ public final class MediaCenter {
     }
 
     private func reported(_ report: MediaReport) {
-        guard let queue, !queue.waits else { return }
+        guard let queue else { return }
+        switch report {
+        // Of the device, whatever it has loaded.
+        case .interrupted, .interruptionEnded: break
+        default: guard !queue.waits else { return }
+        }
         let before = queue.playback
         readPosition()
         switch report {

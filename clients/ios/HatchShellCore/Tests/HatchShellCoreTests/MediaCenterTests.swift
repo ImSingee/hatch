@@ -355,6 +355,21 @@ final class MediaCenterTests: XCTestCase {
         XCTAssertEqual(heard.last?["status"] as? String, "paused")
     }
 
+    /// A call holds the sound of the device, whether it has an item or not.
+    func testACallThatBeginsBeforeTheItemIsLoaded() async {
+        let late = Gate()
+        apps.gate = late
+        let (app, heard) = engine()
+        await play(app)
+        device.report(.interrupted)
+        XCTAssertEqual(heard.last?["status"] as? String, "paused")
+        late.open()
+        await waitUntil { self.device.loaded != nil }
+        XCTAssertEqual(device.loaded?.plays, false)
+        device.report(.interruptionEnded(resumes: true))
+        XCTAssertEqual(device.calls.last, "play")
+    }
+
     func testTheSystemsControls() async {
         let (app, heard) = engine()
         await play(app, ["start": ["seconds": 100]])

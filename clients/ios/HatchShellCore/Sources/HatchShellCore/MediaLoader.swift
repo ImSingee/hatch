@@ -31,8 +31,9 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         var skip: Int64 = 0
         /// No answer once already since the last byte.
         var retried = false
-        /// Of the answer under way: whether it brought a byte, and how long
-        /// it says the file is.
+        /// Of the answer under way: whether it was asked for with `If-Range`,
+        /// whether it brought a byte, and how long it says the file is.
+        var checked = false
         var came = false
         var length: Int64?
 
@@ -44,6 +45,16 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         }
     }
 
+    /// What the answers say of the file they are bytes of.
+    private struct File {
+        /// A strong `ETag`.
+        var tag: String?
+        var modified: String?
+        var length: Int64?
+        /// It came in ranges.
+        var ranges = false
+    }
+
     private let first: MediaRequest
     private let addresses: MediaAddresses
     private let token: String
@@ -53,11 +64,14 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     private var session: URLSession!
     private var reads: [Int: Read] = [:]
     private var closed = false
+    private var file = File()
+    /// The file is another one now: no byte of it follows those of the first.
+    private var changed = false
     private var last: Failure?
     private let failed: @Sendable (MediaLoader, Failure) -> Void
 
     /// Why the last request failed; nil once bytes come again.
-    var failure: Failure? { queue.sync { last } }
+    var failure: Failure? { queue.sync { changed ? Failure(failure: .failed) : last } }
 
     /// `failed` is called for every request that failed for good. What was
     /// loaded before may still play.
@@ -71,7 +85,10 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         self.retryAfter = retryAfter
         self.failed = failed
         // Says nothing of the item: it is never asked for.
-        asset = AVURLAsset(url: URL(string: "hatch-media://item/\(UUID().uuidString)")!)
+        // A file that names others gets nothing from them.
+        asset = AVURLAsset(
+            url: URL(string: "hatch-media://item/\(UUID().uuidString)")!,
+            options: [AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue])
         super.init()
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
@@ -102,6 +119,10 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         _ resourceLoader: AVAssetResourceLoader, shouldWaitForLoadingOfRequestedResource loading: AVAssetResourceLoadingRequest
     ) -> Bool {
         guard !closed else { return false }
+        guard !changed else {
+            loading.finishLoading(with: Failure(failure: .failed))
+            return true
+        }
         let data = loading.dataRequest
         // Asked for anew: what failed before may come now.
         last = nil
@@ -122,6 +143,9 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         read.length = nil
         var request = URLRequest(url: read.request.url)
         request.setValue("bytes=\(read.offset)-\(read.end.map(String.init) ?? "")", forHTTPHeaderField: "range")
+        let version = file.tag ?? file.modified
+        read.checked = version != nil
+        if let version { request.setValue(version, forHTTPHeaderField: "if-range") }
         // A compressed answer has other bytes than the ranges count.
         request.setValue("identity", forHTTPHeaderField: "accept-encoding")
         if read.request.token { request.setValue("Bearer \(token)", forHTTPHeaderField: "authorization") }
@@ -182,6 +206,11 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
             } else {
                 read.skip = read.offset
                 reads[id] = read
+            }
+            guard isSameFile(response, length: length, checked: read.checked) else {
+                changed = true
+                completionHandler(.cancel)
+                return fail(id, .failed)
             }
             if let information = read.loading.contentInformationRequest {
                 guard let type = Self.type(response.mimeType, [read.request.url, first.url]) else {
@@ -250,6 +279,30 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     }
 
     // MARK: - Reading an answer
+
+    /// Whether an answer is of the file the first one was of. It adds what it
+    /// says of it.
+    private func isSameFile(_ response: HTTPURLResponse, length: Int64, checked: Bool) -> Bool {
+        let tag = response.value(forHTTPHeaderField: "etag").flatMap { $0.hasPrefix("\"") ? $0 : nil }
+        // A date of this very second names no version: the file may change
+        // within it, or the server says "now" each time.
+        let modified = response.value(forHTTPHeaderField: "last-modified")
+            .flatMap { $0 == response.value(forHTTPHeaderField: "date") ? nil : $0 }
+        if let known = file.tag, let tag {
+            guard known == tag else { return false }
+        } else if let known = file.modified, let modified {
+            guard known == modified else { return false }
+        } else if response.statusCode == 200, checked, file.ranges {
+            // The whole file, asked for a part of the one it had.
+            return false
+        }
+        if let known = file.length, length >= 0, known != length { return false }
+        file.tag = file.tag ?? tag
+        file.modified = file.modified ?? modified
+        file.length = file.length ?? (length >= 0 ? length : nil)
+        file.ranges = file.ranges || response.statusCode == 206
+        return true
+    }
 
     /// `bytes 0-1/2048`: where it begins and how long the file is.
     private static func range(_ response: HTTPURLResponse) -> (start: Int64, length: Int64?)? {

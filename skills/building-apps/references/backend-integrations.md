@@ -275,6 +275,68 @@ Implement ranges on the raw file bytes.
 - `304` with no body when `ETag` or `Last-Modified` matches.
 - `HEAD` with the same headers `GET` would send and no body.
 
+```ts
+import { verifyPlatformRequest } from '@hatch/app/apps';
+
+const episodes = `${Deno.env.get('STORAGE_DIR')}/episodes`;
+
+// GET and HEAD /__webhook/episodes/<name>
+async function serveEpisode(request: Request): Promise<Response> {
+  if (!(await verifyPlatformRequest(request)))
+    return new Response('Forbidden', { status: 403 });
+  // Only a name the App gave; never a path from the request.
+  const name = new URL(request.url).pathname.split('/').at(-1) ?? '';
+  const file = /^[\w-]+\.m4a$/.test(name)
+    ? await Deno.open(`${episodes}/${name}`).catch(() => null)
+    : null;
+  if (!file) return new Response('Not found', { status: 404 });
+
+  const { size, mtime } = await file.stat();
+  const etag = `"${size}-${mtime?.getTime()}"`;
+  const headers = new Headers({
+    'Accept-Ranges': 'bytes',
+    'Content-Type': 'audio/mp4',
+    ETag: etag,
+  });
+  let [start, end, status] = [0, size - 1, 200];
+  // A range of a version that is gone gets the whole new file.
+  const current = (request.headers.get('If-Range') ?? etag) === etag;
+  const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('Range') ?? '');
+  if (current && range && (range[1] || range[2])) {
+    // `bytes=-500` is the last 500.
+    start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]));
+    if (range[1] && range[2]) end = Math.min(end, Number(range[2]));
+    if (start > end) {
+      file.close();
+      headers.set('Content-Range', `bytes */${size}`);
+      return new Response(null, { status: 416, headers });
+    }
+    status = 206;
+    headers.set('Content-Range', `bytes ${start}-${end}/${size}`);
+  }
+  let left = end - start + 1;
+  headers.set('Content-Length', String(left));
+  if (request.method === 'HEAD') {
+    file.close();
+    return new Response(null, { status, headers });
+  }
+  await file.seek(start, Deno.SeekMode.Start);
+  const part = new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      controller.enqueue(chunk.subarray(0, left));
+      left -= chunk.length;
+      if (left <= 0) controller.terminate();
+    },
+  });
+  // The file closes once it is read, or the caller goes away.
+  return new Response(file.readable.pipeThrough(part), { status, headers });
+}
+```
+
+Replace a file by renaming a new one onto it, never by writing into it: who
+has the first half then gets the rest of the same file, or is told that it
+changed.
+
 `Content-Disposition`, `Cache-Control`, `ETag`, `Last-Modified`, `Expires`,
 and `Vary` are forwarded. `Content-Encoding` is forwarded only when the App
 itself sent an encoded body; do not gzip a byte range.

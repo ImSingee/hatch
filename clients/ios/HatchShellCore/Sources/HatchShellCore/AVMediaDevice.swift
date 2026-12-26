@@ -7,8 +7,9 @@ import HatchAppCore
 @MainActor
 public final class AVMediaDevice: MediaDevice {
     public var report: (MediaReport) -> Void = { _ in }
-    /// What a view shows the picture of.
-    public let player = AVPlayer()
+    /// What a view shows the picture of; another one after `replacePlayer`.
+    @Published public private(set) var player = AVMediaDevice.makePlayer()
+    private var broken: AnyCancellable?
 
     private var loader: MediaLoader?
     private var loaded: MediaLoad?
@@ -26,14 +27,33 @@ public final class AVMediaDevice: MediaDevice {
     #endif
 
     public init() {
+        watchPlayer()
+        #if os(iOS)
+            watchSession()
+        #endif
+    }
+
+    private static func makePlayer() -> AVPlayer {
+        let player = AVPlayer()
         player.actionAtItemEnd = .pause
         // Its requests come from here: another device could not make them.
         player.allowsExternalPlayback = false
         // A video's sound goes on without its picture.
         player.audiovisualBackgroundPlaybackPolicy = .continuesIfPossible
-        #if os(iOS)
-            watchSession()
-        #endif
+        return player
+    }
+
+    private func watchPlayer() {
+        broken = player.publisher(for: \.status).filter { $0 == .failed }.receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.replacePlayer() } }
+    }
+
+    /// An `AVPlayer` that failed, or lost the system's media services, plays
+    /// nothing again. What it played fails, and may be tried again.
+    func replacePlayer() {
+        if let item = player.currentItem { fail(item, .init(failure: .failed)) }
+        player = Self.makePlayer()
+        watchPlayer()
     }
 
     convenience init(retryAfter: TimeInterval) {
@@ -91,6 +111,7 @@ public final class AVMediaDevice: MediaDevice {
                 MainActor.assumeIsolated {
                     guard let self, self.player.currentItem === item else { return }
                     self.seeks -= 1
+                    if self.seeks == 0 { self.report(.measured) }
                 }
             }
         }
@@ -268,6 +289,10 @@ public final class AVMediaDevice: MediaDevice {
             NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)
                 .receive(on: DispatchQueue.main).sink { [weak self] note in
                     MainActor.assumeIsolated { self?.interrupted(note) }
+                }.store(in: &session)
+            NotificationCenter.default.publisher(for: AVAudioSession.mediaServicesWereResetNotification)
+                .receive(on: DispatchQueue.main).sink { [weak self] _ in
+                    MainActor.assumeIsolated { self?.replacePlayer() }
                 }.store(in: &session)
         }
 

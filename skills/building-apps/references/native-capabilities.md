@@ -23,7 +23,7 @@ app: {
     'widget',
     'background-task',
     { id: 'health', params: { types: ['steps', 'sleep'] } },
-    { id: 'media', params: { capture: ['camera'] } },
+    'media',
   ],
 },
 ```
@@ -44,11 +44,10 @@ app: {
 - Declare only what the App uses, and the fewest param values. A deploy
   rejects an unknown id, a repeated id, a param or value outside this table,
   and `app.native` in a web App.
-- `media` works in Hatch's native iOS app so far.
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
-- Hatch's native iOS app offers `background-task`, and `widget` and
-  `live-activity` on iOS 17 and later. Its Android app offers
+- Hatch's native iOS app offers `background-task` and `media`, and `widget`
+  and `live-activity` on iOS 17 and later. Its Android app offers
   `background-task`, `widget`, `live-activity` and `alarm`. No shell offers
   any other capability yet. Declare one only when the user asks for it, and
   build the App so it works without it (below).

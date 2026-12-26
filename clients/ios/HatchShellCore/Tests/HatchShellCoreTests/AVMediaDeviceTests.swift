@@ -175,6 +175,66 @@ final class AVMediaDeviceTests: XCTestCase {
         XCTAssertEqual(states.compactMap { $0["error"] as? String }, [])
     }
 
+    /// Bytes of two files make no sound: the rest is asked for with the
+    /// first one's version, and the item fails when it is another file.
+    func testAFileThatChangesWhileItLoadsFails() async {
+        let (old, new) = (MediaServer.silence(seconds: 4), MediaServer.silence(seconds: 5))
+        for (name, honoursIfRange, headers, next) in [
+            ("a server that checks", true, { ["etag": $0 ? "\"b\"" : "\"a\""] }, old),
+            ("another ETag", false, { ["etag": $0 ? "\"b\"" : "\"a\""] }, old),
+            ("another date", false, { ["etag": "W/\"a\"", "last-modified": $0 ? "today" : "yesterday"] }, old),
+            ("another length", false, { _ in [:] }, new),
+        ] as [(String, Bool, (Bool) -> [String: String], Data)] {
+            let changed = Flag()
+            server.answer = { request in
+                let isNew = changed.isSet
+                var answer =
+                    isNew && honoursIfRange && request.headers["if-range"] != nil
+                    ? .init(headers: ["content-type": "audio/wav"], body: next)
+                    : MediaServer.ranged(isNew ? next : old, request)
+                answer.headers.merge(headers(isNew)) { $1 }
+                if answer.body.count > 40_000, changed.set() { answer.dropsAfter = 30_000 }
+                return answer
+            }
+            let before = server.requests.count
+            await play("/a.wav")
+            await waitFor("failed") { $0["error"] as? String == "failed" }
+            let place = await state()["seconds"] as? Double ?? 0
+            XCTAssertLessThan(place, 2, name)
+            let asked = server.requests.dropFirst(before).compactMap { $0.headers["if-range"] }
+            XCTAssertEqual(
+                Set(asked), Set([headers(false)["last-modified"] ?? headers(false)["etag"]].compactMap { $0 }), name)
+            // Tried again it is the new file.
+            await call("resume")
+            await waitFor("ended")
+        }
+    }
+
+    /// An `AVPlayer` that lost the system's media services is of no use.
+    func testAnotherPlayerGoesOnWhereABrokenOneStopped() async {
+        serve(MediaServer.silence(seconds: 60))
+        await play("/a.wav")
+        await waitFor("playing") { ($0["seconds"] as? Double ?? 0) > 0.5 }
+        let broken = device.player
+        device.replacePlayer()
+        await waitFor("failed") { $0["error"] as? String == "failed" && ($0["seconds"] as? Double ?? 0) > 0.5 }
+        XCTAssertFalse(device.player === broken)
+        XCTAssertNil(broken.currentItem)
+        device.player.isMuted = true
+        await call("resume")
+        await waitFor("playing") { ($0["seconds"] as? Double ?? 0) > 0.6 }
+    }
+
+    func testAnItemThatWaitsAtASavedPlaceTellsHowLongItIs() async {
+        serve(MediaServer.silence(seconds: 10))
+        await play("/a.wav", from: 4)
+        await call("pause")
+        let end = Date().addingTimeInterval(10)
+        while Date() < end, !(states.last?["duration"] is Double) { try? await Task.sleep(nanoseconds: 10_000_000) }
+        XCTAssertEqual(states.last?["duration"] as? Double ?? 0, 10, accuracy: 0.1)
+        XCTAssertEqual(states.last?["seconds"] as? Double ?? 0, 4, accuracy: 0.1)
+    }
+
     /// The system may pause it in its last moment, which is not its end.
     func testAPauseByTheSystemJustBeforeTheEnd() async {
         serve(MediaServer.silence(seconds: 3))

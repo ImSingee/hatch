@@ -102,7 +102,15 @@ It is empty without the grant, and while another App plays.
 | `failed`             | Anything else                                                |
 | `replaced`           | Another App plays                                            |
 
-Artwork that cannot be loaded, or is larger than 2 MB, is left out.
+Artwork that cannot be loaded, or is larger than 2 MB or 50 megapixels, is left
+out. A client shows it no larger than 1024 pixels.
+
+The bytes of an item are of one file. A client keeps a strong `ETag`, or else
+the `Last-Modified` (unless it equals `Date`), and the length from the first
+answer, and sends the first two as `If-Range` with each later request. When an
+answer names another file, the item fails with `failed` once what it had is
+played, and `resume` begins with the new one. An answer may be shorter than the
+range asked for: the client asks for the rest.
 
 ## Where the token goes
 
@@ -123,8 +131,9 @@ An address is refused before any request when its text holds
 - a `%` that no two hexadecimal digits follow, or an encoded control
   character;
 - in a `path`, before its `?`: no `/` at the start, an empty segment other
-  than the last, or a segment that is `.` or `..` or has a `/` or `\` in it,
-  as it is or after decoding it any number of times;
+  than the last, or a segment that is `.` or `..`, has a `/` or `\` in it or
+  is not UTF-8, as it is or after decoding it any number of times. Each time
+  every escape is decoded, and a `%` that begins none stays as it is;
 - in a `url`: an `@` before the path, or no host.
 
 Then the client builds the URL, and checks the **finished URL** again: the
@@ -178,10 +187,15 @@ It asks once at a time for an App: an App that moves on before the answer gets
 that answer for the item it is at. The sound and the artwork load after it.
 
 An App's engine is not kept alive for its sound: one that starts anew reads
-`status`. The user closes an App in the platform UI, which tells the client
-(`apps.close` with `byUser`). Nothing else is a close: an engine that ends for
-the background minutes, for another App or because it failed, and an App that
+`status`. To close an App is its Close in the platform UI, which tells the
+client (`apps.close` with `byUser`), also while the App is about to start
+again. Nothing else is a close: leaving its page, an engine that ends for the
+background minutes, for another App or because it failed, and an App that
 starts again, by Reload or on the page of a link.
+
+An App whose engine has ended has no Close, and may still play. The user pauses
+it in the system's controls, or opens the App again and closes it, or stops it
+there.
 
 ## On iOS
 
@@ -192,6 +206,9 @@ starts again, by Reload or on the page of a link.
   seek is to load everything before that place again.
 - What has loaded still plays after the connection is lost; the item fails
   once nothing is left.
+- An `AVPlayer` that failed, or was there when the system's media services were
+  reset, plays nothing again. The client takes a new one, and what played fails
+  with `failed` at its place.
 - The app has the `audio` background mode, takes the audio session
   (`.playback`) only while an App plays, and gives it back once
   nothing is left to play or resume. A call pauses; whether it goes on after is the system's word.

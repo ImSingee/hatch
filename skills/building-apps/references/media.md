@@ -41,12 +41,14 @@ export function Player() {
       ],
       start: { id: 'ep-41', seconds: 312 },
     });
-  return player()?.status === 'playing' ? (
-    <Button label="Pause" onPress={() => void media.pause()} />
-  ) : (
+  const playing = () => player()?.status === 'playing';
+  // One button that reads the signal: it changes each second.
+  return (
     <Button
-      label="Play"
-      onPress={() => void (player() ? media.resume() : play())}
+      label={playing() ? 'Pause' : 'Play'}
+      onPress={() =>
+        void (playing() ? media.pause() : player() ? media.resume() : play())
+      }
     />
   );
 }
@@ -64,6 +66,12 @@ export function Player() {
 - `url` plays a public `https:` address instead. Its server sees the
   device's address, and gets no credential.
 - There is no HLS (`.m3u8`); serve whole files.
+- A queue has 1 to 100 items, an `id` once, `id` and `title` 1 to 200
+  characters, `rate` 0.5 to 2. One item that breaks a rule, or whose address is
+  refused, refuses the whole queue: `play` throws and nothing plays, so cut
+  long titles and leave out what has no file. An App may start 30 queues a
+  minute.
+- Artwork over 2 MB or 50 megapixels is left out; the rest plays on.
 - `useMedia()` follows what this App plays, also when the user pauses on the
   lock screen: draw from it, and keep no state of your own. It is null when
   the App plays nothing. When `status` is `failed`, show why (`error`) and
@@ -75,7 +83,8 @@ export function Player() {
   only pause and resume.
 
 The sound also goes on when the phone ends the App in the background. It stops
-when the user closes the App.
+when the user closes the App with Close in Hatch; to leave its page is no
+close. Give the player a Stop of its own (`media.stop()`) where that matters.
 
 The device has one player for all Apps. When another App plays, this one
 gets the error `replaced` and then null.

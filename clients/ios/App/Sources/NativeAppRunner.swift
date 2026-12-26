@@ -141,7 +141,7 @@ final class NativeAppRunner: ShownRunner {
         let bridge = bridge
         if let media, let calls {
             engine.register(component: Media.view, capability: Media.capability, bridge: bridge) { _ in
-                MediaPictureComponent(player: media.player, calls: calls)
+                MediaPictureComponent(device: media.device, calls: calls)
             }
         }
         // `@hatch/ui` reads the theme before it draws anything, on every
