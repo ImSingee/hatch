@@ -338,10 +338,10 @@ function Signed(props: {
         // (One the host ended stays, saying why, as in Apps.) One the host
         // could not close runs as before, and comes back beside unless
         // another App went there meanwhile.
-        close: (app) => {
+        close: (app, byUser) => {
           const wasBeside = untracked(besideId) === app.id;
           if (wasBeside) besideId.set(null);
-          return actions.close(app).then((closed) => {
+          return actions.close(app, byUser).then((closed) => {
             if (!closed && wasBeside && untracked(besideId) === null)
               besideId.set(app.id);
             return closed;

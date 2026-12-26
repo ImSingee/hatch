@@ -416,6 +416,22 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual(apps.sessionIds.count, 2)
     }
 
+    /// The UI also closes an App to start it again: only `byUser` stops what
+    /// the App plays.
+    func testACloseSaysWhetherItIsTheUsers() async throws {
+        let engine = engine(.signedIn(origin: origin))
+        let launcher = AppSessionsTests.Launcher()
+        let apps = AppSessions(launcher: launcher, limit: 3) { _, _ in }
+        engine.apps = apps
+        for (more, byUser) in [("", false), (#","byUser":true"#, true), (#","byUser":false"#, false)] {
+            _ = try await object(engine, .appsOpen, ["appId": "a1", "surface": "app", "route": ""])
+            let sent = Data(#"{"sessionId":"\#(apps.sessionIds[0])"\#(more)}"#.utf8)
+            _ = try await engine.answer(.appsClose, JSONSerialization.jsonObject(with: sent))
+            XCTAssertTrue(apps.sessionIds.isEmpty)
+            XCTAssertEqual(launcher.runners.last?.userClosed, byUser, more)
+        }
+    }
+
     func testAnEngineHasItsAnswerBeforeItIsReplaced() async throws {
         let engine = engine(.signedIn(origin: origin))
         await engine.reply(

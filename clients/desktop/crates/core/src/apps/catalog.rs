@@ -169,15 +169,27 @@ fn parse_params(value: Option<&Value>) -> Option<Params> {
     }
 }
 
-/// The grant an App's engine runs under, as NSH's capabilities JSON:
-/// `{ "host": [...] }` with the base calls ([`host_calls`]), then
-/// `hatch.native.<id>.*` for each capability the App holds, and nothing else (no network, clipboard,
-/// files or URLs). It is always given: without one NSH lets a package do
-/// whatever it declared.
+/// What NSH itself guards that a capability brings
+/// (`NATIVE_CAPABILITY_NSH_PERMISSIONS` in `src/app-native-config.ts`): the
+/// sound of the App's own clips.
+const NSH_PERMISSIONS: [(&str, &str); 1] = [("media", "audio")];
+
+/// The grant an App's engine runs under, as NSH's capabilities JSON: `host`
+/// with the base calls ([`host_calls`]), then `hatch.native.<id>.*` for each
+/// capability the App holds, what NSH itself guards for it
+/// ([`NSH_PERMISSIONS`]), and nothing else (no network, clipboard, files or
+/// URLs). It is always given: without one NSH lets a package do whatever it
+/// declared.
 pub fn grant(grants: &NativeGrants, widget: bool) -> Value {
     let mut host: Vec<String> = host_calls(widget).map(str::to_owned).collect();
     host.extend(grants.ids().map(|id| format!("hatch.native.{id}.*")));
-    serde_json::json!({ "host": host })
+    let mut grant = serde_json::json!({ "host": host });
+    for (id, permission) in NSH_PERMISSIONS {
+        if grants.holds(id) {
+            grant[permission] = true.into();
+        }
+    }
+    grant
 }
 
 /// The grant of an engine started for one action of the App's menu bar item:
@@ -258,5 +270,17 @@ mod tests {
         // draws that one.
         assert!(!access.allows_application());
         assert_eq!(action_grant(&grants).as_object().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn media_brings_the_sound_of_the_apps_clips() {
+        let held = grant(
+            &NativeGrants::parse(&json!([{ "capability": "media" }])),
+            false,
+        );
+        assert_eq!(held["audio"], json!(true));
+        assert_eq!(held.as_object().unwrap().len(), 2);
+        let none = grant(&NativeGrants::parse(&json!([])), false);
+        assert_eq!(none.get("audio"), None);
     }
 }

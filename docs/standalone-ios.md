@@ -30,6 +30,11 @@ hoc. The platform holds no signing certificate and signs for nobody.
 - Files the App lets the user download are saved as in Hatch, and its
   [background tasks](background-tasks.md) run here too. With Hatch on the same
   phone both apps run them, each once the App was opened in it.
+- What the App plays is to go on off screen, with its title in the lock
+  screen's controls, as in Hatch ([Sound and video](media.md)). No iPhone has
+  shown it yet. Only an App that declares `media` when `hatch-app.json` is
+  written gets the `audio` background mode. One that declares it later needs
+  the file and the app made again; until then its sound stops off screen.
 - [Alarms](alarms.md) the App sets here ring by this app's name. The App needs
   your consent here, and iOS asks for this app too: what you allowed Hatch does
   not count, and each of the two rings what was set in it.
@@ -60,11 +65,13 @@ It writes `hatch-app.json` and `icon.png` and changes nothing on the platform:
   },
   "name": "Todo",
   "icon": "icon.png",
+  "native": ["media"],
   "ios": { "bundleId": "com.example.todo" }
 }
 ```
 
-`app` names the App on its instance; `name` is the name on the Home Screen. With
+`app` names the App on its instance; `name` is the name on the Home Screen;
+`native` lists the native capabilities the App declares now. With
 `--android-app-id` as well the folder also has the Android app's id. The
 folder holds no secret, so it can be kept in a repository. Everything else
 follows from the bundle id:
@@ -150,13 +157,16 @@ follows no list of notifications, and pressing it still shows the App.
 
 - The name, icon, bundle id or the instance's address change.
 - The instance or the App needs a newer iOS client than the one built in.
+- The App declares `media` and did not when `hatch-app.json` was written: write
+  the file again too.
 
 A new version of the App needs no build.
 
 ## How the build reads it
 
 `clients/ios/scripts/prepare-app.ts` writes `clients/ios/build/app/`: an XcodeGen
-spec that includes `project.yml` and overrides what names the app, the icon set
+spec that includes `project.yml` and overrides what names the app, its
+`Info.plist` (without the background mode the App does not use), the icon set
 and the checked `hatch-app.json`, which the app has in its bundle.
 
 `packages/hatch-platform-api/standalone-app.ts` holds the file's rules for the

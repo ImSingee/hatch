@@ -1,5 +1,6 @@
 import Foundation
 import HatchAppCore
+import HatchAppRuntime
 import HatchShellCore
 import NativeShell
 import OSLog
@@ -36,6 +37,7 @@ final class NativeAppRunner: ShownRunner {
     private let widget: WidgetSurface?
     /// The background task the open App runs.
     private let task: OpenAppTask
+    private let media: MediaCalls?
     /// The glance actions the open App runs, and the capabilities they may
     /// come from.
     private let taps: OpenAppTaps
@@ -92,13 +94,15 @@ final class NativeAppRunner: ShownRunner {
     /// have written a widget or a Live Activity. `tasks` keeps the App's
     /// background tasks, `questions` ask the user for this App; a widget has
     /// neither. `alarms` answers for them, where the system has them.
+    /// `media` plays its sound and video, which it starts while `inFront`.
     init(
         package: NshPackage, running: RunningPackage, app: AppDescription, route: String,
         widget: WidgetSurface? = nil, instance: String, origin: URL, token: String, transport: HTTPTransport,
         accountDirectory: URL, cacheRoot: URL, offered: Set<String>, consents: NativeConsentStore, shell: Shell,
         report: @escaping @MainActor (WidgetReport) -> Void = { _ in },
         acted: @escaping @MainActor () -> Void = {}, tasks: BackgroundTaskCenter? = nil,
-        questions: ConsentQuestions.Run? = nil, alarms: AlarmCalls? = nil
+        questions: ConsentQuestions.Run? = nil, alarms: AlarmCalls? = nil,
+        media: AppMedia? = nil, inFront: @escaping @MainActor () -> Bool = { false }
     ) throws {
         let box = TokenBox(token)
         let task = OpenAppTask()
@@ -113,9 +117,22 @@ final class NativeAppRunner: ShownRunner {
                 hasData: app.hasData, nativeGrants: app.nativeGrants, appName: app.name)
         else { throw AppOpenFailure(AppOpenFailure.notFound, "Not an App id.") }
         // Offered where something answers for it: a Desk widget has no tasks.
-        var handlers: [String: any NativeCapabilityHandler] = tasks.map {
-            [BackgroundTasks.capability: BackgroundTaskCalls(center: $0, origin: instance, token: token, open: task)]
-        } ?? [:]
+        var handlers: [String: any NativeCapabilityHandler] = [:]
+        if let tasks {
+            handlers[BackgroundTasks.capability] = BackgroundTaskCalls(
+                center: tasks, origin: instance, token: token, open: task)
+        }
+        let calls = media.map { [weak engine] in
+            MediaCalls(
+                center: $0.center, origin: instance, token: token, appId: app.appId,
+                surface: widget == nil ? .app(inFront: inFront) : .widget,
+                send: { engine?.send(Media.event, $0) })
+        }
+        calls?.onScreen = { [weak engine] in
+            engine?.isOnScreen == true && UIApplication.shared.applicationState != .background
+        }
+        self.media = calls
+        handlers[Media.capability] = calls
         if let alarms { handlers[Alarm.capability] = alarms }
         let taps = OpenAppTaps()
         self.taps = taps
@@ -138,6 +155,11 @@ final class NativeAppRunner: ShownRunner {
             Self.log.error("App \(appId, privacy: .public): \(message, privacy: .public)")
         }
         let bridge = bridge
+        if let media, let calls {
+            engine.register(component: Media.view, capability: Media.capability, bridge: bridge) { _ in
+                MediaPictureComponent(device: media.device, calls: calls)
+            }
+        }
         // `@hatch/ui` reads the theme before it draws anything, on every
         // surface: a widget's first read says its module ran (NSH has no
         // hook for that), and the UI stops waiting for it.
@@ -222,10 +244,14 @@ final class NativeAppRunner: ShownRunner {
         for wait in waits.values { wait.cancel() }
         questions?.end()
         task.end()
+        media?.end()
         taps.end()
         engine.onError = nil
         engine.removeFromSuperview()
     }
+
+    /// Whatever else ends the App, its sound goes on.
+    var userCloses: @MainActor () -> Void { media?.userCloses ?? {} }
 
     func theme(_ theme: Any) {
         engine.send(HostEvents.theme, ["theme": theme])

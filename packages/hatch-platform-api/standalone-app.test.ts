@@ -48,6 +48,8 @@ describe('hatch-app.json', () => {
       'android.applicationId',
     ],
     [{ ios: null, android: {} }, 'android.applicationId'],
+    [{ native: null }, 'native'],
+    [{ native: [{ id: 'media' }] }, 'native'],
   ])('refuses %j and names the field', (set, field) => {
     expect(() => parseAppConfig(changed(set))).toThrow(
       `hatch-app.json: ${field} `,

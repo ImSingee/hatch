@@ -14,10 +14,11 @@ public enum AppStorage {
         instanceDirectory.appendingPathComponent("\(accounts)/\(accountKey)", isDirectory: true)
     }
 
-    /// The directory of every account that kept something on this instance.
-    /// Throws when that cannot be told now.
+    /// The directory of every account that kept something on this instance,
+    /// as `accountDirectory` writes it. Throws when that cannot be told now.
     public static func accountDirectories(_ instanceDirectory: URL) throws -> [URL] {
         try directories(in: instanceDirectory.appendingPathComponent(accounts, isDirectory: true))
+            .map { accountDirectory(instanceDirectory, accountKey: $0.lastPathComponent) }
     }
 
     /// The directories in `directory`: none where it does not exist, and

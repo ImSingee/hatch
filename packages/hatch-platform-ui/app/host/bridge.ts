@@ -161,10 +161,13 @@ export async function connectHost(): Promise<HostApi> {
                   ),
                 ).attached
             : null,
-          async close(sessionId) {
+          async close(sessionId, byUser = false) {
             await host.call(
               HOST_CALLS.appsClose,
-              { sessionId } satisfies AppsCloseRequest,
+              {
+                sessionId,
+                ...(byUser && { byUser }),
+              } satisfies AppsCloseRequest,
               { timeout: CALL_TIMEOUT_MS },
             );
           },

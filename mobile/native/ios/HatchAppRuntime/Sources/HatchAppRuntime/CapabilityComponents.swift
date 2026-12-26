@@ -19,7 +19,7 @@ extension NshAppView {
     /// factory runs only while `bridge`'s App holds the capability and the
     /// shell offers it, and renders an empty view otherwise. Every
     /// capability's components register through this, never directly.
-    func register(
+    public func register(
         component name: String, capability: String, bridge: HostBridge,
         _ make: @escaping @MainActor (NshComponentContext) -> any NshComponent
     ) {

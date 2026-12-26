@@ -87,21 +87,22 @@ final class RuntimePartsTests: XCTestCase {
 
     /// `supports` in an App's own engine and in its Desk widget's: a
     /// capability nothing answers for in an engine is not offered there.
-    func testAWidgetIsNotOfferedBackgroundTasks() async throws {
+    func testWhatAnAppAndItsWidgetAreOffered() async throws {
         let (package, directory) = try await package()
         var app = AppDescription(
             appId: "parts-probe", slug: "parts-probe", name: "Parts probe", runtime: "native",
             packageBuild: Int(package.info.build), deploymentId: "d1", rpcMethods: [:], hasData: false)
-        app.nativeGrants = NativeGrants.parse([["capability": "background-task", "params": [String: Any]()]])
+        app.nativeGrants = NativeGrants.parse(
+            ["background-task", "media"].map { ["capability": $0, "params": [String: Any]()] })
         let widget = try XCTUnwrap(WidgetSurface(widgetId: "today", placementId: "p1", width: 4, height: 3))
-        for (surface, offered) in [(nil, ["background-task"]), (widget, [])] as [(WidgetSurface?, [String])] {
+        for (surface, offered) in [(nil, ["background-task", "media"]), (widget, ["media"])] as [(WidgetSurface?, [String])] {
             let runner = try NativeAppRunner(
                 package: package, running: Self.running(package), app: app, route: "", widget: surface, instance: "https://hatch.example.test",
                 origin: XCTUnwrap(URL(string: "https://hatch.example.test")), token: "test", transport: NoNetwork(),
                 accountDirectory: directory, cacheRoot: directory, offered: HatchHost.shared.glance.offered,
                 consents: NativeConsentStore(directory: directory), shell: NativeAppRunner.Shell(
                     themeJSON: { nil }, unauthorized: {}, describe: { nil }, navigate: { _, _ in .unavailable }),
-                tasks: surface == nil ? HatchHost.shared.tasks : nil)
+                tasks: surface == nil ? HatchHost.shared.tasks : nil, media: HatchHost.shared.media)
             defer { runner.stop() }
             let answer = await runner.bridge.call("hatch.native.supports", [String: Any]())
             XCTAssertEqual(answer["capabilities"] as? [String], offered)

@@ -35,6 +35,7 @@ const config = {
   },
   name: 'To do',
   icon: 'icon.png',
+  native: ['alarm'],
   android: { applicationId: 'com.example.todo' },
 };
 const made = (change: object, now = new Date('2026-12-26T00:00:00Z')) => {

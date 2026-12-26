@@ -24,7 +24,7 @@ app: {
     'widget',
     'background-task',
     { id: 'health', params: { types: ['steps', 'sleep'] } },
-    { id: 'media', params: { capture: ['camera'] } },
+    'media',
   ],
 },
 ```
@@ -47,7 +47,7 @@ app: {
   and `app.native` in a web App.
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
-- Hatch's native iOS app offers `background-task`; on iOS 17 and later also
+- Hatch's native iOS app offers `background-task` and `media`; on iOS 17 and later also
   `widget` and `live-activity`, and on iOS 26 and later `alarm`. Its Android
   app offers `background-task`, `widget`, `live-activity` and `alarm`, and
   Hatch for Mac offers `menu-bar` and `fullscreen` ([below](#full-screen)). No
@@ -56,6 +56,8 @@ app: {
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
   [Home-screen widgets, Live Activities and the menu bar](glance.md).
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
+- `media` plays sound and video: [Sound and video](media.md). Recording
+  (`capture`) has no calls yet, so do not declare it.
 - `actions` goes with a list of them, `app.actions`: a deploy with that list
   but without the capability is refused. No client offers actions yet:
   [Actions in Siri and Shortcuts](app-actions.md).

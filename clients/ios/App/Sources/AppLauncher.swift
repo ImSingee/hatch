@@ -29,6 +29,7 @@ final class AppLauncher: AppSessionLauncher {
     /// An App that holds `widget` or `live-activity` called its backend.
     private let glanceActed: (String) -> Void
     private let tasks: BackgroundTaskCenter
+    private let media: AppMedia
     private let taps: GlanceTaps
     private let questions: ConsentQuestions
     private let consents: NativeConsentStore
@@ -54,13 +55,15 @@ final class AppLauncher: AppSessionLauncher {
     init(
         apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
         openLink: @escaping (URL) -> Bool, downloads: Downloads, offered: @escaping () -> Set<String>,
-        glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, taps: GlanceTaps,
+        glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, media: AppMedia,
+        taps: GlanceTaps,
         questions: ConsentQuestions, consents: NativeConsentStore, alarms: AlarmHost?,
         described: @escaping (AppDescription) async -> Void
     ) {
         self.downloads = downloads
         self.taps = taps
         self.tasks = tasks
+        self.media = media
         self.questions = questions
         self.consents = consents
         self.alarms = alarms
@@ -178,7 +181,7 @@ final class AppLauncher: AppSessionLauncher {
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
                 offered: offered(), consents: consents, shell: shell, report: events.widget,
                 acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
-                questions: questions, alarms: alarms)
+                questions: questions, alarms: alarms, media: media, inFront: events.inFront)
         } catch let failure as AppOpenFailure {
             throw failure
         } catch {

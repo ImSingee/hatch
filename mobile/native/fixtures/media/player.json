@@ -1,0 +1,1458 @@
+{
+  "about": "The player (docs/media.md). `read`: what `hatch.native.media.play` takes of its arguments, by the App `podcasts` on https://hatch.example: where it begins, or the code it is refused with (`copies`: the queue is the one item that many times, with the ids 1, 2, …; characters are Unicode code points). `moves`: a queue of three items of 1800 seconds each, its state before, what is done (`to`: the argument of `seek` and `setRate`; `itemEnded` and `itemFailed` come from the player), and the state right after, before the device has loaded anything. `ends`: `owner` plays its queue, then `event`: what becomes of the playback, of `last` (`deleted`: also the artwork) and which `error` the App is told; `checksSession`: the client's one shared check of the session is asked for, which alone may end it.",
+  "read": [
+    {
+      "name": "one item",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          }
+        ]
+      },
+      "expected": {
+        "index": 0,
+        "seconds": 0,
+        "rate": 1
+      }
+    },
+    {
+      "name": "a place to start",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          },
+          {
+            "id": "42",
+            "path": "/42.m4a",
+            "title": "Episode 42"
+          }
+        ],
+        "start": {
+          "id": "42",
+          "seconds": 312.5
+        },
+        "rate": 1.5
+      },
+      "expected": {
+        "index": 1,
+        "seconds": 312.5,
+        "rate": 1.5
+      }
+    },
+    {
+      "name": "a start with seconds alone is in the first item",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          },
+          {
+            "id": "42",
+            "path": "/42.m4a",
+            "title": "Episode 42"
+          }
+        ],
+        "start": {
+          "seconds": 30
+        }
+      },
+      "expected": {
+        "index": 0,
+        "seconds": 30,
+        "rate": 1
+      }
+    },
+    {
+      "name": "a start with an item alone",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          },
+          {
+            "id": "42",
+            "path": "/42.m4a",
+            "title": "Episode 42"
+          }
+        ],
+        "start": {
+          "id": "42"
+        }
+      },
+      "expected": {
+        "index": 1,
+        "seconds": 0,
+        "rate": 1
+      }
+    },
+    {
+      "name": "everything an item may say",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "url": "https://cdn.example/41.mp4",
+            "title": "Episode 41",
+            "artist": "Garden notes",
+            "album": "Spring",
+            "artwork": "/covers/41.jpg",
+            "kind": "video",
+            "seconds": 1800
+          }
+        ]
+      },
+      "expected": {
+        "index": 0,
+        "seconds": 0,
+        "rate": 1
+      }
+    },
+    {
+      "name": "the slowest rate",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          }
+        ],
+        "rate": 0.5
+      },
+      "expected": {
+        "index": 0,
+        "seconds": 0,
+        "rate": 0.5
+      }
+    },
+    {
+      "name": "the fastest rate",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          }
+        ],
+        "rate": 2
+      },
+      "expected": {
+        "index": 0,
+        "seconds": 0,
+        "rate": 2
+      }
+    },
+    {
+      "name": "a member it does not know",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41",
+            "chapter": 3
+          }
+        ],
+        "shuffle": true
+      },
+      "expected": {
+        "index": 0,
+        "seconds": 0,
+        "rate": 1
+      }
+    },
+    {
+      "name": "no items",
+      "args": {
+        "items": []
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "no list",
+      "args": {},
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "an item without an id",
+      "args": {
+        "items": [
+          {
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "an empty id",
+      "args": {
+        "items": [
+          {
+            "id": "",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "an id twice",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          },
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "no title",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a"
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "an empty title",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": ""
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "neither path nor url",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "title": "Episode 41"
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "both path and url",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41",
+            "url": "https://cdn.example/41.m4a"
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "a kind there is not",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41",
+            "kind": "image"
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "a length below zero",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41",
+            "seconds": -1
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "a refused path",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/../rpc",
+            "title": "Episode 41"
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "a refused path further on",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          },
+          {
+            "id": "42",
+            "path": "/%2e%2e/rpc",
+            "title": "Episode 41"
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "a refused address",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "title": "Episode 41",
+            "url": "http://cdn.example/41.m4a"
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "refused artwork",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41",
+            "artwork": "/..%2fx.jpg"
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "a start at an item there is not",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          }
+        ],
+        "start": {
+          "id": "42"
+        }
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "a start below zero",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          }
+        ],
+        "start": {
+          "seconds": -1
+        }
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "too slow",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          }
+        ],
+        "rate": 0.4
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "too fast",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          }
+        ],
+        "rate": 2.1
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "a rate that is no number",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          }
+        ],
+        "rate": true
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "HLS",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/live.m3u8",
+            "title": "Episode 41"
+          }
+        ]
+      },
+      "expected": "unsupported_source"
+    },
+    {
+      "name": "HLS behind a query, in capitals",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/live.M3U8?v=1",
+            "title": "Episode 41"
+          }
+        ]
+      },
+      "expected": "unsupported_source"
+    },
+    {
+      "name": "public HLS",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "title": "Episode 41",
+            "url": "https://cdn.example/live.m3u8"
+          }
+        ]
+      },
+      "expected": "unsupported_source"
+    },
+    {
+      "name": "a file that only mentions HLS",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/file?name=live.m3u8",
+            "title": "Episode 41"
+          }
+        ]
+      },
+      "expected": {
+        "index": 0,
+        "seconds": 0,
+        "rate": 1
+      }
+    },
+    {
+      "name": "100 items",
+      "copies": 100,
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          }
+        ]
+      },
+      "expected": {
+        "index": 0,
+        "seconds": 0,
+        "rate": 1
+      }
+    },
+    {
+      "name": "101 items",
+      "copies": 101,
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "a title of 200 characters, each two UTF-16 units",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧"
+          }
+        ]
+      },
+      "expected": {
+        "index": 0,
+        "seconds": 0,
+        "rate": 1
+      }
+    },
+    {
+      "name": "a title of 201 characters, each two UTF-16 units",
+      "args": {
+        "items": [
+          {
+            "id": "41",
+            "path": "/41.m4a",
+            "title": "🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧"
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    },
+    {
+      "name": "an id of 200 characters, each two UTF-16 units",
+      "args": {
+        "items": [
+          {
+            "id": "🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          }
+        ]
+      },
+      "expected": {
+        "index": 0,
+        "seconds": 0,
+        "rate": 1
+      }
+    },
+    {
+      "name": "an id of 201 characters, each two UTF-16 units",
+      "args": {
+        "items": [
+          {
+            "id": "🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧🎧",
+            "path": "/41.m4a",
+            "title": "Episode 41"
+          }
+        ]
+      },
+      "expected": "invalid_argument"
+    }
+  ],
+  "moves": [
+    {
+      "name": "next",
+      "before": {
+        "status": "playing",
+        "index": 0,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      },
+      "do": "next",
+      "expected": {
+        "status": "loading",
+        "index": 1,
+        "seconds": 0,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "next keeps a pause",
+      "before": {
+        "status": "paused",
+        "index": 0,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      },
+      "do": "next",
+      "expected": {
+        "status": "paused",
+        "index": 1,
+        "seconds": 0,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "next at the last item does nothing",
+      "before": {
+        "status": "playing",
+        "index": 2,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      },
+      "do": "next",
+      "expected": {
+        "status": "playing",
+        "index": 2,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "next leaves a failed item",
+      "before": {
+        "status": "failed",
+        "index": 0,
+        "seconds": 50,
+        "rate": 1,
+        "error": "not_found"
+      },
+      "do": "next",
+      "expected": {
+        "status": "loading",
+        "index": 1,
+        "seconds": 0,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "previous goes to the start of the item",
+      "before": {
+        "status": "playing",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      },
+      "do": "previous",
+      "expected": {
+        "status": "playing",
+        "index": 1,
+        "seconds": 0,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "previous after exactly 3 seconds",
+      "before": {
+        "status": "playing",
+        "index": 1,
+        "seconds": 3,
+        "rate": 1,
+        "error": null
+      },
+      "do": "previous",
+      "expected": {
+        "status": "loading",
+        "index": 0,
+        "seconds": 0,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "previous just after 3 seconds",
+      "before": {
+        "status": "playing",
+        "index": 1,
+        "seconds": 3.1,
+        "rate": 1,
+        "error": null
+      },
+      "do": "previous",
+      "expected": {
+        "status": "playing",
+        "index": 1,
+        "seconds": 0,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "previous keeps a pause",
+      "before": {
+        "status": "paused",
+        "index": 1,
+        "seconds": 1,
+        "rate": 1,
+        "error": null
+      },
+      "do": "previous",
+      "expected": {
+        "status": "paused",
+        "index": 0,
+        "seconds": 0,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "previous at the first item goes to its start",
+      "before": {
+        "status": "playing",
+        "index": 0,
+        "seconds": 2,
+        "rate": 1,
+        "error": null
+      },
+      "do": "previous",
+      "expected": {
+        "status": "playing",
+        "index": 0,
+        "seconds": 0,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "previous leaves a failed item",
+      "before": {
+        "status": "failed",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": "network"
+      },
+      "do": "previous",
+      "expected": {
+        "status": "loading",
+        "index": 0,
+        "seconds": 0,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "previous at a failed first item tries it again",
+      "before": {
+        "status": "failed",
+        "index": 0,
+        "seconds": 50,
+        "rate": 1,
+        "error": "network"
+      },
+      "do": "previous",
+      "expected": {
+        "status": "loading",
+        "index": 0,
+        "seconds": 0,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "previous after the end plays the last item again",
+      "before": {
+        "status": "ended",
+        "index": 2,
+        "seconds": 1800,
+        "rate": 1,
+        "error": null
+      },
+      "do": "previous",
+      "expected": {
+        "status": "loading",
+        "index": 2,
+        "seconds": 0,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "pause",
+      "before": {
+        "status": "playing",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      },
+      "do": "pause",
+      "expected": {
+        "status": "paused",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "pause while it loads",
+      "before": {
+        "status": "loading",
+        "index": 1,
+        "seconds": 0,
+        "rate": 1,
+        "error": null
+      },
+      "do": "pause",
+      "expected": {
+        "status": "paused",
+        "index": 1,
+        "seconds": 0,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "pause after the end does nothing",
+      "before": {
+        "status": "ended",
+        "index": 2,
+        "seconds": 1800,
+        "rate": 1,
+        "error": null
+      },
+      "do": "pause",
+      "expected": {
+        "status": "ended",
+        "index": 2,
+        "seconds": 1800,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "pause of a failed item does nothing",
+      "before": {
+        "status": "failed",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": "network"
+      },
+      "do": "pause",
+      "expected": {
+        "status": "failed",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": "network"
+      }
+    },
+    {
+      "name": "resume",
+      "before": {
+        "status": "paused",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      },
+      "do": "resume",
+      "expected": {
+        "status": "loading",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "resume while it plays does nothing",
+      "before": {
+        "status": "playing",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      },
+      "do": "resume",
+      "expected": {
+        "status": "playing",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "resume of a failed item tries again from there",
+      "before": {
+        "status": "failed",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": "network"
+      },
+      "do": "resume",
+      "expected": {
+        "status": "loading",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "resume after the end begins the queue anew",
+      "before": {
+        "status": "ended",
+        "index": 2,
+        "seconds": 1800,
+        "rate": 1,
+        "error": null
+      },
+      "do": "resume",
+      "expected": {
+        "status": "loading",
+        "index": 0,
+        "seconds": 0,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "seek",
+      "before": {
+        "status": "playing",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      },
+      "do": "seek",
+      "to": 90,
+      "expected": {
+        "status": "playing",
+        "index": 1,
+        "seconds": 90,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "seek keeps a pause",
+      "before": {
+        "status": "paused",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      },
+      "do": "seek",
+      "to": 90,
+      "expected": {
+        "status": "paused",
+        "index": 1,
+        "seconds": 90,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "seek past the end goes to the end",
+      "before": {
+        "status": "paused",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      },
+      "do": "seek",
+      "to": 99999,
+      "expected": {
+        "status": "paused",
+        "index": 1,
+        "seconds": 1800,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "seek after the end is a pause there",
+      "before": {
+        "status": "ended",
+        "index": 2,
+        "seconds": 1800,
+        "rate": 1,
+        "error": null
+      },
+      "do": "seek",
+      "to": 90,
+      "expected": {
+        "status": "paused",
+        "index": 2,
+        "seconds": 90,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "seek in a failed item is where it tries again",
+      "before": {
+        "status": "failed",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": "network"
+      },
+      "do": "seek",
+      "to": 90,
+      "expected": {
+        "status": "failed",
+        "index": 1,
+        "seconds": 90,
+        "rate": 1,
+        "error": "network"
+      }
+    },
+    {
+      "name": "a rate",
+      "before": {
+        "status": "playing",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      },
+      "do": "setRate",
+      "to": 1.5,
+      "expected": {
+        "status": "playing",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1.5,
+        "error": null
+      }
+    },
+    {
+      "name": "a rate does not end a pause",
+      "before": {
+        "status": "paused",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      },
+      "do": "setRate",
+      "to": 1.5,
+      "expected": {
+        "status": "paused",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1.5,
+        "error": null
+      }
+    },
+    {
+      "name": "an item ends",
+      "before": {
+        "status": "playing",
+        "index": 0,
+        "seconds": 1800,
+        "rate": 1.5,
+        "error": null
+      },
+      "do": "itemEnded",
+      "expected": {
+        "status": "loading",
+        "index": 1,
+        "seconds": 0,
+        "rate": 1.5,
+        "error": null
+      }
+    },
+    {
+      "name": "the last item ends",
+      "before": {
+        "status": "playing",
+        "index": 2,
+        "seconds": 1800,
+        "rate": 1,
+        "error": null
+      },
+      "do": "itemEnded",
+      "expected": {
+        "status": "ended",
+        "index": 2,
+        "seconds": 1800,
+        "rate": 1,
+        "error": null
+      }
+    },
+    {
+      "name": "an item fails and the queue stays there",
+      "before": {
+        "status": "playing",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": null
+      },
+      "do": "itemFailed",
+      "error": "network",
+      "expected": {
+        "status": "failed",
+        "index": 1,
+        "seconds": 50,
+        "rate": 1,
+        "error": "network"
+      }
+    }
+  ],
+  "owner": {
+    "instance": "https://hatch.example",
+    "account": "ada",
+    "app": "podcasts"
+  },
+  "ends": [
+    {
+      "name": "the App goes off screen",
+      "event": {
+        "kind": "offScreen",
+        "instance": "https://hatch.example",
+        "account": "ada",
+        "app": "podcasts"
+      },
+      "expected": {
+        "playback": "goes on",
+        "last": "kept"
+      }
+    },
+    {
+      "name": "the App's engine ends in the background",
+      "event": {
+        "kind": "engineEnded",
+        "instance": "https://hatch.example",
+        "account": "ada",
+        "app": "podcasts"
+      },
+      "expected": {
+        "playback": "goes on",
+        "last": "kept"
+      }
+    },
+    {
+      "name": "the user closes the App",
+      "event": {
+        "kind": "appClosed",
+        "instance": "https://hatch.example",
+        "account": "ada",
+        "app": "podcasts"
+      },
+      "expected": {
+        "playback": "stops",
+        "last": "kept"
+      }
+    },
+    {
+      "name": "the user closes another App",
+      "event": {
+        "kind": "appClosed",
+        "instance": "https://hatch.example",
+        "account": "ada",
+        "app": "notes"
+      },
+      "expected": {
+        "playback": "goes on",
+        "last": "kept"
+      }
+    },
+    {
+      "name": "the user closes the App of another instance with the same id",
+      "event": {
+        "kind": "appClosed",
+        "instance": "https://other.example",
+        "account": "ada",
+        "app": "podcasts"
+      },
+      "expected": {
+        "playback": "goes on",
+        "last": "kept"
+      }
+    },
+    {
+      "name": "another App plays",
+      "event": {
+        "kind": "played",
+        "instance": "https://hatch.example",
+        "account": "ada",
+        "app": "notes"
+      },
+      "expected": {
+        "playback": "stops",
+        "last": "kept",
+        "error": "replaced"
+      }
+    },
+    {
+      "name": "the same App on another instance plays",
+      "event": {
+        "kind": "played",
+        "instance": "https://other.example",
+        "account": "ada",
+        "app": "podcasts"
+      },
+      "expected": {
+        "playback": "stops",
+        "last": "kept",
+        "error": "replaced"
+      }
+    },
+    {
+      "name": "sign-out",
+      "event": {
+        "kind": "signedOut",
+        "instance": "https://hatch.example",
+        "account": "ada"
+      },
+      "expected": {
+        "playback": "stops",
+        "last": "deleted"
+      }
+    },
+    {
+      "name": "sign-out of another instance",
+      "event": {
+        "kind": "signedOut",
+        "instance": "https://other.example",
+        "account": "ada"
+      },
+      "expected": {
+        "playback": "goes on",
+        "last": "kept"
+      }
+    },
+    {
+      "name": "sign-out of another account",
+      "event": {
+        "kind": "signedOut",
+        "instance": "https://hatch.example",
+        "account": "bob"
+      },
+      "expected": {
+        "playback": "goes on",
+        "last": "kept"
+      }
+    },
+    {
+      "name": "the session has ended",
+      "event": {
+        "kind": "sessionEnded",
+        "instance": "https://hatch.example",
+        "account": "ada"
+      },
+      "expected": {
+        "playback": "stops",
+        "last": "deleted"
+      }
+    },
+    {
+      "name": "the session on another instance has ended",
+      "event": {
+        "kind": "sessionEnded",
+        "instance": "https://other.example",
+        "account": "ada"
+      },
+      "expected": {
+        "playback": "goes on",
+        "last": "kept"
+      }
+    },
+    {
+      "name": "the grant is gone",
+      "event": {
+        "kind": "notAllowed",
+        "instance": "https://hatch.example",
+        "account": "ada",
+        "app": "podcasts"
+      },
+      "expected": {
+        "playback": "stops",
+        "last": "deleted"
+      }
+    },
+    {
+      "name": "another App's grant is gone",
+      "event": {
+        "kind": "notAllowed",
+        "instance": "https://hatch.example",
+        "account": "ada",
+        "app": "notes"
+      },
+      "expected": {
+        "playback": "goes on",
+        "last": "kept"
+      }
+    },
+    {
+      "name": "the instance cannot say whether the grant is there",
+      "event": {
+        "kind": "grantUnknown",
+        "instance": "https://hatch.example",
+        "account": "ada",
+        "app": "podcasts"
+      },
+      "expected": {
+        "playback": "goes on",
+        "last": "kept"
+      }
+    },
+    {
+      "name": "the file is answered with 401",
+      "event": {
+        "kind": "answered",
+        "status": 401
+      },
+      "expected": {
+        "playback": "item fails",
+        "last": "kept",
+        "error": "unauthorized",
+        "checksSession": true
+      }
+    },
+    {
+      "name": "the file is answered with 403",
+      "event": {
+        "kind": "answered",
+        "status": 403
+      },
+      "expected": {
+        "playback": "item fails",
+        "last": "kept",
+        "error": "not_allowed"
+      }
+    },
+    {
+      "name": "the file is answered with 404",
+      "event": {
+        "kind": "answered",
+        "status": 404
+      },
+      "expected": {
+        "playback": "item fails",
+        "last": "kept",
+        "error": "not_found"
+      }
+    },
+    {
+      "name": "the file is answered with 410",
+      "event": {
+        "kind": "answered",
+        "status": 410
+      },
+      "expected": {
+        "playback": "item fails",
+        "last": "kept",
+        "error": "not_found"
+      }
+    },
+    {
+      "name": "the file is answered with 500",
+      "event": {
+        "kind": "answered",
+        "status": 500
+      },
+      "expected": {
+        "playback": "item fails",
+        "last": "kept",
+        "error": "unavailable"
+      }
+    },
+    {
+      "name": "the file is answered with 418",
+      "event": {
+        "kind": "answered",
+        "status": 418
+      },
+      "expected": {
+        "playback": "item fails",
+        "last": "kept",
+        "error": "failed"
+      }
+    },
+    {
+      "name": "a redirect that is refused",
+      "event": {
+        "kind": "redirectRefused"
+      },
+      "expected": {
+        "playback": "item fails",
+        "last": "kept",
+        "error": "not_allowed"
+      }
+    },
+    {
+      "name": "no answer, also after the one retry",
+      "event": {
+        "kind": "noAnswer"
+      },
+      "expected": {
+        "playback": "item fails",
+        "last": "kept",
+        "error": "network"
+      }
+    },
+    {
+      "name": "the device cannot play the file",
+      "event": {
+        "kind": "notPlayable"
+      },
+      "expected": {
+        "playback": "item fails",
+        "last": "kept",
+        "error": "unsupported_source"
+      }
+    },
+    {
+      "name": "a new deployment",
+      "event": {
+        "kind": "deployed",
+        "instance": "https://hatch.example",
+        "account": "ada",
+        "app": "podcasts"
+      },
+      "expected": {
+        "playback": "goes on",
+        "last": "kept"
+      }
+    }
+  ]
+}

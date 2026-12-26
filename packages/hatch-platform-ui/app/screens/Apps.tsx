@@ -99,8 +99,9 @@ export type AppActions = {
   state: AppsState;
   open: (app: AppSummary) => void;
   /** Resolves whether the App closed: when the host could not close it,
-   * it runs as before, and the user was told. */
-  close: (app: AppSummary) => Promise<boolean>;
+   * it runs as before, and the user was told. Not `byUser`: it is about to
+   * start again. */
+  close: (app: AppSummary, byUser?: boolean) => Promise<boolean>;
   /** Starts the App afresh at `route` (`''` its home), as its live build:
    * closed, then opened. One the host could not close runs as before. */
   reload: (app: AppSummary, route?: string) => Promise<void>;
@@ -299,8 +300,8 @@ export function appActions(
   ctx: Pick<Ctx, 'host' | 'instance'>,
   state: AppsState,
 ): AppActions {
-  const close = (app: AppSummary) =>
-    state.close(app).then(
+  const close = (app: AppSummary, byUser?: boolean) =>
+    state.close(app, byUser).then(
       () => true,
       (error) => {
         if (!isCancelled(error))
@@ -313,7 +314,7 @@ export function appActions(
     open: (app) => state.open(app),
     close,
     reload: async (app, route = '') => {
-      const closed = close(app);
+      const closed = close(app, false);
       // At once, so the App shows as opening. It waits for the close, and
       // gives way when the host could not close the App.
       state.open(app, route, async () => {

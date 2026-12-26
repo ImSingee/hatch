@@ -462,7 +462,12 @@ export type AppsAttachRequest = { sessionId: string; viewId: string };
 export type AppsAttachResponse = { attached: boolean };
 /** `apps.close`: ends an App session; ending one that has ended already
  * changes nothing. */
-export type AppsCloseRequest = { sessionId: string };
+export type AppsCloseRequest = {
+  sessionId: string;
+  /** 1.19: the user closes the App, so what it plays stops too. Left out
+   * for any other end, as when the App starts again. */
+  byUser?: true;
+};
 /** Why an App session ended. Hosts may send others: the UI reads a reason
  * it does not know as `closed` (`readAppsClosed`). */
 export type AppsClosedReason =
