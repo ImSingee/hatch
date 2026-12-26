@@ -127,8 +127,8 @@ public enum HostContract {
         case theme
         case language
         case licenses
-        /// What the device's user allowed the Apps. This host asks for nothing
-        /// yet.
+        /// What the device's user allowed the Apps, where the host offers
+        /// them a capability that needs it.
         case consents
         case instances
         case instancesChoose = "instances.choose"
