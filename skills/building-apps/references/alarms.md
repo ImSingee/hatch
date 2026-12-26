@@ -101,8 +101,8 @@ Tell the user of these where the App is meant to wake them:
 
 - The phone was off, or restarted by itself, for an update at night for
   example. An Android phone rings no alarm that is due before it is unlocked
-  for the first time. On an iPhone one that came due while it was off may
-  keep later ones from showing until Hatch is opened.
+  for the first time. An iPhone rings one that came due while it was off
+  late, once it is on.
 - On Android: Hatch was force-stopped in the phone's settings, or by a
   battery saver, and not opened since; notifications are off for Hatch; or Do
   Not Disturb is on without alarms.

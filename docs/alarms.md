@@ -173,9 +173,6 @@ so the title starts with the App's: "Notes: Tea is ready".
   into another zone.
 - Apple names no number for how many alarms an app may have; the Simulator
   took 1000. Where the system takes no more, `set` answers `too_many`.
-- The system lets one ring until the user stops it. The client ends one that
-  has rung for more than 10 minutes, when it next compares, which needs it to
-  run: see the restart below.
 - As the client starts or comes to the front, and whenever the system says
   that its alarms or the permission changed, the client compares: an alarm
   the system misses is set again, and one that is not in the record goes.
@@ -197,8 +194,8 @@ device has not been tried, nor how it sounds:
   it there, and only locks a phone in use.
 - Of two that ring, the second shows once the first was stopped.
 - All that wait outlive a restart. One that comes due while the device is
-  off, or that rang as it went off, counts as ringing afterwards, but shows
-  nowhere, and no later alarm shows until it is ended. That is why the client
-  ends it.
+  off, or that rang as it went off, rings once it is on. The Simulator's
+  scheduler (`dasd`) often hangs after a start: until it answers, or is
+  ended, neither that alarm nor a later one shows.
 - A moment that has passed is refused. A time of day that has passed today is
   taken for tomorrow.

@@ -45,12 +45,9 @@ public protocol AlarmSystem: AnyObject {
     func ready(asking: Bool) async -> AlarmReadiness
 }
 
-public enum AlarmPhase: Equatable, Sendable {
+public enum AlarmPhase: Sendable {
     case waiting
-    /// Since this moment, in Unix milliseconds.
-    case ringing(since: Int)
-
-    public var isRinging: Bool { self != .waiting }
+    case ringing
 }
 
 public enum AlarmOutcome: Sendable {
@@ -75,10 +72,6 @@ public final class AlarmHost {
     /// Of all Apps and instances. Apple gives no number for what the system
     /// takes: beyond that, `AlarmOutcome.full` says so.
     public static let perDevice = 200
-    /// How long one rings, in milliseconds. The system lets it ring until the
-    /// user stops it, which they cannot where it rang as the device
-    /// restarted: iOS then shows neither it nor any alarm after it.
-    static let ringing = 10 * 60_000
 
     /// What the app tells it.
     public struct Shell {
@@ -242,7 +235,7 @@ public final class AlarmHost {
             }
             // Whatever becomes of the rest.
             let held = held()
-            for ringing in alarm.all where held?[ringing]?.isRinging == true { system.silence(ringing) }
+            for ringing in alarm.all where held?[ringing] == .ringing { system.silence(ringing) }
             do {
                 try save(kept.filter { !$0.isFor(appId, id) }, of: account)
             } catch {
@@ -330,15 +323,7 @@ public final class AlarmHost {
     }
 
     private func compare() async {
-        guard var held = held() else { return }
-        let over = held.filter {
-            if case .ringing(let since) = $0.value { shell.now() - since > Self.ringing } else { false }
-        }
-        if !over.isEmpty {
-            over.keys.forEach(system.silence)
-            guard let left = self.held() else { return }
-            held = left
-        }
+        guard let held = held() else { return }
         if unread?.isEmpty == true {
             let known = Set(books.values.joined().flatMap(\.all))
             for id in held.keys where !known.contains(id) { system.cancel(id) }
@@ -348,7 +333,7 @@ public final class AlarmHost {
             let left = kept.compactMap { alarm -> KeptAlarm? in
                 var alarm = alarm
                 for id in alarm.before where held[id] == .waiting { system.cancel(id) }
-                alarm.before.removeAll { held[$0]?.isRinging != true }
+                alarm.before.removeAll { held[$0] != .ringing }
                 let settled = alarm.record.settle(now: shell.now(), zone: shell.zone())
                 if let next = settled.keeps {
                     alarm.record = next
@@ -357,7 +342,7 @@ public final class AlarmHost {
                 }
                 // Over: kept while it can still be ended. The system may be
                 // about to ring one that is only just due.
-                if held[alarm.system]?.isRinging == true || !alarm.before.isEmpty { return alarm }
+                if held[alarm.system] == .ringing || !alarm.before.isEmpty { return alarm }
                 if settled.rings, held[alarm.system] != nil { return alarm }
                 if held[alarm.system] != nil { system.cancel(alarm.system) }
                 return nil
@@ -398,7 +383,7 @@ public final class AlarmHost {
             (books[account] ?? []).map {
                 guard $0.system == alarm.system else { return $0 }
                 var alarm = $0
-                alarm.before.removeAll { held[$0]?.isRinging != true }
+                alarm.before.removeAll { held[$0] != .ringing }
                 return alarm
             }, of: account)
     }

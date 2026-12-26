@@ -25,11 +25,7 @@ final class SystemAlarms: AlarmSystem {
 
     func held() throws -> [UUID: AlarmPhase] {
         Dictionary(
-            try manager.alarms.map { alarm in
-                guard alarm.state == .alerting else { return (alarm.id, .waiting) }
-                let since = Self.due(alarm.schedule, by: Date(), in: .autoupdatingCurrent)
-                return (alarm.id, .ringing(since: Int(since.timeIntervalSince1970 * 1000)))
-            }, uniquingKeysWith: { $1 })
+            try manager.alarms.map { ($0.id, $0.state == .alerting ? .ringing : .waiting) }, uniquingKeysWith: { $1 })
     }
 
     func set(_ id: UUID, _ alarm: KeptAlarm, of account: DeviceAccount) async -> AlarmOutcome {
@@ -76,7 +72,7 @@ final class SystemAlarms: AlarmSystem {
     }
 
     func silence(_ id: UUID) {
-        guard (try? held())?[id]?.isRinging == true else { return }
+        guard (try? held()[id]) == .ringing else { return }
         do {
             try manager.stop(id: id)
         } catch {
@@ -113,18 +109,6 @@ final class SystemAlarms: AlarmSystem {
             .init(
                 time: .init(hour: hour, minute: minute),
                 repeats: alarm.weekdays.map { .weekly($0.map { days[$0 - 1] }) } ?? .never))
-    }
-
-    /// When one that rings at `now` came due: the system does not say.
-    static func due(_ schedule: AlarmKit.Alarm.Schedule?, by now: Date, in calendar: Calendar) -> Date {
-        switch schedule {
-        case .fixed(let date): return date
-        case .relative(let relative):
-            let time = DateComponents(hour: relative.time.hour, minute: relative.time.minute, second: 0)
-            // The day does not matter: it rings, so its day came.
-            return calendar.nextDate(after: now, matching: time, matchingPolicy: .nextTime, direction: .backward) ?? now
-        default: return now
-        }
     }
 
     /// `text` as it is: never looked up as one of the app's own words, nor

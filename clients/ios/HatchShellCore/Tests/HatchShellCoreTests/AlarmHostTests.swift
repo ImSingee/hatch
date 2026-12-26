@@ -21,7 +21,6 @@ final class AlarmHostTests: XCTestCase {
         /// Set where the system would have asked the user by itself.
         var askedByItself = false
         private(set) var given: [UUID] = []
-        var now: () -> Int = { 0 }
 
         func held() throws -> [UUID: AlarmPhase] {
             if silent { throw URLError(.unknown) }
@@ -44,15 +43,15 @@ final class AlarmHostTests: XCTestCase {
             return state
         }
 
-        /// What the user sees of those that ring, or wait, in order.
-        func titles(ringing: Bool = false) -> [String] {
-            alarms.values.filter { $0.phase.isRinging == ringing }.map(\.alarm.title).sorted()
+        /// What the user sees of `phase`, in order.
+        func titles(_ phase: AlarmPhase = .waiting) -> [String] {
+            alarms.values.filter { $0.phase == phase }.map(\.alarm.title).sorted()
         }
         func ring(_ title: String) {
-            for (id, value) in alarms where value.alarm.title == title { alarms[id]?.phase = .ringing(since: now()) }
+            for (id, value) in alarms where value.alarm.title == title { alarms[id]?.phase = .ringing }
         }
         /// The user stops what rings.
-        func stop() { for (id, value) in alarms where value.phase.isRinging { silence(id) } }
+        func stop() { for (id, value) in alarms where value.phase == .ringing { silence(id) } }
     }
 
     private static let minute = 60_000
@@ -70,7 +69,6 @@ final class AlarmHostTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("alarms-\(UUID().uuidString)")
         directories = InstanceDirectories(support: root, caches: root.appendingPathComponent("caches"))
         system = System()
-        system.now = { [unowned self] in time }
         session = ("token-1", HostUser(id: "u1", name: "Avery", email: nil))
     }
 
@@ -137,28 +135,6 @@ final class AlarmHostTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: yes ? 0o600 : 0], ofItemAtPath: file().path)
     }
 
-    /// One that rings across a restart shows nowhere on iOS, and keeps every
-    /// later alarm from showing.
-    func testARingingThatNobodyEndsIsOver() async throws {
-        let host = host()
-        try await set(host, at("tea", 1))
-        try await set(host, daily("wake"))
-        time += Self.minute
-        system.ring("Notes: tea")
-        system.ring("Notes: wake")
-        // Set anew, the one that rings goes on beside it.
-        try await set(host, daily("wake"))
-        time += 9 * Self.minute
-        await self.host().settle()
-        XCTAssertEqual(system.titles(ringing: true), ["Notes: tea", "Notes: wake"])
-        time += 2 * Self.minute
-        await self.host().settle()
-        XCTAssertEqual(system.titles(ringing: true), [])
-        XCTAssertEqual(system.titles(), ["Notes: wake"])
-        let left = await ids(self.host())
-        XCTAssertEqual(left, ["wake"])
-    }
-
     // MARK: - Setting
 
     func testAnAlarmIsKeptAndSetAgainOnlyWhereTheSystemLostIt() async throws {
@@ -190,9 +166,9 @@ final class AlarmHostTests: XCTestCase {
         await host.settle()
         XCTAssertEqual(system.titles(), ["Notes: tea", "Notes: wake"])
         system.ring("Notes: tea")
-        time += 5 * Self.minute
+        time += 30 * Self.minute
         await host.settle()
-        XCTAssertEqual(system.titles(ringing: true), ["Notes: tea"])
+        XCTAssertEqual(system.titles(.ringing), ["Notes: tea"])
         system.stop()
         await host.settle()
         XCTAssertFalse(try String(contentsOf: file(), encoding: .utf8).contains("tea"))
@@ -236,12 +212,12 @@ final class AlarmHostTests: XCTestCase {
             system.ring("Notes: wake")
             try await set(host, daily("wake"))
             try await set(host, daily("wake"))
-            XCTAssertEqual(system.titles(ringing: true), ["Notes: wake"], name)
+            XCTAssertEqual(system.titles(.ringing), ["Notes: wake"], name)
             XCTAssertEqual(system.titles(), ["Notes: wake"], name)
             // Also by a run of the app that did not see it start.
             let next = self.host()
             await next.settle()
-            XCTAssertEqual(system.titles(ringing: true), ["Notes: wake"], name)
+            XCTAssertEqual(system.titles(.ringing), ["Notes: wake"], name)
             try await end(next)
             XCTAssertTrue(system.alarms.isEmpty, name)
         }
@@ -296,7 +272,7 @@ final class AlarmHostTests: XCTestCase {
         system.ring("Notes: tea")
         let unremoved = await code { try await host.remove(self.avery, "notes", "tea") }
         XCTAssertEqual(unremoved, "internal")
-        XCTAssertEqual(system.titles(ringing: true), [])
+        XCTAssertEqual(system.titles(.ringing), [])
         try lock(avery, 0o700)
         for host in [host, self.host()] {
             let list = await host.list(avery, "notes")
