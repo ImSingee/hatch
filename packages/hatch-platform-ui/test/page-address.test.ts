@@ -46,6 +46,8 @@ vi.mock('../app/host/browser', () => ({
 
 let path: ScreenPath;
 const opened: string[] = [];
+/** What a step within the page that shows names. */
+const within: string[] = [];
 
 /** Something else shows. */
 async function show(next: ScreenPath, wait = 1) {
@@ -67,12 +69,15 @@ async function start(address: string, shows: ScreenPath) {
   page.entries = [ORIGIN + address];
   page.at = 0;
   page.effects = [];
-  opened.length = 0;
+  opened.length = within.length = 0;
   path = shows;
   const made = pageAddress(ORIGIN)!;
   made.follow(
     () => path,
-    (to) => opened.push(to),
+    (to, inside) => {
+      opened.push(to);
+      if (inside) within.push(to);
+    },
   );
   await vi.advanceTimersByTimeAsync(1);
   return made;
@@ -136,6 +141,39 @@ it('waits for what an entry names before it corrects it', async () => {
   // The chat is gone.
   await show('/agent');
   expect([page.at, history()]).toEqual([0, ['/agent', '/apps']]);
+});
+
+it('adds no entry for an App that is renamed while it shows', async () => {
+  const app = (path: string, of = 'app:a1') => ({ path, of });
+  await start('/apps', '/apps');
+  await show(app('/app/a#day/2'));
+  await show(app('/app/b#day/2'), 1000);
+  expect(history()).toEqual(['/apps', '/app/b#day/2']);
+  // Its details are another page, and so is another App.
+  await show(app('/app/b/manage', 'details:a1'));
+  await show(app('/app/c', 'app:a2'));
+  await show('/apps');
+  await show(app('/app/d', 'app:a2'));
+  expect(history()).toEqual([
+    '/apps',
+    '/app/b#day/2',
+    '/app/b/manage',
+    '/app/c',
+    '/apps',
+    '/app/d',
+  ]);
+});
+
+it('tells a step within the App that shows from one that leads to it', async () => {
+  const app = (path: string) => ({ path, of: 'app:a1' });
+  await start('/app/a#b', app('/app/a#b'));
+  page.moved({ url: `${ORIGIN}/app/a` });
+  expect([opened, within]).toEqual([['/app/a'], ['/app/a']]);
+  await show('/agent');
+  page.moved({ url: `${ORIGIN}/app/a` });
+  await show(undefined);
+  page.moved({ url: `${ORIGIN}/app/a` });
+  expect([opened.length, within.length]).toEqual([3, 1]);
 });
 
 it('follows an App that changes its route all the time, but seldom', async () => {

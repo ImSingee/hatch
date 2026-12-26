@@ -346,6 +346,21 @@ export function createApps(options: {
       : null;
   };
 
+  /** Takes an App that runs to `route`. */
+  const take = (session: AppSession, route: string, src: string) => {
+    const { frame } = session;
+    if (frame.isConnected && frame.contentDocument === null) {
+      // Another site's page is in it: the App's own, at the route, takes its
+      // place, and its entry in the tab's history.
+      session.route = route;
+      session.placed = true;
+      frame.contentWindow?.location.replace(new URL(src, location.href).href);
+    } else if (route !== session.route) {
+      session.route = route;
+      session.link?.navigate?.(route);
+    }
+  };
+
   const start = (key: string, request: AppsOpenRequest, src: string) => {
     const id = `web-${run}-${(count += 1)}`;
     const frame = document.createElement('iframe');
@@ -422,10 +437,7 @@ export function createApps(options: {
       ].join('\n');
       for (const session of sessions.values())
         if (session.key === key) {
-          if (request.route && request.route !== session.route) {
-            session.route = request.route;
-            session.link?.navigate?.(request.route);
-          }
+          if (request.route || request.home) take(session, request.route, src);
           return session.answer;
         }
       return start(key, request, src).answer;

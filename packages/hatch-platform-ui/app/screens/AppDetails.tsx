@@ -74,9 +74,10 @@ export function AppDetails(props: {
   const controller = new AbortController();
   cleanup(() => controller.abort());
   const app = signal<AppSummary | null>(null);
-  ctx.showsAt(
-    () => `/app/${encodeURIComponent(app()?.slug ?? props.slug)}/manage`,
-  );
+  ctx.showsAt(() => ({
+    path: `/app/${encodeURIComponent(app()?.slug ?? props.slug)}/manage`,
+    of: `details:${props.appId}`,
+  }));
   const failed = signal<unknown>(null);
   /** The pinned Apps' ids. The page may be asked for by slug (a link):
    * it compares the id the App answered with. */

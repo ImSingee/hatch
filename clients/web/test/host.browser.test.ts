@@ -404,6 +404,56 @@ test('an App on its way to another site can still be opened at a route', async (
   expect(await open(app('plain', { route: 'notes/1' }))).toBe(sessionId);
 });
 
+test("takes an App's place back from another site, at the route asked for", async () => {
+  const start = () =>
+    vi.waitFor(() => {
+      const port = playerOf('native-app')?.surfacePort;
+      if (!port) throw new Error('The player is not there yet.');
+      port.postMessage({ type: 'started' });
+    });
+  /** Where the App was told to be, or is. */
+  const routeOf = (slug: string) =>
+    slug === 'plain'
+      ? frameOf(slug)!.contentWindow!.location.hash.slice(1)
+      : playerOf(slug)!.received[0].route;
+  for (const slug of ['plain', 'native-app']) {
+    const answer = open(app(slug, { route: 'notes/1' }));
+    if (slug === 'native-app') await start();
+    const sessionId = await answer;
+    const frame = frameOf(slug)!;
+    const loads = () =>
+      new Promise((resolve) => {
+        frame.addEventListener('load', resolve, { once: true });
+      });
+    let loaded = loads();
+    frame.contentWindow!.location.href = 'data:text/html,elsewhere';
+    await loaded;
+    expect(frame.contentDocument).toBeNull();
+    // Shown where it is: nothing else was asked for.
+    expect(await open(app(slug))).toBe(sessionId);
+    await settled();
+    expect(frame.contentDocument).toBeNull();
+    const entries = history.length;
+    loaded = loads();
+    // Also the route it was at.
+    expect(await open(app(slug, { route: 'notes/1' }))).toBe(sessionId);
+    await loaded;
+    expect(frame.contentWindow!.location.pathname).toBe(`/app/${slug}/embed/`);
+    await vi.waitFor(() => expect(routeOf(slug)).toBe('notes/1'));
+    expect(history.length).toBe(entries);
+  }
+  expect(events(HOST_EVENTS.appsClosed)).toEqual([]);
+});
+
+test('takes an App that runs home where that is asked for, else shows it where it is', async () => {
+  const sessionId = await open(app('plain', { route: 'notes/1' }));
+  const { location } = frameOf('plain')!.contentWindow!;
+  await open(app('plain'));
+  expect(location.hash).toBe('#notes/1');
+  expect(await open(app('plain', { home: true }))).toBe(sessionId);
+  expect(location.hash).toBe('');
+});
+
 /** Apps in a browser that loads a frame again when it moves. */
 const reloading = () =>
   createApps({

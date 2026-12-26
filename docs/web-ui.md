@@ -40,12 +40,14 @@ neither has a setting, a database field or a CLI command.
   address of what is on screen: a dashboard, a chat, an App with its own route
   (`/app/<slug>#<route>`), a section (`app/screens/page-address.ts`). Another
   screen adds an entry to the history; an App's own steps already have theirs
-  in the tab's history. Two limits: `/` always shows the Desk, whatever the
-  homepage setting says, and Forward does not lead again to a page that was
-  opened from a menu.
+  in the tab's history, and an App that is renamed keeps its entry. Two
+  limits: `/` always shows the Desk, whatever the homepage setting says, and
+  Forward does not lead again to a page that was opened from a menu.
 - **Only the section on screen is made**, so a page opened at a chat starts no
   widgets.
-- **The theme** follows the user's, also when it is changed in another tab.
+- **The theme** follows the user's, also when it is changed in another tab. One
+  limit: a theme or accent given to a single App reaches it when the App opens
+  next, not while it runs.
 - **The model picked last** in this browser is one entry of the local storage
   for both UIs (`hatch.agent.last-selected-model`).
 - **Answers** to notifications are recorded as given on the web.

@@ -23,7 +23,13 @@ export type AppSession =
        * the user went on to. */
       route: string;
     }
-  | { kind: 'failed'; code: AppsOpenErrorCode; message: string };
+  | {
+      kind: 'failed';
+      code: AppsOpenErrorCode;
+      message: string;
+      /** Where it was to open. */
+      route: string;
+    };
 
 /** App id → its session. */
 export type AppSessions = Readonly<Record<string, AppSession>>;
@@ -69,15 +75,16 @@ export const addressRoute = (route: string): string =>
     : new URL(`#${route}`, 'http://route.invalid').hash.slice(1);
 
 /** Whether the App runs, or opens, at another route than `route`. No route
- * (`''`) asks for the App wherever it is. */
+ * (`''`) asks for the App wherever it is, unless its `home` is meant. */
 export function elsewhere(
   state: AppSessions,
   appId: string,
   route: string,
+  home = false,
 ): boolean {
   const session = sessionOf(state, appId);
   return (
-    route !== '' &&
+    (route !== '' || home) &&
     session !== null &&
     session.kind !== 'failed' &&
     addressRoute(session.route) !== addressRoute(route)
@@ -107,7 +114,8 @@ export function opened(
   attempt: number,
   answer: AppsOpenResponse,
 ): { state: AppSessions; orphan: string | null } {
-  const stale = !openingUnder(state, appId, attempt);
+  const before = sessionOf(state, appId);
+  const stale = before?.kind !== 'opening' || before.attempt !== attempt;
   if ('error' in answer)
     return stale
       ? { state, orphan: null }
@@ -118,6 +126,7 @@ export function opened(
               kind: 'failed',
               code: answer.error.code,
               message: answer.error.message,
+              route: before.route,
             },
           },
           orphan: null,

@@ -27,6 +27,21 @@ const page = (address: string, contract = { min: 1, max: 1 }, network = {}) =>
           ],
         },
       },
+      [`POST ${ORIGIN}/api/rpc/hatch.platform.v1.AppService/ListApps`]: {
+        body: {
+          resources: [
+            {
+              id: 'a1',
+              slug: 'seed-swap',
+              name: 'Seed swap',
+              status: 'deployed',
+              createdAt: '2026-12-07T08:00:00.000Z',
+              updatedAt: '2026-12-07T09:00:00.000Z',
+              view: { currentVersion: 1 },
+            },
+          ],
+        },
+      },
       [`POST ${ORIGIN}/*`]: { status: 404, body: { code: 'not_found' } },
       ...network,
     },
@@ -38,7 +53,7 @@ const page = (address: string, contract = { min: 1, max: 1 }, network = {}) =>
         'hatch.host.hello': {
           contract,
           host: { name: 'Hatch', version: '1.0.0', platform: 'web' },
-          capabilities: ['url.open'],
+          capabilities: ['url.open', 'apps.open', 'apps.attach', 'apps.close'],
         },
         'hatch.host.session.get': {
           origin: ORIGIN,
@@ -76,6 +91,24 @@ test('says each time that the session was refused, which has no token to tell it
   const before = reports().length;
   await app.press('text:Desk');
   await app.waitUntil(() => reports().length > before);
+});
+
+test('writes the address of an App that did not open, as of one that did', async () => {
+  const app = await page('/app/seed-swap#beds/3');
+  const written = () =>
+    app.host
+      .posts()
+      .map(({ data }) => data as { url: string; history?: string })
+      .filter(({ history }) => history)
+      .map(({ url, history }) => `${history} ${url.slice(ORIGIN.length)}`);
+  await app.waitFor('text:Could not open Seed swap');
+  // It names the App already, and where in it.
+  expect(written()).toEqual([]);
+  await app.press('text:Agent');
+  await app.waitUntil(() => written().length === 1);
+  await app.press('text:Apps');
+  await app.waitUntil(() => written().length === 2);
+  expect(written()).toEqual(['push /agent', 'push /app/seed-swap#beds/3']);
 });
 
 test('leads to the same page of the classic UI when it cannot start', async () => {

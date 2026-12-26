@@ -18,3 +18,9 @@ const page: Page = {
 // Around the frame the UI's code runs in.
 Object.assign(globalThis, { parent: page });
 UrlScheme.setUrl(address);
+// What the UI writes into it, as a call the test can read.
+const { setUrl } = UrlScheme;
+UrlScheme.setUrl = (url, options) => {
+  host.post('hatch.host.url.open', { url, ...options });
+  return setUrl(url, options);
+};

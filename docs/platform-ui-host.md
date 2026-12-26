@@ -393,7 +393,13 @@ again after a session ended. Request:
   runtime: 'native' | 'web'; // the live deployment's, from `GetApp`
   surface: 'app' | `widget:${string}`; // `widget:<id>`: the Desk (below)
   route: string; // the App's own route; '' for its home
-  widget?: { instanceId: string; units: { w: number; h: number } }; // with a widget
+  home?: true; // with route '', on `apps.route`: home also for an App that runs
+  // with a widget; `dashboardId` with a `web` one, on `widgets.web`
+  widget?: {
+    instanceId: string;
+    units: { w: number; h: number };
+    dashboardId?: string;
+  };
 }
 ```
 
@@ -952,7 +958,12 @@ its session was opened at; one that runs in a window of its own is then
 opened again so the host brings that window to the front, as **Show again**
 does. Another route closes the session and opens the App again there, except
 on a host that lists `apps.route` (below), whose `apps.open` takes the running
-session there, with what the user typed in it. The same holds
+session there, with what the user typed in it. Such a host is asked for every
+route, also the one the UI believes the App is at: where the App led its view
+to another site, the App's own page takes that one's place at the route, in
+the same session. No route with `home: true` is the App's home: a step in a
+page's history that leads from one route of the App to its address without
+one. The same holds
 for an App that is still opening. If an opening fails, **Try again** opens
 the App at its home. An App that is not in the list, or has nothing live in
 it, is looked for once more in a new one before the UI says so. A pinned
@@ -1751,9 +1762,9 @@ reads `/api/theme/native` again with the token and sends `hatch.theme` to this
 engine and to every App session it runs, as when the theme changes elsewhere
 (the desktop host reads it again when the instance's platform events say so,
 `theme.updated` for this user or `themes.updated`, and each time the app comes
-back to the foreground, and sends one that changed). The phone hosts follow no
-events of their own, so there the UI also posts it when the events it follows
-(`/api/events`) say so, and each time it connects to them: a theme picked on
+back to the foreground, and sends one that changed). The phone hosts and the
+page host follow no events of their own, so there the UI also posts it when the
+events it follows (`/api/events`) say so, and each time it connects to them: a theme picked on
 another device, or on a page over the sections, reaches the status bar and the
 Apps while they are on screen. The answer's `appearance` (`light` or
 `dark`) says how the system draws over the UI: iOS and Android give the status
@@ -2899,7 +2910,8 @@ Not in this slice:
   widgets, links, downloads, notifications, pages of the instance,
   the menu and, on macOS, applications of one App, the menu bar and an App in
   full screen (the Expo app will not
-  host the platform UI);
+  host the platform UI). Only the page host (`clients/web`) lists
+  `widgets.web` and `apps.route`;
 - keeping each web widget's website data in its own view on Android
   (NSH's `incognito` does not there): the host clears WebView's default
   profile between accounts instead (see web widgets);

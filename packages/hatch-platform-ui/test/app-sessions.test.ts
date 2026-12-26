@@ -126,6 +126,15 @@ describe('App sessions', () => {
       kind: 'failed',
       code: 'too_many',
       message: 'At most 12 Apps.',
+      route: '',
+    });
+  });
+
+  it('knows where an App that did not open was to open', () => {
+    const state = opening(NO_APP_SESSIONS, 'a1', 1, 'beds/3');
+    expect(sessionOf(openFailed(state, 'a1', 1, ''), 'a1')).toMatchObject({
+      kind: 'failed',
+      route: 'beds/3',
     });
   });
 

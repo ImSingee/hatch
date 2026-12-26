@@ -47,6 +47,7 @@ import { sessionOf } from '../core/app-sessions';
 import { linkNotOpened } from '../core/errors';
 import { LANGUAGES } from '../core/account';
 import type { Language } from '../core/account';
+import { appPath } from '../core/apps';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
@@ -260,7 +261,9 @@ function Signed(props: {
     at: number;
   } | null>(null);
   const appDetails = signal<{ appId: string | null; at: number } | null>(null);
-  const openLink = (path: string) => {
+  /** Shows what `path` names. An App without a route in it shows where it is,
+   * unless `home` is meant. */
+  const openLink = (path: string, home = false) => {
     const target = linkTarget(path, session.origin);
     const at = ++asks.last;
     // A web page gives way to the screen, or the page, a link names.
@@ -281,7 +284,7 @@ function Signed(props: {
         section.set('apps');
         return;
       case 'app':
-        openApp({ appId: null, slug: target.slug, route: target.route });
+        openApp({ appId: null, slug: target.slug, route: target.route, home });
         return;
       case 'appDetails':
         appDetails.set({ appId: target.slug, at });
@@ -314,19 +317,27 @@ function Signed(props: {
     const path = address.shown();
     return path === null ? SECTION_PATHS[section()] : path;
   };
+  /** The page of the App the Apps look for; `null` when they look for none. */
+  const sought = () => {
+    const app = request();
+    return app && section() === 'apps' && address.shown() === undefined
+      ? appPath(app.slug, app.route)
+      : null;
+  };
   /** The web page of what is on screen. */
   const here = () =>
-    untracked(() =>
-      pages.page() === null
-        ? session.origin + (shown() ?? SECTION_PATHS[section()])
-        : pages.address(),
-    );
+    untracked(() => {
+      if (pages.page() !== null) return pages.address();
+      const now = shown() ?? sought() ?? SECTION_PATHS[section()];
+      return session.origin + (typeof now === 'string' ? now : now.path);
+    });
   if (page) {
-    const show = (path: string) => {
+    const show = (path: string, within = false) => {
       // Settings is the React UI's when the page loads; an entry this page
       // made for it is Me.
       if (/^\/settings(?:\/|$)/.test(path)) section.set('me');
-      else openLink(path);
+      // A step within the App that shows leads to where it was: home too.
+      else openLink(path, within);
     };
     // Before the sections are made: only the one the address names starts.
     show(page.first);

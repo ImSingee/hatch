@@ -99,8 +99,9 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
   /** Apps whose Show again is out (one at a time per App), with the
    * session it shows and what happened to the request since
    * (`shownAgain`). `next` is the route asked for last that nothing was
-   * done about yet, `going` the one the App is read for, `from` the one it
-   * was at, until the host or the App says that it left. */
+   * done about yet (`''` its home; `null` when none was), `going` the one the
+   * App is read for, `from` the one it was at, until the host or the App says
+   * that it left. */
   type Showing = {
     sessionId: string;
     since: ShowAgainSince;
@@ -245,17 +246,18 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
    * nothing but is closed, once the App no longer runs that session
    * (closed, ended) or the screen went; `null` then, also when signing
    * out cut the request off. A host that says where its Apps are
-   * (`onRoute`) also takes it to `route`: the one asked for last, also when
-   * it is asked for while an earlier request is out. */
+   * (`onRoute`) also takes it to `route` (`''` its home; `null` leaves it
+   * where it is): the one asked for last, also when it is asked for while an
+   * earlier request is out. */
   async function showAgain(
     app: AppSummary,
-    route = '',
+    route: string | null = null,
   ): Promise<AppsOpenResponse | null> {
     const current = sessionOf(untracked(sessions), app.id);
     if (!hostApps || current?.kind !== 'running') return null;
     const out = showing.get(app.id);
     if (out) {
-      if (route) out.next = route;
+      if (route !== null) out.next = route;
       return null;
     }
     const { sessionId } = current;
@@ -282,23 +284,25 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
       try {
         await earlier;
         if (cancelled() || !still()) return null;
-        let to = '';
+        let to: string | null;
         let request;
         do {
-          to = shown.next ?? '';
+          to = shown.next;
           Object.assign(shown, { next: null, going: to });
-          request = await requestFor(app, to);
+          request = await requestFor(app, to ?? '');
           if (cancelled() || !still()) return null;
         } while (shown.next !== null);
         shown.going = null;
         if ('error' in request) return request;
         // Ahead of the host's word: what shows is on its way there.
         const now = sessionOf(untracked(sessions), app.id);
-        if (to && now?.kind === 'running') {
+        if (to !== null && now?.kind === 'running') {
           shown.from = now.route;
           sessions.set(movedTo(untracked(sessions), sessionId, to));
         }
-        const answer = await hostApps.open(request);
+        const answer = await hostApps.open(
+          to === '' ? { ...request, home: true } : request,
+        );
         if (disposed) {
           if (!('error' in answer)) cleanup(answer.sessionId);
           return null;
@@ -322,7 +326,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
             answer.sessionId === sessionId ||
             next.state === untracked(sessions)
             ? next.state
-            : movedTo(next.state, answer.sessionId, to),
+            : movedTo(next.state, answer.sessionId, to ?? ''),
         );
         if (next.close) cleanup(next.close);
         const adopted =
@@ -355,7 +359,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
     } catch (error) {
       if (next() === null) throw error;
     }
-    return showAgain(app, next() ?? '');
+    return showAgain(app, next());
   }
 
   return {
@@ -431,13 +435,14 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
 
     showAgain,
 
-    /** Whether the App is, or is on its way, somewhere else than `route`. */
-    elsewhere(appId: string, route: string): boolean {
+    /** Whether the App is, or is on its way, somewhere else than `route`: no
+     * route is wherever it is, unless its `home` is meant. */
+    elsewhere(appId: string, route: string, home = false): boolean {
       const shown = showing.get(appId);
-      const to = shown?.next || shown?.going;
-      return to && route
+      const to = shown?.next ?? shown?.going ?? null;
+      return to !== null && (route || home)
         ? addressRoute(to) !== addressRoute(route)
-        : elsewhere(untracked(sessions), appId, route);
+        : elsewhere(untracked(sessions), appId, route, home);
     },
 
     /** The user closed the App. When the host could not close it, the App

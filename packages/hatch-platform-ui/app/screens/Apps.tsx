@@ -43,7 +43,7 @@ import type { BadgeProps, ListItemProps } from '@hatch/ui';
 import { UiError } from '../core/errors';
 import { sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
-import { appPageUrl, shownApps, targetApp } from '../core/apps';
+import { appPageUrl, appPath, shownApps, targetApp } from '../core/apps';
 import type { AppSummary, AppTarget } from '../core/apps';
 import { AppDetails } from './AppDetails';
 import type { DetailsTarget } from './AppDetails';
@@ -106,7 +106,8 @@ export type AppActions = {
   /** Starts the App afresh at `route` (`''` its home), as its live build:
    * closed, then opened. One the host could not close runs as before. */
   reload: (app: AppSummary, route?: string) => Promise<void>;
-  /** Brings the App to the front, and to `route` where the host can. */
+  /** Brings the App to the front, and to `route` (`''` its home) where the
+   * host can. */
   showAgain: (app: AppSummary, route?: string) => void;
   inBrowser: (app: Pick<AppSummary, 'slug'>) => void;
 };
@@ -536,22 +537,24 @@ function AppList(props: {
     query.set('');
     selected.set(app.id);
     settled.set(untracked(props.request)?.at ?? 0);
-    // An App that runs goes to another page where the host takes it there
-    // (`onRoute`), and starts again on that page elsewhere. Asked for the
+    // An App that runs goes to a page where the host takes it there
+    // (`onRoute`), which also knows when the App left for another site, and
+    // on other hosts starts again on a page it is not on. Asked for the
     // page it is on, or for none, one that runs in a window of its own comes
     // to the front, as Show again brings it, and one that runs here is shown
     // where it is, with what the user typed.
     const now = sessionOf(untracked(sessions), app.id);
-    const moves = state.elsewhere(app.id, wanted.route);
-    if (moves && now?.kind === 'running' && state.hostApps?.onRoute)
-      actions.showAgain(app, wanted.route);
-    else if (moves) void actions.reload(app, wanted.route);
+    const { route, home } = wanted;
+    if (now?.kind === 'running' && state.hostApps?.onRoute && (route || home))
+      actions.showAgain(app, route);
+    else if (state.elsewhere(app.id, route, home))
+      void actions.reload(app, route);
     else if (
       now?.kind === 'running' &&
       (now.presentation === 'external' || !state.hostApps?.attach)
     )
       actions.showAgain(app);
-    else state.open(app, wanted.route);
+    else state.open(app, route);
     return true;
   };
   effect(() => {
@@ -701,11 +704,8 @@ function AppList(props: {
     if (pending()) return undefined;
     const app = selectedApp();
     if (!app) return null;
-    const session = sessionOf(sessions(), app.id);
-    // It did not open: where it was to open stays.
-    if (session?.kind === 'failed') return undefined;
-    const route = session?.route;
-    return `/app/${encodeURIComponent(app.slug)}${route ? `#${route}` : ''}`;
+    const route = sessionOf(sessions(), app.id)?.route ?? '';
+    return { path: appPath(app.slug, route), of: `app:${app.id}` };
   });
 
   return (

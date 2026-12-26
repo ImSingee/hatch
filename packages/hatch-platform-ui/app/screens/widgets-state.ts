@@ -150,7 +150,7 @@ export function createWidgets(host: {
     if (now?.kind !== 'running' || now.sessionId !== sessionId) return;
     sessions.set({
       ...untracked(sessions),
-      [placement]: { kind: 'failed', code, message: '' },
+      [placement]: { kind: 'failed', code, message: '', route: '' },
     });
     closeSession(placement, sessionId);
   };

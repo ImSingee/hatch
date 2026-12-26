@@ -363,6 +363,9 @@ export type AppsOpenRequest = {
   surface: AppSurface;
   /** Where the App opens: its own route, `''` for its home. */
   route: string;
+  /** With the route `''`, on a host that lists `apps.route`: its home is
+   * meant, also for an App that runs, which else stays where it is. */
+  home?: true;
   /** With a `widget:<id>` surface only. */
   widget?: WidgetOpen;
 };

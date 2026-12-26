@@ -88,6 +88,8 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
   const opens: string[] = [];
   /** The route each open named. */
   const routes: string[] = [];
+  /** Which of them said that the App's home is meant. */
+  const homes: number[] = [];
   const closes: string[] = [];
   const openAnswers: Promise<AppsOpenResponse>[] = [];
   const closeAnswers: Promise<void>[] = [];
@@ -101,7 +103,8 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
   const apps: HostApps = {
     open(request) {
       opens.push(request.appId);
-      if ('route' in request) routes.push(request.route);
+      if ('route' in request && routes.push(request.route) && request.home)
+        homes.push(routes.length - 1);
       return (
         openAnswers.shift() ??
         Promise.resolve({
@@ -152,6 +155,7 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
     state,
     opens,
     routes,
+    homes,
     closes,
     reads,
     readAnswers,
@@ -211,6 +215,25 @@ describe('the Apps screen and its host', () => {
     expect(opens).toEqual(['a1', 'a1']);
     expect(routes).toEqual(['beds/3', 'beds/5']);
     expect(closes).toEqual(['s1']);
+  });
+
+  it('takes an App home only where that is asked for', async () => {
+    const { state, routes, homes, openAnswers } = opened();
+    for (let times = 0; times < 3; times += 1)
+      openAnswers.push(
+        Promise.resolve({ sessionId: 's1', presentation: 'external' }),
+      );
+    state.open(SEEDS, 'beds/3');
+    await settle();
+    // No route: wherever it is.
+    expect(state.elsewhere('a1', '')).toBe(false);
+    await state.showAgain(SEEDS);
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/3' });
+    expect(state.elsewhere('a1', '', true)).toBe(true);
+    await state.showAgain(SEEDS, '');
+    expect(state.sessions().a1).toMatchObject({ route: '' });
+    expect(state.elsewhere('a1', '', true)).toBe(false);
+    expect([routes, homes]).toEqual([['beds/3', '', ''], [2]]);
   });
 
   it('takes an App to the page asked for last, also while it is on its way to another', async () => {
