@@ -129,7 +129,7 @@ address. Per-App domains and Tailscale Services are not configured.
   arguments or environment variables. Platform credentials and ambient
   Tailscale credentials are not passed to the helper process.
 - Hatch trusts only the exact HTTPS origin reported by its active helper for
-  authentication requests. It never trusts all `*.ts.net` origins or uses
+  authentication and public API requests. It never trusts all `*.ts.net` origins or uses
   Tailscale identity headers to bypass Hatch authentication.
 - A stopped or unresponsive connection loses its trusted origin. Errors remain
   visible in the panel, where the connection can be retried or disconnected.

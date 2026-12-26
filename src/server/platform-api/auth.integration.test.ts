@@ -332,6 +332,64 @@ describe.runIf(Boolean(databaseUrl))(
       }
     });
 
+    it('accepts every credential from the instance’s own origins and no other', async () => {
+      const tailnet = 'https://hatch.example.ts.net';
+      const { getTailscaleManager } = await import('~server/tailscale-manager');
+      const trustedOrigin = vi
+        .spyOn(getTailscaleManager(), 'trustedOrigin')
+        .mockReturnValue(tailnet);
+      try {
+        const run = await liveRun();
+        const owner = await auth.api.getSession({
+          headers: new Headers({ cookie }),
+        });
+        const key = await auth.api.createApiKey({
+          body: { userId: owner!.user.id, name: 'Origin fixture' },
+        });
+        const credentials: Record<string, string>[] = [
+          { cookie },
+          { 'x-api-key': key.key },
+          bearer((await mint(run.runId, { runnerId })).data.token),
+        ];
+        const status = async (headers: Record<string, string>) =>
+          (await cli('apps', headers)).response.status;
+        for (const credential of credentials) {
+          expect(await status(credential)).toBe(200);
+          for (const own of [origin, tailnet])
+            expect(await status({ ...credential, origin: own })).toBe(200);
+          for (const foreign of [
+            'https://evil.example',
+            'https://evil.example.ts.net',
+            'http://hatch.example.ts.net',
+            'null',
+          ])
+            expect(
+              // Headers a foreign page or its server can choose do not help.
+              await status({
+                ...credential,
+                origin: foreign,
+                host: new URL(tailnet).host,
+                'x-forwarded-host': new URL(tailnet).host,
+              }),
+            ).toBe(403);
+        }
+        // One own origin may not use the other's Cookie from its pages.
+        expect(
+          await status({
+            cookie,
+            origin: tailnet,
+            'sec-fetch-site': 'cross-site',
+          }),
+        ).toBe(403);
+        // The address is trusted only while the node is connected.
+        trustedOrigin.mockReturnValue(null);
+        for (const credential of credentials)
+          expect(await status({ ...credential, origin: tailnet })).toBe(403);
+      } finally {
+        trustedOrigin.mockRestore();
+      }
+    });
+
     it('denies, and keeps another account from deciding a claimed request', async () => {
       const denied = await startDevice();
       await review(denied);
