@@ -656,7 +656,8 @@ generic feature; no App ever needs a shell build of its own.
   itself fails.
 - **Offering.** Each shell has the set of capabilities it implements: the
   native iOS client offers `background-task`
-  ([background-tasks.md](background-tasks.md)), `widget` and `live-activity`
+  ([background-tasks.md](background-tasks.md)), `health`
+  ([health.md](health.md)), `widget` and `live-activity`
   on iOS 17 and later ([glance.md](glance.md#the-ios-client)), and `alarm` on
   iOS 26 and later ([alarms.md](alarms.md#ios)); the native Android client offers
   `background-task`, `widget` and `live-activity`
@@ -709,7 +710,8 @@ generic feature; no App ever needs a shell build of its own.
     it again knows of no end, and does not ask.
   - Every shell runs the cases of
     `mobile/native/fixtures/native-consent/gate.json`. The Android and
-    iOS clients ask for [alarms](alarms.md). The user withdraws a consent
+    iOS clients ask for [alarms](alarms.md), and the iOS client for
+    [health data](health.md), naming each type. The user withdraws a consent
     in Me, "App permissions"
     ([platform-ui-host.md](platform-ui-host.md), `consents.list`).
 

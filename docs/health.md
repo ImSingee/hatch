@@ -160,7 +160,11 @@ it is the user's record. They delete it in the Health app.
 ## iOS
 
 - `HKHealthStore.isHealthDataAvailable()` decides whether the client offers
-  it: false on an iPad before iPadOS 17.
+  it: false on an iPad before iPadOS 17. The app of one App offers it only when
+  that App declared `health` as its folder was made
+  ([standalone-ios.md](standalone-ios.md)).
+- An open App has the calls. A Desk widget and an engine with no window (a
+  background task, a tap) do not.
 - The system never tells whether the user refused **reading**: the App then
   gets no data. So `read` says `unknown` once asked, never `refused`. `write`
   is told.

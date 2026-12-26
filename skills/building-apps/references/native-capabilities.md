@@ -23,31 +23,31 @@ app: {
   native: [
     'widget',
     'background-task',
-    { id: 'health', params: { types: ['steps', 'sleep'] } },
+    { id: 'health', params: { read: ['steps', 'weight'], write: ['weight'] } },
     { id: 'media', params: { capture: ['camera'] } },
   ],
 },
 ```
 
-| Id                | What it is                                                      | Params                                                                                                                                                                                    | Sensitive         |
-| ----------------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `background-task` | Work the device runs while the App is not open                  |                                                                                                                                                                                           | no                |
-| `menu-bar`        | An item in the macOS menu bar                                   |                                                                                                                                                                                           | no                |
-| `live-activity`   | A Live Activity on the lock screen, or its Android notification |                                                                                                                                                                                           | no                |
-| `media`           | Native audio and video; `capture` records                       | `capture`: `camera`, `microphone`                                                                                                                                                         | only with capture |
-| `fullscreen`      | The App fills the screen without the shell's chrome             |                                                                                                                                                                                           | no                |
-| `widget`          | Home-screen and desktop widgets                                 |                                                                                                                                                                                           | no                |
-| `device-http`     | HTTP requests other devices make to this device                 |                                                                                                                                                                                           | yes               |
-| `actions`         | Actions in Siri, Shortcuts and behind the icon                  |                                                                                                                                                                                           | no                |
-| `alarm`           | Alarms that ring when the device is silenced                    |                                                                                                                                                                                           | yes               |
-| `health`          | Health data of the declared `types`                             | `types`: `steps`, `distance`, `active-energy`, `heart-rate`, `resting-heart-rate`, `blood-oxygen`, `respiratory-rate`, `sleep`, `mindfulness`, `workouts`, `weight`, `height`, `body-fat` | yes               |
+| Id                | What it is                                                      | Params                                                                             | Sensitive         |
+| ----------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ----------------- |
+| `background-task` | Work the device runs while the App is not open                  |                                                                                    | no                |
+| `menu-bar`        | An item in the macOS menu bar                                   |                                                                                    | no                |
+| `live-activity`   | A Live Activity on the lock screen, or its Android notification |                                                                                    | no                |
+| `media`           | Native audio and video; `capture` records                       | `capture`: `camera`, `microphone`                                                  | only with capture |
+| `fullscreen`      | The App fills the screen without the shell's chrome             |                                                                                    | no                |
+| `widget`          | Home-screen and desktop widgets                                 |                                                                                    | no                |
+| `device-http`     | HTTP requests other devices make to this device                 |                                                                                    | yes               |
+| `actions`         | Actions in Siri, Shortcuts and behind the icon                  |                                                                                    | no                |
+| `alarm`           | Alarms that ring when the device is silenced                    |                                                                                    | yes               |
+| `health`          | Reads and adds the user's health data, of the declared types    | `read`, `write`: the types, listed in [Health data](health.md). At least one value | yes               |
 
 - Declare only what the App uses, and the fewest param values. A deploy
   rejects an unknown id, a repeated id, a param or value outside this table,
   and `app.native` in a web App.
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
-- Hatch's native iOS app offers `background-task`; on iOS 17 and later also
+- Hatch's native iOS app offers `background-task` and `health`; on iOS 17 and later also
   `widget` and `live-activity`, and on iOS 26 and later `alarm`. Its Android
   app offers `background-task`, `widget`, `live-activity` and `alarm`, and
   Hatch for Mac offers `menu-bar` and `fullscreen` ([below](#full-screen)). No
@@ -56,6 +56,8 @@ app: {
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
   [Home-screen widgets, Live Activities and the menu bar](glance.md).
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
+- `health` reads and adds what the phone's Health app keeps:
+  [Health data](health.md).
 - `actions` goes with a list of them, `app.actions`: a deploy with that list
   but without the capability is refused. No client offers actions yet:
   [Actions in Siri and Shortcuts](app-actions.md).
@@ -76,7 +78,7 @@ or you do with the CLI when the user asks you to:
 ```sh
 hatch app native list <app> --json
 hatch app native grant <app> health --json
-hatch app native grant <app> health --param types=steps --json
+hatch app native grant <app> health --param read=steps --json
 hatch app native revoke <app> health --json
 ```
 

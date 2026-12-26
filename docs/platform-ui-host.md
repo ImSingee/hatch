@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 20** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 25** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -220,7 +220,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 20 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 25 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1785,8 +1785,8 @@ the host asks for and keeps on the device
 ([app-native-runtime.md](app-native-runtime.md), "Device consent"). Me then
 has "App permissions", the list where the user takes one back; without the
 capability it has no such row. A host lists it once it offers Apps a
-sensitive capability: the Android host does, and the iOS host on iOS 26 and
-later. The desktop hosts ask for no consent yet.
+sensitive capability: the Android host does, and the iOS host where it offers
+`health` or, on iOS 26 and later, `alarm`. The desktop hosts ask for no consent yet.
 
 `consents.list` (request `null`) answers what the signed-in user of this
 engine's instance allowed on this device, and nothing of another account or
@@ -1797,10 +1797,15 @@ instance:
   consents: Array<{
     appId: string;
     capability: string; // `alarm`
+    params?: Record<string, string[]>; // what of it, since minor 25
     at: string | null; // when last allowed, ISO 8601
   }>;
 }
 ```
+
+`params` are those the consent covers, such as `read` and `write` of `health`
+with their types. The UI names the capabilities and values it knows and leaves
+out the rest; without `params` it names the capability alone.
 
 The instance names the Apps (`ListApps`): one it does not list shows as
 "Unknown App", and a capability the UI does not know by its id. Both can be

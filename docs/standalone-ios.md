@@ -33,6 +33,8 @@ hoc. The platform holds no signing certificate and signs for nobody.
 - [Alarms](alarms.md) the App sets here ring by this app's name. The App needs
   your consent here, and iOS asks for this app too: what you allowed Hatch does
   not count, and each of the two rings what was set in it.
+- [Health data](health.md) works the same way: the App needs your consent here,
+  and iOS asks for this app too.
 - A build for another App under the same bundle id takes the place of the one
   before. What that one's App left on the phone does nothing any more: its
   background tasks and the taps on its widgets do not run, and its alarms and
@@ -65,9 +67,10 @@ It writes `hatch-app.json` and `icon.png` and changes nothing on the platform:
 ```
 
 `app` names the App on its instance; `name` is the name on the Home Screen. With
-`--android-app-id` as well the folder also has the Android app's id. The
-folder holds no secret, so it can be kept in a repository. Everything else
-follows from the bundle id:
+`--android-app-id` as well the folder also has the Android app's id. When the
+App declares the `health` capability, `ios` also has `"health": true`: the app
+then has the HealthKit entitlement. The folder holds no secret, so it can be
+kept in a repository. Everything else follows from the bundle id:
 
 | What                    | From `com.example.todo`                |
 | ----------------------- | -------------------------------------- |
@@ -104,8 +107,9 @@ number (the time, in UTC), as TestFlight wants for each upload. Without
 
 The account needs an App ID for each of the three bundle ids: the app with Push
 Notifications and Time Sensitive Notifications, the notification extension with
-Push Notifications, and the widgets. Xcode's automatic signing is expected to
-create them; this has not been tried with a real account.
+Push Notifications, and the widgets. With `"health": true` the app's also needs
+HealthKit. Xcode's automatic signing is expected to create them; this has not
+been tried with a real account.
 
 Then archive (Product → Archive) and distribute:
 
@@ -149,6 +153,7 @@ follows no list of notifications, and pressing it still shows the App.
 ## When to build again
 
 - The name, icon, bundle id or the instance's address change.
+- The App began to use health data: make the folder again first.
 - The instance or the App needs a newer iOS client than the one built in.
 
 A new version of the App needs no build.

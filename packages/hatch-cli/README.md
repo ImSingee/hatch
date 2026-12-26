@@ -873,7 +873,7 @@ hatch app standalone <id-or-slug> --ios-bundle-id com.example.todo --android-app
 
 `app standalone` writes the folder an iPhone app, an Android app or both, each
 of its own for one App, are built from: `hatch-app.json` (the instance, the App,
-the name and the ids; no secret) and `icon.png`. It changes nothing on the
+the name, the ids and whether an iPhone app needs HealthKit; no secret) and `icon.png`. It changes nothing on the
 platform and builds or signs nothing; `docs/standalone-ios.md` and
 `docs/standalone-android.md` have the builds. It prints `{ config, files,
 iconSize, warnings, build }`: the file's content, the two paths, the icon's size
