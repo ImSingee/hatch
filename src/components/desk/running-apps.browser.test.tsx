@@ -20,6 +20,7 @@ import { PlatformEventsProvider } from '~components/system/platform-events';
 import { AppSessionsProvider, useAppSessions } from './app-sessions';
 import { DeskShell } from './desk-shell';
 import { DeskWindow } from './window';
+import { resolvePreset } from '../../../packages/hatch-design-tokens/src';
 
 // The real desk (shell, dock, session manager, platform events) around the
 // real App route; stand-in pages for the rest. Browser Mode serves the App
@@ -51,6 +52,9 @@ const fixtures = vi.hoisted(() => ({
    * the App unless `owners` gives it to another App.
    */
   renamed: new Map<string, string>(),
+  /** The Apps with a theme of their own, and what holds their read back. */
+  appThemes: [] as { app: { id: string }; accent: null; resolved: object }[],
+  appThemesWait: undefined as Promise<void> | undefined,
   rootRoute: null as AnyRootRoute | null,
 }));
 
@@ -166,6 +170,15 @@ vi.mock('~queries/theme', () => ({
     queryKey: ['test-theme', userId],
     queryFn: async () => ({ userId, accent: 'indigo', dockLabels: false }),
   }),
+  appThemesQueryOptions: (userId: string) => ({
+    queryKey: ['test-app-themes', userId],
+    queryFn: async () => {
+      await fixtures.appThemesWait;
+      return { userId, apps: fixtures.appThemes };
+    },
+  }),
+  appThemeQueries: { queryKey: ['test-app-themes'] },
+  themeQueries: { queryKey: ['test-theme'] },
 }));
 vi.mock('~server/sidebar', () => ({
   addSidebarItem: async () => undefined,
@@ -343,6 +356,8 @@ beforeEach(() => {
   fixtures.detailReads.clear();
   fixtures.owners.clear();
   fixtures.renamed.clear();
+  fixtures.appThemes = [];
+  fixtures.appThemesWait = undefined;
   limit = 12;
   backgroundTimeoutMs = 600_000;
   clock = 0;
@@ -1077,4 +1092,72 @@ test('reloading a renamed App whose deployment cannot run stops its window', asy
   expect(framesOf('notes')).toBe(0);
   expect(framesOf('journal')).toBe(0);
   expect(notes.closed).toBe(true);
+});
+
+test('an App with a theme of its own opens in it, and takes a change without reloading', async () => {
+  const dark = resolvePreset('desk-dark');
+  const tasksInDark = {
+    app: { id: 'id-native-tasks' },
+    accent: null,
+    resolved: dark,
+  };
+  fixtures.appThemes = [tasksInDark];
+  let release!: () => void;
+  fixtures.appThemesWait = new Promise((resolve) => (release = resolve));
+  const { router } = await renderDesk('/app/native-tasks');
+
+  // Nothing of the App shows in the platform's light theme first.
+  await vi.waitFor(() =>
+    expect(fixtures.detailReads.get('native-tasks')).toBeGreaterThan(0),
+  );
+  expect(windowOf('native-tasks')).toBeNull();
+  release();
+  const player = (await loaded('native-tasks')) as Window & {
+    received: { type: string; themeKey?: string }[];
+  };
+  const appWindow = windowOf('native-tasks')!;
+  const background = () => getComputedStyle(appWindow).backgroundColor;
+  const rgb = (hex: string) => {
+    const value = Number.parseInt(hex.slice(1), 16);
+    return `rgb(${value >> 16}, ${(value >> 8) & 255}, ${value & 255})`;
+  };
+  const light = resolvePreset('desk');
+  expect(background()).toBe(rgb(dark.colors.card));
+  expect(getComputedStyle(appWindow).color).toBe(rgb(dark.colors.foreground));
+  expect(getComputedStyle(appWindow).colorScheme).toBe('dark');
+  const key = () =>
+    player.received.findLast(({ themeKey }) => themeKey)?.themeKey;
+  const darkKey = key();
+  expect(darkKey).toBeTruthy();
+
+  // Another App and the page around them stay in the platform's theme.
+  await router.navigate({ to: '/app/$appSlug', params: { appSlug: 'notes' } });
+  await loaded('notes');
+  expect(getComputedStyle(windowOf('notes')!).backgroundColor).toBe(
+    rgb(light.colors.card),
+  );
+  expect(getComputedStyle(document.body).color).toBe(
+    rgb(light.colors.foreground),
+  );
+  await router.navigate({
+    to: '/app/$appSlug',
+    params: { appSlug: 'native-tasks' },
+  });
+
+  // Reset elsewhere: the running App follows the platform again.
+  fixtures.appThemes = [];
+  TestEventSource.current!.dispatchEvent(
+    new MessageEvent('platform', {
+      data: JSON.stringify({
+        type: 'theme.updated',
+        userId: 'owner',
+        accent: 'indigo',
+        appId: 'id-native-tasks',
+      }),
+    }),
+  );
+  await vi.waitFor(() => expect(background()).toBe(rgb(light.colors.card)));
+  await vi.waitFor(() => expect(key()).not.toBe(darkKey));
+  expect(frameOf('native-tasks')!.contentWindow).toBe(player);
+  expect(windowOf('native-tasks')).toBe(appWindow);
 });

@@ -1,7 +1,6 @@
 import {
   ActionIcon,
   Alert,
-  Badge,
   Button,
   ColorInput,
   Group,
@@ -17,7 +16,6 @@ import {
 } from '@mantine/core';
 import { modals } from '@mantine/modals';
 import {
-  IconCheck,
   IconCopy,
   IconDots,
   IconPencil,
@@ -52,7 +50,8 @@ import {
   type ThemeDocument,
   type ThemeProblem,
 } from '../../../packages/hatch-design-tokens/src';
-import classes from './theme-panel.module.css';
+import { ThemeOption, ThemePreview } from './theme-option';
+import classes from './theme-option.module.css';
 
 /** The preset whose colours a theme switched to this appearance starts from. */
 const PRESET_FOR = { light: 'desk', dark: 'desk-dark' } as const;
@@ -93,36 +92,6 @@ const ROLE_LABELS: Record<string, PlainTranslationKey> = {
   'destructive-tint-strong':
     'appearance.themeEditor.role.destructiveTintStrong',
 };
-
-/** A small picture of a theme: its ground, a card and its primary. */
-function ThemePreview({ document }: { document: ThemeDocument }) {
-  const colors = document.colors ?? ({} as ThemeDocument['colors']);
-  return (
-    <span
-      className={classes.preview}
-      style={{ backgroundColor: colors.background }}
-      aria-hidden
-    >
-      <span
-        className={classes.previewCard}
-        style={{ backgroundColor: colors.card, borderColor: colors.border }}
-      >
-        <span
-          className={classes.previewLine}
-          style={{ backgroundColor: colors.foreground }}
-        />
-        <span
-          className={classes.previewLineShort}
-          style={{ backgroundColor: colors['muted-foreground'] }}
-        />
-        <span
-          className={classes.previewButton}
-          style={{ backgroundColor: colors.primary }}
-        />
-      </span>
-    </span>
-  );
-}
 
 /** Re-read the user's theme and the library after a library change. */
 function useInvalidateTheme() {
@@ -210,49 +179,16 @@ export function ThemeLibraryPanel({ userId }: { userId: string }) {
           const checked = theme.id === activeId;
           const isActive = theme.id === state.theme.id;
           return (
-            <div key={theme.id} className={classes.option}>
-              <label className={classes.optionLabel}>
-                <input
-                  type="radio"
-                  name="theme"
-                  className={classes.input}
-                  value={theme.id}
-                  checked={checked}
-                  disabled={activate.isPending || !theme.valid}
-                  onChange={() => activate.mutate(theme.id)}
-                />
-                <ThemePreview document={theme.document} />
-                <span className={classes.caption}>
-                  <span className={classes.name}>{theme.name}</span>
-                  {checked ? (
-                    <IconCheck
-                      size={16}
-                      stroke={3}
-                      className={classes.check}
-                      aria-hidden
-                    />
-                  ) : null}
-                </span>
-                <span className={classes.badges}>
-                  <Badge size="xs" variant="light" color="gray">
-                    {t(
-                      theme.appearance === 'dark'
-                        ? 'appearance.themes.dark'
-                        : 'appearance.themes.light',
-                    )}
-                  </Badge>
-                  {theme.source === 'custom' ? (
-                    <Badge size="xs" variant="light" color="gray">
-                      {t('appearance.themes.custom')}
-                    </Badge>
-                  ) : null}
-                  {theme.valid ? null : (
-                    <Badge size="xs" variant="light" color="red">
-                      {t('appearance.themes.invalid')}
-                    </Badge>
-                  )}
-                </span>
-              </label>
+            <ThemeOption
+              key={theme.id}
+              group="theme"
+              value={theme.id}
+              name={theme.name}
+              theme={theme}
+              checked={checked}
+              disabled={activate.isPending || !theme.valid}
+              onChoose={() => activate.mutate(theme.id)}
+            >
               <Menu position="bottom-end" withinPortal>
                 <Menu.Target>
                   <ActionIcon
@@ -298,7 +234,7 @@ export function ThemeLibraryPanel({ userId }: { userId: string }) {
                   ) : null}
                 </Menu.Dropdown>
               </Menu>
-            </div>
+            </ThemeOption>
           );
         })}
       </div>

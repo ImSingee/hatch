@@ -1,6 +1,7 @@
 /**
  * Server Functions for themes (Web UI): the signed-in user's own active
- * theme, accent and dock labels, and the shared library of custom themes.
+ * theme, accent and dock labels, the themes they gave single Apps, and the
+ * shared library of custom themes.
  */
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
@@ -9,14 +10,21 @@ import {
   createTheme,
   deleteTheme,
   getTheme,
+  listAppThemes,
   listThemes,
+  resetAppTheme,
+  resolveEntry,
+  setAppTheme,
   setThemeAccent,
   updateCustomTheme,
   updateTheme,
+  type AppThemeState,
   type ThemeEntry,
   type ThemeState,
+  type ThemedApp,
 } from './theme-settings';
 import { ThemeValidationError } from './theme-errors';
+import { idSchema } from './validation';
 import type {
   ResolvedTheme,
   ThemeProblem,
@@ -79,6 +87,62 @@ export const activateThemeFn = createServerFn({ method: 'POST' })
     const { user } = await requireSession();
     await updateTheme(user.id, { theme: data });
     return webTheme(user.id);
+  });
+
+/** The theme one App draws for the user, with every token resolved. */
+export type WebAppTheme = AppThemeState & {
+  app: ThemedApp;
+  resolved: ResolvedTheme;
+};
+
+/** The Apps the user gave a theme or an accent of their own. */
+export type WebAppThemes = { userId: string; apps: WebAppTheme[] };
+
+async function webAppThemes(userId: string): Promise<WebAppThemes> {
+  return {
+    userId,
+    apps: (await listAppThemes(userId)).map((state) => ({
+      ...state,
+      resolved: resolveEntry(state.theme, state.accent),
+    })),
+  };
+}
+
+export const getAppThemesFn = createServerFn({ method: 'GET' })
+  .middleware([authMiddleware])
+  .handler(async () => webAppThemes((await requireSession()).user.id));
+
+/** Change the theme or the accent of one App; null clears that part. */
+export const setAppThemeFn = createServerFn({ method: 'POST' })
+  .middleware([authMiddleware])
+  .validator(
+    (input: {
+      appId: string;
+      theme?: string | null;
+      accent?: string | null;
+    }) =>
+      z
+        .object({
+          appId: idSchema,
+          theme: themeId.nullable().optional(),
+          accent: z.string().min(1).max(32).nullable().optional(),
+        })
+        .parse(input),
+  )
+  .handler(async ({ data: { appId, ...change } }) => {
+    const { user } = await requireSession();
+    await setAppTheme(user.id, appId, change);
+    return webAppThemes(user.id);
+  });
+
+/** The App follows the user's own theme again. */
+export const resetAppThemeFn = createServerFn({ method: 'POST' })
+  .middleware([authMiddleware])
+  .validator((appId: string) => idSchema.parse(appId))
+  .handler(async ({ data }) => {
+    const { user } = await requireSession();
+    await resetAppTheme(user.id, data);
+    return webAppThemes(user.id);
   });
 
 /**

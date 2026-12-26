@@ -56,6 +56,8 @@ export type NativePlayerConfig = {
   data: { url: string } | null;
   /** NSH theme per accent name. */
   themes: Record<string, unknown>;
+  /** The viewer's theme for this App; the platform adds it on every load. */
+  theme?: InstanceNativeTheme;
   defaultAccent: string;
 };
 
@@ -721,16 +723,11 @@ function connectSurface(onMessage: (message: SurfaceMessage) => void): {
   return { ready };
 }
 
-/** The platform's answer for the viewing user's theme (`/api/theme/native`). */
+/** The platform's answer for the App's theme for the viewing user. */
 export type InstanceNativeTheme = { key: string; theme: unknown };
 
 const THEME_URL = '/api/theme/native';
 
-/**
- * Read the viewing user's theme. Null when the platform does not answer
- * with a theme (offline): the theme baked into the page
- * stays.
- */
 /** Waits before asking again after a failed theme refresh. */
 export const THEME_RETRY_DELAYS_MS = [1_000, 4_000, 15_000];
 
@@ -781,11 +778,17 @@ export function createThemeRefresher(options: {
   };
 }
 
+/**
+ * Read the App's theme for the viewing user. Null when the platform does not
+ * answer with a theme (offline): the theme the page came with stays.
+ */
 export async function fetchInstanceTheme(
+  appId: string,
   fetcher: typeof fetch = fetch,
 ): Promise<InstanceNativeTheme | null> {
   try {
-    const response = await fetcher(THEME_URL, {
+    const url = `${THEME_URL}?app=${encodeURIComponent(appId)}`;
+    const response = await fetcher(url, {
       credentials: 'same-origin',
       cache: 'no-store',
     });
@@ -827,16 +830,16 @@ export async function startNativePlayer(): Promise<void> {
   // own error state).
   const startReport = createStartReport(post, fail);
   const failed = startReport.failed;
-  // The user's theme once the platform has answered; until then, and on
-  // a platform that does not, the page's own theme for the accent.
-  let instance: InstanceNativeTheme | null = null;
+  // The App's theme for this user: the page comes with it, and the platform
+  // answers with it later. A page without one has a theme per accent.
+  let instance: InstanceNativeTheme | null = config.theme ?? null;
   let themeKey: string | undefined;
   const theme = () =>
     instance?.theme ??
     config.themes[accent] ??
     config.themes[config.defaultAccent];
   const themes = createThemeRefresher({
-    fetchTheme: () => fetchInstanceTheme(),
+    fetchTheme: () => fetchInstanceTheme(config.appId),
     current: () => instance?.key,
     apply: (next) => {
       instance = next;

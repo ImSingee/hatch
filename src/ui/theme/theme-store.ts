@@ -6,7 +6,12 @@
  * been fetched. Before any answer, the built-in `desk` applies. A dark theme
  * is drawn dark whatever the device prefers.
  */
-import { useMemo, useSyncExternalStore } from 'react';
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useSyncExternalStore,
+} from 'react';
 import {
   BUILT_IN_THEME,
   isResolvedTheme,
@@ -133,12 +138,21 @@ function themeKeyOf(theme: ResolvedTheme): string {
 
 export type SurfaceTheme = { accent: AccentName; themeKey: string };
 
+/** The theme of the App a surface is drawn in (`app-theme.tsx`). */
+export const AppThemeContext = createContext<{
+  appId: string;
+  /** null: the App follows the platform theme. */
+  state: WebThemeState | null;
+} | null>(null);
+
 /**
  * What an App surface tells its native player about the theme: the accent
  * (older players follow only that) and a key that changes with the theme.
+ * Inside an `AppThemeProvider` it is the App's own theme.
  */
 export function useSurfaceTheme(): SurfaceTheme {
-  const state = useThemeState();
+  const platform = useThemeState();
+  const state = useContext(AppThemeContext)?.state ?? platform;
   const accent = state.accent ?? DEFAULT_ACCENT;
   const themeKey = themeKeyOf(state.theme);
   return useMemo(() => ({ accent, themeKey }), [accent, themeKey]);

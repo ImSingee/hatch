@@ -39,6 +39,7 @@ describe('embedded app route', () => {
     expect(mocks.serveAppAppFile).toHaveBeenCalledWith(
       '01immutableid',
       'assets/app.js',
+      'user-1',
     );
   });
 
@@ -95,7 +96,7 @@ describe('embedded app route', () => {
     });
 
     expect(response.status).toBe(200);
-    expect(mocks.serveAppAppFile).toHaveBeenCalledWith('01immutableid', '');
+    expect(mocks.serveAppAppFile).toHaveBeenCalledWith('01immutableid', '', 'user-1');
   });
 
   it('returns 404 for the former direct app asset path', async () => {

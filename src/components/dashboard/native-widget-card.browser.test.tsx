@@ -13,6 +13,18 @@ import { render } from 'vitest-browser-react';
 import type { DashboardItem } from '~server/dashboards';
 import { NATIVE_WIDGET_START_TIMEOUT_MS } from './native-widget-frame';
 import { WidgetCard } from './widget-card';
+import { resolvePreset } from '../../../packages/hatch-design-tokens/src';
+
+const fixtures = vi.hoisted(() => ({
+  appThemes: [] as { app: { id: string }; accent: null; resolved: object }[],
+}));
+
+vi.mock('~auth/client', () => ({
+  authClient: { useSession: () => ({ data: { user: { id: 'owner' } } }) },
+}));
+vi.mock('~server/theme', () => ({
+  getAppThemesFn: async () => ({ userId: 'owner', apps: fixtures.appThemes }),
+}));
 
 // `native-*` slugs get the stand-in player page (vitest.config.ts): it keeps
 // what the card sends in `received` and its end of the channel in
@@ -104,6 +116,7 @@ async function renderNativeWidget() {
 }
 
 afterEach(() => {
+  fixtures.appThemes = [];
   vi.unstubAllGlobals();
 });
 
@@ -336,4 +349,31 @@ test('starts a new frame at the new address when the App is renamed', async () =
   await vi.waitFor(() => expect(received('init')).toHaveLength(1));
   player().surfacePort!.postMessage({ type: 'started' });
   await expect.element(screen.getByText('Loading…')).not.toBeInTheDocument();
+});
+
+test("draws the card and its frame in the App's own theme", async () => {
+  const dark = resolvePreset('desk-dark');
+  fixtures.appThemes = [
+    { app: { id: item.appId }, accent: null, resolved: dark },
+  ];
+  const { screen, received } = await renderNativeWidget();
+  await vi.waitFor(() => expect(received('init')).toHaveLength(1));
+  const ownKey = received('init')[0].themeKey;
+  const card = screen.container.querySelector('article')!;
+  const [red, green, blue] = [1, 3, 5].map((at) =>
+    Number.parseInt(dark.colors.background.slice(at, at + 2), 16),
+  );
+  // Over the App theme's own ground, not the light Desk behind the card.
+  expect(getComputedStyle(card).backgroundColor).toBe(
+    `rgb(${red}, ${green}, ${blue})`,
+  );
+  // The transparent player page keeps a frame without an opaque backdrop.
+  const frame = card.querySelector('iframe')!;
+  expect(getComputedStyle(frame).colorScheme).toBe('light');
+
+  await screen.unmount();
+  fixtures.appThemes = [];
+  const platform = await renderNativeWidget();
+  await vi.waitFor(() => expect(platform.received('init')).toHaveLength(1));
+  expect(platform.received('init')[0].themeKey).not.toBe(ownKey);
 });

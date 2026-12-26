@@ -8,7 +8,7 @@ import {
   useState,
 } from 'react';
 import { authClient } from '~auth/client';
-import { themeQueries } from '~queries/theme';
+import { appThemeQueries, themeQueries } from '~queries/theme';
 import { useEventCallback } from '~hooks/use-latest-committed';
 import type { PlatformEvent } from '~server/platform-events';
 
@@ -69,7 +69,12 @@ function parsePlatformEvent(message: MessageEvent<string>) {
       const userId = stringField(value, 'userId');
       const accent = stringField(value, 'accent');
       if (!userId || !accent) return null;
-      return { type, userId, accent } satisfies PlatformEvent;
+      return {
+        type,
+        userId,
+        accent,
+        appId: stringField(value, 'appId') ?? undefined,
+      } satisfies PlatformEvent;
     }
     if (type === 'themes.updated') return { type } satisfies PlatformEvent;
     if (type === 'pins.updated') {
@@ -153,8 +158,13 @@ export function PlatformEventsProvider({
       // is refreshed here instead of through a subscriber. The server only
       // sends the signed-in user their own theme changes; a library change
       // goes to everyone, since their theme may be the one that changed.
+      // An App's id says that only the theme of that App changed.
       if (event.type === 'theme.updated' || event.type === 'themes.updated')
-        void queryClient.invalidateQueries(themeQueries);
+        void queryClient.invalidateQueries(
+          event.type === 'theme.updated' && event.appId
+            ? appThemeQueries
+            : themeQueries,
+        );
       for (const listener of listeners.current) listener(event);
     };
     const onResync = () => {

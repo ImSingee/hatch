@@ -7,12 +7,14 @@ import { AppGlyph } from '~components/apps/app-glyph';
 import { canRunApp } from '~components/apps/app-view-policy';
 import { AppWindowToolbar } from '~components/apps/app-window-toolbar';
 import { useAppDeploymentUpdate } from '~components/apps/use-app-deployment-update';
+import { useAppTheme } from '~components/system/use-app-theme';
 import { useExternalWindowFocus } from '~hooks/use-external-window-focus';
 import { useLatestCommitted } from '~hooks/use-latest-committed';
 import { useErrorText } from '~i18n';
 import { DEFAULT_BACKGROUND_APP_MINUTES } from '~/desk-preferences';
 import { appViewQueryOptions } from '~queries/apps';
 import { deskPreferencesQueryOptions } from '~queries/desk-preferences';
+import { AppThemeProvider } from '~ui/theme';
 import { type AppDetail, getAppDeploymentRevision } from '~server/apps';
 import {
   type AppSession,
@@ -201,7 +203,7 @@ function SessionWindow({
 
   if (!app || gone || revision === undefined) return null;
   return (
-    <RunningAppWindow
+    <ThemedAppWindow
       app={app}
       session={session}
       revision={revision}
@@ -210,17 +212,33 @@ function SessionWindow({
   );
 }
 
+type RunningAppWindowProps = {
+  app: AppDetail;
+  session: AppSession;
+  revision: string | null;
+  placement: WindowPlacement;
+};
+
+/**
+ * An App's window in the theme the user gave the App. It opens once that is
+ * known, so it never shows the platform's theme first.
+ */
+function ThemedAppWindow(props: RunningAppWindowProps) {
+  const { ready, state } = useAppTheme(props.app.id);
+  if (!ready) return null;
+  return (
+    <AppThemeProvider appId={props.app.id} state={state}>
+      <RunningAppWindow {...props} />
+    </AppThemeProvider>
+  );
+}
+
 function RunningAppWindow({
   app,
   session,
   revision,
   placement,
-}: {
-  app: AppDetail;
-  session: AppSession;
-  revision: string | null;
-  placement: WindowPlacement;
-}) {
+}: RunningAppWindowProps) {
   const errorText = useErrorText();
   const store = useAppSessionStore();
   const router = useRouter();

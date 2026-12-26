@@ -31,7 +31,7 @@ export async function handle({
     url.pathname = `${url.pathname}/`;
     return Response.redirect(url, 308);
   }
-  return serveAppAppFile(id, match[2]);
+  return serveAppAppFile(id, match[2], session.user.id);
 }
 
 export const Route = createFileRoute('/app/$appSlug/embed/$')({
