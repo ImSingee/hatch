@@ -79,9 +79,9 @@ public final class AlarmHost {
         /// Whether the user's consent stands; nil when that cannot be read
         /// now.
         let consented: (DeviceAccount, _ appId: String) -> Bool?
-        /// Whether a sign-out of the instance began and has not ended, maybe
-        /// in a run of the app before.
-        let signingOut: (_ origin: String) -> Bool
+        /// Whether the user signed out of the instance, maybe in a run of the
+        /// app before that could not end the sign-out.
+        let signedOut: (_ origin: String) -> Bool
         let now: () -> Int
         let zone: () -> TimeZone
         let failed: (Error) -> Void
@@ -89,13 +89,13 @@ public final class AlarmHost {
         public init(
             session: @escaping (_ origin: String) -> (token: String, user: HostUser)?,
             consented: @escaping (DeviceAccount, _ appId: String) -> Bool?,
-            signingOut: @escaping (_ origin: String) -> Bool,
+            signedOut: @escaping (_ origin: String) -> Bool,
             now: @escaping () -> Int = { Int(Date().timeIntervalSince1970 * 1000) },
             zone: @escaping () -> TimeZone = { .autoupdatingCurrent }, failed: @escaping (Error) -> Void = { _ in }
         ) {
             self.session = session
             self.consented = consented
-            self.signingOut = signingOut
+            self.signedOut = signedOut
             self.now = now
             self.zone = zone
             self.failed = failed
@@ -456,7 +456,7 @@ public final class AlarmHost {
         // first.
         drop { account, alarm in
             let user = shell.session(account.origin)?.user.id
-            return shell.signingOut(account.origin) || (user != nil && user != account.user)
+            return shell.signedOut(account.origin) || (user != nil && user != account.user)
                 || shell.consented(account, alarm.appId) == false
         }
         await compare()

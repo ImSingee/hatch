@@ -577,6 +577,8 @@ final class InstanceHostTests: XCTestCase {
         XCTAssertNil(storage.tokens[Self.origin])
         XCTAssertEqual(delegate.signOutsEnded, [Self.origin])
         XCTAssertEqual(self.host().interruptedSignOuts, [])
+        // What the sign-out could not delete is still nobody's.
+        XCTAssertEqual(self.host().signedOutOrigins, [Self.origin])
         gate.open()
         await stopped.value
     }
@@ -595,6 +597,10 @@ final class InstanceHostTests: XCTestCase {
         let relaunched = self.host()
         XCTAssertEqual(relaunched.interruptedSignOuts, [])
         XCTAssertEqual(relaunched.launchRole, .signedIn(origin: Self.origin))
+        // Nor does the end of that session sign the user out.
+        XCTAssertTrue(relaunched.expire(origin: Self.origin, token: "token-1"))
+        XCTAssertEqual(relaunched.signedOutOrigins, [])
+        XCTAssertEqual(self.host().signedOutOrigins, [])
     }
 
     /// An approval the device cannot save is given back, and the session

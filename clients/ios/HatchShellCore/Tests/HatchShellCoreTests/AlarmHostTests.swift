@@ -61,7 +61,7 @@ final class AlarmHostTests: XCTestCase {
     private var system: System!
     private var session: (token: String, user: HostUser)?
     private var consent: Bool? = true
-    private var signingOut = false
+    private var signedOut = false
     private var time = 1_798_192_800_000  // 2026-12-25 10:00 UTC, a Friday
     private var zone = TimeZone(identifier: "UTC")!
     private var failures = 0
@@ -84,7 +84,7 @@ final class AlarmHostTests: XCTestCase {
             directories: directories, system: system,
             shell: .init(
                 session: { [unowned self] in $0 == origin ? session : nil },
-                consented: { [unowned self] _, _ in consent }, signingOut: { [unowned self] _ in signingOut },
+                consented: { [unowned self] _, _ in consent }, signedOut: { [unowned self] _ in signedOut },
                 now: { [unowned self] in time }, zone: { [unowned self] in zone },
                 failed: { [unowned self] _ in failures += 1 }))
     }
@@ -476,6 +476,43 @@ final class AlarmHostTests: XCTestCase {
         XCTAssertEqual(kept, ["rice"])
     }
 
+    /// The file parses, but no App could have set such an alarm: counting
+    /// with it would end the app at each start.
+    func testAnEntryWithValuesOutOfRangeIsLost() async throws {
+        try await set(host(), at("tea", 5))
+        try await set(host(), daily("wake"))
+        try await set(host(), once("nap", "11:00"))
+        let whole = try JSONSerialization.jsonObject(with: Data(contentsOf: file())) as! [String: Any]
+        let entries = whole["alarms"] as! [[String: Any]]
+        XCTAssertEqual(entries.count, 3)
+        let wrong: [(Int, (inout [String: Any]) -> Void)] = [
+            (0, { $0["next"] = Int.min }),
+            (0, { $0["next"] = Int.max }),
+            (0, { $0["day"] = "999999999999-01-01" }),
+            (1, { record in
+                var alarm = record["alarm"] as! [String: Any]
+                alarm["time"] = "99:99"
+                record["alarm"] = alarm
+            }),
+            (1, { record in
+                var alarm = record["alarm"] as! [String: Any]
+                alarm["weekdays"] = [0, 1]
+                record["alarm"] = alarm
+            }),
+        ]
+        for (at, change) in wrong {
+            var damaged = entries[at]
+            var record = damaged["record"] as! [String: Any]
+            change(&record)
+            damaged["record"] = record
+            var book = whole
+            book["alarms"] = [damaged, entries[2]]
+            try JSONSerialization.data(withJSONObject: book).write(to: file())
+            let left = await ids(host())
+            XCTAssertEqual(left, ["nap"])
+        }
+    }
+
     func testASystemThatDoesNotSayWhatItHasIsLeftAsItIs() async throws {
         try await set(host(), at("tea", 60))
         system.alarms[UUID()] = system.alarms.values.first
@@ -571,7 +608,7 @@ final class AlarmHostTests: XCTestCase {
         XCTAssertEqual(kept, [])
 
         try await set(host(), at("tea", 5))
-        signingOut = true
+        signedOut = true
         session = nil
         await host().settle()
         XCTAssertTrue(system.alarms.isEmpty)
