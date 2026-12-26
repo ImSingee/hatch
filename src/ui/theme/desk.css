@@ -18,6 +18,18 @@ p {
   text-wrap: pretty;
 }
 
+/* Where an App's own theme starts inside the page (`app-theme.tsx`): what
+ * `body` passes down is already resolved in the platform's theme. */
+[data-app-theme] {
+  color: var(--mantine-color-text);
+  color-scheme: light;
+  font-family: var(--mantine-font-family);
+}
+
+[data-app-theme][data-mantine-color-scheme='dark'] {
+  color-scheme: dark;
+}
+
 ::selection {
   background-color: var(--mantine-color-primary-2);
   color: var(--mantine-color-primary-9);

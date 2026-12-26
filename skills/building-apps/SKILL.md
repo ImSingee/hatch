@@ -722,9 +722,12 @@ Read only the reference relevant to the requested capability:
   `@hatch/ui/card`.
 - [Native capabilities](references/native-capabilities.md): device features
   a native App declares in `app.native` (background work, widgets, media,
-  full screen, health data, alarms, Siri and more), granting them with
+  full screen, health data, alarms, actions and more), granting them with
   `hatch app native`, `native.supports(id)`, and the device consent sensitive
   ones need.
+- [Actions in Siri and Shortcuts](references/app-actions.md): what a native
+  App offers outside its window (`app.actions`, `onAppAction`): inputs, what
+  Siri says, and what a shortcut gets back.
 - [Alarms](references/alarms.md): alarms a native App rings on the phone,
   with the App closed and the phone silent.
 - [Home-screen widgets, Live Activities and the macOS menu
