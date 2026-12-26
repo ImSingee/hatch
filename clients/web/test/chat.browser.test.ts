@@ -381,15 +381,18 @@ test('a copy has what the rows show, also what came after the press', async () =
   rowOf('m11').textContent = 'text of m11 and more';
   view.setProp('live', { m11: 'text of m11 and more' });
   // A step the user opened: the UI says its line alone.
-  rowOf('m12').parentElement!.append(
-    Object.assign(document.createElement('div'), { textContent: 'its output' }),
+  // Its line is a button's; so is what the UI does not say.
+  rowOf('m12').style.userSelect = 'none';
+  rowOf('m12').parentElement!.insertAdjacentHTML(
+    'beforeend',
+    '<div style="white-space:pre"><span>its output\n</span><span>and more</span></div><div style="user-select:none">Copy</div>',
   );
   // Of this one nothing is to leave the UI.
   view.setProp('texts', { ...TEXTS, m13: '' });
   await frame();
   mouse('pointerdown', 'm14', 'end', { shiftKey: true });
   expect(copied()).toBe(
-    `text of m11 and more\n\n${TEXTS.m12}\nits output\n\n${TEXTS.m14}`,
+    `text of m11 and more\n\n${TEXTS.m12}\nits output\nand more\n\n${TEXTS.m14}`,
   );
 });
 

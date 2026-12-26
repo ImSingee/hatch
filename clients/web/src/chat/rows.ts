@@ -86,20 +86,27 @@ export function splitText(
     let at = 0;
     const from = { before: '', after: '' };
     let last: DOMRect | null = null;
+    let ended = false;
     for (const node of nodes) {
       const cut = Math.min(Math.max(offset - at, 0), node.length);
       at += node.length;
-      // A button's name, say, is in no copy.
+      // A button's name is in no copy, unless the UI says it, as a step's.
       const { userSelect, webkitUserSelect } = getComputedStyle(
         node.parentElement!,
       );
-      if ((userSelect || webkitUserSelect) === 'none') continue;
+      if (
+        (userSelect || webkitUserSelect) === 'none' &&
+        !solid(text).includes(solid(node.data))
+      )
+        continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       const box = range.getClientRects()[0];
       // What takes no room stands for a line's end already.
-      const mark = box && last && Math.abs(box.top - last.top) > 4 ? '\n' : '';
+      const mark =
+        box && last && !ended && Math.abs(box.top - last.top) > 4 ? '\n' : '';
       last = box ?? null;
+      ended = node.data.endsWith('\n');
       if (cut > 0) from.before += mark + node.data.slice(0, cut);
       if (cut < node.length)
         from.after += (cut ? '' : mark) + node.data.slice(cut);
