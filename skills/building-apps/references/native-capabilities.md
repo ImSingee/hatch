@@ -37,7 +37,7 @@ app: {
 | `media`           | Native audio and video; `capture` records                       | `capture`: `camera`, `microphone`                                                                                                                                                         | only with capture |
 | `fullscreen`      | The App fills the screen without the shell's chrome             |                                                                                                                                                                                           | no                |
 | `widget`          | Home-screen and desktop widgets                                 |                                                                                                                                                                                           | no                |
-| `device-http`     | HTTP requests other devices make to this device                 |                                                                                                                                                                                           | yes               |
+| `device-http`     | HTTP requests other devices make to this device                 | `access`: `open`                                                                                                                                                                                     | yes               |
 | `actions`         | Actions in Siri, Shortcuts and behind the icon                  |                                                                                                                                                                                           | no                |
 | `alarm`           | Alarms that ring when the device is silenced                    |                                                                                                                                                                                           | yes               |
 | `health`          | Health data of the declared `types`                             | `types`: `steps`, `distance`, `active-energy`, `heart-rate`, `resting-heart-rate`, `blood-oxygen`, `respiratory-rate`, `sleep`, `mindfulness`, `workouts`, `weight`, `height`, `body-fat` | yes               |
@@ -50,12 +50,15 @@ app: {
 - Hatch's native iOS app offers `background-task`, and `widget` and
   `live-activity` on iOS 17 and later. Its Android app offers
   `background-task`, `widget`, `live-activity` and `alarm`, and Hatch for Mac
-  offers `menu-bar` and `fullscreen` ([below](#full-screen)). No shell offers
+  offers `menu-bar`, `fullscreen` ([below](#full-screen)) and `device-http`. No shell offers
   any other capability yet. Declare one only when the user asks for it, and
   build the App so it works without it (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
   [Home-screen widgets, Live Activities and the menu bar](glance.md).
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
+- `device-http` lets other devices on the user's network ask the App
+  directly: [A server on the device](device-server.md). Add `access: ['open']`
+  only for devices that cannot send a key.
 - `actions` goes with a list of them, `app.actions`: a deploy with that list
   but without the capability is refused. No client offers actions yet:
   [Actions in Siri and Shortcuts](app-actions.md).

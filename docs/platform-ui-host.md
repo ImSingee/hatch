@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 20** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 21** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -220,7 +220,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 20 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 21 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1781,8 +1781,9 @@ sensitive native capability needs the consent of the device's user, which
 the host asks for and keeps on the device
 ([app-native-runtime.md](app-native-runtime.md), "Device consent"). Me then
 has "App permissions", the list where the user takes one back; without the
-capability it has no such row. The Android host lists it; the iOS and desktop
-hosts ask for no consent yet and do not.
+capability it has no such row. The Android host lists it, and so does the
+desktop host on macOS, to a UI of minor 21 or later and not in the application
+of one App; the iOS host asks for no consent yet and does not.
 
 `consents.list` (request `null`) answers what the signed-in user of this
 engine's instance allowed on this device, and nothing of another account or
@@ -1792,7 +1793,7 @@ instance:
 {
   consents: Array<{
     appId: string;
-    capability: string; // `alarm`
+    capability: string; // `alarm`, `device-http`
     at: string | null; // when last allowed, ISO 8601
   }>;
 }
@@ -1805,7 +1806,8 @@ withdrawn.
 `consents.withdraw` takes `{ appId, capability }` and answers
 `{ withdrawn: boolean }`. The account is always the engine's own, never one
 the request names. The host forgets the consent, then clears what the App
-kept on the device by it (its alarms, also one that rings now), and answers.
+kept on the device by it (its alarms, also one that rings now; its server and
+the key to it), and answers.
 Withdrawing one that is gone answers `true`. `false`: the host could not write
 it, so the App may still use the capability, though what it kept is cleared;
 the UI says it failed and shows the list again. The App may ask again the next
@@ -1814,6 +1816,40 @@ time it needs it, also in the run that is open.
 There is no event: the UI reads the list each time its page comes on screen.
 
 The mock host keeps one consent, of an App the instance does not have.
+
+#### The Apps' servers: `hatch.host.servers.*` (capability `servers`)
+
+Since 1.21; a signed-in engine's only. An App with the native capability
+`device-http` can answer other devices on the network, also while it is off
+screen ([device-http.md](device-http.md)). The user has to see which Apps do,
+and be able to end it, so the UI marks them in the list of Apps and offers
+"Stop server" in their menu.
+
+```ts
+// hatch.host.servers.changed
+{
+  servers: Array<{
+    sessionId: string;
+    reachable: boolean;
+  }>;
+}
+// hatch.host.servers.stop
+{
+  sessionId: string;
+}
+```
+
+- The event has every session of this engine that others can reach now
+  (`reachable`), and those with a server that goes on off screen but waits for
+  a network. One that only pauses while its App is off screen is not in it. The
+  host sends it on every change; a new engine starts with none.
+- `servers.stop` answers `null`, also when that session has no server any more.
+  The App hears that its server ended, and may start it again only while it is
+  on screen. The consent stays: that is taken back in "App permissions".
+- **A UI older than minor 21** shows neither, so with it the host offers Apps
+  no server and lists neither `servers` nor `consents`.
+- The application of one App has no list of Apps and no "App permissions": the
+  host offers no server there and refuses the calls.
 
 #### The instance picker
 
@@ -2041,6 +2077,7 @@ per-instance storage to clear on a removal.
 | `hatch.host.command`               | `{ command: string }`: the user chose this in the app's menu, about the page on screen (see "The app's menu").                                                                                                 |
 | `hatch.host.menuBar.changed`       | None: what `menuBar.get` answers may have changed (see "The menu bar").                                                                                                                                        |
 | `hatch.host.covered`               | `{ covered: boolean }`: an App fills the screen over the UI, or no longer does (see "An App over the UI").                                                                                                     |
+| `hatch.host.servers.changed`       | `{ servers: { sessionId: string; reachable: boolean }[] }`: the Apps that have a server on this device (see "The Apps' servers").                                                                              |
 | `hatch.host.signIn.ended`          | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
 
 ### Library calls
@@ -2863,15 +2900,16 @@ Not in this slice:
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
-  it but pages, commands, `standalone`, `menuBar` and `covered`, the iOS host (`clients/ios`) serves it all but camera capture
+  it but pages, commands, `standalone`, `menuBar`, `servers` and `covered`, the iOS host (`clients/ios`) serves it all but camera capture
   and `consents`, the Android host (`clients/android`) all but camera capture
   and push so far (neither lists `commands`, but for the iPhone app of one
-  App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`, nor
+  App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`,
+  nor lets Apps have servers, `servers`, nor
   shows an App full screen yet), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance,
-  the menu and, on macOS, applications of one App, the menu bar and an App in
-  full screen (the Expo app will not
+  the menu and, on macOS, applications of one App, the menu bar, an App in
+  full screen, consents and the Apps' servers (the Expo app will not
   host the platform UI);
 - keeping each web widget's website data in its own view on Android
   (NSH's `incognito` does not there): the host clears WebView's default

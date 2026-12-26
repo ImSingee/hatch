@@ -651,8 +651,9 @@ generic feature; no App ever needs a shell build of its own.
   engine starts, and engines outlive the views that show them: a grant change
   applies when a shell next starts the App's engine (an open while the App is
   not running, a reload, or a start after the shell stopped it), and an App
-  already running keeps its grant until then. There is no pushed event. A
-  missing or malformed field is no grant; the open fails only when `GetApp`
+  already running keeps its grant until then. There is no pushed event, but
+  Hatch for Mac ends an App's [server](device-http.md) at once: it reads the
+  grant again when the instance says that Apps changed. A missing or malformed field is no grant; the open fails only when `GetApp`
   itself fails.
 - **Offering.** Each shell has the set of capabilities it implements: the
   native iOS client offers `background-task`
@@ -661,8 +662,9 @@ generic feature; no App ever needs a shell build of its own.
   ([glance.md](glance.md#the-ios-client)); the native Android client offers
   `background-task`, `widget` and `live-activity`
   ([glance.md](glance.md#android)) and `alarm` ([alarms.md](alarms.md));
-  Hatch for Mac offers `menu-bar` ([glance.md](glance.md#the-macos-menu-bar))
-  and `fullscreen` ([below](#full-screen)); the other shells offer none yet.
+  Hatch for Mac offers `menu-bar` ([glance.md](glance.md#the-macos-menu-bar)),
+  `fullscreen` ([below](#full-screen)) and `device-http`
+  ([device-http.md](device-http.md)); the other shells offer none yet.
   `hatch.native.supports` answers `capabilities` (offered and
   granted), `offered`, `granted` and `catalogVersion`; the web player offers
   none and answers no version. A capability call the shell does not offer
@@ -708,8 +710,9 @@ generic feature; no App ever needs a shell build of its own.
     again. A device that did not hear of the end before the App was granted
     it again knows of no end, and does not ask.
   - Every shell runs the cases of
-    `mobile/native/fixtures/native-consent/gate.json`. The Android client is
-    the first to ask, for [alarms](alarms.md). The user withdraws a consent
+    `mobile/native/fixtures/native-consent/gate.json`. The Android client
+    asks for [alarms](alarms.md), Hatch for Mac for the
+    [server](device-http.md) an App has there. The user withdraws a consent
     in Me, "App permissions"
     ([platform-ui-host.md](platform-ui-host.md), `consents.list`).
 
