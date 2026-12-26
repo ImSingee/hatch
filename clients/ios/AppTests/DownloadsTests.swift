@@ -133,6 +133,21 @@ final class DownloadsTests: XCTestCase {
         XCTAssertEqual(held(downloads), ["made.txt": "hello"])
     }
 
+    /// WebKit starts no download before its check for fraudulent sites ends,
+    /// which a busy or offline device can draw out for minutes. The view shows
+    /// nothing but the instance, so it asks for no such check.
+    func testNoFileWaitsForACheckOfTheInstance() async throws {
+        let path = "/app/notes/embed/"
+        let instance = try await LoopbackInstance(answering: path, with: 200, body: "<p>Notes")
+        defer { instance.close() }
+        for scope in [WebSurface.Scope.app(target: path), .pages] {
+            let runner = try WebAppRunnerTests().runner(on: instance, opening: path, scope: scope)
+            defer { runner.stop() }
+            let web = try XCTUnwrap(runner.view as? WKWebView)
+            XCTAssertFalse(web.configuration.preferences.isFraudulentWebsiteWarningEnabled)
+        }
+    }
+
     /// A backend may take long to answer with its file, which WebKit takes
     /// for a page until then: the user sees that it is on its way, and can
     /// give it up.
@@ -317,14 +332,13 @@ final class DownloadsTests: XCTestCase {
     }
 
     private static let page = "/app/notes/embed/"
-    /// Saves `count` files the page makes, `0.txt` and on; WebKit takes the
-    /// last of those asked for in one go only.
-    private static func saves(_ count: Int, _ name: String = "") -> String {
+    /// Saves a file the page makes. One at a time: of those a page asks for
+    /// at one moment WebKit takes the last only, and on a slow machine a
+    /// page's timers all come at one moment.
+    private static func save(_ name: String) -> String {
         """
-        for (let i = 0; i < \(count); i++) setTimeout(() => {
-          const link = document.createElement('a');
-          link.href = URL.createObjectURL(new Blob(['x'])); link.download = '\(name)' + i + '.txt'; link.click();
-        }, i * 100); true
+        { const link = document.createElement('a');
+          link.href = URL.createObjectURL(new Blob(['x'])); link.download = '\(name)'; link.click(); } true
         """
     }
 
@@ -341,7 +355,7 @@ final class DownloadsTests: XCTestCase {
             try await runner.start()
             let web = try XCTUnwrap(runner.view as? WKWebView)
             web.isHidden = true
-            try await web.evaluateJavaScript(Self.saves(1))
+            try await web.evaluateJavaScript(Self.save("0.txt"))
             try await waitUntil { held(downloads) == ["0.txt": "x"] }
             try await Task.sleep(nanoseconds: 1_200_000_000)
             XCTAssertNil(Self.root.presentedViewController)
@@ -369,15 +383,21 @@ final class DownloadsTests: XCTestCase {
         defer { runner.stop() }
         try await runner.start()
         let web = try XCTUnwrap(runner.view as? WKWebView)
-        try await web.evaluateJavaScript(Self.saves(1))
+        try await web.evaluateJavaScript(Self.save("0.txt"))
         try await waitUntil { picker != nil }
         let first = try XCTUnwrap(picker)
-        try await web.evaluateJavaScript(Self.saves(21, "more"))
-        try await waitUntil { alert != nil }
-        XCTAssertEqual(alert?.message, HostText.downloadsFull.text())
-        try await waitUntil { held(downloads).count == 20 }
-        // The page asks for its last one.
+        for more in 1..<20 {
+            try await web.evaluateJavaScript(Self.save("\(more).txt"))
+            try await waitUntil { held(downloads).count == more + 1 }
+            guard held(downloads).count == more + 1 else { return XCTFail("\(more).txt did not come") }
+        }
+        try await web.evaluateJavaScript(Self.save("20.txt"))
+        try await waitUntil { alert?.message == HostText.downloadsFull.text() }
+        let full = alert
+        XCTAssertEqual(full?.message, HostText.downloadsFull.text())
+        try await web.evaluateJavaScript(Self.save("21.txt"))
         try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertTrue(alert === full)
         XCTAssertEqual(held(downloads).count, 20)
         alert?.dismiss(animated: false)
         first.delegate?.documentPickerWasCancelled?(first)
@@ -389,6 +409,7 @@ final class DownloadsTests: XCTestCase {
         instance.hold(export)
         try await web.evaluateJavaScript("{const a = document.createElement('a'); a.href = '\(export)'; a.download = ''; a.click()}; true")
         try await waitUntil { !downloads.kept.isEmpty }
+        XCTAssertEqual(downloads.kept.count, 1)
         downloads.stopAll(from: instance.origin)
         XCTAssertTrue(downloads.kept.isEmpty)
         instance.release()

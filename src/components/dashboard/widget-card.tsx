@@ -18,11 +18,13 @@ import { type RefObject, useEffect, useRef, useState } from 'react';
 import { AppGlyph } from '~components/apps/app-glyph';
 import { attachPlatformShortcuts } from '~components/desk/platform-shortcuts';
 import { EmptyState } from '~components/page/page';
+import { useAppTheme } from '~components/system/use-app-theme';
 import { useEventCallback } from '~hooks/use-latest-committed';
 import { useI18n } from '~i18n';
 import type { DashboardLayoutItem } from '~/lib/dashboard-layout';
 import type { GridSize } from '~server/apps/manifest';
 import type { DashboardItem } from '~server/dashboards';
+import { AppThemeProvider, useAppThemeScope } from '~ui/theme';
 import { useNativeWidgetFrame } from './native-widget-frame';
 import { useWebWidgetFrame } from './web-widget-frame';
 import type { WidgetFrameState } from './widget-frame-state';
@@ -63,7 +65,7 @@ type WidgetCardProps = {
  */
 export function WidgetCard(props: WidgetCardProps) {
   return props.item.runtime === 'native' ? (
-    <NativeWidgetCard {...props} />
+    <ThemedWidgetCard {...props} />
   ) : (
     <WebWidgetCard {...props} />
   );
@@ -77,6 +79,21 @@ function WebWidgetCard(props: WidgetCardProps) {
     frameRef,
   });
   return <WidgetCardView {...props} frame={frame} frameRef={frameRef} />;
+}
+
+/**
+ * A native widget's card in the theme the user gave its App. It shows once
+ * that is known, so it never shows the platform's theme first.
+ */
+function ThemedWidgetCard(props: WidgetCardProps) {
+  const { appId } = props.item;
+  const { ready, state } = useAppTheme(appId);
+  if (!ready) return null;
+  return (
+    <AppThemeProvider appId={appId} state={state}>
+      <NativeWidgetCard {...props} />
+    </AppThemeProvider>
+  );
 }
 
 function NativeWidgetCard(props: WidgetCardProps) {
@@ -121,6 +138,7 @@ function WidgetCardView({
 }) {
   const { t } = useI18n();
   const frameFocused = useFrameFocused(frameRef);
+  const themeScope = useAppThemeScope();
   const {
     status: effectiveStatus,
     refreshSupported,
@@ -180,6 +198,7 @@ function WidgetCardView({
     <article
       ref={cardRef}
       className={classes.card}
+      {...themeScope}
       data-editing={editing || undefined}
       data-status={effectiveStatus}
       aria-label={item.name}

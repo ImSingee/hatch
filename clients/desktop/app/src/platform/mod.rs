@@ -47,6 +47,10 @@
 //!   (`false`: the host follows none).
 //! - `notify(notice)`, `withdraw(which)`: shows one, and takes some away,
 //!   from any thread and in the order called.
+//! - `menu_bar(paths, app)`: what the host needs to have items in the
+//!   system's menu bar (`None`: the platform has none, and the host lists no
+//!   `menuBar`). `app` is the App this is the application of.
+//! - `show_menu_bar(host, items)`: draws these and no others, from any thread.
 //! - `credentials(service)`: the system's credential store.
 //! - `quit(code)`: ends the run loop; `run` returns `code`.
 //! - `fatal(message)`: tells the person the app cannot start.
@@ -64,9 +68,17 @@ mod macos_apps;
 #[cfg(target_os = "macos")]
 mod macos_downloads;
 #[cfg(target_os = "macos")]
+mod macos_fullscreen;
+#[cfg(target_os = "macos")]
 mod macos_icon;
 #[cfg(target_os = "macos")]
 mod macos_links;
+#[cfg(target_os = "macos")]
+mod macos_login;
+#[cfg(all(target_os = "macos", test))]
+mod macos_main_thread;
+#[cfg(target_os = "macos")]
+mod macos_menu_bar;
 #[cfg(target_os = "macos")]
 mod macos_notices;
 #[cfg(target_os = "macos")]
@@ -79,6 +91,8 @@ pub use macos_apps::apps_runner;
 pub use macos_downloads::{downloaded, downloads_folder, mark_download};
 #[cfg(target_os = "macos")]
 pub use macos_links::{HAND_OVER, hand_over};
+#[cfg(target_os = "macos")]
+pub use macos_menu_bar::{menu_bar, show_menu_bar};
 #[cfg(target_os = "macos")]
 pub use macos_notices::{notifications, notify, withdraw};
 #[cfg(target_os = "macos")]

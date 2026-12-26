@@ -14,6 +14,7 @@ import {
   IconDeviceMobile,
   IconFileText,
   IconLogout,
+  IconMenu2,
   IconWorld,
   If,
   List,
@@ -152,7 +153,11 @@ export function ServerVersionItem(props: { instance: Instance }) {
 }
 
 /** The versions of this application, and what it is built on. */
-export function ThisApp(props: { host: HostApi }) {
+export function ThisApp(props: {
+  host: HostApi;
+  /** Opens the page of the menu bar. */
+  onMenuBar?: () => void;
+}) {
   const { host } = props;
   const { showLicenses } = host;
   return (
@@ -168,6 +173,14 @@ export function ThisApp(props: { host: HostApi }) {
           title={t('me.interfaceVersion')}
           value={appInfo().version ?? ''}
         />
+        {host.menuBar && props.onMenuBar ? (
+          <ListItem
+            icon={IconMenu2}
+            title={t('menuBar.title')}
+            description={t('menuBar.description')}
+            onPress={props.onMenuBar}
+          />
+        ) : null}
         {showLicenses ? (
           <ListItem
             icon={IconFileText}

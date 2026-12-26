@@ -115,6 +115,7 @@
     "size": "%{size} MB",
     "sizeKilobytes": "%{size} KB",
     "sizeBytes": "%{size} B",
+    "uploading": "A photo or file is still loading. Send again once it's ready.",
     "uploadFailed": "Upload failed",
     "tooLarge": "Larger than 25 MB",
     "attachLimit": "Up to 6 photos and files in all",
@@ -633,6 +634,25 @@
       "emptyTitle": "Nothing allowed yet",
       "emptyDescription": "An App asks you before it first uses something sensitive on this device, such as alarms."
     }
+  },
+  "menuBar": {
+    "title": "Menu bar",
+    "description": "Apps that show in this Mac's menu bar",
+    "apps": "Apps",
+    "appsDescription": "Which Apps show in the menu bar of this Mac.",
+    "label": "Show %{name} in the menu bar",
+    "full": "The menu bar has no more room. Hide another App to see this one.",
+    "emptyTitle": "No Apps for the menu bar",
+    "emptyDescription": "An App shows here once you allowed it a menu bar item, in Native capabilities on the web, and it sent one.",
+    "notLoadedTitle": "Apps not loaded yet",
+    "notLoadedDescription": "They show here once your instance answers.",
+    "elsewhere": "Its own application is open: use Show in Menu Bar in its menu.",
+    "readFailed": "Could not load the menu bar settings",
+    "changeFailed": "Could not change the menu bar",
+    "login": "Open Hatch at login",
+    "loginDescription": "Apps show in the menu bar only while Hatch is open.",
+    "loginFailed": "Could not change whether Hatch opens at login",
+    "needsApproval": "macOS is waiting for you to allow it, in System Settings › General › Login Items."
   },
   "appDetails": {
     "title": "App details",

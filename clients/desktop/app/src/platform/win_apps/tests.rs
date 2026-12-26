@@ -4,6 +4,7 @@ use crate::platform::win_bench::{
 };
 use hatch_desktop_core::apps::bridge::{AppScope, Bridge, BridgeShell, Navigated, WidgetReport};
 use hatch_desktop_core::apps::catalog::{self, NativeGrants};
+use hatch_desktop_core::apps::fullscreen::Entered;
 use serde_json::json;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
@@ -513,6 +514,10 @@ impl BridgeShell for Asked {
         Navigated::Opened
     }
     fn report(&self, _: WidgetReport) {}
+    fn action_done(&self, _: &str, _: bool) -> bool {
+        false
+    }
+    fn fullscreen(&self, _: bool, _: Box<dyn FnOnce(Entered) + Send>) {}
 }
 
 /// A signed package of the test's App, which opens another App per click.

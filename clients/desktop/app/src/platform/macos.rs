@@ -2,7 +2,9 @@
 //! standard menu bar, the Keychain, the links the system hands the app and
 //! the session check on activation.
 
+use super::macos_fullscreen;
 use crate::builtin;
+use crate::paths::Paths;
 use crate::shell::DesktopHost;
 use block2::RcBlock;
 use hatch_desktop_core::ground::Ground;
@@ -21,9 +23,10 @@ use nsh_platform_macos::objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAppearance, NSAppearanceCustomization,
     NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationActivationPolicy,
     NSApplicationDelegate, NSApplicationDidBecomeActiveNotification,
-    NSApplicationWillTerminateNotification, NSBackingStoreType, NSColor, NSEvent,
-    NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem, NSModalResponse, NSWindow,
-    NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
+    NSApplicationWillTerminateNotification, NSBackingStoreType, NSColor, NSControlStateValueOff,
+    NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem,
+    NSModalResponse, NSWindow, NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask,
+    NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint,
@@ -64,8 +67,8 @@ struct MainWindow {
 
 thread_local! {
     static WINDOW: RefCell<Option<MainWindow>> = const { RefCell::new(None) };
-    /// The window closes once it left full screen.
-    static CLOSING: Cell<bool> = const { Cell::new(false) };
+    /// The window of the question the host asks ([`ask`]).
+    static ASKS: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
 }
 
 static EXIT_CODE: AtomicU8 = AtomicU8::new(0);
@@ -181,6 +184,16 @@ pub fn start_again(executable: &Path) -> std::io::Result<()> {
         .map(drop)
 }
 
+/// The bundle of this app where it stays, and is the copy `paths` names:
+/// `None` for one the system runs from a place of its own (App
+/// Translocation), or with another profile's data. What the system keeps for
+/// a bundle id is this one's alone.
+pub(super) fn own_bundle(paths: &Paths) -> Option<PathBuf> {
+    bundle_id().filter(|id| *id == paths.id())?;
+    let place = NSBundle::mainBundle().bundlePath().to_string();
+    (!place.contains("/AppTranslocation/")).then(|| place.into())
+}
+
 /// The id of the app bundle the binary runs from; `None` for a bare binary
 /// (`cargo run`).
 pub fn bundle_id() -> Option<String> {
@@ -229,19 +242,29 @@ pub fn ask(question: Question, answer: Agreed) {
             .window()
             .setPreventsApplicationTerminationWhenModal(false);
         let answer = Cell::new(Some(answer));
+        let own = alert.window();
         let ended = RcBlock::new(move |response: NSModalResponse| {
+            // One asked meanwhile stays.
+            ASKS.with_borrow_mut(|asks| asks.take_if(|asks| *asks == own));
             if let Some(answer) = answer.take() {
                 answer(response == NSAlertFirstButtonReturn);
             }
         });
+        ASKS.set(Some(alert.window()));
         alert.beginSheetModalForWindow_completionHandler(&window, Some(&ended));
     }));
+}
+
+/// Whether a question of the host is on the window.
+pub(super) fn asks() -> bool {
+    let shown = window().and_then(|window| window.attachedSheet());
+    shown.is_some() && ASKS.with_borrow(|asks| *asks == shown)
 }
 
 /// Shows the window, wherever it was: closed, or in the Dock.
 pub(super) fn show_window() {
     // Also while it leaves full screen to close.
-    CLOSING.set(false);
+    macos_fullscreen::keep_open();
     if let Some(window) = window() {
         if window.isMiniaturized() {
             window.deminiaturize(None);
@@ -257,7 +280,7 @@ pub fn come_forward() {
     NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
 }
 
-fn window() -> Option<Retained<NSWindow>> {
+pub(super) fn window() -> Option<Retained<NSWindow>> {
     WINDOW.with_borrow(|shown| shown.as_ref().map(|shown| shown.window.clone()))
 }
 
@@ -270,6 +293,8 @@ fn in_view(window: &NSWindow) -> bool {
 
 struct AppIvars {
     host: Arc<DesktopHost>,
+    /// The App this is the application of.
+    app: Option<String>,
 }
 
 define_class!(
@@ -310,6 +335,15 @@ define_class!(
             self.ivars().host.update_pressed();
         }
 
+        /// In the application of one App: its item in the system's menu bar.
+        #[unsafe(method(hatchMenuBar:))]
+        fn menu_bar(&self, _item: &NSMenuItem) {
+            let AppIvars { host, app } = self.ivars();
+            if let (Some(app), Some(shown)) = (app, host.own_menu_bar_item()) {
+                host.set_menu_bar_item(app, !shown);
+            }
+        }
+
         /// The menu's own items need an instance, but for the one about
         /// updates, which says how far they are.
         #[unsafe(method(validateMenuItem:))]
@@ -320,6 +354,13 @@ define_class!(
                     item.setTitle(&NSString::from_str(&update.title));
                 }
                 update.is_some_and(|update| update.enabled)
+            } else if item.action() == Some(sel!(hatchMenuBar:)) {
+                let shown = self.ivars().host.own_menu_bar_item();
+                item.setState(match shown {
+                    Some(true) => NSControlStateValueOn,
+                    _ => NSControlStateValueOff,
+                });
+                shown.is_some()
             } else {
                 let ours = item.action() == Some(sel!(hatchMenu:));
                 let command = COMMANDS.get(item.tag() as usize).filter(|_| ours);
@@ -332,14 +373,8 @@ define_class!(
         /// The window closes and the app goes on: the Dock and the Window
         /// menu show it again.
         #[unsafe(method(windowShouldClose:))]
-        fn should_close(&self, window: &NSWindow) -> bool {
-            if window.styleMask().contains(NSWindowStyleMask::FullScreen) {
-                // Its space would stay, and black.
-                CLOSING.set(true);
-                window.toggleFullScreen(None);
-            } else {
-                window.orderOut(None);
-            }
+        fn should_close(&self, _window: &NSWindow) -> bool {
+            macos_fullscreen::close();
             false
         }
 
@@ -351,13 +386,34 @@ define_class!(
             }
         }
 
+        #[unsafe(method(windowWillEnterFullScreen:))]
+        fn enters(&self, _: &NSNotification) {
+            macos_fullscreen::window_will(true);
+        }
+
+        #[unsafe(method(windowDidEnterFullScreen:))]
+        fn entered(&self, _: &NSNotification) {
+            macos_fullscreen::window_did(true);
+        }
+
+        #[unsafe(method(windowWillExitFullScreen:))]
+        fn exits(&self, _: &NSNotification) {
+            macos_fullscreen::window_will(false);
+        }
+
         #[unsafe(method(windowDidExitFullScreen:))]
-        fn left_full_screen(&self, _: &NSNotification) {
-            if CLOSING.take()
-                && let Some(window) = window()
-            {
-                window.orderOut(None);
-            }
+        fn exited(&self, _: &NSNotification) {
+            macos_fullscreen::window_did(false);
+        }
+
+        #[unsafe(method(windowDidFailToEnterFullScreen:))]
+        fn did_not_enter(&self, _: &NSWindow) {
+            macos_fullscreen::window_failed();
+        }
+
+        #[unsafe(method(windowDidFailToExitFullScreen:))]
+        fn did_not_exit(&self, _: &NSWindow) {
+            macos_fullscreen::window_failed();
         }
     }
 
@@ -384,8 +440,8 @@ define_class!(
 );
 
 impl AppDelegate {
-    fn new(mtm: MainThreadMarker, host: Arc<DesktopHost>) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(AppIvars { host });
+    fn new(mtm: MainThreadMarker, host: Arc<DesktopHost>, app: Option<String>) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(AppIvars { host, app });
         // SAFETY: `NSObject`'s `init`.
         unsafe { msg_send![super(this), init] }
     }
@@ -584,6 +640,12 @@ fn menu_bar(
                 "",
             ),
         ]);
+    } else {
+        let title = "Show in Menu Bar";
+        app.extend([
+            item(mtm, title, Some(sel!(hatchMenuBar:)), ""),
+            NSMenuItem::separatorItem(mtm),
+        ]);
     }
     app.extend([
         command(mtm, "Sign Out\u{2026}", MenuCommand::SignOut, ""),
@@ -741,6 +803,7 @@ pub fn host_profile() -> nsh_package::HostProfile {
 fn end(ended: &RefCell<Option<Box<dyn FnOnce()>>>) {
     let Some(ended) = ended.take() else { return };
     super::macos_links::leave();
+    super::macos_menu_bar::leave();
     super::macos_apps::stop_all();
     let engine = WINDOW.with_borrow_mut(|shown| shown.as_mut().and_then(|s| s.engine.take()));
     if let Some(engine) = engine {
@@ -755,13 +818,14 @@ pub fn run(
     ended: Box<dyn FnOnce()>,
 ) -> ExitCode {
     let mtm = MainThreadMarker::new().expect("the app starts on the main thread");
-    let app = NSApplication::sharedApplication(mtm);
+    let app = macos_fullscreen::application(mtm);
     app.setActivationPolicy(NSApplicationActivationPolicy::Regular);
+    macos_fullscreen::listen(mtm);
     let (bar, windows) = menu_bar(mtm, of.as_ref(), host.update_item().is_some());
     app.setMainMenu(Some(&bar));
     app.setWindowsMenu(Some(&windows));
     // The app does not keep its delegate: this does, until `run` returns.
-    let delegate = AppDelegate::new(mtm, host.clone());
+    let delegate = AppDelegate::new(mtm, host.clone(), of.as_ref().map(|app| app.id.clone()));
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
     let window = main_window(mtm, of.as_ref());
@@ -781,6 +845,9 @@ pub fn run(
     }
     // Before the app finishes launching: a press may be what started it.
     super::macos_notices::listen(host.clone());
+    if of.is_none() {
+        super::macos_menu_bar::listen(&host);
+    }
 
     let center = NSNotificationCenter::defaultCenter();
     // Back in the foreground: check the session ("The session").
@@ -877,4 +944,34 @@ fn watch_network(host: Arc<DesktopHost>) {
         nw_path_monitor_start(monitor);
     }
     std::mem::forget(queue);
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+
+    /// Shows `window` as the main one, with `engine` for the platform UI's.
+    /// The app keeps the delegate as long as the caller does.
+    pub fn show(
+        mtm: MainThreadMarker,
+        host: Arc<DesktopHost>,
+        window: Retained<NSWindow>,
+        engine: Rc<AppView>,
+    ) -> Retained<impl NSObjectProtocol> {
+        let delegate = AppDelegate::new(mtm, host, None);
+        window.setContentView(Some(&engine.view()));
+        window.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
+        WINDOW.set(Some(MainWindow {
+            name: "Hatch".into(),
+            window,
+            engine: Some(engine),
+        }));
+        delegate
+    }
+
+    /// Lets go of what [`show`] keeps, while the thread still has what the
+    /// engine's end needs.
+    pub fn forget() {
+        WINDOW.take();
+    }
 }

@@ -11,19 +11,22 @@
 
 mod announcements;
 mod downloads;
+mod fullscreen;
 mod links;
 mod menu;
+mod menu_bar;
 mod notifications;
 mod standalone;
 mod updates;
 pub use downloads::{Download, Stop};
 pub use links::{Agreed, Question};
 pub use menu::MenuCommand;
+pub use menu_bar::MenuBar;
 pub use updates::{Ending, UpdateItem};
 
 use crate::applications::Applications;
 use crate::apps::bridge::{MAX_REQUEST_ID, WidgetReport};
-use crate::apps::sessions::{Account, AccountEvents, AppSessions, Ended, Runner};
+use crate::apps::sessions::{Account, AccountEvents, AppSessions, Ended, Leaves, Runner};
 use crate::apps::{
     OpenFailure, OpenRequest, Runtime, WidgetUnits, data as app_data, packages::AppPackages,
 };
@@ -32,6 +35,7 @@ use crate::downloads::Folders;
 use crate::ground::Ground;
 use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
 use crate::links::Link;
+use crate::menu_bar::MenuBarItem;
 use crate::notices::{Followed, Notice, Withdraw};
 use crate::origin::instance_origin;
 use crate::pages;
@@ -146,6 +150,13 @@ pub trait Shell: Send + Sync + 'static {
     /// Takes away the notices `which` names, those of earlier runs and
     /// those that still wait for the permission included.
     fn withdraw(&self, which: Withdraw);
+    /// Draws `items` in the menu bar, in place of all it drew before: an
+    /// item of the same place is changed where it is, also while its menu is
+    /// open. A press comes back as [`Host::menu_bar_pressed`], and an item
+    /// the user dragged out as [`Host::set_menu_bar_item`]. Called in the
+    /// order of the changes while the host holds its state: it must not call
+    /// the host back.
+    fn show_menu_bar(&self, items: Vec<MenuBarItem>);
     /// Hands a `hatch:` link to the Hatch this application of one App
     /// belongs to, starting it if it does not run; whether it was told.
     fn open_in_hatch(&self, link: &str) -> bool;
@@ -276,8 +287,10 @@ struct State {
     opens: links::Opens,
     /// In an application of one App: the slug the UI last opened it under.
     app_slug: Option<String>,
-    /// The link the App got under the slug the application was made with,
-    /// before the UI said the one it has now.
+    /// The one it had in the run before.
+    last_slug: Option<String>,
+    /// The link the App got under a slug it had before, until the UI said
+    /// the one it has now.
     guessed: Option<Link>,
     files: downloads::Running,
     update: updates::Update,
@@ -289,16 +302,26 @@ struct State {
     /// What was shown of each instance's notifications, by origin, while
     /// the user stays signed in there.
     followed: HashMap<String, Followed>,
+    bar: menu_bar::Bar,
     /// [`notifications::SETTLE`], shorter in tests.
     settle: Duration,
     /// The App sessions of the signed-in engine, once it opened one.
     apps: Option<(EngineId, Arc<AppSessions>)>,
+    /// An App is full screen: it covers the platform UI.
+    covered: bool,
     /// The instance a sign-out is under way for: until it forgot the
     /// token, no engine gets the session, and no sign-in to it and no App
     /// open begins ("Signing out").
     signing_out: Option<String>,
     /// [`SIGN_OUT_DEADLINE`], shorter in tests.
     sign_out_deadline: Duration,
+}
+
+impl State {
+    /// In an application of one App: the slug the App has, as far as known.
+    fn slug_now(&self) -> Option<&str> {
+        self.app_slug.as_deref().or(self.last_slug.as_deref())
+    }
 }
 
 pub struct Host<S: Shell> {
@@ -312,6 +335,12 @@ pub struct Host<S: Shell> {
     /// The applications of one App, and the turn to change them.
     applications: OnceLock<Arc<dyn Applications>>,
     changing: Arc<Mutex<()>>,
+    /// In an application of one App: the file with its `last_slug`.
+    slug_file: OnceLock<PathBuf>,
+    /// The Apps' items in the menu bar, and the turn to look which of them
+    /// the applications draw.
+    menu_bar: OnceLock<MenuBar>,
+    looking: Mutex<()>,
     updates: OnceLock<Arc<Updates>>,
     announcements: OnceLock<Arc<crate::announcements::Source>>,
     /// The window came into view, or a dialog of the host ended: the next
@@ -378,6 +407,9 @@ impl<S: Shell> Host<S> {
             downloads: OnceLock::new(),
             applications: OnceLock::new(),
             changing: Arc::default(),
+            slug_file: OnceLock::new(),
+            menu_bar: OnceLock::new(),
+            looking: Mutex::default(),
             updates: OnceLock::new(),
             announcements: OnceLock::new(),
             settled: Notify::new(),
@@ -399,6 +431,7 @@ impl<S: Shell> Host<S> {
                 ui_minor: None,
                 opens: links::Opens::default(),
                 app_slug: None,
+                last_slug: None,
                 guessed: None,
                 files: downloads::Running::default(),
                 update: updates::Update::default(),
@@ -406,8 +439,10 @@ impl<S: Shell> Host<S> {
                 checks: None,
                 follower: None,
                 followed: HashMap::new(),
+                bar: menu_bar::Bar::default(),
                 settle: notifications::SETTLE,
                 apps: None,
+                covered: false,
                 signing_out: None,
                 sign_out_deadline: SIGN_OUT_DEADLINE,
             }),
@@ -597,11 +632,13 @@ impl<S: Shell> Host<S> {
             state.watch = package.is_some().then_some(id);
             state.listening = None;
             state.ui_minor = None;
+            state.covered = false;
             state.announced.engine = None;
             if role == Role::Picker {
                 state.opens.left_instance();
             }
             state.engine = Some((id, role.clone()));
+            self.show_menu_bar(state);
             match &package {
                 Some(chosen) => log::info!(
                     "hatch: engine {} starts {:?} on the instance's platform UI {}",
@@ -618,7 +655,7 @@ impl<S: Shell> Host<S> {
                 package: package.clone(),
             });
             if let Role::SignedIn { origin } = &role {
-                self.follow_notifications(state, id, origin);
+                self.follow_events(state, id, origin);
             }
             // Each open of an App brings the trust it is checked with.
             if self.info.app.is_none()
@@ -778,6 +815,7 @@ impl<S: Shell> Host<S> {
                 state.watch = None;
                 state.listening = Some(engine);
                 state.ui_minor = minor;
+                self.show_menu_bar(&mut state);
                 self.greet_announcements(&mut state, engine);
                 drop(state);
                 self.deliver_link();
@@ -913,6 +951,9 @@ impl<S: Shell> Host<S> {
                 STANDALONE_GET | STANDALONE_CREATE | STANDALONE_OPEN | STANDALONE_REMOVE,
                 Role::SignedIn { origin },
             ) => self.application(name, origin, &data, reply),
+            (MENU_BAR_GET | MENU_BAR_SET | MENU_BAR_LOGIN, Role::SignedIn { origin }) => {
+                self.menu_bar_call(name, origin, &data, reply);
+            }
             (SIGN_IN_BEGIN, _) => self.begin_sign_in(engine, data, reply),
             (SIGN_IN_CANCEL, _) => {
                 reply(Ok(Value::Null));
@@ -956,6 +997,12 @@ impl<S: Shell> Host<S> {
         }
         if matches!(role, Role::SignedIn { .. }) && self.applications.get().is_some() {
             capabilities.push(STANDALONE_CAPABILITY);
+        }
+        if matches!(role, Role::SignedIn { .. })
+            && self.menu_bar.get().is_some()
+            && self.info.app.is_none()
+        {
+            capabilities.push(MENU_BAR_CAPABILITY);
         }
         if self.announcements.get().is_some() {
             capabilities.push(ANNOUNCEMENTS_CAPABILITY);
@@ -1033,6 +1080,7 @@ impl<S: Shell> Host<S> {
             }
             state.refused.push(token.to_owned());
             self.forget_notices(&mut state, origin);
+            self.forget_menu_bar(&mut state, origin);
             // Also when what asked is an engine the user left: they may
             // have come back to the instance.
             match &state.engine {
@@ -1074,6 +1122,7 @@ impl<S: Shell> Host<S> {
         }
         self.check_session();
         self.refresh_theme();
+        self.check_login_item();
     }
 
     /// Asks the running engine's instance whether its session lives, at
@@ -1147,6 +1196,7 @@ impl<S: Shell> Host<S> {
             }
             state.signing_out = Some(origin.clone());
             self.forget_notices(&mut state, &origin);
+            self.forget_menu_bar(&mut state, &origin);
             state.apps.take().map(|(_, sessions)| sessions)
         };
         self.stop_downloads(&origin);
@@ -1198,7 +1248,7 @@ impl<S: Shell> Host<S> {
                     // The follower may have looked for the session meanwhile,
                     // and ended.
                     if matches!(&state.engine, Some((id, _)) if *id == engine) {
-                        host.follow_notifications(&mut state, engine, &origin);
+                        host.follow_events(&mut state, engine, &origin);
                     }
                     drop(state);
                     host.deliver_link();
@@ -1338,6 +1388,9 @@ impl<S: Shell> Host<S> {
         if let Some((id, sessions)) = &state.apps
             && *id == engine
         {
+            // They may be older than the UI's hello, which tells what it
+            // can do: a menu bar action makes them too.
+            sessions.offer(self.offered(state));
             return Some(sessions.clone());
         }
         let session = state.store.session(origin)?;
@@ -1351,6 +1404,7 @@ impl<S: Shell> Host<S> {
             cache: account_dir.join(app_data::CACHE),
             storage: account_dir,
             platform: self.info.platform.clone(),
+            offered: self.offered(state),
             stays: self.info.app.is_some(),
         };
         let events = Arc::new(EngineEvents {
@@ -1646,6 +1700,10 @@ impl<S: Shell> Host<S> {
                 state.theme = None;
             }
             self.forget_notices(&mut state, &origin);
+            self.forget_menu_bar(&mut state, &origin);
+            if let Some(storage) = &storage {
+                state.bar.forget(storage);
+            }
             (token, storage, app_storage)
         };
         self.stop_downloads(&origin);
@@ -2073,6 +2131,7 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
         if let Some(host) = self.host.upgrade()
             && !host.leaves_for(&self.origin, slug, route)
         {
+            host.uncover(Leaves::If(session));
             host.shell.send(
                 self.engine,
                 APPS_NAVIGATE,

@@ -8,6 +8,7 @@ use crate::links::{self, Link};
 use crate::origin::instance_origin;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::path::Path;
 
 /// Between the bundle id of the Hatch an application belongs to and its own
 /// part. A profile's name has no dot, so no such id names a profile.
@@ -44,11 +45,45 @@ impl StandaloneApp {
     }
 
     /// Whether `link` opens in this application: this App, under the slug it
-    /// has `now`. Until that is known, under the one it had when the
-    /// application was made, which may be another App's since.
+    /// has `now`. Where nobody ever said that, under the one it had when the
+    /// application was made. Either may be another App's since.
     pub(crate) fn opens(&self, link: &Link, now: Option<&str>) -> bool {
         link.instance.as_ref().is_none_or(|on| *on == self.origin)
             && links::app_slug(&link.path).is_some_and(|slug| slug == now.unwrap_or(&self.slug))
+    }
+}
+
+/// The slug the App had when its application last opened it, kept in the
+/// application's data: a rename since the application was made changes the
+/// App's links, and not the application.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct LastSlug {
+    /// The slug the application was made with. One made again since knows
+    /// better than this.
+    made: String,
+    slug: String,
+}
+
+impl LastSlug {
+    pub fn of(app: &StandaloneApp, slug: &str) -> Self {
+        Self {
+            made: app.slug.clone(),
+            slug: slug.to_owned(),
+        }
+    }
+
+    /// The slug `path` keeps for `app`.
+    pub fn read(path: &Path, app: &StandaloneApp) -> Option<String> {
+        let bytes = std::fs::read(path).ok()?;
+        let kept: Self = serde_json::from_slice(&bytes).ok()?;
+        (kept.made == app.slug && is_app_id(&kept.slug)).then_some(kept.slug)
+    }
+
+    pub fn write(&self, path: &Path) {
+        let bytes = serde_json::to_vec_pretty(self).expect("names serialize");
+        if let Err(why) = crate::store::write_private(path, &bytes) {
+            log::warn!("hatch: {} was not written: {why}", path.display());
+        }
     }
 }
 

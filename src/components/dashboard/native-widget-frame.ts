@@ -246,6 +246,7 @@ export function useNativeWidgetFrame({
             if (!failed) report(key, { status: 'ready' });
             break;
           case 'failed':
+          case 'stopped':
             failed = true;
             clearTimeout(startTimer);
             activeRefreshRef.current = null;

@@ -4,8 +4,8 @@
  */
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
-import { dashboardWidgetKey } from '~/lib/dashboard-widget';
 import { authMiddleware, requireSession } from './auth';
+import { dashboardDraftSchema } from './dashboard-draft';
 import {
   addDashboardWidget as placeDashboardWidget,
   createDashboard as createDashboardRecord,
@@ -118,63 +118,13 @@ export const listAvailableWidgets = createServerFn({ method: 'GET' })
   .middleware([authMiddleware])
   .handler(() => readAvailableWidgets());
 
-const layoutItemSchema = z.object({
-  id: idSchema,
-  x: z.number(),
-  y: z.number(),
-  w: z.number(),
-  h: z.number(),
-});
-
-const layoutSchema = z.array(layoutItemSchema).max(1000);
-
 /**
  * Commit the complete editor draft as one transaction. Nothing in edit mode
  * writes before this call, so Cancel remains a purely local operation.
  */
 export const saveDashboardDraft = createServerFn({ method: 'POST' })
   .middleware([authMiddleware])
-  .validator((input: DashboardDraftInput) =>
-    z
-      .object({
-        dashboardId: idSchema,
-        expectedRevision: z.number().int().nonnegative(),
-        removedWidgetIds: idListSchema.refine(
-          (ids) => new Set(ids).size === ids.length,
-          'Dashboard draft contains duplicate removals.',
-        ),
-        widgets: z
-          .array(
-            z.object({
-              id: idSchema,
-              appId: idSchema,
-              widgetId: idSchema,
-            }),
-          )
-          .max(1000)
-          .refine(
-            (widgets) =>
-              new Set(widgets.map((widget) => widget.id)).size ===
-              widgets.length,
-            'Dashboard draft contains duplicate client ids.',
-          )
-          .refine(
-            (widgets) =>
-              new Set(widgets.map(dashboardWidgetKey)).size === widgets.length,
-            'Dashboard draft contains duplicate widgets.',
-          ),
-        layouts: z.object({
-          desktop: layoutSchema,
-          tablet: layoutSchema,
-          mobile: layoutSchema,
-        }),
-      })
-      .refine((draft) => {
-        const retainedIds = new Set(draft.widgets.map((widget) => widget.id));
-        return draft.removedWidgetIds.every((id) => !retainedIds.has(id));
-      }, 'A dashboard widget cannot be retained and removed in the same draft.')
-      .parse(input),
-  )
+  .validator((input: DashboardDraftInput) => dashboardDraftSchema.parse(input))
   .handler(({ data }) => commitDashboardDraft(data));
 
 /**

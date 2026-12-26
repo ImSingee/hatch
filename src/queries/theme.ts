@@ -1,6 +1,6 @@
 import { AccountChangedError, retryUnlessAccountChanged } from './account';
 import { queryOptions, type QueryFilters } from '@tanstack/react-query';
-import { getThemeFn, listThemesFn } from '~server/theme';
+import { getAppThemesFn, getThemeFn, listThemesFn } from '~server/theme';
 
 /**
  * The signed-in user's theme: their active theme, accent and dock labels
@@ -14,6 +14,18 @@ export const themeQueryOptions = (userId: string) =>
       const theme = await getThemeFn();
       if (theme.userId !== userId) throw new AccountChangedError();
       return theme;
+    },
+  });
+
+/** The Apps the user gave a theme or an accent of their own, as drawn. */
+export const appThemesQueryOptions = (userId: string) =>
+  queryOptions({
+    queryKey: ['account', userId, 'theme', 'apps'],
+    retry: retryUnlessAccountChanged,
+    queryFn: async () => {
+      const themes = await getAppThemesFn();
+      if (themes.userId !== userId) throw new AccountChangedError();
+      return themes;
     },
   });
 
@@ -31,4 +43,12 @@ export const themeQueries: QueryFilters = {
   predicate: ({ queryKey }) =>
     (queryKey[0] === 'account' && queryKey[2] === 'theme') ||
     queryKey[0] === 'theme',
+};
+
+/** Only the themes of single Apps: another part of the user's theme stays. */
+export const appThemeQueries: QueryFilters = {
+  predicate: ({ queryKey }) =>
+    queryKey[0] === 'account' &&
+    queryKey[2] === 'theme' &&
+    queryKey[3] === 'apps',
 };

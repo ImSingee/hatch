@@ -4,7 +4,12 @@ import type {
   ResolvedTheme,
   ThemeProblem,
 } from '../../../packages/hatch-design-tokens/src';
-import type { ThemeEntry, ThemeState } from '~server/theme-settings';
+import type {
+  AppThemeState,
+  ThemedApp,
+  ThemeEntry,
+  ThemeState,
+} from '~server/theme-settings';
 
 export function themeProblemMessage(problem: ThemeProblem) {
   return {
@@ -39,6 +44,21 @@ export function themeStateMessage(theme: ThemeState) {
     dockLabels: theme.dockLabels,
     theme: themeEntryMessage(theme.theme),
     accentOverridesPrimary: theme.accentOverridesPrimary,
+  };
+}
+
+export function appThemeMessage(app: ThemedApp, state: AppThemeState) {
+  return {
+    appId: app.id,
+    appSlug: app.slug,
+    appName: app.name,
+    chosenTheme: state.chosenTheme
+      ? themeEntryMessage(state.chosenTheme)
+      : undefined,
+    chosenAccent: state.chosenAccent ?? '',
+    theme: themeEntryMessage(state.theme),
+    accent: state.accent ?? '',
+    accentOverridesPrimary: state.accentOverridesPrimary,
   };
 }
 

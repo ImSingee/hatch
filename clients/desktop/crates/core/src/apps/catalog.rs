@@ -21,14 +21,26 @@ pub const IDS: [&str; 10] = [
     "fullscreen",
     "widget",
     "device-http",
-    "siri",
+    "actions",
     "alarm",
     "health",
 ];
 
-/// The capabilities this host implements. None yet: each adds its id when
-/// its implementation lands.
-pub const OFFERED: [&str; 0] = [];
+/// The App's item in the menu bar ([`crate::menu_bar`]).
+pub const MENU_BAR: &str = "menu-bar";
+/// The App alone in the window, full screen ([`super::fullscreen`]).
+pub const FULLSCREEN: &str = "fullscreen";
+
+/// The capabilities of a host that draws the Apps' menu bar items, and of
+/// one that shows an App full screen.
+pub fn implemented(menu_bar: bool, fullscreen: bool) -> &'static [&'static str] {
+    match (menu_bar, fullscreen) {
+        (true, true) => &[MENU_BAR, FULLSCREEN],
+        (true, false) => &[MENU_BAR],
+        (false, true) => &[FULLSCREEN],
+        (false, false) => &[],
+    }
+}
 
 /// Sensitive whatever their params.
 pub const ALWAYS_SENSITIVE: [&str; 3] = ["device-http", "alarm", "health"];
@@ -60,6 +72,14 @@ pub fn host_calls(widget: bool) -> impl Iterator<Item = &'static str> {
     let of_widgets: &[&str] = if widget { &WIDGET_HOST_CALLS } else { &[] };
     HOST_CALLS.iter().chain(of_widgets).copied()
 }
+
+/// How an App answers an action of its menu bar item: the only call of the
+/// capability.
+pub const ACTION_DONE: &str = "hatch.native.menu-bar.actionDone";
+
+/// How an App enters and leaves full screen.
+pub const FULLSCREEN_ENTER: &str = "hatch.native.fullscreen.enter";
+pub const FULLSCREEN_EXIT: &str = "hatch.native.fullscreen.exit";
 
 pub fn is_catalog_id(id: &str) -> bool {
     IDS.contains(&id)
@@ -160,14 +180,31 @@ pub fn grant(grants: &NativeGrants, widget: bool) -> Value {
     serde_json::json!({ "host": host })
 }
 
-/// `hatch.native.supports`: what the App can use here.
-pub fn supports(grants: &NativeGrants) -> Value {
+/// The grant of an engine started for one action of the App's menu bar item:
+/// the base calls, the one that answers it, and those for full screen where
+/// the App holds that, which say that nobody sees this engine.
+pub fn action_grant(grants: &NativeGrants) -> Value {
+    let fullscreen: &[&str] = if grants.holds(FULLSCREEN) {
+        &[FULLSCREEN_ENTER, FULLSCREEN_EXIT]
+    } else {
+        &[]
+    };
+    let host: Vec<&str> = host_calls(false)
+        .chain([ACTION_DONE])
+        .chain(fullscreen.iter().copied())
+        .collect();
+    serde_json::json!({ "host": host })
+}
+
+/// `hatch.native.supports`: what the App can use here, where the host has
+/// `offered`.
+pub fn supports(grants: &NativeGrants, offered: &[&str]) -> Value {
     let granted: Vec<&str> = grants.ids().collect();
-    let usable = ordered(granted.iter().copied().filter(|id| OFFERED.contains(id)));
+    let usable = ordered(granted.iter().copied().filter(|id| offered.contains(id)));
     serde_json::json!({
         "ok": true,
         "capabilities": usable,
-        "offered": ordered(OFFERED),
+        "offered": ordered(offered.iter().copied()),
         "granted": ordered(granted),
         "catalogVersion": CATALOG_VERSION,
     })
@@ -205,7 +242,7 @@ mod tests {
         // this.
         let declared = nsh_engine::parse_capabilities(
             r#"{ "network": { "hosts": ["*"], "http": ["*"] }, "clipboard": true,
-                 "openUrl": true, "host": ["*"] }"#,
+                 "openUrl": true, "application": true, "host": ["*"] }"#,
         )
         .unwrap();
         let access = nsh_engine::Access {
@@ -217,5 +254,9 @@ mod tests {
         assert!(access.allows_host("hatch.native.alarm.set"));
         assert!(!access.allows_host("hatch.native.health.read"));
         assert!(!access.allows_host("hatch.host.session.get"));
+        // Nor NSH's `Tray` for its menu bar item (`application`): the host
+        // draws that one.
+        assert!(!access.allows_application());
+        assert_eq!(action_grant(&grants).as_object().unwrap().len(), 1);
     }
 }

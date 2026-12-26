@@ -9,6 +9,9 @@
 //! so none takes an App's place or waits off screen, and they end only when
 //! the UI closes them or the engine stops.
 
+mod actions;
+pub use actions::{ACTION_DEADLINE, ACTION_ENGINES, ACTION_EVENT, ACTION_YIELD};
+
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -21,10 +24,14 @@ use super::bridge::{
     AppScope, Bridge, BridgeShell, Navigated, THEME_EVENT, UPDATE_EVENT, VISIBILITY_EVENT,
     WIDGET_REFRESH_EVENT, WIDGET_UNITS_EVENT, WidgetReport,
 };
+use super::fullscreen::{Entered, Refused};
 use super::ledger::{LIMIT, RunLedger};
 use super::packages::{AppPackages, InUse, InstanceAppSource, Opened, RunningPackage, describe};
 use super::web::{Scope, WebHandoff, app_page};
-use super::{OpenFailure, OpenRequest, Runtime, WidgetUnits, catalog, data, nsh_app_id};
+use super::{
+    AppDescription, OpenFailure, OpenRequest, Runtime, WidgetOpen, WidgetUnits, catalog, data,
+    nsh_app_id,
+};
 use crate::instance::Instances;
 use crate::pages::{self, Place};
 
@@ -87,8 +94,9 @@ pub struct NativeStart {
     pub grant: Value,
     /// The calls its bridge answers ([`catalog::host_calls`]).
     pub calls: Vec<&'static str>,
-    /// `host.params`: `platform`, `route`, `packageBuild`, and a widget's
-    /// `surface` and `units`.
+    /// `host.params`: `platform`, `route`, `packageBuild`, a widget's
+    /// `surface` and `units`, and what an engine that shows nothing is for:
+    /// `surface` and `glanceAction`.
     pub params: Map<String, Value>,
     /// The App's or the placement's own storage (NSH's data directory).
     pub storage: PathBuf,
@@ -114,6 +122,27 @@ pub struct WebStart {
 /// loaded), or why it did not.
 pub type Started = Box<dyn FnOnce(Result<(), OpenFailure>) + Send>;
 
+/// Which App leaves full screen ([`Runner::leave_fullscreen`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leaves<'a> {
+    /// Whichever it is.
+    Any,
+    /// The one in this session.
+    If(&'a str),
+    /// Any but the one in this session.
+    Unless(&'a str),
+}
+
+impl Leaves<'_> {
+    pub fn means(self, session: &str) -> bool {
+        match self {
+            Self::Any => true,
+            Self::If(this) => this == session,
+            Self::Unless(this) => this != session,
+        }
+    }
+}
+
 /// The platform layer's side: it runs, shows and stops sessions on its UI
 /// thread. Every call returns at once.
 pub trait Runner: Send + Sync + 'static {
@@ -130,6 +159,17 @@ pub trait Runner: Send + Sync + 'static {
     fn attach(&self, session: &str, view_id: &str, reply: Box<dyn FnOnce(bool) + Send>);
     /// Sends a native session's engine an event.
     fn send(&self, session: &str, name: &str, data: Value);
+    /// Whether an App can be full screen on this platform
+    /// ([`super::fullscreen`]).
+    fn has_fullscreen(&self) -> bool {
+        false
+    }
+    /// The App in `session` enters full screen, or leaves it.
+    fn fullscreen(&self, _session: &str, enter: bool, reply: Box<dyn FnOnce(Entered) + Send>) {
+        reply(if enter { Err(Refused::Failed) } else { Ok(()) });
+    }
+    /// The App that is full screen leaves it, if `which` means that one.
+    fn leave_fullscreen(&self, _which: Leaves<'_>) {}
     /// Calls `done` once every start and stop asked for before it has
     /// finished: a stopped engine has written back what it saved. A runner
     /// whose stops finish before they return calls it at once.
@@ -163,13 +203,17 @@ pub struct Account {
     pub cache: PathBuf,
     /// `macos`, `windows`: what an App's page and engine are told.
     pub platform: String,
+    /// The native capabilities this host implements ([`catalog`]), until
+    /// [`AppSessions::offer`] says otherwise.
+    pub offered: &'static [&'static str],
     /// In the application of one App: it runs until the application ends,
     /// on screen or not.
     pub stays: bool,
 }
 
 /// What runs in one session at a time: an App, one Desk placement of one of
-/// its widgets, or one open of a page of the instance.
+/// its widgets, one open of a page of the instance, or an action of an App's
+/// menu bar item, which nobody sees.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Runs {
     App(String),
@@ -184,6 +228,25 @@ enum Runs {
     Page {
         number: u64,
         place: String,
+    },
+    /// Of the App with this id, while it is not open.
+    Action(String),
+}
+
+/// What a native session is started for.
+enum Purpose<'a> {
+    App {
+        route: &'a str,
+    },
+    Widget {
+        surface: &'a str,
+        widget: &'a WidgetOpen,
+    },
+    Action {
+        surface: &'static str,
+        action: Value,
+        request_id: String,
+        answer: tokio::sync::oneshot::Sender<bool>,
     },
 }
 
@@ -201,11 +264,11 @@ impl Runs {
     }
 
     /// The place it takes in the ledger: an App's id, or a page's own; a
-    /// widget takes none.
+    /// widget takes none, nor does an action.
     fn place(&self) -> Option<&str> {
         match self {
             Self::App(place) | Self::Page { place, .. } => Some(place),
-            Self::Widget { .. } => None,
+            Self::Widget { .. } | Self::Action(_) => None,
         }
     }
 
@@ -232,6 +295,11 @@ struct Running {
     shown: bool,
     /// Where the user is in a page of the instance, once it shows.
     at: Option<String>,
+    /// Whether an open App takes the actions of its menu bar item.
+    answers: bool,
+    /// The actions its App was given and has not answered, by request: a
+    /// session that ends answers none.
+    waits: HashMap<String, tokio::sync::oneshot::Sender<bool>>,
 }
 
 /// An open's result, once it has one.
@@ -251,9 +319,16 @@ impl Drop for Shared<'_> {
 }
 
 struct State {
+    /// The native capabilities an App opened now can use here.
+    offered: &'static [&'static str],
     running: HashMap<String, Running>,
     /// The Apps and widgets being opened.
     opening: HashMap<Runs, Opening>,
+    /// The Apps an engine acts for, or is about to, and how it is told to
+    /// give up.
+    acting: HashMap<String, Arc<Notify>>,
+    /// An App's actions run one after the other.
+    turns: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
     /// The Apps that started, and which of them goes first.
     ledger: RunLedger,
     visible: HashSet<String>,
@@ -276,6 +351,13 @@ pub struct AppSessions {
     settle: Notify,
     /// The sessions ended ([`Self::end_all`]).
     ending: Notify,
+    /// An engine that acted for an App is gone.
+    acted: Notify,
+    /// The room for such engines.
+    engines: Arc<tokio::sync::Semaphore>,
+    /// [`ACTION_DEADLINE`] and [`ACTION_YIELD`], shorter in tests.
+    action_deadline: std::sync::atomic::AtomicU64,
+    action_yield: std::sync::atomic::AtomicU64,
     /// [`START_DEADLINE`], shorter in tests.
     start_deadline: std::sync::atomic::AtomicU64,
     /// [`SETTLE_DEADLINE`], shorter in tests.
@@ -307,13 +389,14 @@ impl State {
             .count()
     }
 
-    /// Takes `session` off the list, and its App from the ledger.
-    fn remove(&mut self, session: &str) -> bool {
-        let removed = self.running.remove(session);
-        if let Some(app) = removed.as_ref().and_then(|r| r.runs.place()) {
+    /// Takes `session` off the list, and its App from the ledger: what it
+    /// ran, if it was there.
+    fn remove(&mut self, session: &str) -> Option<Runs> {
+        let removed = self.running.remove(session)?.runs;
+        if let Some(app) = removed.place() {
             self.ledger.stop(app);
         }
-        removed.is_some()
+        Some(removed)
     }
 
     /// The sessions of the Apps and pages in `apps`, none of a widget.
@@ -344,24 +427,31 @@ impl AppSessions {
             ledger.keep_off_screen();
         }
         let sessions = Arc::new(Self {
+            state: Mutex::new(State {
+                offered: account.offered,
+                running: HashMap::new(),
+                opening: HashMap::new(),
+                acting: HashMap::new(),
+                turns: HashMap::new(),
+                starts: 0,
+                ledger,
+                visible: HashSet::new(),
+                next: 0,
+            }),
             account,
             instances,
             runtime: runtime.clone(),
             packages,
             runner,
             events,
-            state: Mutex::new(State {
-                running: HashMap::new(),
-                opening: HashMap::new(),
-                starts: 0,
-                ledger,
-                visible: HashSet::new(),
-                next: 0,
-            }),
             ended: AtomicBool::new(false),
             wake: Notify::new(),
             settle: Notify::new(),
             ending: Notify::new(),
+            acted: Notify::new(),
+            engines: Arc::new(tokio::sync::Semaphore::new(ACTION_ENGINES)),
+            action_deadline: (ACTION_DEADLINE.as_millis() as u64).into(),
+            action_yield: (ACTION_YIELD.as_millis() as u64).into(),
             start_deadline: (START_DEADLINE.as_millis() as u64).into(),
             settle_deadline: (SETTLE_DEADLINE.as_millis() as u64).into(),
         });
@@ -374,6 +464,11 @@ impl AppSessions {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The native capabilities an App opened from now on can use here.
+    pub fn offer(&self, offered: &'static [&'static str]) {
+        self.state().offered = offered;
     }
 
     fn is_ended(&self) -> bool {
@@ -464,6 +559,9 @@ impl AppSessions {
             sessions: self,
             runs: &runs,
         };
+        if let Runs::App(app_id) = &runs {
+            self.take_over(app_id).await;
+        }
         let result = self.start_session(&request, &runs).await;
         // Off the list first: an open that comes now finds the session, or
         // starts anew.
@@ -500,94 +598,18 @@ impl AppSessions {
                 "The platform UI shows a web App's widget itself.",
             )),
             Runtime::Native => {
-                let source = InstanceAppSource {
-                    instances: &self.instances,
-                    origin,
-                    token,
+                let opened = self.package(&app).await?;
+                let purpose = match widget {
+                    None => Purpose::App {
+                        route: &request.route,
+                    },
+                    Some(widget) => Purpose::Widget {
+                        surface: &request.surface,
+                        widget,
+                    },
                 };
-                let opened = self.packages.open(&request.app_id, &app, &source).await?;
-                let live = opened.app.clone();
-                let deployment = live.deployment_id.clone().unwrap_or_default();
-                let scope = AppScope::new(&live.app_id, &deployment, live.native_grants.clone())
-                    .ok_or_else(|| {
-                        OpenFailure::new(OpenFailure::NOT_FOUND, "Not a plain App id.")
-                    })?;
-                let scope = match widget {
-                    Some(_) => scope.for_widget(),
-                    None => scope,
-                };
-                let build = opened.loaded.app.build;
-                let session = self.reserve(runs, Runtime::Native, Some(&opened))?;
-                let _starting = Starting(self);
-                // What came before the session was listed did not find it
-                // (`end_revoked`).
-                if *self.packages.revocations().borrow() != opened.revocations
-                    && self.revoked(opened.running).await
-                {
-                    self.close(&session);
-                    return Err(OpenFailure::new(
-                        OpenFailure::PACKAGE_UNAVAILABLE,
-                        "The App's package was revoked as it opened.",
-                    ));
-                }
-                let shell: Arc<dyn BridgeShell> = Arc::new(SessionShell {
-                    sessions: Arc::downgrade(self),
-                    session: session.clone(),
-                    app_id: live.app_id.clone(),
-                    build,
-                });
-                let (alive, ends) = watch::channel(());
-                if let Some(running) = self.state().running.get_mut(&session) {
-                    running.alive = Some(alive);
-                }
-                let bridge = Bridge::new(
-                    scope,
-                    origin.clone(),
-                    token.clone(),
-                    self.instances.http(origin).clone(),
-                    self.runtime.clone(),
-                    shell,
-                    ends,
-                );
-                let mut params = Map::new();
-                params.insert("platform".into(), json!(self.account.platform));
-                params.insert("packageBuild".into(), json!(build));
-                let (route, storage, heap_bytes) = match widget {
-                    None => (
-                        request.route.as_str(),
-                        self.account.storage.join(&live.app_id),
-                        NATIVE_HEAP_BYTES,
-                    ),
-                    Some(widget) => {
-                        params.insert("surface".into(), json!(request.surface));
-                        params.insert("units".into(), widget.units.json());
-                        let widgets = self.account.storage.join(data::WIDGETS);
-                        let storage = widgets.join(&live.app_id).join(&widget.instance_id);
-                        ("", storage, WIDGET_HEAP_BYTES)
-                    }
-                };
-                params.insert("route".into(), json!(route));
-                let start = NativeStart {
-                    session: session.clone(),
-                    nsh_app_id: nsh_app_id(&live.app_id),
-                    name: request.name.clone().unwrap_or(live.name.clone()),
-                    loaded: opened.loaded,
-                    grant: catalog::grant(&live.native_grants, widget.is_some()),
-                    calls: catalog::host_calls(widget.is_some()).collect(),
-                    params,
-                    storage,
-                    cache: self.account.cache.clone(),
-                    heap_bytes,
-                    bridge,
-                };
-                let (tx, rx) = tokio::sync::oneshot::channel();
-                self.runner.start_native(
-                    start,
-                    Box::new(move |result| {
-                        let _ = tx.send(result);
-                    }),
-                );
-                self.started(&session, self.wait_start(rx).await).await
+                self.run_native(runs, opened, request.name.clone(), purpose)
+                    .await
             }
             Runtime::Web => {
                 let (target, page) =
@@ -600,6 +622,132 @@ impl AppSessions {
                     .await
             }
         }
+    }
+
+    /// The live package of `app`, verified.
+    async fn package(&self, app: &AppDescription) -> Result<Opened, OpenFailure> {
+        let source = InstanceAppSource {
+            instances: &self.instances,
+            origin: &self.account.origin,
+            token: &self.account.token,
+        };
+        self.packages.open(&app.app_id, app, &source).await
+    }
+
+    /// Starts a native session of the App `opened` for `purpose`.
+    async fn run_native(
+        self: &Arc<Self>,
+        runs: &Runs,
+        opened: Opened,
+        name: Option<String>,
+        purpose: Purpose<'_>,
+    ) -> Result<String, OpenFailure> {
+        let live = opened.app.clone();
+        let deployment = live.deployment_id.clone().unwrap_or_default();
+        let scope = AppScope::new(&live.app_id, &deployment, live.native_grants.clone())
+            .ok_or_else(|| OpenFailure::new(OpenFailure::NOT_FOUND, "Not a plain App id."))?
+            .offering(self.state().offered);
+        let widget = matches!(purpose, Purpose::Widget { .. });
+        let scope = if widget { scope.for_widget() } else { scope };
+        let mut calls: Vec<&'static str> = catalog::host_calls(widget).collect();
+        let answers = scope.answers_actions();
+        if answers {
+            calls.push(catalog::ACTION_DONE);
+        }
+        if scope.fills_screen() {
+            calls.extend([catalog::FULLSCREEN_ENTER, catalog::FULLSCREEN_EXIT]);
+        }
+        let build = opened.loaded.app.build;
+        let session = self.reserve(runs, Runtime::Native, Some(&opened))?;
+        let _starting = Starting(self);
+        // What came before the session was listed did not find it
+        // (`end_revoked`).
+        if *self.packages.revocations().borrow() != opened.revocations
+            && self.revoked(opened.running).await
+        {
+            self.close(&session);
+            return Err(OpenFailure::new(
+                OpenFailure::PACKAGE_UNAVAILABLE,
+                "The App's package was revoked as it opened.",
+            ));
+        }
+        let shell: Arc<dyn BridgeShell> = Arc::new(SessionShell {
+            sessions: Arc::downgrade(self),
+            session: session.clone(),
+            app_id: live.app_id.clone(),
+            build,
+        });
+        let (alive, ends) = watch::channel(());
+        if let Some(running) = self.state().running.get_mut(&session) {
+            running.alive = Some(alive);
+        }
+        let bridge = Bridge::new(
+            scope,
+            self.account.origin.clone(),
+            self.account.token.clone(),
+            self.instances.http(&self.account.origin).clone(),
+            self.runtime.clone(),
+            shell,
+            ends,
+        );
+        let mut params = Map::new();
+        params.insert("platform".into(), json!(self.account.platform));
+        params.insert("packageBuild".into(), json!(build));
+        let mut route = "";
+        let mut storage = self.account.storage.join(&live.app_id);
+        let mut heap_bytes = NATIVE_HEAP_BYTES;
+        let mut grant = catalog::grant(&live.native_grants, widget);
+        match purpose {
+            Purpose::App { route: at } => {
+                route = at;
+                if let Some(running) = self.state().running.get_mut(&session) {
+                    running.answers = answers;
+                }
+            }
+            Purpose::Widget { surface, widget } => {
+                params.insert("surface".into(), json!(surface));
+                params.insert("units".into(), widget.units.json());
+                let widgets = self.account.storage.join(data::WIDGETS);
+                storage = widgets.join(&live.app_id).join(&widget.instance_id);
+                heap_bytes = WIDGET_HEAP_BYTES;
+            }
+            Purpose::Action {
+                surface,
+                action,
+                request_id,
+                answer,
+            } => {
+                params.insert("surface".into(), json!(surface));
+                params.insert("glanceAction".into(), action);
+                grant = catalog::action_grant(&live.native_grants);
+                // Before it starts: it may answer at once.
+                if let Some(running) = self.state().running.get_mut(&session) {
+                    running.waits.insert(request_id, answer);
+                }
+            }
+        }
+        params.insert("route".into(), json!(route));
+        let start = NativeStart {
+            session: session.clone(),
+            nsh_app_id: nsh_app_id(&live.app_id),
+            name: name.unwrap_or(live.name),
+            loaded: opened.loaded,
+            grant,
+            calls,
+            params,
+            storage,
+            cache: self.account.cache.clone(),
+            heap_bytes,
+            bridge,
+        };
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.runner.start_native(
+            start,
+            Box::new(move |result| {
+                let _ = tx.send(result);
+            }),
+        );
+        self.started(&session, self.wait_start(rx).await).await
     }
 
     /// Starts a session of the instance's page at `path`.
@@ -699,6 +847,8 @@ impl AppSessions {
                 attached: false,
                 shown: false,
                 at: None,
+                answers: false,
+                waits: HashMap::new(),
             },
         );
         Ok(session)
@@ -837,13 +987,17 @@ impl AppSessions {
         let runs = match self.state().running.get_mut(session) {
             Some(running) if running.started => {
                 running.attached = true;
-                true
+                Some(running.runs.is_widget())
             }
-            _ => false,
+            _ => None,
         };
-        if !runs {
+        let Some(widget) = runs else {
             reply(false);
             return;
+        };
+        // The UI shows it, which nobody would see behind another App.
+        if !widget {
+            self.runner.leave_fullscreen(Leaves::Unless(session));
         }
         self.runner.attach(session, view_id, reply);
     }
@@ -851,7 +1005,7 @@ impl AppSessions {
     /// `apps.close`: ends a session the UI closed (no `apps.closed`).
     pub fn close(&self, session: &str) {
         let removed = self.state().remove(session);
-        if removed {
+        if removed.is_some() {
             self.runner.stop(session);
         }
     }
@@ -883,13 +1037,16 @@ impl AppSessions {
     /// The host ends `session` for `reason`, and tells the UI. Of one that
     /// is still starting the UI knows nothing: its open fails.
     pub fn end(&self, session: &str, reason: Ended) {
-        let started = {
+        let told = {
             let mut state = self.state();
-            let started = state.running.get(session).map(|running| running.started);
+            let told = state.running.get(session).map(|running| {
+                // Nor does it know of an action's engine.
+                running.started && !matches!(running.runs, Runs::Action(_))
+            });
             state.remove(session);
-            started
+            told
         };
-        match started {
+        match told {
             Some(true) => self.tell_ended(session, reason),
             Some(false) => self.runner.stop(session),
             None => {}
@@ -1149,6 +1306,26 @@ impl BridgeShell for SessionShell {
         Navigated::Opened
     }
 
+    fn action_done(&self, request_id: &str, ok: bool) -> bool {
+        self.sessions
+            .upgrade()
+            .is_some_and(|sessions| sessions.answered(&self.session, request_id, ok))
+    }
+
+    /// Only the App itself has a place in the window to leave.
+    fn fullscreen(&self, enter: bool, reply: Box<dyn FnOnce(Entered) + Send>) {
+        let sessions = self.sessions.upgrade().filter(|sessions| {
+            let state = sessions.state();
+            let running = state.running.get(&self.session);
+            running.is_some_and(|running| matches!(running.runs, Runs::App(_)))
+        });
+        match sessions {
+            Some(sessions) => sessions.runner.fullscreen(&self.session, enter, reply),
+            None if enter => reply(Err(Refused::NotInFront)),
+            None => reply(Ok(())),
+        }
+    }
+
     fn report(&self, report: WidgetReport) {
         self.tell(|sessions| sessions.events.widget(&self.session, report));
     }
@@ -1188,6 +1365,9 @@ impl BridgeShell for SessionShell {
 
 #[cfg(test)]
 mod tests {
+    mod actions;
+    mod fullscreen;
+
     use super::*;
     use crate::test_server::{Reply as Answer, StubInstance};
     use std::sync::mpsc;
@@ -1201,7 +1381,12 @@ mod tests {
         webs: Mutex<Vec<(Scope, String)>>,
         natives: Mutex<Vec<(NativeStart, Started)>>,
         stopped: Mutex<Vec<String>>,
+        /// The events each session was sent.
+        sent: Mutex<Vec<(String, String, Value)>>,
         drops_settle: AtomicBool,
+        /// Which session entered full screen or left it, and what was to
+        /// leave.
+        full: Mutex<Vec<String>>,
     }
 
     impl Runner for HeldRunner {
@@ -1227,7 +1412,22 @@ mod tests {
         fn attach(&self, _: &str, _: &str, reply: Box<dyn FnOnce(bool) + Send>) {
             reply(true);
         }
-        fn send(&self, _: &str, _: &str, _: Value) {}
+        fn send(&self, session: &str, name: &str, data: Value) {
+            let mut sent = self.sent.lock().unwrap();
+            sent.push((session.to_owned(), name.to_owned(), data));
+        }
+        fn fullscreen(&self, session: &str, enter: bool, reply: Box<dyn FnOnce(Entered) + Send>) {
+            let mut full = self.full.lock().unwrap();
+            full.push(format!("{session} {enter}"));
+            reply(if enter {
+                Err(Refused::NeedsTouch)
+            } else {
+                Ok(())
+            });
+        }
+        fn leave_fullscreen(&self, which: Leaves<'_>) {
+            self.full.lock().unwrap().push(format!("{which:?}"));
+        }
     }
 
     #[derive(Default)]
@@ -1304,6 +1504,7 @@ mod tests {
                 storage: dir.path().join("data"),
                 cache: dir.path().join("cache"),
                 platform: "macos".into(),
+                offered: catalog::implemented(true, true),
                 stays: false,
             },
             Instances::new("HatchDesktopTest/0"),

@@ -640,10 +640,13 @@ public final class GlanceCenter {
     /// The instance a tap is for: the one its widget is on, or for a Live
     /// Activity, which does not say, the one instance that lists it. Nil
     /// when none or more than one does, for an instance that is signed out,
-    /// and when its session is no longer the one the tap was made under: the
-    /// tap then runs nothing.
+    /// for another App than the one this app is made for, and when its
+    /// session is no longer the one the tap was made under: the tap then
+    /// runs nothing.
     public func instance(for request: GlanceActionRequest) async -> String? {
-        guard usable, let origins = sessions?.glanceOrigins else { return nil }
+        guard usable, onlyApp == nil || request.appId == onlyApp, let origins = sessions?.glanceOrigins else {
+            return nil
+        }
         if let named = request.instance { return origins.contains(named) ? named : nil }
         guard case .activity(let activityId) = request.source else { return nil }
         func listing() -> [String] {

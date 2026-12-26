@@ -5,11 +5,12 @@
 //! UI attaches it to; a component that goes away only takes the view out
 //! of the window, and the session keeps running.
 
-use super::macos_downloads;
+use super::{macos_downloads, macos_fullscreen};
 use crate::shell::DesktopHost;
 use block2::{Block, RcBlock};
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
-use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
+use hatch_desktop_core::apps::fullscreen::{Entered, PLACE};
+use hatch_desktop_core::apps::sessions::{Ended, Leaves, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::{
     Decision, LoadError, Loaded, NavigationType, Question, Scope, WebSurface, dialog_text,
     is_attachment, replace_with,
@@ -40,6 +41,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
+use std::time::Instant;
 
 // WebKit, for the web Apps' views (NSH loads it only for its own).
 #[link(name = "WebKit", kind = "framework")]
@@ -59,6 +61,8 @@ struct MacRunner {
 /// A session's view.
 enum Shown {
     Native {
+        /// The App's.
+        name: String,
         view: Rc<AppView>,
         channel: HostChannel,
     },
@@ -117,6 +121,9 @@ struct Apps {
     /// The session each view id shows, or is to show once its surface
     /// mounts.
     shows: HashMap<String, String>,
+    /// The App that is full screen and has no place in the platform UI, and
+    /// since when.
+    lost: Option<(String, Instant)>,
 }
 
 thread_local! {
@@ -189,6 +196,7 @@ impl Runner for MacRunner {
     fn stop(&self, session: &str) {
         let session = session.to_owned();
         on_main(move |_| {
+            macos_fullscreen::ended(&session);
             let shown = APPS.with_borrow_mut(|apps| {
                 apps.shows.retain(|_, s| *s != session);
                 apps.sessions.remove(&session)
@@ -214,6 +222,8 @@ impl Runner for MacRunner {
             });
             if runs {
                 mount(&view_id);
+                // It may have a place again.
+                uncover_left();
             }
             reply(runs);
         });
@@ -228,16 +238,48 @@ impl Runner for MacRunner {
 
     fn send(&self, session: &str, name: &str, data: Value) {
         let (session, name) = (session.to_owned(), name.to_owned());
+        on_main(move |_| tell(&session, &name, data));
+    }
+
+    fn has_fullscreen(&self) -> bool {
+        true
+    }
+
+    fn fullscreen(&self, session: &str, enter: bool, reply: Box<dyn FnOnce(Entered) + Send>) {
+        let session = session.to_owned();
         on_main(move |_| {
-            APPS.with_borrow(|apps| {
-                if let Some(Shown::Native { channel, .. }) = apps.sessions.get(&session)
-                    && let Err(why) = channel.send(name.clone(), data)
-                {
-                    log::warn!("hatch: {name} did not reach App session {session}: {why}");
-                }
-            });
+            if enter {
+                macos_fullscreen::enter(&session, reply);
+            } else {
+                macos_fullscreen::exit(&session, reply);
+            }
         });
     }
+
+    fn leave_fullscreen(&self, which: Leaves<'_>) {
+        match which {
+            Leaves::Any => on_main(|_| macos_fullscreen::leave(|_| true)),
+            Leaves::If(session) => {
+                let session = session.to_owned();
+                on_main(move |_| macos_fullscreen::leave(|one| one == session));
+            }
+            Leaves::Unless(session) => {
+                let session = session.to_owned();
+                on_main(move |_| macos_fullscreen::leave(|one| one != session));
+            }
+        }
+    }
+}
+
+/// Sends `session`'s native engine an event.
+pub(super) fn tell(session: &str, name: &str, data: Value) {
+    APPS.with_borrow(|apps| {
+        if let Some(Shown::Native { channel, .. }) = apps.sessions.get(session)
+            && let Err(why) = channel.send(name.to_owned(), data)
+        {
+            log::warn!("hatch: {name} did not reach App session {session}: {why}");
+        }
+    });
 }
 
 /// Starts a native App, or one of its widgets: its package's bundle under
@@ -276,7 +318,7 @@ fn native(mtm: MainThreadMarker, start: NativeStart) -> Result<Shown, String> {
         mtm,
         AppOptions {
             app_id: start.nsh_app_id,
-            title: start.name,
+            title: start.name.clone(),
             data_dir: Some(start.storage),
             cache: CacheOptions::at(CacheLocation::Dir(start.cache)),
             limits: Limits {
@@ -291,7 +333,11 @@ fn native(mtm: MainThreadMarker, start: NativeStart) -> Result<Shown, String> {
         },
     );
     view.load(bundle.into());
-    Ok(Shown::Native { view, channel })
+    Ok(Shown::Native {
+        name: start.name,
+        view,
+        channel,
+    })
 }
 
 // ---- the surfaces ----
@@ -334,8 +380,16 @@ impl Surface {
                 subview.removeFromSuperview();
             }
             report_visible();
+            // Each place that goes has its own moment for the next.
+            APPS.with_borrow_mut(|apps| {
+                let shown = apps.shows.get(&id);
+                apps.lost.take_if(|(session, _)| Some(&*session) == shown);
+            });
             // Once a surface that takes over in the same turn has mounted.
-            on_main(|_| dismiss_left());
+            on_main(|_| {
+                dismiss_left();
+                uncover_left();
+            });
         }
     }
 }
@@ -378,8 +432,13 @@ impl Drop for Surface {
 /// Shows in view `id`'s surface the session attached to it, once both are
 /// there. Until the surface is, the session leaves the view it was in.
 fn mount(id: &str) {
+    let covering = macos_fullscreen::covering().map(|(session, _)| session);
     let found = APPS.with_borrow(|apps| {
-        let session = apps.shows.get(id)?;
+        // One that is full screen comes back to it later ([`back_in_place`]).
+        let session = apps
+            .shows
+            .get(id)
+            .filter(|s| covering.as_ref() != Some(s))?;
         let view = apps.sessions.get(session)?.view();
         Some((apps.surfaces.get(id).cloned(), view))
     });
@@ -413,16 +472,21 @@ fn mount(id: &str) {
 /// person can see: in a window that is on screen, not minimized and not
 /// covered whole, with no hidden view above it. Checked as surfaces and
 /// sessions change, and every second for what AppKit does not tell (the
-/// UI hiding the surface, the window covered or minimized, Hatch hidden).
+/// UI hiding the surface, the window covered or minimized, Hatch hidden). Of
+/// an App that is full screen nothing else is seen.
 fn report_visible() {
+    let covering = macos_fullscreen::covering();
     let (host, visible) = APPS.with_borrow_mut(|apps| {
-        let visible: HashSet<String> = apps
-            .shows
-            .iter()
-            .filter(|(id, _)| apps.surfaces.get(*id).is_some_and(|c| seen(c)))
-            .map(|(_, session)| session.clone())
-            .filter(|session| apps.sessions.contains_key(session))
-            .collect();
+        let visible: HashSet<String> = match covering {
+            Some((session, view)) => seen(&view).then_some(session).into_iter().collect(),
+            None => apps
+                .shows
+                .iter()
+                .filter(|(id, _)| apps.surfaces.get(*id).is_some_and(|c| seen(c)))
+                .map(|(_, session)| session.clone())
+                .filter(|session| apps.sessions.contains_key(session))
+                .collect(),
+        };
         if apps.reported.as_ref() == Some(&visible) {
             return (None, visible);
         }
@@ -462,6 +526,152 @@ fn seen(container: &NSView) -> bool {
 fn on_show(view: &NSView) -> Option<Retained<NSWindow>> {
     view.window()
         .filter(|window| in_window(view) && window.isVisible() && !window.isMiniaturized())
+}
+
+// ---- an App that is full screen (`macos_fullscreen`) ----
+
+pub(super) fn view_of(session: &str) -> Option<Retained<NSView>> {
+    APPS.with_borrow(|apps| Some(apps.sessions.get(session)?.view()))
+}
+
+pub(super) fn name_of(session: &str) -> String {
+    APPS.with_borrow(|apps| match apps.sessions.get(session) {
+        Some(Shown::Native { name, .. }) => name.clone(),
+        _ => String::new(),
+    })
+}
+
+/// The native session `view` is in.
+pub(super) fn session_at(view: &NSView) -> Option<String> {
+    APPS.with_borrow(|apps| {
+        let mut sessions = apps.sessions.iter();
+        let (session, _) = sessions.find(|(_, shown)| {
+            matches!(shown, Shown::Native { .. }) && view.isDescendantOf(&shown.view())
+        })?;
+        Some(session.clone())
+    })
+}
+
+/// The native session whose engine drew `panel`, a popover or a menu over
+/// the main window. NSH names no owner. Its panels lay out in their root
+/// view's coordinates, so where those begin tells: an App's do where the
+/// App does. An App that fills the window begins where the platform UI does:
+/// then a panel of either counts as the App's.
+pub(super) fn session_of(panel: &NSWindow) -> Option<String> {
+    if panel.class().name() != c"NshPopupPanel" {
+        return None;
+    }
+    // The platform UI shows nothing meanwhile.
+    if let Some((session, _)) = macos_fullscreen::covering() {
+        return Some(session);
+    }
+    let begins = |view: &NSView| {
+        let at = view.convertPoint_toView(NSPoint::ZERO, None);
+        Some(view.window()?.convertPointToScreen(at))
+    };
+    let at = begins(&*panel.contentView()?)?;
+    let near = |one: NSPoint| (one.x - at.x).abs() < 1.0 && (one.y - at.y).abs() < 1.0;
+    APPS.with_borrow(|apps| {
+        let mut sessions = apps.sessions.iter();
+        let (session, _) = sessions.find(|(_, shown)| {
+            let view = shown.view();
+            matches!(shown, Shown::Native { .. })
+                && on_show(&view).is_some()
+                && view
+                    .subviews()
+                    .firstObject()
+                    .is_some_and(|root| begins(&root).is_some_and(near))
+        })?;
+        Some(session.clone())
+    })
+}
+
+/// The surface that shows `session`, or is to.
+fn surface_of(session: &str) -> Option<(String, Option<Retained<NSView>>)> {
+    APPS.with_borrow(|apps| {
+        let (id, _) = apps.shows.iter().find(|(_, shown)| *shown == session)?;
+        Some((id.clone(), apps.surfaces.get(id).cloned()))
+    })
+}
+
+/// Whether the user sees `session` where the platform UI shows it.
+pub(super) fn is_seen(session: &str) -> bool {
+    surface_of(session).is_some_and(|(_, surface)| surface.is_some_and(|surface| seen(&surface)))
+}
+
+/// `session`'s view goes back from over the platform UI into its surface.
+pub(super) fn back_in_place(session: &str, view: &NSView) {
+    match surface_of(session) {
+        Some((id, _)) => mount(&id),
+        None => view.removeFromSuperview(),
+    }
+}
+
+/// An App covers the platform UI, or no longer does: the host hears it, and
+/// what is on screen now.
+pub(super) fn covered(covered: bool) {
+    #[cfg(test)]
+    tests::TOLD.with_borrow_mut(|told| told.push(format!("covered {covered}")));
+    let host = APPS.with_borrow_mut(|apps| {
+        apps.lost = None;
+        apps.host.clone()
+    });
+    if let Some(host) = host.and_then(|host| host.upgrade()) {
+        host.apps_covered(covered);
+    }
+    report_visible();
+}
+
+/// Ends full screen once the platform UI has had no place for the App under
+/// it for [`PLACE`]: it went to another screen, or closed it. One that lays
+/// itself out for the new width may make the App's surface anew, and says
+/// only then which App it is for.
+fn uncover_left() {
+    let covering = macos_fullscreen::covering().map(|(session, _)| session);
+    let lost = covering.filter(|session| !has_place(session));
+    let now = Instant::now();
+    let since = APPS.with_borrow_mut(|apps| {
+        let since = apps.lost.take();
+        let session = lost?;
+        let since = since.filter(|(one, _)| *one == session);
+        let begins = since.is_none();
+        let since = since.map_or(now, |(_, since)| since);
+        apps.lost = Some((session, since));
+        Some((begins, since))
+    });
+    let Some((begins, since)) = since else { return };
+    if begins {
+        std::thread::spawn(|| {
+            std::thread::sleep(PLACE);
+            on_main(|_| uncover_left());
+        });
+    } else if since.elapsed() >= PLACE {
+        macos_fullscreen::leave(|_| true);
+    }
+}
+
+/// Whether the platform UI has a place for `session`, which covers it.
+fn has_place(session: &str) -> bool {
+    let base = super::macos::window().and_then(|window| window.contentView());
+    let surface = surface_of(session).and_then(|(_, surface)| surface);
+    surface.zip(base).is_some_and(|(surface, base)| {
+        // The UI's outermost view is hidden for this App.
+        let mut view = surface;
+        let size = view.bounds().size;
+        loop {
+            // SAFETY: AppKit's superview, read on the main thread.
+            let Some(over) = (unsafe { view.superview() }) else {
+                break false;
+            };
+            if over == base {
+                break size.width > 0.0 && size.height > 0.0;
+            }
+            if view.isHidden() {
+                break false;
+            }
+            view = over;
+        }
+    })
 }
 
 /// Takes away the dialogs of web Apps that left the UI's screen while they
@@ -507,6 +717,7 @@ fn watch_visibility() {
                 on_main(|_| {
                     report_visible();
                     dismiss_left();
+                    uncover_left();
                 });
             }
         });
@@ -1301,7 +1512,7 @@ fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use hatch_desktop_core::apps::web::WebHandoff;
     use std::cell::Cell;
@@ -1322,6 +1533,35 @@ mod tests {
     /// page that goes there, as a proxy in front of the instance may.
     const LED: &str = "led-elsewhere-0123456789";
     const PROXY: &str = "proxy-0123456789abcdef";
+
+    pub fn told() -> Vec<String> {
+        TOLD.take()
+    }
+
+    /// `view` runs native session `session`, which shows in the surface `id`
+    /// once there is one.
+    pub fn add(session: &str, name: &str, view: &Rc<AppView>, channel: &HostChannel, id: &str) {
+        APPS.with_borrow_mut(|apps| {
+            let shown = Shown::Native {
+                name: name.into(),
+                view: view.clone(),
+                channel: channel.clone(),
+            };
+            apps.sessions.insert(session.into(), shown);
+            apps.shows.insert(id.into(), session.into());
+        });
+        watch_visibility();
+    }
+
+    /// The surface that shows `session`.
+    pub fn place_of(session: &str) -> Option<Retained<NSView>> {
+        surface_of(session)?.1
+    }
+
+    /// Its id, once it is there.
+    pub fn surface_id(session: &str) -> Option<String> {
+        surface_of(session).map(|(id, _)| id)
+    }
 
     /// An instance: the handoff, its pages, and `/hop`, which it answers
     /// with an App's screen.
@@ -1417,7 +1657,7 @@ mod tests {
     /// redirect's target before it asks whether to go: only the decision
     /// answers for those. An App's screen opens once, and the page behind
     /// it stays where it was.
-    fn a_page_leaves_for_a_screen(mtm: MainThreadMarker) {
+    pub fn a_page_leaves_for_a_screen(mtm: MainThreadMarker) {
         let origin = instance();
         let shown = web(
             mtm,
@@ -1494,7 +1734,7 @@ mod tests {
     /// What the UI hears of an App whose page cannot come, and that no
     /// session ended with it. A page that is there and only asks to go
     /// elsewhere stays, and its App opens.
-    fn an_app_led_elsewhere_does_not_open(mtm: MainThreadMarker) {
+    pub(in super::super) fn an_app_led_elsewhere_does_not_open(mtm: MainThreadMarker) {
         let origin = instance();
         for (page, ticket, told) in [
             ("leaves?/apps", "t", "page_refused"),
@@ -1530,38 +1770,15 @@ mod tests {
         }
     }
 
-    /// WebKit runs on the main thread, which the test harness gives to no
-    /// test: this program runs again, and with `ALONE` set it runs the checks
-    /// before `main`.
     #[test]
-    fn a_view_shows_its_pages_and_no_other() {
-        let run = std::process::Command::new(std::env::current_exe().unwrap())
-            .env(ALONE, "1")
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&run.stderr);
-        assert!(run.status.success(), "{said}");
-        assert_eq!(String::from_utf8_lossy(&run.stdout), "checked\n");
+    fn a_page_leaves_for_a_screen_once() {
+        super::super::macos_main_thread::run("a page leaves for a screen");
     }
 
-    const ALONE: &str = "HATCH_TEST_ON_MAIN_THREAD";
-
-    #[used]
-    #[unsafe(link_section = "__DATA,__mod_init_func")]
-    static BEFORE_MAIN: extern "C" fn() = {
-        extern "C" fn before_main() {
-            if std::env::var_os(ALONE).is_some() {
-                let mtm = MainThreadMarker::new().unwrap();
-                let run = std::panic::catch_unwind(|| {
-                    a_page_leaves_for_a_screen(mtm);
-                    an_app_led_elsewhere_does_not_open(mtm);
-                });
-                println!("checked");
-                std::process::exit(run.is_err().into());
-            }
-        }
-        before_main
-    };
+    #[test]
+    fn an_app_led_elsewhere_says_so() {
+        super::super::macos_main_thread::run("an App led elsewhere does not open");
+    }
 
     /// Leaving the process drops a thread's values newest first: the
     /// window (and the surfaces in it) after the Apps' views. A surface

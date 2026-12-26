@@ -11,6 +11,8 @@ use crate::test_server::{Gate, Reply as Answer, StubInstance};
 use std::sync::mpsc;
 
 mod announcements;
+mod fullscreen;
+mod menu_bar;
 mod updates;
 
 /// What says whether a session lives.
@@ -30,6 +32,8 @@ struct Recorded {
     downloaded: Vec<PathBuf>,
     notices: Vec<Notice>,
     withdrawn: Vec<Withdraw>,
+    /// The menu bar's items, each time they changed.
+    bars: Vec<Vec<MenuBarItem>>,
     quit: bool,
     /// The links an application of one App gave to Hatch.
     handed: Vec<String>,
@@ -83,6 +87,9 @@ impl Shell for FakeShell {
     }
     fn withdraw(&self, which: Withdraw) {
         self.0.lock().unwrap().withdrawn.push(which);
+    }
+    fn show_menu_bar(&self, items: Vec<MenuBarItem>) {
+        self.0.lock().unwrap().bars.push(items);
     }
 
     fn open_in_hatch(&self, link: &str) -> bool {
@@ -1945,7 +1952,7 @@ mod apps {
 
     /// Runs every App at once, and records what the host asks of it.
     #[derive(Default)]
-    struct FakeRunner {
+    pub(super) struct FakeRunner {
         started: Mutex<Vec<String>>,
         stopped: Mutex<Vec<String>>,
         /// Windows without the WebView2 runtime.
@@ -1954,9 +1961,13 @@ mod apps {
         hold: std::sync::atomic::AtomicBool,
         held: Mutex<Option<Box<dyn FnOnce() + Send>>>,
         /// What each session was sent: its id, the event, the data.
-        sent: Mutex<Vec<(String, String, Value)>>,
+        pub(super) sent: Mutex<Vec<(String, String, Value)>>,
         /// Each native session's bridge: what its engine calls.
-        bridges: Mutex<HashMap<String, Arc<Bridge>>>,
+        pub(super) bridges: Mutex<HashMap<String, Arc<Bridge>>>,
+        /// What each native session was started with.
+        pub(super) params: Mutex<HashMap<String, serde_json::Map<String, Value>>>,
+        /// Which App was to leave full screen.
+        pub(super) left: Mutex<Vec<String>>,
     }
 
     impl Runner for FakeRunner {
@@ -1967,6 +1978,8 @@ mod apps {
         fn start_native(&self, start: NativeStart, started: Started) {
             let mut bridges = self.bridges.lock().unwrap();
             bridges.insert(start.session.clone(), start.bridge);
+            let mut params = self.params.lock().unwrap();
+            params.insert(start.session.clone(), start.params);
             self.started.lock().unwrap().push(start.session);
             started(Ok(()));
         }
@@ -1983,6 +1996,12 @@ mod apps {
         fn send(&self, session: &str, name: &str, data: Value) {
             let sent = (session.to_owned(), name.to_owned(), data);
             self.sent.lock().unwrap().push(sent);
+        }
+        fn has_fullscreen(&self) -> bool {
+            true
+        }
+        fn leave_fullscreen(&self, which: Leaves<'_>) {
+            self.left.lock().unwrap().push(format!("{which:?}"));
         }
         fn settle(&self, done: Box<dyn FnOnce() + Send>) {
             if self.hold.load(std::sync::atomic::Ordering::SeqCst) {
@@ -2087,6 +2106,16 @@ mod apps {
         saved: InstanceStore,
         root: &std::path::Path,
     ) -> (Fixture, Arc<FakeRunner>) {
+        launch_with(app, saved, root, |_| {})
+    }
+
+    /// The same once `prepare` gave the host what it runs with.
+    pub(super) fn launch_with(
+        app: Option<StandaloneApp>,
+        saved: InstanceStore,
+        root: &std::path::Path,
+        prepare: impl FnOnce(&Host<FakeShell>),
+    ) -> (Fixture, Arc<FakeRunner>) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -2117,6 +2146,7 @@ mod apps {
             data: root.join("apps/data"),
             packages: root.join("apps/packages"),
         });
+        prepare(&host);
         host.launch();
         let fixture = Fixture {
             host,
@@ -2257,6 +2287,53 @@ mod apps {
         f.host.open_link("hatch://app/notes#/june");
         assert_eq!(handed(), [""; 0]);
         assert_eq!(f.shell.sent(LINK_OPEN).len(), 2);
+    }
+
+    /// Renamed after its application was made: from the next start on, its
+    /// links open here before the UI opened it.
+    #[test]
+    fn an_application_knows_the_slug_its_app_had_last() {
+        let stub = instance();
+        let dir = tempfile::tempdir().unwrap();
+        let start = |made: &str| {
+            let mut saved = InstanceStore::load(None, Arc::new(MemoryCredentials::default()));
+            signed_in(&stub.origin(), "t1")(&mut saved);
+            let app = StandaloneApp {
+                origin: stub.origin(),
+                id: "notes".into(),
+                slug: made.into(),
+                name: "Notes".into(),
+            };
+            let (f, _) = launch_with(Some(app), saved, dir.path(), |host| {
+                host.keep_to_the_app(dir.path().join("app.json"));
+            });
+            f.hello();
+            f
+        };
+        // Whether the link opens here.
+        let opens = |f: &Fixture, slug: &str| {
+            let before = f.shell.sent(LINK_OPEN).len();
+            f.host.open_link(&format!("hatch://app/{slug}#/june"));
+            let handed = std::mem::take(&mut f.shell.0.lock().unwrap().handed);
+            assert_ne!(handed.len(), f.shell.sent(LINK_OPEN).len() - before);
+            handed.is_empty()
+        };
+        let f = start("journal");
+        assert!(!opens(&f, "notes"));
+        open(&f, f.engine());
+        assert!(opens(&f, "notes"));
+        drop(f);
+
+        let f = start("journal");
+        assert!(opens(&f, "notes"));
+        assert!(!opens(&f, "journal"));
+        drop(f);
+        // Made again since, under a later name.
+        let f = start("diary");
+        assert!(opens(&f, "diary"));
+        // It is `notes` after all: what was taken for it goes to Hatch.
+        open(&f, f.engine());
+        assert_eq!(f.shell.0.lock().unwrap().handed.len(), 1);
     }
 
     /// `apps.open` for a page of the instance: one that shows in the app
@@ -3564,7 +3641,8 @@ mod standalone {
         let mut saved = InstanceStore::load(None, credentials.clone());
         prepare(&mut saved);
         let fixture = unlaunched_of(Some(app), saved, credentials, false);
-        fixture.host.keep_to_the_app();
+        let dir = tempfile::tempdir().unwrap();
+        fixture.host.keep_to_the_app(dir.path().join("app.json"));
         fixture.host.launch();
         fixture
     }
@@ -3686,6 +3764,9 @@ mod standalone {
             let mut made = self.made.lock().unwrap();
             made.retain(|(app, _)| app.origin != origin || app.id != id);
             Ok(true)
+        }
+        fn has_menu_bar_item(&self, _: &str, _: &str) -> bool {
+            false
         }
     }
 

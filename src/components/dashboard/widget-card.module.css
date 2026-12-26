@@ -18,6 +18,13 @@
     transform var(--transition-base);
 }
 
+/* A card in its App's own theme: the panel is translucent, so it lies on that
+   theme's ground instead of the Desk's, which may be light under a dark one. */
+.card[data-app-theme] {
+  background:
+    linear-gradient(var(--surface-widget) 0 0), var(--mantine-color-body);
+}
+
 /* Android's transparent WebView darkens translucent panels; see
    `native-host.ts`. */
 :global(:root[data-host-platform='android']) .card {

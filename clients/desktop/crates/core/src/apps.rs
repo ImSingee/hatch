@@ -7,6 +7,7 @@
 pub mod bridge;
 pub mod catalog;
 pub mod data;
+pub mod fullscreen;
 pub mod ledger;
 pub mod packages;
 pub mod sessions;
@@ -186,6 +187,9 @@ impl OpenFailure {
     /// The App or the page was led to one its view may not show.
     pub const PAGE_REFUSED: &str = "page_refused";
     pub const TOO_MANY: &str = "too_many";
+    /// An action only, none of the contract's: the App runs since before it
+    /// was granted the capability, and has to be opened again.
+    pub const OPENED_BEFORE: &str = "opened_before";
 
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {

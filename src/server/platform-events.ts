@@ -17,8 +17,13 @@ export type PlatformEvent =
       notificationId: string;
       deliveryId: string;
     }
-  /** A user's theme changed; only that user's clients receive it. */
-  | { type: 'theme.updated'; userId: string; accent: string }
+  /**
+   * A user's theme changed; only that user's clients receive it. With
+   * `appId` only the theme they gave that App did; without it their platform
+   * theme, and so every App that follows any part of it. `accent` is always
+   * the platform theme's.
+   */
+  | { type: 'theme.updated'; userId: string; accent: string; appId?: string }
   /**
    * The shared theme library changed (a custom theme was created, edited or
    * deleted); every client re-reads it and its own theme, which may be one

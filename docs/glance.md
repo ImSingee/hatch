@@ -294,6 +294,12 @@ revoked), `app.deployment.activated` and each `resync`.
 
 `hatch app glance menu-bar <app>` prints an App's item.
 
+Hatch for Mac draws them (`docs/platform-ui-host.md`, "The menu bar"): 12 at
+most, of the instance it shows, while it runs, with its window open or closed.
+A menu item is drawn with at most 64 characters, then an ellipsis.
+An App with an application of its own that runs signed in has its item there
+instead. Windows shows none.
+
 ## Taps
 
 A button's tap runs the App on the device without opening it. The shell
@@ -331,12 +337,11 @@ widget's tap came from, where `source` is
   still run when the next comes: the next does not wait for it, or a handler
   that never ends would block every later tap. Before it sends the event the
   shell reads the App's grant again (an open App keeps the one it started
-  with), and it takes `actionDone` only for a request it waits for. The Android
-  client does so for each tap of an App that is open, on screen or off; the
-  desktop host is to do so for the menu bar. The iOS client starts an engine
-  for every tap.
-- In the Android client an open App gets its taps one after the other, each
-  once the one before it was answered or ran out of time, on the
+  with), and it takes `actionDone` only for a request it waits for. The iOS and
+  Android clients do so for each tap of an App that is open, on screen or off,
+  and the desktop host for the menu bar.
+- On the phones an open App gets its taps one after the other, each once
+  the one before it was answered or ran out of time, on the
   deployment it was opened with, also when a newer one is live. A tap while
   the App opens waits for it. An App the user opens while a tap runs with no
   window waits up to 5 s for that tap, which then ends as failed; the taps
@@ -344,8 +349,8 @@ widget's tap came from, where `source` is
   time, also when the App closes before it answers. Two kinds of open App
   could not answer, so their taps still get an engine: one opened before it
   was granted the capability, and one whose page is still a `web` frontend.
-  The lock is checked again just before the event is sent, as before an App
-  starts.
+  Android checks the lock again just before it sends the event, as before an
+  App starts.
 - In the App, `onGlanceAction(handler)` from `@hatch/app/native` does all of
   this: it runs the handler for the action the engine was started for (and
   returns `true`) or for each event in the App's own engine (and returns
@@ -391,9 +396,10 @@ widget's tap came from, where `source` is
 - After the App answers, the iOS engine runs on for 0.25 s before it stops,
   so work the App started but did not await can finish; that is no promise,
   and Apps await their writes before they answer.
-- In the iOS client a tap's engine has the App's own `Storage`, also while
-  the App is open: NSH gives the engines of one process that name the same
-  directory one set of entries, so neither loses what the other saves. A
+- In the iOS client a tap's engine has the App's own `Storage`, also in the
+  two cases in which it runs beside the open App: NSH gives the engines of
+  one process that name the same directory one set of entries, so neither
+  loses what the other saves. A
   value that both read, change and write back can still lose one change:
   an App keeps one entry per item instead of a list.
 - Signing out of an instance ends the taps on it whose engines are running
@@ -497,8 +503,7 @@ registers none.
 
 `clients/ios` offers `widget` and `live-activity` on iOS 17 and later
 (`hatch.native.supports`), `live-activity` only while the user has Live
-Activities on for the app. iOS can start one by push from 17.2. The Expo app
-in `mobile/` offers neither.
+Activities on for the app. iOS can start one by push from 17.2.
 
 | Part                                     | What it does                                                                                                                       |
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -613,7 +618,9 @@ A widget's button says which instance it is on. A Live Activity's attributes
 do not, so its tap goes to the one signed-in instance that lists the
 activity, and is refused when none or several do. A tap on an app that is not
 running launches it in the background; the client waits until its saved
-instances can be read, which is after the first unlock.
+instances can be read, which is after the first unlock. The iPhone app made
+for one App ([standalone-ios.md](standalone-ios.md)) runs the taps of that App
+alone, also where a widget of another is left from an earlier build.
 
 ### What clears it
 

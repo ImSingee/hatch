@@ -155,9 +155,15 @@ public final class BackgroundTaskCenter {
     // MARK: - The system's time
 
     /// Tells the system when the first task is due, or that there is none.
+    /// Lists that cannot be read now may hold the first: what the system was
+    /// asked for before stands.
     public func schedule() {
-        let at = BackgroundSchedule.wake(entries(), now: now())
-        system.wake(at: at.map { Date(timeIntervalSince1970: Double($0) / 1000) })
+        do {
+            let at = BackgroundSchedule.wake(try entries(load), now: now())
+            system.wake(at: at.map { Date(timeIntervalSince1970: Double($0) / 1000) })
+        } catch {
+            Self.log.error("could not read background tasks: \(String(describing: error), privacy: .public)")
+        }
     }
 
     /// The system gave time until `end`: runs what is due. Returns when
@@ -166,7 +172,10 @@ public final class BackgroundTaskCenter {
         guard window == nil else { return }
         let window = Window()
         self.window = window
-        // Asked for again first: the app may end before this does.
+        // Asked for again first: the app may end before this does. iOS used
+        // up its request for this window, so one stands in until the lists
+        // say when: they may not be readable now.
+        system.wake(at: Date(timeIntervalSince1970: Double(now() / 1000 + BackgroundSchedule.skippedWait * 60)))
         schedule()
         let end = Int(end.timeIntervalSince1970 * 1000)
         tried = []
@@ -285,10 +294,15 @@ public final class BackgroundTaskCenter {
 
     // MARK: - The lists
 
-    private func entries() -> [BackgroundSchedule.Entry] {
-        apps.taskOrigins.flatMap { origin -> [BackgroundSchedule.Entry] in
+    private func entries() -> [BackgroundSchedule.Entry] { entries(read) }
+
+    /// Those of the signed-in accounts, whose lists `lists` reads.
+    private func entries(_ lists: (BackgroundTaskAccount) throws -> [String: App]) rethrows
+        -> [BackgroundSchedule.Entry]
+    {
+        try apps.taskOrigins.flatMap { origin -> [BackgroundSchedule.Entry] in
             guard let account = apps.taskAccount(origin) else { return [] }
-            return read(account).flatMap { appId, app in
+            return try lists(account).flatMap { appId, app in
                 app.tasks.map { BackgroundSchedule.Entry(instance: origin, appId: appId, task: $0) }
             }
         }

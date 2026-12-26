@@ -1357,6 +1357,37 @@ export const userPreferences = snakeCase.table(
   ],
 );
 
+/**
+ * A user's own theme for one App (`~server/theme-settings`): a theme, an
+ * accent, or both. An App without a row follows the user's active theme; a
+ * row is removed once neither is set.
+ */
+export const userAppThemes = snakeCase.table(
+  'user_app_themes',
+  {
+    userId: text()
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    appId: text()
+      .notNull()
+      .references(() => apps.id, { onDelete: 'cascade' }),
+    /** The App's theme when it is a preset; see `userPreferences`. */
+    themePreset: text('theme_preset'),
+    /**
+     * The App's theme when it is a custom theme of the shared library.
+     * Deleting that theme clears it (and the service removes a row that had
+     * nothing else), so the App follows the user's active theme again.
+     */
+    customThemeId: text('custom_theme_id').references(() => themes.id, {
+      onDelete: 'set null',
+    }),
+    /** The App's accent (an `AccentName`); null draws the theme's primary. */
+    accent: text(),
+    updatedAt,
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.appId] })],
+);
+
 /** ================== notifications ================== */
 
 /** A notification kind declared by an App manifest or a Channel. */

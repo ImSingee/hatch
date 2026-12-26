@@ -16,6 +16,15 @@ import type { DashboardItem } from '~server/dashboards';
 import { WidgetCard } from './widget-card';
 import { WIDGET_CHANNEL } from './widget-frame';
 
+// Server Functions cannot load in the browser project; no App here has a
+// theme of its own.
+vi.mock('~server/theme', () => ({
+  getAppThemesFn: async () => ({ userId: 'owner', apps: [] }),
+}));
+vi.mock('~auth/client', () => ({
+  authClient: { useSession: () => ({ data: { user: { id: 'owner' } } }) },
+}));
+
 const UNSUPPORTED_WIDGET = `
 export function mount(el) {
   el.textContent = 'unsupported-content';
