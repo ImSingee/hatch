@@ -1,12 +1,15 @@
 /**
- * Public RPCs of an App's glance surfaces: its stored widget layouts, its
- * menu bar item and its Live Activities. Every valid credential may call
- * them. The App's own backend changes them through the signed App runtime API
- * instead.
+ * Public RPCs of what an App shows and offers outside its own window: its
+ * stored widget layouts, its menu bar item, its Live Activities and its
+ * actions. Every valid credential may call them. The App's own backend
+ * changes the first three through the signed App runtime API instead; the
+ * actions are part of its deployment.
  */
 import type { ConnectRouter } from '@connectrpc/connect';
-import type { JsonObject } from '@bufbuild/protobuf';
+import { fromJson, type JsonObject } from '@bufbuild/protobuf';
+import { ValueSchema } from '@bufbuild/protobuf/wkt';
 import { db } from '~/db';
+import { listAppActions } from '~server/apps/native/actions';
 import {
   endLiveActivityAsOperator,
   listGlanceWidgets,
@@ -85,6 +88,33 @@ export function registerAppGlanceApi(router: ConnectRouter): void {
           ...item,
           document: item.document as unknown as JsonObject,
         })),
+      };
+    } catch (error) {
+      throw publicError(error);
+    }
+  });
+  router.rpc(AppService.method.listAppActions, async (input) => {
+    try {
+      const page = await listAppActions({
+        ...(input.id === undefined ? {} : { appId: await appId(input.id) }),
+        limit: input.limit,
+        cursor: input.cursor,
+      });
+      return {
+        apps: page.apps.map((app) => ({
+          ...app,
+          iconPath: none(app.iconPath),
+          actions: app.actions.map((action) => ({
+            ...action,
+            inputs: action.inputs.map(({ default: value, ...given }) => ({
+              ...given,
+              ...(value === undefined
+                ? {}
+                : { defaultValue: fromJson(ValueSchema, value) }),
+            })),
+          })),
+        })),
+        nextCursor: none(page.nextCursor),
       };
     } catch (error) {
       throw publicError(error);

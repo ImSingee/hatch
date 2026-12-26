@@ -388,10 +388,46 @@ describe('files pasted or dropped on a chat', () => {
     closed.give(file('closed.png', late));
     await pass();
     // From a picker that showed as the chat closed.
-    chat.attach([file('picked.png', late), file('picked.txt')]);
+    await chat.attachPicked(
+      'Photos',
+      true,
+      Promise.resolve([file('picked.png', late), file('picked.txt')]),
+    );
     await pass();
     expect(read).not.toHaveBeenCalled();
     expect(names).toEqual([]);
+  });
+
+  it('hold the message while a picker still prepares them, until it ends or they are removed', async () => {
+    const names = uploaded();
+    const { chat } = chatWith();
+    const shown = () => chat.uploads().map(({ name }) => name);
+    const pick = () => {
+      const picking = later<LocalFile[]>();
+      return {
+        ...picking,
+        done: chat.attachPicked('Files', false, picking.promise),
+      };
+    };
+    const taken = pick();
+    expect(shown()).toEqual(['Files']);
+    expect(chat.uploads().some(ready)).toBe(false);
+    taken.give([file('beds.txt'), file('seeds.txt')]);
+    await taken.done;
+    expect(shown()).toEqual(['beds.txt', 'seeds.txt']);
+    const cancelled = pick();
+    cancelled.give([]);
+    await cancelled.done;
+    expect(shown()).toEqual(['beds.txt', 'seeds.txt']);
+    const failed = chat.attachPicked('Files', false, Promise.reject('no'));
+    await expect(failed).rejects.toBe('no');
+    expect(shown()).toEqual(['beds.txt', 'seeds.txt']);
+    const removed = pick();
+    chat.removeUpload(chat.uploads()[2].id);
+    removed.give([file('late.txt')]);
+    await removed.done;
+    await pass();
+    expect(names).toEqual(['beds.txt', 'seeds.txt']);
   });
 
   it('take the places of the message in order, and only those that can go', async () => {

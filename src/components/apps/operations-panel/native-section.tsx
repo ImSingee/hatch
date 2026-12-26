@@ -22,7 +22,7 @@ const CAPABILITY_LABELS: Record<string, PlainTranslationKey> = {
   fullscreen: 'ops.native.capability.fullscreen',
   widget: 'ops.native.capability.widget',
   'device-http': 'ops.native.capability.deviceHttp',
-  siri: 'ops.native.capability.siri',
+  actions: 'ops.native.capability.actions',
   alarm: 'ops.native.capability.alarm',
   health: 'ops.native.capability.health',
 };
