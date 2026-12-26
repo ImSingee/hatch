@@ -127,14 +127,14 @@ final class RuntimePartsTests: XCTestCase {
                 transport: NoNetwork(), accountDirectory: directory, cacheRoot: directory, offered: ["widget", "live-activity"],
                 consents: NativeConsentStore(directory: directory), shell: NativeAppRunner.Shell(
                     themeJSON: { nil }, unauthorized: {}, describe: { nil }, navigate: { _, _ in .unavailable }))
-            XCTAssertEqual(runner.takesGlanceActions(from: "widget"), surface == nil)
-            XCTAssertFalse(runner.takesGlanceActions(from: "live-activity"))
+            XCTAssertEqual(runner.takesRequests(of: "widget"), surface == nil)
+            XCTAssertFalse(runner.takesRequests(of: "live-activity"))
             let widget = await runner.bridge.call("hatch.native.widget.actionDone", args)
             XCTAssertEqual(widget["code"] as? String, code)
             let activity = await runner.bridge.call("hatch.native.live-activity.actionDone", args)
             XCTAssertEqual(activity["code"] as? String, "ERR_ACCESS_DENIED")
             runner.stop()
-            XCTAssertFalse(runner.takesGlanceActions(from: "widget"))
+            XCTAssertFalse(runner.takesRequests(of: "widget"))
         }
     }
 

@@ -203,11 +203,11 @@ public protocol AppSessionRunner: AnyObject {
     func widgetRefresh(requestId: String)
     /// Has the App that is open run one of its background tasks.
     func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult
-    /// Whether the App that is open can run and answer a glance action from
-    /// a widget (`widget`) or a Live Activity (`live-activity`).
-    func takesGlanceActions(from capability: String) -> Bool
-    /// Has the App that is open run a glance action; cancelled, it ends.
-    func glanceAction(_ action: GlanceActionRequest) async -> GlanceActionOutcome
+    /// Whether the App that is open can run and answer requests of
+    /// `capability`: a widget's or a Live Activity's taps, or its actions.
+    func takesRequests(of capability: String) -> Bool
+    /// Has the App that is open run one; cancelled, it ends.
+    func request(_ request: AppRequest) async -> AppRequestOutcome
 }
 
 extension AppSessionRunner {
@@ -215,8 +215,8 @@ extension AppSessionRunner {
     public func widgetUnits(_ units: WidgetUnits) {}
     public func widgetRefresh(requestId: String) {}
     public func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult { .skipped }
-    public func takesGlanceActions(from capability: String) -> Bool { false }
-    public func glanceAction(_ action: GlanceActionRequest) async -> GlanceActionOutcome { .failed }
+    public func takesRequests(of capability: String) -> Bool { false }
+    public func request(_ request: AppRequest) async -> AppRequestOutcome { .failed }
 }
 
 /// A native App's package as a session runs it: its file in the cache

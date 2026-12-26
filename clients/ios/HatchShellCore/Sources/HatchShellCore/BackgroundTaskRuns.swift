@@ -38,7 +38,7 @@ public enum BackgroundTaskResult: Equatable, Sendable {
     /// request.
     public init(_ outcome: HeadlessOutcome, accepted: Bool) {
         switch outcome {
-        case .answered(let ok): self = ok ? .done : .failed
+        case .answered(let answer): self = answer.ok ? .done : .failed
         // Any other code is the host's: the engine was ended from outside.
         case .failed(let code): self = code == "app_error" ? .failed : .skipped
         case .timedOut(let ran): self = Self.timedOut(ran: ran, accepted: accepted)

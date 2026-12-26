@@ -502,8 +502,8 @@ final class BackgroundTaskCenterTests: XCTestCase {
 
     func testWhatARunInItsOwnEngineCameTo() {
         func of(_ outcome: HeadlessOutcome, accepted: Bool = true) -> BackgroundTaskResult { .init(outcome, accepted: accepted) }
-        XCTAssertEqual(of(.answered(true)), .done)
-        XCTAssertEqual(of(.answered(false)), .failed)
+        XCTAssertEqual(of(.answered(AppAnswer(ok: true))), .done)
+        XCTAssertEqual(of(.answered(AppAnswer(ok: false))), .failed)
         XCTAssertEqual(of(.failed(code: "app_error")), .failed)
         XCTAssertEqual(of(.failed(code: "unauthenticated")), .skipped)
         XCTAssertEqual(of(.busy), .skipped)

@@ -1,7 +1,7 @@
 import Foundation
 import HatchAppCore
 
-/// The Apps a tap may run in: what `GlanceTaps` asks of the host.
+/// The Apps a tap or an action may run in: what `GlanceTaps` asks of the host.
 @MainActor
 public protocol GlanceTapApps: AnyObject {
     /// What runs the App on `origin` now.
@@ -13,8 +13,9 @@ public protocol GlanceTapApps: AnyObject {
     func describeApp(_ origin: String, appId: String) async throws -> AppDescription
 }
 
-/// The glance taps at work, by the instance they run on. Taps of one App run
-/// one after the other, each in the App's own engine while the App is open,
+/// The glance taps and app actions (`AppAction`) at work, by the instance
+/// they run on; both are "taps" here. Those of one App run one after the
+/// other, each in the App's own engine while the App is open,
 /// and in one with no window otherwise: an App changes its data in one
 /// engine at a time. An open App's handler cannot be stopped, so one that
 /// ran out of time may still run when the next tap comes. A tap runs with
@@ -33,9 +34,9 @@ public final class GlanceTaps {
     private let openWaits: TimeInterval
     /// One turn per App.
     private let turns = TurnGate()
-    private var running: [String: [UUID: (appId: String, task: Task<GlanceActionOutcome, Never>)]] = [:]
+    private var running: [String: [UUID: (appId: String, task: Task<AppRequestOutcome, Never>)]] = [:]
     /// The taps that run with no window, by instance and App.
-    private var windowless: [String: Task<GlanceActionOutcome, Never>] = [:]
+    private var windowless: [String: Task<AppRequestOutcome, Never>] = [:]
 
     /// `timeout` counts from the tap, its wait included.
     public init(
@@ -48,25 +49,31 @@ public final class GlanceTaps {
         self.openWaits = openWaits
     }
 
-    /// Runs the tap on `origin` once `ready` returned. It counts as at work
-    /// from the start: a session that ends while `ready` waits ends it too,
-    /// and the wait is part of the tap's time.
     public func run(
         _ tap: GlanceActionRequest, on origin: String, ready: @escaping @MainActor () async -> Void = {}
     ) async -> GlanceActionOutcome {
-        let request = GlanceActionRequest(
-            appId: tap.appId, actionId: tap.actionId, source: tap.source, instance: origin)
+        let tap = GlanceActionRequest(appId: tap.appId, actionId: tap.actionId, source: tap.source, instance: origin)
+        return GlanceActionOutcome(await run(tap.request, on: origin, ready: ready))
+    }
+
+    /// Runs `request` on `origin`, its instance, once `ready` returned. It
+    /// counts as at work from the start: a session that ends while `ready`
+    /// waits ends it too, and the wait is part of its time, at most `limit`.
+    public func run(
+        _ request: AppRequest, on origin: String, limit: TimeInterval = .infinity,
+        ready: @escaping @MainActor () async -> Void = {}
+    ) async -> AppRequestOutcome {
         let id = UUID()
         let task = Task {
             await ready()
             return await perform(request, on: origin)
         }
         var late = false
-        let timer = after(timeout) {
+        let timer = after(min(timeout, max(0, limit))) {
             late = true
             task.cancel()
         }
-        running[origin, default: [:]][id] = (tap.appId, task)
+        running[origin, default: [:]][id] = (request.appId, task)
         defer {
             timer.cancel()
             running[origin]?[id] = nil
@@ -76,7 +83,8 @@ public final class GlanceTaps {
         } onCancel: {
             task.cancel()
         }
-        return late && outcome == .failed ? .timedOut : outcome
+        if late, case .failed = outcome { return .timedOut }
+        return outcome
     }
 
     /// The user opens the App: a tap that runs with no window ends before
@@ -107,7 +115,7 @@ public final class GlanceTaps {
         }
     }
 
-    private func perform(_ tap: GlanceActionRequest, on origin: String) async -> GlanceActionOutcome {
+    private func perform(_ tap: AppRequest, on origin: String) async -> AppRequestOutcome {
         let key = Self.key(origin, tap.appId)
         do { try await turns.acquire(key) } catch { return .failed }
         defer { turns.release(key) }
@@ -116,11 +124,11 @@ public final class GlanceTaps {
             switch apps.appEngine(origin, appId: tap.appId) {
             case .starting:
                 await apps.appStarted(origin, appId: tap.appId)
-            case .open(let app) where app.takesGlanceActions(from: tap.source.capability):
-                guard await mayRun(tap, on: origin) else { return .failed }
+            case .open(let app) where app.takesRequests(of: tap.capability):
+                if let refusal = await refusal(of: tap, on: origin) { return .refused(refusal) }
                 guard !Task.isCancelled, case .open(let now) = apps.appEngine(origin, appId: tap.appId), now === app
                 else { continue }
-                return await app.glanceAction(tap)
+                return await app.request(tap)
             // A web App's page, or an App opened before it got the
             // capability: neither could answer.
             case .open, .none, .ended:
@@ -133,19 +141,19 @@ public final class GlanceTaps {
     /// An open App keeps the grant it started with, so it is read again. Not
     /// its deployment: the App on screen is the one the user acts on, also
     /// when a newer one is live.
-    private func mayRun(_ tap: GlanceActionRequest, on origin: String) async -> Bool {
+    private func refusal(of tap: AppRequest, on origin: String) async -> Error? {
         do {
             let app = try await apps.describeApp(origin, appId: tap.appId)
-            try app.checkHeadless(tap.appId, capability: tap.source.capability, loaded: app.deploymentId)
-            return true
+            try app.checkHeadless(tap.appId, capability: tap.capability, loaded: app.deploymentId)
+            return nil
         } catch {
-            return false
+            return error
         }
     }
 
     /// Returns once the engine stopped: the App the user opens, or the next
     /// tap, starts after it.
-    private func runWindowless(_ tap: GlanceActionRequest, _ key: String) async -> GlanceActionOutcome {
+    private func runWindowless(_ tap: AppRequest, _ key: String) async -> AppRequestOutcome {
         let task = Task { [dispatcher] in await dispatcher.run(tap, untilStopped: true) }
         windowless[key] = task
         defer { windowless[key] = nil }
@@ -157,38 +165,46 @@ public final class GlanceTaps {
     }
 }
 
-/// The glance actions an open App runs in its own engine: each goes to it as
+/// The taps and actions an open App runs in its own engine: each goes to it as
 /// an event, and it answers with `actionDone`. Whoever runs them ends one
 /// that takes too long by cancelling it.
 @MainActor
 public final class OpenAppTaps {
     private struct Waiting {
-        let capability: String
-        let answer: CheckedContinuation<GlanceActionOutcome, Never>
+        let request: AppRequest
+        let answer: CheckedContinuation<AppRequestOutcome, Never>
     }
     private var waiting: [String: Waiting] = [:]
 
     public init() {}
 
-    public func run(_ tap: GlanceActionRequest, send: ([String: Any]) -> Void) async -> GlanceActionOutcome {
+    public func run(_ request: AppRequest, send: (_ event: String, [String: Any]) -> Void) async -> AppRequestOutcome {
         guard !Task.isCancelled else { return .failed }
         let id = UUID().uuidString
         return await withTaskCancellationHandler {
             await withCheckedContinuation { answer in
-                waiting[id] = Waiting(capability: tap.source.capability, answer: answer)
-                send(tap.payload(requestId: id))
+                waiting[id] = Waiting(request: request, answer: answer)
+                send(request.event, request.payload(id))
             }
         } onCancel: {
             Task { @MainActor in self.finish(id, .failed) }
         }
     }
 
-    /// The App's answer; false for a request that does not wait for one from
-    /// `capability`.
-    public func done(_ requestId: String, capability: String, ok: Bool) -> Bool {
-        guard waiting[requestId]?.capability == capability else { return false }
-        finish(requestId, ok ? .ok : .failed)
-        return true
+    /// The App's answer by the `actionDone` of `capability`, as an envelope.
+    func done(_ args: [String: Any], capability: String) -> [String: Any] {
+        let name = "hatch.native.\(capability).\(AppRequest.doneMethod)"
+        guard let requestId = args["requestId"] as? String else {
+            return HostBridge.refuse("invalid_argument", "\(name) needs { requestId, ok }.")
+        }
+        guard let request = waiting[requestId]?.request, request.capability == capability else {
+            return HostBridge.refuse("not_found", "No request \(requestId) is waiting.")
+        }
+        guard let (_, answer) = AppAnswer.read(args, strict: request.strict) else {
+            return HostBridge.refuse("invalid_argument", "\(name) needs { requestId, ok }.")
+        }
+        finish(requestId, .answered(answer, open: true))
+        return ["ok": true]
     }
 
     /// The App's session ends.
@@ -196,13 +212,13 @@ public final class OpenAppTaps {
         for id in Array(waiting.keys) { finish(id, .failed) }
     }
 
-    private func finish(_ id: String, _ outcome: GlanceActionOutcome) {
+    private func finish(_ id: String, _ outcome: AppRequestOutcome) {
         waiting.removeValue(forKey: id)?.answer.resume(returning: outcome)
     }
 }
 
 /// Answers `hatch.native.<capability>.actionDone` in an open App's engine.
-/// An engine started for a tap has its run's own (`HeadlessRuns`).
+/// An engine started for a tap or an action has its run's own (`HeadlessRuns`).
 public final class GlanceTapCalls: NativeCapabilityHandler {
     private let capability: String
     private let open: OpenAppTaps
@@ -212,16 +228,9 @@ public final class GlanceTapCalls: NativeCapabilityHandler {
         self.open = open
     }
 
-    public var methods: Set<String> { [GlanceActionRequest.doneMethod] }
+    public var methods: Set<String> { [AppRequest.doneMethod] }
 
     public func call(_ method: String, _ args: [String: Any], scope: AppScope) async -> [String: Any] {
-        guard let requestId = args["requestId"] as? String, let ok = args["ok"] as? NSNumber,
-            CFGetTypeID(ok) == CFBooleanGetTypeID()
-        else {
-            return HostBridge.refuse(
-                "invalid_argument", "hatch.native.\(capability).\(method) needs { requestId, ok }.")
-        }
-        return await open.done(requestId, capability: capability, ok: ok.boolValue)
-            ? ["ok": true] : HostBridge.refuse("not_found", "No request \(requestId) is waiting.")
+        await open.done(args, capability: capability)
     }
 }
