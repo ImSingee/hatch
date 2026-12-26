@@ -87,6 +87,11 @@ public final class GlanceCenter {
     private let store: GlanceStore
     private let device: GlanceDevice
     private weak var sessions: GlanceSessions?
+    /// The one App an app of its own is made for; nil in Hatch, which has all.
+    private let onlyApp: String?
+    /// Told the slug of that App as the instance listed it, before a widget
+    /// or a Live Activity links to it.
+    private let slugListed: ((String) -> Void)?
     /// How long a change by an App's own call may wait for the next one
     /// before the App is read again.
     private let settle: TimeInterval
@@ -114,10 +119,15 @@ public final class GlanceCenter {
     /// registered anew.
     private var sent: [String: [String: String]] = [:]
 
-    public init(store: GlanceStore, device: GlanceDevice, sessions: GlanceSessions, settle: TimeInterval = 1) {
+    public init(
+        store: GlanceStore, device: GlanceDevice, sessions: GlanceSessions, onlyApp: String? = nil,
+        slugListed: ((String) -> Void)? = nil, settle: TimeInterval = 1
+    ) {
         self.store = store
         self.device = device
         self.sessions = sessions
+        self.onlyApp = onlyApp
+        self.slugListed = slugListed
         self.settle = settle
     }
 
@@ -284,13 +294,14 @@ public final class GlanceCenter {
         guard let session = session(origin) else { return false }
         let listed: [GlanceListedApp]
         do {
-            listed = try await session.account.listed()
+            listed = try await session.account.listed().filter { onlyApp == nil || $0.id == onlyApp }
         } catch {
             refused(error, session)
             return false
         }
         let theme = try? await session.account.theme()
         guard current(session) else { return false }
+        if onlyApp != nil, let slug = listed.first?.slug { slugListed?(slug) }
         var outcomes: [String: Outcome] = [:]
         await withTaskGroup(of: (String, Outcome).self) { group in
             var waiting = listed[...]
@@ -629,10 +640,13 @@ public final class GlanceCenter {
     /// The instance a tap is for: the one its widget is on, or for a Live
     /// Activity, which does not say, the one instance that lists it. Nil
     /// when none or more than one does, for an instance that is signed out,
-    /// and when its session is no longer the one the tap was made under: the
-    /// tap then runs nothing.
+    /// for another App than the one this app is made for, and when its
+    /// session is no longer the one the tap was made under: the tap then
+    /// runs nothing.
     public func instance(for request: GlanceActionRequest) async -> String? {
-        guard usable, let origins = sessions?.glanceOrigins else { return nil }
+        guard usable, onlyApp == nil || request.appId == onlyApp, let origins = sessions?.glanceOrigins else {
+            return nil
+        }
         if let named = request.instance { return origins.contains(named) ? named : nil }
         guard case .activity(let activityId) = request.source else { return nil }
         func listing() -> [String] {

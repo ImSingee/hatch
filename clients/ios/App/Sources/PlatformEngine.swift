@@ -74,17 +74,19 @@ final class PlatformEngine: EngineEvents {
     /// `launcher` starts the App sessions of a signed-in engine.
     init(
         role: HostContract.Role, instances: InstanceHost, client: InstanceClient, services: ShellServices,
-        directories: InstanceDirectories, launcher: AppLauncher?, announcements: Bool, consents: Bool
+        directories: InstanceDirectories, launcher: AppLauncher?, announcements: Bool, consents: Bool,
+        standalone: StandaloneLinks?
     ) {
         self.directories = directories
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         host = PlatformEngineHost(
             role: role, instances: instances, client: client, events: self, services: services, hostVersion: version,
-            announcements: announcements, consents: consents)
+            announcements: announcements, consents: consents, standalone: standalone)
         guard let launcher, case .signedIn = role else { return }
         let limit = UIDevice.current.userInterfaceIdiom == .pad ? RunLedger.tabletLimit : RunLedger.phoneLimit
         let apps = AppSessions(
-            launcher: launcher, limit: limit,
+            launcher: launcher, limit: limit, stays: standalone != nil,
+            leaves: { slug, route in standalone?.leaves(for: slug, route: route) ?? false },
             closed: { [weak self] sessionId, reason in
                 self?.send(HostContract.Event.appsClosed.rawValue, ["sessionId": sessionId, "reason": reason])
             },

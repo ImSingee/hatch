@@ -172,7 +172,9 @@ Select the platform auth mode in the top-level manifest block:
   credentials (Better Auth Cookie/Bearer session, user API key in `x-api-key`,
   or live Run JWT in Bearer). The platform verifies them and signs the forwarded
   raw body with `HATCH_SIGNING_SECRET`; verify the HMAC over
-  `<timestamp>.<exact raw body bytes>` (empty bytes for GET/HEAD). A request
+  `<timestamp>.<exact raw body bytes>` (empty bytes for GET/HEAD). A signed body
+  is limited to 1 MiB (413); for files see
+  [Receiving an upload](#receiving-an-upload). A request
   another App relays through `appAccess` is signed over its method and path
   instead; use `verifyPlatformRequest` from `@hatch/app/apps`, which accepts
   both (see [Reaching other Apps](app-access.md)).
@@ -193,6 +195,68 @@ external doc (see External docs in the `building-apps` Skill). The webhook has
 no proto, so unlike RPC methods it gets no generated reference; the doc is its
 only description. Skip the doc when the webhook only serves the App itself, as
 in the media case below.
+
+## Receiving an upload
+
+A photo, a recording or any other file over 1 MiB comes as a streamed upload:
+the sender adds `x-hatch-body: streamed` to a request to a `platform` webhook,
+and the platform passes the body on without holding it. Accept it with
+`verifyUpload`, before the ordinary webhook check:
+
+```ts
+import { UploadTooLargeError, verifyUpload } from '@hatch/app/apps';
+
+const photos = `${Deno.env.get('STORAGE_DIR')}/photos`;
+
+async function receivePhoto(request: Request): Promise<Response> {
+  const upload = await verifyUpload(request, { maxBytes: 20 * 1024 * 1024 });
+  if (!upload) return new Response('Forbidden', { status: 403 });
+
+  // Name the file yourself; never take a path from the request.
+  const id = crypto.randomUUID();
+  const partial = `${photos}/${id}.part`;
+  await Deno.mkdir(photos, { recursive: true });
+  try {
+    const file = await Deno.open(partial, { write: true, createNew: true });
+    await upload.body.pipeTo(file.writable);
+    await Deno.rename(partial, `${photos}/${id}`);
+  } catch (error) {
+    await Deno.remove(partial).catch(() => {});
+    if (error instanceof UploadTooLargeError) {
+      return new Response('Too large', { status: 413 });
+    }
+    throw error;
+  }
+  return Response.json({ id });
+}
+```
+
+- Read `upload.body`, never `request.body`: only the first keeps to `maxBytes`
+  (200 MiB when you leave it out). Do not collect it with `arrayBuffer()`; write
+  it to `STORAGE_DIR` as it comes.
+- When the sender stops midway the stream fails. So write to a temporary name
+  and rename it at the end, as above; then no half a file passes for a whole
+  one.
+- A backend that is stopped midway (a deploy, a restart) cannot remove its
+  `.part` file. Before each upload delete those older than two hours: no upload
+  takes that long, and a newer one may still be written, also by the instance
+  being replaced. Doing it at startup alone would miss a file that is still
+  new then.
+- The signature covers method and path, **not the body or its headers**. The
+  sender is an authenticated user of the platform, or the App named by
+  `upload.appId` when `upload.via` is `'app'`. Check the content yourself before
+  you rely on it, and do not trust `Content-Type`.
+- `verifyPlatformRequest` refuses uploads and `verifyUpload` refuses ordinary
+  webhooks. Give uploads a path of their own.
+- The webhook needs `auth: "platform"`. With `none` nothing is signed and every
+  body streams.
+
+Try it from the CLI:
+
+```sh
+hatch app invoke webhook my-app --path photos --file photo.jpg --streamed \
+  --timeout 600 --json
+```
 
 ## Serving media from a webhook
 
@@ -240,7 +304,7 @@ hatch app invoke webhook my-app --file - --query 'delivery=one two' --json
 ```
 
 Default: POST, empty raw body, `application/octet-stream`. `--file` streams exact
-file/stdin bytes. GET/HEAD reject `--file`. `--path` accepts relative segments,
+file/stdin bytes; add `--streamed` for a [streamed upload](#receiving-an-upload). GET/HEAD reject `--file`. `--path` accepts relative segments,
 not URLs, percent escapes, traversal, query or fragments; repeat `--query name=value`
 for safely encoded query parameters. Repeat `--header` for nonreserved headers;
 platform credential/routing/signature headers cannot be overridden. The CLI sends

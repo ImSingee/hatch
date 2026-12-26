@@ -17,7 +17,7 @@ import {
   it,
   vi,
 } from 'vitest';
-import { hatchSignature } from '../secrets';
+import { hatchSignature, hatchUploadSignature } from '../secrets';
 
 vi.mock('~/db', () => ({
   db: {
@@ -92,6 +92,8 @@ const blockedHeaders = {
 
 let seen: SeenRequest | undefined;
 let waitForMore = Promise.resolve();
+/** Parts of an upload as the backend gets them, and how it ended. */
+let upload = { bytes: 0, aborted: false };
 const server = createServer((req, res) => {
   void handle(req, res).catch((error: unknown) => {
     res.destroy(error instanceof Error ? error : undefined);
@@ -144,6 +146,22 @@ function unsatisfiable(res: ServerResponse) {
 }
 
 async function handle(req: IncomingMessage, res: ServerResponse) {
+  if (req.url?.startsWith('/__webhook/upload')) {
+    seen = {
+      method: req.method ?? 'GET',
+      url: req.url,
+      headers: req.headers,
+      body: Buffer.alloc(0),
+    };
+    try {
+      for await (const chunk of req) upload.bytes += chunk.length;
+    } catch {
+      upload.aborted = true;
+      return;
+    }
+    write(res, 307, {}, Buffer.from('done'));
+    return;
+  }
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(Buffer.from(chunk));
   const body = Buffer.concat(chunks);
@@ -311,12 +329,13 @@ function hook(path: string, init?: RequestInit) {
 
 function proxy(
   request: Request,
-  options: { sign?: boolean; stripSecret?: boolean } = {},
+  options: { sign?: boolean; stripSecret?: boolean; upload?: boolean } = {},
 ) {
   return proxyAppRequest(APP_ID, request, PREFIX, '/__webhook', {
     expectedDeploymentId: DEPLOYMENT_ID,
     ...(options.sign ? { signWithSecret: 'signing-secret' } : {}),
     ...(options.stripSecret ? { stripSecretParam: true } : {}),
+    ...(options.upload ? { streamedUpload: true } : {}),
   });
 }
 
@@ -349,6 +368,7 @@ beforeAll(async () => {
 beforeEach(() => {
   seen = undefined;
   waitForMore = Promise.resolve();
+  upload = { bytes: 0, aborted: false };
   const backends = ((globalThis as RuntimeGlobal).__hatchAppInstances__ ??=
     new Map());
   const proc = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e9)'], {
@@ -635,5 +655,126 @@ describe('app backend media proxy', () => {
     const sniff = await proxy(hook('/sniff'));
     expect(sniff.headers.get('x-content-type-options')).toBeNull();
     expect(await sniff.text()).toBe('ok');
+  });
+});
+
+/** An upload whose parts the test sends one by one. */
+function openUpload(path: string, headers: Record<string, string> = {}) {
+  let parts!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      parts = controller;
+    },
+  });
+  const request = hook(path, {
+    method: 'POST',
+    headers,
+    body,
+    duplex: 'half',
+  } as RequestInit);
+  return { request, parts };
+}
+
+describe('streamed uploads', () => {
+  it('streams a body over the signing limit and signs method and path', async () => {
+    const { request, parts } = openUpload('/upload?secret=hide-me&album=1', {
+      authorization: 'Bearer session',
+      cookie: 'session=platform',
+      'x-hatch-body': 'streamed',
+      'x-hatch-signature': 'sha256=forged',
+      'x-hatch-upload-signature': 'sha256=forged',
+    });
+    const answer = proxy(request, {
+      sign: true,
+      stripSecret: true,
+      upload: true,
+    });
+    const part = new Uint8Array(1024 * 1024);
+    parts.enqueue(part);
+    // The backend has the first part while the sender still holds the rest.
+    await vi.waitFor(() => expect(upload.bytes).toBe(part.length));
+    parts.enqueue(part);
+    parts.close();
+    const response = await answer;
+    expect(upload).toEqual({ bytes: 2 * part.length, aborted: false });
+
+    const { headers, url } = lastRequest();
+    expect(url).toBe('/__webhook/upload?album=1');
+    expect(headers['x-hatch-upload-signature']).toBe(
+      hatchUploadSignature(
+        'signing-secret',
+        String(headers['x-hatch-timestamp']),
+        'POST',
+        '/__webhook/upload?album=1',
+      ),
+    );
+    for (const name of [
+      'authorization',
+      'cookie',
+      'x-hatch-signature',
+      'x-hatch-body',
+    ])
+      expect({ name, value: headers[name] }).toEqual({
+        name,
+        value: undefined,
+      });
+    // The backend answered a redirect: the sender must not learn where to,
+    // or it could take the user's token along.
+    expect(response.status).toBe(307);
+    expectDroppedSecurityHeaders(response);
+  });
+
+  it('never forwards upload headers of the sender without signing them', async () => {
+    const forged = {
+      'x-hatch-body': 'streamed',
+      'x-hatch-timestamp': String(Date.now()),
+      'x-hatch-upload-signature': 'sha256=forged',
+    };
+    for (const sign of [false, true]) {
+      await proxy(
+        hook('/echo-body', { method: 'POST', headers: forged, body: 'x' }),
+        { sign },
+      );
+      const { headers } = lastRequest();
+      expect(headers['x-hatch-upload-signature']).toBeUndefined();
+      expect(headers['x-hatch-body']).toBeUndefined();
+      expect('x-hatch-signature' in headers).toBe(sign);
+    }
+  });
+
+  it('shows the backend that an upload was cut off', async () => {
+    const { request, parts } = openUpload('/upload');
+    const answer = proxy(request, { sign: true, upload: true });
+    const failure = answer.catch((error: unknown) => error);
+    parts.enqueue(new Uint8Array(10));
+    await vi.waitFor(() => expect(upload.bytes).toBe(10));
+    parts.error(new Error('sender went away'));
+    expect(await failure).toMatchObject({ message: 'sender went away' });
+    await vi.waitFor(() => expect(upload.aborted).toBe(true));
+  });
+
+  it('waits for a slow upload that moves and gives up on one that stalls', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const minutes = (count: number) => count * 60 * 1000;
+      const { request, parts } = openUpload('/upload');
+      const answer = proxy(request, { sign: true, upload: true });
+      const settled = vi.fn<(result: unknown) => unknown>((result) => result);
+      const outcome = answer.then(settled, settled);
+      for (let sent = 1; sent <= 3; sent++) {
+        parts.enqueue(new Uint8Array(1));
+        while (upload.bytes < sent && !settled.mock.calls.length)
+          await new Promise(setImmediate);
+        vi.advanceTimersByTime(minutes(4));
+      }
+      await new Promise(setImmediate);
+      expect(settled).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(minutes(1));
+      expect(await outcome).toMatchObject({
+        message: 'The operation was aborted',
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

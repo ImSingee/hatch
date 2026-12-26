@@ -36,6 +36,8 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
         KeychainStorage(directory: instancesDirectory).isReadable ? shared : nil
     }
 
+    /// What is different in the app made for one App; nil in Hatch itself.
+    let standalone = StandaloneShell()
     let transport: HTTPTransport = URLSessionTransport()
     let client: InstanceClient
     let instances: InstanceHost
@@ -46,10 +48,11 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     /// Each instance's native App packages, opened in its one trust store.
     private var appPackages: [String: AppPackages] = [:]
     private let pushDevice = PushDevice()
-    private(set) lazy var push = PushRegistrar(platform: pushDevice)
+    private(set) lazy var push = PushRegistrar(platform: pushDevice, onlyApp: standalone?.app.id)
     private let glanceDevice = GlanceDeviceKit()
     private(set) lazy var glance = GlanceCenter(
-        store: KeychainGlanceStore(group: KeychainGlanceStore.sharedGroup()), device: glanceDevice, sessions: self)
+        store: KeychainGlanceStore(group: KeychainGlanceStore.sharedGroup()), device: glanceDevice, sessions: self,
+        onlyApp: standalone?.app.id, slugListed: { [standalone] in standalone?.links.learned(slug: $0) })
     private lazy var headless = HeadlessApps(host: self)
     /// The engines with no window, for taps and background tasks alike.
     private lazy var runs = HeadlessRuns(launcher: headless)
@@ -115,6 +118,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
             storage: KeychainStorage(directory: Self.instancesDirectory), client: client,
             allowLoopbackHTTP: Self.loopbackHTTP)
         instances.delegate = self
+        if let standalone { instances.keepOnly(standalone.app.origin) }
         refresh.wanted = { [unowned self] in
             let keeps = alarms.map(\.any) ?? false
             return StandingSchedule.wake(tasks: $0, keeps: keeps, checked: standingChecked, now: Date())
@@ -142,7 +146,11 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
                 }
             }
         }
-        if let grant = BuiltInPlatformUI.grant.flatMap({ try? StrictJSON.read($0) }),
+        // The app made for one App runs its built-in platform UI alone: an
+        // instance's copy may be one that shows the Desk whatever `hello` says.
+        if standalone != nil {
+            packages = nil
+        } else if let grant = BuiltInPlatformUI.grant.flatMap({ try? StrictJSON.read($0) }),
             let hostGrant = try? PlatformUiGrant(reading: grant)
         {
             packages = PlatformUiPackages(
@@ -367,7 +375,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     /// reads the App again: the action may have changed its widget.
     func run(_ tap: GlanceActionRequest) async {
         guard let origin = await glance.instance(for: tap) else {
-            Self.log.notice("a glance tap names no signed-in instance")
+            Self.log.notice("a glance tap is for no App this app may run")
             return
         }
         // The user goes first: the tap's engine would wait for the task's.

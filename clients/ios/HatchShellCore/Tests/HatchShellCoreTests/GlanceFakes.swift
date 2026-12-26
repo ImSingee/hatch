@@ -138,7 +138,7 @@ final class FakeGlanceInstance: GlanceAccount, @unchecked Sendable {
     func listed() async throws -> [GlanceListedApp] {
         try called("list")
         let listed = apps.filter { !$0.value.archived }
-            .map { GlanceListedApp(id: $0.key, version: $0.value.version) }.sorted { $0.id < $1.id }
+            .map { GlanceListedApp(id: $0.key, slug: "slug-\($0.key)", version: $0.value.version) }.sorted { $0.id < $1.id }
         try await gate?.wait()
         return listed
     }

@@ -96,6 +96,8 @@ final class PushDevice: PushPlatform {
             ? "production" : "sandbox"
     }
 
+    var bundleId: String { Bundle.main.bundleIdentifier ?? "" }
+
     /// The name the user gave the device where the system tells it, else
     /// (since iOS 16 it answers "iPhone" for every one) its model's.
     func deviceName() -> String {
@@ -363,7 +365,7 @@ final class PushController: NSObject, UNUserNotificationCenterDelegate {
         guard action == UNNotificationDefaultActionIdentifier || action == PushReply.formAction,
             let tap = PushTap.read(body, allowLoopbackHTTP: Self.allowLoopbackHTTP)
         else { return }
-        let notification = HostOpen.push(notificationId: tap.notificationId)
+        let notification = tap.opens(action: action, standalone: HatchHost.shared.standalone != nil)
         let record = device.record(for: tap.origin)
         // Switching to its instance without asking needs the extension's
         // signature: a push that skipped it could name any instance.
@@ -413,7 +415,7 @@ final class PushController: NSObject, UNUserNotificationCenterDelegate {
         content.title = (status == 409 ? HostText.answerNotNeeded : .answerNotSent).text()
         content.body = String((message ?? HostText.answerInApp.text()).prefix(300))
         content.threadIdentifier = thread
-        content.userInfo = ["body": ["hatchNotificationId": notificationId, "hatchOrigin": reply.origin]]
+        content.userInfo = ["body": PushReply.failed(notificationId: notificationId, origin: reply.origin)]
         try? await UNUserNotificationCenter.current().add(
             UNNotificationRequest(identifier: "\(notificationId).reply-failed", content: content, trigger: nil))
     }

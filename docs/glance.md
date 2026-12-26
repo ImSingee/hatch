@@ -545,7 +545,8 @@ user to sign in.
   and drops the document.
 - A tap outside a button opens
   `<scheme>://app/<slug>?instance=<origin>#<route>`, like any other Hatch
-  link.
+  link. In an iPhone app made for one App it has `&appId=<id>` too, so it opens
+  there also when iOS drew it before the App was renamed.
 
 ### Lock Screen widgets
 
@@ -609,7 +610,9 @@ A widget's button says which instance it is on. A Live Activity's attributes
 do not, so its tap goes to the one signed-in instance that lists the
 activity, and is refused when none or several do. A tap on an app that is not
 running launches it in the background; the client waits until its saved
-instances can be read, which is after the first unlock.
+instances can be read, which is after the first unlock. The iPhone app made
+for one App ([standalone-ios.md](standalone-ios.md)) runs the taps of that App
+alone, also where a widget of another is left from an earlier build.
 
 ### What clears it
 

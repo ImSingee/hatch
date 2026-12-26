@@ -63,11 +63,11 @@
 	<key>NSAlarmKitUsageDescription</key>
 	<string>To ring the alarms you allow an App to set.</string>
 	<key>NSCameraUsageDescription</key>
-	<string>To take a photo or video you upload to a page of your Hatch instance or to an App.</string>
+	<string>To take a photo or video that you upload.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>To connect to a Hatch instance on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>To record sound with a video you upload to a page of your Hatch instance or to an App.</string>
+	<string>To record sound with a video that you upload.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>

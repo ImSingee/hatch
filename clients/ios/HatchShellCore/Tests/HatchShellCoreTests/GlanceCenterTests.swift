@@ -63,6 +63,32 @@ final class GlanceCenterTests: XCTestCase {
 
     /// Coming to the front asks nothing of Apps that declare no widget and
     /// no Live Activity, until they have another version.
+    func testAnAppMadeForOneAppHasThatAppsAlone() async {
+        let instance = signIn(one, ["app1": .init(grants: ["widget"], widgets: ["w": stored("w")]), "app2": both])
+        // Its slug is known before a widget links to it.
+        var slugs: [String] = [], kept: [String?] = []
+        let center = GlanceCenter(
+            store: store, device: device, sessions: sessions, onlyApp: "app1",
+            slugListed: { [store, one] in
+                slugs.append($0)
+                kept.append(store.instance(one)?.apps.first?.slug)
+            }, settle: 0)
+        await center.launch()
+        XCTAssertEqual(slugs, ["slug-app1"])
+        XCTAssertEqual(kept, [nil])
+        XCTAssertEqual(store.instance(one)?.apps.map(\.id), ["app1"])
+        XCTAssertEqual(store.widgetIDs(), [id(one, "app1", "w")])
+        XCTAssertTrue(device.shown.isEmpty)
+        // Another App's Live Activities start none here.
+        XCTAssertFalse(instance.tokens.contains { $0.hasPrefix("token start") })
+        // Neither does a tap run one, as on a widget left from an earlier build.
+        for (appId, runs) in [("app1", one), ("app2", nil)] {
+            let found = await center.instance(
+                for: .init(appId: appId, actionId: "add", source: .widget("w"), instance: one))
+            XCTAssertEqual(found, runs, appId)
+        }
+    }
+
     func testAnAppThatDeclaresNoGlanceIsAskedOncePerVersion() async {
         let instance = signIn(one, ["app1": both, "plain": .init(grants: [], declares: [])])
         await center.launch()
