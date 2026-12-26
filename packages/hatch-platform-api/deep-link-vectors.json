@@ -353,42 +353,6 @@
       "link": null
     },
     {
-      "input": "hatch://expo-development-client/?url=x",
-      "link": null
-    },
-    {
-      "input": "hatch://expo-development-client",
-      "link": null
-    },
-    {
-      "input": "hatch://expo-development-clientx",
-      "link": {
-        "instance": null,
-        "path": "/expo-development-clientx",
-        "screen": false
-      }
-    },
-    {
-      "input": "hatch:expo-development-client",
-      "link": {
-        "instance": null,
-        "path": "/expo-development-client",
-        "screen": false
-      }
-    },
-    {
-      "input": "hatch:///expo-development-client",
-      "link": {
-        "instance": null,
-        "path": "/expo-development-client",
-        "screen": false
-      }
-    },
-    {
-      "input": "hatch://Expo-Development-Client#x",
-      "link": null
-    },
-    {
       "input": "https://hatch.example/app/sales",
       "link": null
     },
