@@ -17,19 +17,29 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use webview2_com::ExecuteScriptCompletedHandler;
-use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::Foundation::{CloseHandle, POINT, RECT};
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess};
 use windows::Win32::UI::Controls::TDM_CLICK_BUTTON;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetFocus, KEYEVENTF_KEYUP, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, VK_A, VK_RETURN, VK_SPACE,
     VK_TAB,
 };
+use windows::Win32::UI::Input::Pointer::{
+    InitializeTouchInjection, InjectTouchInput, POINTER_FLAG_DOWN, POINTER_FLAG_INCONTACT,
+    POINTER_FLAG_INRANGE, POINTER_FLAG_UP, POINTER_FLAG_UPDATE, POINTER_TOUCH_INFO,
+    TOUCH_FEEDBACK_NONE,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetDlgItem, IDCANCEL, IDOK, IsWindow, IsWindowVisible, MESSAGEBOX_RESULT,
-    PostMessageW, SW_MINIMIZE, SW_RESTORE, SetWindowTextW, ShowWindow, WM_COMMAND,
+    FindWindowW, GetDlgItem, GetWindowRect, IDCANCEL, IDOK, IsWindow, IsWindowVisible,
+    MESSAGEBOX_RESULT, PT_TOUCH, PostMessageW, SW_MINIMIZE, SW_RESTORE, SetCursorPos,
+    SetWindowTextW, ShowWindow, WM_COMMAND,
 };
 
 const TICKET: &str = "ticket-0123456789abcdef";
+/// Ones answered by leading elsewhere: with a redirect, and with a page that
+/// goes there, as a proxy in front of the instance may.
+const LED: &str = "led-elsewhere-0123456789";
+const PROXY: &str = "proxy-0123456789abcdef";
 
 /// A little instance: it signs a view in, and serves its page only to one
 /// signed in.
@@ -133,7 +143,25 @@ fn answer(mut stream: TcpStream, log: &Mutex<Vec<(String, String, String)>>) {
             "Location: /api/auth/handoffs/complete\r\nSet-Cookie: s=1; HttpOnly; Path=/\r\n",
             "",
         ),
+        "/api/auth/handoffs/consume" if body == format!("ticket={LED}") => {
+            ("302 Found", "Location: /apps\r\n", "")
+        }
+        "/api/auth/handoffs/consume" if body == format!("ticket={PROXY}") => (
+            "200 OK",
+            "",
+            "<script>location.href='http://sign-in.example.test/'</script>",
+        ),
         "/api/auth/handoffs/complete" => ("200 OK", "", "done"),
+        "/app/plants/embed/goes" => (
+            "200 OK",
+            "",
+            "<script>location.href='/apps'</script><img src=/api/app/plants/page>",
+        ),
+        "/app/plants/embed/sent" => (
+            "200 OK",
+            "",
+            "<script>location.href='leaves?/apps'</script><img src=/api/app/plants/page>",
+        ),
         "/app/plants/embed/" if cookie != "s=1" => ("401 Unauthorized", "", "no"),
         "/app/plants/embed/" => (
             "200 OK",
@@ -198,7 +226,7 @@ pub(crate) fn open(start: WebStart) -> (Rc<WebApp>, Outcome) {
     let app = WebApp::new(
         start,
         Box::new(move |result| {
-            *set.lock().unwrap() = Some(result.map_err(|e| e.message.clone()));
+            *set.lock().unwrap() = Some(result.map_err(|e| e.to_string()));
         }),
     );
     show_web(&session, &app);
@@ -740,7 +768,27 @@ fn a_web_app_that_fails_says_so() {
             outcome.unwrap_err()
         };
         assert!(failure(instance.start("missing")).contains("404"));
-        assert!(failure(instance.start("away")).contains("may not show"));
+        for led in [
+            "away",
+            "leaves?https://sign-in.example.test/",
+            // There already, and still loading.
+            "sent",
+        ] {
+            assert!(failure(instance.start(led)).starts_with("page_refused: "));
+        }
+        for ticket in [LED, PROXY] {
+            let mut led = instance.start("");
+            led.handoff.ticket = ticket.into();
+            assert!(failure(led).starts_with("page_refused: "));
+        }
+        assert_eq!(LEFT.take(), [""; 0], "no browser opens");
+        // The page that is there and asks to go elsewhere stays.
+        let (_, outcome) = open(instance.start("goes"));
+        assert_eq!(*outcome.lock().unwrap(), Some(Ok(())));
+        stop_session("web");
+        ENDED.take();
+        assert!(failure(instance.start("leaves?/login")).contains("sign in"));
+        assert!(ENDED.take().is_empty(), "no session ended");
         let mut refused = instance.start("");
         refused.handoff.ticket = "another-ticket-0123456789".into();
         // The instance answers a page of its own, which is not the
@@ -826,6 +874,14 @@ fn a_page_is_read_out() {
 const READS: &str = "window.r='';navigator.clipboard.readText()\
     .then((text)=>{r='read '+text},(e)=>{r=e.name+': '+e.message});0";
 
+/// Puts what [`has_read`] expects in the clipboard.
+fn copy() {
+    let copies = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", "Set-Clipboard copied"])
+        .status();
+    assert!(copies.unwrap().success());
+}
+
 #[track_caller]
 fn has_read(app: &WebApp) -> bool {
     let mut said = String::new();
@@ -843,10 +899,7 @@ fn has_read(app: &WebApp) -> bool {
 /// however long they took. A key that was meant for the page allows nothing.
 #[test]
 fn a_page_reads_the_clipboard_once_allowed() {
-    let copies = std::process::Command::new("powershell")
-        .args(["-NoProfile", "-Command", "Set-Clipboard copied"])
-        .status();
-    assert!(copies.unwrap().success());
+    copy();
     on_ui(|| {
         let desk = Desk::new();
         let instance = Instance::new();
@@ -896,6 +949,101 @@ fn a_page_reads_the_clipboard_once_allowed() {
         script(&app, READS);
         assert!(has_read(&app));
     });
+}
+
+/// A finger's press in the middle of `button`, lifted `after` that long.
+fn finger(button: RECT, after: Duration) {
+    let mut contact = POINTER_TOUCH_INFO::default();
+    contact.pointerInfo.pointerType = PT_TOUCH;
+    contact.pointerInfo.ptPixelLocation = POINT {
+        x: (button.left + button.right) / 2,
+        y: (button.top + button.bottom) / 2,
+    };
+    let mut tell = |flags| {
+        contact.pointerInfo.pointerFlags = flags;
+        // SAFETY: input for the test's own desktop.
+        unsafe { InjectTouchInput(&[contact]).unwrap() };
+    };
+    let touches = POINTER_FLAG_INRANGE | POINTER_FLAG_INCONTACT;
+    tell(POINTER_FLAG_DOWN | touches);
+    let lifts = std::time::Instant::now() + after;
+    while std::time::Instant::now() < lifts {
+        std::thread::sleep(Duration::from_millis(50));
+        // One that says nothing for a while is taken away.
+        tell(POINTER_FLAG_UPDATE | touches);
+    }
+    tell(POINTER_FLAG_UP);
+}
+
+/// A page asks on the first press of a double click, with "Allow" coming up
+/// where the second one goes: that one allows nothing, whether of a mouse or
+/// of a finger, which presses only as it lifts. A press on the question the user has
+/// seen does.
+#[test]
+fn a_press_meant_for_the_page_allows_nothing() {
+    let click = |button: RECT| {
+        let (x, y) = (
+            (button.left + button.right) / 2,
+            (button.top + button.bottom) / 2,
+        );
+        // SAFETY: input for the test's own desktop.
+        unsafe { SetCursorPos(x, y).unwrap() };
+        for _ in 0..2 {
+            mouse(MOUSEEVENTF_LEFTDOWN, 0);
+            mouse(MOUSEEVENTF_LEFTUP, 0);
+        }
+    };
+    copy();
+    // SAFETY: a plain call.
+    unsafe { InitializeTouchInjection(1, TOUCH_FEEDBACK_NONE) }.unwrap();
+    let tap = |button| finger(button, Duration::ZERO);
+    // Down in the first half second, and up after it.
+    let hold = |button| {
+        std::thread::sleep(Duration::from_millis(250));
+        finger(button, Duration::from_millis(350));
+    };
+    for (hasty, later) in [
+        (click as fn(RECT), click as fn(RECT)),
+        (tap, tap),
+        (hold, tap),
+    ] {
+        on_ui(move || {
+            let desk = Desk::new();
+            let instance = Instance::new();
+            let (app, _) = open(instance.start(""));
+            super::super::win_apps::attach("web", "v1");
+            desk.shows(400, 330, "#00ff00");
+            desk.click(160, 132);
+            let presses = std::thread::spawn(move || {
+                let end = std::time::Instant::now() + Duration::from_secs(20);
+                // SAFETY: plain queries.
+                let shows = || dialog().filter(|d| unsafe { IsWindowVisible(*d) }.as_bool());
+                while shows().is_none() && std::time::Instant::now() < end {
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                let mut allow = RECT::default();
+                // SAFETY: as above.
+                unsafe {
+                    let button = GetDlgItem(shows(), IDOK.0).unwrap();
+                    GetWindowRect(button, &mut allow).unwrap();
+                }
+                hasty(allow);
+                std::thread::sleep(Duration::from_millis(1200));
+                let waits = dialog().is_some();
+                later(allow);
+                std::thread::sleep(Duration::from_millis(500));
+                // The test ends all the same.
+                if let Some(still) = dialog() {
+                    press(IDCANCEL)(still);
+                }
+                waits
+            });
+            script(&app, READS);
+            until("the button is pressed", || presses.is_finished());
+            assert!(presses.join().unwrap(), "the hasty press answers nothing");
+            assert!(has_read(&app), "the later one allows");
+        });
+    }
 }
 
 /// A page that reads the clipboard whenever it gets the keyboard, as it does

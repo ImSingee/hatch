@@ -186,6 +186,8 @@ pub struct Forgotten {
     entry: Option<String>,
     ending: u64,
     session: Option<Session>,
+    /// The language that went with it.
+    language: Option<String>,
     /// Whether the list or the credential store took it.
     pub held: bool,
     /// The session, while its credential waits for the instance to be asked:
@@ -206,6 +208,10 @@ struct Saved {
     /// Sessions signed out of whose instance was not asked to revoke them yet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     unrevoked: Vec<Unrevoked>,
+    /// The language the user picked last, while anyone is signed in
+    /// ([`Self::settle`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    language: Option<String>,
     /// Written from a list read with entries left out: the storage of
     /// those may still be in use, so no later start reads it as whole.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -213,6 +219,14 @@ struct Saved {
 }
 
 impl Saved {
+    /// One account's language does not outlast it: it goes once no instance
+    /// is signed in to.
+    fn settle(&mut self) {
+        if !self.instances.iter().any(|entry| entry.signed_in) {
+            self.language = None;
+        }
+    }
+
     fn unused(&mut self, name: &str) {
         if !self.unused.iter().any(|unused| unused == name) {
             self.unused.push(name.to_owned());
@@ -236,6 +250,11 @@ struct Read {
     whole: bool,
     /// An entry was given an id it did not have.
     renamed: bool,
+}
+
+/// `tag` if it is one the host keeps: a language tag's length, or less.
+fn language(tag: &str) -> Option<String> {
+    (1..=35).contains(&tag.len()).then(|| tag.to_owned())
 }
 
 /// Reads a saved list leniently: an entry it cannot read is left out, so one
@@ -319,6 +338,11 @@ fn read(text: &str) -> Read {
         .and_then(serde_json::Value::as_str)
         .and_then(instance_origin)
         .filter(|current| saved.instances.iter().any(|entry| &entry.origin == current));
+    saved.language = value
+        .get("language")
+        .and_then(serde_json::Value::as_str)
+        .and_then(language);
+    saved.settle();
     Read {
         saved,
         whole,
@@ -652,7 +676,8 @@ impl InstanceStore {
 
     /// Writes `saved`, then makes it the list; a failed write changes
     /// nothing.
-    fn commit(&mut self, saved: Saved) -> Result<(), String> {
+    fn commit(&mut self, mut saved: Saved) -> Result<(), String> {
+        saved.settle();
         self.write(&saved)?;
         self.saved = saved;
         self.dirty = false;
@@ -661,7 +686,8 @@ impl InstanceStore {
 
     /// Makes `saved` the list, then writes it; a failed write is tried
     /// again with the next change, or [`Self::flush`].
-    fn commit_anyway(&mut self, saved: Saved) -> Result<(), String> {
+    fn commit_anyway(&mut self, mut saved: Saved) -> Result<(), String> {
+        saved.settle();
         self.saved = saved;
         let written = self.write(&self.saved);
         self.dirty = written.is_err();
@@ -669,6 +695,22 @@ impl InstanceStore {
             log::warn!("hatch: {error}");
         }
         written
+    }
+
+    /// The language the user picked last, `None` for the device's.
+    pub fn language(&self) -> Option<&str> {
+        self.saved.language.as_deref()
+    }
+
+    /// Keeps `picked` as the user's language, for as long as anyone is signed
+    /// in to an instance.
+    pub fn set_language(&mut self, picked: Option<&str>) {
+        let picked = picked.and_then(language);
+        if picked != self.saved.language {
+            let mut saved = self.saved.clone();
+            saved.language = picked;
+            let _ = self.commit_anyway(saved);
+        }
     }
 
     /// Writes the list again if a write failed.
@@ -978,6 +1020,7 @@ impl InstanceStore {
     /// list does not take the sign-out: a launch would find it signed in.
     pub fn forget(&mut self, origin: &str) -> Forgotten {
         let session = self.session(origin);
+        let language = self.saved.language.clone();
         let signed_out = |entry: &mut Entry| {
             entry.user = None;
             entry.expired = false;
@@ -1009,6 +1052,7 @@ impl InstanceStore {
             entry,
             ending: self.endings,
             session,
+            language,
             held,
             unrevoked: unrevoked.filter(|_| listed),
         }
@@ -1068,6 +1112,7 @@ impl InstanceStore {
             entry.signed_in = true;
             entry.token_hash = Some(fingerprint(&session.token));
         });
+        saved.language = saved.language.or(forgotten.language);
         if let Some(entry) = saved.instances.iter().find(|entry| entry.origin == origin) {
             let held = entry.credential();
             saved.unused.retain(|unused| unused != &held);
@@ -1755,6 +1800,44 @@ pub(crate) mod tests {
         assert_eq!(start().list(), offered);
         store.remove("https://a.example.com").unwrap();
         assert!(start().list().is_empty(), "removed, it stays removed");
+    }
+
+    /// The user's language outlasts a run, and goes with the last session:
+    /// one account's choice is not the next one's.
+    #[test]
+    fn the_language_is_kept_while_anyone_is_signed_in() {
+        let dir = tempfile::tempdir().unwrap();
+        let credentials: Arc<MemoryCredentials> = Arc::default();
+        let (a, b) = ("https://a.example.com", "https://b.example.com");
+        let again = || store(dir.path(), credentials.clone());
+        let mut list = again();
+        list.add(a).unwrap();
+        list.set_language(Some("zh-CN"));
+        assert_eq!(list.language(), None, "no one is signed in");
+        list.set_session(a, "t1", user("u1")).unwrap();
+        list.add(b).unwrap();
+        list.set_session(b, "t2", user("u2")).unwrap();
+        list.set_language(Some("zh-CN"));
+        let mut list = again();
+        assert_eq!(list.language(), Some("zh-CN"));
+        list.forget(a);
+        assert_eq!(list.language(), Some("zh-CN"));
+        // Put back, the last session has its language again.
+        let forgotten = list.forget(b);
+        assert_eq!(list.language(), None);
+        assert_eq!(again().language(), None);
+        list.restore(forgotten);
+        assert_eq!(list.language(), Some("zh-CN"));
+        assert_eq!(again().language(), Some("zh-CN"));
+        list.remove(b).unwrap();
+        assert_eq!(again().language(), None);
+        // One a list names with no session, or that is no tag, is none.
+        for (signed_in, tag) in [("false", "zh-CN".into()), ("true", "z".repeat(36))] {
+            let read = read(&format!(
+                r#"{{"version":1,"language":"{tag}","instances":[{{"origin":"{a}","signedIn":{signed_in}}}]}}"#
+            ));
+            assert_eq!(read.saved.language, None);
+        }
     }
 
     #[test]
