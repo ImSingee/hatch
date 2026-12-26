@@ -992,7 +992,8 @@ is no longer signed in there, so a sign-out leaves no cookie, offline
 too. Web widgets of the instance the user switched away from lose what
 they stored. The page and the view talk through DOM events of the page's
 window: the view sends `hatch:widget-refresh` and `hatch:widget-units`
-`{ w, h }` by injected script, and the page reports
+`{ w, h }` by injected script (the page host also sends `hatch:widget-theme`
+when the user's theme changed: the page reads it again), and the page reports
 `hatch:widget-state` `{ status, refreshable, refreshing }` (and keeps the
 latest in `window.hatchWidgetState` for a script that comes later). A view
 that lands anywhere else (the sign-in page, when the session ended), or

@@ -548,6 +548,25 @@ test.each([true, false])(
   },
 );
 
+test('a web widget reads the theme again when it changed', async () => {
+  await open(
+    app('plain', {
+      surface: 'widget:clock',
+      widget: { instanceId: 'i1', dashboardId: 'd1', units: { w: 2, h: 1 } },
+    }),
+  );
+  const heard = vi.fn<() => void>();
+  const win = document.querySelector<HTMLIFrameElement>(
+    'iframe[src*="/mobile/widget/"]',
+  )!.contentWindow!;
+  win.addEventListener('hatch:widget-theme', heard);
+  await host.call('hatch.theme.get', {});
+  heard.mockClear();
+  answers['/api/theme/native'] = json({ ...THEME, key: 'k2' });
+  await host.call(HOST_CALLS.themeChanged, {});
+  expect(heard).toHaveBeenCalledOnce();
+});
+
 test('a moved web widget comes back at its size', async () => {
   const apps = reloading();
   const { sessionId } = (await apps.open(

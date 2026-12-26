@@ -8,6 +8,8 @@
  * - `hatch:widget-units` `{w, h}`: the widget's new grid units;
  * - `hatch:widget-refresh`: refresh the widget, as the Web Desk's refresh
  *   does;
+ * - `hatch:widget-theme`: the user's theme changed; the page, which hears
+ *   none of the platform's events, reads it again;
  * - the page sends `hatch:widget-state` `{status, refreshable, refreshing}`
  *   whenever it changes, and keeps the latest in `window.hatchWidgetState`
  *   for a listener that comes after it was sent (the web view's script may
@@ -84,9 +86,12 @@ export function useReportedState(state: MobileWidgetState) {
 export function MobileWidgetFrame({
   item,
   units: initialUnits,
+  onThemeChange,
 }: {
   item: DashboardItem;
   units: WidgetUnits;
+  /** The user's theme is another now. */
+  onThemeChange: () => void;
 }) {
   const { t } = useI18n();
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -108,13 +113,16 @@ export function MobileWidgetFrame({
       });
     };
     const onRefresh = () => requestRefresh();
+    const onTheme = () => onThemeChange();
     window.addEventListener('hatch:widget-units', onUnits);
     window.addEventListener('hatch:widget-refresh', onRefresh);
+    window.addEventListener('hatch:widget-theme', onTheme);
     return () => {
       window.removeEventListener('hatch:widget-units', onUnits);
       window.removeEventListener('hatch:widget-refresh', onRefresh);
+      window.removeEventListener('hatch:widget-theme', onTheme);
     };
-  }, [requestRefresh]);
+  }, [requestRefresh, onThemeChange]);
 
   useReportedState({
     status: frame.status,
