@@ -63,7 +63,7 @@ thread_local! {
     /// The system says how a change of the window ended.
     static TELLING: Cell<bool> = const { Cell::new(false) };
     /// The window goes into full screen or out of it. Its style tells that
-    /// only as it begins, and until it ends AppKit hands the window no press.
+    /// only as it begins, and until it ends no press reaches the window.
     static CHANGING: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -247,7 +247,7 @@ impl Screen {
 
     /// A press in the App, once the platform UI has laid it out there.
     fn touch(&self) {
-        assert!(!CHANGING.get(), "AppKit would drop the press");
+        assert!(!CHANGING.get(), "no press reaches a changing window");
         let (x, y) = (300.0, 170.0);
         wait("App under the pointer", || {
             let base = self.window.contentView().unwrap();
@@ -288,9 +288,20 @@ impl Screen {
     }
 
     fn press_popover(&self, runs: &Runs, panel: &NSWindow) {
-        let size = panel.frame().size;
-        self.press_in(panel, size.width / 2.0, size.height / 2.0);
-        runs.hears("popover");
+        self.press_opened(runs, "popover", panel);
+    }
+
+    /// A press in the middle of `window`, where `what` opens: NSH gives it
+    /// none until it has opened, so one that came too early is made again.
+    fn press_opened(&self, runs: &Runs, what: &str, window: &NSWindow) {
+        let size = window.frame().size;
+        runs.said.lock().unwrap().clear();
+        wait(what, || {
+            self.press_in(window, size.width / 2.0, size.height / 2.0);
+            run(0.2);
+            runs.said.lock().unwrap().iter().any(|it| it == what)
+        });
+        runs.said.lock().unwrap().clear();
     }
 
     fn is_full(&self) -> bool {
@@ -617,7 +628,7 @@ pub fn the_note_is_over_what_the_app_shows(mtm: MainThreadMarker) {
     screen.fill();
     assert!(over(&panel), "a popover open before");
     screen.notes.send("popover", json!(false));
-    run(0.3);
+    wait("closed popover", || screen.panels().is_empty());
     let panel = screen.popover(&screen.notes);
     assert!(over(&panel), "a popover opened since");
     let shown = the_note().unwrap();
@@ -711,9 +722,7 @@ pub fn an_app_is_full_screen(mtm: MainThreadMarker) {
     // The first Esc leaves with a dialog of the App's own open, too.
     screen.fill();
     screen.notes.channel.send("dialog", json!(true)).unwrap();
-    run(0.5);
-    screen.press(top.width / 2.0, top.height / 2.0);
-    screen.notes.hears("dialog");
+    screen.press_opened(&screen.notes, "dialog", &screen.window);
     assert_eq!(screen.esc(), 0);
     screen.is_back();
     run(0.3);
