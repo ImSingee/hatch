@@ -934,7 +934,7 @@ test('chooses the Apps in the menu bar, and whether Hatch opens at login', async
 
   // Its own application draws it: the switch here would do nothing.
   await app.waitFor(
-    'text:Its own application is open and has the item. Change it there, with Show in Menu Bar in its menu.',
+    'text:Its own application is open: use Show in Menu Bar in its menu.',
   );
   await app.press('label:Show Water in the menu bar').catch(() => undefined);
   expect(calls(app, 'menuBar.set')).toHaveLength(1);

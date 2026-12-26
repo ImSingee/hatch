@@ -142,10 +142,13 @@ export function Chat(props: {
     ).catch((error) => chat.report(null, error));
   };
   const pick = (source: PickSource) => {
-    props.ctx.host.pick(source).then(
-      (files) => chat.attach(files),
-      (error) => chat.report(null, error),
-    );
+    chat
+      .attachPicked(
+        SOURCE_LABEL[source](),
+        source !== 'files',
+        props.ctx.host.pick(source),
+      )
+      .catch((error) => chat.report(null, error));
   };
   /** Files pasted into the field or dropped on the chat. */
   const take = (handed: Handed) => {
@@ -417,6 +420,7 @@ export function Chat(props: {
           stop: t('chat.stop'),
           attach: t('chat.attach'),
           remove: (name) => t('chat.remove', { name }),
+          uploading: t('chat.uploading'),
         }}
       />
     </>

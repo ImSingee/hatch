@@ -25,6 +25,7 @@ on:
       - 'packages/hatch-platform-api/deep-link-vectors.json'
       - 'packages/hatch-platform-api/fixtures/**'
       - 'mobile/native/fixtures/fullscreen/**'
+      - 'mobile/native/fixtures/glance/widget-number-text.json'
       - 'sdk-internal/ui/**'
       - 'package.json'
       - 'pnpm-lock.yaml'

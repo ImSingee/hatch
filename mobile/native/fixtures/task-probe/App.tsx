@@ -1,6 +1,6 @@
 /**
- * Test fixture of the iOS client's tests: an App that is open and runs a
- * background task. The task asks the backend and never ends by itself; once
+ * Test fixture of the iOS and Android clients' tests: an App that is open and
+ * runs a background task. The task asks the backend and never ends by itself; once
  * that answer came, however late, the App asks again as it does when its
  * user acts.
  */
