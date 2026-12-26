@@ -11,7 +11,7 @@ import {
 } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { render as renderBare } from 'vitest-browser-react';
-import { themeQueryOptions } from '~queries/theme';
+import { appThemesQueryOptions, themeQueryOptions } from '~queries/theme';
 import type { WebTheme } from '~server/theme';
 import { useAppDeploymentUpdate } from '~components/apps/use-app-deployment-update';
 import type { PlatformEvent } from '~server/platform-events';
@@ -543,4 +543,38 @@ test('re-reads the theme when it changes and after every reconnect', async () =>
   markFresh();
   source?.emit('resync');
   await vi.waitFor(() => expect(stale()).toBe(true));
+});
+
+test('re-reads the themes of single Apps when a deployment or an App changes', async () => {
+  installEventSource();
+  await render(
+    <PlatformEventsProvider>
+      <SubscriptionProbe name="probe" />
+    </PlatformEventsProvider>,
+  );
+  await vi.waitFor(() => expect(FakeEventSource.instances).toHaveLength(1));
+  const { queryKey } = appThemesQueryOptions('owner');
+  // An App that turned from native to web, or back, loses or regains its
+  // theme; the user's own theme is not affected.
+  for (const event of [
+    {
+      type: 'app.deployment.activated',
+      appId: 'app-1',
+      deploymentRevision: 'r2',
+    },
+    { type: 'apps.updated' },
+  ] satisfies PlatformEvent[]) {
+    queryClient.setQueryData(queryKey, { userId: 'owner', apps: [] });
+    queryClient.setQueryData(themeQueryOptions('owner').queryKey, {
+      userId: 'owner',
+    } as unknown as WebTheme);
+    FakeEventSource.instances[0]!.emit('platform', event);
+    await vi.waitFor(() =>
+      expect(queryClient.getQueryState(queryKey)?.isInvalidated).toBe(true),
+    );
+    expect(
+      queryClient.getQueryState(themeQueryOptions('owner').queryKey)
+        ?.isInvalidated,
+    ).toBe(false);
+  }
 });

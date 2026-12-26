@@ -54,6 +54,7 @@ import {
   type ImageModel,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/image_pb';
 import {
+  type AppTheme,
   ThemeService,
   type ResolvedTheme,
   type ThemeEntry,
@@ -402,6 +403,20 @@ const theme = (value: ThemeState | undefined) => {
     })),
     dockLabels: state.dockLabels,
     theme: themeEntry(state.theme),
+    accentOverridesPrimary: state.accentOverridesPrimary,
+  };
+};
+const appTheme = (value: AppTheme | undefined) => {
+  const state = required(value);
+  return {
+    app: { id: state.appId, slug: state.appSlug, name: state.appName },
+    /** What the user chose; null follows their platform theme. */
+    chosenTheme: state.chosenTheme ? themeEntry(state.chosenTheme) : null,
+    chosenAccent: state.chosenAccent || null,
+    followsPlatform: !state.chosenTheme && !state.chosenAccent,
+    /** What the App draws. */
+    theme: themeEntry(state.theme),
+    accent: state.accent || null,
     accentOverridesPrimary: state.accentOverridesPrimary,
   };
 };
@@ -1427,6 +1442,39 @@ export function cliClient(transport: Transport) {
         theme?: string;
       }) => theme((await themes.setTheme(input)).theme),
       reset: async () => theme((await themes.resetTheme({})).theme),
+      app: {
+        get: async (app: string, resolve = false) => {
+          const result = await themes.getAppTheme({ app, resolve });
+          return {
+            ...appTheme(result.theme),
+            ...(resolve && result.resolved
+              ? { resolved: resolvedTheme(result.resolved) }
+              : {}),
+          };
+        },
+        set: async (input: {
+          app: string;
+          theme?: string;
+          clearTheme?: boolean;
+          accent?: string;
+          clearAccent?: boolean;
+        }) => appTheme((await themes.setAppTheme(input)).theme),
+        /** `state` is null for an App that takes no theme. */
+        reset: async (app: string) => {
+          const result = await themes.resetAppTheme({ app });
+          return {
+            reset: app,
+            state: result.theme ? appTheme(result.theme) : null,
+          };
+        },
+        list: async (page: { limit: number; cursor?: string }) => {
+          const result = await themes.listAppThemes(page);
+          return {
+            apps: result.themes.map(appTheme),
+            ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
+          };
+        },
+      },
       list: async (page: { limit: number; cursor?: string }) => {
         const result = await themes.listThemes(page);
         return {

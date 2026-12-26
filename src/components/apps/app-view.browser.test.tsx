@@ -57,6 +57,12 @@ vi.mock('~server/desk-preference-settings', () => ({
   getDeskPreferenceSettings: async () => ({ backgroundAppMinutes: 5 }),
   updateDeskPreferenceSettings: async () => ({ backgroundAppMinutes: 5 }),
 }));
+vi.mock('~server/theme', () => ({
+  getAppThemesFn: async () => ({ userId: 'owner', apps: [] }),
+}));
+vi.mock('~auth/client', () => ({
+  authClient: { useSession: () => ({ data: { user: { id: 'owner' } } }) },
+}));
 vi.mock('~server/apps', () => {
   const unused = vi.fn<() => void>();
   return {

@@ -688,22 +688,28 @@ const definitions: readonly CliCommandDefinition[] = [
   },
   {
     path: ['theme', 'get'],
-    usage: 'theme get [--resolved]',
+    usage: 'theme get [--app <id-or-slug>] [--resolved]',
     description:
-      'Show your theme (each user has their own; in a Run, that of the user who sent the prompt): the accent (null when the active theme shows its own primary), the default accent, every accent with its #RRGGBB colour, dockLabels, the active theme (id, name, preset or custom, light or dark appearance, its own primary and its document) and accentOverridesPrimary (whether the accent hides that primary). --resolved adds resolved: every token of the active theme, with the accent applied.',
+      'Show your theme (each user has their own; in a Run, that of the user who sent the prompt): the accent (null when the active theme shows its own primary), the default accent, every accent with its #RRGGBB colour, dockLabels, the active theme (id, name, preset or custom, light or dark appearance, its own primary and its document) and accentOverridesPrimary (whether the accent hides that primary). --resolved adds resolved: every token of the active theme, with the accent applied. --app shows the theme of one native App for you instead: chosenTheme and chosenAccent (what you gave it; null follows your theme), followsPlatform, and the theme and accent it draws. A web App, or one with no deployed interface, takes no theme and is CONFLICT.',
   },
   {
     path: ['theme', 'set'],
     usage:
-      'theme set [--theme <id>] [--accent <name> | --clear-accent] [--dock-labels | --no-dock-labels]',
+      'theme set [--app <id-or-slug>] [--theme <id> | --clear-theme] [--accent <name> | --clear-accent] [--dock-labels | --no-dock-labels]',
     description:
-      "Change your theme; other users keep theirs. In a Run it changes the theme of the user who sent the prompt (a Run no user prompted gets CONFLICT). Settings left out keep their value, and at least one is required. Your signed-in web, mobile and desktop clients and your open native Apps restyle without a reload. --theme activates a theme of the shared library for you (a preset name such as desk or desk-dark, or a custom theme id from theme list); a dark theme is a theme like any other. --accent replaces the active theme's primary (names come from theme get); --clear-accent lets it show its own. When an accent hides the activated theme's own primary, the result says accentOverridesPrimary and a note on stderr names --clear-accent. A theme whose text would be unreadable with the accent is rejected with THEME_INVALID. --dock-labels shows names under the web dock tiles and --no-dock-labels hides them (the default).",
+      "Change your theme; other users keep theirs. In a Run it changes the theme of the user who sent the prompt (a Run no user prompted gets CONFLICT). Settings left out keep their value, and at least one is required. Your signed-in web, mobile and desktop clients and your open native Apps restyle without a reload. --theme activates a theme of the shared library for you (a preset name such as desk or desk-dark, or a custom theme id from theme list); a dark theme is a theme like any other. --accent replaces the active theme's primary (names come from theme get); --clear-accent lets it show its own. When an accent hides the activated theme's own primary, the result says accentOverridesPrimary and a note on stderr names --clear-accent. A theme whose text would be unreadable with the accent is rejected with THEME_INVALID. --dock-labels shows names under the web dock tiles and --no-dock-labels hides them (the default). --app changes one native App for you instead of the platform: --theme gives it a theme of its own (with that theme's own primary unless you also give the App an accent), --accent alone draws your theme in that accent, --clear-theme and --clear-accent take each back, and with neither left it follows your theme again. An App cannot have dock labels; a web App, or one with no deployed interface, is CONFLICT.",
   },
   {
     path: ['theme', 'list'],
     usage: 'theme list [--limit <n>] [--cursor <cursor>]',
     description:
       'List the shared theme library: the presets, then the custom themes, oldest first, each with its id, name, source, appearance, own primary, document, and valid (false, with problems, for a custom theme that no longer passes the rules; it cannot be activated until updated). Without --limit it prints every theme; --limit (1-100) pages and prints nextCursor while more follow.',
+  },
+  {
+    path: ['theme', 'apps'],
+    usage: 'theme apps [--limit <n>] [--cursor <cursor>]',
+    description:
+      'List the Apps you gave a theme or an accent of their own, by name, each as theme get --app prints it. Every other App follows your theme. Without --limit it prints every one; --limit (1-100) pages and prints nextCursor while more follow.',
   },
   {
     path: ['theme', 'create'],
@@ -721,7 +727,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['theme', 'delete'],
     usage: 'theme delete <id> --yes',
     description:
-      'Delete a custom theme from the shared library permanently; cannot be undone, so --yes is required. Presets cannot be deleted, and neither can your own active theme (CONFLICT): activate another theme first. Other users who have it active fall back to desk.',
+      'Delete a custom theme from the shared library permanently; cannot be undone, so --yes is required. Presets cannot be deleted, and neither can one you have active or gave to an App (CONFLICT; the message names the Apps): choose another theme there first. Other users who have it active fall back to desk, and Apps they gave it to follow their theme again.',
   },
   {
     path: ['theme', 'check'],
@@ -731,9 +737,9 @@ const definitions: readonly CliCommandDefinition[] = [
   },
   {
     path: ['theme', 'reset'],
-    usage: 'theme reset',
+    usage: 'theme reset [--app <id-or-slug>]',
     description:
-      'Activate desk with no accent for you (desk looks as with the default accent) in one change. Your dock labels and the shared custom themes are kept.',
+      'Activate desk with no accent for you (desk looks as with the default accent) in one change. Your dock labels, what you gave single Apps and the shared custom themes are kept. --app lets one App follow your theme again instead and changes nothing else; it works for every App, and prints state null for one that takes no theme.',
   },
   {
     path: ['pin', 'list'],
