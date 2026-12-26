@@ -8,7 +8,7 @@ import {
   errorToJson,
 } from '@connectrpc/connect/protocol-connect';
 import { createValidateInterceptor } from '@connectrpc/validate';
-import { getPlatformEnv } from '~/env';
+import { isTrustedSessionOrigin } from '~server/session-http-auth';
 import { authenticatePublicApi } from './auth';
 import { publicApiContext, registerPlatformApi } from './router';
 import { publicApiError, publicError } from './errors';
@@ -38,7 +38,9 @@ const router = createConnectRouter({
     try {
       const headers = context.requestHeader;
       const origin = headers.get('origin');
-      if (origin && origin !== getPlatformEnv().appUrl)
+      // The addresses the sign-in trusts: `APP_URL` and the connected
+      // Tailscale node, from configuration and never from this request.
+      if (origin && !isTrustedSessionOrigin(origin))
         throw publicApiError('FORBIDDEN');
       if (
         !headers.has('authorization') &&
