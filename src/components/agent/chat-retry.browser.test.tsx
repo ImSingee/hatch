@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import { Chat } from './chat';
-import { LAST_SELECTED_MODEL_STORAGE_KEY } from './model-preference';
+import { LAST_SELECTED_MODEL_STORAGE_KEY } from '../../../packages/hatch-platform-ui/app/core/remembered-model';
 
 // The model menu links to settings; these tests render without a router.
 vi.mock('@tanstack/react-router', async (importOriginal) => ({

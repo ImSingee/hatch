@@ -16,10 +16,7 @@ import { Composer, type ComposerSubmit } from '~components/agent/composer';
 import { useLastSelectedModel } from '~components/agent/model-preference';
 import { ModelPicker } from '~components/agent/model-picker';
 import { useModelOptions } from '~components/agent/model-options';
-import {
-  resolveEffectiveModel,
-  splitModelValue,
-} from '~components/agent/model-value';
+import { resolveEffectiveModel } from '~components/agent/model-value';
 import { createEmptyAgentSession } from '~components/agent/new-chat-api';
 import { startAgentRunRequest } from '~components/agent/use-agent-stream';
 import { translateError, useI18n } from '~i18n';
@@ -27,6 +24,7 @@ import { appsQueryOptions } from '~queries/apps';
 import { sessionsQueryOptions } from '~queries/agent';
 import classes from './quick-agent-chat.module.css';
 import { displaySessionTitle } from '~components/agent/session-title';
+import { splitModelValue } from '../../../packages/hatch-platform-ui/app/core/remembered-model';
 
 /**
  * The ultrawide desk's companion column: recent Agent sessions and a

@@ -7,6 +7,15 @@ import type { HostUser } from '../host/contract';
 import type { MentionApps } from './mentions-state';
 import type { Models } from './models-state';
 
+/** A page whose path may change while it stays the same one, as an App's does
+ * when the App is renamed: `of` tells it from others. */
+export type ScreenPage = { path: string; of: string };
+
+/** The page of the instance's web that shows what a screen shows. `null`: the
+ * screen has none of its own, so what it is in names it. `undefined`: not
+ * known yet, as while a link's chat is looked for. */
+export type ScreenPath = string | ScreenPage | null | undefined;
+
 export type Ctx = {
   host: HostApi;
   instance: Instance;
@@ -21,10 +30,10 @@ export type Ctx = {
   onPageLeft: (listener: () => void) => () => void;
   /** Says where on the web the calling screen's page is, while it is on
    * screen (`address.ts`). */
-  showsAt: (path: () => string | null) => void;
+  showsAt: (path: () => ScreenPath) => void;
   /** The token requests carry now: the host may replace it (a read
    * follows it). */
-  token: () => string;
+  token: () => string | null;
   /** The models messages can use, and the one new chats start with. */
   models: Models;
   /** The Apps a message can mention. */

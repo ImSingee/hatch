@@ -40,11 +40,13 @@ import {
   signal,
 } from '@hatch/ui';
 import type { BadgeProps, ListItemProps } from '@hatch/ui';
-import { elsewhere, sessionOf } from '../core/app-sessions';
+import { UiError } from '../core/errors';
+import { sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
-import { appPageUrl, shownApps, targetApp } from '../core/apps';
+import { appPageUrl, appPath, shownApps, targetApp } from '../core/apps';
 import type { AppSummary, AppTarget } from '../core/apps';
 import { AppDetails } from './AppDetails';
+import type { DetailsTarget } from './AppDetails';
 import { AttachedSurface } from './surface';
 import type { AppsState } from './apps-state';
 import type { Ctx } from './context';
@@ -104,7 +106,9 @@ export type AppActions = {
   /** Starts the App afresh at `route` (`''` its home), as its live build:
    * closed, then opened. One the host could not close runs as before. */
   reload: (app: AppSummary, route?: string) => Promise<void>;
-  showAgain: (app: AppSummary) => void;
+  /** Brings the App to the front, and to `route` (`''` its home) where the
+   * host can. */
+  showAgain: (app: AppSummary, route?: string) => void;
   inBrowser: (app: Pick<AppSummary, 'slug'>) => void;
 };
 
@@ -323,9 +327,9 @@ export function appActions(
       });
       await closed;
     },
-    showAgain: (app) => {
+    showAgain: (app, route) => {
       state
-        .showAgain(app)
+        .showAgain(app, route)
         .then((answer) => {
           if (answer && 'error' in answer)
             Toast.error(
@@ -360,7 +364,7 @@ export type BesideControl = {
   room: () => boolean;
 };
 
-type Route = { name: 'apps' } | { name: 'app'; appId: string };
+type Route = { name: 'apps' } | ({ name: 'app' } & DetailsTarget);
 
 export function Apps(props: {
   ctx: Ctx;
@@ -428,7 +432,7 @@ export function Apps(props: {
       wanted.set(null);
       nav.popToRoot();
       if (request.appId !== null)
-        nav.push({ name: 'app', appId: request.appId });
+        nav.push({ name: 'app', appId: request.appId, slug: request.appId });
       else home.set(request.at);
       props.onDetails?.();
     });
@@ -440,6 +444,7 @@ export function Apps(props: {
           <AppDetails
             ctx={props.ctx}
             appId={route.appId}
+            slug={route.slug}
             onOpen={(app) => ask({ appId: app.id, slug: app.slug, route: '' })}
           />
         ) : (
@@ -451,7 +456,7 @@ export function Apps(props: {
             request={wanted}
             home={home}
             onAppShown={(shown) => appShown.set(shown)}
-            details={(appId) => nav.push({ name: 'app', appId })}
+            details={(app) => nav.push({ name: 'app', ...app })}
             newApp={props.newApp}
           />
         )
@@ -470,7 +475,7 @@ function AppList(props: {
    * more (its session keeps running). */
   home: () => number;
   onAppShown: (shown: boolean) => void;
-  details: (appId: string) => void;
+  details: (app: DetailsTarget) => void;
   newApp: () => void;
 }) {
   const { state, actions, beside } = props;
@@ -492,7 +497,22 @@ function AppList(props: {
     beside.open(app);
   };
 
+  /** The last App another screen or a link asked for (its `at`) that was
+   * looked for, and the last that the user no longer waits for. */
+  const handled = signal(0);
+  const settled = signal(0);
+  const looking = signal(false);
+  /** The instance could not be asked for the App: it is looked for again
+   * once the list can be read. */
+  const unreached = signal(false);
+  /** Whether what shows may still become the App asked for. */
+  const pending = () => {
+    const at = props.request()?.at ?? 0;
+    return at > handled() || (at > settled() && (looking() || unreached()));
+  };
+
   const select = (id: string | null) => {
+    settled.set(untracked(props.request)?.at ?? 0);
     selected.set(id);
     const app = id
       ? [...untracked(apps), ...untracked(departed)].find(
@@ -503,7 +523,6 @@ function AppList(props: {
   };
 
   // Once the list is read, an App another screen asked for opens here.
-  let handled = 0;
   let gone = false;
   cleanup(() => {
     gone = true;
@@ -517,26 +536,40 @@ function AppList(props: {
     // A search that leaves it out would hide it.
     query.set('');
     selected.set(app.id);
-    // The contract has no call to move a session to a route, so an App that
-    // runs starts again on another page than it was opened at. Asked for
-    // that page, or for none, one that runs in a window of its own comes to
-    // the front, as Show again brings it, and one that runs here is shown
+    settled.set(untracked(props.request)?.at ?? 0);
+    // An App that runs goes to a page where the host takes it there
+    // (`onRoute`), which also knows when the App left for another site, and
+    // on other hosts starts again on a page it is not on. Asked for the
+    // page it is on, or for none, one that runs in a window of its own comes
+    // to the front, as Show again brings it, and one that runs here is shown
     // where it is, with what the user typed.
     const now = sessionOf(untracked(sessions), app.id);
-    if (elsewhere(untracked(sessions), app.id, wanted.route))
-      void actions.reload(app, wanted.route);
+    const { route, home } = wanted;
+    if (now?.kind === 'running' && state.hostApps?.onRoute && (route || home))
+      actions.showAgain(app, route);
+    else if (state.elsewhere(app.id, route, home))
+      void actions.reload(app, route);
     else if (
       now?.kind === 'running' &&
       (now.presentation === 'external' || !state.hostApps?.attach)
     )
       actions.showAgain(app);
-    else state.open(app, wanted.route);
+    else state.open(app, route);
     return true;
   };
   effect(() => {
     const wanted = props.request();
-    if (!wanted || wanted.at === handled || loading()) return;
-    handled = wanted.at;
+    state.reads();
+    if (!wanted || loading()) return;
+    const again = wanted.at === untracked(handled);
+    if (
+      again &&
+      (untracked(looking) ||
+        !untracked(unreached) ||
+        wanted.at <= untracked(settled))
+    )
+      return;
+    handled.set(wanted.at);
     if (untracked(() => openWanted(wanted, false))) return;
     // Deployed or renamed since the list was read: once more, unless
     // something else is asked for or picked meanwhile.
@@ -545,19 +578,41 @@ function AppList(props: {
       gone ||
       untracked(props.request)?.at !== wanted.at ||
       untracked(selected) !== before;
-    void refresh().then(async () => {
-      if (passed() || openWanted(wanted, true)) return;
-      // An old link names the slug the App had before it was renamed.
-      const renamed =
-        wanted.appId === null
-          ? await props.ctx.instance.app(wanted.slug).catch(() => null)
-          : null;
+    looking.set(true);
+    const look = async () => {
+      await refresh();
       if (passed()) return;
-      if (renamed && openWanted({ ...wanted, appId: renamed.id }, true)) return;
+      let failure = untracked(loadFailed);
+      if (openWanted(wanted, failure === null)) return;
+      // An old link names the slug the App had before it was renamed.
+      if (wanted.appId === null) {
+        const renamed = await props.ctx.instance
+          .app(wanted.slug)
+          .catch((error: unknown) => {
+            // The instance knows no such App, whatever the list would say.
+            failure =
+              error instanceof UiError && error.code === 'not_found'
+                ? null
+                : error;
+            return null;
+          });
+        if (passed()) return;
+        if (
+          renamed &&
+          openWanted({ ...wanted, appId: renamed.id }, failure === null)
+        )
+          return;
+      }
+      unreached.set(failure !== null);
+      // Said once, not at each read that fails.
+      if (failure !== null && again) return;
       Toast.error(
         t('apps.openFailedTitle', { name: wanted.slug }),
-        t('apps.error.notFound'),
+        failure === null ? t('apps.error.notFound') : errorText(failure),
       );
+    };
+    void look().finally(() => {
+      if (!gone && untracked(handled) === wanted.at) looking.set(false);
     });
   });
 
@@ -608,7 +663,7 @@ function AppList(props: {
         {
           label: t('apps.details'),
           icon: IconInfoCircle,
-          onSelect: () => props.details(app.id),
+          onSelect: () => props.details({ appId: app.id, slug: app.slug }),
         },
         ...(running || opening
           ? [
@@ -646,8 +701,11 @@ function AppList(props: {
     props.onAppShown(!!app && viewOf(state, app).startsWith('embedded:'));
   });
   props.ctx.showsAt(() => {
+    if (pending()) return undefined;
     const app = selectedApp();
-    return app ? `/app/${encodeURIComponent(app.slug)}` : null;
+    if (!app) return null;
+    const route = sessionOf(sessions(), app.id)?.route ?? '';
+    return { path: appPath(app.slug, route), of: `app:${app.id}` };
   });
 
   return (

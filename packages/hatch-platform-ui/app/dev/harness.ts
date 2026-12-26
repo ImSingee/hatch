@@ -38,6 +38,9 @@ import {
 /** What an engine was started for. */
 export type DevEngine = { kind: 'picker' } | { kind: 'signed'; origin: string };
 
+/** The harness signs in as an app does: with a token. */
+type DevSession = NonNullable<HostSession> & { token: string };
+
 /** A saved instance, with the session a host keeps for it. */
 type Entry = {
   origin: string;
@@ -62,7 +65,7 @@ export type Harness = {
   /** The engine running now. */
   engine: () => DevEngine;
   /** The session of a signed-in engine's instance. */
-  session: (origin: string) => HostSession;
+  session: (origin: string) => DevSession | null;
   /** Called before the harness stops this engine: it ends the engine's
    * App sessions. */
   onStop: (stop: (() => void) | null) => void;
@@ -149,7 +152,7 @@ export function createHarness(seed: unknown = null): Harness {
       );
     }
     const session = seed ? readSession(seed) : null;
-    if (!savedBefore && session)
+    if (!savedBefore && session?.token)
       saved = {
         instances: [
           {

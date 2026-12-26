@@ -290,7 +290,7 @@ export function createChat(
       for (const waiter of tokenWaiters) waiter();
     });
   });
-  function tokenReplaced(refused: string, signal: AbortSignal) {
+  function tokenReplaced(refused: string | null, signal: AbortSignal) {
     return new Promise<boolean>((resolve) => {
       let late = false;
       const check = () => {

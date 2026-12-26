@@ -79,6 +79,7 @@ export function linkWidget(
       units = next;
       send('hatch:widget-units', next);
     },
+    theme: () => send('hatch:widget-theme'),
     refresh(requestId) {
       refresh = { requestId, begun: false };
       send('hatch:widget-refresh');

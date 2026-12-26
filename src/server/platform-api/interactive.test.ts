@@ -34,7 +34,10 @@ import {
 } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { LATEST_APP_COMPATIBILITY_VERSION } from '~/app-compatibility';
-import { THEME_STORAGE_KEY } from '~/ui/theme/theme-cache';
+import {
+  FIRST_PAINT_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+} from '~/ui/theme/theme-cache';
 import { cliClient } from '../../../packages/hatch-cli/src/client';
 
 const fixture = vi.hoisted(() => ({
@@ -1505,12 +1508,14 @@ describe('resource-independent session handoff', () => {
     expect(completed.headers.get('content-security-policy')).toContain(
       `script-src 'nonce-${nonce}'`,
     );
-    const stored = new Map<string, string>();
+    const stored = new Map([[FIRST_PAINT_STORAGE_KEY, 'of an older visit']]);
     runInNewContext(script, {
       localStorage: {
         setItem: (key: string, value: string) => stored.set(key, value),
+        removeItem: (key: string) => stored.delete(key),
       },
     });
+    expect([...stored.keys()]).toEqual([THEME_STORAGE_KEY]);
     const { theme, resolved } = await getTheme(sessionUserId, {
       resolve: true,
     });

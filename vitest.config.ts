@@ -43,6 +43,19 @@ const NATIVE_PLAYER_FIXTURE = `<!doctype html>
   });
 </script>`;
 
+// The two web UIs' pages in a browser that chose NSH, for `web-ui.browser.test.ts`:
+// Settings is React's, a chat the platform UI's.
+const REACT_PAGE = `<!doctype html><html data-web-ui="nsh"><title>React</title>
+<script type="module">
+  import { leaveForNsh } from '/src/web-ui.ts';
+  // As the router does: the link is in the history before the root route
+  // hands over.
+  window.follow = (href) => {
+    history.pushState(null, '', href);
+    return leaveForNsh(href);
+  };
+</script>`;
+
 // App views embed `/app/<slug>/embed/`, and the web host's widgets
 // `/mobile/widget/<dashboard>/<placement>`. Serve a blank same-origin document
 // there so the iframe never boots the Browser Mode runner page instead.
@@ -51,6 +64,16 @@ function appEmbedFixture(): Plugin {
     name: 'app-embed-test-fixture',
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
+        const page = /^\/(settings|agent)\/handover/.exec(req.url ?? '')?.[1];
+        if (page) {
+          res.setHeader('Content-Type', 'text/html');
+          res.end(
+            page === 'settings'
+              ? REACT_PAGE
+              : '<!doctype html><title>NSH</title>',
+          );
+          return;
+        }
         if (!/^\/(app\/[^/]+\/embed|mobile\/widget)\//.test(req.url ?? ''))
           return next();
         res.setHeader('Content-Type', 'text/html');

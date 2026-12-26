@@ -7,10 +7,6 @@ data and session:
 - **NSH**: the platform UI of the native apps (`packages/hatch-platform-ui`)
   in NSH's web player, with the page host of `clients/web`.
 
-> Do not choose the NSH web UI yet. The platform UI does not take the browser's
-> session (`token: null`), so `HATCH_WEB_UI=nsh` and `?web-ui=nsh` end at
-> "Could not start". `?web-ui=react` leads back.
-
 ## Which one a browser gets
 
 `src/server/web-ui.ts` decides for every page request. The first rule that
@@ -35,6 +31,26 @@ is React's (the server says so once in its log).
 
 The choice belongs to one browser and the default to the deployment, so
 neither has a setting, a database field or a CLI command.
+
+## What the NSH UI does in a page
+
+- **Session.** The browser's cookie, as for React (`token: null` in
+  `docs/platform-ui-host.md`).
+- **Address.** The page starts with what its address names, and keeps the
+  address of what is on screen: a dashboard, a chat, an App with its own route
+  (`/app/<slug>#<route>`), a section (`app/screens/page-address.ts`). Another
+  screen adds an entry to the history; an App's own steps already have theirs
+  in the tab's history, and an App that is renamed keeps its entry. Two
+  limits: `/` always shows the Desk, whatever the homepage setting says, and
+  Forward does not lead again to a page that was opened from a menu.
+- **Only the section on screen is made**, so a page opened at a chat starts no
+  widgets.
+- **The theme** follows the user's, also when it is changed in another tab. One
+  limit: a theme or accent given to a single App reaches it when the App opens
+  next, not while it runs.
+- **The model picked last** in this browser is one entry of the local storage
+  for both UIs (`hatch.agent.last-selected-model`).
+- **Answers** to notifications are recorded as given on the web.
 
 **Between the two.** NSH leaves for a page of React's with a normal page load.
 React's router follows links inside its page, so when the choice is NSH the
@@ -66,9 +82,11 @@ named by its content or `nsh package` writes another page than expected.
   (`clients/web/src/boot.ts`), which draws the theme this browser showed last,
   and its styles lie in the page, allowed by their hashes.
 - "Open the classic version" (`?web-ui=react`) appears when the page's files or
-  the engine have not loaded after ten seconds, or at once when they fail to.
-  The UI's own "Could not start" screen, for a failure after that, does not
-  have it yet: there the parameter leads back.
+  the engine have not loaded after ten seconds, or at once when they fail to,
+  and on the UI's own "Could not start" screen for a failure after that. It
+  leads to the same address in React.
+- A build that fails leaves the package of the one before it in place: the
+  native and the web package are made beside it and take its place together.
 
 In development, run `pnpm build:platform-ui` once and open
 `/?web-ui=nsh`; run it again after a change to the platform UI.

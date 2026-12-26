@@ -4,7 +4,11 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import type { DashboardItem } from '~server/dashboards';
 import type { MobileWidgetState } from './mobile-widget';
-import { MobileWidgetFrame, unitsFromHash } from './mobile-widget';
+import {
+  MobileWidgetFrame,
+  unitsFromHash,
+  useThemeChange,
+} from './mobile-widget';
 import { WIDGET_CHANNEL } from './widget-frame';
 
 // Reports the units it is given and refreshes until told to finish.
@@ -138,4 +142,15 @@ test('reads the units the web view opened the page with', () => {
   expect(unitsFromHash('#w=12&h=100')).toEqual({ w: 12, h: 100 });
   for (const hash of ['', 'w=13&h=2', 'w=4', 'w=1.5&h=2', 'w=4&h=0'])
     expect(unitsFromHash(hash)).toBeNull();
+});
+
+test('hears of a changed theme before there is a widget to run', async () => {
+  const onChange = vi.fn<() => void>();
+  function Page() {
+    useThemeChange(onChange);
+    return null;
+  }
+  await render(<Page />);
+  window.dispatchEvent(new CustomEvent('hatch:widget-theme'));
+  expect(onChange).toHaveBeenCalledOnce();
 });

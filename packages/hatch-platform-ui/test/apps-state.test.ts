@@ -16,6 +16,7 @@ import type {
   AppsClosedEvent,
   AppsClosedReason,
   AppsOpenResponse,
+  AppsRouteEvent,
 } from '../app/host/contract';
 import { UiError } from '../app/core/errors';
 import { createApps } from '../app/screens/apps-state';
@@ -85,6 +86,10 @@ const settle = () => new Promise((done) => setTimeout(done, 0));
  * test queued a held answer, and an instance that lists `listed()`. */
 function screen(listed: () => AppSummary[] = () => [SEEDS]) {
   const opens: string[] = [];
+  /** The route each open named. */
+  const routes: string[] = [];
+  /** Which of them said that the App's home is meant. */
+  const homes: number[] = [];
   const closes: string[] = [];
   const openAnswers: Promise<AppsOpenResponse>[] = [];
   const closeAnswers: Promise<void>[] = [];
@@ -94,9 +99,12 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
   const readAnswers: Promise<AppSummary>[] = [];
   let sessions = 0;
   let ends: (event: AppsClosedEvent) => void = () => undefined;
+  let moves: (event: AppsRouteEvent) => void = () => undefined;
   const apps: HostApps = {
     open(request) {
       opens.push(request.appId);
+      if ('route' in request && routes.push(request.route) && request.home)
+        homes.push(routes.length - 1);
       return (
         openAnswers.shift() ??
         Promise.resolve({
@@ -116,6 +124,10 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
       return () => undefined;
     },
     onNavigate: () => () => undefined,
+    onRoute(listener) {
+      moves = listener;
+      return () => undefined;
+    },
     Surface: () => null,
   };
   const ctx = {
@@ -142,12 +154,16 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
   return {
     state,
     opens,
+    routes,
+    homes,
     closes,
     reads,
     readAnswers,
     openAnswers,
     closeAnswers,
     end,
+    /** The App went to `route` (`apps.route`). */
+    move: (sessionId: string, route: string) => moves({ sessionId, route }),
   };
 }
 
@@ -183,6 +199,203 @@ describe('the Apps screen and its host', () => {
     await settle();
     expect(opens).toEqual(['a1', 'a1']);
     expect(state.sessions().a1).toMatchObject({ kind: 'running' });
+  });
+
+  it('follows an App from page to page, and takes one that runs to another', async () => {
+    const { state, opens, routes, closes, move } = opened();
+    state.open(SEEDS, 'beds/3');
+    await settle();
+    move('s1', 'beds/4');
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/4' });
+    // At once: the address names it before the App says so.
+    const shown = state.showAgain(SEEDS, 'beds/5');
+    await settle();
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/5' });
+    await shown;
+    expect(opens).toEqual(['a1', 'a1']);
+    expect(routes).toEqual(['beds/3', 'beds/5']);
+    expect(closes).toEqual(['s1']);
+  });
+
+  it('takes an App home only where that is asked for', async () => {
+    const { state, routes, homes, openAnswers } = opened();
+    for (let times = 0; times < 3; times += 1)
+      openAnswers.push(
+        Promise.resolve({ sessionId: 's1', presentation: 'external' }),
+      );
+    state.open(SEEDS, 'beds/3');
+    await settle();
+    // No route: wherever it is.
+    expect(state.elsewhere('a1', '')).toBe(false);
+    await state.showAgain(SEEDS);
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/3' });
+    expect(state.elsewhere('a1', '', true)).toBe(true);
+    await state.showAgain(SEEDS, '');
+    expect(state.sessions().a1).toMatchObject({ route: '' });
+    expect(state.elsewhere('a1', '', true)).toBe(false);
+    expect([routes, homes]).toEqual([['beds/3', '', ''], [2]]);
+  });
+
+  it('takes an App to the page asked for last, also while it is on its way to another', async () => {
+    const { state, routes, readAnswers, openAnswers } = opened();
+    const app = { ...UNREAD, id: 'a4' };
+    readAnswers.push(Promise.resolve({ ...app, runtime: 'native' }));
+    state.open(app, 'beds/1');
+    await settle();
+    const session = { sessionId: 's1', presentation: 'external' } as const;
+    const read = () => {
+      const answer = held<AppSummary>();
+      readAnswers.push(answer.promise);
+      return () => answer.resolve({ ...app, runtime: 'native' });
+    };
+
+    // While the App is read: the host never hears of the first.
+    let answered = read();
+    readAnswers.push(Promise.resolve({ ...app, runtime: 'native' }));
+    openAnswers.push(Promise.resolve(session));
+    let shown = state.showAgain(app, 'beds/2');
+    await settle();
+    await expect(state.showAgain(app, 'beds/3')).resolves.toBeNull();
+    answered();
+    await shown;
+    expect(routes).toEqual(['beds/1', 'beds/3']);
+    expect(state.sessions().a4).toMatchObject({ route: 'beds/3' });
+
+    // While the host's answer is out.
+    const answer = held<AppsOpenResponse>();
+    openAnswers.push(answer.promise, Promise.resolve(session));
+    for (let times = 0; times < 2; times += 1)
+      readAnswers.push(Promise.resolve({ ...app, runtime: 'native' }));
+    shown = state.showAgain(app, 'beds/4');
+    await settle();
+    void state.showAgain(app, 'beds/5');
+    void state.showAgain(app, 'beds/6');
+    answer.resolve(session);
+    await shown;
+    expect(routes.slice(2)).toEqual(['beds/4', 'beds/6']);
+    expect(state.sessions().a4).toMatchObject({ route: 'beds/6' });
+
+    // Back to the page it still shows.
+    answered = read();
+    readAnswers.push(Promise.resolve({ ...app, runtime: 'native' }));
+    openAnswers.push(Promise.resolve(session));
+    shown = state.showAgain(app, 'beds/7');
+    await settle();
+    expect(state.elsewhere('a4', 'beds/7')).toBe(false);
+    expect(state.elsewhere('a4', 'beds/6')).toBe(true);
+    void state.showAgain(app, 'beds/6');
+    answered();
+    await shown;
+    expect(routes.at(-1)).toBe('beds/6');
+    expect(state.sessions().a4).toMatchObject({ route: 'beds/6' });
+
+    // Closing the App drops what it was still to be taken to.
+    const last = held<AppsOpenResponse>();
+    openAnswers.push(last.promise);
+    readAnswers.push(Promise.resolve({ ...app, runtime: 'native' }));
+    shown = state.showAgain(app, 'beds/8');
+    await settle();
+    void state.showAgain(app, 'beds/9');
+    await state.close(app);
+    last.resolve(session);
+    await expect(shown).resolves.toBeNull();
+    expect(routes.at(-1)).toBe('beds/8');
+  });
+
+  it('says again where an App is when the host could not take it elsewhere', async () => {
+    const { state, openAnswers, move } = opened();
+    state.open(SEEDS, 'beds/1');
+    await settle();
+    const refused = { error: { code: 'failed', message: '' } } as const;
+
+    openAnswers.push(Promise.resolve(refused));
+    await expect(state.showAgain(SEEDS, 'beds/2')).resolves.toEqual(refused);
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/1' });
+    openAnswers.push(Promise.reject(new Error('The host timed out.')));
+    await expect(state.showAgain(SEEDS, 'beds/2')).rejects.toThrow('timed out');
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/1' });
+    // The same link can be tried again.
+    expect(state.elsewhere('a1', 'beds/2')).toBe(true);
+
+    // What the App itself said meanwhile stands.
+    const answer = held<AppsOpenResponse>();
+    openAnswers.push(answer.promise);
+    const shown = state.showAgain(SEEDS, 'beds/2');
+    await settle();
+    move('s1', 'beds/2');
+    answer.resolve(refused);
+    await shown;
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/2' });
+  });
+
+  it("leaves another App's route to it when a stale Show again names its session", async () => {
+    const other = { ...SEEDS, id: 'a2', slug: 'harvest-log' };
+    const { state, openAnswers } = opened(() => [SEEDS, other]);
+    state.open(SEEDS, 'beds/1');
+    await settle();
+    const answer = held<AppsOpenResponse>();
+    const session = { sessionId: 's9', presentation: 'external' } as const;
+    openAnswers.push(answer.promise, Promise.resolve(session));
+    const shown = state.showAgain(SEEDS, 'beds/2');
+    await settle();
+    await state.close(SEEDS);
+    state.open(other, 'today');
+    await settle();
+    answer.resolve(session);
+    await shown;
+    expect(state.sessions().a2).toMatchObject({
+      sessionId: 's9',
+      route: 'today',
+    });
+  });
+
+  it("leaves another App's route to it when a stale Show again fails", async () => {
+    const other = { ...SEEDS, id: 'a2', slug: 'harvest-log' };
+    const { state, openAnswers } = opened(() => [SEEDS, other]);
+    state.open(SEEDS, 'beds/1');
+    await settle();
+    const answer = held<AppsOpenResponse>();
+    // The host gives the other App the session it had for this one.
+    openAnswers.push(
+      answer.promise,
+      Promise.resolve({ sessionId: 's1', presentation: 'external' }),
+    );
+    const shown = state.showAgain(SEEDS, 'beds/2');
+    await settle();
+    await state.close(SEEDS);
+    state.open(other, 'today');
+    await settle();
+    answer.resolve({ error: { code: 'failed', message: '' } });
+    await shown;
+    expect(state.sessions().a2).toMatchObject({
+      sessionId: 's1',
+      route: 'today',
+    });
+  });
+
+  it('knows where an App is when neither Show again nor its close went through', async () => {
+    const { state, openAnswers, closeAnswers, move } = opened();
+    state.open(SEEDS, 'beds/1');
+    await settle();
+    const fails = async (meanwhile: () => void) => {
+      const answer = held<AppsOpenResponse>();
+      const close = held<void>();
+      openAnswers.push(answer.promise);
+      closeAnswers.push(close.promise);
+      const shown = state.showAgain(SEEDS, 'beds/2');
+      await settle();
+      const closing = state.close(SEEDS);
+      meanwhile();
+      answer.resolve({ error: { code: 'failed', message: '' } });
+      await shown;
+      close.reject(new Error('The host timed out.'));
+      await expect(closing).rejects.toThrow('timed out');
+    };
+    await fails(() => undefined);
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/1' });
+    // What the App itself said meanwhile stands.
+    await fails(() => move('s1', 'beds/7'));
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/7' });
   });
 
   it('asks the host to show an App again once at a time', async () => {

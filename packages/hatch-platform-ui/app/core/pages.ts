@@ -117,6 +117,26 @@ export function pagePlace(value: string, origin: string): PagePlace {
   }
 }
 
+/** The path, query and fragment of an address of the instance, with the fixed
+ * words of a screen's path as links write them (`linkTarget`): the routes
+ * match those in any case, and an id or a slug as it is. */
+export function screenPath(value: string): string {
+  const url = new URL(value);
+  const { pathname, search, hash } = url;
+  const words =
+    pagePlace(value, url.origin) === 'screen' ? segmentsOf(value, url) : null;
+  if (!words) return `${pathname}${search}${hash}`;
+  const first = words[0]?.toLowerCase();
+  const fixed = [0, first === 'app' ? 2 : first === 'notifications' ? 1 : 0];
+  const path = pathname
+    .split('/')
+    .filter(Boolean)
+    .map((segment, index) =>
+      fixed.includes(index) ? words[index].toLowerCase() : segment,
+    );
+  return `/${path.join('/')}${search}${hash}`;
+}
+
 /** Whether `apps.open` may name `path` as a page's first address. */
 export function isPagePath(path: string, origin: string): boolean {
   return (

@@ -573,15 +573,21 @@ export function AppShell(props: AppShellProps): JSX.Element {
     props.defaultValue !== undefined && known(props.defaultValue)
       ? props.defaultValue
       : props.sections.find((section) => !section.disabled)?.id;
+  let followed = false;
+  const follow = (path: string) => {
+    followed = true;
+    const id = sectionOf(path);
+    const target = known(id) ? id : id === '' ? home() : undefined;
+    if (target && target !== selected.get()) selected.set(target);
+  };
   effect(() => {
-    const id = sectionOf(scope.route());
-    untracked(() => {
-      const target = known(id) ? id : id === '' ? home() : undefined;
-      if (target && target !== selected.get()) selected.set(target);
-    });
+    const path = scope.route();
+    untracked(() => follow(path));
   });
-  // The selected section is the address.
+  // The selected section is the address, once the address was followed: the
+  // two effects may run in either order.
   effect(() => {
+    if (!followed) untracked(() => follow(scope.route()));
     const id = selected.get();
     if (id === '' || !scope.active()) return;
     untracked(() => {

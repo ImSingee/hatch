@@ -17,6 +17,7 @@ import {
   readAppsClosed,
   readAppsNavigate,
   readAppsOpen,
+  readAppsRoute,
   readConsentsList,
   readConsentsWithdraw,
   readHello,
@@ -199,7 +200,16 @@ describe('host contract', () => {
       token: 'abc.def',
       user: { id: 'u1', name: 'Avery', email: null },
     });
+    // In a page of the instance the browser holds the session.
+    expect(
+      readSession({
+        origin: 'https://example.test',
+        token: null,
+        user: { id: 'u1', name: 'Avery' },
+      })?.token,
+    ).toBeNull();
     for (const bad of [
+      { origin: 'https://example.test', user: { id: 'u1', name: '' } },
       {
         origin: 'https://example.test/x',
         token: 't',
@@ -376,6 +386,21 @@ describe('host contract', () => {
       { sessionId: 'w1', route: '' },
     ])
       expect(readAppsNavigate(bad)).toBeNull();
+  });
+
+  it('reads where an App is, its home too', () => {
+    for (const route of ['', 'beds/3?a=b%20c'])
+      expect(readAppsRoute({ sessionId: 's1', route })).toEqual({
+        sessionId: 's1',
+        route,
+      });
+    for (const bad of [
+      null,
+      { sessionId: 's1' },
+      { route: 'beds/3' },
+      { sessionId: 's1', route: 'a'.repeat(2049) },
+    ])
+      expect(readAppsRoute(bad)).toBeNull();
   });
 
   it('reads push answers, with codes and permissions to come', () => {

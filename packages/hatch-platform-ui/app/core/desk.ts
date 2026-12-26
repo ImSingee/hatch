@@ -338,14 +338,19 @@ export function readPinned(value: unknown): PinnedApp {
 export function widgetOpenRequest(
   widget: DeskWidget,
   units: WidgetUnits,
+  dashboardId: string,
 ): AppsOpenRequest {
   return {
     appId: widget.appId,
     slug: widget.appSlug,
     name: widget.appName,
-    runtime: 'native',
+    runtime: widget.runtime ?? 'native',
     surface: `widget:${widget.widgetId}`,
     route: '',
-    widget: { instanceId: widget.id, units },
+    widget: {
+      instanceId: widget.id,
+      units,
+      ...(widget.runtime === 'web' ? { dashboardId } : {}),
+    },
   };
 }

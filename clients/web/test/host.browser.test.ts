@@ -6,6 +6,7 @@ import {
   type AppsOpenResponse,
   readAppsAttach,
   readAppsClosed,
+  readAppsRoute,
   readHello,
   readSession,
   readSessionSignOut,
@@ -155,6 +156,8 @@ test('answers the calls its capabilities promise and refuses the rest', () => {
     downloads: [HOST_CALLS.urlOpen],
     language: [HOST_CALLS.languageChanged],
     links: [],
+    'apps.route': [],
+    'widgets.web': [HOST_CALLS.widgetsUnits],
     theme: ['hatch.theme.get', HOST_CALLS.themeChanged],
     widgets: [HOST_CALLS.widgetsUnits, HOST_CALLS.widgetsRefresh],
   };
@@ -401,6 +404,56 @@ test('an App on its way to another site can still be opened at a route', async (
   expect(await open(app('plain', { route: 'notes/1' }))).toBe(sessionId);
 });
 
+test("takes an App's place back from another site, at the route asked for", async () => {
+  const start = () =>
+    vi.waitFor(() => {
+      const port = playerOf('native-app')?.surfacePort;
+      if (!port) throw new Error('The player is not there yet.');
+      port.postMessage({ type: 'started' });
+    });
+  /** Where the App was told to be, or is. */
+  const routeOf = (slug: string) =>
+    slug === 'plain'
+      ? frameOf(slug)!.contentWindow!.location.hash.slice(1)
+      : playerOf(slug)!.received[0].route;
+  for (const slug of ['plain', 'native-app']) {
+    const answer = open(app(slug, { route: 'notes/1' }));
+    if (slug === 'native-app') await start();
+    const sessionId = await answer;
+    const frame = frameOf(slug)!;
+    const loads = () =>
+      new Promise((resolve) => {
+        frame.addEventListener('load', resolve, { once: true });
+      });
+    let loaded = loads();
+    frame.contentWindow!.location.href = 'data:text/html,elsewhere';
+    await loaded;
+    expect(frame.contentDocument).toBeNull();
+    // Shown where it is: nothing else was asked for.
+    expect(await open(app(slug))).toBe(sessionId);
+    await settled();
+    expect(frame.contentDocument).toBeNull();
+    const entries = history.length;
+    loaded = loads();
+    // Also the route it was at.
+    expect(await open(app(slug, { route: 'notes/1' }))).toBe(sessionId);
+    await loaded;
+    expect(frame.contentWindow!.location.pathname).toBe(`/app/${slug}/embed/`);
+    await vi.waitFor(() => expect(routeOf(slug)).toBe('notes/1'));
+    expect(history.length).toBe(entries);
+  }
+  expect(events(HOST_EVENTS.appsClosed)).toEqual([]);
+});
+
+test('takes an App that runs home where that is asked for, else shows it where it is', async () => {
+  const sessionId = await open(app('plain', { route: 'notes/1' }));
+  const { location } = frameOf('plain')!.contentWindow!;
+  await open(app('plain'));
+  expect(location.hash).toBe('#notes/1');
+  expect(await open(app('plain', { home: true }))).toBe(sessionId);
+  expect(location.hash).toBe('');
+});
+
 /** Apps in a browser that loads a frame again when it moves. */
 const reloading = () =>
   createApps({
@@ -411,6 +464,40 @@ const reloading = () =>
     onRefused: () => undefined,
     keepsFrames: false,
   });
+
+test("says where an App went, also with the browser's Back", async () => {
+  const sessionId = await open(app('plain', { route: 'start' }));
+  const win = frameOf('plain')!.contentWindow!;
+  // WebKit's Navigation API says nothing of Back in a frame.
+  win.navigation?.addEventListener(
+    'currententrychange',
+    (event) => {
+      if ((event as { navigationType?: string }).navigationType === 'traverse')
+        event.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
+  const said = () => events(HOST_EVENTS.appsRoute).map(readAppsRoute);
+  win.history.pushState(null, '', '#notes/1?a=b c');
+  await vi.waitFor(() =>
+    expect(said()).toEqual([{ sessionId, route: 'notes/1?a=b%20c' }]),
+  );
+  win.history.back();
+  await vi.waitFor(() =>
+    expect(said().at(-1)).toEqual({ sessionId, route: 'start' }),
+  );
+  // Longer than a link may be: the App stays there, and no link names it.
+  win.location.hash = 'a'.repeat(3000);
+  await vi.waitFor(() =>
+    expect(said().at(-1)).toEqual({ sessionId, route: '' }),
+  );
+  // Taken to a route by the UI, it says nothing the UI does not know.
+  const before = said().length;
+  expect(await open(app('plain', { route: 'notes/2' }))).toBe(sessionId);
+  await vi.waitFor(() => expect(win.location.hash).toBe('#notes/2'));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(said()).toHaveLength(before);
+});
 
 test('a browser that reloads moved frames goes on at the same route', async () => {
   const apps = reloading();
@@ -510,6 +597,25 @@ test.each([true, false])(
     expect(frame.isConnected).toBe(false);
   },
 );
+
+test('a web widget reads the theme again when it changed', async () => {
+  await open(
+    app('plain', {
+      surface: 'widget:clock',
+      widget: { instanceId: 'i1', dashboardId: 'd1', units: { w: 2, h: 1 } },
+    }),
+  );
+  const heard = vi.fn<() => void>();
+  const win = document.querySelector<HTMLIFrameElement>(
+    'iframe[src*="/mobile/widget/"]',
+  )!.contentWindow!;
+  win.addEventListener('hatch:widget-theme', heard);
+  await host.call('hatch.theme.get', {});
+  heard.mockClear();
+  answers['/api/theme/native'] = json({ ...THEME, key: 'k2' });
+  await host.call(HOST_CALLS.themeChanged, {});
+  expect(heard).toHaveBeenCalledOnce();
+});
 
 test('a moved web widget comes back at its size', async () => {
   const apps = reloading();

@@ -122,7 +122,7 @@ type StandIn = {
 
 export function mockHost(harness: Harness, engine: DevEngine): HostApi {
   const listeners = new Set<(session: HostSession) => void>();
-  let session: HostSession =
+  let session: ReturnType<Harness['session']> =
     engine.kind === 'signed' ? harness.session(engine.origin) : null;
   const picker = engine.kind === 'picker';
   /** The harness runs no App engine: it shows an App on the instance's own
@@ -209,6 +209,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
   harness.onStop(() => closeEverySession());
 
   const widgets: HostWidgets = {
+    web: false,
     units(sessionId, units) {
       update(sessionId, { units });
     },
@@ -434,6 +435,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
       onNavigate() {
         return () => undefined;
       },
+      onRoute: null,
       Surface,
     },
     widgets,

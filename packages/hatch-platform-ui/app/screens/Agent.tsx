@@ -103,6 +103,8 @@ export function Agent(props: {
   const shown = onScreen();
   ctx.showsAt(() => {
     const id = openId();
+    if (seeking() !== null || (id === null && unread() !== null))
+      return undefined;
     return id === null ? null : `/agent/${encodeURIComponent(id)}`;
   });
   let readLoaded = false;
@@ -132,6 +134,8 @@ export function Agent(props: {
     if (row) saveRead(markSeen(read(), row.id, row.updatedAt));
   };
 
+  /** How often the list was read. */
+  const listReads = signal(0);
   const refresh = oneAtATime(() =>
     ctx.instance
       .listSessions({ limit: PAGE })
@@ -140,6 +144,7 @@ export function Agent(props: {
         saveRead(withBaseline(read(), page.sessions));
         markOpenSeen();
         loadFailed.set(null);
+        listReads.set(untracked(listReads) + 1);
       })
       .catch((error) => {
         if (!isCancelled(error)) loadFailed.set(error);
@@ -149,7 +154,8 @@ export function Agent(props: {
       }),
   );
 
-  const more = () => {
+  /** `quiet`: nobody asked, so nobody is told that it failed. */
+  const more = (quiet = false) => {
     const cursor = list().nextCursor;
     if (!cursor || loadingMore() || loading()) return;
     loadingMore.set(true);
@@ -162,13 +168,13 @@ export function Agent(props: {
         else stale = true;
       })
       .catch((error) => {
-        if (!isCancelled(error))
+        if (!quiet && !isCancelled(error))
           Toast.error(t('agent.loadFailed'), errorText(error));
       })
       .finally(() => {
         loadingMore.set(false);
         // A refresh moved the list's end meanwhile: read on from there.
-        if (stale) more();
+        if (stale) more(quiet);
       });
   };
 
@@ -193,8 +199,11 @@ export function Agent(props: {
    * the last page the first page is read again, for a chat made since the
    * list was read. A chat on no page (gone, or never this user's) shows the
    * list, with the chat open before closed; so does a page that fails,
-   * once. Any chat the user opens or starts meanwhile ends the search. */
+   * until the list can be read again. Any chat the user opens or starts
+   * meanwhile ends the search. */
   const seeking = signal<string | null>(null);
+  /** The chat that was not found while part of the list could not be read. */
+  const unread = signal<string | null>(null);
   /** Shows a chat, or none. */
   const show = (id: string | null) => {
     // Leaving a chat marks what it showed as read.
@@ -205,22 +214,39 @@ export function Agent(props: {
   /** The user's pick, which wins over a link still looking for its chat. */
   const select = (id: string | null) => {
     seeking.set(null);
+    unread.set(null);
     show(id);
   };
 
-  let askedFrom: string | null = null;
-  /** Which link's search runs: a read again ends only its own search. */
-  let search = 0;
+  /** The search that runs. `askedFrom`: the page it last asked for;
+   * `quiet`: it looks again, which nobody asked for. A read again ends only
+   * its own search. */
+  let search: { askedFrom: string | null; quiet: boolean } = {
+    askedFrom: null,
+    quiet: false,
+  };
   /** Whether this search read the first page again: not yet, reading, or
    * read. */
   const reread = signal<'no' | 'reading' | 'read'>('no');
+  // The list was read: looks again for the chat a failure hid.
+  effect(() => {
+    listReads();
+    const id = untracked(unread);
+    if (id === null) return;
+    search = { askedFrom: null, quiet: true };
+    untracked(() => {
+      reread.set('read');
+      unread.set(null);
+      seeking.set(id);
+    });
+  });
   effect(() => {
     const request = props.opening?.();
     if (!request) return;
     untracked(() => {
-      askedFrom = null;
-      search += 1;
+      search = { askedFrom: null, quiet: false };
       reread.set('no');
+      unread.set(null);
       seeking.set(request.chatId);
       // The Agent's own page, or a chat to start: the list, with no chat
       // open over it. What is typed would go to that one.
@@ -231,25 +257,27 @@ export function Agent(props: {
   });
   effect(() => {
     const id = seeking();
-    const again = reread();
-    if (id === null || loading() || loadingMore() || again === 'reading')
+    const first = reread();
+    if (id === null || loading() || loadingMore() || first === 'reading')
       return;
     const { sessions, nextCursor } = list();
     untracked(() => {
       if (sessions.some((row) => row.id === id)) {
         seeking.set(null);
         show(id);
-      } else if (nextCursor !== null && nextCursor !== askedFrom) {
-        askedFrom = nextCursor;
-        more();
-      } else if (again === 'no') {
+      } else if (nextCursor !== null && nextCursor !== search.askedFrom) {
+        search.askedFrom = nextCursor;
+        more(search.quiet);
+      } else if (first === 'no') {
         reread.set('reading');
         const mine = search;
         void refresh().finally(() => {
           if (mine === search) reread.set('read');
         });
       } else {
-        // Not on any page: the list, not the chat open before.
+        // Not on any page: the list, not the chat open before. A list that
+        // goes on was asked for its next page, which did not come.
+        unread.set(nextCursor !== null || loadFailed() !== null ? id : null);
         seeking.set(null);
         show(null);
       }
@@ -414,7 +442,7 @@ export function Agent(props: {
         getKey={(row) => row.id}
         loading={loading()}
         loadingMore={loadingMore()}
-        onEndReached={more}
+        onEndReached={() => more()}
         selectedKey={selected()}
         onSelect={select}
         empty={
