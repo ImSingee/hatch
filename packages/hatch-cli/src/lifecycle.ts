@@ -264,14 +264,7 @@ export async function runLifecycle(
   if (operation === 'create' || operation === 'clone') {
     const input =
       operation === 'create'
-        ? await readInput(
-            values.file === '-'
-              ? '-'
-              : values.file
-                ? resolve(workdir, String(values.file))
-                : '',
-            signal,
-          )
+        ? await readInput(String(values.file ?? ''), workdir, signal)
         : null;
     if (
       input &&

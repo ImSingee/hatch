@@ -45,6 +45,7 @@ export type TaskCommand = {
   cursor?: string;
   json: boolean;
   timeoutMs: number;
+  workdir: string;
   config?: string;
   profile?: string;
 };
@@ -166,6 +167,7 @@ export function parseTaskCommand(
   )
     throw invalid('Invalid profile name.');
   if (v.config === '') throw invalid('--config must not be empty.');
+  if (v.workdir === '') throw invalid('--workdir must not be empty.');
   return {
     action,
     id: positionals[0] ?? '',
@@ -179,6 +181,7 @@ export function parseTaskCommand(
     cursor: v.cursor,
     json: v.json === true,
     timeoutMs: Math.ceil(seconds * 1000),
+    workdir: v.workdir ?? '.',
     config: v.config,
     profile: v.profile,
   };
@@ -371,6 +374,7 @@ async function requestTask(
         ? command.input.inline
         : ((await readInput(
             command.input.file,
+            command.workdir,
             signal,
             MAX_INPUT_BYTES,
           )) as JsonObject);

@@ -6,7 +6,7 @@ async function stdinInput(bytes: Buffer, split: number) {
   const module = new URL('./input.ts', import.meta.url).href;
   const script = `import {readInput} from ${JSON.stringify(module)};
     process.send({ready:true});
-    try { console.log(JSON.stringify(await readInput('-',new AbortController().signal))); }
+    try { console.log(JSON.stringify(await readInput('-','.',new AbortController().signal))); }
     catch(error){ console.log(JSON.stringify({error:error.code})); process.exitCode=error.exitCode; }`;
   const child = spawn(
     process.execPath,
