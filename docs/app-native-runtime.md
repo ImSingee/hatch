@@ -970,8 +970,9 @@ and `EngineThemes` in the iOS and Android shells do the same:
 - **Changes.** The desktop follows `/api/events`: `theme.updated` with `appId`
   reads that App's theme again; without it, and on `themes.updated`, the
   user's and every running App's, since an App may follow the user's theme in
-  part. A phone follows no events of its own: on `hatch.host.theme.changed` it
-  reads all of them. So does every host when it comes back to the foreground.
+  part. A phone follows no events of its own: on `hatch.host.theme.changed`,
+  which the platform UI posts when the events it follows say so, it reads all of
+  them. So does every host when it comes back to the foreground.
   A session is sent `hatch.theme` only when its App's `key` changed.
 - **Glance widgets and Live Activities** take their colors from
   `ThemeService.GetTheme` with `resolve`, and for an App listed in

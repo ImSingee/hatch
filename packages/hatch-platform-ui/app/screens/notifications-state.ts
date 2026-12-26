@@ -11,12 +11,7 @@
  * Nothing about it is worked out here.
  */
 import { signal, untracked } from 'nsh';
-import {
-  REFUSED_RETRY_MS,
-  UiError,
-  abortError,
-  isCancelled,
-} from '../core/errors';
+import { UiError, abortError, isCancelled } from '../core/errors';
 import { nextMovedMarkers } from '../core/shared/timeline.gen';
 import type { MovedMarker } from '../core/shared/timeline.gen';
 import { readFromState } from '../core/notifications';
@@ -29,15 +24,12 @@ import type {
 import type { ReplyAnswers } from '../core/shared/reply.gen';
 import { oneAtATime } from '../core/promises';
 import type { Ctx } from './ctx';
+import { followPlatform } from './platform-events';
 
 /** Notifications per page, as the phone reads them. */
 export const PAGE = 50;
 /** Older pages a jump to the first unread one loads at most. */
 export const JUMP_PAGES = 20;
-/** The event stream's first wait before it connects again, and its
- * longest. */
-const RETRY_MS = 1_000;
-const MAX_RETRY_MS = 30_000;
 /** The unread marker's first wait before it is asked again after a
  * failed read, and its longest. */
 const MARKER_RETRY_MS = 1_000;
@@ -45,8 +37,6 @@ const MAX_MARKER_RETRY_MS = 30_000;
 /** How many times a jump asks the marker again when its answer names one
  * the stream already knows was deleted (the answer was read before). */
 const DELETED_ASKS = 2;
-/** How often a refused token is checked for the host's replacement. */
-const TOKEN_POLL_MS = 2_000;
 
 /** Where an answer was given, as the instance records it. */
 export type AnswerVia = 'mobile' | 'desktop';
@@ -101,20 +91,6 @@ export function missingFromPage(
         !read.has(item.id) && (last || Date.parse(item.activityAt) > from),
     )
     .map((item) => item.id);
-}
-
-/** Waits `ms`, or less when `signal` aborts. */
-function pause(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    if (signal.aborted) return resolve();
-    const done = () => {
-      clearTimeout(timer);
-      signal.removeEventListener('abort', done);
-      resolve();
-    };
-    const timer = setTimeout(done, ms);
-    signal.addEventListener('abort', done, { once: true });
-  });
 }
 
 export type NotificationsState = ReturnType<typeof createNotifications>;
@@ -492,48 +468,10 @@ export function createNotifications(
     for (const listener of listeners) listener(event);
   };
 
-  /**
-   * Follows the platform events until `stop`: connects again after a
-   * failure, waiting longer each time, and after a refused token only once
-   * the host replaced it. Each connection starts with a `resync`, which
-   * reads everything again.
-   */
-  const follow = (options: { onThemeChanged?: () => void } = {}) => {
-    const controller = new AbortController();
-    const stopped = controller.signal;
-    void (async () => {
-      let wait = RETRY_MS;
-      while (!stopped.aborted) {
-        const token = ctx.token();
-        try {
-          await ctx.instance.followEvents({
-            signal: stopped,
-            onThemeChanged: options.onThemeChanged,
-            onAppsChanged,
-            onEvent: (event) => {
-              wait = RETRY_MS;
-              handle(event);
-            },
-          });
-        } catch (error) {
-          if (stopped.aborted) return;
-          if (error instanceof UiError && error.code === 'unauthenticated') {
-            const refused = Date.now();
-            while (
-              !stopped.aborted &&
-              ctx.token() === token &&
-              Date.now() - refused < REFUSED_RETRY_MS
-            )
-              await pause(TOKEN_POLL_MS, stopped);
-            continue;
-          }
-        }
-        await pause(wait, stopped);
-        wait = Math.min(wait * 2, MAX_RETRY_MS);
-      }
-    })();
-    return () => controller.abort();
-  };
+  /** Follows the platform events until `stop`: each connection starts with a
+   * `resync`, which reads everything again. */
+  const follow = (options: { onThemeChanged?: () => void } = {}) =>
+    followPlatform(ctx, { ...options, onAppsChanged, onEvent: handle });
 
   return {
     via,

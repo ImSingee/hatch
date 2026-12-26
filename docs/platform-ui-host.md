@@ -1736,7 +1736,8 @@ back to the foreground, and sends one that changed). The phone hosts follow no
 events of their own, so there the UI also posts it when the events it follows
 (`/api/events`) say so, and each time it connects to them: a theme picked on
 another device, or on a page over the sections, reaches the status bar and the
-Apps while they are on screen. The answer's `appearance` (`light` or
+Apps while they are on screen. The UI of one App (`hello`'s `app`) follows them
+there for this alone. The answer's `appearance` (`light` or
 `dark`) says how the system draws over the UI: iOS and Android give the status
 bar (Android the navigation bar too) light text on a dark theme, on every
 screen, an App's and a page's too, whatever the device's own appearance.
