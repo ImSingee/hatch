@@ -40,7 +40,10 @@ function capabilityName(capability: string): string {
 const keyOf = (consent: HostConsent) =>
   JSON.stringify([consent.appId, consent.capability]);
 
-export function Permissions(props: { ctx: Ctx; consents: HostConsents }) {
+export function Permissions(props: {
+  ctx: Pick<Ctx, 'instance'>;
+  consents: HostConsents;
+}) {
   const { ctx, consents } = props;
   const controller = new AbortController();
   cleanup(() => controller.abort());

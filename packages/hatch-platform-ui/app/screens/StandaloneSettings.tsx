@@ -13,6 +13,7 @@ import {
   IconExternalLink,
   IconServer,
   IconSettings,
+  IconShield,
   IconUser,
   If,
   List,
@@ -37,6 +38,7 @@ import {
   languagePicker,
 } from './me-parts';
 import { NotificationSettings } from './NotificationSettings';
+import { Permissions } from './Permissions';
 
 /** Who is signed in, for what Settings shows of them. */
 export type SettingsSession = {
@@ -108,7 +110,13 @@ function Settings(props: {
 }) {
   const { host, app, session } = props;
   const address = app.origin.replace(/^https?:\/\//, '');
-  const notifications = signal(false);
+  /** The page over Settings. It stays named as it leaves. */
+  const page = signal<'notifications' | 'permissions'>('notifications');
+  const paged = signal(false);
+  const show = (next: 'notifications' | 'permissions') => {
+    page.set(next);
+    paged.set(true);
+  };
   const languages = session ? languagePicker(session.language) : null;
   const inBrowser = () =>
     void host
@@ -119,18 +127,20 @@ function Settings(props: {
       });
   return (
     <OverPage
-      open={notifications}
-      onBack={() => notifications.set(false)}
-      page={() =>
-        session ? (
+      open={paged}
+      onBack={() => paged.set(false)}
+      page={() => {
+        if (!session) return <></>;
+        const ctx = { ...session, host, showsAt: () => undefined };
+        return page() === 'permissions' && host.consents ? (
+          <Permissions ctx={ctx} consents={host.consents} />
+        ) : (
           <NotificationSettings
-            ctx={{ ...session, host, showsAt: () => undefined }}
+            ctx={ctx}
             note={t('standalone.notificationsNote', { name: app.name })}
           />
-        ) : (
-          <></>
-        )
-      }
+        );
+      }}
     >
       <Page title={t('standalone.settings')} width="narrow">
         <Stack gap="xl" align="stretch">
@@ -161,11 +171,20 @@ function Settings(props: {
           {languages ? (
             <Section title={t('me.preferences')}>
               <List>
-                <ListItem
-                  icon={IconBell}
-                  title={t('me.notifications')}
-                  onPress={() => notifications.set(true)}
-                />
+                {host.push ? (
+                  <ListItem
+                    icon={IconBell}
+                    title={t('me.notifications')}
+                    onPress={() => show('notifications')}
+                  />
+                ) : null}
+                {host.consents ? (
+                  <ListItem
+                    icon={IconShield}
+                    title={t('me.permissions.title')}
+                    onPress={() => show('permissions')}
+                  />
+                ) : null}
                 {languages.item()}
               </List>
               {languages.note()}
