@@ -12,8 +12,9 @@ import org.json.JSONObject
  * (`src/server/apps/native/nsh-config.ts`); a repository test keeps them
  * equal. The grant is exactly these names, then the prefix
  * (`hatch.native.<id>.*`) of each native capability the App holds and what
- * NSH itself guards for it (`nshPermissions`), and nothing else (no network,
- * clipboard, files or URLs). It must always be set: without a grant NSH lets a package do whatever it declares.
+ * NSH itself guards for it (`nshPermissions`), and nothing else: neither
+ * network, nor NSH's own files, clipboard and URLs. An App's own session also
+ * has the calls of `device` (`deviceNames`), which this app answers. It must always be set: without a grant NSH lets a package do whatever it declares.
  */
 object HostCalls {
     val names: List<String> =
@@ -36,6 +37,24 @@ object HostCalls {
     val widgetNames: List<String> = listOf("hatch.widget.refreshable", "hatch.widget.refreshed")
 
     /**
+     * Files, links and the clipboard (`NATIVE_DEVICE_CALLS`): for an App's
+     * own session, and no widget and no engine without a window.
+     */
+    val deviceNames: List<String> = listOf(
+        "hatch.files.pick",
+        "hatch.files.read",
+        "hatch.files.upload",
+        "hatch.files.save",
+        "hatch.files.cancel",
+        "hatch.files.release",
+        "hatch.links.open",
+        "hatch.clipboard.write",
+    )
+
+    /** What `hatch.native.supports` says of them. */
+    internal val deviceFeatures = listOf("files", "links", "clipboard")
+
+    /**
      * What NSH itself guards that a capability brings
      * (`NATIVE_CAPABILITY_NSH_PERMISSIONS` in `src/app-native-config.ts`):
      * the sound of the App's own clips.
@@ -44,10 +63,14 @@ object HostCalls {
 
     /**
      * The capabilities document NSH reads (`setGrantedCapabilities`) for an
-     * App holding `grants`, with the widget calls when it runs a widget.
+     * App holding `grants`, with the widget calls when it runs a widget, and
+     * those of `device` for the App's own session.
      */
-    fun grant(grants: NativeGrants, widget: Boolean = false): String =
-        "{\"host\":[" + (names + (if (widget) widgetNames else emptyList()) + grants.hostPatterns).joinToString(",") { "\"$it\"" } + "]" +
+    fun grant(grants: NativeGrants, widget: Boolean = false, device: Boolean = false): String =
+        "{\"host\":[" +
+            (names + (if (widget) widgetNames else emptyList()) + (if (device) deviceNames else emptyList()) + grants.hostPatterns)
+                .joinToString(",") { "\"$it\"" } +
+            "]" +
             nshPermissions.filterKeys(grants::holds).values.joinToString("") { ",\"$it\":true" } + "}"
 }
 
@@ -63,6 +86,9 @@ object HostEvents {
 
     /** The user refreshed a widget (`{ requestId }`). */
     const val WIDGET_REFRESH = "hatch.widget.refresh"
+
+    /** How far an upload is (`{ transfer, sent, total }`). */
+    const val FILES_PROGRESS = "hatch.files.progress"
 }
 
 /**
@@ -158,16 +184,19 @@ class HostBridge(
     private val capabilityHandlers: Map<String, NativeCapabilityHandler> = emptyMap(),
     /** The device user's say over sensitive capabilities, for this run of the App; without one they are refused. */
     private val consent: NativeConsentGate? = null,
+    /** What does the calls of `device`: in an App's own session only. */
+    private val device: DeviceCallHandler? = null,
 ) {
     /** Native capabilities this shell implements. */
     val offered: Set<String> = offered.filter(NativeCapabilities::isCatalogId).toSet()
 
     /**
-     * Every host call the runtime registers with NSH: the base names, then
-     * each method of every offered capability with a handler.
+     * Every host call the runtime registers with NSH: the base names, those
+     * of `device`, then each method of every offered capability with a handler.
      */
     val hostCalls: List<String> =
         HostCalls.names +
+            (if (device == null) emptyList() else HostCalls.deviceNames) +
             NativeCapabilities.ordered(this.offered).flatMap { id ->
                 capabilityHandlers[id]?.methods.orEmpty().sorted().map { "$NATIVE_PREFIX$id.$it" }
             }
@@ -262,7 +291,13 @@ class HostBridge(
             "hatch.native.supports" -> supports()
             else ->
                 if (name.startsWith(NATIVE_PREFIX)) native(name, input)
-                else refuse("unimplemented", "$name is not a host function.")
+                else if (device != null && name in HostCalls.deviceNames) {
+                    try {
+                        device.call(DeviceCall.plan(name, input))
+                    } catch (refusal: DeviceRefusal) {
+                        refusal.envelope
+                    }
+                } else refuse("unimplemented", "$name is not a host function.")
         }
     }
 
@@ -278,6 +313,7 @@ class HostBridge(
             "offered" to NativeCapabilities.ordered(offered),
             "granted" to NativeCapabilities.ordered(granted),
             "catalogVersion" to NativeCapabilities.catalogVersion,
+            "device" to if (device == null) emptyList() else HostCalls.deviceFeatures,
         )
     }
 

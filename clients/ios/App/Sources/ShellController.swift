@@ -63,8 +63,9 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         self.host = host
         super.init(nibName: nil, bundle: nil)
         carryOverExpoInstances()
-        // What a run that stopped was downloading goes.
+        // What a run that stopped was downloading goes, and what its Apps held.
         _ = downloads
+        try? FileManager.default.removeItem(at: NativeDevice.picked)
         host.shell = self
         announcements = makeAnnouncements()
         network.pathUpdateHandler = { [weak self] path in

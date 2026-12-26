@@ -158,7 +158,8 @@ final class AppLauncher: AppSessionLauncher {
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
                 offered: offered(), shell: shell, report: events.widget,
                 acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
-                media: media, inFront: events.inFront)
+                media: media, inFront: events.inFront,
+                downloads: widget == nil ? downloads : nil)
         } catch let failure as AppOpenFailure {
             throw failure
         } catch {

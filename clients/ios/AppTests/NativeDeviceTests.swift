@@ -1,0 +1,125 @@
+import HatchAppCore
+import HatchShellCore
+import NativeShell
+import UniformTypeIdentifiers
+import XCTest
+
+@testable import Hatch
+
+/// The system's pickers a native App opens, and the files it saves.
+@MainActor
+final class NativeDeviceTests: XCTestCase {
+    override class func setUp() {
+        super.setUp()
+        MainActor.assumeIsolated { ScreenTimeService.awaitAnswer() }
+    }
+
+    private static var root: UIViewController {
+        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first?.rootViewController }.first!
+    }
+    private var picker: UIDocumentPickerViewController? {
+        Self.root.view.window?.topmost as? UIDocumentPickerViewController
+    }
+    private let engine = NshAppView()
+    private let downloads = DownloadsTests.downloads()
+    private lazy var device = NativeDevice(
+        engine: engine, origin: "https://hatch.example", downloads: downloads, unauthorized: {})
+    private let directory = FileManager.default.temporaryDirectory.appendingPathComponent("device-\(UUID().uuidString)")
+
+    override func setUp() async throws { Self.root.view.addSubview(engine) }
+    override func tearDown() async throws {
+        engine.removeFromSuperview()
+        try? FileManager.default.removeItem(at: directory)
+        Self.root.dismiss(animated: false)
+        try await waitUntil { Self.root.presentedViewController == nil }
+    }
+
+    /// What the system hands over: a copy in a place of its own.
+    private func file(_ name: String, _ text: String) throws -> URL {
+        let place = directory.appendingPathComponent("system-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        try Data(text.utf8).write(to: place.appendingPathComponent(name))
+        return place.appendingPathComponent(name)
+    }
+
+    private func close(_ picker: UIDocumentPickerViewController) async throws {
+        picker.dismiss(animated: false)
+        try await waitUntil { Self.root.presentedViewController == nil }
+    }
+
+    func testAnAppPicksOneTimeAfterAnotherAndNothingStaysUpWithoutIt() async throws {
+        let any = DevicePick(photos: false, types: [], multiple: true)
+        let first = Task { try await device.pick(any, into: directory) }
+        try await waitUntil { picker != nil }
+        do {
+            _ = try await device.pick(any, into: directory)
+            XCTFail("a second picker came up")
+        } catch Unpicked.busy {}
+        let up = try XCTUnwrap(picker)
+        up.delegate?.documentPicker?(up, didPickDocumentsAt: [try file("a.csv", "1"), try file("a.csv", "22")])
+        let files = try await first.value
+        XCTAssertEqual(files.map(\.url.lastPathComponent), ["a.csv", "a.csv"])
+        XCTAssertEqual(files.map(\.type), ["text/csv", "text/csv"])
+        XCTAssertEqual(try files.map { try String(contentsOf: $0.url, encoding: .utf8) }, ["1", "22"])
+
+        // At once, while the last one still goes away.
+        up.dismiss(animated: true)
+        let second = Task { try await device.pick(any, into: directory) }
+        try await waitUntil { picker != nil && picker !== up }
+        device.endPick()
+        let none = try await second.value
+        XCTAssertEqual(none.count, 0)
+        try await waitUntil { Self.root.presentedViewController == nil }
+        XCTAssertNil(Self.root.presentedViewController)
+        do {
+            _ = try await device.pick(any, into: directory)
+            XCTFail("an App that ended picks")
+        } catch Unpicked.busy {}
+    }
+
+    func testAnAppHearsWhetherTheUserSavedItsFile() async throws {
+        func save(_ text: String) throws -> (outgoing: any OutgoingFile, saved: Task<Bool, Never>) {
+            let outgoing = try XCTUnwrap(device.beginSave(stop: {}))
+            let file = outgoing.directory.appendingPathComponent("a.txt")
+            try Data(text.utf8).write(to: file)
+            return (outgoing, Task { await device.save(outgoing, file) })
+        }
+        for keeps in [true, false] {
+            let (outgoing, saved) = try save("a")
+            try await waitUntil { picker != nil }
+            // The user is asked: the App takes it back no more.
+            device.endSave(outgoing)
+            let up = try XCTUnwrap(picker)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: outgoing.directory.path))
+            if keeps {
+                up.delegate?.documentPicker?(up, didPickDocumentsAt: [directory])
+            } else {
+                up.delegate?.documentPickerWasCancelled?(up)
+            }
+            let answer = await saved.value
+            XCTAssertEqual(answer, keeps)
+            try await close(up)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: outgoing.directory.path))
+        }
+        // One that waits while the App is not on screen goes with it.
+        engine.isHidden = true
+        let (outgoing, saved) = try save("a")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertNil(picker)
+        device.endSave(outgoing)
+        let answer = await saved.value
+        XCTAssertFalse(answer)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outgoing.directory.path))
+    }
+
+    func testTheSystemsNamesForWhatAnAppTakes() throws {
+        XCTAssertEqual(PickedTypes.types([]), [.data])
+        XCTAssertEqual(PickedTypes.types(["image/*", ".csv", "application/pdf"]), [.image, .commaSeparatedText, .pdf])
+        // An ending nobody registered still shows its files.
+        XCTAssertEqual(PickedTypes.types([".hatchx"]).first?.preferredFilenameExtension, "hatchx")
+        XCTAssertEqual(PickedTypes.representation(["public.heic", "public.jpeg"]), "public.jpeg")
+        XCTAssertEqual(PickedTypes.representation(["com.apple.live-photo-bundle", "public.heic"]), "public.heic")
+        XCTAssertEqual(PickedTypes.representation(["com.apple.quicktime-movie"]), "com.apple.quicktime-movie")
+        XCTAssertNil(PickedTypes.representation(["public.plain-text"]))
+    }
+}

@@ -63,7 +63,7 @@ public protocol DeviceShell: AnyObject {
 @MainActor
 public final class AppDevice: DeviceCallHandler {
     nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "device")
-    nonisolated static let maxPicked = 50
+    nonisolated public static let maxPicked = 50
     nonisolated static let maxHeld = 100
     nonisolated static let maxTransfers = 4
 
@@ -330,6 +330,7 @@ public final class AppDevice: DeviceCallHandler {
         // The App may take it back until the user is asked.
         transfer.onStop = { [shell] in shell.endSave(outgoing) }
         let saved = await shell.save(outgoing, file)
+        transfer.onStop = {}
         if !saved, !byUser, let stopped = transfer.stopped { throw stopped }
         return ["ok": true, "result": saved ? "saved" : "cancelled"]
     }

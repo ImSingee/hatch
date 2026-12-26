@@ -37,6 +37,8 @@ final class NativeAppRunner: ShownRunner {
     /// The background task the open App runs.
     private let task: OpenAppTask
     private let media: MediaCalls?
+    /// Files, links and the clipboard; a widget has none.
+    private let device: AppDevice?
     /// The glance actions the open App runs, and the capabilities they may
     /// come from.
     private let taps: OpenAppTaps
@@ -91,14 +93,16 @@ final class NativeAppRunner: ShownRunner {
     /// call to the backend of an App with a glance capability: the call may
     /// have written a widget or a Live Activity. `tasks` keeps the App's
     /// background tasks; a widget has none. `media` plays its sound and
-    /// video, which it starts while `inFront`.
+    /// video, which it starts while `inFront`. `downloads` takes what the App saves;
+    /// a widget has none.
     init(
         package: NshPackage, running: RunningPackage, app: AppDescription, route: String,
         widget: WidgetSurface? = nil, instance: String, origin: URL, token: String, transport: HTTPTransport,
         accountDirectory: URL, cacheRoot: URL, offered: Set<String>, shell: Shell,
         report: @escaping @MainActor (WidgetReport) -> Void = { _ in },
         acted: @escaping @MainActor () -> Void = {}, tasks: BackgroundTaskCenter? = nil,
-        media: AppMedia? = nil, inFront: @escaping @MainActor () -> Bool = { false }
+        media: AppMedia? = nil, inFront: @escaping @MainActor () -> Bool = { false },
+        downloads: Downloads? = nil
     ) throws {
         let box = TokenBox(token)
         let task = OpenAppTask()
@@ -134,13 +138,23 @@ final class NativeAppRunner: ShownRunner {
         let glance = widget == nil ? offered.intersection([GlanceCenter.widget, GlanceCenter.liveActivity]) : []
         tapCapabilities = glance.filter(app.nativeGrants.holds)
         for capability in glance { handlers[capability] = GlanceTapCalls(capability: capability, open: taps) }
+        let device = downloads.flatMap { [engine] in
+            AppDevice(
+                origin: origin, appId: app.appId, token: token,
+                directory: NativeDevice.picked.appendingPathComponent(UUID().uuidString, isDirectory: true),
+                shell: NativeDevice(
+                    engine: engine, origin: instance, downloads: $0,
+                    // As `Shell` does.
+                    unauthorized: { if box.value != nil, !OpenAppCall.inTask { shell.unauthorized() } }))
+        }
+        self.device = device
         bridge = HostBridge(
             origin: origin, scope: scope, credential: { box.value }, transport: transport, shell: shell,
-            offered: offered.union(handlers.keys), capabilityHandlers: handlers)
+            offered: offered.union(handlers.keys), capabilityHandlers: handlers, device: device)
         shell.runner = self
         let setup = EngineSetup(
             platform: "ios", route: route, packageBuild: build, appId: app.appId, accountDirectory: accountDirectory,
-            cacheRoot: cacheRoot, grants: app.nativeGrants, widget: widget)
+            cacheRoot: cacheRoot, grants: app.nativeGrants, widget: widget, device: device != nil)
         try engine.apply(setup)
         let appId = app.appId
         engine.onError = { message in
@@ -167,7 +181,7 @@ final class NativeAppRunner: ShownRunner {
                     }
                     return await task.call { await bridge.call(name, data) }
                 }
-            } else if name == "hatch.rpc", glances {
+            } else if name == "hatch.rpc" || name == "hatch.files.upload", glances {
                 engine.handle(name) { [weak box] data in
                     await task.call {
                         let answer = await bridge.call(name, data)
@@ -236,6 +250,7 @@ final class NativeAppRunner: ShownRunner {
         for wait in waits.values { wait.cancel() }
         task.end()
         media?.end()
+        device?.end()
         taps.end()
         engine.onError = nil
         engine.removeFromSuperview()

@@ -11,8 +11,9 @@ protocol DownloadPage: AnyObject {
 }
 
 /// The files the user downloads (`docs/platform-ui-host.md`, "Downloads"):
-/// the instance's, which this fetches itself with the session, and those a
-/// web App or a page starts, which WebKit fetches. Each is written to a
+/// the instance's, which this fetches itself with the session, those a web App
+/// or a page starts, which WebKit fetches, and those a native App saves, which
+/// `AppDevice` fetches. Each is written to a
 /// directory of the app's own first; once it is whole, the system asks the
 /// user where it goes. A download that takes longer shows that it runs, and
 /// one that failed says why.
@@ -28,7 +29,7 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
     nonisolated private static let interval: UInt64 = 300_000_000
 
     /// One download, under way or waiting for the user to save it.
-    @MainActor fileprivate final class Item {
+    @MainActor fileprivate final class Item: OutgoingFile {
         let origin: String
         /// Started it, if one did; gone once its App closed.
         weak var page: DownloadPage?
@@ -40,6 +41,8 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
         let directory: URL
         var file: URL?
         var stop: () -> Void = {}
+        /// Hears once whether the user saved it.
+        var saved: ((Bool) -> Void)?
         init(origin: String, page: DownloadPage?, directory: URL) {
             self.origin = origin
             self.page = page
@@ -185,6 +188,33 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
         if let item = ended(download) { failed(item, item.file?.lastPathComponent, error.localizedDescription) }
     }
 
+    // MARK: - What a native App saves
+
+    /// A file `page`, an App of `origin`, has on its way; `stop` runs when the
+    /// user stops it. The App hears of it and tells its user itself.
+    func hand(from origin: String, for page: DownloadPage, stop: @escaping () -> Void) -> (any OutgoingFile)? {
+        let item = begin(origin, for: page)
+        item?.stop = stop
+        return item
+    }
+
+    /// Asks the user where `file` goes; whether they saved it.
+    func save(_ outgoing: any OutgoingFile, _ file: URL) async -> Bool {
+        guard let item = outgoing as? Item, running.contains(where: { $0 === item }) else { return false }
+        return await withCheckedContinuation { answer in
+            item.saved = { answer.resume(returning: $0) }
+            finished(item, file)
+        }
+    }
+
+    /// Nothing comes of it, unless the user is asked already.
+    func drop(_ outgoing: any OutgoingFile) {
+        guard let item = (running + ready).first(where: { $0 === outgoing }) else { return }
+        item.stop = {}
+        discard([item])
+        settle()
+    }
+
     // MARK: - Under way
 
     private func begin(_ origin: String, for page: DownloadPage?) -> Item? {
@@ -272,6 +302,8 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
         ready.removeAll { item in items.contains { $0 === item } }
         for item in items {
             item.stop()
+            item.saved?(false)
+            item.saved = nil
             try? FileManager.default.removeItem(at: item.directory)
         }
     }
@@ -359,17 +391,22 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
     }
 
     func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-        saved(controller)
+        saved(controller, by: true)
     }
 
     func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
         if let saving, saving.picker === controller { dropWaiting(with: saving.items) }
-        saved(controller)
+        saved(controller, by: false)
     }
 
-    private func saved(_ picker: UIDocumentPickerViewController) {
+    private func saved(_ picker: UIDocumentPickerViewController, by user: Bool) {
         guard let saving, saving.picker === picker else { return }
         self.saving = nil
+        for item in saving.items {
+            item.stop = {}
+            item.saved?(user)
+            item.saved = nil
+        }
         discard(saving.items)
         settle()
     }

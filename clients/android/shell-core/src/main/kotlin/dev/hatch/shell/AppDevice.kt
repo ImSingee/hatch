@@ -1,0 +1,402 @@
+package dev.hatch.shell
+
+import dev.hatch.app.core.DeviceCall
+import dev.hatch.app.core.DeviceCallHandler
+import dev.hatch.app.core.DevicePick
+import dev.hatch.app.core.DeviceRefusal
+import dev.hatch.app.core.HostBridge
+import dev.hatch.app.core.HostEvents
+import dev.hatch.app.core.HttpCancellation
+import dev.hatch.app.core.WebhookAddress
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.net.HttpRetryException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.Base64
+import java.util.UUID
+import kotlin.concurrent.thread
+
+/** A file the user picked: where it is only the device knows. */
+interface PickedFile {
+    val name: String
+
+    /** Its media type, empty when nobody knows. */
+    val type: String
+    val size: Long
+
+    /** Throws when it is gone. */
+    fun open(): InputStream
+
+    /** The App holds it no more. */
+    fun release()
+}
+
+/** Where a file for the user got to. */
+sealed interface SavedFile {
+    data object Saved : SavedFile
+
+    /** The user stopped it, or picked no place. */
+    data object Cancelled : SavedFile
+
+    /** Nothing was there to save: the fetch said why. */
+    data object Nothing : SavedFile
+
+    data class Failed(val why: String) : SavedFile
+}
+
+/** What [AppDevice] has the app do on screen. Called off the main thread; the calls that wait for the user block. */
+interface DeviceShell {
+    /** Whether the user sees the App now. */
+    val isOnScreen: Boolean
+
+    /** Has the user pick; nothing when they changed their mind, or once [session] ended. */
+    fun pick(pick: DevicePick, session: HttpCancellation): List<PickedFile>
+
+    /** Whether something on the device opened it. */
+    fun open(url: String): Boolean
+
+    fun copy(text: String)
+
+    /**
+     * Runs [fetch], showing that a file is on its way, and asks the user where
+     * goes what it wrote into the directory it is given. The user, or [given]
+     * up, ends it until they are asked.
+     */
+    fun save(given: HttpCancellation, fetch: (File, HttpCancellation) -> File?): SavedFile
+
+    fun send(event: String, data: Map<String, Any?>)
+
+    /** The instance answered 401. */
+    fun unauthorized()
+}
+
+/**
+ * The calls of `device` for one App session
+ * (`docs/app-native-runtime.md`, "Files, links and the clipboard").
+ *
+ * The App sees no more than it needs: an id for a file the user picked, never
+ * its address; no way to name an address outside its own webhook; and nothing
+ * of what is on the clipboard. What an App holds and moves is its session's,
+ * and goes with it.
+ */
+class AppDevice(private val origin: String, private val appId: String, private val token: String, private val shell: DeviceShell) :
+    DeviceCallHandler {
+    /** An upload or a save under way. */
+    private class Transfer {
+        val cancellation = HttpCancellation()
+
+        /** Why it stops, once it does. */
+        @Volatile var stopped: DeviceRefusal? = null
+
+        fun stop(why: DeviceRefusal) {
+            synchronized(this) { if (stopped == null) stopped = why }
+            cancellation.cancel()
+        }
+    }
+
+    private val session = HttpCancellation()
+    private val files = mutableMapOf<String, PickedFile>()
+    private val transfers = mutableMapOf<String, Transfer>()
+
+    override fun call(call: DeviceCall): Map<String, Any?> {
+        if (session.isCancelled) return over().envelope
+        return try {
+            answer(call)
+        } catch (refusal: DeviceRefusal) {
+            refusal.envelope
+        } catch (error: Exception) {
+            // A provider of another app may throw anything.
+            HostBridge.refuse("failed", error.toString())
+        }
+    }
+
+    /** The session ended: nothing goes on, and no copy stays. */
+    fun end() {
+        session.cancel()
+        val (held, moving) =
+            synchronized(files) { (files.values.toList() to transfers.values.toList()).also { files.clear() } }
+        moving.forEach { it.stop(over()) }
+        held.forEach(PickedFile::release)
+    }
+
+    private fun over() = DeviceRefusal("unavailable", "The App stopped.")
+
+    private fun answer(call: DeviceCall): Map<String, Any?> {
+        when (call) {
+            is DeviceCall.Pick -> return mapOf("ok" to true, "files" to pick(call.pick))
+            is DeviceCall.Read -> return mapOf("ok" to true, "content" to read(held(call.id)))
+            is DeviceCall.Upload -> {
+                val url = webhook(call.path)
+                val file = held(call.id)
+                return transferred(call.transfer) { upload(call.transfer, file, url, call.method, it) }
+            }
+            is DeviceCall.SaveFrom -> {
+                val url = webhook(call.path)
+                shown()
+                return transferred(call.transfer) { transfer -> save(transfer) { directory, by -> fetch(url, call.name, directory, by) } }
+            }
+            is DeviceCall.SaveContent -> {
+                shown()
+                return transferred(call.transfer) { transfer ->
+                    save(transfer) { directory, _ ->
+                        Fetched(File(directory, DownloadFile.name(call.name)).apply { writeBytes(call.content) })
+                    }
+                }
+            }
+            is DeviceCall.Cancel ->
+                synchronized(files) { transfers[call.transfer] }?.stop(DeviceRefusal("cancelled", "The App cancelled this."))
+            is DeviceCall.Release -> synchronized(files) { call.ids.mapNotNull(files::remove) }.forEach(PickedFile::release)
+            is DeviceCall.Open -> {
+                shown()
+                if (!shell.open(call.url)) throw DeviceRefusal("no_handler", "Nothing on this device opens this link.")
+            }
+            is DeviceCall.Copy -> {
+                shown()
+                shell.copy(call.text)
+            }
+        }
+        return mapOf("ok" to true)
+    }
+
+    private fun shown() {
+        if (!shell.isOnScreen) throw DeviceRefusal("not_in_front", "The App is not on screen.")
+    }
+
+    private fun held(id: String): PickedFile =
+        synchronized(files) { files[id] } ?: throw DeviceRefusal("file_gone", "The App does not hold this file.")
+
+    private fun gone(file: PickedFile) = DeviceRefusal("file_gone", "${file.name} can no longer be read.")
+
+    private fun webhook(path: String): String =
+        WebhookAddress.of(origin, appId, path)
+            ?: throw DeviceRefusal(
+                "not_allowed",
+                "A file goes to and comes from a path of the App's own webhook only, such as /photos. Refused: ${path.take(200)}",
+            )
+
+    // Files the user picks
+
+    private fun pick(pick: DevicePick): List<Map<String, Any?>> {
+        shown()
+        val picked = shell.pick(pick, session)
+        val ids =
+            synchronized(files) {
+                if (!session.isCancelled && picked.size <= MAX_PICKED && files.size + picked.size <= MAX_HELD) {
+                    picked.map { file -> UUID.randomUUID().toString().also { files[it] = file } }
+                } else null
+            }
+        if (ids != null) return picked.zip(ids) { file, id -> mapOf("id" to id, "name" to file.name, "size" to file.size, "type" to file.type) }
+        picked.forEach(PickedFile::release)
+        throw if (session.isCancelled) over()
+        else DeviceRefusal("too_many", "At most $MAX_PICKED files at once and $MAX_HELD held: release() those that are done.")
+    }
+
+    private fun read(file: PickedFile): String {
+        val tooLarge = DeviceRefusal("too_large", "An App reads at most 8 MiB of a file. Larger ones go to its backend with upload().")
+        if (file.size > DeviceCall.MAX_CONTENT) throw tooLarge
+        val content =
+            try {
+                file.open().use { it.upTo(DeviceCall.MAX_CONTENT) }
+            } catch (_: Exception) {
+                throw gone(file)
+            }
+        // It may have grown since.
+        return Base64.getEncoder().encodeToString(content ?: throw tooLarge)
+    }
+
+    // Transfers
+
+    private fun transferred(id: String, work: (Transfer) -> Map<String, Any?>): Map<String, Any?> {
+        val transfer = Transfer()
+        synchronized(files) {
+            if (session.isCancelled) throw over()
+            if (id in transfers) throw DeviceRefusal("invalid_argument", "A transfer needs an id of its own.")
+            if (transfers.size >= MAX_TRANSFERS) throw DeviceRefusal("too_many", "At most $MAX_TRANSFERS files at a time.")
+            transfers[id] = transfer
+        }
+        try {
+            return work(transfer)
+        } catch (error: Exception) {
+            throw transfer.stopped ?: error
+        } finally {
+            synchronized(files) { transfers.remove(id) }
+        }
+    }
+
+    private fun upload(id: String, file: PickedFile, url: String, method: String, transfer: Transfer): Map<String, Any?> {
+        val content =
+            try {
+                file.open()
+            } catch (_: Exception) {
+                throw gone(file)
+            }
+        content.use {
+            return ask(url, method, transfer.cancellation) { connection ->
+                connection.doOutput = true
+                connection.setRequestProperty("x-hatch-body", "streamed")
+                connection.setRequestProperty("Content-Type", file.type.ifEmpty { "application/octet-stream" })
+                connection.setFixedLengthStreamingMode(file.size)
+                try {
+                    send(content, file, connection, transfer) { sent ->
+                        shell.send(HostEvents.FILES_PROGRESS, mapOf("transfer" to id, "sent" to sent, "total" to file.size))
+                    }
+                } catch (error: IOException) {
+                    // A backend may refuse a file before it has all of it.
+                    if (transfer.stopped != null || runCatching { connection.responseCode }.getOrDefault(-1) < 400) throw error
+                }
+                judged(connection)
+            }
+        }
+    }
+
+    /** Writes [file] as the request's body. */
+    private fun send(content: InputStream, file: PickedFile, connection: HttpURLConnection, transfer: Transfer, progress: (Long) -> Unit) {
+        val buffer = ByteArray(64 * 1024)
+        var sent = 0L
+        var told = System.nanoTime() - PROGRESS_NANOS
+        connection.outputStream.use { out ->
+            while (sent < file.size) {
+                val count =
+                    try {
+                        content.read(buffer, 0, minOf(buffer.size.toLong(), file.size - sent).toInt())
+                    } catch (_: IOException) {
+                        -1
+                    }
+                // Shorter than it was when the user picked it.
+                if (count <= 0) throw gone(file)
+                out.write(buffer, 0, count)
+                sent += count
+                val now = System.nanoTime()
+                if (transfer.stopped == null && (sent == file.size || now - told >= PROGRESS_NANOS)) {
+                    told = now
+                    progress(sent)
+                }
+            }
+        }
+    }
+
+    /** What a save's fetch came to: a file, or what the backend answered instead. */
+    private class Fetched(val file: File?, val answer: Map<String, Any?>? = null)
+
+    private fun save(transfer: Transfer, fetch: (File, HttpCancellation) -> Fetched): Map<String, Any?> {
+        var answer: Map<String, Any?>? = null
+        var failure: Exception? = null
+        val saved =
+            shell.save(transfer.cancellation) { directory, by ->
+                try {
+                    fetch(directory, by).also { answer = it.answer }.file
+                } catch (error: Exception) {
+                    failure = error.takeIf { !by.isCancelled }
+                    null
+                }
+            }
+        if (saved == SavedFile.Saved) return mapOf("ok" to true, "result" to "saved")
+        transfer.stopped?.let { throw it }
+        failure?.let {
+            throw it as? DeviceRefusal ?: DeviceRefusal("failed", "The file could not be saved: ${it.message}")
+        }
+        if (saved is SavedFile.Failed) throw DeviceRefusal("failed", saved.why)
+        return answer ?: mapOf("ok" to true, "result" to "cancelled")
+    }
+
+    private fun fetch(url: String, named: String?, directory: File, by: HttpCancellation): Fetched =
+        ask(url, "GET", by) { connection ->
+            if (connection.responseCode !in 200..299) return@ask Fetched(null, judged(connection))
+            val name = named ?: connection.getHeaderField("Content-Disposition")?.let(DownloadFile::suggested) ?: DownloadFile.nameIn(url)
+            val file = File(directory, DownloadFile.name(name.orEmpty()))
+            val from = connection.inputStream
+            val written =
+                file.outputStream().use { out ->
+                    val buffer = ByteArray(64 * 1024)
+                    var total = 0L
+                    while (true) {
+                        val count =
+                            try {
+                                from.read(buffer)
+                            } catch (error: IOException) {
+                                throw unanswered(error)
+                            }
+                        if (count < 0) break
+                        out.write(buffer, 0, count)
+                        total += count
+                    }
+                    total
+                }
+            val length = connection.contentLengthLong
+            if (length >= 0 && written != length) throw unanswered(IOException("it ended early"))
+            Fetched(file)
+        }
+
+    /** What the backend said, for the App to judge. */
+    private fun judged(connection: HttpURLConnection): Map<String, Any?> {
+        val status =
+            try {
+                connection.responseCode
+            } catch (retry: HttpRetryException) {
+                // Java's own connection keeps what a 401 says of a streamed body to itself.
+                if (retry.responseCode() == 401) shell.unauthorized()
+                return mapOf("ok" to true, "status" to retry.responseCode(), "type" to "", "body" to "")
+            }
+        if (status in 300..399) throw DeviceRefusal("not_allowed", "The backend answered with a redirect.")
+        if (status == 401) shell.unauthorized()
+        val body = (if (status >= 400) connection.errorStream else connection.inputStream)?.use { it.upTo(MAX_ANSWER) ?: throw TOO_LONG }
+        return mapOf("ok" to true, "status" to status, "type" to connection.contentType.orEmpty(), "body" to String(body ?: ByteArray(0)))
+    }
+
+    /** One request to the App's webhook. It follows no redirect, so the token stays with the address it is meant for. */
+    private fun <T> ask(url: String, method: String, cancellation: HttpCancellation, use: (HttpURLConnection) -> T): T {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.requestMethod = method
+        connection.instanceFollowRedirects = false
+        connection.useCaches = false
+        connection.connectTimeout = CONNECT_MILLIS
+        connection.readTimeout = SILENCE_MILLIS
+        // Its length says whether it came whole.
+        connection.setRequestProperty("Accept-Encoding", "identity")
+        connection.setRequestProperty("Authorization", "Bearer $token")
+        // The cancel may come from the main thread, which must not do network I/O.
+        val forget = cancellation.onCancel { thread { connection.disconnect() } }
+        try {
+            if (cancellation.isCancelled) throw IOException("Given up.")
+            val result = use(connection)
+            // A body the close cut short can end as if it were whole.
+            if (cancellation.isCancelled) throw IOException("Given up.")
+            return result
+        } catch (error: IOException) {
+            throw unanswered(error)
+        } finally {
+            forget()
+            connection.disconnect()
+        }
+    }
+
+    private fun unanswered(error: IOException) = DeviceRefusal("unavailable", "No answer from the instance: ${error.message}")
+
+    /** All of the stream, or null when it holds more than [most] bytes. */
+    private fun InputStream.upTo(most: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val count = read(buffer)
+            if (count < 0) return out.toByteArray()
+            out.write(buffer, 0, count)
+            if (out.size() > most) return null
+        }
+    }
+
+    companion object {
+        const val MAX_PICKED = 50
+        const val MAX_HELD = 100
+        const val MAX_TRANSFERS = 4
+        private const val MAX_ANSWER = 1024 * 1024
+        private const val PROGRESS_NANOS = 250_000_000L
+        private const val CONNECT_MILLIS = 30_000
+
+        /** The platform gives up on a silent backend after five minutes. */
+        private const val SILENCE_MILLIS = 6 * 60 * 1000
+        private val TOO_LONG
+            get() = DeviceRefusal("failed", "The backend answered with more than 1 MiB.")
+    }
+}
