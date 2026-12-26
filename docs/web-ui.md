@@ -3,16 +3,13 @@
 An instance serves two web UIs at the same addresses, over the same server,
 data and session:
 
-> Do not choose the NSH UI yet: until it can use the browser's session (phase
-> 11.1b), `HATCH_WEB_UI=nsh` and `?web-ui=nsh` end at "Could not start".
-> `?web-ui=react` leads back.
-
 - **React** (`src/`), the default;
 - **NSH**: the platform UI of the native apps (`packages/hatch-platform-ui`)
   in NSH's web player, with the page host of `clients/web`.
 
-> The NSH web UI is not finished. The platform UI does not take the browser's
-> session (`token: null`) yet, so for now its page starts and cannot sign in.
+> Do not choose the NSH web UI yet. The platform UI does not take the browser's
+> session (`token: null`), so `HATCH_WEB_UI=nsh` and `?web-ui=nsh` end at
+> "Could not start". `?web-ui=react` leads back.
 
 ## Which one a browser gets
 
