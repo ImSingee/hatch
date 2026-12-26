@@ -1,0 +1,269 @@
+/**
+ * Finding and selecting in a chat of which the page holds a few rows, as
+ * NSH's list keeps them: a stand-in list draws the rows the test names.
+ */
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { createChatText } from '../src/chat/text';
+import type { NativeComponentView } from '../src/player';
+
+const KEYS = Array.from({ length: 30 }, (_, at) => `m${at}`);
+const TEXTS = Object.fromEntries(KEYS.map((key) => [key, `text of ${key}`]));
+
+let list: HTMLElement;
+let field: HTMLTextAreaElement;
+let view: NativeComponentView;
+let revealed: string[];
+
+const frame = () =>
+  new Promise<void>((done) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => done())),
+  );
+
+/** The list with the rows `first` to `last` in the page. */
+async function draw(first: number, last: number) {
+  list.replaceChildren(
+    ...KEYS.slice(first, last + 1).map((key) => {
+      const row = document.createElement('div');
+      row.dataset.testid = `chat-1/${key}`;
+      row.style.height = '40px';
+      row.append(
+        Object.assign(document.createElement('span'), {
+          textContent: TEXTS[key],
+        }),
+      );
+      return row;
+    }),
+  );
+  await frame();
+}
+
+const copies = (place: string) =>
+  [...document.querySelectorAll(`[data-chat-text="${place}"] > *`)].map(
+    (copy) => copy.textContent,
+  );
+const rowOf = (key: string) =>
+  list.querySelector<HTMLElement>(`[data-testid="chat-1/${key}"] span`)!;
+
+/** A mouse at the start (or the end) of a row's text. */
+function mouse(
+  type: string,
+  key: string,
+  side: 'start' | 'end' = 'start',
+  more: PointerEventInit = {},
+) {
+  const box = rowOf(key).getBoundingClientRect();
+  const x = side === 'start' ? box.left + 1 : box.right - 1;
+  const y = (box.top + box.bottom) / 2;
+  document.elementFromPoint(x, y)?.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      pointerType: 'mouse',
+      clientX: x,
+      clientY: y,
+      ...more,
+    }),
+  );
+}
+
+/** What Copy puts on the clipboard; `null` where the browser's stands. */
+function copied(): string | null {
+  const event = new ClipboardEvent('copy', {
+    clipboardData: new DataTransfer(),
+    bubbles: true,
+    cancelable: true,
+  });
+  document.body.dispatchEvent(event);
+  return event.defaultPrevented
+    ? event.clipboardData!.getData('text/plain')
+    : null;
+}
+
+function selectAll() {
+  const event = new KeyboardEvent('keydown', {
+    key: 'a',
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  (document.activeElement ?? document.body).dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+function start() {
+  view = createChatText({
+    emit: (_name, key) => void revealed.push(key as string),
+  });
+  view.setProp('rows', 'chat-1');
+  view.setProp('keys', KEYS);
+  view.setProp('texts', TEXTS);
+}
+
+beforeEach(async () => {
+  revealed = [];
+  list = document.createElement('div');
+  list.setAttribute('role', 'list');
+  Object.assign(list.style, { height: '400px', overflow: 'auto' });
+  field = document.createElement('textarea');
+  document.body.append(list, field);
+  start();
+  await draw(10, 14);
+});
+
+afterEach(() => {
+  view.destroy?.();
+  vi.unstubAllGlobals();
+  document.body.replaceChildren();
+});
+
+test('the browser finds the messages without a row, in the order of the chat', async () => {
+  expect(copies('above')).toEqual(KEYS.slice(0, 10).map((key) => TEXTS[key]));
+  expect(copies('below')).toEqual(KEYS.slice(15).map((key) => TEXTS[key]));
+  expect(document.body.firstElementChild).toBe(
+    document.querySelector('[data-chat-text="above"]'),
+  );
+  await draw(3, 5);
+  expect(copies('above')).toHaveLength(3);
+  expect(copies('below')).toHaveLength(24);
+  // What an answer adds as it comes.
+  view.setProp('live', { m29: 'text of m29 and more' });
+  await frame();
+  expect(copies('below').at(-1)).toBe('text of m29 and more');
+
+  // Another screen covers the chat: its text is not to be met there.
+  list.style.visibility = 'hidden';
+  await vi.waitFor(() =>
+    expect([...copies('above'), ...copies('below')]).toEqual([]),
+  );
+  list.style.visibility = '';
+  await vi.waitFor(() => expect(copies('above')).toHaveLength(3));
+
+  view.destroy?.();
+  expect(document.querySelector('[data-chat-text]')).toBeNull();
+});
+
+test('a match in such a message has the chat show it', async () => {
+  const copy = [
+    ...document.querySelectorAll('[data-chat-text="above"] > *'),
+  ][2]!;
+  copy.dispatchEvent(new Event('beforematch', { bubbles: true }));
+  await vi.waitFor(() => expect(revealed.length).toBeGreaterThan(1));
+  expect(new Set(revealed)).toEqual(new Set(['m2']));
+  await draw(2, 6);
+  // The next find goes on from the message.
+  await vi.waitFor(() =>
+    expect(rowOf('m2').contains(getSelection()!.anchorNode)).toBe(true),
+  );
+  const asked = revealed.length;
+  await new Promise((done) => setTimeout(done, 300));
+  expect(revealed).toHaveLength(asked);
+});
+
+test('a drag keeps its start when that row leaves the page', async () => {
+  mouse('pointerdown', 'm13');
+  await draw(4, 8);
+  mouse('pointermove', 'm5', 'end');
+  await frame();
+  expect(CSS.highlights.get('hatch-chat')!.size).toBe(4);
+  mouse('pointerup', 'm5', 'end');
+  const text = copied()!;
+  // Both ends lie at the edge of their message.
+  expect(text.split('\n\n')).toEqual(
+    KEYS.slice(6, 13).map((key) => TEXTS[key]),
+  );
+  // The pointer has moved on without its button: the selection stands.
+  mouse('pointermove', 'm8');
+  await frame();
+  expect(copied()).toBe(text);
+
+  // Shift and a click move the end; a click elsewhere ends it.
+  mouse('pointerdown', 'm8', 'start', { shiftKey: true });
+  expect(copied()!.split('\n\n')).toEqual(
+    KEYS.slice(8, 13).map((key) => TEXTS[key]),
+  );
+  mouse('pointerdown', 'm8');
+  mouse('pointerup', 'm8');
+  await frame();
+  expect(copied()).toBeNull();
+  expect(CSS.highlights.get('hatch-chat')!.size).toBe(0);
+});
+
+test('an end is cut from the message’s own text, its lines with it', async () => {
+  const lines = ['Steps', '1.', 'Read the lease', 'let a = 1;', 'b();'];
+  const said = 'Steps\n\n1. Read the lease\n\nlet a = 1;\nb();';
+  const lay = (key: string) =>
+    rowOf(key).parentElement!.replaceChildren(
+      ...lines.map((text) => {
+        const line = document.createElement('div');
+        line.append(
+          Object.assign(document.createElement('span'), { textContent: text }),
+        );
+        return line;
+      }),
+    );
+  view.setProp('texts', { ...TEXTS, m11: said });
+  lay('m11');
+  await frame();
+  mouse('pointerdown', 'm11');
+  mouse('pointermove', 'm12', 'end');
+  mouse('pointerup', 'm12', 'end');
+  expect(copied()).toBe(`${said}\n\n${TEXTS.m12}`);
+  // The row is ahead of what was said of it, as while it grows.
+  view.setProp('texts', { ...TEXTS, m11: 'Steps' });
+  await frame();
+  mouse('pointerdown', 'm11');
+  mouse('pointermove', 'm12', 'end');
+  mouse('pointerup', 'm12', 'end');
+  expect(copied()).toBe(`${lines.join('\n')}\n\n${TEXTS.m12}`);
+});
+
+test('within one message, and with a finger, the browser selects', async () => {
+  mouse('pointerdown', 'm11');
+  mouse('pointermove', 'm11', 'end');
+  mouse('pointerup', 'm11', 'end');
+  expect(copied()).toBeNull();
+  mouse('pointerdown', 'm11', 'start', { pointerType: 'touch' });
+  mouse('pointermove', 'm13', 'end', { pointerType: 'touch' });
+  expect(copied()).toBeNull();
+});
+
+test('select all takes the chat after a press in it, and a field its own', async () => {
+  expect(selectAll()).toBe(false);
+  mouse('pointerdown', 'm12');
+  mouse('pointerup', 'm12');
+  expect(selectAll()).toBe(true);
+  expect(copied()).toBe(KEYS.map((key) => TEXTS[key]).join('\n\n'));
+  field.focus();
+  expect(copied()).toBeNull();
+  expect(selectAll()).toBe(false);
+});
+
+test('a press on something over the messages starts no selection', async () => {
+  const menu = document.createElement('div');
+  menu.textContent = 'A menu';
+  const box = list.getBoundingClientRect();
+  Object.assign(menu.style, {
+    position: 'fixed',
+    left: `${box.left}px`,
+    top: `${box.top}px`,
+    width: '300px',
+    height: '100px',
+  });
+  document.body.append(menu);
+  mouse('pointerdown', 'm10');
+  menu.remove();
+  mouse('pointermove', 'm13');
+  mouse('pointerup', 'm13');
+  expect(copied()).toBeNull();
+});
+
+test('an older browser keeps its own ways', async () => {
+  view.destroy?.();
+  vi.stubGlobal('Highlight', undefined);
+  start();
+  await draw(10, 14);
+  mouse('pointerdown', 'm11');
+  mouse('pointermove', 'm13', 'end');
+  mouse('pointerup', 'm13', 'end');
+  expect(copied()).toBeNull();
+  expect(copies('above')).toHaveLength(10);
+});

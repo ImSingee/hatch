@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
+  APP_SURFACE_COMPONENT,
   GRANTED_HOST_CALLS,
   HOST_CALLS,
   HOST_EVENTS,
@@ -103,8 +104,9 @@ beforeEach(() => {
   host = createHost(
     {
       hostEvent: (name, payload) => void sent.push({ name, payload }),
-      registerComponent(_name, factory) {
-        view = factory;
+      registerComponent(name, factory) {
+        if (name === APP_SURFACE_COMPONENT)
+          view = () => factory({ emit: () => undefined });
       },
     },
     (address) => void left.push(address),
@@ -152,6 +154,7 @@ test('answers the calls its capabilities promise and refuses the rest', () => {
   // What `hello` promises, as the UI reads it, is there to call.
   const { capabilities } = readHello(host.call(HOST_CALLS.hello, null));
   const promised: Record<string, string[]> = {
+    'chat.text': [],
     downloads: [HOST_CALLS.urlOpen],
     language: [HOST_CALLS.languageChanged],
     links: [],

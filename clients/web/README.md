@@ -55,6 +55,14 @@ that `nsh package --target web` reads.
   Browsers open a tab only while a press is fresh: otherwise the answer is
   `opened: false`. The address this page itself was loaded from is never
   loaded again, which would not end.
+- **Finding and selecting in a chat** (`src/chat/`). The page holds only the
+  messages near the screen. The others lie in it as text with
+  `hidden="until-found"`, which "Find in page" meets and a screen reader does
+  not read; the chat then scrolls to the message (Chrome 102, Firefox 139,
+  Safari 26.2; older ones find what is on screen). A selection over several
+  messages is the host's own (`CSS.highlights`), as is Copy of it. One within a
+  message, one by touch, and every one in a browser without highlights is the
+  browser's.
 - **Not here**: push, the camera, instances, licences, consents and
   applications of single Apps. These belong to a device or an installed host.
   The UI hides what the host does not list.

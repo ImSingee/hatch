@@ -1,0 +1,132 @@
+/**
+ * The messages of one open chat: what the UI says of all of them, and the
+ * rows of those near the screen. NSH's list keeps no others in the page, so
+ * a message is named by its key, never by an element.
+ */
+import type { ChatText } from '../../../../packages/hatch-platform-ui/app/host/contract';
+
+export type Rows = ReturnType<typeof createRows>;
+
+/** The list keeps rows a little beyond the screen, and those it will use
+ * again far away from it, in pixels. */
+const NEAR = 1000;
+
+export function createRows() {
+  let mark = '';
+  let order: readonly string[] = [];
+  let index = new Map<string, number>();
+  let texts: ChatText['texts'] = {};
+  let live: ChatText['live'] = {};
+  let version = 0;
+
+  return {
+    set(name: string, value: unknown) {
+      version += 1;
+      if (name === 'rows') mark = `${value as string}/`;
+      if (name === 'texts') texts = (value as ChatText['texts']) ?? {};
+      if (name === 'live') live = (value as ChatText['live']) ?? {};
+      if (name === 'keys') {
+        order = (value as ChatText['keys']) ?? [];
+        index = new Map(order.map((key, at) => [key, at]));
+      }
+    },
+    /** Changes with every `set`. */
+    version: () => version,
+    order: () => order,
+    indexOf: (key: string) => index.get(key),
+    textOf: (key: string) => live[key] ?? texts[key] ?? '',
+    /** The rows in the page, by key. */
+    shown(): Map<string, HTMLElement> {
+      const rows = new Map<string, HTMLElement>();
+      if (mark === '' || !order.length) return rows;
+      for (const row of document.querySelectorAll<HTMLElement>(
+        `[data-testid^="${CSS.escape(mark)}"]`,
+      )) {
+        const key = row.dataset.testid?.slice(mark.length) ?? '';
+        if (!index.has(key)) continue;
+        // A hidden section keeps its rows.
+        if (!row.checkVisibility({ visibilityProperty: true })) continue;
+        const { top, bottom, height } = row.getBoundingClientRect();
+        if (height > 0 && bottom > -NEAR && top < innerHeight + NEAR)
+          rows.set(key, row);
+      }
+      return rows;
+    },
+  };
+}
+
+/** The scrolling list a row is in. */
+export const listOf = (row: HTMLElement): HTMLElement =>
+  row.closest<HTMLElement>('[role="list"]') ?? document.body;
+
+export function textNodes(row: HTMLElement): Text[] {
+  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  while (walker.nextNode()) nodes.push(walker.currentNode as Text);
+  return nodes;
+}
+
+const solid = (text: string) => text.replaceAll(/\s/g, '').length;
+
+/**
+ * A row's text before and after an offset, which counts over its text nodes.
+ * It is cut from what the UI says of the row, whose lines and blank lines
+ * are a copy's; the two are one text but for the white space. Where they are
+ * not (a text that grows), the row's own is taken as it lies in the page.
+ */
+export function splitText(
+  row: HTMLElement,
+  offset: number,
+  text: string,
+): { before: string; after: string } {
+  const nodes = textNodes(row);
+  const whole = nodes.map((node) => node.data).join('');
+  if (solid(whole) !== solid(text)) {
+    let at = 0;
+    const from = { before: '', after: '' };
+    let last: DOMRect | null = null;
+    for (const node of nodes) {
+      const cut = Math.min(Math.max(offset - at, 0), node.length);
+      at += node.length;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      const box = range.getClientRects()[0];
+      // What takes no room stands for a line's end already.
+      const mark = box && last && Math.abs(box.top - last.top) > 4 ? '\n' : '';
+      last = box ?? null;
+      if (cut > 0) from.before += mark + node.data.slice(0, cut);
+      if (cut < node.length)
+        from.after += (cut ? '' : mark) + node.data.slice(cut);
+    }
+    return from;
+  }
+  let left = solid(whole.slice(0, offset));
+  let at = 0;
+  for (; left > 0; at += 1) if (!/\s/.test(text[at]!)) left -= 1;
+  return { before: text.slice(0, at), after: text.slice(at) };
+}
+
+export function rangeBetween(
+  row: HTMLElement,
+  from: number,
+  to: number,
+): Range | null {
+  const range = document.createRange();
+  let at = 0;
+  let last: Text | null = null;
+  for (const node of textNodes(row)) {
+    if (!last && from <= at + node.length) range.setStart(node, from - at);
+    else if (!last) {
+      at += node.length;
+      continue;
+    }
+    last = node;
+    if (to <= at + node.length) {
+      range.setEnd(node, Math.max(0, to - at));
+      return range;
+    }
+    at += node.length;
+  }
+  if (last) range.setEnd(last, last.length);
+  return last ? range : null;
+}

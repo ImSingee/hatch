@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 18** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 22** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -220,7 +220,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 18 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 22 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1566,6 +1566,27 @@ null
   to allow it in the system's settings.
 - **A UI older than minor 18** has no page that brings an item back, so the host
   offers it no way to hide one and sends it no `menuBar.changed`.
+
+#### An open chat's text: the component `HatchChatText` (capability `chat.text`)
+
+Since 1.22, and only of a browser page's host. NSH's list keeps the rows near
+the screen in the page and no others, and a browser finds and selects only
+what is in its page. So the UI hands the host what the whole chat says.
+
+It is a native component (`CHAT_TEXT_COMPONENT`) and no call, so the grant
+stays as it is. The UI renders it, unseen, while a chat is open, with these
+props:
+
+- `rows`: the row of the message `key` has the test id `<rows>/<key>`.
+- `keys`: every message, oldest first.
+- `texts`: what they say, by key, as a copy of the shown text has it. A long
+  chat's come in parts, the newest messages' first.
+- `live`: the same of messages that still change, twice a second at most.
+
+`app/core/chat-text.ts` lists what each kind of row says. What a user is asked
+for as an environment value, and that request itself, are never handed over.
+The event `reveal` carries a key: the UI scrolls to that message at once. The
+host forgets the text when the component goes away.
 
 #### Announcements: `hatch.host.announcements.changed`
 

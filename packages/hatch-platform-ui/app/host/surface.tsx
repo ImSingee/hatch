@@ -1,9 +1,11 @@
-/** The host's view of an App session: the native component a host
- * registers for `apps.attach` (`APP_SURFACE_COMPONENT`). Where no host
- * registered it (`nsh run`, `nsh test`), NSH renders an empty view. */
+/** The native components a host registers: its view of an App session, for
+ * `apps.attach` (`APP_SURFACE_COMPONENT`), and what takes a chat's text
+ * (`CHAT_TEXT_COMPONENT`). Where no host registered one (`nsh run`,
+ * `nsh test`), NSH renders an empty view. */
 import { nativeComponent, platform } from 'nsh';
 import type { JSX } from 'nsh';
-import { APP_SURFACE_COMPONENT } from './contract';
+import { APP_SURFACE_COMPONENT, CHAT_TEXT_COMPONENT } from './contract';
+import type { ChatText } from './contract';
 
 const AppSurface = nativeComponent<{ viewId: string }>(APP_SURFACE_COMPONENT, {
   props: ['viewId'],
@@ -26,6 +28,29 @@ export function NativeSurface(props: {
       // leads out of a native one again: F6 on Windows.
       focusable={platform.os === 'windows' || undefined}
       onLayout={props.onLayout}
+    />
+  );
+}
+
+const ChatTextView = nativeComponent<ChatText, { reveal: unknown }>(
+  CHAT_TEXT_COMPONENT,
+  { props: ['rows', 'keys', 'texts', 'live'], events: ['reveal'] },
+);
+
+export function NativeChatText(
+  props: ChatText & { onReveal: (key: string) => void },
+): JSX.Element {
+  return (
+    <ChatTextView
+      rows={props.rows}
+      keys={props.keys}
+      texts={props.texts}
+      live={props.live}
+      testID={`${props.rows}/`}
+      class="absolute size-0"
+      onReveal={(key) => {
+        if (typeof key === 'string') props.onReveal(key);
+      }}
     />
   );
 }

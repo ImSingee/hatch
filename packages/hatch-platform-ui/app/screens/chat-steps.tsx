@@ -310,6 +310,13 @@ function ThinkingRow(props: { chat: ChatState; step: ThinkingStep }) {
   );
 }
 
+/** A step's line, as `ChatSteps` shows it closed. */
+export function stepLine(step: Step): string {
+  if (step.kind === 'thinking') return t('chat.thinking');
+  const target = stepTarget(step.name, step.args, step.result);
+  return [toolLabel(step), target?.value].filter(Boolean).join(' ');
+}
+
 /** The steps of one row. What is open is kept in the chat, not here: the
  * thread remakes a row that scrolled far away. */
 export function ChatSteps(props: { chat: ChatState; steps: () => Step[] }) {

@@ -10,6 +10,7 @@ import type {
   AppsNavigateEvent,
   AppsOpenRequest,
   AppsOpenResponse,
+  ChatText,
   ConsentsWithdrawRequest,
   HelloResponse,
   HostConsent,
@@ -237,6 +238,11 @@ export interface HostApi {
   /** The Apps' items in the menu bar; `null` where the host shows none (no
    * `menuBar`). */
   readonly menuBar: HostMenuBar | null;
+  /** Takes what an open chat says, and shows nothing (`ChatText` in
+   * `contract.ts`); `null` where the host needs none (no `chat.text`). */
+  readonly ChatText:
+    | ((props: ChatText & { onReveal: (key: string) => void }) => JSX.Element)
+    | null;
   /** The display's folds; `null` where the host reports none (no
    * `window`): the UI then lays out as on a display that does not fold. */
   readonly window: HostWindow | null;
