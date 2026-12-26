@@ -94,6 +94,18 @@ function endAt(
   return { key, offset, said, ...splitText(row, offset, said) };
 }
 
+/** Where an offset over a row's text lies in the page. */
+function caretIn(row: HTMLElement, offset: number): [Text, number] | null {
+  let left = offset;
+  let last: Text | null = null;
+  for (const node of textNodes(row)) {
+    if (left <= node.length) return [node, left];
+    left -= node.length;
+    last = node;
+  }
+  return last && [last, last.length];
+}
+
 export function createSelecting(
   rows: Rows,
   /** The page changed: `paint` is due. */
@@ -288,8 +300,14 @@ export function createSelecting(
       )
         ? endAt(rows, shown, event.clientX, event.clientY)
         : null;
-    if (event.shiftKey && anchor && at) focus = at;
-    else {
+    if (event.shiftKey && anchor && at) {
+      focus = at;
+      // Within one message the browser selects, from its own caret. That is
+      // elsewhere after select all, and once the row has left the page.
+      const row = at.key === anchor.key && shown.get(at.key);
+      const from = row && caretIn(row, anchor.offset);
+      if (from) getSelection()?.collapse(...from);
+    } else {
       // What is left of the browser's own is not seen: a press on it would
       // drag it away as text.
       if (span()) getSelection()?.removeAllRanges();

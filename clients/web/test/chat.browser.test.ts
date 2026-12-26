@@ -3,6 +3,7 @@
  * NSH's list keeps them: a stand-in list draws the rows the test names.
  */
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { createChatText } from '../src/chat/text';
 import type { NativeComponentView } from '../src/player';
 
@@ -490,6 +491,38 @@ test('Shift and a press shorten select all, whose first message is far away', as
       '\n\n',
     ),
   );
+});
+
+test('Shift and a press in the message a selection starts in go on from that start', async () => {
+  const half = async (key: string) => {
+    const { width, height } = rowOf(key).getBoundingClientRect();
+    await userEvent.click(rowOf(key), {
+      modifiers: ['Shift'],
+      position: { x: width / 2, y: height / 2 },
+    });
+    await frame();
+    expect(copied()).toBeNull();
+    return String(getSelection());
+  };
+  // Of select all, which the browser's own selection knows nothing of.
+  mouse('pointerdown', 'm12');
+  mouse('pointerup', 'm12');
+  getSelection()!.collapse(rowOf('m12').firstChild!, 3);
+  expect(selectAll()).toBe(true);
+  await draw(0, 4);
+  const start = await half('m0');
+  expect(start).not.toBe('');
+  expect(TEXTS.m0!.startsWith(start)).toBe(true);
+
+  // Of a press whose row left the page and came back.
+  await draw(10, 14);
+  mouse('pointerdown', 'm13', 'end');
+  mouse('pointerup', 'm13', 'end');
+  await draw(4, 8);
+  await draw(10, 14);
+  const end = await half('m13');
+  expect(end).not.toBe('');
+  expect(TEXTS.m13!.includes(end)).toBe(true);
 });
 
 test('a copy has what the rows show, also what came after the press', async () => {
