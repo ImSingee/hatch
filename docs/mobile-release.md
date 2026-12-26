@@ -55,8 +55,8 @@ stored and changes nothing at Apple. So the user acts when:
   clients/ios/scripts/eas-credentials.sh
   ```
 
-  Sign in to Expo and to the Apple account when it asks, and let it reuse the
-  distribution certificate. It creates what the new target lacks and keeps
+  It needs xcodegen and pnpm. Sign in to Expo and to the Apple account when it
+  asks, and let it reuse the distribution certificate. It creates what the new target lacks and keeps
   what works. The shared Keychain group needs no capability on the App ID.
 
 - **An entitlement that needs a capability is added.** Switch the capability on

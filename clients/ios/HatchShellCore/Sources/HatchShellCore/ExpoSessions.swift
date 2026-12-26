@@ -12,7 +12,7 @@ public protocol LegacyKeychain {
     func deleteAll(service: String)
 }
 
-/// The sessions the Expo app (`mobile/`) left in the Keychain when this app
+/// The sessions the Expo app left in the Keychain when this app
 /// replaced it under the same identifier. The addresses of its instances are
 /// carried over (`origins`), each signed out; the sessions are never adopted:
 /// each is revoked on its instance and its item deleted, with the rest of

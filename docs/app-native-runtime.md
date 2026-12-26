@@ -117,9 +117,8 @@ The native shells are released apart from the platform, and people update
 the platform and their apps separately, so an upgrade goes in two steps:
 
 1. **The apps first.** The iOS and Android apps
-   (`mobile/native/nsh-sdk.json`, and the `com.longbridge.nsh:nsh` coordinate
-   in `clients/android/app/build.gradle` and
-   `mobile/native/android/runtime/build.gradle`) and the desktop app
+   (`clients/phone-core/nsh-sdk.json`, and the `com.longbridge.nsh:nsh` coordinate
+   in `clients/android/app/build.gradle`) and the desktop app
    (`clients/desktop/Cargo.toml`) move to the new runtime and are
    released while the platform still builds with the old one. A newer runtime
    runs the packages older releases built, their bytecode too while its
@@ -708,7 +707,7 @@ generic feature; no App ever needs a shell build of its own.
     again. A device that did not hear of the end before the App was granted
     it again knows of no end, and does not ask.
   - Every shell runs the cases of
-    `mobile/native/fixtures/native-consent/gate.json`. The Android client is
+    `clients/phone-core/fixtures/native-consent/gate.json`. The Android client is
     the first to ask, for [alarms](alarms.md). The user withdraws a consent
     in Me, "App permissions"
     ([platform-ui-host.md](platform-ui-host.md), `consents.list`).
@@ -738,7 +737,7 @@ called again while the App is full screen answers without an event.
   view, and the shell hears nothing. So while one runs no touch is needed,
   but the App may not enter in the five seconds after its full screen ended.
   Every shell that offers it runs the cases of
-  `mobile/native/fixtures/fullscreen/enter.json`.
+  `clients/phone-core/fixtures/fullscreen/enter.json`.
 - `not_in_front`: the App is not on screen, or a dialog is over it: one of the
   system's or the shell's, and on a phone any dialog, the App's own too. On a
   Mac a dialog of `@hatch/ui` is part of the App's view and stays with it.

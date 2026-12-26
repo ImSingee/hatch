@@ -57,12 +57,7 @@ fn parse_with(value: &str, allow_loopback_http: bool) -> Option<Link> {
         return None;
     }
     let rest = strip_scheme(value, "hatch")?;
-    let rest = match rest.strip_prefix("//") {
-        // The Expo development client opens its own links.
-        Some(rest) if is_dev_client(rest) => return None,
-        Some(rest) => rest,
-        None => rest,
-    };
+    let rest = rest.strip_prefix("//").unwrap_or(rest);
     let (rest, fragment) = rest.split_once('#').unwrap_or((rest, ""));
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     let mut instance = None;
@@ -168,11 +163,6 @@ fn strip_scheme<'a>(value: &'a str, scheme: &str) -> Option<&'a str> {
 /// URL controls, whitespace and backslashes are never part of a link.
 fn has_forbidden(value: &str) -> bool {
     value.bytes().any(|b| b <= 0x20 || b == 0x7f || b == b'\\')
-}
-
-fn is_dev_client(rest: &str) -> bool {
-    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    host.eq_ignore_ascii_case("expo-development-client")
 }
 
 /// `decodeURIComponent`: `None` when an escape is malformed or the bytes

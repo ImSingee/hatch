@@ -21,14 +21,14 @@ Expo app on a Simulator or device.
 | `HatchShellCore/`        | The host logic without UIKit or NSH: saved instances, the native sign-in, which calls each engine may make, the grant it runs under, each instance's package and trust store, App sessions and the `web` App's page rules. `swift test` runs it. |
 | `App/`                   | The app target: scenes, the engine that runs the platform UI, the App engines and web views, the Keychain, open source notices.                                                                                                                  |
 | `Widgets/`               | The widget extension: Home and Lock Screen widgets and Live Activities of `native` Apps (`docs/glance.md`, "The iOS client"). SwiftUI only.                                                                                                      |
-| `NotificationService/`   | The Notification Service Extension that decrypts pushes, shared with the Mobile app (its config plugin copies this file).                                                                                                                        |
+| `NotificationService/`   | The Notification Service Extension that decrypts pushes.                                                                                                                                                                                         |
 | `project.yml`            | The Xcode project, generated with xcodegen (`Hatch.xcodeproj` is not committed).                                                                                                                                                                 |
 | `scripts/build.sh`       | Fetches the NSH SDK, builds the built-in platform UI, generates the project and builds for the Simulator.                                                                                                                                        |
 | `scripts/prepare-app.ts` | Makes `prepare` build an app of its own for one App instead, from the folder `hatch app standalone` wrote (`docs/standalone-ios.md`).                                                                                                            |
 | `.eas/`, `eas.json`, …   | The TestFlight build on EAS (`docs/mobile-release.md`): its workflow, the Expo project it belongs to (`app.json`) and where it is submitted.                                                                                                     |
 
-The App runtime it embeds (`HatchAppCore`, `HatchAppRuntime`) still lives
-in `mobile/native/ios` and is referenced from there.
+What it shares with the Android client (`HatchAppCore`, `HatchGlance`, the
+NSH SDK in `HatchAppRuntime`) is in [`clients/phone-core`](../phone-core).
 
 ## Building
 
@@ -40,7 +40,7 @@ clients/ios/scripts/build.sh prepare
 ```
 
 writes the built-in platform UI into `build/PlatformUI` (built with the
-NSH release the app links, `mobile/native/nsh-sdk.json`, so its bytecode
+NSH release the app links, `clients/phone-core/nsh-sdk.json`, so its bytecode
 matches the engine) and generates `Hatch.xcodeproj`. Open it in Xcode, or
 run `clients/ios/scripts/build.sh` to build for the Simulator
 (`HATCH_IOS_SIMULATOR` names one). Run `prepare` again after changing the

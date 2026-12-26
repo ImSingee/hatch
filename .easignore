@@ -4,8 +4,6 @@
 !/package.json
 !/pnpm-lock.yaml
 !/pnpm-workspace.yaml
-# The phone runtime the client links.
-!/mobile
 !/packages
 /packages/*
 !/packages/hatch-platform-api
@@ -14,9 +12,11 @@
 !/packages/hatch-platform-ui
 !/sdk-internal
 !/patches
+# The client and the phone runtime it links.
 !/clients
 /clients/*
 !/clients/ios
+!/clients/phone-core
 !/public
 /public/*
 !/public/logo512.png
@@ -26,9 +26,9 @@
 node_modules/
 clients/ios/build/
 clients/ios/Hatch.xcodeproj/
-mobile/native/cli/
-mobile/native/ios/vendor/
-mobile/native/android/
+clients/phone-core/cli/
+clients/phone-core/ios/vendor/
+clients/phone-core/android/
 packages/hatch-platform-ui/.hatch/
 packages/hatch-platform-ui/nsh.json
 packages/hatch-platform-ui/app/tsconfig.json

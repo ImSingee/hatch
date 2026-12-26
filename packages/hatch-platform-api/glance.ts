@@ -4,7 +4,7 @@
  * Island) and in the macOS menu bar. Types, the fixed vocabularies, limits
  * and the validator shared by the platform (which checks every tree an App
  * sends), the App SDK (which builds trees from TSX) and the tests that keep the shells' interpreters
- * (`mobile/native/ios/HatchGlance`, `mobile/native/android/glance`) in step.
+ * (`clients/phone-core/ios/HatchGlance`, `clients/phone-core/android/glance`) in step.
  * No dependencies.
  *
  * A glance document carries one layout per family the App draws, plus the

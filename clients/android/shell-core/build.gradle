@@ -43,7 +43,7 @@ tasks.named('test') {
         repo.resolve('packages/hatch-platform-ui/announcement-vectors.json').toFile(),
         repo.resolve('packages/hatch-platform-ui/page-vectors.json').toFile(),
         repo.resolve('packages/hatch-platform-api/deep-link-vectors.json').toFile(),
-        repo.resolve('mobile/native/fixtures/glance/activity-push-start.json').toFile(),
+        repo.resolve('clients/phone-core/fixtures/glance/activity-push-start.json').toFile(),
         platformUi.resolve('capabilities.json').toFile(),
     ).withPropertyName('platformUiContract').withPathSensitivity(PathSensitivity.NAME_ONLY)
 }

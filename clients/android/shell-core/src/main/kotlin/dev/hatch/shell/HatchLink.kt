@@ -40,7 +40,6 @@ object HatchLinks {
     const val MAX_PATH_LENGTH = MAX_LENGTH - "hatch:".length + 1
 
     private val RESERVED = setOf("api", "cli", "login")
-    private const val DEV_CLIENT = "expo-development-client"
     private val SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*://")
     private val WEB_ORIGIN = Regex("^[Hh][Tt][Tt][Pp][Ss]?://[^/]+/?$")
 
@@ -63,14 +62,7 @@ object HatchLinks {
     fun parse(value: String, allowLoopbackHttp: Boolean = false): HatchLink? {
         if (value.length > MAX_LENGTH || hasForbidden(value) || !isLink(value)) return null
         var rest = value.substring("hatch:".length)
-        val slashes = rest.startsWith("//")
-        if (slashes) rest = rest.substring(2)
-        // The Expo development client opens its own links.
-        val lower = rest.lowercase()
-        if (slashes && lower.startsWith(DEV_CLIENT)) {
-            val after = lower.substring(DEV_CLIENT.length)
-            if (after.isEmpty() || after[0] in "/?#") return null
-        }
+        rest = rest.removePrefix("//")
         var fragment: String? = null
         rest.indexOf('#').takeIf { it >= 0 }?.let { hash ->
             fragment = rest.substring(hash + 1)

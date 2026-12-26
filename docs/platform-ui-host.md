@@ -622,7 +622,7 @@ the same directory one set of entries (measured on both phones, by
 told when a placement goes, so its `Storage` stays until the instance is
 removed, as an App's does. It answers a `native` App's `hatch.nav.open`
 with `apps.navigate`. It lists `push` (APNs, with the Notification Service
-Extension the Mobile app ships, `clients/ios/NotificationService`) and
+Extension, `clients/ios/NotificationService`) and
 `links` (the `hatch:` scheme, `hatch-next-dev:` in a development build, a
 web App's `hatch:` links, and a verified push's link or address on the
 instance) to a signed-in engine. A link or push for an instance other than
@@ -649,8 +649,7 @@ that a sign-out began before step 3 (moving nothing aside when it
 cannot), and its launch ends that sign-out. A
 removal that cannot delete all of the instance's files is refused, and
 the instance stays listed, signed out, to be removed again. A `native`
-App's host calls run on bounded executors of its session's own, sized as
-the Mobile app's runtime sizes its own (short calls, and
+App's host calls run on bounded executors of its session's own (short calls, and
 `hatch.data.events` long polls apart); a call beyond a queue is answered
 `resource_exhausted`. An App's open that applies a newer revocation list
 (or drops a root) checks the platform UI that runs at once, as the
@@ -2513,7 +2512,7 @@ this order:
 After it starts, the UI checks the contract once more at `hello`. A UI that
 refuses the host there ("Update the app") counts as a failed check.
 
-The phone cores in `mobile/native` implement steps 1, 3, 4 and 5, in Swift
+The phone cores in `clients/phone-core` implement steps 1, 3, 4 and 5, in Swift
 (`HatchAppCore`) and Kotlin (`dev.hatch.app.core`).
 `PlatformClient.describePlatformUi` and `downloadPlatformUi` fetch the
 package and check its bytes. `downloadPlatformUi` returns the description
@@ -2854,8 +2853,8 @@ cannot go back to following the device once they picked a language, as
 on the Web: the instance has no call to clear it.
 
 A link to another page of a running App starts the App again, and what the
-user typed in it is lost. Moving inside the running App instead, as the Expo
-app did, needs a call of its own that every host serves.
+user typed in it is lost. Moving inside the running App instead needs a call
+of its own that every host serves.
 
 Not in this slice:
 
@@ -2871,8 +2870,7 @@ Not in this slice:
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance,
   the menu and, on macOS, applications of one App, the menu bar and an App in
-  full screen (the Expo app will not
-  host the platform UI);
+  full screen;
 - keeping each web widget's website data in its own view on Android
   (NSH's `incognito` does not there): the host clears WebView's default
   profile between accounts instead (see web widgets);

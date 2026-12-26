@@ -5,7 +5,7 @@
  *
  * It compiles the committed sources, prepared in a scratch root as the
  * instance's build does, with the NSH command line of the release the app
- * links (`mobile/native/nsh-sdk.json`, fetched by `fetch-nsh-sdk.mjs cli`):
+ * links (`clients/phone-core/nsh-sdk.json`, fetched by `fetch-nsh-sdk.mjs cli`):
  * bytecode is only valid for the runtime that compiled it, and NSH loads it
  * only from the APK's assets. Writes `bundle.nshc`, `capabilities.json` (the
  * grant the host narrows) and `app.json` to the directory given, an asset
@@ -25,7 +25,7 @@ import {
 } from '../../../packages/hatch-platform-ui/scripts/prepare.ts';
 
 const native = fileURLToPath(
-  new URL('../../../mobile/native/', import.meta.url),
+  new URL('../../../clients/phone-core/', import.meta.url),
 );
 const pinned = (
   JSON.parse(fs.readFileSync(path.join(native, 'nsh-sdk.json'), 'utf8')) as {

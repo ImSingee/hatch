@@ -4,8 +4,7 @@ import HatchAppCore
 
 /// What a Hatch notification the user opened carries, as the Notification
 /// Service Extension writes it after decrypting the push
-/// (`clients/ios/NotificationService`; `pushTap` in
-/// `mobile/src/core/push.ts`). A push that never passed the extension can
+/// (`clients/ios/NotificationService`). A push that never passed the extension can
 /// carry the same fields, so the instance and notification id are taken on
 /// their word only to open the notification there after asking; switching
 /// without asking, the URL a tap opens and a reply sent from the
@@ -90,8 +89,7 @@ public struct PushTap: Equatable, Sendable {
     }
 }
 
-/// How a verified tap URL opens (`notificationUrlAction` in
-/// `mobile/src/core/deep-link.ts`).
+/// How a verified tap URL opens.
 public enum TapAction: Equatable, Sendable {
     /// A page of an instance: a `hatch:` link, or the sender's own address.
     case page(HatchLink)

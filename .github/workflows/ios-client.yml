@@ -1,11 +1,11 @@
 name: iOS Client
 
 # Tests the iOS client's host logic (clients/ios/HatchShellCore) and the App
-# runtime core it shares (mobile/native/ios/HatchAppCore), runs the app's
+# runtime core it shares (clients/phone-core/ios/HatchAppCore), runs the app's
 # own tests in the Simulator (clients/ios/AppTests, a Debug build) and
 # builds the app (clients/ios) for it in Release, each time a
 # change lands on master and on a pull request that changes the client, the
-# phone runtime it links (mobile/native), the platform UI it ships
+# phone runtime it links (clients/phone-core), the platform UI it ships
 # (packages/hatch-platform-ui and the SDK code it builds from) or the
 # dependencies that build it.
 
@@ -16,7 +16,7 @@ on:
     branches: [master]
     paths:
       - 'clients/ios/**'
-      - 'mobile/native/**'
+      - 'clients/phone-core/**'
       - '.easignore'
       - 'packages/hatch-platform-ui/**'
       - 'packages/hatch-platform-api/**'
@@ -75,7 +75,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ${{ env.HATCH_NSH_SDK_CACHE }}
-          key: nsh-sdk-${{ runner.os }}-${{ hashFiles('mobile/native/nsh-sdk.json') }}
+          key: nsh-sdk-${{ runner.os }}-${{ hashFiles('clients/phone-core/nsh-sdk.json') }}
 
       # The built-in platform UI built with the SDK's NSH, and the project.
       - name: Prepare the built-in platform UI
@@ -92,7 +92,7 @@ jobs:
       # refresh), on the macOS Foundation it ships on;
       # ci.yml runs it on Linux.
       - name: Swift tests (HatchAppCore)
-        working-directory: mobile/native/ios/HatchAppCore
+        working-directory: clients/phone-core/ios/HatchAppCore
         run: swift test
 
       # Before the tests: a Simulator that runs slows every build down.

@@ -1,7 +1,7 @@
 # Package fixtures
 
 `nsh-0.7.0.nshpkg` is the engine tests' fixture App
-(`mobile/native/fixtures/grant-probe`) as NSH 0.7.0 built and signed it, for
+(`clients/phone-core/fixtures/grant-probe`) as NSH 0.7.0 built and signed it, for
 `dev.hatch.app.legacy` (Hatch App id `legacy`), with bytecode and minimum
 runtime 0.7.0. `nsh-0.7.0-root.pub` is the root that certified its release
 key; the secret keys were thrown away. The package tests load it to prove

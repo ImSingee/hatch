@@ -187,7 +187,7 @@ describe('the pinned NSH release', () => {
       return diff >= 0;
     };
     const mobile = JSON.parse(
-      await fs.readFile('mobile/native/nsh-sdk.json', 'utf8'),
+      await fs.readFile('clients/phone-core/nsh-sdk.json', 'utf8'),
     ) as { version: string };
     const desktop = /^nsh-engine = \{ version = "=(\d+\.\d+\.\d+)"/m.exec(
       await fs.readFile('clients/desktop/Cargo.toml', 'utf8'),

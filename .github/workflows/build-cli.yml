@@ -9,6 +9,13 @@ on:
 permissions:
   contents: read
 
+# A push to a pull request ends its older run. Each run on master has a group
+# of its own: a group keeps only the newest run that waits, and every commit
+# there publishes its preview.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || format('run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build-cli:
     name: Build CLI (${{ matrix.os }})

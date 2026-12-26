@@ -96,11 +96,6 @@ export function isDeepLink(value: string): boolean {
   return /^hatch:/i.test(value);
 }
 
-/** The Expo development client opens its own `hatch://expo-development-client`. */
-export function isDevClientLink(value: string): boolean {
-  return /^hatch:\/\/expo-development-client(?:[/?#]|$)/i.test(value);
-}
-
 /**
  * An instance origin, or a bare host that means HTTPS. Only an origin: no
  * credentials, path, query or fragment.
@@ -180,7 +175,6 @@ export function parseHatchLink(
   options: InstanceOptions = {},
 ): HatchLink | null {
   if (value.length > MAX_DEEP_LINK_LENGTH || forbidden.test(value)) return null;
-  if (isDevClientLink(value)) return null;
   const match = HATCH_LINK.exec(value);
   if (!match) return null;
   const [, path, query = '', fragment] = match;

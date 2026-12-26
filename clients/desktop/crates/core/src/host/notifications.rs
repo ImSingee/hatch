@@ -279,9 +279,9 @@ enum Press {
     Outside(String),
 }
 
-/// What pressing `tag`'s notice opens (`notificationUrlAction` in
-/// `mobile/src/core/deep-link.ts`), except that only the schemes the platform
-/// UI opens leave the app: the link is its sender's.
+/// What pressing `tag`'s notice opens, as on the phones (`TapAction` in
+/// `clients/ios/HatchShellCore`), except that only the schemes the platform UI
+/// opens leave the app: the link is its sender's.
 fn press(tag: &Tag) -> Press {
     let on_instance = |path: String| {
         Press::Page(

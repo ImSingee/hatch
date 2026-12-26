@@ -1,7 +1,6 @@
 /**
  * The notifications as `NotificationService` sends them in Connect JSON, read
- * into the shapes the Mobile app projects (`mobile/src/core/types.ts`), so
- * the shared timeline, version and answer modules take them as they are.
+ * into the shapes the shared timeline, version and answer modules take.
  * Connect JSON leaves out fields at their default (an empty string or list,
  * `0`, `false`, an unset message), so every reader fills them back in, and a
  * render tree that cannot be read falls back to the plain text.

@@ -1,7 +1,6 @@
 //! The view of a web App, or of a page of the instance: signed in with a
 //! handoff of its own, and kept on the App's page or on the instance's
-//! pages. A port of the iOS host's `WebSurface` (itself, for an App, the
-//! Mobile app's `surface-navigation.ts`).
+//! pages. A port of the iOS host's `WebSurface`.
 
 use super::OpenFailure;
 use crate::links;
