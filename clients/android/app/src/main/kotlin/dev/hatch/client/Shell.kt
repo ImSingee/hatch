@@ -49,6 +49,7 @@ import dev.hatch.shell.Role
 import dev.hatch.shell.RunningPackage
 import dev.hatch.shell.ShellServices
 import dev.hatch.shell.SystemClock
+import dev.hatch.shell.TaskEngine
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -117,6 +118,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     /** The Apps' alarms, of every instance, and what the device's user lets the Apps use. */
     val alarms = Alarms(app, this)
     val questions = ConsentQuestions(this)
+
+    /** The Apps' background tasks, of every instance. */
+    val tasks = BackgroundApps(app, this)
     private val localNetwork = LocalNetwork()
     private val main = Handler(Looper.getMainLooper())
 
@@ -223,6 +227,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 override fun onStart(owner: LifecycleOwner) {
                     glances.setForeground(true)
                     alarms.inFront()
+                    tasks.scheduleSoon()
                     announcements?.setActive(true)
                     if (launched) enteredForeground() else launched = true
                 }
@@ -430,6 +435,10 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             }
         }
 
+    /** Where a background task of the App runs now. */
+    fun taskEngine(origin: String, appId: String): TaskEngine =
+        engine?.takeIf { (it.role as? Role.SignedIn)?.origin == origin }?.taskEngine(appId) ?: TaskEngine.Own
+
     /**
      * An App's call or open, or a download, was refused the session's [token]
      * with HTTP 401. An App's backend or a reverse proxy may have said it, so
@@ -485,6 +494,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         val screen = screen ?: return
         if (role !is Role.SignedIn) return run(role, screen, PlatformUiChoice.BuiltIn)
         glances.syncSoon()
+        // Those an expired session left wait for this sign-in.
+        tasks.scheduleSoon()
         // Another account's alarms on this instance end with this one's sign-in.
         signedInUser(role.origin)?.let { user -> scope.launch { alarms.host.signedOut(role.origin, except = user) } }
         scope.launch {
@@ -656,6 +667,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         downloads.stopAll(origin)
         // Here too: [appsSignedOut] does not run where the start of the sign-out could not be saved.
         glances.headless.stop(origin)
+        tasks.host.signedOut(origin)
         alarms.host.signedOut(origin)
         try {
             glances.host.signedOut(origin)
@@ -680,12 +692,14 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         opens.drop(origin)
         downloads.stopAll(origin)
         glances.expired(origin)
+        scope.launch { tasks.host.expired(origin) }
     }
 
     override suspend fun removed(origin: String) {
         downloads.stopAll(origin)
         // A check or App load under way is given up first, so nothing writes the files back.
         glances.headless.stop(origin)
+        tasks.host.signedOut(origin)
         packages?.remove(origin)
         appPackages.remove(origin)?.remove()
         trusts.remove(origin)?.remove()
@@ -744,8 +758,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     }
 
     override suspend fun appsSignedOut(origin: String) {
-        // An App running for a widget's tap ends like those on screen.
+        // An App running with no window ends like those on screen.
         glances.headless.stop(origin)
+        tasks.host.signedOut(origin)
         // While their record is where they look for it.
         alarms.host.signedOut(origin)
         val apps = BuiltInPlatformUi.apps(app, origin)

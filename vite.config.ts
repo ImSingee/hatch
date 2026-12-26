@@ -100,6 +100,11 @@ const config = defineConfig(({ mode, isPreview }) => ({
     }),
     nitro({
       noExternals: true,
+      // Write Brotli and gzip copies beside the static files at build time;
+      // the server sends the one the client accepts. Nitro picks the types
+      // that gain from it, so fonts and images that are already compressed
+      // stay as they are.
+      compressPublicAssets: { brotli: true, gzip: true },
       // esbuild's Node API locates its native binary relative to its own
       // CommonJS module. Bundling it into Nitro's ESM output removes the
       // __filename/__dirname globals it relies on, so keep this one runtime

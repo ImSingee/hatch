@@ -56,14 +56,16 @@ node -e '
 ' "$builtin" "$work/grant-probe/nsh.json"
 publish "$work/grant-probe" grant-probe
 
-for probe in parts-probe storage-probe; do
+for probe in parts-probe storage-probe task-probe; do
   cp -R "$native/fixtures/$probe" "$work/$probe"
   publish "$work/$probe" "$probe"
 done
 
 # An App started for a tap on its widget.
-cp -R "$android/app/src/androidTest/fixtures/glance-action" "$work/glance-action"
-publish "$work/glance-action" glance-action
+for app in glance-action background-task; do
+  cp -R "$android/app/src/androidTest/fixtures/$app" "$work/$app"
+  publish "$work/$app" "$app"
+done
 
 # An App (id `leaf`) at two builds.
 cp -R "$android/app/src/androidTest/fixtures/late-asset" "$work/late-asset"

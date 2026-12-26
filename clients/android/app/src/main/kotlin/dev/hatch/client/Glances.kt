@@ -55,7 +55,7 @@ import kotlinx.coroutines.withContext
 class Glances(private val app: HatchApplication, private val shell: Shell) : GlanceSystem {
     private val notifications = GlanceNotifications(app)
     val headless = HeadlessApps(app, shell)
-    private val taps = GlanceTaps(headless::act)
+    val taps = GlanceTaps(headless::act)
 
     val host =
         GlanceHost(
@@ -139,6 +139,8 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
     /** A button of a glance of [origin] that [account] was shown was tapped at [tappedAt]: runs its App, then reads what that changed. */
     suspend fun tapped(origin: String, account: String, request: GlanceActionRequest, tappedAt: Long): GlanceActionResult {
         host.loaded()
+        // The user goes first: the App's task ends where it would keep the tap waiting.
+        if (taps.waitsForTask(origin, request.appId)) shell.tasks.host.userOpens(origin, request.appId)
         val result = taps.run(origin, account, request, tappedAt)
         sync(origin)
         return result
