@@ -60,7 +60,7 @@ public final class AVMediaDevice: MediaDevice {
     public func play() {
         if lost { return again(from: player.currentTime().seconds, plays: true) }
         plays = true
-        if start == nil { begin() }
+        begin()
     }
 
     /// Takes the sound, and plays once there is something to.

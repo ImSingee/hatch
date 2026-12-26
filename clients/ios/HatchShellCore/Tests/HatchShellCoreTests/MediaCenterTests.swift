@@ -291,7 +291,15 @@ final class MediaCenterTests: XCTestCase {
         device.report(.interrupted)
         device.report(.interruptionEnded(resumes: true))
         XCTAssertEqual(heard.last?["status"] as? String, "loading")
+        // Headphones unplugged, and a call later: it stays paused.
+        device.report(.moves(true))
+        device.report(.paused)
+        clock += 5000
+        device.report(.interrupted)
+        device.report(.interruptionEnded(resumes: true))
+        XCTAssertEqual(heard.last?["status"] as? String, "paused")
         // The user paused it: a call that ends does not start it.
+        controls.command(.play)
         device.report(.moves(true))
         controls.command(.pause)
         device.report(.interrupted)

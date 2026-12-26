@@ -170,8 +170,8 @@ public final class MediaCenter {
         /// The grant is asked for; the device has nothing yet.
         var waits = true
         var artwork: Data?
-        /// Paused by the system, and by nothing else since.
-        var systemPaused = false
+        /// When the system paused it, if nothing else did since.
+        var systemPausedAt: Int?
         var interrupted = false
     }
 
@@ -330,7 +330,7 @@ public final class MediaCenter {
         readPosition()
         let before = queue!.playback
         let effect = move(&queue!.playback)
-        queue!.systemPaused = false
+        queue!.systemPausedAt = nil
         queue!.interrupted = false
         apply(effect)
         if queue?.playback != before || effect != .none { changed() }
@@ -389,10 +389,14 @@ public final class MediaCenter {
         case .moves(let moves): self.queue!.playback.moves(moves)
         case .measured: break
         case .paused:
-            if self.queue!.playback.pause() != .none { self.queue!.systemPaused = true }
+            if self.queue!.playback.pause() != .none { self.queue!.systemPausedAt = now() }
         case .interrupted:
             let paused = self.queue!.playback.pause() != .none
-            self.queue!.interrupted = paused || queue.systemPaused
+            // The player may stop a moment before the system says why. A
+            // pause of another cause, such as headphones unplugged earlier,
+            // is not the call's to end.
+            let justPaused = queue.systemPausedAt.map { now() - $0 < 1000 } ?? false
+            self.queue!.interrupted = paused || justPaused
         case .interruptionEnded(let resumes):
             guard queue.interrupted else { return }
             self.queue!.interrupted = false
