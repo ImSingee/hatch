@@ -629,15 +629,18 @@ function CatalogStatus() {
     meta: { errorToast: false },
     onSuccess: async (result) => {
       setStatus(result.status);
-      if (result.outcome === 'updated') {
-        toast.success(t('providers.catalog.updated'));
-        await qc.invalidateQueries({ queryKey: ['agent'] });
-      } else if (result.outcome === 'unchanged')
-        toast.info(t('providers.catalog.upToDate'));
-      else
+      if (result.outcome === 'failed') {
         toast.error(
           result.status.lastError ?? t('providers.catalog.updateFailed'),
         );
+        return;
+      }
+      if (result.outcome === 'updated')
+        toast.success(t('providers.catalog.updated'));
+      else toast.info(t('providers.catalog.upToDate'));
+      // An unchanged file can still bring a newer catalog into use: one that
+      // another platform process stored.
+      await qc.invalidateQueries({ queryKey: ['agent'] });
     },
     onError: (error) =>
       toast.error(errorText(error, 'providers.catalog.updateFailed')),

@@ -33,19 +33,37 @@ function index(catalog: Catalog): Indexed {
   };
 }
 
-let active = index(bundled);
+const bundledIndex = index(bundled);
+
+type CatalogGlobal = typeof globalThis & {
+  __hatchDownloadedModelCatalog__?: Indexed;
+};
+
+/**
+ * The catalog in use: a downloaded one, else the bundled snapshot. The
+ * downloaded one lives on globalThis because the production build holds this
+ * module twice: Nitro's plugins (which run the background refresh) and the
+ * server functions are bundled separately, and both must see the update.
+ */
+function active(): Indexed {
+  return (
+    (globalThis as CatalogGlobal).__hatchDownloadedModelCatalog__ ??
+    bundledIndex
+  );
+}
 
 export function bundledCatalog(): Catalog {
   return bundled;
 }
 
 export function activeCatalog(): Catalog {
-  return active.catalog;
+  return active().catalog;
 }
 
 /** Use `catalog` from now on in this process. */
 export function setActiveCatalog(catalog: Catalog): void {
-  active = index(catalog);
+  (globalThis as CatalogGlobal).__hatchDownloadedModelCatalog__ =
+    catalog === bundled ? undefined : index(catalog);
 }
 
 /** Pick the copy with the newest upstream data; the bundled one wins ties. */
@@ -58,22 +76,22 @@ export function newestCatalog(candidate: Catalog | null): Catalog {
 }
 
 export function catalogProviders(): readonly CatalogProvider[] {
-  return active.catalog.providers;
+  return active().catalog.providers;
 }
 
 export function catalogProvider(id: string): CatalogProvider | undefined {
-  return active.providers.get(id);
+  return active().providers.get(id);
 }
 
 export function catalogModels(providerId: string): readonly CatalogModel[] {
-  return active.catalog.models[providerId] ?? [];
+  return active().catalog.models[providerId] ?? [];
 }
 
 export function catalogModel(
   providerId: string,
   modelId: string,
 ): CatalogModel | undefined {
-  return active.models.get(providerId)?.get(modelId);
+  return active().models.get(providerId)?.get(modelId);
 }
 
 /** `<catalog provider>/<model id>`; model ids may contain slashes. */
@@ -107,7 +125,7 @@ export function matchCatalogModel(
   const fits = (model: CatalogModel | undefined) => model?.kind === kind;
   if (linkedProviderId && fits(catalogModel(linkedProviderId, modelId)))
     return catalogRef(linkedProviderId, modelId);
-  for (const provider of active.catalog.providers) {
+  for (const provider of active().catalog.providers) {
     if (fits(catalogModel(provider.id, modelId)))
       return catalogRef(provider.id, modelId);
   }
@@ -142,7 +160,7 @@ export function searchCatalogModels(search: CatalogSearch): {
     .filter(Boolean);
   const providerIds = search.providerId
     ? [search.providerId]
-    : active.catalog.providers.map((p) => p.id);
+    : active().catalog.providers.map((p) => p.id);
   const matches: CatalogSearchHit[] = [];
   for (const providerId of providerIds) {
     for (const model of catalogModels(providerId)) {
