@@ -576,6 +576,7 @@ fn the_runner_starts_shows_and_stops_both_kinds() {
             Default::default(),
             io.handle().clone(),
             asked.clone(),
+            tokio::sync::watch::channel(()).1,
         );
         let id = "dev.hatch.app.plants";
         let (tell, native) = started();
