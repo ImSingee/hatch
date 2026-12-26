@@ -249,22 +249,27 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
     override fun ring(key: AlarmKey, alarm: KeptAlarm) {
         channels()
         val now = System.currentTimeMillis()
+        // It rang in the process before, which could not write that it need not again: its time goes on.
+        val since = ringing.value.find { it.key == key && it.alarm.record == alarm.record }?.at ?: now
         // Nobody could stop it, or tell what sounds.
         if (!mayShow()) {
-            missed(key, alarm, now)
+            missed(key, alarm, since)
             return
         }
         // Late rather than twice: the one that said it was missed goes.
         manager.cancel(tag(key), ID_MISSED)
         val before = notice
         notice = NOTICES.first { it != before }
-        rings(ringing.value.filterNot { it.key == key } + Shown(key, alarm, now))
-        ends[key] = SystemClock.elapsedRealtime() + AlarmRecord.LATE_MILLIS
+        rings(ringing.value.filterNot { it.key == key } + Shown(key, alarm, since))
+        ends[key] = end(since)
         show()
         // Where it is the service's, that lets go of it.
         manager.cancel(before)
         sounds()
     }
+
+    /** When one that rings since [at] stops by itself, for [ends]. */
+    private fun end(at: Long) = SystemClock.elapsedRealtime() + AlarmRecord.LATE_MILLIS - (System.currentTimeMillis() - at).coerceIn(0, AlarmRecord.LATE_MILLIS)
 
     override fun remembers(account: DeviceAccount): Boolean = written || ringing.value.none { it.key.account == account } || keepRinging()
 
@@ -273,7 +278,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         channels()
         for (shown in ringing.value) {
             if (shown.key in ends) continue
-            ends[shown.key] = SystemClock.elapsedRealtime() + AlarmRecord.LATE_MILLIS - (System.currentTimeMillis() - shown.at).coerceIn(0, AlarmRecord.LATE_MILLIS)
+            ends[shown.key] = end(shown.at)
         }
         // What the process before showed.
         NOTICES.filter { it != notice }.forEach(manager::cancel)
@@ -292,7 +297,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
 
     private fun show() {
         val newest = ringing.value.lastOrNull()
-        if (newest == null) manager.cancel(notice) else notify(null, notice, notification(newest))
+        if (newest == null) NOTICES.forEach(manager::cancel) else notify(null, notice, notification(newest))
     }
 
     /** Sounds until none rings any more. */

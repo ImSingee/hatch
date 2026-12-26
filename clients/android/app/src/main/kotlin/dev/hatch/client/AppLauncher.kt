@@ -54,6 +54,8 @@ class AppLauncher(
     private val glancesChanged: () -> Unit,
     /** What the App at a slug may use of the device. */
     private val device: (slug: String) -> NativeAppRunner.Device,
+    /** The user opens the App: returns once no engine of its own runs a task. */
+    private val opens: suspend (appId: String) -> Unit,
     /** The instance described an App. */
     private val described: suspend (AppDescription) -> Unit,
 ) : AppSessionLauncher {
@@ -84,6 +86,7 @@ class AppLauncher(
         }
 
     private suspend fun start(request: AppOpenRequest, events: AppSessionEvents): AppSessionRunner {
+        if (request.widget == null) opens(request.appId)
         val app =
             try {
                 source.describe(request.appId)

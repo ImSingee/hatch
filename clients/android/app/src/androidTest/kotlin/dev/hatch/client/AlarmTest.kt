@@ -5,6 +5,7 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.os.Build
@@ -21,8 +22,10 @@ import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.KeptAlarm
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -186,6 +189,60 @@ class AlarmTest {
         assertTrue(!sounds())
     }
 
+    /** Its end could not be written to the App's alarms, so the host rings it again as the process starts: that is no new ring. */
+    @Test
+    fun oneThatRangAlreadyKeepsItsTime() {
+        val shown = Alarms.Shown(tea.first, tea.second, now - 5 * 60_000)
+        ringing.writeText(Json.stringify(listOf(Alarms.encode(shown))))
+        onMain {
+            val alarms = Alarms(app, app.shell)
+            try {
+                alarms.ring(tea.first, tea.second)
+                assertEquals(shown.at, alarms.ringing.value.single().at)
+                // The same alarm, another day.
+                val next = tea.second.copy(record = tea.second.record.copy(next = now + 1))
+                alarms.ring(tea.first, next)
+                assertTrue(alarms.ringing.value.single().at >= now)
+            } finally {
+                alarms.silence(tea.first)
+            }
+        }
+    }
+
+    /** Other apps' music stays paused for the next one, though the one before is still ending. */
+    @Test
+    fun oneThatEndsLateLeavesTheNextTheFocus() {
+        val changes = LinkedBlockingQueue<Int>()
+        // Another client's: what this one is told is what a music app is.
+        val music = instrumentation.context.getSystemService(AudioManager::class.java)
+        val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setOnAudioFocusChangeListener({ changes += it }, Handler(Looper.getMainLooper())).build()
+        assertEquals(AudioManager.AUDIOFOCUS_REQUEST_GRANTED, music.requestAudioFocus(focus))
+        val sound = AlarmSound(app, app.shell.scope)
+        try {
+            // The first has the focus, and still gets its sound ready: that is what ends late.
+            var late = false
+            for (attempt in 1..20) {
+                onMain(sound::start)
+                onMain {
+                    late = !sounds()
+                    sound.stop()
+                    if (late) sound.start()
+                }
+                if (late) break
+                // It sounded already: once more.
+                eventually("the music goes on") { changes.last() == AudioManager.AUDIOFOCUS_GAIN }
+            }
+            assertTrue(late, "one was stopped before it sounded")
+            eventually("it sounds") { sounds() }
+            Thread.sleep(1_000)
+            assertEquals(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, changes.last())
+        } finally {
+            onMain(sound::stop)
+            eventually("the music goes on") { changes.last() == AudioManager.AUDIOFOCUS_GAIN }
+            music.abandonAudioFocusRequest(focus)
+        }
+    }
+
     /** Written with nothing in it, one stopped on a full disk would be heard again. */
     @Test
     fun aStoppedOneLeavesNoFile() {
@@ -193,6 +250,22 @@ class AlarmTest {
         assertTrue(ringing.exists())
         stop(tea)
         assertTrue(!ringing.exists())
+    }
+
+    /** Another account signed in, say, and the process ended before it was silent: what that one showed goes too. */
+    @Test
+    fun oneThatDoesNotGoOnLeavesNothingOnTheScreen() {
+        // Makes the channel.
+        ring(tea)
+        stop(tea)
+        eventually("nothing rings") { !sounds() && notices().isEmpty() }
+        // As a process that is gone leaves it.
+        for (id in listOf(1_000, 1_001)) system.notify(id, Notification.Builder(app, "alarms").setSmallIcon(R.drawable.ic_alarm).setContentTitle("It is time").build())
+        eventually("both show") { notices().size == 2 }
+        ringing.writeText(Json.stringify(listOf(Alarms.encode(Alarms.Shown(tea.first, tea.second, now)))))
+        onMain { Alarms(app, app.shell).silence(tea.first) }
+        assertFalse(ringing.exists())
+        eventually("nothing shows") { notices().isEmpty() }
     }
 
     /** What rings is written as soon as that can be: a process started later neither forgets one nor rings one that was stopped. */

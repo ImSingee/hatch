@@ -52,10 +52,10 @@ unanswered), `system_denied` (it would not ring), `too_many` or
 `set` and `remove` fail with `internal` when the device could not write it
 down: then nothing changed, but one that `remove` names rings no more.
 
-A Desk widget's engine never asks the user, but may set alarms once they
-allowed them. An engine with no window, which answers a tap on a glance or
-runs a background task, has no capability but the one it was started for, so
-it sets none.
+An App off screen never asks the user, but may set alarms once they allowed
+them. A Desk widget's engine is the same. An engine with no window, which
+answers a tap on a glance or runs a background task, has no capability but the
+one it was started for, so it sets none.
 
 `status` answers `system`:
 

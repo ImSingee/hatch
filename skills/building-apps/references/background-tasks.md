@@ -14,14 +14,15 @@ only for what lives on the device:
 - **Fetching ahead**, so the next open shows fresh data at once.
 
 A phone runs a device task when it likes, often hours late. It runs none in Low
-Power Mode, while background refresh is off for Hatch, after the user
-force-quits Hatch until they open it again, or where the App was never opened.
+Power Mode (Battery Saver on Android), while background refresh is off for
+Hatch, after the user force-quits Hatch until they open it again (on Android:
+force-stops it in the settings), or where the App was never opened.
 So never promise a time, and always do the same
 work when the App opens. For something the user must hear about, send a
 notification from the backend.
 
-Hatch's native iOS app offers `background-task`; other shells do not yet.
-Whether iOS runs tasks as often as you hope is not proven, so tell the user it
+Hatch's native iOS and Android apps offer `background-task`; other shells do
+not yet. Whether iOS runs tasks as often as you hope is not proven, so tell the user it
 is best effort.
 
 ## Declaring and registering
@@ -143,7 +144,8 @@ const { available, reason, tasks } = await backgroundTaskStatus();
 ```
 
 When `available` is false, say so instead of promising: `refresh-off` (the
-user can turn Background App Refresh on for Hatch in the phone's settings),
+user can turn Background App Refresh on for Hatch in the phone's settings, or
+on Android allow Hatch to use the battery in the background),
 `restricted`, `low-power`, or `unsupported` (another shell, or no grant). Each
 task has `dueAt`, `failures` and `lastRun` (`done`, `failed` or `timedOut`).
 This history is on that phone only; no CLI command reads it.

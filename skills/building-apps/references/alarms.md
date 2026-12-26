@@ -89,8 +89,11 @@ Only the App itself, on screen, can ask. A Desk widget may set alarms once
 the user allowed them in the App; before that `set` fails with
 `not_in_front`, so have the widget open the App instead. A button on a
 [glance](glance.md) has no alarms at all: `native.supports('alarm')` is false
-in its handler, also after the user allowed them, and so it is in a
-background task that runs while the App is closed. Open the App from there.
+in its handler, also after the user allowed them, so
+open the App from there.
+
+A background task cannot set alarms: usually it runs with no window, where the
+App has no `alarm` either. Set them while the App is open.
 
 ## When an alarm does not ring
 
