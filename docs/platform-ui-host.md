@@ -1745,11 +1745,14 @@ theme's name and says to change it on the web: the UI cannot draw a theme the
 host does not apply.
 
 `hatch.host.theme.shown` (post, capability `appThemes`, since 1.21). Payload
-`{ appId: string | null }`: an App with a theme of its own has the whole
-surface, its title bar included, whether it runs, opens or could not open. The
-host draws what it owns around the surface in that App's theme until the next
-post: the status and navigation bars, a desktop window's title bar and ground.
-`null`: in the user's again. Without the capability every App is drawn in the
+`{ appId: string | null }`: an App with a theme of its own has the top of the
+surface and both its sides, its title bar included, whether it runs, opens or
+could not open. The host draws what lies on it in that App's theme until the
+next post: the status bar, a desktop window's title bar and ground. `null`: in
+the user's again. The UI posts `null` too while something of its own is beside
+the App (its sidebar, its list, another App) or above it (its row of tabs, an
+announcement). What it may still have is its bottom bar, on Android under the
+system's navigation bar, which therefore stays in the user's theme. Without the capability every App is drawn in the
 user's theme, so the UI draws the title bar, the messages and the widget cards
 of every App in it too. The application of one App has no such capability: its
 host draws all of it in that App's theme.
@@ -1783,13 +1786,14 @@ notices could not open. The host shows the open source notices of
 what it bundles: the engine, the platform UI and their dependencies. Me
 offers the row only with the capability.
 
-The mock host (`app/dev/mock-host.tsx`) plays all four. Its sign-out
+The mock host (`app/dev/mock-host.tsx`) plays all of them. Its sign-out
 follows the order above: it ends its App and widget sessions with
 `signed_out`, turns push off (it has no device registration of its own),
 revokes the dev token on the instance, sends `session.changed` with `null`
 and then starts the picker. It draws the user's
 theme from `/api/theme/native` at start and after `theme.changed`, and
-logs the language and the licenses it would show.
+logs the App whose theme it would draw around the UI, the language and the
+licenses it would show.
 
 #### What Apps may use on this device: `hatch.host.consents.list`, `consents.withdraw`
 

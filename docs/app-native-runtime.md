@@ -955,10 +955,14 @@ and `EngineThemes` in the iOS and Android shells do the same:
 - **First frame.** What an App has not drawn yet shows the theme's
   `background`. The last answer is kept per App in the account's directory
   (`.themes/<App id>.json`) for the next start, and goes with it at sign-out.
-- **Around the App.** The platform UI says which App with a theme of its own
-  has the whole surface (`hatch.host.theme.shown`, `docs/platform-ui-host.md`).
-  The status and navigation bars, and a desktop window with its title bar, go
-  with that App's theme until it leaves. The platform UI draws the App's title
+  When the user's own theme changes, the answers kept for Apps that do not run
+  go: most Apps follow it, and none starts in the old one.
+- **Around the App.** Each bar goes by what lies under it. The platform UI says
+  when that is an App with a theme of its own (`hatch.host.theme.shown`,
+  `docs/platform-ui-host.md`): not beside its sidebar or list, nor under its
+  tabs or an announcement. Then the status bar, and a desktop window with its
+  title bar, go with that App's theme. Android's navigation bar lies on the
+  platform UI's own bottom bar and stays in the user's. The platform UI draws the App's title
   bar, loading and error screens and widget cards in it
   (`app/screens/app-themes-state.ts`). Menus, dialogs and messages, and the
   list of Apps beside an open one, keep the user's.
