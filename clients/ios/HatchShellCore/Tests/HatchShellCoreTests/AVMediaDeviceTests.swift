@@ -158,6 +158,16 @@ final class AVMediaDeviceTests: XCTestCase {
         XCTAssertTrue(ranges.contains { $0.hasPrefix("bytes=30000-") }, "\(ranges)")
     }
 
+    /// Without ranges a retry gets the same beginning again, which is no
+    /// reason to try once more.
+    func testAServerWithoutRangesThatKeepsBreakingOffIsGivenUp() async {
+        let file = MediaServer.silence(seconds: 60)
+        server.answer = { _ in .init(headers: ["content-type": "audio/wav"], body: file, dropsAfter: 30_000) }
+        await play("/a.wav")
+        await waitFor("failed") { $0["error"] as? String == "network" }
+        XCTAssertLessThanOrEqual(server.requests.count, 6)
+    }
+
     func testAServerThatStaysAwayFailsWhenNothingIsLeftToPlay() async {
         let file = MediaServer.silence(seconds: 120)
         // Five times as fast as it plays.
@@ -228,6 +238,18 @@ final class AVMediaDeviceTests: XCTestCase {
             XCTAssertEqual(!apps.refused.isEmpty, expected["checksSession"] as? Bool ?? false, name)
         }
         XCTAssertEqual(ran, 9)
+    }
+
+    /// A name without an ending may lead to a file whose name says what it is.
+    func testTheAddressAFileCameFromSaysItsType() async {
+        let file = MediaServer.silence(seconds: 1)
+        server.answer = { request in
+            request.path == "\(Self.hook)/latest"
+                ? .init(status: 302, headers: ["location": "\(Self.hook)/episode.wav"])
+                : MediaServer.ranged(file, request, type: "application/octet-stream")
+        }
+        await play("/latest")
+        await waitFor("ended")
     }
 
     func testAWebPageIsNoSound() async {

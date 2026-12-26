@@ -77,14 +77,20 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
    * (`shownAgain`). */
   const showing = new Map<
     string,
-    { sessionId: string; since: ShowAgainSince }
+    { sessionId: string; since: ShowAgainSince; byUser: boolean }
   >();
-  /** The user closed the App: an answer to its Show again that is still
+  /** Attempts the user closed while their open was out: a session the host
+   * still answers with is closed for the user, who would otherwise hear it
+   * play on. */
+  const closedOpening = new Set<number>();
+  /** The App was closed: an answer to its Show again that is still
    * out is stale, even if the close fails and the App runs as before. (An
    * open waits for that answer, so it never cancels it.) */
-  const cancelShowing = (appId: string) => {
+  const cancelShowing = (appId: string, byUser: boolean) => {
     const shown = showing.get(appId);
-    if (shown) shown.since = 'cancelled';
+    if (!shown) return;
+    shown.since = 'cancelled';
+    shown.byUser ||= byUser;
   };
   /** Opens, Show again requests and closes still out, by App, until the
    * close each sends to clean up has settled too: opening the App again
@@ -184,11 +190,13 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
   const track = <T>(
     host: HostApps,
     appId: string,
-    work: (cleanup: (sessionId: string) => void) => Promise<T>,
+    work: (
+      cleanup: (sessionId: string, byUser?: boolean) => void,
+    ) => Promise<T>,
   ): Promise<T> => {
     const closes: Promise<unknown>[] = [];
-    const run = work((sessionId) => {
-      closes.push(host.close(sessionId).catch(() => undefined));
+    const run = work((sessionId, byUser) => {
+      closes.push(host.close(sessionId, byUser).catch(() => undefined));
     });
     const all = () => Promise.all(closes);
     outstanding.track(appId, run.then(all, all));
@@ -252,7 +260,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
             }
             const next = opened(untracked(sessions), app.id, attempt, answer);
             sessions.set(next.state);
-            if (next.orphan) cleanup(next.orphan);
+            if (next.orphan) cleanup(next.orphan, closedOpening.has(attempt));
             settle(app.id);
           })
           .catch((error) => {
@@ -269,7 +277,10 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
               ),
             );
           })
-          .finally(forgetIfIdle),
+          .finally(() => {
+            closedOpening.delete(attempt);
+            forgetIfIdle();
+          }),
       );
     },
 
@@ -285,7 +296,11 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
       const { sessionId } = current;
       const still = () =>
         !disposed && runningUnder(untracked(sessions), app.id, sessionId);
-      const shown = { sessionId, since: null as ShowAgainSince };
+      const shown = {
+        sessionId,
+        since: null as ShowAgainSince,
+        byUser: false,
+      };
       showing.set(app.id, shown);
       const cancelled = () => shown.since === 'cancelled';
       // As an open: the App's earlier opens and closes, and the closes they
@@ -316,7 +331,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
             shown.since,
           );
           sessions.set(next.state);
-          if (next.close) cleanup(next.close);
+          if (next.close) cleanup(next.close, shown.byUser);
           const adopted =
             shown.since === 'replaced' &&
             !('error' in answer) &&
@@ -346,7 +361,9 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
      * meanwhile or the App opened again. */
     async close(app: AppSummary, byUser = true): Promise<void> {
       const before = sessionOf(untracked(sessions), app.id);
-      cancelShowing(app.id);
+      cancelShowing(app.id, byUser);
+      if (byUser && before?.kind === 'opening')
+        closedOpening.add(before.attempt);
       const next = closeApp(untracked(sessions), app.id);
       sessions.set(next.state);
       if (!next.close || !hostApps) return;

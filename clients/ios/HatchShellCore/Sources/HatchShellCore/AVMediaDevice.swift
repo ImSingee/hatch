@@ -43,9 +43,8 @@ public final class AVMediaDevice: MediaDevice {
 
     public func load(_ load: MediaLoad) {
         unload()
-        let loader = MediaLoader(load, retryAfter: retryAfter) { [weak self] _ in
-            // What it has still plays.
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.checkFailure() } }
+        let loader = MediaLoader(load, retryAfter: retryAfter) { [weak self] loader, why in
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.failed(loader, why) } }
         }
         self.loader = loader
         loaded = load
@@ -198,17 +197,25 @@ public final class AVMediaDevice: MediaDevice {
         }
     }
 
-    /// Fails the item once nothing is left to play and no more comes. One
-    /// that cannot begin fails by itself.
+    /// A request failed for good. What came before still plays; an item that
+    /// did not begin fails, since `AVPlayer` may wait for ever for bytes it
+    /// was refused.
+    private func failed(_ loader: MediaLoader, _ why: MediaLoader.Failure) {
+        guard loader === self.loader, let item = player.currentItem else { return }
+        guard start == nil else { return fail(item, why) }
+        checkFailure()
+    }
+
+    /// Fails the item once nothing is left to play and no more comes.
     private func checkFailure() {
         guard lost, player.timeControlStatus == .waitingToPlayAtSpecifiedRate, let item = player.currentItem
         else { return }
         fail(item)
     }
 
-    private func fail(_ item: AVPlayerItem) {
+    private func fail(_ item: AVPlayerItem, _ failure: MediaLoader.Failure? = nil) {
         guard item === player.currentItem else { return }
-        let why = loader?.failure
+        let why = failure ?? loader?.failure
         // Its bytes came, so it is the file: `AVPlayer` says no more than
         // "unknown" of most.
         var own = Media.Failure.unsupportedSource

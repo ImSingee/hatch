@@ -43,7 +43,7 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     private var reads: [Int: Read] = [:]
     private var closed = false
     private var last: Failure?
-    private let failed: @Sendable (Failure) -> Void
+    private let failed: @Sendable (MediaLoader, Failure) -> Void
 
     /// Why the last request failed; nil once bytes come again.
     var failure: Failure? { queue.sync { last } }
@@ -52,7 +52,7 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     /// loaded before may still play.
     init(
         _ load: MediaLoad, retryAfter: TimeInterval = 1, configuration: URLSessionConfiguration = .ephemeral,
-        failed: @escaping @Sendable (Failure) -> Void
+        failed: @escaping @Sendable (MediaLoader, Failure) -> Void
     ) {
         first = load.request
         addresses = load.addresses
@@ -134,7 +134,7 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         let why = Failure(failure: failure, tokenRefused: tokenRefused)
         last = why
         if !read.loading.isFinished { read.loading.finishLoading(with: why) }
-        failed(why)
+        failed(self, why)
     }
 
     // MARK: - The server's answers
@@ -168,7 +168,7 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
                 reads[id] = read
             }
             if let information = read.loading.contentInformationRequest {
-                guard let type = Self.type(response.mimeType, first.url) else {
+                guard let type = Self.type(response.mimeType, [read.request.url, first.url]) else {
                     completionHandler(.cancel)
                     return fail(id, .unsupportedSource)
                 }
@@ -198,13 +198,17 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         let id = dataTask.taskIdentifier
         guard var read = reads[id] else { return }
-        read.retried = false
-        last = nil
         let skipped = min(read.skip, Int64(data.count))
         read.skip -= skipped
         var data = data.dropFirst(Int(skipped))
         if let end = read.end { data = data.prefix(Int(max(0, end - read.offset + 1))) }
         read.offset += Int64(data.count)
+        // Only what the player had not yet: a server without ranges sends the
+        // beginning again, and would be asked for ever.
+        if !data.isEmpty {
+            read.retried = false
+            last = nil
+        }
         reads[id] = read
         if !data.isEmpty { read.loading.dataRequest?.respond(with: Data(data)) }
         if let end = read.end, read.offset > end { finish(id) }
@@ -238,10 +242,11 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         return (start, Int64(parts[1]))
     }
 
-    /// The file's type: the server's word, or the name's ending when the
-    /// server has none. Nil for what is no sound or video.
-    static func type(_ mime: String?, _ url: URL) -> String? {
-        let types = [mime.flatMap { UTType(mimeType: $0) }, UTType(filenameExtension: url.pathExtension)]
+    /// The file's type: the server's word, or the ending of a name when the
+    /// server has none: the address it came from, then the one asked for. Nil
+    /// for what is no sound or video.
+    static func type(_ mime: String?, _ urls: [URL]) -> String? {
+        let types = [mime.flatMap { UTType(mimeType: $0) }] + urls.map { UTType(filenameExtension: $0.pathExtension) }
         return types.compactMap { $0 }.first { $0.conforms(to: .audiovisualContent) }?.identifier
     }
 }
