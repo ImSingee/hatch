@@ -836,7 +836,8 @@ On the web, the App's window and its widget cards are drawn in the App's theme
 too (`src/ui/theme/app-theme.tsx`). They open once the user's App themes are
 known, so nothing shows in the platform's theme first. Menus and tooltips, which
 open over the whole page, keep the platform's. A `web` widget of a `native` App
-draws its own page and takes no theme.
+draws its own page and takes no theme. On a phone, where the App in front is
+the whole page, `<meta name="theme-color">` is the App's too.
 
 Deployments made before Apps had themes keep their `player.js`, which asks
 without `app` and starts from `themes[accent]`. They need no redeploy: the

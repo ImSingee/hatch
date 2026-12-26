@@ -15,6 +15,7 @@ export {
   THEME_BOOT_SCRIPT,
   applyDocumentTheme,
   applyThemeState,
+  coverPageWithAppTheme,
   useActiveTheme,
   useSurfaceTheme,
   useThemeState,

@@ -17,13 +17,20 @@ import { resolvePreset } from '../../../packages/hatch-design-tokens/src';
 
 const fixtures = vi.hoisted(() => ({
   appThemes: [] as { app: { id: string }; accent: null; resolved: object }[],
+  /** Holds the read of the App themes back, and counts it. */
+  appThemesWait: undefined as Promise<void> | undefined,
+  appThemesReads: 0,
 }));
 
 vi.mock('~auth/client', () => ({
   authClient: { useSession: () => ({ data: { user: { id: 'owner' } } }) },
 }));
 vi.mock('~server/theme', () => ({
-  getAppThemesFn: async () => ({ userId: 'owner', apps: fixtures.appThemes }),
+  getAppThemesFn: async () => {
+    fixtures.appThemesReads += 1;
+    await fixtures.appThemesWait;
+    return { userId: 'owner', apps: fixtures.appThemes };
+  },
 }));
 
 // `native-*` slugs get the stand-in player page (vitest.config.ts): it keeps
@@ -117,6 +124,8 @@ async function renderNativeWidget() {
 
 afterEach(() => {
   fixtures.appThemes = [];
+  fixtures.appThemesWait = undefined;
+  fixtures.appThemesReads = 0;
   vi.unstubAllGlobals();
 });
 
@@ -356,7 +365,13 @@ test("draws the card and its frame in the App's own theme", async () => {
   fixtures.appThemes = [
     { app: { id: item.appId }, accent: null, resolved: dark },
   ];
+  let release!: () => void;
+  fixtures.appThemesWait = new Promise((resolve) => (release = resolve));
   const { screen, received } = await renderNativeWidget();
+  // Held back while only the themes are missing, not drawn in the Desk's.
+  await vi.waitFor(() => expect(fixtures.appThemesReads).toBe(1));
+  expect(screen.container.querySelector('article')).toBeNull();
+  release();
   await vi.waitFor(() => expect(received('init')).toHaveLength(1));
   const ownKey = received('init')[0].themeKey;
   const card = screen.container.querySelector('article')!;

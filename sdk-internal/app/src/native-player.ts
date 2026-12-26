@@ -665,6 +665,27 @@ function fail(message: string): void {
   status.textContent = `This App could not start: ${message}`;
 }
 
+/**
+ * Draw the page behind the App, and the message `fail` shows there, in a
+ * theme. The page is served in the theme it starts with; this follows a
+ * change. Set from script: the page's policy takes no inline styles.
+ */
+function paintPage(theme: unknown): void {
+  if (
+    !isRecord(theme) ||
+    !isRecord(theme.cssVars) ||
+    !isRecord(theme.cssVars.light)
+  )
+    return;
+  const { background, foreground } = theme.cssVars.light;
+  if (typeof background !== 'string' || typeof foreground !== 'string') return;
+  document.documentElement.style.setProperty(
+    '--hatch-player-background',
+    background,
+  );
+  document.getElementById('status')?.style.setProperty('color', foreground);
+}
+
 /** Wait for the surface's port, or give up (the page was opened directly). */
 function connectSurface(onMessage: (message: SurfaceMessage) => void): {
   ready: Promise<{ port: MessagePort | null; init: SurfaceMessage | null }>;
@@ -838,12 +859,16 @@ export async function startNativePlayer(): Promise<void> {
     instance?.theme ??
     config.themes[accent] ??
     config.themes[config.defaultAccent];
+  const drawTheme = () => {
+    paintPage(theme());
+    player?.hostEvent('hatch.theme', { theme: theme() });
+  };
   const themes = createThemeRefresher({
     fetchTheme: () => fetchInstanceTheme(config.appId),
     current: () => instance?.key,
     apply: (next) => {
       instance = next;
-      player?.hostEvent('hatch.theme', { theme: theme() });
+      drawTheme();
     },
   });
 
@@ -866,8 +891,7 @@ export async function startNativePlayer(): Promise<void> {
         themeKey = message.themeKey;
         accent = message.accent;
         // Without the user's theme the accent alone recolours the App.
-        if (accentChanged && !instance)
-          player.hostEvent('hatch.theme', { theme: theme() });
+        if (accentChanged && !instance) drawTheme();
         if (changed) themes.refresh();
         break;
       }

@@ -233,13 +233,17 @@ export function parseThemeCommand(
  * The note `theme set --theme` prints when the chosen accent hides the
  * theme's own primary; null when it shows as set.
  */
-export function accentOverrideNote(state: {
-  accent: string | null;
-  accentOverridesPrimary: boolean;
-  theme: { name: string; primary: string | null };
-}): string | null {
+export function accentOverrideNote(
+  state: {
+    accent: string | null;
+    accentOverridesPrimary: boolean;
+    theme: { name: string; primary: string | null };
+  },
+  /** The App whose own accent it is, as the command names it. */
+  app?: string,
+): string | null {
   if (!state.accent || !state.accentOverridesPrimary) return null;
-  return `Note: the ${state.accent} accent replaces the primary ${state.theme.primary} of the theme "${state.theme.name}". Run hatch theme set --clear-accent to show it.`;
+  return `Note: the ${state.accent} accent replaces the primary ${state.theme.primary} of the theme "${state.theme.name}". Run hatch theme set ${app === undefined ? '' : `--app ${app} `}--clear-accent to show it.`;
 }
 
 function readTheme(file: string, signal: AbortSignal): Promise<JsonObject> {
@@ -279,7 +283,10 @@ export async function runTheme(
     }
     case 'set-app': {
       const { kind: _kind, ...change } = command;
-      printResult(await client.theme.app.set(change), flags);
+      const state = await client.theme.app.set(change);
+      const note = change.theme ? accentOverrideNote(state, change.app) : null;
+      if (note && !flags.json) process.stderr.write(`${note}\n`);
+      printResult(state, flags);
       return;
     }
     case 'list':

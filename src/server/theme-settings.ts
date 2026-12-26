@@ -657,33 +657,46 @@ export async function setAppTheme(
     };
     const state = await appState(next, personal, tx);
     // As for the platform theme: an accent that does not read on the theme
-    // it is chosen for is refused. One that stops reading later is not drawn.
-    checkWithAccent(state.theme, next.accent);
-    await writeAppChoice(tx, userId, appId, next);
+    // it is chosen for is refused. One that stops reading later is not drawn,
+    // so taking a choice back is never refused.
+    if (change.theme || accent) checkWithAccent(state.theme, next.accent);
+    if (next.theme || next.accent)
+      await writeAppChoice(tx, userId, appId, { theme: change.theme, accent });
+    else await deleteAppChoice(tx, userId, appId);
     return { personal, state };
   });
   publishThemeUpdated(userId, personal, appId);
   return state;
 }
 
+async function deleteAppChoice(
+  tx: TX,
+  userId: string,
+  appId: string,
+): Promise<void> {
+  const table = schema.userAppThemes;
+  await tx
+    .delete(table)
+    .where(and(eq(table.userId, userId), eq(table.appId, appId)));
+}
+
+/** Writes only what the change names, as `writePersonal` does. */
 async function writeAppChoice(
   tx: TX,
   userId: string,
   appId: string,
-  choice: AppThemeChoice,
+  change: Partial<AppThemeChoice>,
 ): Promise<void> {
   const table = schema.userAppThemes;
-  if (!choice.theme && !choice.accent) {
-    await tx
-      .delete(table)
-      .where(and(eq(table.userId, userId), eq(table.appId, appId)));
-    return;
-  }
-  const preset = choice.theme !== null && isThemePresetName(choice.theme);
+  const preset = Boolean(change.theme && isThemePresetName(change.theme));
   const set = {
-    themePreset: preset ? choice.theme : null,
-    customThemeId: preset ? null : choice.theme,
-    accent: choice.accent,
+    ...(change.accent === undefined ? {} : { accent: change.accent }),
+    ...(change.theme === undefined
+      ? {}
+      : {
+          themePreset: preset ? change.theme : null,
+          customThemeId: preset ? null : change.theme,
+        }),
   };
   await tx
     .insert(table)
@@ -704,7 +717,7 @@ export async function resetAppTheme(
   appId: string,
 ): Promise<AppThemeState | null> {
   const personal = await withThemeLock(async (tx) => {
-    await writeAppChoice(tx, userId, appId, FOLLOWS_PLATFORM);
+    await deleteAppChoice(tx, userId, appId);
     return readPersonal(userId, tx);
   });
   publishThemeUpdated(userId, personal, appId);

@@ -165,6 +165,13 @@ export function PlatformEventsProvider({
             ? appThemeQueries
             : themeQueries,
         );
+      // A deployment can turn an App from native to web and back, which ends
+      // or brings back a theme of its own.
+      if (
+        event.type === 'app.deployment.activated' ||
+        event.type === 'apps.updated'
+      )
+        void queryClient.invalidateQueries(appThemeQueries);
       for (const listener of listeners.current) listener(event);
     };
     const onResync = () => {

@@ -107,6 +107,18 @@ export function applyDocumentTheme(theme: ResolvedTheme): void {
     document.head.append(style);
   }
   style.textContent = rootRule(theme);
+  documentTheme = theme;
+  writeThemeColor();
+}
+
+/** What `applyDocumentTheme` drew last. */
+let documentTheme: ResolvedTheme | null = null;
+/** The theme of the App whose window is the whole page, if any. */
+let pageAppTheme: ResolvedTheme | null = null;
+
+/** The colour a phone's browser gives its own bars. */
+function writeThemeColor(): void {
+  const theme = pageAppTheme ?? documentTheme ?? read().theme;
   let meta = document.querySelector<HTMLMetaElement>(
     'meta[name="theme-color"]',
   );
@@ -116,6 +128,21 @@ export function applyDocumentTheme(theme: ResolvedTheme): void {
     document.head.append(meta);
   }
   meta.content = theme.colors.background;
+}
+
+/**
+ * An App's window covers the page: the browser's bars take the App's theme.
+ * Returns what gives them back to the platform's.
+ */
+export function coverPageWithAppTheme(theme: ResolvedTheme): () => void {
+  pageAppTheme = theme;
+  writeThemeColor();
+  return () => {
+    // Another App may have come to the front already.
+    if (pageAppTheme !== theme) return;
+    pageAppTheme = null;
+    writeThemeColor();
+  };
 }
 
 /**

@@ -22,7 +22,8 @@ Design rules, the theme document and the component specification are in
   user gave that App: `AppThemeProvider` scopes the Mantine theme and its
   variables to the element that carries `useAppThemeScope()` (the App's window,
   a native widget's card). Portalled parts (menus, tooltips) keep the platform
-  theme.
+  theme. On a phone, where the window in front is the whole page,
+  `coverPageWithAppTheme()` gives `<meta name="theme-color">` to the App.
 - `theme.ts` builds the Mantine theme from a resolved theme
   (`deskThemeFor(resolved)`, one object per theme). A dark theme switches
   Mantine to its dark colour scheme and fills its `dark` palette from the

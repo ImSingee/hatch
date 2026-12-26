@@ -314,6 +314,35 @@ describe('themes that stop being usable', () => {
     );
   });
 
+  it('takes a choice back also while the accent does not read on what is left', async () => {
+    const saved = await createTheme(meadow);
+    await setAppTheme(U, NOTES, { theme: 'desk-dark', accent: 'teal' });
+    await updateTheme(U, { theme: saved.id });
+    // Following the platform theme again leaves the pale accent on it.
+    expect(await setAppTheme(U, NOTES, { theme: null })).toMatchObject({
+      chosenTheme: null,
+      chosenAccent: 'teal',
+      accent: null,
+      theme: { id: saved.id },
+    });
+    // Choosing it there is still refused.
+    await expect(
+      setAppTheme(U, NOTES, { accent: 'teal' }),
+    ).rejects.toMatchObject({ code: 'theme_invalid' });
+  });
+
+  it('keeps a stored preset this version does not know when only the accent changes', async () => {
+    await db
+      .insert(schema.userAppThemes)
+      .values({ userId: U, appId: NOTES, themePreset: 'desk-future' });
+    await setAppTheme(U, NOTES, { accent: 'clay' });
+    expect(await db.query.userAppThemes.findFirst()).toMatchObject({
+      themePreset: 'desk-future',
+      customThemeId: null,
+      accent: 'clay',
+    });
+  });
+
   it('refuses unknown themes and accents and keeps what is stored', async () => {
     await setAppTheme(U, NOTES, { theme: 'desk-dark' });
     await expect(

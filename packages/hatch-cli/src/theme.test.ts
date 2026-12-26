@@ -283,6 +283,12 @@ describe('theme set after activating a theme', () => {
     );
   });
 
+  it('names the App whose accent it is', () => {
+    expect(accentOverrideNote(state('teal', true), 'my-app')).toContain(
+      'Run hatch theme set --app my-app --clear-accent to show it.',
+    );
+  });
+
   it('says nothing when the theme shows its own primary', () => {
     expect(accentOverrideNote(state(null, false))).toBeNull();
     expect(accentOverrideNote(state('indigo', false))).toBeNull();

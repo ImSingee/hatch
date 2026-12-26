@@ -1,3 +1,4 @@
+import { useMediaQuery } from '@mantine/hooks';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { isNotFound, useRouter } from '@tanstack/react-router';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
@@ -14,7 +15,7 @@ import { useErrorText } from '~i18n';
 import { DEFAULT_BACKGROUND_APP_MINUTES } from '~/desk-preferences';
 import { appViewQueryOptions } from '~queries/apps';
 import { deskPreferencesQueryOptions } from '~queries/desk-preferences';
-import { AppThemeProvider } from '~ui/theme';
+import { AppThemeProvider, coverPageWithAppTheme } from '~ui/theme';
 import { type AppDetail, getAppDeploymentRevision } from '~server/apps';
 import {
   type AppSession,
@@ -225,6 +226,17 @@ type RunningAppWindowProps = {
  */
 function ThemedAppWindow(props: RunningAppWindowProps) {
   const { ready, state } = useAppTheme(props.app.id);
+  // At this width a window is the page (window.module.css), so the browser's
+  // own bars follow the App in front.
+  const phone = useMediaQuery('(max-width: 35em)', false, {
+    getInitialValueInEffect: false,
+  });
+  const pageTheme =
+    phone && props.placement === 'front' ? (state?.theme ?? null) : null;
+  useEffect(
+    () => (pageTheme ? coverPageWithAppTheme(pageTheme) : undefined),
+    [pageTheme],
+  );
   if (!ready) return null;
   return (
     <AppThemeProvider appId={props.app.id} state={state}>
