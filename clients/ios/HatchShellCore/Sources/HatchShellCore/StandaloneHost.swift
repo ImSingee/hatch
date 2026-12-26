@@ -13,7 +13,7 @@ extension StandaloneApp {
     /// commands of its quick actions. Its UI follows no notifications, so it
     /// could name none that were deleted.
     static func capabilities(of implemented: Set<HostContract.Capability>) -> Set<HostContract.Capability> {
-        implemented.subtracting([.instancesChoose, .pages, .widgets, .notificationsDeleted]).union([.commands])
+        implemented.subtracting([.instancesChoose, .pages, .widgets, .notificationsDeleted, .appThemes]).union([.commands])
     }
 
     var json: [String: Any] { ["origin": origin, "id": id, "slug": slug, "name": name] }

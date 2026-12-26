@@ -61,6 +61,40 @@ final class GlanceCenterTests: XCTestCase {
         XCTAssertFalse(instance.calls.contains { $0.hasPrefix("activities app2") || $0.hasPrefix("activities app3") })
     }
 
+    /// An App its user gave a theme is drawn in it here too, until they take
+    /// it back; an instance that does not say changes nothing.
+    func testAGlanceIsDrawnInTheThemeOfItsApp() async {
+        func theme(_ background: String) -> GlanceUserTheme? {
+            let names = ["foreground", "card", "muted", "muted-foreground", "destructive-text"]
+            let colors = Dictionary(uniqueKeysWithValues: names.map { ($0, "#eeeeee") })
+            let ramps = Dictionary(
+                uniqueKeysWithValues: GlanceColor.allCases.map { ($0.rawValue, Array(repeating: "#111111", count: 10)) })
+            return GlanceUserTheme(
+                colors: colors.merging(["background": background]) { $1 }, ramps: ramps, isDark: false)
+        }
+        let paper = theme("#fdf6e3")
+        XCTAssertNotNil(paper)
+        let instance = signIn(one, ["app1": both, "app2": both])
+        instance.apps["app2"]?.theme = paper
+        await center.launch()
+        XCTAssertEqual(store.instance(one)?.theme(of: "app2"), paper)
+        XCTAssertNil(store.instance(one)?.theme(of: "app1"))
+        XCTAssertFalse(instance.calls.contains("theme app1"))
+
+        instance.apps["app2"]?.theme = theme("#eef4ff")
+        instance.themesFail = true
+        await center.sync(one)
+        await center.syncApp(one, "app2")
+        XCTAssertEqual(store.instance(one)?.theme(of: "app2"), paper)
+
+        let drawn = device.reloads
+        instance.themesFail = false
+        instance.apps["app2"]?.theme = nil
+        await center.sync(one)
+        XCTAssertNil(store.instance(one)?.theme(of: "app2"))
+        XCTAssertGreaterThan(device.reloads, drawn)
+    }
+
     /// Coming to the front asks nothing of Apps that declare no widget and
     /// no Live Activity, until they have another version.
     func testAnAppMadeForOneAppHasThatAppsAlone() async {

@@ -160,7 +160,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        view.backgroundColor = UIColor(red: 0xED / 255, green: 0xEB / 255, blue: 0xE6 / 255, alpha: 1)
+        view.backgroundColor = UIColor(ground)
         folds.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(folds, at: 0)
         NSLayoutConstraint.activate([
@@ -211,13 +211,17 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         }
     }
 
-    /// The status bar lies on the platform UI's background, under an App or
-    /// a page too: its text goes by the theme, not by the device's
-    /// appearance. Light until an engine read a dark theme.
-    private var isDark = false {
-        didSet { if isDark != oldValue { setNeedsStatusBarAppearanceUpdate() } }
+    /// What the status bar lies on: the platform UI's background, or that of
+    /// the App that has the whole screen. Its text goes by that theme, not by
+    /// the device's appearance. The built-in one until an engine read one.
+    private var ground = ThemeGround.builtIn {
+        didSet {
+            guard ground != oldValue else { return }
+            viewIfLoaded?.backgroundColor = UIColor(ground)
+            setNeedsStatusBarAppearanceUpdate()
+        }
     }
-    override var preferredStatusBarStyle: UIStatusBarStyle { isDark ? .lightContent : .darkContent }
+    override var preferredStatusBarStyle: UIStatusBarStyle { ground.isDark ? .lightContent : .darkContent }
     override var prefersStatusBarHidden: Bool { NshAppView.prefersStatusBarHidden }
 
     // MARK: - Engines
@@ -244,8 +248,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         schedule = nil
         engine?.stop()
         engine = nil
-        // The next engine is light until it read a dark theme.
-        isDark = false
+        ground = .builtIn
         foldReports.engineStopped()
         announcements?.engineStopped()
     }
@@ -356,7 +359,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         schedule?.now()
         guard let engine else { return }
         let host = engine.host!
-        host.refreshTheme()
+        host.refreshThemes()
         Task { await host.checkSession() }
         Task { await self.pushMayHaveChanged(engine) }
     }
@@ -611,9 +614,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         HostText.language = language
     }
 
-    func themeRead(isDark: Bool) {
-        self.isDark = isDark
-    }
+    func groundRead(_ ground: ThemeGround) { self.ground = ground }
 
     private var topmost: UIViewController {
         var top: UIViewController = self

@@ -12,7 +12,7 @@ struct AppGlanceActivity: Widget {
             let instance = Self.instance(context)
             LockScreen(context: context, instance: instance)
         } dynamicIsland: { context in
-            // The island is black whatever the user's theme: the built-in
+            // The island is black whatever the App's theme: the built-in
             // dark colors, which read on it.
             GlanceLiveActivity.dynamicIsland(
                 context, themes: GlanceThemes(light: .builtIn(dark: true), dark: .builtIn(dark: true)),
@@ -29,12 +29,14 @@ struct AppGlanceActivity: Widget {
         let instance: GlanceInstance?
         @Environment(\.colorScheme) private var colorScheme
 
+        private var theme: GlanceUserTheme? { instance?.theme(of: context.attributes.appId) }
+
         var body: some View {
             GlanceLiveActivity.lockScreen(
-                context, themes: instance?.theme?.themes ?? .builtIn,
+                context, themes: theme?.themes ?? .builtIn,
                 routeURL: Glances.route(instance, context.attributes.appId)
             )
-            .activityBackgroundTint(Glances.surface(instance?.theme, dark: colorScheme == .dark))
+            .activityBackgroundTint(Glances.surface(theme, dark: colorScheme == .dark))
             .opacity(context.isStale ? 0.6 : 1)
         }
     }

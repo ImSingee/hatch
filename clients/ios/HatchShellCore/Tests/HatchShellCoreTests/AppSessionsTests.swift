@@ -11,7 +11,7 @@ final class AppSessionsTests: XCTestCase {
     final class Runner: AppSessionRunner {
         let appId: String
         var stopped = false
-        var themes: [String] = []
+        var themes: [NativeTheme] = []
         var visibility: [Bool] = []
         var isOnScreen = false
         var shownIn: Slot?
@@ -20,7 +20,7 @@ final class AppSessionsTests: XCTestCase {
         var package: RunningPackage?
         init(appId: String) { self.appId = appId }
         func stop() { stopped = true }
-        func theme(_ theme: Any) { themes.append(theme as? String ?? "") }
+        func theme(_ theme: NativeTheme) { themes.append(theme) }
         func visibilityChanged(_ visible: Bool) { visibility.append(visible) }
         func widgetUnits(_ units: WidgetUnits) { self.units.append(units) }
         func widgetRefresh(requestId: String) { refreshes.append(requestId) }
@@ -542,13 +542,6 @@ final class AppSessionsTests: XCTestCase {
         sessions.end(a, reason: nil)
         let answered = await old.value
         XCTAssertFalse(answered)
-    }
-
-    func testEverySessionGetsTheHostsTheme() async {
-        sessions.setTheme("dark")
-        _ = await sessions.open(AppOpenRequest(appId: "a1"))
-        sessions.setTheme("light")
-        XCTAssertEqual(launcher.runners[0].themes, ["dark", "light"])
     }
 
     func testReadsWhatTheUiSendsAndRefusesWhatItCouldNot() {

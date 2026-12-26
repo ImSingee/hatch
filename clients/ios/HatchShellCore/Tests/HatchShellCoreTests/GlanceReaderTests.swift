@@ -240,6 +240,9 @@ final class GlanceReaderTests: XCTestCase {
                         ]
                     ])
             case "GetTheme": return json(200, [String: Any]())
+            case "ListAppThemes": return json(200, ["themes": [["appId": "a"], ["appId": "b"]]])
+            // An App whose live version is a web App takes no theme.
+            case "GetAppTheme": return json(409, ["code": "aborted", "message": "It is a web App."])
             default: return json(200, [String: Any]())
             }
         }
@@ -256,6 +259,10 @@ final class GlanceReaderTests: XCTestCase {
         XCTAssertTrue(widgets.isEmpty)
         let theme = try await account.theme()
         XCTAssertNil(theme)
+        let themed = try await account.themedApps()
+        XCTAssertEqual(themed, ["a", "b"])
+        let appTheme = try await account.theme(of: "b")
+        XCTAssertNil(appTheme)
     }
 
     /// iOS drops content dated before the last push, whose time runs ahead of

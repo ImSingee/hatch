@@ -300,6 +300,8 @@ public final class GlanceCenter {
             return false
         }
         let theme = try? await session.account.theme()
+        // Without an answer, each App keeps the theme it had.
+        let themed = try? await session.account.themedApps()
         guard current(session) else { return false }
         if onlyApp != nil, let slug = listed.first?.slug { slugListed?(slug) }
         var outcomes: [String: Outcome] = [:]
@@ -308,7 +310,7 @@ public final class GlanceCenter {
             func next() {
                 guard let app = waiting.popFirst() else { return }
                 group.addTask {
-                    (app.id, await self.declaresAny(app, session) ? await self.ask(app.id, session) : .none)
+                    (app.id, await self.declaresAny(app, session) ? await self.ask(app.id, session, themed: themed) : .none)
                 }
             }
             for _ in 0..<Self.parallel { next() }
@@ -342,7 +344,9 @@ public final class GlanceCenter {
     }
 
     /// Asks for one App: its grants, then what each one held has.
-    private func ask(_ appId: String, _ session: Session) async -> Outcome {
+    /// `themed` are the Apps with a theme of their own, nil when that was not
+    /// asked.
+    private func ask(_ appId: String, _ session: Session, themed: Set<String>? = nil) async -> Outcome {
         let before = device.activities()
         var kept: [GlanceWidgetID: GlanceStoredWidget] = [:]
         for id in store.widgetIDs() where id.origin == session.origin && id.appId == appId {
@@ -358,6 +362,7 @@ public final class GlanceCenter {
             var reading = Reading(
                 app: GlanceApp(id: appId, slug: app.slug, name: app.name), widgets: [:], kept: kept, activities: [],
                 before: before)
+            reading.app.theme = await theme(of: appId, session, themed: themed)
             if holds(Self.widget) {
                 reading.widgets = try await session.account.widgets(appId)
                 reading.app.widgets = reading.widgets.keys.sorted()
@@ -373,6 +378,15 @@ public final class GlanceCenter {
             else { return .noAnswer(error) }
             return .none
         }
+    }
+
+    /// The theme the user gave the App; the one kept for it when the
+    /// instance does not say.
+    private func theme(of appId: String, _ session: Session, themed: Set<String>?) async -> GlanceUserTheme? {
+        let kept = store.instance(session.origin)?.apps.first { $0.id == appId }?.theme
+        guard let themed else { return kept }
+        guard themed.contains(appId) else { return nil }
+        do { return try await session.account.theme(of: appId) } catch { return kept }
     }
 
     /// Keeps what was read, shows it, and clears what an App no longer has.
