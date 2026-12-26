@@ -501,6 +501,17 @@ function normalizeWidget(
   };
 }
 
+/** What a deployment may do but its author hardly meant: the platform says
+ * it in the deployment's log and goes on. */
+export function manifestWarnings({ app }: NormalizedManifest): string[] {
+  return app?.native?.some(({ id }) => id === 'actions') && !app.actions
+    ? [
+        'the App declares the native capability "actions", but app.actions ' +
+          'declares no action, so there is nothing to offer.',
+      ]
+    : [];
+}
+
 /** Produce the deploy-time manifest with concrete platform URLs. */
 export function normalizeManifest(src: SourceManifest): NormalizedManifest {
   const out: NormalizedManifest = {
