@@ -567,7 +567,13 @@ so a shell without widgets never refuses a call from an App session.
   (an update notice, say) is delivered when the App subscribes; a navigation
   that arrives before the App starts becomes its start route instead.
 - Start parameters (`host.params`): `{ route, platform?, deviceOS?,
-  packageBuild?, surface?, units? }`. `surface` is `app` (or absent) for the App, or
+  packageBuild?, theme?, surface?, units? }`. `theme` is the theme the shell
+  has as it starts the App (what `hatch.theme.get` answers): `@hatch/ui` draws
+  the first frame in it, so a dark theme does not start light. A native shell
+  that has none yet, or an older one, leaves it out, and the App draws in its
+  built-in theme until `hatch.theme.get` answers; the web player always leaves
+  it out, because its page is written with the theme
+  ([Theme](#theme)). `surface` is `app` (or absent) for the App, or
   `widget:<id>` for one of its native widgets, which `@hatch/ui`'s `mount`
   then renders alone; an engine with no window has `glance-action`
   ([glance.md](glance.md#taps)), `background-task`
