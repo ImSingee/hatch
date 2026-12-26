@@ -2,7 +2,8 @@
  * each address is, which every native host reads too. */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { isPagePath, pagePath, pagePlace } from '../app/core/pages';
+import { linkTarget } from '../app/core/links';
+import { isPagePath, pagePath, pagePlace, screenPath } from '../app/core/pages';
 
 const vectors = JSON.parse(
   readFileSync(new URL('../page-vectors.json', import.meta.url), 'utf8'),
@@ -20,6 +21,27 @@ describe('pages of the instance', () => {
         address,
         place,
       });
+  });
+
+  // The instance gives a browser this UI for them (`src/web-ui.ts`).
+  it('shows each address it has a screen for', () => {
+    const paths = vectors.addresses
+      .filter(({ place }) => place === 'screen')
+      .map(({ address }) => screenPath(address));
+    const missed = paths.filter((path) => {
+      const kind = linkTarget(path, vectors.origin)?.kind;
+      return kind === undefined || kind === 'url';
+    });
+    expect(paths.length).toBeGreaterThan(10);
+    expect(missed).toEqual([]);
+    for (const [address, path] of [
+      ['/AGENT/C1?x=Y#Z', '/agent/C1?x=Y#Z'],
+      ['/App/Seeds/#Rows/2', '/app/Seeds#Rows/2'],
+      ['/Notifications/LOG/N1', '/notifications/log/N1'],
+      // React's page.
+      ['/App/Seeds/Manage', '/App/Seeds/Manage'],
+    ])
+      expect(screenPath(`${vectors.origin}${address}`)).toBe(path);
   });
 
   it('opens only the first paths the hosts take', () => {

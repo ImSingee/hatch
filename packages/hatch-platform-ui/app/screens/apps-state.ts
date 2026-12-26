@@ -78,12 +78,14 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
   /** Apps whose Show again is out (one at a time per App), with the
    * session it shows and what happened to the request since
    * (`shownAgain`). `next` is the route asked for last that nothing was
-   * done about yet, `going` the one the App is read for. */
+   * done about yet, `going` the one the App is read for, `from` the one it
+   * was at, until the host or the App says that it left. */
   type Showing = {
     sessionId: string;
     since: ShowAgainSince;
     next: string | null;
     going: string | null;
+    from: string | null;
   };
   const showing = new Map<string, Showing>();
   /** The user closed the App: an answer to its Show again that is still
@@ -209,9 +211,11 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
   // Before any open: a session may end as soon as it starts.
   const unlisten = [
     hostApps?.onClosed((event) => end(event.sessionId, event.reason)),
-    hostApps?.onRoute?.((event) =>
-      sessions.set(movedTo(untracked(sessions), event.sessionId, event.route)),
-    ),
+    hostApps?.onRoute?.(({ sessionId, route }) => {
+      for (const shown of showing.values())
+        if (shown.sessionId === sessionId) shown.from = null;
+      sessions.set(movedTo(untracked(sessions), sessionId, route));
+    }),
   ];
 
   /** Opening a running App again brings it to the front, where the
@@ -235,9 +239,20 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
     const { sessionId } = current;
     const still = () =>
       !disposed && runningUnder(untracked(sessions), app.id, sessionId);
-    const shown: Showing = { sessionId, since: null, next: route, going: null };
+    const shown: Showing = {
+      sessionId,
+      since: null,
+      next: route,
+      going: null,
+      from: null,
+    };
     showing.set(app.id, shown);
     const cancelled = () => shown.since === 'cancelled';
+    /** The host did not take the App there. */
+    const stayed = () => {
+      if (shown.from !== null)
+        sessions.set(movedTo(untracked(sessions), sessionId, shown.from));
+    };
     // As an open: the App's earlier opens and closes, and the closes they
     // sent, settle first, since the host may answer with a session one of
     // those closes would end.
@@ -257,12 +272,17 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
         shown.going = null;
         if ('error' in request) return request;
         // Ahead of the host's word: what shows is on its way there.
-        if (to) sessions.set(movedTo(untracked(sessions), sessionId, to));
+        const now = sessionOf(untracked(sessions), app.id);
+        if (to && now?.kind === 'running') {
+          shown.from = now.route;
+          sessions.set(movedTo(untracked(sessions), sessionId, to));
+        }
         const answer = await hostApps.open(request);
         if (disposed) {
           if (!('error' in answer)) cleanup(answer.sessionId);
           return null;
         }
+        if ('error' in answer) stayed();
         const live = !cancelled() && still();
         // The host ended the session while it was asked to show it, and
         // the user has not closed the App since: a session the answer
@@ -293,6 +313,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
         settle(app.id);
         return live || adopted ? answer : null;
       } catch (error) {
+        stayed();
         // Signed out, the screen went, or the user closed the App: nothing
         // failed for the user.
         if (disposed || isCancelled(error) || cancelled()) return null;

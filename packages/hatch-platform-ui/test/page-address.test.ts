@@ -93,6 +93,12 @@ it('corrects the entry it was opened at, and adds one for each page after', asyn
   expect(history()).toEqual(['/app/harvest-log#day/2', '/agent', '/agent/c1']);
 });
 
+it('reads the address in any case, as the instance does', async () => {
+  const { first } = await start('/AGENT/C1', '/agent/C1');
+  expect(first).toBe('/agent/C1');
+  expect(history()).toEqual(['/agent/C1']);
+});
+
 it('adds no entry where Back led, even when the page there has another address', async () => {
   await start('/apps', '/apps');
   await show('/app/a');

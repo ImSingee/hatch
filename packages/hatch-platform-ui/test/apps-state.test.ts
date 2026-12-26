@@ -279,6 +279,32 @@ describe('the Apps screen and its host', () => {
     expect(routes.at(-1)).toBe('beds/8');
   });
 
+  it('says again where an App is when the host could not take it elsewhere', async () => {
+    const { state, openAnswers, move } = opened();
+    state.open(SEEDS, 'beds/1');
+    await settle();
+    const refused = { error: { code: 'failed', message: '' } } as const;
+
+    openAnswers.push(Promise.resolve(refused));
+    await expect(state.showAgain(SEEDS, 'beds/2')).resolves.toEqual(refused);
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/1' });
+    openAnswers.push(Promise.reject(new Error('The host timed out.')));
+    await expect(state.showAgain(SEEDS, 'beds/2')).rejects.toThrow('timed out');
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/1' });
+    // The same link can be tried again.
+    expect(state.elsewhere('a1', 'beds/2')).toBe(true);
+
+    // What the App itself said meanwhile stands.
+    const answer = held<AppsOpenResponse>();
+    openAnswers.push(answer.promise);
+    const shown = state.showAgain(SEEDS, 'beds/2');
+    await settle();
+    move('s1', 'beds/2');
+    answer.resolve(refused);
+    await shown;
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/2' });
+  });
+
   it('asks the host to show an App again once at a time', async () => {
     const { state, opens, openAnswers } = opened();
     state.open(SEEDS);

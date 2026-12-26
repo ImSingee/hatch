@@ -11,6 +11,7 @@
  */
 import { UrlScheme, cleanup, effect, untracked } from 'nsh';
 import { linkTarget } from '../core/links';
+import { screenPath } from '../core/pages';
 import { browser } from '../host/browser';
 import type { ScreenPath } from './ctx';
 
@@ -18,16 +19,12 @@ import type { ScreenPath } from './ctx';
  * more than about a hundred changes of the address in half a minute. */
 const ROUTE_WRITE_MS = 400;
 
-const pathOf = (url: string): string => {
-  const { pathname, search, hash } = new URL(url);
-  return `${pathname}${search}${hash}`;
-};
 const withoutRoute = (url: string) => url.split('#')[0];
 
 /** `path` as an address, without a route too long for a link to carry. */
 function addressOf(path: string, origin: string): string {
   const { href } = new URL(path, origin);
-  return linkTarget(pathOf(href), origin) ? href : withoutRoute(href);
+  return linkTarget(screenPath(href), origin) ? href : withoutRoute(href);
 }
 
 export type PageAddress = {
@@ -43,7 +40,7 @@ export function pageAddress(origin: string): PageAddress | null {
   const url = UrlScheme.url();
   if (!browser || !url || new URL(url).origin !== origin) return null;
   return {
-    first: pathOf(url),
+    first: screenPath(url),
     follow(shown, open) {
       /** The browser led here, or the page has just loaded: until what that
        * changed is written. */
@@ -95,7 +92,7 @@ export function pageAddress(origin: string): PageAddress | null {
       });
       const show = ({ url: to }: { url: string }) => {
         leads();
-        open(pathOf(to));
+        open(screenPath(to));
         soon();
       };
       cleanup(UrlScheme.on('change', show));
