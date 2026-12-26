@@ -162,6 +162,9 @@ it clears it) and `app` shows them.
 | `GlanceNotifications.kt` | A Live Activity as an ongoing notification, which Android 16 and later may promote       |
 | `HeadlessApps.kt`        | The work a tapped button starts, and the engine with no window for a tap or a task       |
 
+An App that is open runs its taps in its own engine (`GlanceTaps` in
+`shell-core`, which has them take turns).
+
 What the Apps sent is in `files/glances/<instance>/glances.json`. In a Debug
 build,
 this prints it:
