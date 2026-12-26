@@ -102,7 +102,7 @@ struct RunAppActionIntent: AppIntent {
             try await ask(input, &fields)
         }
         let said = AppActionText.answer(result.say, of: result.action.title, unused: result.unused)
-        return .result(value: result.value, dialog: "\(said)")
+        return .result(value: result.value, dialog: IntentDialog(said))
     }
 
     /// Asks the user in the App's words.
@@ -215,24 +215,26 @@ extension ShortcutItem {
     }
 }
 
-/// The words of the actions, in the device's language, as the system's own
-/// around them.
+/// The words of the actions. The system looks them up: an answer in Siri's
+/// language, as its own words around it.
 enum AppActionText {
     /// This app's name, as under its icon.
     static let hatch = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Hatch"
 
     /// What a run ends with. The system shows an empty box for no words at
     /// all, so an App that says nothing gets some.
-    static func answer(_ say: String?, of action: String, unused: [AppAction.Input.Kind]) -> String {
+    static func answer(_ say: String?, of action: String, unused: [AppAction.Input.Kind]) -> LocalizedStringResource {
         let say = say.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
-        return ([say ?? done(action)] + unused.map { self.unused($0, by: action) }).joined(separator: "\n")
+        // A line break of the format itself is shown as a space.
+        let line = "\n"
+        return unused.reduce(say.map { "\($0)" } ?? done(action)) { "\($0)\(line)\(self.unused($1, by: action))" }
     }
 
-    static func done(_ action: String) -> String {
-        String(localized: "actionDone", defaultValue: "Done: \(action)")
+    static func done(_ action: String) -> LocalizedStringResource {
+        LocalizedStringResource("actionDone", defaultValue: "Done: \(action)")
     }
 
-    static func unused(_ kind: AppAction.Input.Kind, by action: String) -> String {
+    static func unused(_ kind: AppAction.Input.Kind, by action: String) -> LocalizedStringResource {
         let field: LocalizedStringResource =
             switch kind {
             case .text: "inputText"
@@ -240,8 +242,7 @@ enum AppActionText {
             case .date: "inputDate"
             case .choice: "inputChoice"
             }
-        return String(
-            localized: "actionUnused", defaultValue: "\(action) does not use \(String(localized: field)).")
+        return LocalizedStringResource("actionUnused", defaultValue: "\(action) does not use \(field).")
     }
 }
 

@@ -1,3 +1,4 @@
+import HatchAppCore
 import XCTest
 
 @testable import Hatch
@@ -46,15 +47,18 @@ final class HostTextTests: XCTestCase {
 
     /// The system shows an empty box for an answer without words.
     func testAnActionAlwaysEndsWithWords() {
-        XCTAssertEqual(AppActionText.answer("Logged.", of: "Log water", unused: []), "Logged.")
-        for say in [nil, "", " \n"] {
-            XCTAssertEqual(
-                AppActionText.answer(say, of: "Log water", unused: []), AppActionText.done("Log water"))
+        func answer(_ say: String?, _ unused: [AppAction.Input.Kind] = []) -> String {
+            String(localized: AppActionText.answer(say, of: "Log 100% water", unused: unused))
         }
-        XCTAssertEqual(
-            AppActionText.answer("Logged.", of: "Log water", unused: [.text, .date]),
-            ["Logged.", AppActionText.unused(.text, by: "Log water"), AppActionText.unused(.date, by: "Log water")]
-                .joined(separator: "\n"))
+        let done = String(localized: AppActionText.done("Log 100% water"))
+        XCTAssertTrue(done.hasSuffix("Log 100% water") && done != "Log 100% water")
+        XCTAssertEqual(answer("Logged 50%."), "Logged 50%.")
+        for say in [nil, "", " \n"] { XCTAssertEqual(answer(say), done) }
+        let unused = [AppAction.Input.Kind.text, .date].map {
+            String(localized: AppActionText.unused($0, by: "Log 100% water"))
+        }
+        XCTAssertEqual(answer("Logged.", [.text, .date]), (["Logged."] + unused).joined(separator: "\n"))
+        XCTAssertEqual(answer(nil, [.date]), "\(done)\n\(unused[1])")
     }
 
     /// The next launch starts in the language, and by the device again once
