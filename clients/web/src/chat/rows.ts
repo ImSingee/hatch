@@ -66,7 +66,7 @@ export function textNodes(row: HTMLElement): Text[] {
   return nodes;
 }
 
-const solid = (text: string) => text.replaceAll(/\s/g, '').length;
+const solid = (text: string) => text.replaceAll(/\s/g, '');
 
 /**
  * A row's text before and after an offset, which counts over its text nodes.
@@ -100,7 +100,7 @@ export function splitText(
     }
     return from;
   }
-  let left = solid(whole.slice(0, offset));
+  let left = solid(whole.slice(0, offset)).length;
   let at = 0;
   for (; left > 0; at += 1) if (!/\s/.test(text[at]!)) left -= 1;
   return { before: text.slice(0, at), after: text.slice(at) };
