@@ -187,28 +187,38 @@ public final class EngineThemes {
         entries[whose]?.theme = fetched
         let changed = had != fetched
         if changed { keep(whose, fetched) }
-        if changed, whose == own, had != nil { forgetApps(before: read) }
+        if whose == own, had != nil {
+            if changed { forgetIdle(before: read) } else { readIdle(before: read) }
+        }
         if whose == own || whose == shown { tellGround() }
         if whose == own, changed || always { ownRead(fetched) }
         if changed, let whose { appChanged(whose, fetched) }
     }
 
+    /// The Apps a theme is kept for and not read since that `read`: a change
+    /// reads those that run at once.
+    private func idle(before read: Int) -> Set<String> {
+        let folder = directory?.appendingPathComponent(Self.folder).path
+        let files = folder.flatMap { try? FileManager.default.contentsOfDirectory(atPath: $0) } ?? []
+        let kept = files.map { ($0 as NSString).deletingPathExtension } + entries.keys.compactMap(\.self)
+        return Set(kept).filter { $0 != own && entries[$0]?.newest ?? 0 < read }
+    }
+
+    /// One of them may have been given a theme, or the one it has was edited.
+    private func readIdle(before read: Int) {
+        for appId in idle(before: read) where current(appId) != nil { self.read(appId) }
+    }
+
     /// The user has another theme, and so has each App they gave none: what
     /// was read of the Apps before is not what they start in now. The one
     /// that shows is read again, as is one that is being read.
-    private func forgetApps(before read: Int) {
-        let old = entries.filter { $0.key != own && $0.value.newest < read }
-        let stay = Set(entries.keys.filter { old[$0] == nil } + [own])
-        if let kept = directory?.appendingPathComponent(Self.folder) {
-            for name in (try? FileManager.default.contentsOfDirectory(atPath: kept.path)) ?? []
-            where !stay.contains((name as NSString).deletingPathExtension) {
-                try? FileManager.default.removeItem(at: kept.appendingPathComponent(name))
-            }
-        }
-        for (whose, entry) in old {
-            entries[whose]?.theme = nil
-            entries[whose]?.kept = read
-            if entry.underWay > 0 || whose == shown { self.read(whose) } else { entries[whose]?.read = nil }
+    private func forgetIdle(before read: Int) {
+        for appId in idle(before: read) {
+            if let file = file(appId) { try? FileManager.default.removeItem(at: file) }
+            guard let entry = entries[appId] else { continue }
+            entries[appId]?.theme = nil
+            entries[appId]?.kept = read
+            if entry.underWay > 0 || appId == shown { self.read(appId) } else { entries[appId]?.read = nil }
         }
     }
 

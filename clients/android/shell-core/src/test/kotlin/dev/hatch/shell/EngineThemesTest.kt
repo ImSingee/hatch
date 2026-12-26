@@ -176,7 +176,14 @@ class EngineThemesTest {
         assertEquals("#101418", engine.themes?.current("a3")?.key)
         assertEquals("#101418", engine.themes?.theme("a1")?.key)
         engine.stop()
-        assertEquals("#101418", engine().themes?.current("a1")?.key)
+
+        // One the user gives a theme on its page, which only an earlier process ran.
+        val next = engine()
+        runCurrent()
+        served["a1"] = "#22242c"
+        next.answer(HostCall.ThemeChanged, null)
+        runCurrent()
+        assertEquals("#22242c", next.themes?.current("a1")?.key)
     }
 
     /** The next start draws an App in its theme at once. A sign-out takes it, and no read that ends later brings it back. */

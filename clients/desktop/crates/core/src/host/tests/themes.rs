@@ -513,4 +513,18 @@ fn an_app_that_did_not_run_starts_in_the_users_new_theme() {
     let notes = it.open("notes", None);
     assert_eq!(it.grounds(&notes), [[1, 2, 3]]);
     gate.open();
+    it.asks(&notes);
+    it.call(APPS_CLOSE, json!({ "sessionId": notes }));
+    it.settle();
+
+    // One the user gives a theme on its page.
+    it.gives("notes", DARK);
+    it.call(THEME_CHANGED, Value::Null);
+    it.settle();
+    let gate = Gate::new();
+    let answer = Answer::json(200, on(DARK)).gated(&gate);
+    it.stub.route(&format!("{THEME}?app=notes"), answer);
+    let notes = it.open("notes", None);
+    assert_eq!(it.grounds(&notes), [DARK]);
+    gate.open();
 }

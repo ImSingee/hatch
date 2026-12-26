@@ -956,7 +956,8 @@ and `EngineThemes` in the iOS and Android shells do the same:
   `background`. The last answer is kept per App in the account's directory
   (`.themes/<App id>.json`) for the next start, and goes with it at sign-out.
   When the user's own theme changes, the answers kept for Apps that do not run
-  go: most Apps follow it, and none starts in the old one.
+  go: most Apps follow it, and none starts in the old one. After any other
+  change that names no App they are read again.
 - **Around the App.** Each bar goes by what lies under it. The platform UI says
   when that is an App with a theme of its own (`hatch.host.theme.shown`,
   `docs/platform-ui-host.md`): not beside its sidebar or list, nor under its

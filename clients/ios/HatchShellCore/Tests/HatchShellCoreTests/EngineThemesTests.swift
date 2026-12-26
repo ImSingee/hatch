@@ -206,7 +206,14 @@ final class EngineThemesTests: XCTestCase {
         let started = await first.themes?.theme(of: "a1")
         XCTAssertEqual(started?.key, "#101418")
         first.stop()
-        XCTAssertEqual(engine().themes?.current("a1")?.key, "#101418")
+
+        // One the user gives a theme on its page, which only an earlier
+        // process ran.
+        let next = engine()
+        _ = await next.themes?.ownTheme()
+        served["a1"] = "#22242c"
+        _ = try await next.answer(.themeChanged, nil)
+        try await until { next.themes?.current("a1")?.key == "#22242c" }
     }
 
     /// The next start draws an App in its theme at once. A sign-out takes it,

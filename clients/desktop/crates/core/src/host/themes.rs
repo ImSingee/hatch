@@ -125,31 +125,39 @@ impl<S: Shell> Host<S> {
         }
     }
 
-    /// The user has another theme, and so has each App they gave none: what
-    /// was read of the Apps before is not what they start in now. The Apps
-    /// that run or show are read again, as is one that is being read.
-    fn forget_apps(&self, state: &mut State, origin: &str, own: &Whose) {
-        let mut stay: HashSet<Whose> = state
+    /// The Apps a theme is kept for that neither run nor show, nor are being
+    /// read: a change reads the others again.
+    fn idle_apps(&self, state: &mut State, origin: &str) -> HashSet<String> {
+        let mut drawn: HashSet<Whose> = state
             .themes
             .reading
             .keys()
             .map(|(_, w)| w.clone())
             .collect();
-        stay.extend([own.clone(), state.themes.shown.clone()]);
+        drawn.extend([self.own(), state.themes.shown.clone()]);
         if let Some((_, sessions)) = &state.apps {
-            stay.extend(sessions.native_apps().into_iter().map(Some));
+            drawn.extend(sessions.native_apps().into_iter().map(Some));
         }
-        state.themes.kept.retain(|whose, _| stay.contains(whose));
-        let Some(kept) = self.themes_dir(state, origin) else {
-            return;
-        };
-        for file in std::fs::read_dir(kept).into_iter().flatten().flatten() {
-            let path = file.path();
-            let app = path.file_stem().and_then(|id| id.to_str());
-            if stay.contains(&app.map(str::to_owned)) {
+        let files = self.themes_dir(state, origin).map(std::fs::read_dir);
+        let files = files.into_iter().flatten().flatten().flatten();
+        let kept = files.filter_map(|file| Some(file.path().file_stem()?.to_str()?.to_owned()));
+        let kept = kept.chain(state.themes.kept.keys().flatten().cloned());
+        kept.filter(|app| !drawn.contains(&Some(app.clone())))
+            .collect()
+    }
+
+    /// The user has another theme, and so has each App they gave none: what
+    /// was read of the Apps before is not what they start in now.
+    fn forget_apps(&self, state: &mut State, origin: &str) {
+        for app in self.idle_apps(state, origin) {
+            let whose = Some(app);
+            state.themes.kept.remove(&whose);
+            let Some(file) = self.theme_file(state, origin, &whose) else {
                 continue;
-            }
-            if let Err(error) = std::fs::remove_file(&path) {
+            };
+            if let Err(error) = std::fs::remove_file(&file)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
                 log::warn!("hatch: an App may open in its last theme: {error}");
             }
         }
@@ -255,8 +263,8 @@ impl<S: Shell> Host<S> {
     /// The user may have changed themes: here (`tell`), or elsewhere (a page
     /// of the instance in this app, the web, another device), as the
     /// instance said, or while the app was in the background. Reads the ones
-    /// drawn now that `change` may be about, and sends those that changed to
-    /// what is drawn in them.
+    /// `change` may be about, first those drawn now, and sends those that
+    /// changed to what is drawn in them.
     pub(super) fn refresh_themes(self: &Arc<Self>, change: &ThemeChange, tell: Tell) {
         let own = self.own();
         let (engine, origin, sessions, shown) = {
@@ -289,11 +297,25 @@ impl<S: Shell> Host<S> {
         }
         for whose in read {
             let (host, origin) = (self.clone(), origin.clone());
+            let all = whose == own && matches!(change, ThemeChange::All);
             let tell = if whose == own { tell } else { Tell::IfChanged };
-            let task = self.state().themes.tasks.clone();
+            let (task, had) = {
+                let mut state = self.state();
+                let had = self.kept(&mut state, &origin, &whose);
+                (state.themes.tasks.clone(), had)
+            };
             self.runtime.spawn(async move {
                 let _task = task;
-                host.read_theme(&origin, whose, Some((engine, tell))).await;
+                let now = host.read_theme(&origin, whose, Some((engine, tell))).await;
+                // Another theme of the user's made it forget the other Apps'.
+                if !all || had.is_none() || now != had {
+                    return;
+                }
+                let idle = host.idle_apps(&mut host.state(), &origin);
+                for app in idle {
+                    let to = Some((engine, Tell::IfChanged));
+                    host.read_theme(&origin, Some(app), to).await;
+                }
             });
         }
     }
@@ -378,7 +400,7 @@ impl<S: Shell> Host<S> {
         };
         let own = whose == self.own();
         if own && changed && had.is_some() {
-            self.forget_apps(&mut state, origin, &whose);
+            self.forget_apps(&mut state, origin);
         }
         if own || whose == state.themes.shown {
             self.draw_ground(&mut state);

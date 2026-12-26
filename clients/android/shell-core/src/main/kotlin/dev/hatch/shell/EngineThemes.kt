@@ -185,7 +185,8 @@ class EngineThemes(
                     previous?.join()
                 } else if (!stopped && this@EngineThemes.token() == token && read > entry.kept) {
                     entry.kept = read
-                    if (appId == own && entry.theme.let { it != null && it != fetched }) forgetApps(before = read)
+                    val had = entry.theme
+                    if (appId == own && had != null) if (had == fetched) readIdle(read) else forgetIdle(read)
                     keep(appId, fetched, always)
                 }
             }
@@ -200,16 +201,27 @@ class EngineThemes(
         if (appId != null && changed) appChanged(appId, theme)
     }
 
+    /** The Apps a theme is kept for and not read since the read [before]: a change reads those that run at once. */
+    private fun idle(before: Int): Set<String> {
+        val files = directory?.let { File(it, DIRECTORY).listFiles() }.orEmpty()
+        val kept = files.filter { it.extension == "json" }.map { it.nameWithoutExtension } + entries.keys.filterNotNull()
+        return kept.filterTo(mutableSetOf()) { it != own && (entries[it]?.newest ?: 0) < before }
+    }
+
+    /** One of them may have been given a theme, or the one it has was edited. */
+    private fun readIdle(before: Int) {
+        for (appId in idle(before)) if (current(appId) != null) read(appId)
+    }
+
     /**
      * The user has another theme, and so has each App they gave none: what
      * was read of the Apps before is not what they start in now. The one that
      * shows is read again, as is one that is being read.
      */
-    private fun forgetApps(before: Int) {
-        val old = entries.filter { (appId, entry) -> appId != own && entry.newest < before }
-        val stay = (entries.keys - old.keys + own).mapNotNull(::file)
-        directory?.let { File(it, DIRECTORY).listFiles() }?.forEach { if (it !in stay) it.delete() }
-        for ((appId, entry) in old) {
+    private fun forgetIdle(before: Int) {
+        for (appId in idle(before)) {
+            file(appId)?.delete()
+            val entry = entries[appId] ?: continue
             entry.theme = null
             entry.kept = before
             if (entry.underWay > 0 || appId == shown) read(appId) else entry.read = null
