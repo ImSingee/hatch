@@ -125,8 +125,11 @@ public final class GlanceTaps {
             case .starting:
                 await apps.appStarted(origin, appId: tap.appId)
             case .open(let app) where app.takesRequests(of: tap.capability):
-                if let refusal = await refusal(of: tap, on: origin) { return .refused(refusal) }
-                guard !Task.isCancelled, case .open(let now) = apps.appEngine(origin, appId: tap.appId), now === app
+                let refusal = await refusal(of: tap, on: origin)
+                // Its end ends the read too, which then says nothing of the App.
+                guard !Task.isCancelled else { return .failed }
+                if let refusal { return .refused(refusal) }
+                guard case .open(let now) = apps.appEngine(origin, appId: tap.appId), now === app
                 else { continue }
                 return await app.request(tap)
             // A web App's page, or an App opened before it got the

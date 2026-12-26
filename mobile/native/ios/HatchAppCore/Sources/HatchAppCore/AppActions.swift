@@ -131,8 +131,11 @@ public struct AppAction: Codable, Equatable, Sendable {
         var filled = Filled()
         for input in inputs {
             let given = fields.value(input.kind)
-            if let given, input.kind != .choice || input.options.contains(where: { given == .text($0) }) {
-                filled.values[input.name] = given
+            // Two ways to write an é are the same to Swift, not to the App:
+            // it gets its own.
+            let value = input.kind == .choice ? input.options.lazy.map(Value.text).first { $0 == given } : given
+            if let value {
+                filled.values[input.name] = value
             } else if given == nil, let fallback = input.fallback {
                 filled.values[input.name] = input.kind == .date ? .text(now) : fallback
             } else {
@@ -217,6 +220,7 @@ public enum AppActionResult: Equatable, Sendable {
     case done(say: String?, value: String)
     case failed(AppActionFailure)
 
+    /// Of `say` and of an error, in code points.
     public static let maxSay = 300
     public static let maxValueBytes = 64 * 1024
 
@@ -226,17 +230,21 @@ public enum AppActionResult: Equatable, Sendable {
             let error = answer.fields["error"] as? [String: Any]
             switch error?["code"] as? String {
             case "failed":
-                let message = error?["message"] as? String ?? ""
-                self = .failed(message.isEmpty ? .couldNot : .said(message))
+                let message = Self.cut(error?["message"] as? String ?? "")
+                self = .failed(message.allSatisfy(\.isWhitespace) ? .couldNot : .said(message))
             case "value_too_large": self = .failed(.tooMuch)
             case "unknown_action": self = .failed(open ? .reopen : .couldNot)
             default: self = .failed(.couldNot)
             }
             return
         }
-        let say = (answer.fields["say"] as? String).map { String(String.UnicodeScalarView($0.unicodeScalars.prefix(Self.maxSay))) }
+        let say = (answer.fields["say"] as? String).map(Self.cut)
         let value = answer.fields["value"] as? String ?? say ?? ""
         self = value.utf8.count > Self.maxValueBytes ? .failed(.tooMuch) : .done(say: say, value: value)
+    }
+
+    private static func cut(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.prefix(maxSay)))
     }
 }
 

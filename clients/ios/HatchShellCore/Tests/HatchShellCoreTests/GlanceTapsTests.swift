@@ -62,6 +62,8 @@ final class GlanceTapsTests: XCTestCase {
         var engines: [String: AppSessions.Engine] = [:]
         var described = GlanceTapsTests.app(grants: ["widget"])
         var duringDescribe: () -> Void = {}
+        /// The instance does not answer: the read ends as its task does.
+        var describeHangs = false
         /// Resumed by `runs`.
         private var starts: [AsyncStream<Void>.Continuation] = []
 
@@ -73,6 +75,9 @@ final class GlanceTapsTests: XCTestCase {
         }
         func describeApp(_ origin: String, appId: String) async throws -> AppDescription {
             duringDescribe()
+            if describeHangs {
+                do { try await Task.sleep(nanoseconds: 10_000_000_000) } catch { throw URLError(.cancelled) }
+            }
             return described
         }
         func runs(_ engine: AppSessions.Engine) {
@@ -174,6 +179,25 @@ final class GlanceTapsTests: XCTestCase {
             XCTAssertEqual(outcome, .failed)
         }
         XCTAssertEqual(launcher.started, [], "an action that was sent never runs again")
+    }
+
+    /// The instance is no reason for a tap that ends while its App's grant
+    /// is read.
+    func testATapThatEndsWhileItsGrantIsReadSaysSo() async throws {
+        host.engines["app1"] = .open(open)
+        host.describeHangs = true
+        let silent = await tap(taps(timeout: 0.05)).value
+        XCTAssertEqual(silent, .timedOut)
+
+        var reads = 0
+        host.duringDescribe = { reads += 1 }
+        let taps = taps()
+        let request = GlanceActionRequest(appId: "app1", actionId: "add", source: .widget("today"), instance: "one").request
+        let run = Task { await taps.run(request, on: "one") }
+        try await until { reads == 1 }
+        taps.endAll("one")
+        guard case .failed = await run.value else { return XCTFail("the end of the session is no refusal") }
+        XCTAssertEqual(open.sent.count, 0)
     }
 
     /// The open App keeps the grant it started with, and goes on with the

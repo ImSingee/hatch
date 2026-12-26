@@ -40,6 +40,19 @@ final class AppActionsTests: XCTestCase {
         }
     }
 
+    /// An App compares by code points: it gets the option as it wrote it,
+    /// however the value was put together.
+    func testAChoiceIsTheAppsOwnOption() throws {
+        let action = try XCTUnwrap(
+            AppAction.read([
+                "name": "order", "title": "Order",
+                "inputs": [["name": "drink", "type": "choice", "title": "Drink", "options": ["Caf\u{E9}"]]],
+            ]))
+        let filled = action.fill(.init(choice: "Cafe\u{301}"), now: "")
+        guard case .text(let drink) = filled.values["drink"] else { return XCTFail("not filled") }
+        XCTAssertEqual(Array(drink.unicodeScalars), Array("Caf\u{E9}".unicodeScalars))
+    }
+
     func testAnswersAreRead() throws {
         /// `{ repeat: { of, times } }` stands for a long text.
         func text(_ value: Any?) -> Any? {
@@ -66,13 +79,17 @@ final class AppActionsTests: XCTestCase {
             var args = done
             args["requestId"] = "r1"
             for key in ["say", "value"] where done[key] != nil { args[key] = text(done[key]) }
+            if var error = done["error"] as? [String: Any] {
+                error["message"] = text(error["message"])
+                args["error"] = error
+            }
             let answer = try XCTUnwrap(AppAnswer.read(args, strict: false)).answer
             switch AppActionResult(answer, open: item["open"] as? Bool ?? false) {
             case .done(let say, let value):
                 XCTAssertNil(expected["error"], name)
                 XCTAssertEqual(say, text(expected["say"]) as? String, name)
                 XCTAssertEqual(value, text(expected["value"]) as? String, name)
-            case .failed(let failure): XCTAssertEqual(words(failure), expected["error"] as? String, name)
+            case .failed(let failure): XCTAssertEqual(words(failure), text(expected["error"]) as? String, name)
             }
         }
     }

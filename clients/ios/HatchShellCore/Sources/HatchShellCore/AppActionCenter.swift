@@ -33,9 +33,8 @@ public final class AppActionCenter {
         let transport: HTTPTransport
         /// Runs an App; `limit` is the time it has left.
         let run: (AppRequest, _ origin: String, _ limit: TimeInterval) async -> AppRequestOutcome
-        /// The instance refused `token`: whether the session ended, which it
-        /// then does.
-        let ended: (_ origin: String, _ token: String) async -> Bool
+        /// The instance refused `token`: ends the session, if that is so.
+        let refused: (_ origin: String, _ token: String) async -> Void
         /// What the user picks from is another than before.
         let changed: () -> Void
         let failed: (Error) -> Void
@@ -45,7 +44,7 @@ public final class AppActionCenter {
             account: @escaping (_ origin: String) -> (user: HostUser, expired: Bool)?,
             directory: @escaping (DeviceAccount) -> URL, transport: HTTPTransport,
             run: @escaping (AppRequest, _ origin: String, _ limit: TimeInterval) async -> AppRequestOutcome,
-            ended: @escaping (_ origin: String, _ token: String) async -> Bool, changed: @escaping () -> Void,
+            refused: @escaping (_ origin: String, _ token: String) async -> Void, changed: @escaping () -> Void,
             failed: @escaping (Error) -> Void = { _ in }
         ) {
             self.origins = origins
@@ -54,7 +53,7 @@ public final class AppActionCenter {
             self.directory = directory
             self.transport = transport
             self.run = run
-            self.ended = ended
+            self.refused = refused
             self.changed = changed
             self.failed = failed
         }
@@ -116,18 +115,41 @@ public final class AppActionCenter {
         choices(origins([id.app])).declared(id)?.inputs.first { $0.kind == .choice }?.options ?? []
     }
 
-    /// The App's slug, for opening it on its instance. Throws
-    /// `AppActionError` when it does not open.
-    public func address(_ id: ShortcutAppID) async throws -> String {
-        let slug = { [self] in list(id.origin)?.apps.first { $0.id == id.appId }?.slug }
-        guard shell.session(id.origin) != nil else { throw signedOut(id) }
-        if let slug = slug() { return slug }
-        // One this device does not know yet: a shortcut from another.
-        await read(id.origin)
-        guard shell.session(id.origin) != nil else { throw signedOut(id) }
-        guard let slug = slug() else { throw error(.noApp, id) }
-        return slug
+    /// The App's slug, for opening it on its instance. The instance says it,
+    /// as another App may have the one it had; where it does not answer
+    /// within `limit`, the kept one has to do. Throws `AppActionError` when
+    /// the App does not open.
+    public func address(
+        _ id: ShortcutAppID, within limit: TimeInterval = AppActionCenter.patience
+    ) async throws -> String {
+        guard let session = shell.session(id.origin), let client = client(id.origin, session.token) else {
+            throw signedOut(id)
+        }
+        let account = DeviceAccount(origin: id.origin, user: session.user.id)
+        let kept = list(account).apps.first { $0.id == id.appId }
+        let apps: [AppActionList.App]
+        do {
+            // Not kept: a shortcut from another device.
+            apps = try await within(kept == nil ? Self.answerLimit : limit) { try await client.openableApps() }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            guard let kept, !Self.isRefused(error), isCurrent(session.token, on: id.origin) else {
+                throw await refused(error, id, session.token)
+            }
+            return kept.slug
+        }
+        guard isCurrent(session.token, on: id.origin) else { throw signedOut(id) }
+        var list = list(account)
+        list.apps = apps
+        keep(list, for: account)
+        guard let app = apps.first(where: { $0.id == id.appId }) else {
+            throw error(.noApp, id, named: kept?.name)
+        }
+        return app.slug
     }
+
+    private func isCurrent(_ token: String, on origin: String) -> Bool { shell.session(origin)?.token == token }
 
     /// The signed-in instances, and those `ids` name whose session ended:
     /// their lists are still here.
@@ -189,6 +211,13 @@ public final class AppActionCenter {
         await task.value
     }
 
+    /// A session on the instance starts. What was offered under the one before
+    /// is offered again, also where nothing in the list changed since.
+    public func started(_ origin: String) async {
+        shell.changed()
+        await read(origin)
+    }
+
     /// Reads what the instance's Apps offer now. An instance that does not
     /// answer for all of them changes nothing.
     public func read(_ origin: String) async {
@@ -203,7 +232,7 @@ public final class AppActionCenter {
     private func read(_ origin: String, _ session: (token: String, user: HostUser)) async {
         guard let client = client(origin, session.token) else { return }
         let account = DeviceAccount(origin: origin, user: session.user.id)
-        let current = { [self] in shell.session(origin)?.token == session.token }
+        let current = { [self] in isCurrent(session.token, on: origin) }
         do {
             async let offered = client.appActions(onlyApp)
             let apps = onlyApp == nil ? try await client.openableApps() : []
@@ -216,7 +245,7 @@ public final class AppActionCenter {
             list.opened = list.opened.filter { known.contains($0.key) }
             keep(list, for: account)
         } catch {
-            if current(), Self.isRefused(error) { _ = await shell.ended(origin, session.token) }
+            if current(), Self.isRefused(error) { await shell.refused(origin, session.token) }
             return
         }
         await readIcons(account, session.token, current: current)
@@ -282,14 +311,16 @@ public final class AppActionCenter {
         shell.account(origin).map { DeviceAccount(origin: origin, user: $0.user.id) }
     }
 
-    private func list(_ origin: String) -> AppActionList? { account(origin).map(list) }
-
     private func list(_ account: DeviceAccount) -> AppActionList {
         if let list = lists[account] { return list }
         let file = shell.directory(account).appendingPathComponent(Self.file)
-        let list = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(AppActionList.self, from: $0) }
-        lists[account] = list ?? AppActionList()
-        return lists[account]!
+        var list =
+            (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode(AppActionList.self, from: $0) }
+            ?? AppActionList()
+        // The app of another App may have been here before this one.
+        if let onlyApp { list.offers.removeAll { $0.appId != onlyApp } }
+        lists[account] = list
+        return list
     }
 
     private func keep(_ list: AppActionList, for account: DeviceAccount) {
@@ -340,6 +371,8 @@ public final class AppActionCenter {
             // may have changed meanwhile, as may who is signed in.
             guard let session = shell.session(origin), session.user.id == user else { throw signedOut(id.app) }
             let offer = try await offer(id.app, session)
+            // Who is signed in may have changed while it was read, too.
+            guard isCurrent(session.token, on: origin) else { continue }
             guard let action = offer?.actions.first(where: { $0.name == id.name }) else {
                 throw error(.gone, id.app, named: offer?.name)
             }
@@ -360,7 +393,7 @@ public final class AppActionCenter {
             case .refused(let cause): throw await refused(cause, id.app, session.token)
             case .failed:
                 // The end of the session ends its runs.
-                throw shell.session(origin) == nil ? signedOut(id.app) : error(.couldNot, id.app)
+                throw isCurrent(session.token, on: origin) ? error(.couldNot, id.app) : signedOut(id.app)
             }
         }
     }
@@ -379,7 +412,7 @@ public final class AppActionCenter {
         let offer = offers.first { $0.appId == app.appId }
         // The user's choices follow at once.
         let account = DeviceAccount(origin: app.origin, user: session.user.id)
-        if shell.session(app.origin)?.token == session.token {
+        if isCurrent(session.token, on: app.origin) {
             var list = list(account)
             let at = list.offers.firstIndex { $0.appId == app.appId }
             if let offer, let at {
@@ -401,10 +434,11 @@ public final class AppActionCenter {
     private var names: [ShortcutAppID: String] = [:]
 
     private func refused(_ cause: Error, _ app: ShortcutAppID, _ token: String) async -> AppActionError {
-        if Self.isRefused(cause) {
-            return await shell.ended(app.origin, token) ? signedOut(app) : error(.unreachable, app)
-        }
-        return error(Self.failure(cause), app)
+        let isRefused = Self.isRefused(cause)
+        if isRefused { await shell.refused(app.origin, token) }
+        // Also one that ended meanwhile, by a sign-out or another refusal.
+        guard isCurrent(token, on: app.origin) else { return signedOut(app) }
+        return error(isRefused ? .unreachable : Self.failure(cause), app)
     }
 
     static func failure(_ cause: Error) -> AppActionFailure {

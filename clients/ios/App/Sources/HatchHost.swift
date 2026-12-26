@@ -65,10 +65,8 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
                 account: { [instances] in instances.account(for: $0) },
                 directory: { [directories] in directories.account($0) }, transport: transport,
                 run: { [unowned self] in await run($0, on: $1, limit: $2) },
-                ended: { [unowned self] origin, token in
-                    guard await instances.confirmsRefusal(origin: origin, token: token) else { return false }
-                    expire(origin, token: token)
-                    return true
+                refused: { [unowned self] origin, token in
+                    if await instances.confirmsRefusal(origin: origin, token: token) { expire(origin, token: token) }
                 },
                 changed: { [unowned self] in shortcutsChanged() },
                 failed: { Self.log.error("the Apps' actions: \(String(describing: $0), privacy: .public)") }))
@@ -504,7 +502,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
         // A new session: its widgets and activities.
         guard case .signedIn(let origin) = role else { return }
         Task { await glance.sync(origin) }
-        Task { await actions?.read(origin) }
+        Task { await actions?.started(origin) }
         // Another account's alarms on this instance end with this sign-in.
         if let user = instances.session(for: origin)?.user.id {
             Task { await alarms?.signedOut(origin, except: user) }

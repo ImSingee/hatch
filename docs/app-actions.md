@@ -96,7 +96,9 @@ beyond the grant.
 - An input takes the value of its type's field. No value, or an empty text,
   counts as missing: the `default`, or else a question.
 - A choice that is not one of the options, exactly, is asked for, also where
-  there is a default: a value the user gave is never silently replaced.
+  there is a default: a value the user gave is never silently replaced. iOS
+  takes two ways to write one letter (`é`) as the same; the App gets its option
+  as it declared it.
 - A `date` is RFC 3339 with the time zone it was given in, or the device's.
 - A field the action takes no input for is left out, and the client says so:
   "Log water does not use Text."
@@ -114,12 +116,12 @@ in this form; the client checks it all the same. `answers.json` has the cases.
   returned too much."
 - `ok` other than `true` failed. `error` is `{ code, message? }`:
 
-| `code`            | The user reads                                                                  |
-| ----------------- | ------------------------------------------------------------------------------- |
-| `failed`          | `message`, the text of an `ActionError`; without it "Garden could not do this." |
-| `value_too_large` | "Garden returned too much."                                                     |
-| `unknown_action`  | In an open App: "Reopen Garden to use this action." Else as `failed`            |
-| any other         | "Garden could not do this."                                                     |
+| `code`            | The user reads                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------------------- |
+| `failed`          | `message`, the text of an `ActionError`, cut as `say` is; blank or without it "Garden could not do this." |
+| `value_too_large` | "Garden returned too much."                                                                               |
+| `unknown_action`  | In an open App: "Reopen Garden to use this action." Else as `failed`                                      |
+| any other         | "Garden could not do this."                                                                               |
 
 An error that is not an `ActionError` goes to the App's console and never to
 the user, because its text may hold anything.
@@ -153,6 +155,8 @@ their fields and the ids of what the user picked: none of them may change.
   read again, at most every 30 s, as the app starts, comes to the front or
   signs in, and as the user opens the choice, which waits up to 3 s for it.
   What a run reads goes into it. A read that fails changes nothing.
+- **Open App** asks the instance where the App is, as its address may be another
+  App's by now. After 3 s without an answer it goes to the one it knows.
 - **An id that is on no list still stands** in its shortcut, and the run says
   what is wrong with it. Signing in to the same instance again makes it work.
 - **The result** of the step is text. `say` is the dialog that is shown and

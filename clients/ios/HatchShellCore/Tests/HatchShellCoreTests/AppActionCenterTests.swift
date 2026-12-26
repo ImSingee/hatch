@@ -15,7 +15,7 @@ final class AppActionCenterTests: XCTestCase {
         var offers: [[String: Any]] = []
         /// Refuses every call with this.
         var refusal: HTTPResponse?
-        /// Runs before `ListAppActions` answers.
+        /// Runs before `ListAppActions` or a refusal answers.
         var answering: () -> Void = {}
     }
 
@@ -50,7 +50,10 @@ final class AppActionCenterTests: XCTestCase {
                 let url = request.url
                 let origin = "\(url.scheme!)://\(url.host!)\(url.port.map { ":\($0)" } ?? "")"
                 guard let instance = instances[origin] else { return nil }
-                if let refusal = instance.refusal { return refusal }
+                if let refusal = instance.refusal {
+                    instance.answering()
+                    return refusal
+                }
                 switch url.lastPathComponent {
                 case "ListApps": return json(200, ["resources": instance.apps])
                 case "ListAppActions":
@@ -79,10 +82,8 @@ final class AppActionCenterTests: XCTestCase {
                     runs.append((request.payload("r1"), origin, limit))
                     return outcome
                 },
-                ended: { [self] origin, token in
-                    guard sessions[origin]?.token == token else { return false }
-                    expired.insert(origin)
-                    return true
+                refused: { [self] origin, token in
+                    if sessions[origin]?.token == token { expired.insert(origin) }
                 },
                 changed: { [self] in changes += 1 }))
     }
@@ -190,8 +191,73 @@ final class AppActionCenterTests: XCTestCase {
         XCTAssertEqual(center.actions().map(\.id), [id()])
         XCTAssertNil(center.actions()[0].subtitle)
         XCTAssertEqual(transport.paths().filter { $0.hasSuffix("ListApps") }, [])
-        await assertFails(.gone) { try await center.run(self.id(self.id().name, "notes"), fields: .init(), ask: { _, _ in }) }
+        await assertFails(.gone) { _ = try await center.run(self.id(self.id().name, "notes"), fields: .init(), ask: { _, _ in }) }
         XCTAssertEqual(runs.count, 0)
+    }
+
+    /// A build for another App takes the place of the one before, with its
+    /// session and what it kept.
+    func testTheAppOfOneAppOffersNothingOfTheOneBeforeIt() async {
+        instances[one]!.offers = [offer("garden", "Garden", [water])]
+        await center(onlyApp: "garden").read(one)
+        instances[one]!.refusal = json(503, [String: Any]())
+        let next = center(onlyApp: "notes")
+        await next.read(one)
+        XCTAssertEqual(next.actions(), [])
+        XCTAssertEqual(center(onlyApp: "garden").actions().map(\.id), [id()])
+    }
+
+    /// Siri forgot what a session that ended offered: it asks again once the
+    /// user is back, though the list is as it was.
+    func testANewSessionOffersItsUnchangedListAgain() async {
+        garden(one)
+        let center = center()
+        await center.started(one)
+        expired.insert(one)
+        XCTAssertEqual(center.actions(), [])
+        let before = changes
+        expired = []
+        sessions[one]!.token = "token-2"
+        await center.started(one)
+        XCTAssertEqual(center.actions().map(\.id), [id()])
+        XCTAssertGreaterThan(changes, before)
+    }
+
+    /// The shortcut names an App, not an address: that may be another App's
+    /// by now.
+    func testOpenAppAsksTheInstanceWhereTheAppIs() async throws {
+        instances[one]!.apps = [app("garden", "Garden", slug: "todo")]
+        let center = center()
+        await center.read(one)
+        let garden = ShortcutAppID(origin: one, appId: "garden")
+
+        instances[one]!.apps = [app("garden", "Garden", slug: "todo-old"), app("notes", "Notes", slug: "todo")]
+        var address = try await center.address(garden)
+        XCTAssertEqual(address, "todo-old")
+
+        // An instance that does not answer, or not soon, costs no more than
+        // a moment.
+        instances[one]!.refusal = json(503, [String: Any]())
+        address = try await center.address(garden)
+        XCTAssertEqual(address, "todo-old")
+        let stranger = ShortcutAppID(origin: one, appId: "stranger")
+        await assertFails(.unreachable) { _ = try await center.address(stranger) }
+        instances[one]!.refusal = nil
+        instances[one]!.apps = [app("garden", "Garden", slug: "todo-new")]
+        let gate = DispatchSemaphore(value: 0)
+        hold = gate
+        Task.detached {
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            gate.signal()
+        }
+        address = try await center.address(garden, within: 0.1)
+        XCTAssertEqual(address, "todo-old")
+
+        instances[one]!.apps = [app("garden", "Garden", slug: "todo-old", archived: true)]
+        let gone = await assertFails(.noApp) { _ = try await center.address(garden) }
+        XCTAssertEqual(gone?.app, "Garden")
+        instances[one]!.refusal = json(401, ["code": "unauthenticated", "message": "no"])
+        await assertFails(.expired) { _ = try await center.address(garden) }
     }
 
     /// Another launch offers it before the instance answers, for the same
@@ -287,7 +353,7 @@ final class AppActionCenterTests: XCTestCase {
             sessions[one] = ("t", HostUser(id: "u1", name: "Ann", email: "ann@example.com"))
             let center = center()
             await assertFails(failure) {
-                try await center.run(self.id(), fields: .init()) { _, fields in
+                _ = try await center.run(self.id(), fields: .init()) { _, fields in
                     fields.number = 1
                     change()
                 }
@@ -296,12 +362,44 @@ final class AppActionCenterTests: XCTestCase {
         XCTAssertEqual(runs.count, 0)
     }
 
+    /// The session ends, or is another, while the instance says what the App
+    /// offers.
+    func testARunGoesOnlyWithTheSessionItAskedWith() async throws {
+        let ann = HostUser(id: "u1", name: "Ann", email: "ann@example.com")
+        let refused = json(401, ["code": "unauthenticated", "message": "no"])
+        for (refusal, change, failure) in [
+            (nil, { [self] in sessions[one] = nil }, .signedOut),
+            (nil, { [self] in expired.insert(one) }, .expired),
+            (nil, { [self] in sessions[one] = ("t2", HostUser(id: "u2", name: "Bob", email: "b@example.com")) }, .signedOut),
+            (refused, { [self] in sessions[one] = nil }, .signedOut),
+        ] as [(HTTPResponse?, () -> Void, AppActionFailure)] {
+            garden(one)
+            expired = []
+            sessions[one] = ("t", ann)
+            instances[one]!.refusal = refusal
+            instances[one]!.answering = change
+            let center = center()
+            await assertFails(failure) {
+                _ = try await center.run(self.id(), fields: .init(number: 1), ask: { _, _ in })
+            }
+        }
+        XCTAssertEqual(runs.count, 0)
+
+        // The same user, signed in again.
+        instances[one]!.refusal = nil
+        expired = []
+        sessions[one] = ("t", ann)
+        instances[one]!.answering = { [self] in sessions[one] = ("t2", ann) }
+        _ = try await center().run(id(), fields: .init(number: 1), ask: { _, _ in })
+        XCTAssertEqual(runs.count, 1)
+    }
+
     func testTheUserHearsWhyARunFailed() async throws {
         garden(one)
         let center = center()
         await center.refresh()
         let fields = AppAction.Fields(number: 1)
-        let run = { @MainActor [self] in try await center.run(id(), fields: fields, ask: { _, _ in }) }
+        let run = { @MainActor [self] in _ = try await center.run(id(), fields: fields, ask: { _, _ in }) }
         for (given, failure) in [
             (.timedOut, .tooLong), (.failed, .couldNot),
             (.answered(AppAnswer(ok: false, fields: ["error": ["code": "unknown_action"]]), open: true), .reopen),
@@ -328,16 +426,16 @@ final class AppActionCenterTests: XCTestCase {
         instances[one]!.refusal = json(401, ["code": "unauthenticated", "message": "no"])
         await assertFails(.expired, run)
         XCTAssertEqual(runs.count, 0)
-        await assertFails(.signedOut) { try await center.run(self.id(on: "https://three.example"), fields: fields, ask: { _, _ in }) }
+        await assertFails(.signedOut) { _ = try await center.run(self.id(on: "https://three.example"), fields: fields, ask: { _, _ in }) }
     }
 
     @discardableResult
     private func assertFails(
         _ failure: AppActionFailure, line: UInt = #line,
-        _ run: @MainActor () async throws -> (say: String?, value: String, unused: [AppAction.Input.Kind], action: AppAction)
+        _ run: @MainActor () async throws -> Void
     ) async -> AppActionError? {
         do {
-            _ = try await run()
+            try await run()
             XCTFail("it ran", line: line)
         } catch let error as AppActionError {
             XCTAssertEqual(error.failure, failure, line: line)
