@@ -17,6 +17,7 @@ final class AppSessionsTests: XCTestCase {
         var shownIn: Slot?
         var units: [WidgetUnits] = []
         var refreshes: [String] = []
+        var package: RunningPackage?
         init(appId: String) { self.appId = appId }
         func stop() { stopped = true }
         func theme(_ theme: Any) { themes.append(theme as? String ?? "") }
@@ -39,11 +40,16 @@ final class AppSessionsTests: XCTestCase {
         var events: [AppSessionEvents] = []
         var ends: [(String) -> Void] { events.map(\.end) }
         var failure: AppOpenFailure?
+        /// The package a native App's runner runs.
+        var package: RunningPackage?
         /// Holds every launch until it opens.
         var gate: Gate?
         /// The runner ends with this reason before the launch returns it,
         /// as a web App's page that dies right after it loaded.
         var endsAsItStarts: String?
+        /// The App opens another before the launch returns it; what it heard.
+        var movesOnAsItStarts = false
+        var movedOn: [OpenAppResult] = []
 
         func launch(_ request: AppOpenRequest, events: AppSessionEvents) async throws -> AppSessionRunner {
             launched.append(request)
@@ -56,12 +62,17 @@ final class AppSessionsTests: XCTestCase {
         }
 
         private func run(_ name: String, _ events: AppSessionEvents) async throws -> AppSessionRunner {
+            // Read before it waits, as a package that opened before a
+            // revocation came.
+            let package = package
             try await gate?.wait()
             if let failure { throw failure }
             let runner = Runner(appId: name)
+            runner.package = package
             runners.append(runner)
             self.events.append(events)
             if let reason = endsAsItStarts { events.end(reason) }
+            if movesOnAsItStarts { movedOn.append(events.navigate("notes", "")) }
             return runner
         }
     }
@@ -115,6 +126,43 @@ final class AppSessionsTests: XCTestCase {
         XCTAssertNotNil(page)
         XCTAssertEqual(closed.map(\.0), [other])
         XCTAssertTrue(sessions.sessionIds.contains(seen ?? ""))
+    }
+
+    /// A release key revoked while its App runs ends that App, and only it:
+    /// not the one whose package still passes, nor a web App, which has none.
+    func testARevokedPackageEndsTheSessionsThatRunIt() async {
+        let revoked = id(await sessions.open(AppOpenRequest(appId: "a1")))
+        _ = await sessions.open(AppOpenRequest(appId: "a2"))
+        _ = await sessions.open(AppOpenRequest(appId: "web"))
+        launcher.runners[0].package = RunningPackage(appId: "a1", build: 1, sha256: "s1")
+        launcher.runners[1].package = RunningPackage(appId: "a2", build: 4, sha256: "s2")
+        var asked: [RunningPackage] = []
+        await sessions.endRevoked { package in
+            asked.append(package)
+            return package.appId == "a1"
+        }
+        XCTAssertEqual(Set(asked.map(\.appId)), ["a1", "a2"])
+        XCTAssertEqual(closed.map(\.0), [revoked])
+        XCTAssertEqual(closed.map(\.1), ["closed"])
+        XCTAssertEqual(launcher.runners.map(\.stopped), [true, false, false])
+    }
+
+    /// A revocation that comes while an App opens finds no session to end:
+    /// the open itself fails.
+    func testAPackageRevokedWhileItOpensNeverBecomesASession() async {
+        for (appId, refused) in [("a1", true), ("a2", false)] {
+            let gate = Gate()
+            launcher.gate = gate
+            launcher.package = RunningPackage(appId: appId, build: 1, sha256: "s1")
+            let sessions = sessions!
+            let opening = Task { await sessions.open(AppOpenRequest(appId: appId)) }
+            await gate.waiting()
+            await sessions.endRevoked { _ in refused }
+            gate.open()
+            let answer = await opening.value
+            XCTAssertEqual(code(answer), refused ? AppOpenFailure.packageUnavailable : nil)
+            XCTAssertEqual(launcher.runners.last?.stopped, refused)
+        }
     }
 
     func testOpeningARunningAppAnswersItsSessionAndANewSessionGetsANewId() async {
@@ -235,7 +283,7 @@ final class AppSessionsTests: XCTestCase {
         events.widget(.started)
         events.widget(.refreshable(true))
         events.widget(.refreshed(requestId: "r1", ok: false))
-        launcher.events[0].navigate("notes", "/n/1")
+        XCTAssertEqual(launcher.events[0].navigate("notes", "/n/1"), .opened)
         XCTAssertEqual(
             sent.map(\.0),
             [
@@ -250,8 +298,63 @@ final class AppSessionsTests: XCTestCase {
         XCTAssertEqual(sent[3].1["route"] as? String, "/n/1")
         // An ended session reports nothing more.
         sessions.close(sessionId: app)
-        launcher.events[0].navigate("notes", "")
+        XCTAssertEqual(launcher.events[0].navigate("notes", ""), .unavailable)
         XCTAssertEqual(sent.count, 4)
+    }
+
+    /// An App may move on as it opens, before it shows. Once the user saw
+    /// it, only while they see it: the UI hides a surface without a word.
+    func testAnAppOffScreenOpensNoOther() async {
+        launcher.movesOnAsItStarts = true
+        let app = id(await sessions.open(AppOpenRequest(appId: "a1")))!
+        XCTAssertEqual(launcher.movedOn, [.opened])
+        let events = launcher.events[0], runner = launcher.runners[0]
+        XCTAssertEqual(events.navigate("notes", ""), .opened)
+        XCTAssertEqual(sent.compactMap { $0.1["sessionId"] as? String }, [app, app])
+        for (onScreen, result) in [(true, OpenAppResult.opened), (false, .notInFront), (true, .opened)] {
+            runner.isOnScreen = onScreen
+            XCTAssertEqual(events.navigate("notes", ""), result)
+        }
+        sessions.setAppActive(false)
+        XCTAssertEqual(events.navigate("notes", ""), .notInFront)
+        XCTAssertEqual(sent.count, 4)
+    }
+
+    /// The app made for one App: another App opens outside it, by the same
+    /// rule.
+    func testAnAppOffScreenLeavesForNoOther() async {
+        var left: [String] = []
+        let sessions = AppSessions(
+            launcher: launcher, limit: 1, stays: true,
+            leaves: { slug, _ in
+                guard slug != "todo" else { return false }
+                left.append(slug)
+                return true
+            },
+            closed: { _, _ in }, send: { [weak self] event, data in self?.sent.append((event, data)) })
+        let app = id(await sessions.open(AppOpenRequest(appId: "a1")))!
+        let events = launcher.events[0], runner = launcher.runners[0]
+        runner.isOnScreen = true
+        XCTAssertEqual(events.navigate("notes", ""), .opened)
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertEqual(events.navigate("todo", "/1"), .opened)
+        XCTAssertEqual(sent.compactMap { $0.1["sessionId"] as? String }, [app])
+        runner.isOnScreen = false
+        XCTAssertEqual(events.navigate("notes", ""), .notInFront)
+        sessions.close(sessionId: app)
+        XCTAssertEqual(events.navigate("notes", ""), .unavailable)
+        XCTAssertEqual(left, ["notes"])
+    }
+
+    /// A widget is on the Desk or nowhere: it never moves on as it starts.
+    func testAWidgetOpensAnAppOnlyOnScreen() async {
+        launcher.movesOnAsItStarts = true
+        _ = await sessions.open(widget("a1", "p1"))
+        XCTAssertEqual(launcher.movedOn, [.notInFront])
+        XCTAssertEqual(launcher.events[0].navigate("notes", ""), .notInFront)
+        launcher.runners[0].isOnScreen = true
+        XCTAssertEqual(launcher.events[0].navigate("notes", ""), .opened)
+        XCTAssertEqual(sent.count, 1)
     }
 
     func testAnAttachBeforeItsSurfaceHasItsViewIdWaitsForIt() async {
@@ -336,6 +439,36 @@ final class AppSessionsTests: XCTestCase {
         sessions.refreshVisibility()
         XCTAssertEqual(closed.map(\.1), ["closed"])
         XCTAssertTrue(launcher.runners[0].stopped)
+    }
+
+    /// Only one engine of an App runs at a time: its open session, or one
+    /// a background task gets of its own.
+    func testABackgroundTaskRunsInTheOpenSessionAndNeverBesideAnOpen() async {
+        func engine() -> String {
+            switch sessions.taskEngine(for: "a1") {
+            case .none: return "none"
+            case .busy: return "busy"
+            case .open(let runner): return (runner as? Runner)?.appId ?? ""
+            }
+        }
+        sessions.setBackgroundMinutes(1)
+        sessions.setAppActive(false)
+        _ = await sessions.open(widget("a1", "p1"))
+        XCTAssertEqual(engine(), "none", "a widget is not the App")
+        let gate = Gate()
+        launcher.gate = gate
+        let open = Task { await sessions.open(AppOpenRequest(appId: "a1")) }
+        while launcher.launched.count < 2 { await Task.yield() }
+        XCTAssertEqual(engine(), "busy")
+        gate.open()
+        _ = await open.value
+        XCTAssertEqual(engine(), "a1")
+        // iOS suspended the app, and the timer that ends the session.
+        clock = clock.advanced(by: .seconds(120))
+        XCTAssertEqual(engine(), "none")
+        XCTAssertEqual(closed.map(\.1), ["closed"])
+        sessions.endAll(reason: "signed_out")
+        XCTAssertEqual(engine(), "busy")
     }
 
     func testASessionBackOnScreenAfterTheBackgroundMinutesStillEnds() async {

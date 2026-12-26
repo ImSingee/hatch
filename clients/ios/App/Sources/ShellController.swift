@@ -55,9 +55,16 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     private let opens = PendingOpens()
     /// An alert waiting for this screen to be in a window.
     private var waitingAlert: UIAlertController?
+    private lazy var downloads = Downloads(
+        staging: FileManager.default.temporaryDirectory.appendingPathComponent("Downloads", isDirectory: true),
+        screen: { [unowned self] in topmost })
+
     init(host: HatchHost) {
         self.host = host
         super.init(nibName: nil, bundle: nil)
+        carryOverExpoInstances()
+        // What a run that stopped was downloading goes.
+        _ = downloads
         host.shell = self
         announcements = makeAnnouncements()
         network.pathUpdateHandler = { [weak self] path in
@@ -66,6 +73,29 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         }
         network.start(queue: .global(qos: .utility))
     }
+
+    /// A Release build that replaced the Expo app lists the instances that
+    /// app knew, once: the user signs in again without typing an address.
+    /// Before the picker first reads the list, and before the app deletes
+    /// the Expo app's own. A launch that cannot read or keep them (the
+    /// device is locked) leaves it to the next one.
+    private func carryOverExpoInstances() {
+        #if !DEBUG
+            let defaults = UserDefaults.standard
+            guard !defaults.bool(forKey: Self.expoInstancesDone), UIApplication.shared.isProtectedDataAvailable
+            else { return }
+            do {
+                if instances.carryOver(try ExpoSessions.origins(keychain: SecurityKeychain())) {
+                    defaults.set(true, forKey: Self.expoInstancesDone)
+                }
+            } catch {
+                Self.log.error("cannot read the Expo app's instances: \(String(describing: error), privacy: .public)")
+            }
+        #endif
+    }
+
+    /// Set once the Expo app's instances are in the list.
+    static let expoInstancesDone = "expoInstancesCarriedOver"
 
     /// The feed of the central server this build names, if any. Its record
     /// is the app's, not an instance's: removing one keeps it.
@@ -91,16 +121,18 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         return feed
     }
 
-    /// An App's open can apply a revocation of the platform UI package that
-    /// runs: the store on this device is asked at once (the instance may not
-    /// answer now), and the instance's check runs at once too.
-    func trustRevoked(_ origin: String) {
+    /// An App's open can apply a revocation: the Apps that run a refused
+    /// package end. For the platform UI package that runs, the store on this
+    /// device is asked at once (the instance may not answer now), and the
+    /// instance's check runs at once too.
+    func trustRevoked(_ origin: String, revocations: String?, app: @escaping (RunningPackage) async -> Bool) {
         guard let engine, case .signedIn(origin) = engine.role else { return }
+        if let apps = engine.apps { Task { await apps.endRevoked(app) } }
         if let packages, let running = engine.running {
             Task { [weak self, weak engine] in
                 // A sign-out under way (it ends the engine itself) or ended
                 // meanwhile: nothing to restart.
-                guard await packages.revokedHere(origin, running: running),
+                guard await packages.revokedHere(origin, running: running, revocations: revocations),
                     let self, let engine, self.engine === engine, self.instances.session(for: origin) != nil
                 else { return }
                 Self.log.notice("platform UI package revoked on this device")
@@ -116,10 +148,10 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         guard case .signedIn(let origin) = role, let apps = host.apps(origin) else { return nil }
         return AppLauncher(
             apps: apps, transport: transport,
-            unauthorized: { [host] in host.expire(origin, token: apps.token) },
-            openLink: { [weak self] url in self?.openURL(url) ?? false },
+            unauthorized: { [host] in host.refused(origin, token: apps.token) },
+            openLink: { [weak self] url in self?.openURL(url) ?? false }, downloads: downloads,
             offered: { [host] in host.glance.offered },
-            glanceActed: { [host] appId in host.glance.appActed(origin, appId) })
+            glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks)
     }
 
     @available(*, unavailable)
@@ -197,6 +229,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         starts += 1
         let start = starts
         stopEngine()
+        if role == .picker { host.forgetLanguage() }
         guard case .signedIn(let origin) = role, let packages else { return run(role, .builtIn) }
         Task {
             let choice = await packages.choose(origin)
@@ -210,9 +243,8 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         schedule = nil
         engine?.stop()
         engine = nil
-        // The next engine shows neither until it read them.
+        // The next engine is light until it read a dark theme.
         isDark = false
-        HostText.language = nil
         foldReports.engineStopped()
         announcements?.engineStopped()
     }
@@ -230,7 +262,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     private func run(_ role: HostContract.Role, _ choice: PlatformUiChoice) {
         let next = PlatformEngine(
             role: role, instances: instances, client: host.client, services: self, directories: directories,
-            launcher: launcher(for: role), announcements: announcements != nil)
+            launcher: launcher(for: role), announcements: announcements != nil, standalone: host.standalone?.links)
         next.view.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(next.view, aboveSubview: folds)
         NSLayoutConstraint.activate([
@@ -247,6 +279,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
                 next.send(HostContract.Event.announcementsChanged.rawValue, payload)
             }
             self.deliverOpen()
+            self.host.standalone?.listening(next)
         }
         do {
             try next.load(choice) { [weak self, weak next] in
@@ -269,7 +302,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
                 start(.picker)
                 return couldNotOpen(origin, because: error)
             }
-            failure.text = HostText.couldNotStart.text()
+            failure.text = HostText.couldNotStart.text(host.standalone?.iconName ?? "Hatch")
             failure.isHidden = false
         }
         if case .signedIn(let origin) = role { watch(origin, role: role, engine: next) }
@@ -313,6 +346,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     /// the theme may have changed.
     func enteredBackground() {
         announcements?.setActive(false)
+        host.enteredBackground()
     }
 
     func enteredForeground() {
@@ -337,19 +371,24 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         return nil
     }
 
-    /// Opens a `hatch:` link the system or a web App handed the app (this
-    /// build's own scheme in a development build). False for any other URL;
-    /// a malformed link opens nothing, and is not handed on.
+    /// The App sessions of `origin`, when its engine runs.
+    func sessions(of origin: String) -> AppSessions? {
+        guard let engine, case .signedIn(origin) = engine.role else { return nil }
+        return engine.apps
+    }
+
+    /// Opens a `hatch:` link the system or a web App handed the app (with
+    /// this app's own scheme in a development build and in the app made for
+    /// one App). False for any other URL; a malformed link opens nothing, and
+    /// is not handed on.
     @discardableResult
     func openURL(_ url: URL) -> Bool {
         var text = url.absoluteString
-        #if DEBUG
-            if let scheme = Bundle.main.object(forInfoDictionaryKey: "HatchUrlScheme") as? String, scheme != "hatch",
-                text.lowercased().hasPrefix("\(scheme):")
-            {
-                text = "hatch:" + text.dropFirst(scheme.count + 1)
-            }
-        #endif
+        if let scheme = Bundle.main.object(forInfoDictionaryKey: "HatchUrlScheme") as? String, scheme != "hatch",
+            text.lowercased().hasPrefix("\(scheme.lowercased()):")
+        {
+            text = "hatch:" + text.dropFirst(scheme.count + 1)
+        }
         guard HatchLinks.isLink(text) else { return false }
         guard let link = HatchLinks.parse(text, allowLoopbackHTTP: HatchHost.loopbackHTTP) else {
             Self.log.notice("ignored a link this app cannot open")
@@ -363,6 +402,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     /// shown), once that engine listens: as `deliveryPlan` decides, after
     /// the user agreed to leave the instance shown when `confirm`.
     func open(_ open: HostOpen, instance: String?, trusted: Bool) {
+        if let standalone = host.standalone, !standalone.takes(open, instance: instance) { return }
         let plan = OpenPlan.of(
             instance: instance, trusted: trusted, shown: shownInstance,
             signedIn: { [instances] in instances.session(for: $0) != nil })
@@ -483,6 +523,10 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         return await UIApplication.shared.open(url)
     }
 
+    func notificationsDeleted(_ ids: Set<String>, from origin: String) {
+        PushController.shared.removeDelivered(for: origin, ids: ids)
+    }
+
     // MARK: - What the host tells the screen
 
     func startSoon(_ role: HostContract.Role) {
@@ -505,6 +549,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     /// The instance's session is ending (`token`, while it still works), has
     /// ended or was replaced.
     func sessionEnding(_ origin: String, token: String? = nil) {
+        downloads.stopAll(from: origin)
         if let token { closingSessions.insert(token) }
         pushRevisions[origin, default: 0] += 1
         forgetSession(origin)
@@ -527,6 +572,18 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         return await UIApplication.shared.open(url)
     }
 
+    func download(_ url: URL, from origin: String, token: String) -> Bool {
+        downloads.fetch(url, from: origin, token: token) { [host] in host.refused(origin, token: token) }
+    }
+
+    /// Asks the instance about its session, in the engine that shows
+    /// `origin`. False: no engine shows it.
+    func askedAboutSession(_ origin: String, token: String) -> Bool {
+        guard let engine, engine.role == .signedIn(origin: origin) else { return false }
+        engine.host.refused(token: token)
+        return true
+    }
+
     /// Tells the user, over the picker, why the instance did not open.
     private func couldNotOpen(_ origin: String, because error: Error) {
         // The instance as the picker and the sign-out name it: host and port.
@@ -546,6 +603,8 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     }
 
     func appsSignedOut(_ origin: String) { host.appsSignedOut(origin) }
+
+    var language: String? { HostText.language }
 
     func languageChanged(_ language: String?) {
         HostText.language = language

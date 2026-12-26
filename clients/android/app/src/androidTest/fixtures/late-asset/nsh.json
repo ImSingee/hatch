@@ -1,0 +1,9 @@
+{
+  "name": "Late asset",
+  "id": "dev.hatch.app.leaf",
+  "version": "1.0.0",
+  "build": 1,
+  "capabilities": {
+    "host": ["hatch.theme.get", "hatch.data.events"]
+  }
+}

@@ -17,6 +17,8 @@ import {
   readAppsClosed,
   readAppsNavigate,
   readAppsOpen,
+  readConsentsList,
+  readConsentsWithdraw,
   readHello,
   readInstancesAdd,
   readInstancesChoose,
@@ -110,6 +112,17 @@ describe('host contract', () => {
       { ...hello({ min: 1, max: 1 }), host: { name: '', version: '1' } },
     ])
       expect(() => readHello(value)).toThrow(HostContractError);
+  });
+
+  it('tells a host that keeps no language from one whose user picked none', () => {
+    const answer = hello({ min: 1, max: 1 });
+    expect(readHello(answer)).not.toHaveProperty('language');
+    for (const [language, read] of [
+      [null, null],
+      ['zh-CN', 'zh-CN'],
+      [7, null],
+    ])
+      expect(readHello({ ...answer, language }).language).toBe(read);
   });
 
   it('knows the application of one App by the App it names, whole', () => {
@@ -422,7 +435,13 @@ describe('host contract', () => {
     expect(
       readHello(hello({ min: 1, max: 1 }, ['commands'])).capabilities,
     ).toEqual(['commands']);
-    for (const command of ['back', 'openInBrowser', 'toggleSidebar'])
+    for (const command of [
+      'back',
+      'openInBrowser',
+      'toggleSidebar',
+      'reload',
+      'settings',
+    ])
       expect(readCommand({ command, extra: true })).toEqual({ command });
     expect(readCommand({ command: 'zoomIn' })).toBe(null);
     for (const bad of [null, 'back', {}, { command: 7 }])
@@ -477,8 +496,49 @@ describe('host contract', () => {
       expect(() => readWindowChanged(bad)).toThrow(HostContractError);
   });
 
+  it('reads what Apps were allowed, a capability it does not know too', () => {
+    const consent = {
+      appId: 'a1',
+      capability: 'alarm',
+      at: '2026-12-25T08:00:00Z',
+    };
+    expect(
+      readConsentsList({
+        consents: [
+          { ...consent, later: 1 },
+          { ...consent, capability: 'telepathy', at: null },
+          { ...consent, at: 'yesterday' },
+        ],
+      }),
+    ).toEqual([
+      consent,
+      { ...consent, capability: 'telepathy', at: null },
+      { ...consent, at: null },
+    ]);
+    for (const bad of [
+      null,
+      {},
+      { consents: {} },
+      { consents: [null] },
+      { consents: [{ ...consent, appId: '' }] },
+      { consents: [{ ...consent, capability: 7 }] },
+    ])
+      expect(() => readConsentsList(bad)).toThrow(HostContractError);
+    expect(readConsentsWithdraw({ withdrawn: false })).toEqual({
+      withdrawn: false,
+    });
+    for (const bad of [null, {}, { withdrawn: 'yes' }])
+      expect(() => readConsentsWithdraw(bad)).toThrow(HostContractError);
+  });
+
   it('reads the answers, from a host that answers sign-out with nothing', () => {
-    const all = ['session.signOut', 'theme', 'language', 'licenses'];
+    const all = [
+      'session.signOut',
+      'theme',
+      'language',
+      'licenses',
+      'consents',
+    ];
     expect(readHello(hello({ min: 1, max: 1 }, all)).capabilities).toEqual(all);
     expect(readSessionSignOut({ signedOut: false })).toEqual({
       signedOut: false,

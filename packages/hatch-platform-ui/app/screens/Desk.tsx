@@ -583,7 +583,7 @@ function DeskHome(props: {
 
   const refreshAll = () => {
     refreshWidgets();
-    void desk.refresh();
+    return desk.refresh();
   };
   const setInterval_ = (value: number) => {
     desk.setInterval(value).catch((error) => {
@@ -640,6 +640,7 @@ function DeskHome(props: {
       title={greeting(desk.now().getHours())}
       description={today()}
       width="full"
+      onRefresh={refreshAll}
       actions={
         <>
           <IconButton

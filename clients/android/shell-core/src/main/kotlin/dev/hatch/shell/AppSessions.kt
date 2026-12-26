@@ -3,6 +3,7 @@ package dev.hatch.shell
 import dev.hatch.app.core.AppDescription
 import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.HostBridge
+import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.PlatformException
 import dev.hatch.app.core.RunLedger
 import dev.hatch.app.core.WidgetSurface
@@ -125,6 +126,9 @@ class AppOpenFailure(val code: String, message: String) : Exception(message) {
         const val PACKAGE_UNAVAILABLE = "package_unavailable"
         const val UNTRUSTED_PACKAGE = "untrusted_package"
         const val INCOMPATIBLE_PACKAGE = "incompatible_package"
+
+        /** A web App or a page was led to one the app may not show. */
+        const val PAGE_REFUSED = "page_refused"
         const val TOO_MANY = "too_many"
 
         /**
@@ -181,6 +185,10 @@ class AppOpenFailure(val code: String, message: String) : Exception(message) {
 
 /** One running App session: a native App's engine or a web App's view. */
 interface AppSessionRunner {
+    /** The package it runs; null for a web App and a page. */
+    val runningPackage: RunningPackage?
+        get() = null
+
     /** Ends it for good; the session's view goes with it. */
     fun stop()
 
@@ -208,6 +216,13 @@ interface AppSessionRunner {
     fun widgetRefresh(requestId: String) {}
 }
 
+/**
+ * A native App's package as a session runs it: its file in the cache
+ * ([AppPackages]) is checked again when a key is revoked, if it is still the
+ * one of [sha256] (the instance may sign a build again).
+ */
+data class RunningPackage(val appId: String, val build: Int, val sha256: String)
+
 /** What a widget engine said, for the `widgets.*` events. */
 sealed class WidgetReport {
     /** Its entry module ran. */
@@ -231,7 +246,7 @@ class AppSessionEvents(
     /** A widget session's reports. */
     val widget: (WidgetReport) -> Unit = {},
     /** The App asked to open an App (`hatch.nav.open`): `apps.navigate`. */
-    val navigate: (slug: String, route: String) -> Unit = { _, _ -> },
+    val navigate: (slug: String, route: String) -> OpenAppResult = { _, _ -> OpenAppResult.Unavailable },
 )
 
 /** Starts the runners of App sessions. */
@@ -283,7 +298,10 @@ class AppSessions(
         const val SIGNED_OUT = "signed_out"
     }
 
-    private class Session(val id: String, val key: String, val runner: AppSessionRunner, val widget: Boolean)
+    private class Session(val id: String, val key: String, val runner: AppSessionRunner, val widget: Boolean) {
+        /** The user saw it, now or before. */
+        var wasShown = false
+    }
 
     private class Waiter(val sessionId: String, val answer: CompletableDeferred<Boolean>)
 
@@ -295,7 +313,7 @@ class AppSessions(
     /** Widget opens admitted and still starting. */
     private var openingWidgets = 0
 
-    /** The ids of sessions still starting: a widget's report may come before its open answers. */
+    /** The ids of sessions still starting: what an App or a widget says may come before its open answers. */
     private val starting = mutableSetOf<String>()
     private val slots = mutableMapOf<String, WeakReference<AppSurfaceSlot>>()
 
@@ -308,6 +326,10 @@ class AppSessions(
     /** Ended for good (the engine stops, or the user signed out). */
     var stopped = false
         private set
+
+    /** How many revocations came, and what the last one refuses. */
+    private var revocations = 0
+    private var refuses: suspend (RunningPackage) -> Boolean = { false }
 
     /** The NSH theme every session gets. */
     /** Read by native Apps' bridges off the main thread too (`hatch.theme.get`). */
@@ -406,9 +428,10 @@ class AppSessions(
                 end = { reason -> if (id in sessions) end(id, reason) else endedEarly = true },
                 widget = { report -> report(id, report) },
                 navigate = { slug, route ->
-                    if (!stopped && id in sessions) send(HostEvent.AppsNavigate.wire, mapOf("sessionId" to id, "slug" to slug, "route" to route))
+                    if (endedEarly) OpenAppResult.Unavailable else navigate(id, widget, slug, route)
                 },
             )
+        val before = revocations
         val runner =
             try {
                 launch(events)
@@ -420,12 +443,19 @@ class AppSessions(
                 if (stopped) return answer(AppOpenFailure.signedOut("Signed out."))
                 return answer(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, error.toString()))
             }
+        val revoked =
+            try {
+                revokedSince(before, runner)
+            } catch (cancelled: CancellationException) {
+                runner.stop()
+                throw cancelled
+            }
         // The engine stopped while it started: answered to no one.
         if (stopped) {
             runner.stop()
             return answer(AppOpenFailure.signedOut("Signed out."))
         }
-        if (endedEarly) {
+        if (endedEarly || revoked) {
             runner.stop()
             return answer(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The App ended while it opened."))
         }
@@ -489,6 +519,21 @@ class AppSessions(
         }
     }
 
+    /**
+     * The App asked to open another. One the user does not see would pull
+     * them out of what they do, so it is refused; one that was not shown yet
+     * may, as when it moves on at once: they just opened it. A widget has no
+     * such start.
+     */
+    private fun navigate(sessionId: String, widget: Boolean, slug: String, route: String): OpenAppResult {
+        // What shows may have changed inside the UI, which says nothing.
+        refreshVisibility()
+        if (stopped || (sessionId !in sessions && sessionId !in starting)) return OpenAppResult.Unavailable
+        if (sessionId !in visible && (widget || sessions[sessionId]?.wasShown == true)) return OpenAppResult.NotInFront
+        send(HostEvent.AppsNavigate.wire, mapOf("sessionId" to sessionId, "slug" to slug, "route" to route))
+        return OpenAppResult.Opened
+    }
+
     // Surfaces
 
     /** A `HatchAppSurface` got its `viewId`: an `apps.attach` waiting for it shows its session there now. */
@@ -529,6 +574,33 @@ class AppSessions(
         answerWaiting(sessionId)
         if (reason != null) closed(sessionId, reason)
         return true
+    }
+
+    /**
+     * Ends the sessions whose package [revoked] refuses now: a revoked
+     * package must not keep the user's session. The UI offers to open the
+     * App again, and that open says why it is refused. An App that opens
+     * meanwhile is asked about before it becomes a session.
+     */
+    suspend fun endRevoked(revoked: suspend (RunningPackage) -> Boolean) {
+        revocations += 1
+        refuses = revoked
+        for (session in sessions.values.toList()) {
+            val running = session.runner.runningPackage ?: continue
+            // One that ended meanwhile changes nothing: ids are not reused.
+            if (revoked(running)) end(session.id, Reason.CLOSED)
+        }
+    }
+
+    /** Whether a revocation that came after the [before]th refuses what [runner] runs: its package may have opened first. */
+    private suspend fun revokedSince(before: Int, runner: AppSessionRunner): Boolean {
+        val running = runner.runningPackage ?: return false
+        var asked = before
+        while (asked != revocations) {
+            asked = revocations
+            if (refuses(running)) return true
+        }
+        return false
     }
 
     /**
@@ -607,6 +679,7 @@ class AppSessions(
             if ((session.id in shown) != (session.id in visible)) session.runner.visibilityChanged(session.id in shown)
         }
         visible = shown
+        for (id in shown) sessions[id]?.wasShown = true
         ledger.setVisible(shown.mapNotNull { id -> sessions[id]?.takeUnless { it.widget }?.key }.toSet(), at)
         if (!returning) endOverdue(at)
         if (stopped) return

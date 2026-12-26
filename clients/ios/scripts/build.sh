@@ -9,6 +9,10 @@
 #
 # HATCH_IOS_CONFIGURATION picks Debug (the default) or Release.
 #
+# HATCH_APP_CONFIG=<folder> makes `prepare` prepare an app of its own for one
+# App instead of Hatch, from the hatch-app.json and icon that
+# `hatch app standalone` wrote there (docs/standalone-ios.md).
+#
 # Needs Xcode, xcodegen, Node and the repository's dependencies
 # (`pnpm install`). The built-in platform UI is built with the NSH release
 # the app links (mobile/native/nsh-sdk.json), so its bytecode matches the
@@ -19,11 +23,23 @@ ios="$(cd "$(dirname "$0")/.." && pwd)"
 repo="$(cd "$ios/../.." && pwd)"
 native="$repo/mobile/native"
 case "${1:-}" in "" | prepare | build | test) ;; *) echo "usage: $0 [prepare|build|test]" >&2; exit 2 ;; esac
+# Read from where the caller stands, before anything changes the folder.
+app_config="${HATCH_APP_CONFIG:-}"
+[ -z "$app_config" ] || app_config="$(cd "$app_config" && pwd)"
 case "${HATCH_IOS_CONFIGURATION:-Debug}" in Debug | Release) ;; *)
   echo "HATCH_IOS_CONFIGURATION must be Debug or Release" >&2; exit 2 ;;
 esac
 
 if [ "${1:-}" = "" ] || [ "$1" = prepare ]; then
+  # First, so a mistake in it costs no download. Without it an earlier app's
+  # files go, and Hatch is never built from them.
+  rm -rf "$ios/build/app"
+  spec=project.yml
+  if [ -n "$app_config" ]; then
+    node "$ios/scripts/prepare-app.ts" "$app_config"
+    spec=build/app/project.json
+  fi
+
   node "$native/scripts/fetch-nsh-sdk.mjs" ios
   node "$native/scripts/fetch-nsh-sdk.mjs" cli
   nsh="$native/cli/nsh/bin/nsh"
@@ -52,12 +68,13 @@ if [ "${1:-}" = "" ] || [ "$1" = prepare ]; then
   work="$ios/build/test-fixtures-work"
   rm -rf "$fixtures" "$work"
   mkdir -p "$fixtures" "$work"
-  cp -R "$native/fixtures/parts-probe" "$native/fixtures/storage-probe" "$work/"
+  cp -R "$native/fixtures/parts-probe" "$native/fixtures/storage-probe" \
+    "$native/fixtures/task-probe" "$work/"
   "$nsh" keygen "$work/root" > /dev/null
   "$nsh" keygen "$work/release" > /dev/null
   "$nsh" certify --root "$work/root.secret" --key "$work/release.pub" \
     --apps 'dev.hatch.test.*' --days 365 --out "$work/release.cert" > /dev/null
-  for probe in parts-probe storage-probe; do
+  for probe in parts-probe storage-probe task-probe; do
     (cd "$work/$probe" && "$nsh" publish --key "$work/release.secret" --cert "$work/release.cert" \
       --source-map none --out "$fixtures/$probe.nshpkg" .)
   done
@@ -75,7 +92,7 @@ if [ "${1:-}" = "" ] || [ "$1" = prepare ]; then
     --source-map none --out "$fixtures/first-frame.nshpkg" .)
   rm -rf "$work"
 
-  (cd "$ios" && xcodegen generate --quiet)
+  (cd "$ios" && xcodegen generate --quiet --spec "$spec" --project-root . --project .)
 fi
 [ "${1:-}" = prepare ] && exit 0
 

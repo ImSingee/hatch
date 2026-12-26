@@ -408,6 +408,22 @@ the live deployment declares and the App holds, with the params in effect.
 See [Native capabilities](app-native-runtime.md#native-capabilities) and
 `hatch app native` in the [CLI README](../packages/hatch-cli/README.md).
 
+### App home-screen page
+
+`AppService` adds `GetAppShortcut`, `EnableAppShortcut`, `RotateAppShortcut`,
+`DisableAppShortcut`, `SetAppShortcutIcon` and `ClearAppShortcutIcon`, the
+manage page's Home screen section. Every credential type may call them. Each
+names the App by id or current slug and answers the resulting `shortcut`:
+`enabled`, `url` (the page's address, unset while it is off), `icon_source`
+(`shortcut`, `app` or `monogram`) and `icon_path` (a 256-pixel PNG, unset while
+the page is off). Enabling a page that is on keeps its address; `rotate`
+replaces it and answers `APP_SHORTCUT_OFF` (`failed_precondition`, logical
+status 409) when the page is off; `disable` forgets it. The address is not a
+secret, so `GetAppShortcut` returns it again. `SetAppShortcutIcon` takes what
+`SetAppIcon` takes, whether the page is on or off. See
+[An App on the home screen](app-home-screen.md) and `hatch app shortcut` in the
+[CLI README](../packages/hatch-cli/README.md).
+
 ### App slug rename
 
 `AppService` adds `RenameApp`, which changes an App's slug (the name in its
@@ -430,7 +446,9 @@ another App takes the old slug by create or rename: the App that holds a slug
 always wins, and taking it ends the old App's claim for good. Only addresses
 follow this history. `RenameApp` and every other RPC that names an App match
 its id or current slug only, so an old slug answers `NOT_FOUND`, and an old
-slug is free for another App to take. See `hatch app rename` in the
+slug is free for another App to take. The one exception is a read: `GetApp`
+with `by_address` takes `id` as an address does, so a client can follow an old
+link (`hatch app get <old-slug> --by-address`). See `hatch app rename` in the
 [CLI README](../packages/hatch-cli/README.md).
 
 ### App cron jobs

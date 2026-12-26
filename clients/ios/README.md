@@ -8,22 +8,24 @@ keeps working until this client covers everything it does.
 Release builds use the Expo app's bundle id `app.hatch.mobile` (the shared
 APNs credentials are issued for it), so they install over the Expo app;
 sessions are not carried over, and the user signs in once after updating.
-On its first launch a Release build signs the Expo app's sessions out on
+On its first launch a Release build takes over the addresses of the
+instances the Expo app knew, each signed out, then signs the Expo app's sessions out on
 their instances and deletes that app's Keychain items, retrying at later
 launches while an instance does not answer.
 Debug builds are `app.hatch.mobile.next.dev` ("Hatch Dev"), with Keychain
 items of their own, so a development or acceptance build never replaces the
 Expo app on a Simulator or device.
 
-| Path                   | What it is                                                                                                                                                                                                                                       |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `HatchShellCore/`      | The host logic without UIKit or NSH: saved instances, the native sign-in, which calls each engine may make, the grant it runs under, each instance's package and trust store, App sessions and the `web` App's page rules. `swift test` runs it. |
-| `App/`                 | The app target: scenes, the engine that runs the platform UI, the App engines and web views, the Keychain, open source notices.                                                                                                                  |
-| `Widgets/`             | The widget extension: Home and Lock Screen widgets and Live Activities of `native` Apps (`docs/glance.md`, "The iOS client"). SwiftUI only.                                                                                                      |
-| `NotificationService/` | The Notification Service Extension that decrypts pushes, shared with the Mobile app (its config plugin copies this file).                                                                                                                        |
-| `project.yml`          | The Xcode project, generated with xcodegen (`Hatch.xcodeproj` is not committed).                                                                                                                                                                 |
-| `scripts/build.sh`     | Fetches the NSH SDK, builds the built-in platform UI, generates the project and builds for the Simulator.                                                                                                                                        |
-| `.eas/`, `eas.json`, … | The TestFlight build on EAS (`docs/mobile-release.md`): its workflow, the Expo project it belongs to (`app.json`) and where it is submitted.                                                                                                     |
+| Path                     | What it is                                                                                                                                                                                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `HatchShellCore/`        | The host logic without UIKit or NSH: saved instances, the native sign-in, which calls each engine may make, the grant it runs under, each instance's package and trust store, App sessions and the `web` App's page rules. `swift test` runs it. |
+| `App/`                   | The app target: scenes, the engine that runs the platform UI, the App engines and web views, the Keychain, open source notices.                                                                                                                  |
+| `Widgets/`               | The widget extension: Home and Lock Screen widgets and Live Activities of `native` Apps (`docs/glance.md`, "The iOS client"). SwiftUI only.                                                                                                      |
+| `NotificationService/`   | The Notification Service Extension that decrypts pushes, shared with the Mobile app (its config plugin copies this file).                                                                                                                        |
+| `project.yml`            | The Xcode project, generated with xcodegen (`Hatch.xcodeproj` is not committed).                                                                                                                                                                 |
+| `scripts/build.sh`       | Fetches the NSH SDK, builds the built-in platform UI, generates the project and builds for the Simulator.                                                                                                                                        |
+| `scripts/prepare-app.ts` | Makes `prepare` build an app of its own for one App instead, from the folder `hatch app standalone` wrote (`docs/standalone-ios.md`).                                                                                                            |
+| `.eas/`, `eas.json`, …   | The TestFlight build on EAS (`docs/mobile-release.md`): its workflow, the Expo project it belongs to (`app.json`) and where it is submitted.                                                                                                     |
 
 The App runtime it embeds (`HatchAppCore`, `HatchAppRuntime`) still lives
 in `mobile/native/ios` and is referenced from there.
@@ -56,6 +58,21 @@ Debug builds take plain `http://` for an instance on this Mac's loopback
 `https://` only, and only Debug's `App/Info.plist` (preprocessed per
 configuration) carries App Transport Security's local networking
 exception.
+
+## The app of one App
+
+Built from a folder with `hatch-app.json` (`docs/standalone-ios.md`), the same
+code is the app of one App. `HatchHost.standalone` is nil in Hatch itself; what
+differs is in files of its own:
+
+- `StandaloneApp.swift` (HatchShellCore) reads `hatch-app.json` from the bundle.
+- `StandaloneHost.swift` (HatchShellCore): which calls and capabilities its
+  engines get, and which links are the App's, as `standalone.rs` of the desktop.
+- `StandaloneShell.swift` (App): the quick actions, and handing a link to Hatch
+  or the web.
+
+It saves its instance before anyone signs in and removes any other, runs the
+built-in platform UI only, and ends no App for its time in the background.
 
 ## Announcements
 
@@ -156,6 +173,13 @@ the background minutes off screen, on sign-out and when the engine stops.
   same Keychain group as push; a build signed without that group offers
   neither. iOS launches the app without a scene for a button's tap, so
   `HatchHost`, not a scene, owns the instances and sessions.
+- **Background tasks.** A `native` App that holds `background-task` runs its
+  due tasks when iOS gives the app a background refresh
+  (`docs/background-tasks.md`): `BackgroundTaskCenter` picks them, an open App
+  runs its own, any other gets an engine with no window (`HeadlessApps`).
+  iOS starts no refresh on a Simulator; a Debug build launched there with
+  `HATCH_RUN_BACKGROUND_TASKS=1` runs what is due whenever it goes to the
+  background. Not yet seen on an iPhone.
 - **Push.** Push uses APNs and the Mobile app's encrypted payloads: the
   app keeps this device's push record (its key id and key) in its own
   Keychain items and the keys the extension decrypts with in the shared

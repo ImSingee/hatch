@@ -30,6 +30,7 @@ export type UiErrorCode =
   | 'level_unavailable'
   /** No app on the device opened a link. */
   | 'link_not_opened'
+  | 'download_not_started'
   /** The instance answered with a redirect, which a request never follows:
    * it would carry the token to another address. */
   | 'redirect_blocked'
@@ -45,6 +46,11 @@ export class UiError extends Error {
     this.name = 'UiError';
   }
 }
+
+/** How long what follows the instance waits after a refusal (401) for the
+ * host's new token before it asks again with the one it has: the host keeps
+ * a session whose refusal was not the instance's own (a reverse proxy's). */
+export const REFUSED_RETRY_MS = 30_000;
 
 /** The instance refused `token`, the one the request carried: a caller
  * that sees a newer token can try again at once. */
@@ -97,6 +103,10 @@ export function isCancelled(error: unknown): boolean {
 
 export function linkNotOpened(): UiError {
   return new UiError('link_not_opened', 'No app opened the link.');
+}
+
+export function downloadNotStarted(): UiError {
+  return new UiError('download_not_started', 'The host began no download.');
 }
 
 export function abortError(): UiError {

@@ -630,7 +630,9 @@ test('says that too many widgets run when the host refuses one more', async () =
       },
     }),
   });
-  await app.waitFor('text:Too many widgets run at once.');
+  await app.waitFor(
+    'text:Too many widgets for this device. Remove one on the Web Desk to see this.',
+  );
   expect(app.shows('text:Try again')).toBe(true);
 });
 

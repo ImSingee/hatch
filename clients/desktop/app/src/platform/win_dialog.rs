@@ -5,7 +5,8 @@
 use super::{main_hwnd, on_main};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     DRAW_TEXT_FORMAT, DT_CALCRECT, DT_EDITCONTROL, DT_EXPANDTABS, DT_NOPREFIX, DT_WORDBREAK,
     DrawTextW, GetDC, GetMonitorInfoW, HFONT, HGDIOBJ, MONITOR_DEFAULTTONEAREST, MONITORINFO,
@@ -13,16 +14,19 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemServices::SS_NOPREFIX;
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Controls::EM_SETSEL;
 use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_DEFPUSHBUTTON, DLGITEMTEMPLATE, DLGTEMPLATE, DS_MODALFRAME, DS_SETFONT,
+    BS_DEFPUSHBUTTON, CallNextHookEx, DLGITEMTEMPLATE, DLGTEMPLATE, DS_MODALFRAME, DS_SETFONT,
     DialogBoxIndirectParamW, ES_AUTOHSCROLL, ES_MULTILINE, ES_READONLY, EndDialog, GWLP_USERDATA,
-    GetDlgItem, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, IDCANCEL,
-    IDOK, IsIconic, IsWindowVisible, MapDialogRect, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER,
-    SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, WM_COMMAND,
-    WM_GETFONT, WM_INITDIALOG, WS_BORDER, WS_CAPTION, WS_CHILD, WS_POPUP, WS_SYSMENU, WS_TABSTOP,
-    WS_VISIBLE, WS_VSCROLL,
+    GetDlgItem, GetMessageExtraInfo, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW,
+    GetWindowTextW, HHOOK, IDCANCEL, IDOK, IsIconic, IsWindowVisible, MSG, MSGF_DIALOGBOX,
+    MapDialogRect, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW,
+    SetWindowPos, SetWindowTextW, SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx, WH_MSGFILTER,
+    WM_COMMAND, WM_GETFONT, WM_INITDIALOG, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_SYSKEYDOWN, WS_BORDER, WS_CAPTION, WS_CHILD, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    WS_VSCROLL,
 };
 use windows::core::HSTRING;
 
@@ -31,11 +35,27 @@ pub struct Dialog {
     pub text: String,
     /// A field for the answer, with what it starts with.
     pub field: Option<String>,
-    /// Whether it offers Cancel beside OK.
+    /// What agrees to it ("OK").
+    pub agree: &'static str,
+    /// Whether it offers Cancel beside that.
     pub cancels: bool,
-    /// What was typed (nothing without a field), or `None` when it was
-    /// dismissed. Not called once the dialog was taken down.
-    pub done: Box<dyn FnOnce(Option<String>)>,
+    /// The page picks its moment, and agreeing gives the page something: no
+    /// key or press that was meant for the page may agree. Cancel has the
+    /// keyboard, and what is typed or pressed as the dialog comes
+    /// ([`IgnoresHaste`]) goes nowhere.
+    pub guards: bool,
+    /// Not called once the dialog was taken down.
+    pub done: Box<dyn FnOnce(Answer)>,
+}
+
+/// How a dialog ended.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// The user agreed, with what was typed (nothing without a field).
+    Agreed(String),
+    Refused,
+    /// It did not show.
+    Unseen,
 }
 
 struct Open {
@@ -96,9 +116,14 @@ fn run() {
     if open.window.get().is_some() {
         return;
     }
-    let mut agreed = false;
+    let mut answer = Answer::Unseen;
+    let guards = open.dialog.borrow().as_ref().is_some_and(|d| d.guards);
+    let haste = guards.then(IgnoresHaste::new).transpose();
+    if let Err(error) = &haste {
+        log::error!("hatch: a page's question does not show, as typing could answer it: {error}");
+    }
     // It may have been minimized since.
-    if !open.taken_down.get() && takes_one() {
+    if !open.taken_down.get() && takes_one() && haste.is_ok() {
         let template = {
             let dialog = open.dialog.borrow();
             let Some(dialog) = &*dialog else { return };
@@ -118,16 +143,84 @@ fn run() {
         if ended == -1 {
             let error = windows::core::Error::from_thread();
             log::error!("hatch: a page's dialog did not show: {error}");
+        } else if ended == IDOK.0 as isize {
+            answer = Answer::Agreed(open.typed.take());
+        } else {
+            answer = Answer::Refused;
         }
         open.window.set(None);
-        agreed = ended == IDOK.0 as isize;
     }
+    drop(haste);
     // The window is free before the page goes on to its next dialog.
     OPEN.set(None);
     let dialog = open.dialog.take();
     if let Some(dialog) = dialog.filter(|_| !open.taken_down.get()) {
-        (dialog.done)(agreed.then(|| open.typed.take()));
+        (dialog.done)(answer);
     }
+}
+
+/// While it lives, the dialogs of this thread hear no key and no press at
+/// first: Tab or an arrow would go to the other button and the next key press
+/// it, and the second press of a double click may be where a button comes up.
+/// After that they hear a key's own press, not what holding it repeats.
+struct IgnoresHaste(HHOOK);
+
+/// Long enough for what was on its way.
+const AT_FIRST: Duration = Duration::from_millis(500);
+
+/// A finger or a pen presses only as it lifts, and one held for longer than
+/// this makes a right click.
+const LONGEST_TAP: Duration = Duration::from_millis(500);
+
+thread_local! {
+    /// When the dialog that ignores haste came.
+    static CAME: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+impl IgnoresHaste {
+    fn new() -> windows::core::Result<Self> {
+        CAME.set(None);
+        // SAFETY: a hook of this thread, with a procedure of this program,
+        // taken away again as this goes.
+        unsafe { SetWindowsHookExW(WH_MSGFILTER, Some(hasty), None, GetCurrentThreadId()) }
+            .map(Self)
+    }
+}
+
+impl Drop for IgnoresHaste {
+    fn drop(&mut self) {
+        // SAFETY: undoes `new`.
+        let _ = unsafe { UnhookWindowsHookEx(self.0) };
+    }
+}
+
+/// Whether the mouse message being handled is one Windows made of a finger's
+/// or a pen's.
+fn taps() -> bool {
+    // SAFETY: a plain query.
+    let from = unsafe { GetMessageExtraInfo() }.0 as u32;
+    from & 0xffff_ff00 == 0xff51_5700
+}
+
+unsafe extern "system" fn hasty(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // SAFETY: a dialog's message loop gives the message it is about to handle.
+    if code == MSGF_DIALOGBOX as i32
+        && let Some(msg) = unsafe { (lparam.0 as *const MSG).as_ref() }
+    {
+        let within = |first| CAME.get().is_none_or(|came| came.elapsed() < first);
+        let ignored = match msg.message {
+            // The key may have been down before.
+            WM_KEYDOWN | WM_SYSKEYDOWN => within(AT_FIRST) || msg.lParam.0 & (1 << 30) != 0,
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if taps() => within(AT_FIRST + LONGEST_TAP),
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => within(AT_FIRST),
+            _ => false,
+        };
+        if ignored {
+            return LRESULT(1);
+        }
+    }
+    // SAFETY: the hook chain's own contract.
+    unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
 const TEXT: i32 = 100;
@@ -165,9 +258,13 @@ fn template(dialog: &Dialog) -> Vec<u32> {
         items.push((FIELD, EDIT_CLASS, types, ""));
     }
     let default = press | BS_DEFPUSHBUTTON as u32;
-    items.push((IDOK.0, BUTTON_CLASS, default, "OK"));
+    let (agrees, cancels) = match dialog.guards {
+        true => (press, default),
+        false => (default, press),
+    };
+    items.push((IDOK.0, BUTTON_CLASS, agrees, dialog.agree));
     if dialog.cancels {
-        items.push((IDCANCEL.0, BUTTON_CLASS, press, "Cancel"));
+        items.push((IDCANCEL.0, BUTTON_CLASS, cancels, "Cancel"));
     }
 
     let frame = WS_POPUP.0 | WS_CAPTION.0 | WS_SYSMENU.0;
@@ -213,6 +310,7 @@ unsafe extern "system" fn dialog_proc(
             if let Some(dialog) = &*open.dialog.borrow() {
                 fill(hwnd, dialog);
             }
+            CAME.set(Some(Instant::now()));
             // The focus is where `fill` put it.
             0
         }
@@ -240,7 +338,8 @@ unsafe extern "system" fn dialog_proc(
 }
 
 /// Fills the dialog in, places it over the main window, and gives the field
-/// or else OK the focus (a long text would take it, all selected).
+/// or else its default button the focus (a long text would take it, all
+/// selected).
 fn fill(hwnd: HWND, dialog: &Dialog) {
     // An edit control breaks lines at CR LF only.
     let text = dialog.text.replace("\r\n", "\n").replace('\n', "\r\n");
@@ -282,7 +381,7 @@ fn fill(hwnd: HWND, dialog: &Dialog) {
         }
         y += height + gap;
 
-        let mut first = IDOK.0;
+        let mut first = if dialog.guards { IDCANCEL.0 } else { IDOK.0 };
         if let (Some(preset), Ok(field)) = (&dialog.field, GetDlgItem(Some(hwnd), FIELD)) {
             let (_, tall) = units(0, FIELD_HEIGHT);
             place(FIELD, margin_x, y, width, tall);

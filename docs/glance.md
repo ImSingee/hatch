@@ -324,6 +324,8 @@ widget's tap came from, where `source` is
 - The App must still hold that capability when it starts: the shell reads
   the App again after loading its package and refuses the tap if the grant
   was revoked, the App was archived or its deployment changed meanwhile.
+  When the instance revokes the package's release key, the iOS and Android
+  clients end the engine, and one that has not started its App does not.
 - **An App that is open.** A shell may send the action to the App's own
   engine instead, as the event `hatch.glance-action` with the value of
   `host.params.glanceAction` as its payload, so only one engine of the App
@@ -341,8 +343,11 @@ widget's tap came from, where `source` is
   returns `true`) or for each event in the App's own engine (and returns
   `false`), and answers for it. In a Desk widget's or a background task's
   engine it does nothing.
-- A tap runs App code with the signed-in user's credentials, so nothing runs
-  on a locked device: iOS asks to unlock first (the intent's
+- A tap runs App code with the signed-in user's credentials, so no tap runs
+  on a locked device: whoever holds the phone would act as its user. A
+  [background task](background-tasks.md#the-users-session) does run there,
+  once the device was unlocked since it started, because nobody at the phone
+  picks when. For a tap, iOS asks to unlock first (the intent's
   `authenticationPolicy` is `.requiresAuthentication`), and so does Android
   12 and later for an activity's notification; Android drops any other tap
   while the device is locked. Android sends the tap it asked to unlock for
@@ -359,9 +364,13 @@ widget's tap came from, where `source` is
   never runs its App, and no tap ends while its App is starting.
 - On iOS the dispatcher runs one engine per App at a time, so a repeated
   tap waits for the one before it, and two engines in all (each has its own
-  heap). A tap waits for its turn within its 25 s; one that times out or is
-  given up while it waits, for its turn or for another load of its App's
-  package, starts nothing and gives its turn back at once. The Android
+  heap), those of background tasks included. A tap ends its App's own
+  background task instead of waiting for it, if the task has an engine of
+  its own, and no other task of the App gets one until the tap ended; a task
+  that the open App runs goes on beside the tap. A tap waits for
+  that task and for its turn within its 25 s; one that times out or is given
+  up while it waits, also for another load of its App's package, starts
+  nothing and gives its turn back at once. The Android
   client takes turns the same way (`GlanceTaps` in `shell-core`), and counts
   the 25 s from when Glance hands the tap over: it does not say when the
   button was tapped. On the devices where it does so in a worker (vivo below
@@ -375,7 +384,9 @@ widget's tap came from, where `source` is
   and Apps await their writes before they answer.
 - In the iOS client a tap's engine has the App's own `Storage`, also while
   the App is open: NSH gives the engines of one process that name the same
-  directory one set of entries, so neither loses what the other saves.
+  directory one set of entries, so neither loses what the other saves. A
+  value that both read, change and write back can still lose one change:
+  an App keeps one entry per item instead of a list.
 - Signing out of an instance ends the taps on it whose engines are running
   or loading, at once, on both platforms. In the iOS client it also ends
   those still waiting for their turn, and so does any other end of the
@@ -485,7 +496,7 @@ in `mobile/` offers neither.
 | `HatchGlanceStore` (in `HatchShellCore`) | What the app and the extension share, and the extension's own reader of the platform.                                              |
 | `GlanceCenter`, `GlanceAccount`          | Reads the instances, keeps the shared data, starts and ends activities, registers tokens, clears.                                  |
 | `App/Sources/GlanceDeviceKit.swift`      | WidgetKit and ActivityKit behind `GlanceCenter`'s `GlanceDevice`.                                                                  |
-| `App/Sources/HeadlessApps.swift`         | The engine a tap runs in, on the app's `GlanceActionDispatcher`.                                                                   |
+| `App/Sources/HeadlessApps.swift`         | The engine a tap or a background task runs in, on the app's `HeadlessRuns`.                                                        |
 | `App/Sources/HatchHost.swift`            | Owns the instances, sessions, push and glance state for the whole app, because iOS launches it for a tap or a token with no scene. |
 
 ### Shared data
@@ -527,7 +538,8 @@ user to sign in.
   and drops the document.
 - A tap outside a button opens
   `<scheme>://app/<slug>?instance=<origin>#<route>`, like any other Hatch
-  link.
+  link. In an iPhone app made for one App it has `&appId=<id>` too, so it opens
+  there also when iOS drew it before the App was renamed.
 
 ### Lock Screen widgets
 

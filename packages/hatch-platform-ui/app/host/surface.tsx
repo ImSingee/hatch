@@ -1,7 +1,7 @@
 /** The host's view of an App session: the native component a host
  * registers for `apps.attach` (`APP_SURFACE_COMPONENT`). Where no host
  * registered it (`nsh run`, `nsh test`), NSH renders an empty view. */
-import { nativeComponent } from 'nsh';
+import { nativeComponent, platform } from 'nsh';
 import type { JSX } from 'nsh';
 import { APP_SURFACE_COMPONENT } from './contract';
 
@@ -22,6 +22,9 @@ export function NativeSurface(props: {
       // nothing a user reads.
       testID={props.viewId}
       class="flex-1 self-stretch"
+      // Tab goes into the App from what stands around it. Only where a key
+      // leads out of a native one again: F6 on Windows.
+      focusable={platform.os === 'windows' || undefined}
       onLayout={props.onLayout}
     />
   );

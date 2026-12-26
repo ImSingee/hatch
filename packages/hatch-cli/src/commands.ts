@@ -60,14 +60,22 @@ const definitions: readonly CliCommandDefinition[] = [
   },
   {
     path: ['app', 'get'],
-    usage: 'app get <id>',
-    description: 'Inspect an App.',
+    usage: 'app get <id-or-slug> [--by-address] [--json]',
+    description:
+      'Inspect an App. --by-address also finds the App by a slug it had before a rename, as an old /app/<slug> link does.',
   },
   {
     path: ['app', 'package'],
     usage: 'app package <id-or-slug> --out <path|-> [--force] [--json]',
     description:
       "Read-only. Download the signed package (.nshpkg) of the App's live native frontend, the file native shells load, to --out (- writes the bytes to stdout and cannot be combined with --json). An existing file is refused with output_exists (exit 6) unless --force replaces it; the file is written whole or not at all, after its size and SHA-256 match what the platform announced (otherwise package_incomplete, exit 7). The package's build number grows with every deploy and rollback, so a rolled-back version is a newer build of older code. The platform signs the package the first time it is asked if it was not signed yet (and creates the instance's signing keys with the first one). Prints {appId, deploymentId, version, build, nshAppId, nshVersion, sha256, size, keyId, bytecode, path}. APP_NOT_DEPLOYED, APP_NOT_NATIVE (a web frontend) and APP_PACKAGE_UNAVAILABLE (deployed before the platform signed packages: deploy again) exit 6.",
+  },
+  {
+    path: ['app', 'standalone'],
+    usage:
+      'app standalone <id-or-slug> --ios-bundle-id <id> --out <dir> [--name <name>] [--icon <file>] [--origin <url>] [--force] [--json]',
+    description:
+      "Changes nothing on the platform. Write the folder an iPhone app of its own for this App is built from: hatch-app.json (the instance, the App, the name and the bundle id; no secret) and icon.png. Building, signing and distributing it is yours, on a Mac with your own Apple account (docs/standalone-ios.md); the platform signs nothing. --ios-bundle-id is a reverse-DNS id of your own, not under app.hatch. --name is the name on the Home Screen (default: the App's). --icon is a square PNG, best 1024 px; without it the App's own icon is used, which is at most 256 px, and an App without an icon is refused. --origin is the address the app opens (default: the one this command uses; needed in an Agent Run that reaches the platform at an internal address); http:// is taken on localhost only and works only in a Debug build. Existing files are refused with output_exists (exit 6) unless --force replaces those two. Prints {config, files, iconSize, warnings, build}; build.ios is the command that prepares the iPhone app.",
   },
   {
     path: ['app', 'runtime-trust'],
@@ -195,9 +203,9 @@ const definitions: readonly CliCommandDefinition[] = [
   {
     path: ['app', 'invoke', 'webhook'],
     usage:
-      'app invoke webhook <id-or-slug> [--path <relative-suffix>] [--method <HTTP-method>] [--file <path|->] [--content-type <type>] [--header <Name:value>] [--query <name=value>] [--sse [--idle-timeout <seconds>] [--max-duration <seconds>]] [--json]',
+      'app invoke webhook <id-or-slug> [--path <relative-suffix>] [--method <HTTP-method>] [--file <path|-> [--streamed]] [--content-type <type>] [--header <Name:value>] [--query <name=value>] [--sse [--idle-timeout <seconds>] [--max-duration <seconds>]] [--json]',
     description:
-      'Call the existing App hook URL once with profile/env credentials. Default POST, empty body, application/octet-stream; --file sends exact bytes. GET/HEAD reject --file. Repeat --header for App-owned headers and --query for encoded query values. Authorization/x-api-key are stripped before App code and cannot carry private auth. Raw response bytes go to stdout (redirect to a file); --json returns ok/status/contentType/bodyEncoding=base64/body. Non-2xx exits nonzero; no retries or redirects. Without --sse, --timeout (default 30s) bounds the whole call and --json waits for the body to end, warning on stderr when it is text/event-stream. --sse subscribes to a server-sent event stream: sends Accept: text/event-stream (no --header Accept, no HEAD), --timeout bounds only the wait for response headers, --idle-timeout (default 120s) fails with stream_idle_timeout after that long without bytes (comments count), and --max-duration ends it normally (if stdout stays unread 5s later, it exits 7 and discards pending output). --sse --json prints NDJSON: an open record, one {type:"event",event,id,data,retry?} per event (data is the raw string), then {type:"end",ok:true,reason:closed|max_duration,lastEventId,events,retry}, or the standard error object whose details carry lastEventId/events/retry. Errors: http_error, not_event_stream, stream_idle_timeout, stream_interrupted, stream_event_too_large (1 MiB). Resume with --header Last-Event-ID:<lastEventId>; it never reconnects itself.',
+      'Call the existing App hook URL once with profile/env credentials. Default POST, empty body, application/octet-stream; --file sends exact bytes; to a webhook with platform auth at most 1 MiB, unless --streamed sends them as an upload without that limit, which the App must accept with verifyUpload (raise --timeout for large files). GET/HEAD reject --file. Repeat --header for App-owned headers and --query for encoded query values. Authorization/x-api-key are stripped before App code and cannot carry private auth. Raw response bytes go to stdout (redirect to a file); --json returns ok/status/contentType/bodyEncoding=base64/body. Non-2xx exits nonzero; no retries or redirects. Without --sse, --timeout (default 30s) bounds the whole call and --json waits for the body to end, warning on stderr when it is text/event-stream. --sse subscribes to a server-sent event stream: sends Accept: text/event-stream (no --header Accept, no HEAD), --timeout bounds only the wait for response headers, --idle-timeout (default 120s) fails with stream_idle_timeout after that long without bytes (comments count), and --max-duration ends it normally (if stdout stays unread 5s later, it exits 7 and discards pending output). --sse --json prints NDJSON: an open record, one {type:"event",event,id,data,retry?} per event (data is the raw string), then {type:"end",ok:true,reason:closed|max_duration,lastEventId,events,retry}, or the standard error object whose details carry lastEventId/events/retry. Errors: http_error, not_event_stream, stream_idle_timeout, stream_interrupted, stream_event_too_large (1 MiB). Resume with --header Last-Event-ID:<lastEventId>; it never reconnects itself.',
   },
   {
     path: ['app', 'associate'],
@@ -465,6 +473,43 @@ const definitions: readonly CliCommandDefinition[] = [
     usage: 'app icon clear <id-or-slug>',
     description:
       'Delete the App icon so the App shows its monogram again. Succeeds when there is none.',
+  },
+  {
+    path: ['app', 'shortcut', 'get'],
+    usage: 'app shortcut get <id-or-slug>',
+    description:
+      "Show the App's home-screen page: whether it is on, its address (open it in Safari or Chrome on the phone to add the icon) and which picture the icon shows (iconSource: shortcut, app or monogram). Anyone who can reach the instance may open the page; it shows the App's name and picture and opens the App in Hatch, which still asks for a sign-in.",
+  },
+  {
+    path: ['app', 'shortcut', 'enable'],
+    usage: 'app shortcut enable <id-or-slug>',
+    description:
+      "Turn on the App's home-screen page and print its address. A page that is on already keeps its address.",
+  },
+  {
+    path: ['app', 'shortcut', 'rotate'],
+    usage: 'app shortcut rotate <id-or-slug>',
+    description:
+      'Give the home-screen page a new address. Icons already on a home screen stop working for good and must be added again. Fails when the page is off.',
+  },
+  {
+    path: ['app', 'shortcut', 'disable'],
+    usage: 'app shortcut disable <id-or-slug>',
+    description:
+      'Turn off the home-screen page. Icons already on a home screen stop working for good: enabling it again gives a new address. Its picture is kept.',
+  },
+  {
+    path: ['app', 'shortcut', 'icon', 'set'],
+    usage:
+      'app shortcut icon set <id-or-slug> (--file <path|-> | --candidate <id>)',
+    description:
+      "Give the home-screen icon a picture of its own instead of the App's icon: a PNG, JPEG or WebP file (at most 4 MB, sides 64 to 4096 px) or a candidate from image generate, cropped to a centred square. The previous one is deleted. Phones copy the picture when the icon is added, so icons already there may keep the old one.",
+  },
+  {
+    path: ['app', 'shortcut', 'icon', 'clear'],
+    usage: 'app shortcut icon clear <id-or-slug>',
+    description:
+      "Delete the home-screen icon's own picture so it shows the App's icon again. Succeeds when there is none.",
   },
   {
     path: ['provider', 'list'],
@@ -1104,6 +1149,8 @@ export const commandGroups: Readonly<Record<string, string>> = {
     'Inspect and change App data tables and delete a retained database.',
   'app db': 'Query App databases and delete a retained one.',
   'app icon': 'Show, set or clear an App icon.',
+  'app shortcut': "The page an App's icon on a phone's home screen opens.",
+  'app shortcut icon': 'Set or clear the picture of that icon.',
   'app release-key':
     'Rotate or revoke the release key that signs native App packages.',
   provider: 'Manage AI providers, their API keys and connection tests.',

@@ -148,6 +148,9 @@ pub struct WebSurface {
     pub completion_url: String,
     /// The exact completion page loaded: the session cookie is stored.
     pub signed_in: bool,
+    /// The view's page is in the view, though it may load still
+    /// ([`Self::committed`]).
+    shown: bool,
     /// The view's page finished loading.
     pub ready: bool,
 }
@@ -160,8 +163,36 @@ impl WebSurface {
             ticket: handoff.ticket.clone(),
             completion_url: handoff.completion_url.clone(),
             signed_in: false,
+            shown: false,
             ready: false,
         }
+    }
+
+    /// The view shows the document of `value` now: its load committed.
+    pub fn committed(&mut self, value: &str) {
+        self.shown |= self.signed_in && self.is_own_page(value);
+    }
+
+    /// Whether refusing this load ends the open. Before the view's page is
+    /// there nothing else is on its way (a proxy's sign-in page on another
+    /// site stands where it should come). While that page still loads, a
+    /// load the instance sent on elsewhere (`redirected`) ends it too, as in
+    /// WebKit, where the page then never finishes ([`LoadError::Refused`]);
+    /// a page that only asks to go straight to a refused place stays, and
+    /// the App opens. A link the view may not lead away by is refused too.
+    pub fn refusal_ends_open(
+        &self,
+        decision: &Decision,
+        top_frame: bool,
+        redirected: bool,
+        on_screen: bool,
+    ) -> bool {
+        let refused = match decision {
+            Decision::Block => true,
+            Decision::External(_) | Decision::Link(_) => !self.leads_away(on_screen),
+            _ => false,
+        };
+        refused && top_frame && !self.ready && (redirected || !self.shown)
     }
 
     /// A load inside the view: `top_frame` false for a subframe; `kind`
@@ -209,9 +240,13 @@ impl WebSurface {
         }
         // Followed links leave the view. Script navigation counts only
         // once the page is showing, so a page cannot send the person away
-        // while it loads.
-        let followed =
-            kind == NavigationType::Click || (kind == NavigationType::Other && self.ready);
+        // while it loads. Nobody clicked before the page shows: WebView2
+        // counts what the host's own script loads as the user's.
+        let followed = match kind {
+            NavigationType::Click => self.shown || self.ready,
+            NavigationType::Other => self.ready,
+            _ => false,
+        };
         let Scope::App { target } = &self.scope else {
             return match self.decide_page(value) {
                 Decision::External(_) | Decision::Link(_) if !followed => Decision::Block,
@@ -224,9 +259,24 @@ impl WebSurface {
             // takes the page's place.
             Some(own) if self.ready && serves_files(&own) => Decision::Load,
             Some(own) if own == "/login" => Decision::Expired,
+            Some(_) if followed && kind == NavigationType::Click => self.instance_link(value),
             Some(_) => Decision::Block,
             None if followed => self.leave(value),
             None => Decision::Block,
+        }
+    }
+
+    /// The link that opens another page of the instance, for one the user
+    /// follows in an App: its own view shows only the App. A page that sends
+    /// itself there stays, but on Windows for seconds after a click: WebView2
+    /// calls all it loads by then a click.
+    fn instance_link(&self, value: &str) -> Decision {
+        match pages::place(value, &self.origin) {
+            Place::Screen(link) => self.leave(&link),
+            Place::Page => Url::parse(value).map_or(Decision::Block, |url| {
+                self.leave(&format!("hatch:{}", &url[url::Position::BeforePath..]))
+            }),
+            _ => Decision::Block,
         }
     }
 
@@ -348,6 +398,14 @@ impl WebSurface {
         }
     }
 
+    /// Whether the page may send the user elsewhere ([`Decision::Link`],
+    /// [`Decision::External`]): not from a view they do not see, where only
+    /// a script can have asked. A page of the instance that still opens may:
+    /// they asked for it, and its view is not in the UI yet.
+    pub fn leads_away(&self, on_screen: bool) -> bool {
+        on_screen || (self.scope == Scope::Pages && !self.ready)
+    }
+
     /// Whether `value` is a page the view is for: the App's, or one of the
     /// instance's.
     fn is_own_page(&self, value: &str) -> bool {
@@ -396,10 +454,11 @@ impl WebSurface {
             return Decision::Block;
         }
         match self.external_url(value) {
-            // A page the app has no screen for stays closed: the system's
-            // browser may have no session there.
+            // A link that leads to no page is not followed: the UI could open nothing.
             Some(url) if links::is_link(&url) => {
-                match links::parse(value).is_some_and(|link| links::has_screen(&link.path)) {
+                match links::parse(value).is_some_and(|link| {
+                    links::has_screen(&link.path) || pages::opens(&link.path, &self.origin)
+                }) {
                     true => Decision::Link(value.to_owned()),
                     false => Decision::Block,
                 }
@@ -720,7 +779,7 @@ mod tests {
         assert_eq!(answer(204, false, false), Loaded::Drop);
         // A frame inside the page shows what it loads.
         assert_eq!(page.answer(&file, false, 200, false, true), Loaded::Show);
-        for blocked in ["/settings", "/api/auth/x", "/api/app/../auth/x"] {
+        for blocked in ["/api/auth/x", "/api/app/../auth/x"] {
             let url = format!("{ORIGIN}{blocked}");
             assert_eq!(load(&page, &url), Decision::Block, "{blocked}");
         }
@@ -849,6 +908,70 @@ mod tests {
         assert_eq!(LoadError::of("NSURLErrorDomain", -999), LoadError::Replaced);
         assert_eq!(LoadError::of("WebKitErrorDomain", 102), LoadError::Refused);
         assert_eq!(LoadError::of("NSURLErrorDomain", -1004), LoadError::Failed);
+    }
+
+    /// A refused load ends the open until the view's page is there, and a
+    /// refused redirect until it loaded.
+    #[test]
+    fn a_refused_load_ends_an_open_whose_page_cannot_come() {
+        let mut view = surface(false);
+        let ends = |view: &WebSurface, url: &str, top, redirected| {
+            let decision = view.decide_load(url, top, NavigationType::Other);
+            view.refusal_ends_open(&decision, top, redirected, false)
+        };
+        let elsewhere = "https://sso.example/login";
+        let page = format!("{ORIGIN}/app/notes/embed/");
+        let completion = format!("{ORIGIN}{COMPLETION_PATH}");
+        // The sign-in, then the App's page, answered by another site.
+        assert!(ends(&view, elsewhere, true, false));
+        assert!(!ends(&view, &completion, true, false));
+        view.committed(&completion);
+        view.signed_in = true;
+        assert!(ends(&view, elsewhere, true, false));
+        // WebView2 counts what the host's script loads as the user's.
+        let clicks = |view: &WebSurface| view.decide_load(elsewhere, true, NavigationType::Click);
+        assert_eq!(clicks(&view), Decision::Block, "no one saw a link yet");
+        let own = format!("{ORIGIN}/apps");
+        let click = |view: &WebSurface| view.decide_load(&own, true, NavigationType::Click);
+        assert_eq!(click(&view), Decision::Block, "nor one to Hatch");
+        assert!(ends(&view, &format!("{ORIGIN}/settings"), true, true));
+        assert!(!ends(&view, &page, true, true));
+        assert!(!ends(&view, elsewhere, false, false));
+        // In the view and still loading: its script cannot leave, and the
+        // page stays; one sent on elsewhere does not come.
+        view.committed(&page);
+        assert!(!ends(&view, elsewhere, true, false));
+        assert!(ends(&view, elsewhere, true, true));
+        assert_eq!(clicks(&view), Decision::External(elsewhere.into()));
+        // So does one WebView2 calls a click, unless the user sees the App.
+        for led in [clicks(&view), click(&view)] {
+            assert!(view.refusal_ends_open(&led, true, true, false), "{led:?}");
+            assert!(!view.refusal_ends_open(&led, true, false, false));
+            assert!(!view.refusal_ends_open(&led, true, true, true));
+        }
+        // The sign-in page is the session's end, not a page of another.
+        assert!(!ends(&view, &format!("{ORIGIN}/login"), true, true));
+        view.ready = true;
+        assert!(!ends(&view, elsewhere, true, true));
+    }
+
+    /// Only a page the user sees, or one that opens for them, leads away.
+    #[test]
+    fn a_page_off_screen_leads_nowhere() {
+        let app = Scope::App {
+            target: "/app/notes/embed/".into(),
+        };
+        for (scope, ready, leads) in [
+            (app.clone(), true, false),
+            (app, false, false),
+            (Scope::Pages, true, false),
+            (Scope::Pages, false, true),
+        ] {
+            let mut view = surface_for(scope, true);
+            view.ready = ready;
+            assert_eq!(view.leads_away(false), leads);
+            assert!(view.leads_away(true));
+        }
     }
 
     /// The view of the instance's pages moves between them; what the
@@ -987,17 +1110,30 @@ mod tests {
             "http://hatch.example:8080/api/auth/handoffs/consume".into(),
             "https://user:pw@docs.example/".into(),
             "javascript:alert(1)".into(),
-            "hatch://open/app/notes".into(),
+            format!("{ORIGIN}/api/rpc"),
+            format!("{ORIGIN}/settings?t={TICKET}"),
         ] {
             assert_eq!(click(&kept), Decision::Block, "{kept}");
         }
-        // A `hatch:` link opens in the app, where it has a screen for it.
-        assert_eq!(
-            click("hatch://agent/c1"),
-            Decision::Link("hatch://agent/c1".into())
-        );
+        // A `hatch:` link to a page opens in the app, and so does the page's
+        // own address; one that sends itself there stays.
+        for link in ["hatch://agent/c1", "hatch://settings/members?tab=2"] {
+            assert_eq!(click(link), Decision::Link(link.into()));
+        }
+        for (page, link) in [
+            ("/app/reading#/books/7", "hatch:app/reading#/books/7"),
+            ("/agent/c1", "hatch:agent/c1"),
+            (
+                "/settings/members?tab=2#top",
+                "hatch:/settings/members?tab=2#top",
+            ),
+        ] {
+            let page = format!("{ORIGIN}{page}");
+            assert_eq!(click(&page), Decision::Link(link.into()), "{page}");
+            assert_eq!(top(&after, &page), Decision::Block, "{page}");
+        }
         for kept in [
-            "hatch://settings",
+            "hatch://mobile/settings",
             "hatch://api/x",
             // Never to the system, however the scheme is written.
             " hatch://agent",

@@ -189,7 +189,10 @@ either side may be the older one:
   a package names it before it runs (`hostapi.<major>.<minor>` in its
   version). No released UI is older than minor 11, so no host holds
   anything back today, and a UI that names an older minor is served as one
-  of minor 11.
+  of minor 11. Minor 13 needs no gate: an older UI ignores `hello`'s
+  `language` and shows its general failure for `page_refused`. Minor 15 needs
+  none: only the application of one App is sent `settings`, and that always runs
+  its built-in UI.
 
 The first minor after a release adds its own gate in the same change: the
 host sends the new event only to a UI whose minor knows it (an older UI
@@ -227,10 +230,20 @@ Answer:
   contract: { min: number; max: number }; // integers, 1 <= min <= max
   host: { name: string; version: string; platform: string };
   capabilities: string[]; // optional calls, without the `hatch.host.` prefix
+  language?: string | null; // since minor 13
   // Only in the application of one App (see "The application of one App").
   app?: { origin: string; id: string; slug: string; name: string };
 }
 ```
+
+`language` is the last value the UI posted with `language.changed`, which the
+host keeps on the device across engines and launches (`null`: none, so the
+device's). It forgets it once no saved instance is signed in (the last one
+signed out of, removed or expired), so one account's choice does not outlast
+it; the UI does not clear it at sign-out. The UI shows it at once, in the
+picker too, and then goes by what the instance says. A host that keeps none
+leaves the field out, and the UI starts in the device's language. A language
+the UI does not have reads as `null`.
 
 Capability names the UI does not know are ignored. An invalid answer or a
 range without 1 stops the UI.
@@ -264,14 +277,29 @@ development builds, and all refuse `http://` on a LAN address. Any other
 
 #### `hatch.host.session.expired` (post)
 
-The instance refused the token (HTTP 401). Payload:
-`{ origin: string; token: string }`, the refused pair, posted once per
-token. `origin` is the normalized origin (see `session.get`), which may be
+A request of the UI was refused the token (HTTP 401). Payload:
+`{ origin: string; token: string }`, the refused pair, posted once for the
+requests that fail together, and again when the token is refused later.
+`origin` is the normalized origin (see `session.get`), which may be
 spelled differently from the one the host sent: a host matches the post by
 `token`, the session's own secret, and compares origins only after
 normalizing its own the same way (for example Rust's `url` crate,
-`Url::origin().ascii_serialization()`). The host signs in again (or signs
-out) and sends `hatch.host.session.changed`. A host
+`Url::origin().ascii_serialization()`).
+
+**Only the instance ends a session.** A 401 alone does not: an App's backend
+may answer Connect's `unauthenticated` for a reason of its own, which the
+instance passes on as it is, and a reverse proxy may refuse a request the
+instance never saw. So this post, a 401 to an App's call (`hatch.rpc`, its
+data, storage and events; also of an App a widget's tap runs without a
+window), to an App's open or to a download only makes the host ask `AuthService.GetStatus` with the token, once for those that come
+together. The session ended when that answers HTTP 401 with
+`"code": "unauthenticated"` in its JSON body, and the token is still the
+instance's saved one. Any other answer (a 401 without that code, a 5xx) and
+no answer keep it. An App still gets the refusal its call had, without
+waiting for the check. In the same way an App counts as gone only when the
+platform's answer says `not_found` in its body, not by a bare 404.
+
+Once the session ended, a host
 marks the instance's session as ended, ends the engine's App sessions
 (`apps.closed`, `signed_out`), stops the engine and starts the picker,
 which asks the user to sign in again (`expired` in `instances.list`).
@@ -280,9 +308,9 @@ The UI learns that a session ended only when one of its requests is
 refused, so a session revoked elsewhere (signed out on the Web, removed by
 an administrator) can go unnoticed on a screen that sends nothing. A host
 therefore checks the session when the app comes back to the foreground:
-it asks `AuthService.GetStatus` with the token, as at sign-in, and treats
-an HTTP 401 as this post (the session ended; the picker).
-No answer is not a refusal: it keeps the session. The desktop, iOS and
+it asks `AuthService.GetStatus` with the token, as above. While the token
+stays the same, the UI asks again after 30 seconds for what it follows (the
+notifications, a run of a chat). The desktop, iOS and
 Android shells (10.3 to 10.5) must do this; it needs no UI change. The
 mock host does not: it has no foreground of its own to come back to.
 
@@ -387,15 +415,16 @@ host's side; the UI waits up to two minutes:
   in logs. Errors go in the answer because NSH's `host.call` passes only a
   message, under one fixed code, when a handler throws.
 
-| Code                   | When                                                                                                                                                            |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `not_found`            | The instance has no such App for the signed-in user.                                                                                                            |
-| `not_deployed`         | The App has no live deployment.                                                                                                                                 |
-| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser.                                                          |
-| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                                                                                |
-| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                                                                                |
-| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version), is older than it runs, or is larger than the host takes (Android and desktop: 64 MiB). |
-| `too_many`             | The host runs as many sessions of the kind asked for as it allows: widgets (12 on iOS and Android). An App past the limit ends another instead (`evicted`).     |
+| Code                   | When                                                                                                                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not_found`            | The instance has no such App for the signed-in user.                                                                                                                                      |
+| `not_deployed`         | The App has no live deployment.                                                                                                                                                           |
+| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser.                                                                                    |
+| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                                                                                                          |
+| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                                                                                                          |
+| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version), is older than it runs, or is larger than the host takes (Android and desktop: 64 MiB).                           |
+| `page_refused`         | A `web` App or a page was led to one the host may not show before its own came, such as the sign-in page of a proxy in front of the instance (since minor 13). The UI offers the browser. |
+| `too_many`             | The host runs as many sessions of the kind asked for as it allows: widgets (12 on iOS and Android). An App past the limit ends another instead (`evicted`).                               |
 
 There is no "grant needed" error. Native capability grants are not a
 condition of opening: the host grants NSH what the live deployment
@@ -480,14 +509,14 @@ refused: one with an escaped slash, backslash or percent sign (`%2f`, `%5c`,
 `%25`), or with a `.` or `..` segment written with an escape (`%2e%2e`). The
 browser and the routes read those each in their own way, and no page has one.
 
-| Place       | Addresses                                                                                                                                            | The view                                                                   |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
-| `page`      | any page not below: `/settings…`, `/executions`, `/app/<slug>/manage…`, `/app/<slug>/tasks…`, `/agent?prompt=` or `?appId=`                          | shows it, in place, a link to a new window too                             |
-| `screen`    | what the UI shows itself: `/`, `/dashboard…`, `/apps`, `/app/<slug>` and its `/embed`, `/agent`, `/agent/<id>`, `/notifications…`                    | leaves it as a `hatch:` link (`link.open`), and the UI closes the page     |
-| `signIn`    | `/login`                                                                                                                                             | its session ended: `apps.closed` with `closed`                             |
-| `download`  | `/api/app/<id>/download`, `/api/agent/attachments/<id>`                                                                                              | saves it on the desktop, as a web App's; iOS and Android offer the browser |
-| `refused`   | `/api`, `/cli`, `/mobile`, every first segment that starts with `.` or `_`, an App's other paths, ids no route takes, an address that hides its path | stays where it was                                                         |
-| `elsewhere` | another origin                                                                                                                                       | opens the system browser when the user follows it                          |
+| Place       | Addresses                                                                                                                                            | The view                                                               |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `page`      | any page not below: `/settings…`, `/executions`, `/app/<slug>/manage…`, `/app/<slug>/tasks…`, `/agent?prompt=` or `?appId=`                          | shows it, in place, a link to a new window too                         |
+| `screen`    | what the UI shows itself: `/`, `/dashboard…`, `/apps`, `/app/<slug>` and its `/embed`, `/agent`, `/agent/<id>`, `/notifications…`                    | leaves it as a `hatch:` link (`link.open`), and the UI closes the page |
+| `signIn`    | `/login`                                                                                                                                             | its session ended: `apps.closed` with `closed`                         |
+| `download`  | `/api/app/<id>/download`, `/api/agent/attachments/<id>`                                                                                              | saves it, as a web App's                                               |
+| `refused`   | `/api`, `/cli`, `/mobile`, every first segment that starts with `.` or `_`, an App's other paths, ids no route takes, an address that hides its path | stays where it was                                                     |
+| `elsewhere` | another origin                                                                                                                                       | opens the system browser when the user follows it                      |
 
 - An App never runs in a page's view, not in a frame either
   (`/app/<slug>/embed/…`, and its web build's files under
@@ -536,8 +565,7 @@ that the user was signed out, not that a page closed.
 
 **What a page cannot do on a phone.** Add a passkey: the web says to open
 Hatch in a supported browser (existing ones can be renamed and deleted).
-Save a file: the host asks "Downloads do not work here. Open this page in the
-browser?". Open a window: the Tailscale sign-in shows its link instead, which
+Open a window: the Tailscale sign-in shows its link instead, which
 opens the browser. Choosing files works; on Android the host hands the page
 only the files the user picked in the system's picker, and the page counts as
 shown while that picker, an app of its own, is open. A page's script gets no
@@ -560,8 +588,8 @@ per view, gone with the view, so a stopped or crashed session leaves
 nothing on disk for the next), signed in with a handoff of its own and
 kept on the App's page. A runner that ends before its open finished (a
 page that crashed as it loaded) never becomes a session: the open answers
-`package_unavailable`. So does the open of a `web` App, at once, on iOS and
-Android, when its view is led to a page it may not show before the App's
+`package_unavailable`. The open of a `web` App or a page answers
+`page_refused`, at once, when its view is led to a page it may not show before the App's
 page is there (a proxy's sign-in page on another site, by a redirect or by
 a page of its own), or when the App's page, still loading, goes to one of
 the App's own paths and the instance redirects that to such a page. A page
@@ -577,8 +605,9 @@ page process dies ends with `crashed`. A `web` App's `alert`, `confirm` or
 link, another instance) goes within half a second, and the page gets the
 answer of one dismissed, on Android too (there also when the app goes to
 the background). So does the system's picker for `<input type="file">` on
-iOS: the page gets `cancel` and may open another one. The Android host offers
-an App no picker. It runs each `native` widget as an engine of its own, with
+iOS: the page gets `cancel` and may open another one. On Android it is an app
+of its own and stays, and the App counts as shown while it is open. The host
+runs each `native` widget as an engine of its own, with
 a 32 MB JS heap (an App's has 96), up to 12 at once (`too_many` past them),
 never evicted and never ended by the background minutes: the UI closes them.
 An `apps.open` for a `web` App's widget surface answers `unsupported_runtime`;
@@ -586,8 +615,10 @@ the UI shows those widgets itself. A widget reports `widgets.started` when it fi
 (`@hatch/ui` does before it draws anything, on every surface), as NSH
 tells the host nothing when a module ran. Unlike the web player, where a
 widget shares its App's `Storage`, each placement keeps a `Storage` of its
-own: NSH holds a storage directory in memory and writes it back whole, so
-two engines on one directory would overwrite each other. The host is not
+own, so what one placement saves does not show in another. No entry would be
+lost if they shared one: NSH 0.11.0 gives the engines of one process that name
+the same directory one set of entries (measured on both phones, by
+`SharedStorageTests` and `SharedStorageTest`, not on the desktop). The host is not
 told when a placement goes, so its `Storage` stays until the instance is
 removed, as an App's does. It answers a `native` App's `hatch.nav.open`
 with `apps.navigate`. It lists `push` (APNs, with the Notification Service
@@ -660,9 +691,23 @@ follows the page's own CSP. `alert`, `confirm` and `prompt` show only
 while the view is on screen and on the App's own page, and are answered
 as cancelled otherwise; one on show is answered as cancelled when the
 App leaves the screen. A page's permission and location requests are
-denied. A `hatch:` link the page follows (in place or to a new window)
-opens in the app when the platform UI has a screen for it, as on iOS, and
-nothing otherwise; the system never gets it.
+denied. As on every host, a `hatch:` link the page follows (in place or to a
+new window) opens in the app when it leads to a screen or a page of the
+instance ("Pages of the instance"), and nothing otherwise; the system never
+gets it. So does the plain address of such a page when the user follows it in
+place (`/settings`, `/agent/c1`): the App's view shows only the App. A page
+that sends itself there (`location.href`) stays where it is.
+WebKit reports a link that a script clicks as one the user clicked, so on
+iOS and macOS that opens the page too; it only shows it. WebView2 says the
+same of anything the page loads within seconds of a click, so on Windows a page
+that sends itself there by then opens it in Hatch as well.
+No host follows any of these links, or takes an address to the browser, from a
+view the user does not see: only a script can have asked, and it would pull
+them out of what they do. Such a link is dropped, not kept. "Does not see" is
+what a session off screen means on that host. A page of the instance that still
+opens is not in the UI yet and may lead on. A `native` App's or widget's
+`hatch.nav.open` from off screen is refused too (`not_in_front`); an App may
+call it until it was first shown, so one that moves on as it opens still does.
 It runs `native` widgets as the iOS host does: an engine of their own each,
 with a 32 MB heap, a `Storage` per placement, up to 12 at once apart from
 the Apps' limit (`too_many` past them, counting widgets still starting),
@@ -774,13 +819,19 @@ GET counts as a followed link, and so does any address a frame that already
 shows something goes to within seconds of a click. An address for another app
 opens only when an app registered its scheme for links and it is none of the
 system's own (`shell:`, `search-ms:`, every `ms-` one and those Chromium
-refuses): Windows would start programs with the rest. A page may ask the user
-to read the clipboard; its other permission requests are denied, but it may save
-several files. Its `alert`, `confirm` and `prompt` are dialogs on the window
-under the same rules as macOS's sheets, but for one: the window does not close
-while a dialog shows, so a page that asks without end keeps Hatch open until
-the user ends it in the Task Manager. WebView2 opens its own panel for
-`<input type="file">`.
+refuses): Windows would start programs with the rest. A page of
+the instance's own address may read the clipboard once the user agreed in
+Hatch's own dialog. An Allow holds until the App closes; after a Cancel the page
+is refused without a question until the user clicks or taps in it again (or opens
+the App anew), since one that reads whenever it gets the keyboard would ask
+again as the dialog closes. Cancel has the keyboard in that dialog, and what
+is typed, held or clicked in its first half second answers nothing (a finger's
+or a pen's press counts as it lifts: in its first second). A page's other permission requests are
+denied, but it may save several files. Its `alert`, `confirm` and `prompt` are
+dialogs on the window under the same rules as macOS's sheets, but for one: the
+window does not close while a dialog shows, so a page that asks without end
+keeps Hatch open until the user ends it in the Task Manager. WebView2 opens its
+own panel for `<input type="file">`.
 
 A session shows in the `HatchAppSurface` the UI attached it to last; a surface
 that goes away only takes its view out of the window, and a session counts as
@@ -792,13 +843,24 @@ windows cover Hatch's, so there a covered one counts as seen.
 On Windows the UI's own sheets, dialogs and toasts are drawn over an App as
 elsewhere: the host shows an App's window through a DirectComposition visual in
 the UI's own composition, and passes the mouse, touches and the wheel on to it
-where the UI's hit test ends at the surface. NSH takes the mouse's Back button
-before that test, so pressed over an App it also goes back in the UI's sections
-beside it.
+where the UI's hit test ends at the surface. The mouse's Back button does what
+Alt+Left does, over an App too.
 
 On the desktop the Tab key stays among a native App's controls once it is in
-the App: NSH tells no host that the last one was passed. On Windows a web App
-hands it on.
+the App: NSH tells no host that the last one was passed. On Windows Tab goes
+into an App from the UI, F6 and Shift+F6 lead out of a native one, to what
+follows it and what comes before it, and a web App hands Tab on. An App with
+nothing that takes the keyboard is one stop, which the next Tab leaves.
+
+NSH asks Windows which window is under the mouse for two things, and on Windows
+that is the UI's window over an App too: a file dragged from another program
+is not dropped in a native App, and what a scroll brings under a resting mouse
+has its hover and cursor only once the mouse moves. A native App that F6 left
+keeps drawing its focus ring: NSH has no way to tell it.
+
+Screen readers on Windows find an App where it shows: an unseen window stands
+in the surface's place, holds a native App's window and answers for a web App's
+page.
 
 Signing out keeps the order of "Signing out" below, and moves the Apps' data
 aside only once their engines stopped (a stopping NSH engine writes its
@@ -869,13 +931,16 @@ The UI's rules, which the host can rely on:
 An App session (an App or a widget) may ask to open an App with
 `hatch.nav.open`; the host passes it on as the event `apps.navigate`
 `{ sessionId, slug, route }`. The UI opens the App in its Apps
-section at that route; an App that runs already is only shown, where it is
-(the contract has no call to move a running session to a route), and one
-that runs in a window of its own is opened again so the host brings that
-window to the front, as **Show again** does. A request for an App that is
-still opening is taken by that opening, at the route it was opened with:
-if the opening fails, **Try again** opens the App at its home. A pinned App
-and a notification's link to an App open the same way.
+section at that route. **An App that runs already** is only shown, where it
+is and with what the user typed, when the request names no route or the one
+its session was opened at; one that runs in a window of its own is then
+opened again so the host brings that window to the front, as **Show again**
+does. Another route closes the session and opens the App again there, as the
+contract has no call to move a running session to a route. The same holds
+for an App that is still opening. If an opening fails, **Try again** opens
+the App at its home. An App that is not in the list, or has nothing live in
+it, is looked for once more in a new one before the UI says so. A pinned
+App and a notification's link to an App open the same way.
 
 `web` widgets need no host support. The UI shows each in an NSH
 `WebView` of its own in the card, signed in with a handoff
@@ -935,7 +1000,8 @@ APNs key ([notifications.md](notifications.md#keys-for-other-ios-apps)). The UI
 shows the switch, the system's
 answer and this device's name on the instance; which notifications reach
 the device is set with routes on the web. Without the capability, the
-Notifications settings say that push is not available in this app.
+Notifications settings say that push is not available in this app, or, on a
+computer, that its notifications show while the app runs.
 
 `push.get` (request `null`) and the `push.changed` event answer:
 
@@ -986,6 +1052,23 @@ the event waits until the UI listens, which it does as soon as it is
 signed in, before the Notifications section has ever shown. A
 notification deleted meanwhile shows as gone.
 
+`hatch.host.notifications.deleted` (post, capability
+`notifications.deleted`, since minor 16; the iOS host lists it). Payload
+`{ notificationIds: string[] }`, at most 100 of them (the UI sends more in
+several posts, and the host drops what is over): notifications the instance no
+longer has, because the user deleted them here or the UI learned that somebody
+else did. There is no answer. The host takes the pushes it still shows of them
+off the screen, and does nothing for an id it does not know. It touches only
+pushes of the engine's own instance, whatever the ids; an account that signs
+out, expires or is replaced takes all of its own along, so those left are the
+engine's account's, and a post of an engine that ended is refused.
+
+The instance sends no push to say that a notification was deleted. While the
+event stream was away the UI hears of no single deletion. When it starts anew
+the UI reads its newest page again and posts what is missing from it; one
+further back is not looked for. Its push, like that of any deletion the UI has
+not heard of, stays where it is, and opening it shows the notification as gone.
+
 The mock host (`app/dev/mock-host.tsx`) keeps push in memory: on after a
 `set`, which grants the permission, and never opening settings. To play
 an opened push, run `pnpm platform-ui:push-opened <notification id>`
@@ -993,6 +1076,18 @@ before starting the harness (or while `nsh run` reloads it). The harness
 sends `push.opened` for it if it starts within the next minute, as for a
 push that launched the app. `pnpm platform-ui:push-opened --clear` forgets
 it.
+
+What a push may do on iOS. The Notification Service Extension shows only a
+push that decrypts with a key this device gave one of its instances; for any
+other it shows "Notification from an unverified source" and no content. It
+keeps no record of the pushes it saw. One sent a second time (only Apple, or
+someone who holds that exact ciphertext, could) shows that notification again
+in place of the one with the same id, in the version it was sent with: nothing
+new shows, the app reads the current one when it opens, and the instance
+refuses an answer to a version that is no longer the latest. The extension
+reads an `http://` origin in every build, for a development instance on this
+device; in a Release build no such instance can have the key, as the system
+refuses the app any `http://` connection.
 
 #### Notifications on the desktop
 
@@ -1071,19 +1166,19 @@ names an instance; one that does, or that is not a path, is dropped.
 The UI shows these pages, by the same table as the Mobile app
 (`platformTarget` in `mobile/src/core/deep-link.ts`):
 
-| Path                                                         | Shows                                                                                                                                                                                        |
-| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `/`, `/dashboard`, `/dashboards`                             | the Desk                                                                                                                                                                                     |
-| `/dashboard/<id>`                                            | the Desk on that dashboard (the one it opens on when the instance has no such one)                                                                                                           |
-| `/mobile/dashboard/<id>`                                     | the Desk on that dashboard (the phone's dashboard canvas; its other `/mobile` pages open nothing)                                                                                            |
-| `/apps`, `/app`                                              | Apps                                                                                                                                                                                         |
-| `/app/<slug>`, `/app/<slug>/embed`, with `#<route>`          | the App in Apps, at its route, as a pinned App opens: one that runs is shown where it is; on a host without Apps, its page offers Open in browser; a slug the instance does not list says so |
-| `/app/<slug>/manage`                                         | the App's details                                                                                                                                                                            |
-| `/agent`                                                     | the Agent                                                                                                                                                                                    |
-| `/agent/<chat id>`                                           | that chat, read on through the list until it shows, then the first page again for a chat made since; the list alone if none has it, and a chat the user picks or starts meanwhile stays      |
-| `/more`                                                      | Me (the Mobile app's own page for it)                                                                                                                                                        |
-| `/notifications`, `/notifications/log`                       | Notifications                                                                                                                                                                                |
-| `/notifications/log/<id>`, `/more/notification-history/<id>` | that notification's detail, as an opened push shows it                                                                                                                                       |
+| Path                                                         | Shows                                                                                                                                                                                           |
+| ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`, `/dashboard`, `/dashboards`                             | the Desk                                                                                                                                                                                        |
+| `/dashboard/<id>`                                            | the Desk on that dashboard (the one it opens on when the instance has no such one)                                                                                                              |
+| `/mobile/dashboard/<id>`                                     | the Desk on that dashboard (the phone's dashboard canvas; its other `/mobile` pages open nothing)                                                                                               |
+| `/apps`, `/app`                                              | Apps                                                                                                                                                                                            |
+| `/app/<slug>`, `/app/<slug>/embed`, with `#<route>`          | the App in Apps, at its route, as a pinned App opens: one that runs there is shown as it is; on a host without Apps, its page offers Open in browser; a slug the instance does not list says so |
+| `/app/<slug>/manage`                                         | the App's details                                                                                                                                                                               |
+| `/agent`                                                     | the Agent                                                                                                                                                                                       |
+| `/agent/<chat id>`                                           | that chat, read on through the list until it shows, then the first page again for a chat made since; the list alone if none has it, and a chat the user picks or starts meanwhile stays         |
+| `/more`                                                      | Me (the Mobile app's own page for it)                                                                                                                                                           |
+| `/notifications`, `/notifications/log`                       | Notifications                                                                                                                                                                                   |
+| `/notifications/log/<id>`, `/more/notification-history/<id>` | that notification's detail, as an opened push shows it                                                                                                                                          |
 
 Any other page of the instance (settings, an App's task runs) opens as a
 chat's link to it does: inside the app where the host shows pages
@@ -1112,37 +1207,81 @@ forgets it.
 
 Capability `downloads`. The UI asks the host to save a file of the
 instance: `url.open` with `{ url, mode: 'download' }`. The host fetches it
-with the instance's session, which it holds, and saves it to the user's
-Downloads folder; the UI never sees the bytes. It takes only the instance's
-own files, on the instance's origin, and refuses any other address with an
-error:
+with the instance's session, which it holds, and saves it: on the desktop to
+the user's Downloads folder, on a phone where the user picks. The UI never
+sees the bytes. It takes only the instance's own files, on the instance's
+origin, and refuses any other address with an error:
 
 | Address                                       | File                                     |
 | --------------------------------------------- | ---------------------------------------- |
 | `/api/agent/attachments/<id>`                 | a file sent with a chat message          |
 | `/api/app/<id>/download?mode=source\|repo\|…` | an App's files, its Git repository, etc. |
 
-It answers `{ opened: true }` as the download begins. The name is the one the
-instance's `Content-Disposition` gives, reduced to one plain file name. A file
-of that name stays, and the new one is numbered (`beds (2).csv`,
-`beds (2).tar.gz`). The file shows in the folder only once it is whole,
-already marked as one from the network. The host itself says when a download
-fails, and why; the UI hears nothing more of it. While its window is out of
+It answers `{ opened: true }` as the download begins, and `{ opened: false }`
+when the host starts none now (on a phone, with 20 of the UI's under way or
+waiting to be saved); the UI says so. The name is the one the
+instance's `Content-Disposition` gives, reduced to one plain file name. The
+session goes to that address only: a redirect is an answer that is no file.
+The host itself says when a download fails, and why; the UI hears nothing more
+of it. Signing out of the instance, or removing it, stops its downloads
+without a word.
+
+On the desktop, a file of that name stays, and the new one is numbered
+(`beds (2).csv`, `beds (2).tar.gz`). The file shows in the folder only once it
+is whole, already marked as one from the network. While its window is out of
 view (closed, in the Dock, covered whole) the failures wait, and are told
-together once it shows. Signing out of the instance, or removing it, stops its
-downloads without a word, also one whose file is on its way to the folder.
+together once it shows. Signing out also stops a file on its way to the
+folder.
+
+On a phone, the file waits in the app's own temporary files until it is whole.
+Then the system's file picker asks where it goes, and may rename it: iOS asks
+once for all the files that came together, Android for one after another. It
+asks only while the app is on screen; until then the file waits. Canceling the
+picker discards the file, as does the app's end before the user picked. On
+Android the picker may still come back with a document then, and the host says
+that the file is gone. A document the user picked to write over is theirs: only
+one that held nothing is deleted when the file cannot be saved.
+"Downloading…" with Cancel shows for a download that takes longer than a
+moment. Signing out also discards a file still waiting to be saved.
 
 The UI offers a chat's files (a button per file on the message) and, in an
 App's details, its source and its Git repository. Without the capability a
-message only names its files and the details offer no download. The iOS and Android hosts do not list it.
+message only names its files and the details offer no download.
 
 What a web App's page downloads (`<a download>`, or an answer that is an
-attachment or that the page cannot show) ends in the same folder by the same
-rules. The page may save what it made itself (`blob:`, `data:`) and the
-instance's files; a link to another site opens in the browser. A plain link
+attachment or that the page cannot show) is saved by the same rules. The page
+may save what it made itself (`blob:`, `data:`) and the instance's files; a link to another site opens in the browser. A plain link
 to the App's backend (`/api/app/…`) saves a file, says when the instance
 refused it, and otherwise leaves the page as it is. Such a download goes on
-after the App closes. An App whose page has not shown yet downloads nothing.
+after the App closes (on iOS once the backend has answered: until then it is a
+load of the App's page). On Android a file the page made needs the page until
+it is handed over; when the App closes first, the host says that it did not
+come. An App whose page has not shown yet downloads nothing.
+
+On a phone a page may start downloads without a tap, so they stay within
+bounds. What it starts while its App is off screen runs, but shows nothing (no
+picker, no progress, one failure at most) until the user sees the App again,
+and goes with the App. When the user cancels a picker or "Downloading…", the
+page's files that wait to be saved go too. Each page has room for 20 files
+under way or waiting; the host says once that another did not start. A new
+window (`target="_blank"`, `window.open`) downloads nothing: it leaves for the
+browser, but for a `hatch:` link, which stays in Hatch, and for what the page
+made (`blob:`, `data:`), which opens nowhere.
+
+On a phone an answer of the backend is a file when it is an attachment, or of
+any type but a page, JSON or plain text, which is what an action answers. An
+Android WebView hands no answer over: the host fetches the file itself, with
+the cookies of the view's session, so the backend of an `<a download>` is
+asked twice. The host sends `Sec-Fetch-Site: same-origin`, without which an
+App's webhook refuses a cookie, only when the WebView's own request named a
+page of the instance as its `Referer`: not for a frame without an origin, for
+a link with `noreferrer`, or once a redirect left the instance. The answer of
+a form's POST is not saved there, and a page's own `blob:` file needs a
+WebView that takes document-start scripts, as every current one does; the
+page hands it over in parts, so its size is bounded by the device only. On iOS WebKit
+says `same-origin` for a load but not for a download, so the view loads an
+`<a download>` of the App's own page to a webhook (`/api/app/<id>/hook…`) and
+saves its answer; the name is then the answer's, not the link's.
 
 #### Folds: `hatch.host.window.changed`
 
@@ -1237,11 +1376,12 @@ while it reloads).
 
 #### The app's menu: `hatch.host.command`
 
-Capability `commands`, for a host whose app has a menu. Most of the menu is
+Capability `commands`, for a host whose app has a menu, which on an iPhone is
+the quick actions of the application of one App's icon. Most of the menu is
 the host's: a section opens with `link.open`, signing out is the host's own.
 What is about the page on screen only the UI knows, so the host sends the
 `command` event with `{ command: string }`, to a signed-in engine that said
-hello:
+hello (`settings` to the sign-in's too):
 
 | `command`       | The UI                                                                                                                                                                                                                     |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1249,6 +1389,7 @@ hello:
 | `openInBrowser` | opens the web's page for what shows with `url.open`, mode `browser`: the dashboard, the chat, the App, its management for its details, the notification, else the section's own page. The browser asks for its own sign-in |
 | `toggleSidebar` | hides or shows the sidebar, where the look has one that hides (macOS); nothing under a dialog, or a page over the sections                                                                                                 |
 | `reload`        | closes the App and opens it again, in its newest version. Only in the application of one App, whose UI knows no `back` or `toggleSidebar`                                                                                  |
+| `settings`      | shows Settings over the App, which keeps running. Only in the application of one App on a phone (since minor 15)                                                                                                           |
 
 The UI ignores a command it does not know: a later minor may add one. The
 event has no answer, so the menu cannot tell whether there was a page to go
@@ -1260,8 +1401,9 @@ place of `openInBrowser`, and the page stays open.
 
 #### The application of one App: `hello`'s `app`
 
-The macOS app can run one App as an application of its own
-(`clients/desktop/README.md`, "The application of one App"): `hello` then
+One App can run as an application of its own, on macOS
+(`clients/desktop/README.md`, "The application of one App") and as an iPhone app
+(`docs/standalone-ios.md`): `hello` then
 carries `app`, the App it is made of. `origin` and `id` name it for good;
 `slug` and `name` are those it had when the application was made. The UI
 shows that App in the whole window and nothing else of the instance: no
@@ -1276,18 +1418,37 @@ sections, no list, no Desk.
   `apps.open` for any other App, and lists neither `pages` nor `widgets`.
 - **Links** (`link.open`) and `apps.navigate` name only this App: the host
   hands every other address of the instance to Hatch itself. It learns the
-  App's slug from the first `apps.open` and keeps it for the next start. A
-  link before that has the slug kept, or the one in `app`, which another App
-  may have taken since a rename: the UI opens a
+  App's slug from `apps.open` and keeps it for the next start. A link before
+  the first one has the slug kept, or the one in `app`, which another App may
+  have taken since a rename: the UI opens a
   link's route only when its slug is the one the instance lists for the App,
-  and the host then hands the link to Hatch.
+  and the host then hands the link to Hatch. An App that runs starts again for
+  a link to another page than it was opened at, as in Hatch's Apps section.
+  An App asks to open another one only while the user sees it
+  (`not_in_front`), also when that one is not in this application. The iPhone
+  app also learns the slug when it lists the Apps for its widgets, and keeps it
+  for its next start, as a link may start it. Its own widgets and Live Activities add the App's id
+  to their links (`/app/<slug>?appId=<id>#<route>`), since iOS may still show one
+  drawn before a rename: such a link is the App's under any slug, for the host
+  and for the UI.
 - **Off screen** the App keeps running: the host ends it for no background
   minutes.
 - **A newer version** of the App than the one that runs is offered, not
   forced: the user reloads.
+- **Settings**, on a phone, which has no menu for it: the `settings` command
+  shows a page over the App with its notifications, the user's language, the App
+  in the browser, versions, licences and signing out. Every screen that is not
+  the App itself (the sign-in, a failure, archived, deleted) has a button to it,
+  and once, after the App first ran, a note says where it is.
+- **Notifications**, on a phone, are turned on when the App runs (`push.set`),
+  which the system asks the user about the first time, unless this user turned
+  them off in Settings or the system does not allow them. The device gets that
+  App's and no others (`docs/notifications.md`, "An iOS app made for one App").
+  Pressing one shows the App: its page is in Hatch. The UI follows no list of
+  notifications there, so the host lists no `notifications.deleted`.
 
 The host always runs its built-in UI there, never the instance's package,
-so no older UI meets `app` or `reload` and neither needs a gate.
+so no older UI meets `app`, `reload` or `settings` and none needs a gate.
 
 #### Making one: `hatch.host.standalone.*` (capability `standalone`)
 
@@ -1565,7 +1726,11 @@ reads `/api/theme/native` again with the token and sends `hatch.theme` to this
 engine and to every App session it runs, as when the theme changes elsewhere
 (the desktop host reads it again when the instance's platform events say so,
 `theme.updated` for this user or `themes.updated`, and each time the app comes
-back to the foreground, and sends one that changed). The answer's `appearance` (`light` or
+back to the foreground, and sends one that changed). The phone hosts follow no
+events of their own, so there the UI also posts it when the events it follows
+(`/api/events`) say so, and each time it connects to them: a theme picked on
+another device, or on a page over the sections, reaches the status bar and the
+Apps while they are on screen. The answer's `appearance` (`light` or
 `dark`) says how the system draws over the UI: iOS and Android give the status
 bar (Android the navigation bar too) light text on a dark theme, on every
 screen, an App's and a page's too, whatever the device's own appearance.
@@ -1580,17 +1745,21 @@ follows its device. The UI posts it once it reads the language after
 signing in, and each time the user picks another in Me. The UI has shown
 itself in that language already (`showLanguage`); the host may show its own
 screens (menus, sign-in) in it. The iOS and Android hosts show their dialogs
-and the title of the notices in it, and go by the device from an engine's
-start until its first post. The system's own prompts (iOS's reason for the
+and the title of the notices in it (Android also what it words itself on
+widgets and notifications). Every host keeps it on the device and gives it to
+the next engine in `hello`. The system's own prompts (iOS's reason for the
 camera) go by the device always. Signing out returns the UI to the
-device's language and posts `null`, so the host's screens follow the
-device again; so does a failed read of the language of a user who just
-signed in (the UI then shows a retry in Me). The instance cannot clear a
+device's language. It then posts `null` to a host that gives no `language` in
+`hello`, so that host's screens follow the device again; one that gives it
+forgets it itself (above). When the language of a
+user who just signed in cannot be read, the UI shows a retry in Me and goes on
+in the language of `hello`; on a host that gives none it posts `null`. The instance cannot clear a
 language once picked, so a signed-in user's `null` means they never
 picked one. While one user is signed in, the UI does not post the same
-value twice in a row. It forgets what it posted when a user signs in,
-so a sign-out's `null` may be followed by another `null` when the next
-user's first read fails.
+value twice in a row. It starts from
+`hello`'s value when a user signs in; on a host that gives none it forgets
+what it posted, so a sign-out's `null` may be followed by another `null` when
+the next user's first read fails.
 
 `hatch.host.licenses.show` (capability `licenses`). Request `null`.
 Answer `{ opened: boolean }`; `false`, or a failed call, shows that the
@@ -1605,6 +1774,47 @@ revokes the dev token on the instance, sends `session.changed` with `null`
 and then starts the picker. It draws the user's
 theme from `/api/theme/native` at start and after `theme.changed`, and
 logs the language and the licenses it would show.
+
+#### What Apps may use on this device: `hatch.host.consents.list`, `consents.withdraw`
+
+Capability `consents`, since 1.17; a signed-in engine's only. An App's
+sensitive native capability needs the consent of the device's user, which
+the host asks for and keeps on the device
+([app-native-runtime.md](app-native-runtime.md), "Device consent"). Me then
+has "App permissions", the list where the user takes one back; without the
+capability it has no such row. The Android host lists it; the iOS and desktop
+hosts ask for no consent yet and do not.
+
+`consents.list` (request `null`) answers what the signed-in user of this
+engine's instance allowed on this device, and nothing of another account or
+instance:
+
+```ts
+{
+  consents: Array<{
+    appId: string;
+    capability: string; // `alarm`
+    at: string | null; // when last allowed, ISO 8601
+  }>;
+}
+```
+
+The instance names the Apps (`ListApps`): one it does not list shows as
+"Unknown App", and a capability the UI does not know by its id. Both can be
+withdrawn.
+
+`consents.withdraw` takes `{ appId, capability }` and answers
+`{ withdrawn: boolean }`. The account is always the engine's own, never one
+the request names. The host forgets the consent, then clears what the App
+kept on the device by it (its alarms, also one that rings now), and answers.
+Withdrawing one that is gone answers `true`. `false`: the host could not write
+it, so the App may still use the capability, though what it kept is cleared;
+the UI says it failed and shows the list again. The App may ask again the next
+time it needs it, also in the run that is open.
+
+There is no event: the UI reads the list each time its page comes on screen.
+
+The mock host keeps one consent, of an App the instance does not have.
 
 #### The instance picker
 
@@ -2031,6 +2241,18 @@ beside the sidebar, keeps its place. An inset that something further
 down the side reaches into as far, or with no such region, stays clear
 from top to bottom.
 
+The Apps list has New App, which opens a new chat with the Agent, and a
+running App's row menu Reload, which closes the App and opens its live
+build at its home. The lists read themselves again (Apps every 30 seconds,
+chats every 10, notifications as events tell). The Desk, whose interval may be
+off, and an App's details do not, so on a phone pulling them down does what
+their Refresh does.
+
+A chat keeps its draft (text, mentions, files) while the user is signed in,
+whichever chat or section they go to; values asked for the environment are
+not kept. It shows the pictures the user sent, and ends with a card for each
+App built in it, which opens the App.
+
 An App's details, as the Mobile app's App page shows them, are pushed from
 a pinned App's menu on the Desk and from an App's row menu: its icon, name
 and description, a Pinned mark, Open, its status, when it was updated and
@@ -2062,8 +2284,8 @@ rows of widgets it no longer shows), page
 dots and a switcher between dashboards, a refresh of every widget and the
 dashboard's automatic refresh interval (the presets the Web offers), and
 the pinned Apps as icon tiles (`IconTileGrid`, as a phone's home screen
-lays out Apps), which open in the Apps section (at their route, unless
-the App runs already: it is shown where it is), and whose menu (a right
+lays out Apps), which open in the Apps section (at their route; one that
+runs already, as `apps.navigate` says), and whose menu (a right
 click, or a held finger on touch screens) opens them, shows their
 details or unpins them; Apps can be added (the Apps offered to pin show once both the Apps and the pins are
 read, as only then is it known which are pinned). Making dashboards, adding and removing widgets and
@@ -2130,7 +2352,7 @@ section's entry shows the unread count. A notification opens its detail
 the section's settings (push, above) on a stack. A link to an App on the
 instance (`hatch://app/<slug>#route`, or its address on the instance) opens
 it in the Apps section at its route, as a pinned App does (one that runs
-already is shown where it is); on a host without Apps it opens the App's
+already at that route is shown as it is); on a host without Apps it opens the App's
 page on the instance. A link to a notification opens its detail. A `hatch:` link naming another instance opens that instance's web
 page with `url.open`: the platform UI signs in to one instance and cannot
 switch to another, where the phone app opens it in the app. Other links open
@@ -2201,7 +2423,7 @@ signs them on request, as it does an App's live package
   the same build. After a revocation the old key's package stops verifying,
   and the next request is signed with the active key.
 - **Version** `<release>+hostapi.<major>.<minor>.<commit>`, for example
-  `0.1.0+hostapi.1.11.30741956de20` (`dev` for a build without a commit,
+  `0.1.0+hostapi.1.17.30741956de20` (`dev` for a build without a commit,
   such as a plain `docker build`). `<release>` is the product version
   without its build metadata (a release `1.2.3+build.7` gives `1.2.3`), so
   the version has one `+`. `hostapi` is the contract in
@@ -2427,6 +2649,18 @@ revocation the App's open applied stops the package even when the
 instance does not answer the check that follows; a package it can no
 longer check there (its file was purged) stops too, as in a refresh.
 
+The hosts check the native Apps and widgets that run whenever
+they apply a newer revocation list or drop a root, against the store on the
+device: one whose package is refused, or can no longer be checked, ends with
+`closed`. Opening it again downloads the re-signed package, or says that the
+signature check failed. A newer build does not end the one that runs.
+
+**Calls under way when an App ends.** A call an App made
+before its session ended still finishes on the instance, though its answer
+reaches no one: the user may have closed the App right after they saved in it.
+The token is gone from the App at once, so it can start no other. A wait for
+data changes (`hatch.data.events`) ends with the session.
+
 **The instance's copy wins** whenever it passes the checks, even when it is
 older than the host's built-in copy: it is the UI that matches the
 instance's API. Only the host contract decides whether it can run.
@@ -2614,10 +2848,15 @@ approved the sign-in (the host then revokes that session). A saved
 instance that becomes too new later, after an upgrade, runs the host's
 built-in copy (the fallback table above) without saying so.
 
-The UI shows the device's language until `GetInterfacePreferences`
-answers after sign-in: it keeps no copy of the user's language. A user
+On a host whose `hello` gives no `language` (one older than minor 13), the UI
+shows the device's language in the picker and until `GetInterfacePreferences`
+answers after sign-in: it keeps no copy of the user's language itself. A user
 cannot go back to following the device once they picked a language, as
 on the Web: the instance has no call to clear it.
+
+A link to another page of a running App starts the App again, and what the
+user typed in it is lost. Moving inside the running App instead, as the Expo
+app did, needs a call of its own that every host serves.
 
 Not in this slice:
 
@@ -2626,19 +2865,15 @@ Not in this slice:
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
   it but pages, commands, `standalone`, `menuBar` and `covered`, the iOS host (`clients/ios`) serves it all but camera capture
-  and downloads, the Android host (`clients/android`) all but those
-  and push so far (neither has a menu for `commands`, nor makes
-  applications of one App, `standalone`, nor has a menu bar, `menuBar`, nor
+  and `consents`, the Android host (`clients/android`) all but camera capture
+  and push so far (neither lists `commands`, but for the iPhone app of one
+  App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`, nor
   shows an App full screen yet), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance,
   the menu and, on macOS, applications of one App, the menu bar and an App in
   full screen (the Expo app will not
   host the platform UI);
-- in the iOS and Android hosts, a native App's host calls under way
-  finish after its session closes, and a running native App whose
-  release key is revoked keeps running until it closes (the next open
-  refuses its package);
 - keeping each web widget's website data in its own view on Android
   (NSH's `incognito` does not there): the host clears WebView's default
   profile between accounts instead (see web widgets);
@@ -2648,13 +2883,8 @@ Not in this slice:
   share), so it cannot read the Expo app's tokens; users sign out in the
   Expo app before uninstalling it (the iOS app revokes them, it replaces
   the Expo app in place);
-- choosing or downloading files in a web App on Android: its web view
-  opens no file chooser and starts no download (a page of the instance
-  takes files);
-- saving a file from a page of the instance on iOS and Android;
 - navigations inside a frame of a web App on Android: WebView reports
   none to the host, so only the page's own CSP rules them;
 - screens of the UI's own for managing an App (deployments, grants, data)
   and for the account itself (name, picture, password, passkeys, API keys,
-  sessions, users): both are pages of the web;
-- reloading a running App.
+  sessions, users): both are pages of the web.

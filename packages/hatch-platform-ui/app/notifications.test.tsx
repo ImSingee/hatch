@@ -1269,7 +1269,9 @@ test('deletes a notification from its detail after asking, and unmarks it', asyn
   // It is the first of two unread.
   const server = instance(2);
   const app = await openNotifications(server, {
-    host: host(['commands']),
+    host: host(['commands', 'notifications.deleted'], {
+      'hatch.host.notifications.deleted': null,
+    }),
   });
   await app.press('label:More for “Pick the beans?”');
   // The menu's, after the four notifications' own buttons.
@@ -1291,6 +1293,25 @@ test('deletes a notification from its detail after asking, and unmarks it', asyn
   await app.waitUntil(() => !app.shows('text:Pick the beans?'));
   // The one left unread is marked, and counted, alone.
   await app.waitFor('text:1 unread below');
+  // The host hears of it once, and of those deleted elsewhere, for the pushes
+  // the device still shows: one the stream names, and one it missed, which
+  // the list read next no longer has.
+  await deleteElsewhere(app, server, 'n2');
+  server.items = server.items.filter((item) => item.id !== 'n1');
+  server.events.push(
+    JSON.stringify({ type: 'notification.updated', notificationId: 'n4' }),
+  );
+  await app.wait(40_000);
+  expect(
+    app.host
+      .posts()
+      .filter((post) => post.name === 'hatch.host.notifications.deleted')
+      .map((post) => post.data),
+  ).toEqual([
+    { notificationIds: ['n3'] },
+    { notificationIds: ['n2'] },
+    { notificationIds: ['n1'] },
+  ]);
 });
 
 test('offers no Delete on a detail deleted elsewhere', async () => {
@@ -1967,9 +1988,38 @@ test('reads push settings again on Try again after the host failed', async () =>
 });
 
 test('says push is not available where the host has none', async () => {
-  const app = await openNotifications(instance());
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    network: instance(3).network,
+    host: host(),
+    clock: {},
+  });
+  await app.waitFor('label:Notifications, 3');
+  await app.press('label:Notifications, 3');
   await app.press('label:Notification settings');
   await app.waitFor("text:Push isn't available here");
+});
+
+test('says on a computer that notifications show while the app runs', async () => {
+  const app = await openNotifications(instance());
+  await app.press('label:Notification settings');
+  await app.waitFor('text:Notifications show while Hatch runs');
+  expect(app.shows("text:Push isn't available here")).toBe(false);
+});
+
+test('draws the unread count on the tabs at the top of a narrow window', async () => {
+  for (const platform of ['macos', 'windows'] as const) {
+    const app = await open('./main.tsx', {
+      platform,
+      width: 520,
+      height: 700,
+      network: instance(3).network,
+      host: host(),
+      clock: {},
+    });
+    await app.waitFor('label:Notifications, 3');
+    expect(app.texts()).toContain('3');
+  }
 });
 
 test('answers as the phone app, with the unread count on its tab', async () => {
@@ -2022,4 +2072,32 @@ test('shows the notification and the App links name, on a host without push', as
     .calls()
     .find((entry) => entry.name === 'hatch.host.apps.open');
   expect(call?.data).toMatchObject({ slug: 'seed-swap', route: 'plots/3' });
+});
+
+test('tells a phone to read the theme again when it may have changed elsewhere', async () => {
+  for (const platform of ['ios', 'macos'] as const) {
+    const server = instance();
+    const app = await openNotifications(server, {
+      platform,
+      ...(platform === 'ios' ? { width: 390, height: 844 } : {}),
+      host: host(['theme'], { 'hatch.host.theme.changed': null }),
+    });
+    const told = () =>
+      app.host
+        .posts()
+        .filter((post) => post.name === 'hatch.host.theme.changed').length;
+    // The desktop host follows its user's theme by itself.
+    const expected = platform === 'ios' ? 1 : 0;
+    await app.wait(100);
+    const before = told();
+    for (const [index, type] of [
+      'theme.updated',
+      'themes.updated',
+      'app.updated',
+    ].entries()) {
+      server.events.push(JSON.stringify({ type }));
+      await app.wait(40_000);
+      expect(told()).toBe(before + expected * Math.min(index + 1, 2));
+    }
+  }
 });

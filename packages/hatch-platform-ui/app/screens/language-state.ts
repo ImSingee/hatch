@@ -3,8 +3,9 @@
  * Web's Settings → Appearance → Language): read once a user signs in, shown
  * in the UI (`apply`), and handed to the host (`language.changed`) so
  * its own screens follow. Until the user picks one, each client follows its
- * device; so do the UI and the host once the user signs out, or when the
- * language of a user who just signed in cannot be read.
+ * device; so does the UI once the user signs out, or when the language of a
+ * user who just signed in cannot be read, and a host that does not say what it
+ * keeps (`hello`). One that does forgets it itself.
  */
 import { signal, untracked } from 'nsh';
 import type { Language } from '../core/account';
@@ -23,7 +24,8 @@ export type LanguageState = {
   /** Makes `language` the user's on every client; throws when the instance
    * refused it. */
   set(language: Language): Promise<void>;
-  /** Signed out: the UI and the host follow the device again. */
+  /** Signed out: the UI follows the device again, and the host unless it
+   * keeps the language itself. */
   dispose(): void;
 };
 
@@ -32,6 +34,9 @@ export function createLanguage(
   /** Shows the UI in the language (`showLanguage`); `null` follows the
    * device. */
   apply: (language: Language | null) => void,
+  /** The language the host kept from before (`hello`), which the UI shows
+   * already; `undefined` when it keeps none. */
+  kept?: Language | null,
 ): LanguageState {
   const language = signal<Language | null | undefined>(undefined);
   const failed = signal<unknown>(null);
@@ -40,7 +45,7 @@ export function createLanguage(
    * began (the user's own pick). */
   let shown = 0;
   /** Tells the host, unless it was told this already. */
-  let told: Language | null | undefined;
+  let told = kept;
   const tell = (next: Language | null) => {
     if (told === next) return;
     told = next;
@@ -67,9 +72,10 @@ export function createLanguage(
       } catch (error) {
         if (shown === before && !isCancelled(error)) {
           failed.set(error);
-          // Nothing shown for this user yet: the host may still show the
-          // last user's language.
-          if (shown === 0) tell(null);
+          // Nothing shown for this user yet: a host that does not say what
+          // it keeps may still show the last user's language. One that does
+          // shows what the UI shows.
+          if (shown === 0 && kept === undefined) tell(null);
         }
       }
     }),
@@ -81,7 +87,7 @@ export function createLanguage(
     dispose() {
       controller.abort();
       apply(null);
-      tell(null);
+      if (kept === undefined) tell(null);
     },
   };
 }

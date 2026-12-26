@@ -260,6 +260,11 @@ fn an_update_put_off_comes_back_only_when_asked_for() {
     again.host.update_pressed();
     assert!(!again.dialog(1).sudden);
     assert!(!released.fetched(ARCHIVE));
+    // Once wanted, it is offered again by itself if this run ends before it
+    // is there.
+    again.answer(true);
+    again.dialog(2);
+    assert!(released.updates().is_due("2.0.0", now_ms()));
 }
 
 #[test]

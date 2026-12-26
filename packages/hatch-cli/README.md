@@ -124,6 +124,8 @@ remove a stale lock only after confirming no live writer owns it.
 ```sh
 hatch app list --json
 hatch app get <id-or-slug> --json
+# also finds a renamed App by a slug it had before, as its old address does
+hatch app get <id-or-slug> --by-address --json
 # create.json: {"slug":"notes","name":"Notes","pin":false}
 hatch app create --file create.json --directory ./notes --json
 cat create.json | hatch app create --file - --workdir ./workspace --json
@@ -511,7 +513,11 @@ default and exactly `--timeout` when it is given. `--timeout` accepts at most
 unknown host, unreachable network) is `network_error` (7) naming its URL; no
 request was sent, so retrying is safe. A connection that fails or times out
 after the request was sent is `outcome_unknown` (7): inspect platform state
-before retrying a mutation. `app invoke webhook --sse` streams server-sent
+before retrying a mutation. `app invoke webhook --file <path|-> --streamed`
+sends a file as an upload without the 1 MiB limit of a signed webhook body. With
+`webhook.auth: "platform"` the App must accept uploads (`verifyUpload`); a
+webhook with `none` streams every body unsigned and authenticates the sender
+itself. `app invoke webhook --sse` streams server-sent
 events: `--timeout` bounds only the wait for response headers, `--idle-timeout`
 (default 120s) and `--max-duration` bound the stream, and `--json` prints NDJSON
 records. Its stream errors are `http_error`, `not_event_stream`,
@@ -847,6 +853,35 @@ Errors: a malformed doc id, a missing App or doc id, extra arguments, or a bad
 unknown App or doc exits 5 with `NOT_FOUND`. An archived App, or one that has
 never been deployed, exits 6 with `CONFLICT`.
 
+## An iPhone app of one App
+
+```sh
+hatch app standalone <id-or-slug> --ios-bundle-id com.example.todo --out todo-ios --icon todo-1024.png --json
+```
+
+`app standalone` writes the folder an iPhone app of its own for one App is
+built from: `hatch-app.json` (the instance, the App, the name and the bundle
+id; no secret) and `icon.png`. It changes nothing on the platform and builds or
+signs nothing; `docs/standalone-ios.md` has the build. It prints `{ config,
+files, iconSize, warnings, build }`: the file's content, the two paths, the
+icon's size in pixels, what will not look or work well, and in `build.ios` the
+command that prepares the build.
+
+- `--name` is the name on the Home Screen (default: the App's).
+- `--icon` is a square PNG, best 1024 px. Without it the App's own icon is
+  used, at most 256 px, with a warning.
+- `--origin` is the address the app opens (default: the one the command itself
+  uses). An Agent Run that reaches the platform over `http://` must name it.
+- `--force` replaces the two files.
+
+Errors: a missing or malformed flag, a bundle id under `app.hatch`, an icon that
+is not a square PNG, an App without an icon when `--icon` is missing, an address
+a phone cannot open, and an `--out` that cannot be written exit 2 with
+`invalid_arguments`. Existing files exit 6 with `output_exists`, an unknown App
+exits 5 with `NOT_FOUND`, an instance that does not answer within `--timeout`
+exits 7 with `outcome_unknown`, and an icon that could not be downloaded exits 7
+with `download_failed`. None of them writes anything.
+
 ## Native App packages
 
 ```sh
@@ -1036,6 +1071,34 @@ unknown `--state`, a `--limit` outside 1-100, `--state` outside `activities`
 and `--limit` or `--cursor` on `end` exit 2 with `invalid_arguments` before
 any request. An unknown App or activity exits 5 with `NOT_FOUND`;
 `LIVE_ACTIVITY_ENDED` (already ended) exits 6.
+
+## App on a phone's home screen
+
+```sh
+hatch app shortcut enable my-app --json
+hatch app shortcut get my-app
+hatch app shortcut icon set my-app --file icon.png
+hatch app shortcut icon set my-app --candidate <candidate-id>
+hatch app shortcut icon clear my-app
+hatch app shortcut rotate my-app
+hatch app shortcut disable my-app
+```
+
+`enable` turns on a page whose address is opened in Safari or Chrome on the
+phone and added to the home screen there; the icon then opens the App in
+Hatch. The phone must be able to reach the instance each time. The page shows
+the App's name and picture to anyone with the address and opens nothing
+without a sign-in, so `get` prints the address again. Enabling a page that is
+on keeps its address. **`rotate` and `disable` make icons already on a home
+screen stop working for good.** `icon set` takes exactly one of `--file` (as
+`app icon set`; `-` reads stdin) and `--candidate`, also while the page is
+off; without a picture of its own the icon shows the App's icon, or else the
+first letter of its name.
+
+`--json` prints `{app,enabled,url,iconSource,iconPath}`; `url` and `iconPath`
+are null while the page is off. `rotate` on a page that is off fails with
+`APP_SHORTCUT_OFF` (6); an unknown App or expired candidate with `NOT_FOUND`
+(5).
 
 ## App icons and image generation
 

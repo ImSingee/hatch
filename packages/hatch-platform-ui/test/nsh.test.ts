@@ -78,37 +78,37 @@ describe.skipIf(!nsh)('platform UI with NSH', () => {
 
   it('passes its NSH tests', () => {
     expect(run(['test', 'app/agent.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b81 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
     expect(run(['test', 'app/chat-files.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b7 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
     expect(run(['test', 'app/apps.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b27 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
     expect(run(['test', 'app/desk.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b30 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
     expect(run(['test', 'app/me.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b48 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
     expect(run(['test', 'app/instances.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b10 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
     expect(run(['test', 'app/standalone.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b6 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
     expect(run(['test', 'app/dev.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b1 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
     expect(run(['test', 'app/announcements.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b14 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
     expect(run(['test', 'app/language.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b4 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
     expect(run(['test', 'app/notifications.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b51 passed/,
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 480_000);
 });

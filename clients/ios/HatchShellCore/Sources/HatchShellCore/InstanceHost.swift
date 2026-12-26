@@ -158,6 +158,16 @@ public final class InstanceHost {
         saved.current = origin
     }
 
+    /// The app made for one App has its instance alone, saved before anyone
+    /// signs in. Any other, which a build made for another address saved,
+    /// is signed out and removed.
+    public func keepOnly(_ origin: String) {
+        if index(origin) == nil { saved.instances.insert(Entry(origin: origin, user: nil, expired: false), at: 0) }
+        saved.current = origin
+        persist()
+        for other in origins where other != origin { run { [weak self] in _ = await self?.remove(other) } }
+    }
+
     /// The instance's signed-in engine could not start: it is no longer the
     /// one the host runs, at launch or in the picker's list, and keeps its
     /// session for the user to try again.
@@ -191,6 +201,10 @@ public final class InstanceHost {
         }.map(\.origin)
     }
 
+    /// Whether a saved instance is signed in: what the last user chose (the
+    /// language of the picker) is kept as long.
+    public var anySignedIn: Bool { saved.instances.contains { session(for: $0.origin) != nil } }
+
     /// `session.get`'s answer for an engine of `origin`.
     public func sessionAnswer(for origin: String) -> Any {
         guard let session = session(for: origin) else { return NSNull() }
@@ -203,6 +217,14 @@ public final class InstanceHost {
         guard let at = index(origin), saved.instances[at].user != user else { return }
         saved.instances[at].user = user
         persist()
+    }
+
+    /// Something was refused `token` with HTTP 401, which an App's backend or
+    /// a reverse proxy may have said: asks the instance whether it refuses
+    /// the token too. False for a token that is not the saved session's.
+    public func confirmsRefusal(origin: String, token: String) async -> Bool {
+        guard session(for: origin)?.token == token else { return false }
+        return await client.checkSession(origin, token: token) == .refused
     }
 
     /// The instance refused `token`: the session ended. Answers whether it
@@ -296,6 +318,16 @@ public final class InstanceHost {
 
     public func list() -> [String: Any] {
         ["instances": saved.instances.map(shown), "current": saved.current as Any? ?? NSNull()]
+    }
+
+    /// Saves the instances another app knew, signed out, after those saved
+    /// here; one it cannot use is left out. False when they could not be
+    /// written.
+    public func carryOver(_ origins: [String]) -> Bool {
+        let new = origins.filter { InstanceOrigin.normalize($0) == $0 && takes($0) && index($0) == nil }
+        guard !new.isEmpty else { return true }
+        saved.instances += new.map { Entry(origin: $0, user: nil, expired: false) }
+        return persist()
     }
 
     /// Checks an address and saves it.
@@ -470,12 +502,12 @@ public final class InstanceHost {
         // rather than run once and lost.
         let kept = storage.token(for: origin)
         guard kept == token else {
+            // Nor is the session it replaced, once the write dropped it: said
+            // at once, not when the instance has answered.
+            let dropped = kept == previous ? nil : previous
+            if dropped != nil { delegate?.instanceHost(replaced: origin) }
             await client.revoke(origin, token: token)
-            // Nor is the session it replaced, once the write dropped it.
-            if let previous, kept != previous {
-                delegate?.instanceHost(replaced: origin)
-                await client.revoke(origin, token: previous)
-            }
+            if let dropped { await client.revoke(origin, token: dropped) }
             return ended(id, "failed")
         }
         let before = saved

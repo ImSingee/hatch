@@ -725,11 +725,17 @@ Read only the reference relevant to the requested capability:
   full screen, health data, alarms, Siri and more), granting them with
   `hatch app native`, `native.supports(id)`, and the device consent sensitive
   ones need.
+- [Alarms](references/alarms.md): alarms a native App rings on the phone,
+  with the App closed and the phone silent.
 - [Home-screen widgets, Live Activities and the macOS menu
   bar](references/glance.md): layouts a native App's backend sends with
   `@hatch/app/glance` (TSX with the `@jsxImportSource @hatch/app/glance`
   pragma), drawn by phones and Macs, and taps handled with
   `onGlanceAction`.
+- [Background tasks on the device](references/background-tasks.md): what a
+  native App runs on a phone while it is not open (`backgroundTasks`): an
+  offline outbox that sends nothing twice, fetching ahead, and when an App
+  task on the server is the right tool instead.
 - [Web frontend](references/frontend-web.md): React SPA (web runtime) with
   Router/Query, Connect clients and App-scoped browser storage; keyboard
   shortcuts.
@@ -765,6 +771,11 @@ Read only the reference relevant to the requested capability:
   model and let the user choose, upload a user-supplied file, or remove the
   icon (`hatch app icon`). Read it whenever the user asks for an App icon or
   logo, and after the user accepts the icon offer from Core workflow step 8.
+- An icon on a phone's home screen that opens the App in Hatch needs no change
+  to the App: `hatch app shortcut enable <app> --json` prints an address to
+  open in Safari or Chrome on the phone, which shows how to add the icon. The
+  phone must be able to reach the instance each time. `hatch help app
+  shortcut` lists the rest.
 - [AI](references/ai.md): call the platform's chat and image models from the
   backend with `@hatch/app/ai` through roles declared in `ai.roles`
   (`capabilities.ai`, requires `backend`): streaming, tool loops with the App's

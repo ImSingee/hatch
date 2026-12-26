@@ -6,29 +6,21 @@
  * 1.4). The account itself (name, picture, password, sign-in methods, API
  * keys) is managed on the web.
  */
-import { View, appInfo, cleanup, locale, platform, untracked } from 'nsh';
+import { View, cleanup, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
-  AlertDialog,
   Avatar,
-  Button,
   Dialog,
   Icon,
   IconBell,
   IconCheck,
-  IconCode,
-  IconDeviceDesktop,
-  IconDeviceMobile,
   IconExternalLink,
-  IconFileText,
-  IconLogout,
-  IconMenu2,
   IconMessage,
   IconPalette,
   IconRepeat,
   IconServer,
   IconSettings,
-  IconWorld,
+  IconShield,
   If,
   List,
   ListItem,
@@ -45,34 +37,34 @@ import {
   signal,
 } from '@hatch/ui';
 import type { JSX } from 'nsh';
-import { LANGUAGES } from '../core/account';
 import { oneAtATime } from '../core/promises';
 import type {
   AccountUser,
-  Language,
   MessageMode,
-  ServerBuild,
   ThemeChoice,
   ThemeSettings,
 } from '../core/account';
+import type { HostConsents } from '../host/api';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import type { LanguageState } from './language-state';
 import { MenuBarSettings } from './MenuBarSettings';
+import {
+  ServerVersionItem,
+  SignOutButton,
+  ThisApp,
+  languagePicker,
+} from './me-parts';
 import { NotificationSettings } from './NotificationSettings';
 import { RetryNote } from './notification-parts';
+import { Permissions } from './Permissions';
 
 type Route =
   | { name: 'me' }
   | { name: 'notifications' }
   | { name: 'menuBar' }
-  | { name: 'appearance' };
-
-/** Each language by its own name, as every language picker shows it. */
-const LANGUAGE_NAMES: Record<Language, string> = {
-  en: 'English',
-  'zh-CN': '简体中文',
-};
+  | { name: 'appearance' }
+  | { name: 'permissions' };
 
 /** An accent the instance offers, by the name it stores. */
 function accentName(name: string): string {
@@ -89,15 +81,6 @@ function accentName(name: string): string {
       return name;
   }
 }
-
-/** A commit as people read one: its first seven digits. */
-function shortCommit(commit: string): string {
-  return commit.slice(0, 7);
-}
-
-/** After the host answers that it signed out, how long the UI waits for
- * its `session.changed` before it says it could not sign out. */
-const SIGNED_OUT_WAIT_MS = 30_000;
 
 /** The user's theme, shared by the overview and the appearance page. Its
  * reads and saves belong to the section, not to a page: one the user left
@@ -185,6 +168,14 @@ export function Me(props: { ctx: Ctx; language: LanguageState }) {
             return <MenuBarSettings ctx={props.ctx} />;
           case 'appearance':
             return <Appearance ctx={props.ctx} theme={theme} />;
+          case 'permissions':
+            // Only opened where the host has them.
+            return (
+              <Permissions
+                ctx={props.ctx}
+                consents={props.ctx.host.consents as HostConsents}
+              />
+            );
           default:
             return (
               <Overview
@@ -204,7 +195,9 @@ function Overview(props: {
   ctx: Ctx;
   language: LanguageState;
   theme: ThemeStore;
-  open: (name: 'notifications' | 'menuBar' | 'appearance') => void;
+  open: (
+    name: 'notifications' | 'menuBar' | 'appearance' | 'permissions',
+  ) => void;
 }) {
   const { ctx, language } = props;
   const { host, instance } = ctx;
@@ -214,13 +207,10 @@ function Overview(props: {
   // What the host said at sign-in, until the instance answers.
   const account = signal<AccountUser>({ ...ctx.user });
   const avatar = signal<string | null>(null);
-  const build = signal<ServerBuild | null>(null);
-  const buildFailed = signal(false);
   const mode = signal<MessageMode | null>(null);
   const modeFailed = signal<unknown>(null);
-  const picking = signal<'language' | 'mode' | null>(null);
+  const picking = signal<'mode' | null>(null);
   const saving = signal(false);
-  const signingOut = signal(false);
 
   const settle = <T,>(
     promise: Promise<T>,
@@ -254,12 +244,6 @@ function Overview(props: {
     );
   });
   const readTheme = () => props.theme.read();
-  const readBuild = oneAtATime(() => {
-    buildFailed.set(false);
-    return settle(instance.serverBuild(controller.signal), build.set, () =>
-      buildFailed.set(true),
-    );
-  });
   /** What Settings on the web changes too. */
   const readAll = () => {
     void readAccount();
@@ -269,7 +253,6 @@ function Overview(props: {
   };
   readAll();
   cleanup(ctx.onPageLeft(readAll));
-  void readBuild();
 
   const origin = instance.origin;
   const address = origin.replace(/^https?:\/\//, '');
@@ -279,19 +262,7 @@ function Overview(props: {
         Toast.error(t('me.webNotOpened'), errorText(error));
     });
 
-  const pickLanguage = async (next: Language) => {
-    if (saving()) return;
-    saving.set(true);
-    try {
-      await language.set(next);
-      picking.set(null);
-    } catch (error) {
-      if (!isCancelled(error))
-        Toast.error(t('me.languageFailed'), errorText(error));
-    } finally {
-      saving.set(false);
-    }
-  };
+  const languages = languagePicker(language);
 
   const pickMode = async (next: MessageMode) => {
     if (saving()) return;
@@ -330,53 +301,9 @@ function Overview(props: {
     }
   };
 
-  const signOut = host.signOut;
-  const askToSignOut = async () => {
-    if (!signOut || signingOut()) return;
-    const sure = await AlertDialog.confirm({
-      title: t('me.signOutTitle'),
-      description: t('me.signOutDescription', { address }),
-      confirmLabel: t('me.signOut'),
-      destructive: true,
-    });
-    // Another user signed in while it asked: this screen is gone, and the
-    // host's sign-out would end their session.
-    if (!sure || controller.signal.aborted) return;
-    signingOut.set(true);
-    const failed = (description?: string) => {
-      signingOut.set(false);
-      Toast.error(t('me.signOutFailed'), description);
-    };
-    try {
-      const answer = await signOut();
-      if ('error' in answer) failed(answer.error.message || undefined);
-      else if (!answer.signedOut) failed();
-      // The host ends every App session and sends `session.changed` with
-      // `null`: this section goes with the rest of the signed-in screens.
-      // A host that never does leaves the user where they were.
-      else if (!controller.signal.aborted) {
-        const timer = setTimeout(() => {
-          if (!controller.signal.aborted) failed();
-        }, SIGNED_OUT_WAIT_MS);
-        controller.signal.addEventListener('abort', () => clearTimeout(timer));
-      }
-    } catch (error) {
-      failed(errorText(error));
-    }
-  };
-
-  const languageValue = () => {
-    const picked = language.language();
-    return picked === undefined
-      ? ''
-      : picked === null
-        ? t('me.languageDevice')
-        : LANGUAGE_NAMES[picked];
-  };
   const modeLabel = (value: MessageMode) =>
     value === 'queue' ? t('me.messageModeQueue') : t('me.messageModeSteer');
-  const showLicenses = host.showLicenses;
-  const appVersion = appInfo().version ?? '';
+  const { signOut } = host;
 
   return (
     <Page title={t('me.title')} width="narrow">
@@ -410,27 +337,7 @@ function Overview(props: {
               title={t('me.address')}
               value={address}
             />
-            <ListItem
-              icon={IconCode}
-              title={t('me.serverVersion')}
-              value={
-                build()?.commit
-                  ? shortCommit(build()?.commit as string)
-                  : build()
-                    ? t('me.unknown')
-                    : ''
-              }
-              onPress={buildFailed() ? () => void readBuild() : undefined}
-              description={
-                build()?.commitTime
-                  ? new Intl.DateTimeFormat(locale(), {
-                      dateStyle: 'medium',
-                    }).format(new Date(build()?.commitTime as string))
-                  : buildFailed()
-                    ? t('app.retry')
-                    : undefined
-              }
-            />
+            <ServerVersionItem instance={instance} />
             <ListItem
               icon={ctx.host.apps?.openPage ? IconSettings : IconExternalLink}
               title={t('me.openWeb')}
@@ -451,13 +358,7 @@ function Overview(props: {
 
         <Section title={t('me.preferences')}>
           <List>
-            <ListItem
-              icon={IconWorld}
-              title={t('me.language')}
-              value={languageValue()}
-              disabled={language.language() === undefined}
-              onPress={() => picking.set('language')}
-            />
+            {languages.item()}
             <ListItem
               icon={IconMessage}
               title={t('me.messageMode')}
@@ -481,16 +382,15 @@ function Overview(props: {
               title={t('me.notifications')}
               onPress={() => props.open('notifications')}
             />
-          </List>
-          <If when={language.failed()}>
-            {(error) => (
-              <RetryNote
-                title={t('me.languageReadFailed')}
-                description={errorText(error())}
-                onRetry={() => void language.load()}
+            {host.consents ? (
+              <ListItem
+                icon={IconShield}
+                title={t('me.permissions.title')}
+                onPress={() => props.open('permissions')}
               />
-            )}
-          </If>
+            ) : null}
+          </List>
+          {languages.note()}
           <If when={modeFailed()}>
             {(error) => (
               <RetryNote
@@ -511,49 +411,12 @@ function Overview(props: {
           </If>
         </Section>
 
-        <Section title={t('me.thisApp')}>
-          <List>
-            <ListItem
-              icon={platform.desktop ? IconDeviceDesktop : IconDeviceMobile}
-              title={host.hello.host.name}
-              value={host.hello.host.version}
-            />
-            <ListItem
-              icon={IconCode}
-              title={t('me.interfaceVersion')}
-              value={appVersion}
-            />
-            {host.menuBar ? (
-              <ListItem
-                icon={IconMenu2}
-                title={t('menuBar.title')}
-                description={t('menuBar.description')}
-                onPress={() => props.open('menuBar')}
-              />
-            ) : null}
-            {showLicenses ? (
-              <ListItem
-                icon={IconFileText}
-                title={t('me.licenses')}
-                onPress={() =>
-                  void showLicenses()
-                    .catch(() => false)
-                    .then((opened) => {
-                      if (!opened) Toast.error(t('me.licensesNotOpened'));
-                    })
-                }
-              />
-            ) : null}
-          </List>
-        </Section>
+        <ThisApp host={host} onMenuBar={() => props.open('menuBar')} />
 
         {signOut ? (
-          <Button
-            label={t('me.signOut')}
-            icon={IconLogout}
-            kind="danger-tint"
-            loading={signingOut()}
-            onPress={() => void askToSignOut()}
+          <SignOutButton
+            signOut={signOut}
+            description={t('me.signOutDescription', { address })}
           />
         ) : (
           <Text size="sm" tone="muted">
@@ -565,25 +428,7 @@ function Overview(props: {
         </Text>
       </Stack>
 
-      <Dialog
-        open={picking() === 'language'}
-        onOpenChange={(open) => {
-          if (!open) picking.set(null);
-        }}
-        title={t('me.language')}
-        description={t('me.languageDescription')}
-      >
-        <RadioGroup
-          label={t('me.language')}
-          options={LANGUAGES.map((value) => ({
-            value,
-            label: LANGUAGE_NAMES[value],
-            disabled: saving(),
-          }))}
-          value={language.language() ?? null}
-          onChange={(value) => void pickLanguage(value as Language)}
-        />
-      </Dialog>
+      {languages.dialog()}
       <Dialog
         open={picking() === 'mode'}
         onOpenChange={(open) => {

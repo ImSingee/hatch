@@ -45,6 +45,7 @@ import {
 import type { PaneFold } from '@hatch/ui/surfaces';
 import { sessionOf } from '../core/app-sessions';
 import { linkNotOpened } from '../core/errors';
+import { LANGUAGES } from '../core/account';
 import type { Language } from '../core/account';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
@@ -55,6 +56,7 @@ import type { HostAnnouncement, HostFold, HostSession } from '../host/contract';
 import { BelowAnnouncements } from './Announcements';
 import { createAddress } from './address';
 import { Agent } from './Agent';
+import type { ChatRequest } from './Agent';
 import { Apps, appActions } from './Apps';
 import type { AppActions, BesideControl } from './Apps';
 import { createApps } from './apps-state';
@@ -80,15 +82,29 @@ type State =
   | { kind: 'failed' }
   | { kind: 'ready'; host: HostApi; session: HostSession };
 
-/** `report`, once per token: requests that fail together with the same
- * token report it once. */
-function oncePerToken(report: (token: string) => void) {
-  let reported: string | null = null;
+/** How long requests refused with one token count as one report. */
+const REPORT_AGAIN_MS = 10_000;
+
+/** `report`, once for the requests that fail together with one token. A
+ * token refused again later is reported again: the host may have kept the
+ * session, because the refusal was not the instance's. */
+function reportTogether(report: (token: string) => void) {
+  let reported: { token: string; at: number } | null = null;
   return (token: string) => {
-    if (reported === token) return;
-    reported = token;
+    const now = Date.now();
+    if (reported?.token === token && now - reported.at < REPORT_AGAIN_MS)
+      return;
+    reported = { token, at: now };
     report(token);
   };
+}
+
+/** The language the host kept of the user, for as long as the instance has
+ * not said theirs; `undefined` from a host that keeps none. */
+function keptLanguage(host: HostApi): Language | null | undefined {
+  const { language } = host.hello;
+  if (language === undefined) return undefined;
+  return LANGUAGES.find((known) => known === language) ?? null;
 }
 
 /** `make()` the first time `get` is called, the same value after; `made`
@@ -131,6 +147,8 @@ function Signed(props: {
   languages: () => readonly string[];
   /** Shows the UI in a language; `null` follows the device. */
   showIn: (language: Language | null) => void;
+  /** The language shown already, when the host kept one. */
+  kept: Language | null | undefined;
 }) {
   const { host, session } = props;
   const instance = new Instance({
@@ -167,7 +185,7 @@ function Signed(props: {
     () => void apps.made()?.state.refresh(),
   );
   // The user's language on every client; the device's until it is read.
-  const language = createLanguage(ctx, props.showIn);
+  const language = createLanguage(ctx, props.showIn, props.kept);
   void language.load();
   cleanup(language.dispose);
   // Settings on the web changes the first two, an App's Manage the Apps.
@@ -180,7 +198,15 @@ function Signed(props: {
   );
   void notifications.reload();
   void notifications.refreshRead();
-  cleanup(notifications.follow());
+  cleanup(
+    notifications.follow({
+      // Picked on another device, or on a page over the sections: the host
+      // draws what lies around it. The desktop host follows it by itself.
+      onThemeChanged: platform.desktop
+        ? undefined
+        : () => host.themeChanged?.(),
+    }),
+  );
   cleanup(notifications.dispose);
   // The Desk first, as on the Web and in the Mobile app.
   const section = signal('desk');
@@ -215,9 +241,7 @@ function Signed(props: {
   /** What a link asked the Agent, the Desk and Apps to show, until they
    * take it; `at` tells one request from the next. A `null` id asks for the
    * section's own page, with nothing pushed over it. */
-  const chatOpening = signal<{ chatId: string | null; at: number } | null>(
-    null,
-  );
+  const chatOpening = signal<ChatRequest | null>(null);
   const dashboardOpening = signal<{
     dashboardId: string | null;
     at: number;
@@ -421,6 +445,7 @@ function Signed(props: {
                 content: () => (
                   <Agent
                     ctx={ctx}
+                    openApp={openApp}
                     opening={chatOpening}
                     onOpening={() => chatOpening.set(null)}
                   />
@@ -439,6 +464,14 @@ function Signed(props: {
                     request={request}
                     details={appDetails}
                     onDetails={() => appDetails.set(null)}
+                    newApp={() => {
+                      chatOpening.set({
+                        chatId: null,
+                        create: true,
+                        at: ++asks.last,
+                      });
+                      section.set('agent');
+                    }}
                   />
                 ),
               },
@@ -520,6 +553,10 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
   const announcements = signal<readonly HostAnnouncement[]>([]);
   /** The language the signed-in user picked, over the device's. */
   const picked = signal<Language | null>(null);
+  const showIn = (language: Language | null) => {
+    picked.set(language);
+    showLanguage(language);
+  };
   const languages = () => {
     const own = picked();
     return [...(own ? [own] : []), ...localeSettings().languages, locale()];
@@ -573,6 +610,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
       .connect()
       .then(async (host) => {
         if (!current) return;
+        showIn(keptLanguage(host) ?? null);
         const remove = host.onSessionChanged((session) => {
           if (!current) return;
           changed = true;
@@ -653,10 +691,6 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
             const current = signedIn();
             if (!current) return undefined;
             const { host, session } = current;
-            const showIn = (language: Language | null) => {
-              picked.set(language);
-              showLanguage(language);
-            };
             const token = () => {
               // A new token for the same user and instance only: once the
               // host switches, this instance never sees another's.
@@ -667,7 +701,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
                 ? now.token
                 : session.token;
             };
-            const expired = oncePerToken((refused) =>
+            const expired = reportTogether((refused) =>
               host.sessionExpired({ origin: session.origin, token: refused }),
             );
             return host.hello.app ? (
@@ -678,6 +712,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
                 token={token}
                 expired={expired}
                 showIn={showIn}
+                kept={keptLanguage(host)}
               />
             ) : (
               <Signed
@@ -689,6 +724,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
                 openUrl={openUrl}
                 languages={languages}
                 showIn={showIn}
+                kept={keptLanguage(host)}
                 token={token}
                 expired={expired}
               />

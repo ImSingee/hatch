@@ -755,6 +755,35 @@ test('counts photos and files together against the six a message takes', async (
   );
 });
 
+test('says a message is full of photos, not that the photo cannot go', async () => {
+  // The largest photo a message takes; three fill it.
+  const photo = new Uint8Array(6_000_000);
+  photo.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  const server = instance([quietChat()]);
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  app.onPick(() =>
+    Array.from({ length: 4 }, (_, index) => ({
+      name: `leaf-${index}.png`,
+      type: 'image/png',
+      data: photo,
+    })),
+  );
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  await app.press('label:Attach');
+  await app.press('text:Photos');
+  await app.waitFor(
+    "text:No room left: this message's photos are too large together",
+  );
+  expect(app.shows("text:Can't send this photo")).toBe(false);
+});
+
 test('opens a chat it created even when the list read after it fails', async () => {
   const chats: Chat[] = [quietChat()];
   const server = instance(chats);
@@ -832,6 +861,50 @@ test('follows the run again once the host replaces a refused token', async () =>
   });
   await app.waitFor('text:Back on it.');
   expect(tokens).toEqual(['Bearer t0k3n', 'Bearer n3w']);
+});
+
+// A reverse proxy may refuse a request for a while: the host keeps the
+// session, and no new token comes.
+test('follows the run again with the token the host kept', async () => {
+  const chat: Chat = {
+    ...quietChat(),
+    activity: 'working',
+    activeRun: { id: 'r2', status: 'running', startedAt: at(6), userTurn: 2 },
+    runs: [{ id: 'r2', status: 'running', startedAt: at(6), userTurn: 2 }],
+  };
+  let refusals = 2;
+  let asked = 0;
+  const server = instance([chat], {
+    r2: () => {
+      asked += 1;
+      if (refusals === 0)
+        return sse([
+          { seq: 1, event: { type: 'assistant_start' } },
+          { seq: 2, event: { type: 'text', delta: 'Back on it.' } },
+          { seq: 3, event: { type: 'done' } },
+        ]);
+      refusals -= 1;
+      return { status: 401, body: '<html>Sign in to the proxy</html>' };
+    },
+  });
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+    clock: {},
+  });
+  await app.waitFor('text:Seed swap');
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => app.host.posts().length === 1);
+  expect(asked).toBe(1);
+  // Refused again: the host hears of it again, for its session may have
+  // ended meanwhile.
+  await app.clock?.runFor(30_000);
+  await app.waitUntil(() => app.host.posts().length === 2);
+  await app.clock?.runFor(30_000);
+  await app.waitFor('text:Back on it.');
 });
 
 test('serves only the instance it started with', async () => {
@@ -3700,4 +3773,115 @@ test('a message sent again is the same one after its App was renamed', async () 
   await app.submit('label:Message');
   await app.waitUntil(() => runStarts(app).length === 2);
   expect(runStarts(app)[1]).toEqual(runStarts(app)[0]);
+});
+
+test('keeps what is not sent in each chat while the user is in another', async () => {
+  const photo = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 2, 3]);
+  const other = {
+    ...quietChat(),
+    id: 'c2',
+    title: 'Compost',
+    updatedAt: at(4),
+  };
+  const server = instance([quietChat(), other]);
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  app.onPick(() => [{ name: 'leaf.png', type: 'image/png', data: photo }]);
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Swapped.');
+  await app.press('label:Attach');
+  await app.press('text:Photos');
+  await app.waitFor('text:leaf.png');
+  await app.type('label:Message', 'Half a thought');
+  await app.press('text:Compost');
+  await app.waitUntil(() => app.value('label:Message') === '');
+  expect(app.shows('text:leaf.png')).toBe(false);
+  await app.press('text:Seed swap');
+  await app.waitFor('text:leaf.png');
+  expect(app.value('label:Message')).toBe('Half a thought');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  expect(runStarts(app)[0]).toMatchObject({
+    images: [
+      { data: btoa(String.fromCharCode(...photo)), mimeType: 'image/png' },
+    ],
+  });
+});
+
+test('shows the picture sent with a message, and opens an App the chat built', async () => {
+  const PIXEL =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const chat = {
+    ...quietChat(),
+    appIds: ['app2', 'app3', 'gone'],
+    messages: [
+      {
+        role: 'user',
+        content: [{ type: 'image', data: PIXEL, mimeType: 'image/png' }],
+      },
+      { role: 'assistant', content: [{ type: 'text', text: 'Swapped.' }] },
+    ],
+  };
+  // One the chat worked on is archived: nothing to open.
+  const old = { id: 'app3', slug: 'old', name: 'Old plot', status: 'archived' };
+  const server = chatServer(
+    chat,
+    {},
+    { [LIST_APPS]: () => ({ body: { resources: [...APPS.resources, old] } }) },
+  );
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: server.network,
+    host: host(),
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('label:Image');
+  await app.waitFor('text:Worked on in this chat');
+  expect(app.count('text:Worked on in this chat')).toBe(1);
+  await app.press('text:Watering plan');
+  await app.waitFor('text:Watering plan is not deployed yet');
+});
+
+test('starts a chat with the Agent from the Apps', async () => {
+  const chats: Chat[] = [quietChat()];
+  let refuse = true;
+  const server = instance(chats);
+  const post = server.network?.[`POST ${ORIGIN}/*`] as (
+    request: StubRequest,
+  ) => StubResponse | Promise<StubResponse>;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    host: host(),
+    network: {
+      ...server.network,
+      [`POST ${ORIGIN}/*`]: (request: StubRequest) => {
+        if (!request.url.endsWith('/CreateSession')) return post(request);
+        if (refuse) return { delay: 300, status: 503, body: {} };
+        chats.unshift({ id: 'c2', title: '', updatedAt: at(9), messages: [] });
+        return { body: { id: 'c2' } };
+      },
+    },
+  });
+  await app.press('text:Seed swap');
+  await app.waitFor('label:Message');
+  await app.press('label:Apps');
+  await app.press('label:New App');
+  // Never over the chat that was open: what is typed would go there.
+  await app.waitUntil(() => !app.shows('label:Message'));
+  await app.waitFor('text:Could not start a chat');
+  expect(app.shows('label:Message')).toBe(false);
+  refuse = false;
+  await app.press('label:Apps');
+  await app.press('label:New App');
+  await app.waitFor('text:Ask the Agent');
+  expect(chats).toHaveLength(2);
 });

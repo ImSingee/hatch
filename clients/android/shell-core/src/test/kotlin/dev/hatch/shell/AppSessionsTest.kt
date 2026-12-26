@@ -1,6 +1,7 @@
 package dev.hatch.shell
 
 import dev.hatch.app.core.AppDescription
+import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.PlatformException
 import java.io.IOException
 import kotlin.test.Test
@@ -27,6 +28,7 @@ class AppSessionsTest {
         override var isOnScreen = false
         override var isPicking = false
         var shownIn: Slot? = null
+        override var runningPackage: RunningPackage? = null
 
         override fun stop() {
             stopped = true
@@ -71,6 +73,13 @@ class AppSessionsTest {
         /** The runner ends with this reason before its launch returns (its page crashed as it loaded). */
         var endWhileStarting: String? = null
 
+        /** The App opens another before its launch returns; what it heard. */
+        var movesOnAsItStarts = false
+        val movedOn = mutableListOf<OpenAppResult>()
+
+        /** The package a native App's runner runs. */
+        var runningPackage: RunningPackage? = null
+
         /** Holds every launch until it completes. */
         var gate: CompletableDeferred<Unit>? = null
 
@@ -85,12 +94,16 @@ class AppSessionsTest {
         }
 
         private suspend fun run(name: String, events: AppSessionEvents): AppSessionRunner {
+            // Read before it waits, as a package that opened before a revocation came.
+            val running = runningPackage
             gate?.await()
             failure?.let { throw it }
             return Runner(name).also {
+                it.runningPackage = running
                 runners += it
                 this.events += events
                 endWhileStarting?.let(events.end)
+                if (movesOnAsItStarts) movedOn += events.navigate("notes", "")
             }
         }
     }
@@ -106,6 +119,44 @@ class AppSessionsTest {
     private fun id(answer: Map<String, Any?>) = answer["sessionId"] as? String
 
     private fun code(answer: Map<String, Any?>) = (answer["error"] as? Map<*, *>)?.get("code") as? String
+
+    /**
+     * A release key revoked while its App runs ends that App, and only it:
+     * not the one whose package still passes, nor a web App, which has none.
+     */
+    @Test
+    fun aRevokedPackageEndsTheSessionsThatRunIt() = runTest {
+        val sessions = sessions()
+        val revoked = id(sessions.open(AppOpenRequest("a1")))
+        sessions.open(AppOpenRequest("a2"))
+        sessions.open(AppOpenRequest("web"))
+        launcher.runners[0].runningPackage = RunningPackage("a1", 1, "s1")
+        launcher.runners[1].runningPackage = RunningPackage("a2", 4, "s2")
+        val asked = mutableListOf<String>()
+        sessions.endRevoked {
+            asked += it.appId
+            it.appId == "a1"
+        }
+        assertEquals(listOf("a1", "a2"), asked)
+        assertEquals(listOf(revoked to "closed"), closed.map { it.first to it.second })
+        assertEquals(listOf(true, false, false), launcher.runners.map { it.stopped })
+    }
+
+    /** A revocation that comes while an App opens finds no session to end: the open itself fails. */
+    @Test
+    fun aPackageRevokedWhileItOpensNeverBecomesASession() = runTest {
+        val sessions = sessions()
+        for ((appId, refused) in listOf("a1" to true, "a2" to false)) {
+            launcher.gate = CompletableDeferred()
+            launcher.runningPackage = RunningPackage(appId, 1, "s1")
+            val opening = async { sessions.open(AppOpenRequest(appId)) }
+            runCurrent()
+            sessions.endRevoked { refused }
+            launcher.gate!!.complete(Unit)
+            assertEquals(if (refused) AppOpenFailure.PACKAGE_UNAVAILABLE else null, code(opening.await()))
+            assertEquals(refused, launcher.runners.last().stopped)
+        }
+    }
 
     /** An attach that is still waiting once everything else ran. */
     private fun TestScope.waitingAttach(sessions: AppSessions, sessionId: String, viewId: String): Deferred<Boolean> {
@@ -493,7 +544,7 @@ class AppSessionsTest {
         events.widget(WidgetReport.Started)
         events.widget(WidgetReport.Refreshable(true))
         events.widget(WidgetReport.Refreshed("r1", false))
-        launcher.events[0].navigate("notes", "/n/1")
+        assertEquals(OpenAppResult.Opened, launcher.events[0].navigate("notes", "/n/1"))
         assertEquals(
             listOf("hatch.host.widgets.started", "hatch.host.widgets.refreshable", "hatch.host.widgets.refreshed", "hatch.host.apps.navigate"),
             sent.map { it.first },
@@ -503,10 +554,42 @@ class AppSessionsTest {
         assertEquals(mapOf("sessionId" to app, "slug" to "notes", "route" to "/n/1"), sent[3].second)
         // An ended session reports nothing more.
         sessions.close(app)
-        launcher.events[0].navigate("notes", "")
+        assertEquals(OpenAppResult.Unavailable, launcher.events[0].navigate("notes", ""))
         sessions.close(w)
         events.widget(WidgetReport.Started)
         assertEquals(4, sent.size)
+    }
+
+    /** An App may move on as it opens, before it shows. Once the user saw it, only while they see it: the UI hides a surface without a word. */
+    @Test
+    fun anAppOffScreenOpensNoOther() = runTest {
+        val sessions = sessions()
+        launcher.movesOnAsItStarts = true
+        val app = id(sessions.open(AppOpenRequest("a1")))!!
+        assertEquals(listOf(OpenAppResult.Opened), launcher.movedOn)
+        val navigate = { launcher.events[0].navigate("notes", "") }
+        assertEquals(OpenAppResult.Opened, navigate())
+        assertEquals(listOf<Any?>(app, app), sent.map { it.second["sessionId"] })
+        for ((onScreen, result) in listOf(true to OpenAppResult.Opened, false to OpenAppResult.NotInFront, true to OpenAppResult.Opened)) {
+            launcher.runners[0].isOnScreen = onScreen
+            assertEquals(result, navigate())
+        }
+        sessions.setAppActive(false)
+        assertEquals(OpenAppResult.NotInFront, navigate())
+        assertEquals(4, sent.size)
+    }
+
+    /** A widget is on the Desk or nowhere: it never moves on as it starts. */
+    @Test
+    fun aWidgetOpensAnAppOnlyOnScreen() = runTest {
+        val sessions = sessions()
+        launcher.movesOnAsItStarts = true
+        sessions.open(widget("a1", "p1"))
+        assertEquals(listOf(OpenAppResult.NotInFront), launcher.movedOn)
+        assertEquals(OpenAppResult.NotInFront, launcher.events[0].navigate("notes", ""))
+        launcher.runners[0].isOnScreen = true
+        assertEquals(OpenAppResult.Opened, launcher.events[0].navigate("notes", ""))
+        assertEquals(1, sent.size)
     }
 
     @Test

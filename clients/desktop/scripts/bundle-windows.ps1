@@ -43,6 +43,8 @@ $app = Join-Path $Out $name
 if (Test-Path -LiteralPath $app) { Remove-Item -LiteralPath $app -Recurse }
 New-Item -ItemType Directory -Force -Path $app | Out-Null
 Copy-Item -LiteralPath $program -Destination (Join-Path $app 'hatch-desktop.exe')
+# What its notifications show (win_notices.rs).
+Copy-Item -LiteralPath (Join-Path $here 'app\icons\Hatch.png') -Destination $app
 [IO.File]::WriteAllText((Join-Path $app 'hatch.json'),
   (@{ id = $id; version = $version } | ConvertTo-Json -Compress))
 

@@ -108,11 +108,15 @@ ENV HATCH_PNPM_STORE_DIR=/cache/pnpm-store
 
 # Runtime tools used by the platform and Agent Runner. git backs canonical
 # App repos and local worktrees; the remaining tools are available to
-# model-controlled commands and deployment scripts.
+# model-controlled commands and deployment scripts. The fonts draw an App's
+# monogram for its home-screen icon (src/server/images/monogram.ts); without
+# them every letter, Latin ones too, comes out as a box.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
+    fontconfig-config \
+    fonts-wqy-microhei \
     git \
     jq \
     python-is-python3 \

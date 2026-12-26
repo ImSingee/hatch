@@ -41,7 +41,7 @@
       "starting": "正在启动",
       "failed": "这个小组件无法启动。",
       "startTimeout": "这个小组件启动超时。",
-      "tooMany": "同时运行的小组件太多了。",
+      "tooMany": "小组件超过本设备上限，在网页端桌面上移除一个后再试。",
       "unsupported": "这台设备无法显示这个小组件。",
       "crashed": "这个小组件意外停止了。",
       "stopped": "这个小组件已停止。",
@@ -118,6 +118,7 @@
     "uploadFailed": "上传失败",
     "tooLarge": "超过 25 MB",
     "attachLimit": "每条合计最多 6 张照片和文件",
+    "photosFull": "这条消息放不下了：照片合计太大",
     "photoUnusable": "无法发送这张照片",
     "folder": "不能添加文件夹",
     "unreadable": "无法读取这个文件",
@@ -279,7 +280,8 @@
       "ask": "询问用户",
       "request_env": "请求环境变量"
     },
-    "problemDismiss": "关闭这条提示"
+    "problemDismiss": "关闭这条提示",
+    "workedOnHere": "这个对话做过的 App"
   },
   "error": {
     "network": "实例没有响应。请检查网络后重试。",
@@ -291,6 +293,7 @@
     "notFound": "内容已不存在，或你无法打开它。",
     "conflict": "内容在此期间有变化，请查看后再试。",
     "outdated": "这个实例的版本太旧，不支持此功能。请先更新实例。",
+    "downloadNotStarted": "设备没有开始下载。等正在进行的下载结束后再试。",
     "linkNotOpened": "这台设备上没有应用能打开这个链接。",
     "linkBlocked": "聊天里的这个链接不能打开。",
     "redirectBlocked": "实例返回了重定向，请求不会跟随。请检查实例地址。",
@@ -340,16 +343,20 @@
       "notFound": "这个 App 已不存在，或你无法打开它。",
       "notDeployed": "这个 App 没有上线的部署。",
       "unsupportedRuntime": "此应用无法显示这类 App，请改在浏览器中打开。",
+      "noWebView": "这个 App 需要 Microsoft Edge WebView2，而这台电脑上没有。请从 developer.microsoft.com/microsoft-edge/webview2 安装，然后重新启动 Hatch；也可以在浏览器中打开这个 App。",
       "packageUnavailable": "App 下载失败。请检查网络后重试。",
+      "pageRefused": "打开 App 时被带到了另一个网站，例如实例前面的登录页。请改在浏览器中打开。",
       "untrustedPackage": "App 没有通过签名校验，因此没有启动。",
-      "incompatiblePackage": "这个 App 需要其他版本的 Hatch 应用。请更新 Hatch，或重新部署这个 App。",
+      "incompatiblePackage": "当前版本的应用无法运行此 App。请更新应用，或重新部署该 App。",
       "tooMany": "打开的 App 太多了。请先关闭一个再试。",
       "noFrontend": "这个 App 没有可以打开的界面。",
       "instanceOutdated": "这个实例的版本太旧，无法在这里显示它的 App。请在浏览器中打开，或更新实例。",
       "generic": "出了点问题，请重试。"
     },
     "cancelOpening": "取消",
-    "details": "App 详情"
+    "details": "App 详情",
+    "newApp": "新建 App",
+    "reload": "重新加载"
   },
   "notifications": {
     "title": "通知",
@@ -502,14 +509,16 @@
       "pushDescription": "对这台设备端到端加密：推送服务无法读取通知内容。",
       "pushLabel": "来自此实例的推送通知",
       "deniedTitle": "通知已关闭",
-      "deniedDescription": "请在系统设置中允许 Hatch 发送通知，然后重试。",
-      "deniedNote": "Hatch 的通知已在系统设置中关闭。",
+      "deniedDescription": "请在系统设置中允许本应用发送通知，然后重试。",
+      "deniedNote": "系统设置已关闭本应用的通知。",
       "openSettings": "打开设置",
       "settingsNotOpened": "无法打开系统设置。",
       "changeFailed": "无法更改通知设置",
       "registrationFailed": "实例未能注册这台设备，请重试。",
       "unavailableTitle": "这里无法使用推送",
       "unavailableDescription": "这个 App 在这台设备上无法接收推送通知。新通知仍会显示在「通知」里。",
+      "desktopTitle": "Hatch 运行时会显示通知",
+      "desktopDescription": "只要 Hatch 在运行，无论窗口是否打开，这台电脑都会显示新通知。退出 Hatch 后，新通知只会出现在「通知」里。可以在系统设置中关闭。",
       "stateFailed": "无法读取这台设备的推送设置",
       "deviceFailed": "无法从实例加载这台设备",
       "notRegistered": "此实例尚未注册这台设备。",
@@ -607,6 +616,22 @@
       "dark": "深色",
       "custom": "自定义",
       "invalid": "需要在网页上修复"
+    },
+    "permissions": {
+      "title": "App 权限",
+      "description": "你允许 App 在此设备上使用的功能。其他设备各自单独记录。",
+      "alarm": "闹钟",
+      "allowed": "%{permission} · 允许于 %{date}",
+      "unknownApp": "未知 App",
+      "withdraw": "撤回",
+      "withdrawTitle": "撤回“%{app}”的“%{permission}”权限？",
+      "withdrawAlarm": "它在此设备上设置的闹钟会全部移除，包括正在响的。它可以再次请求你允许。",
+      "withdrawOther": "它凭此权限在此设备上保存的内容会被移除。它可以再次请求你允许。",
+      "withdrawFailed": "无法撤回权限",
+      "readFailed": "无法加载权限",
+      "namesFailed": "无法加载 App 名称",
+      "emptyTitle": "还没有允许任何权限",
+      "emptyDescription": "App 首次使用闹钟等敏感功能前，会先在此设备上询问你。"
     }
   },
   "menuBar": {
@@ -645,7 +670,7 @@
     "manageFailed": "无法打开网页",
     "download": "下载",
     "downloadSource": "源代码",
-    "downloadSourceDescription": "App 的文件，保存到“下载”文件夹",
+    "downloadSourceDescription": "App 当前的文件",
     "downloadRepo": "Git 仓库",
     "downloadRepoDescription": "包含历史记录的文件",
     "downloadFailed": "无法开始下载",
@@ -723,8 +748,8 @@
     "deniedBody": "请求在 %{instance} 上被拒绝。",
     "expiredTitle": "登录已过期",
     "expiredBody": "请求没有在有效期内获得批准。",
-    "tooNewTitle": "请更新 Hatch",
-    "tooNewBody": "%{instance} 需要更新版本的 Hatch 应用。更新 Hatch 后再登录。",
+    "tooNewTitle": "请更新应用",
+    "tooNewBody": "%{instance} 需要更新版本的应用。请更新本应用，然后重新登录。",
     "tooOldTitle": "请更新实例",
     "tooOldBody": "%{instance} 运行的 Hatch 版本对本应用来说太旧。在实例上更新 Hatch 后再登录。",
     "refusedTitle": "无法登录",
@@ -756,6 +781,7 @@
     "failedTitle": "无法打开网页",
     "notFound": "没有这个页面，或 App 内不能显示它。",
     "unavailable": "实例没有回应。请检查网络后重试。",
+    "refused": "打开网页时被带到了另一个网站，例如实例前面的登录页。请改在浏览器中打开。",
     "browserFailed": "无法打开浏览器",
     "signedOutTitle": "你已退出登录",
     "signedOutDescription": "登录已失效，例如密码刚改过。请重新登录。"
@@ -768,6 +794,12 @@
     "archivedDescription": "在 Hatch 中恢复它，就能重新在这里打开。",
     "unreachableTitle": "无法加载 %{name}",
     "goneTitle": "你的实例上没有 %{name}",
-    "goneDescription": "它可能已被删除，或你的账户无法打开它。要移除这个应用，请选择菜单 File › Show in Hatch。"
+    "goneDescription": "它可能已被删除，或你的账户无法打开它。",
+    "goneDescriptionDesktop": "它可能已被删除，或你的账户无法打开它。要移除这个应用，请选择菜单 File › Show in Hatch。",
+    "settings": "设置",
+    "settingsNote": "长按此应用的图标即可打开设置。",
+    "signedInAs": "登录账户",
+    "signOutDescription": "%{name} 会关闭，这台设备将退出 %{address}。",
+    "notificationsNote": "这台设备会收到 %{name} 的所有通知，不会收到其他 App 的通知。"
   }
 }

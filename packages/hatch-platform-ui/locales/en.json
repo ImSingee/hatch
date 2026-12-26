@@ -41,7 +41,7 @@
       "starting": "Starting",
       "failed": "This widget could not start.",
       "startTimeout": "This widget took too long to start.",
-      "tooMany": "Too many widgets run at once.",
+      "tooMany": "Too many widgets for this device. Remove one on the Web Desk to see this.",
       "unsupported": "This device cannot show this widget.",
       "crashed": "This widget stopped unexpectedly.",
       "stopped": "This widget stopped.",
@@ -118,6 +118,7 @@
     "uploadFailed": "Upload failed",
     "tooLarge": "Larger than 25 MB",
     "attachLimit": "Up to 6 photos and files in all",
+    "photosFull": "No room left: this message's photos are too large together",
     "photoUnusable": "Can't send this photo",
     "folder": "Folders can't be attached",
     "unreadable": "Could not read this file",
@@ -279,7 +280,8 @@
       "ask": "Ask the user",
       "request_env": "Request environment values"
     },
-    "problemDismiss": "Dismiss the message"
+    "problemDismiss": "Dismiss the message",
+    "workedOnHere": "Worked on in this chat"
   },
   "error": {
     "network": "The instance did not answer. Check the connection and try again.",
@@ -291,6 +293,7 @@
     "notFound": "This no longer exists, or you cannot open it.",
     "conflict": "It changed meanwhile. Check it and try again.",
     "outdated": "This instance is too old for this. Update it first.",
+    "downloadNotStarted": "The device began no download. Let those under way end, then try again.",
     "linkNotOpened": "No app on this device could open the link.",
     "linkBlocked": "This link can't be opened from a chat.",
     "redirectBlocked": "The instance answered with a redirect, which is never followed. Check the instance's address.",
@@ -340,16 +343,20 @@
       "notFound": "This App no longer exists, or you cannot open it.",
       "notDeployed": "This App has no live deployment.",
       "unsupportedRuntime": "This app cannot show this kind of App. Open it in your browser instead.",
+      "noWebView": "This App needs Microsoft Edge WebView2, which this computer does not have. Get it from developer.microsoft.com/microsoft-edge/webview2 and start Hatch again, or open the App in your browser.",
       "packageUnavailable": "The App could not be downloaded. Check your connection and try again.",
+      "pageRefused": "Another site answered in place of the App, such as a sign-in page in front of the instance. Open it in your browser instead.",
       "untrustedPackage": "The App failed its signature check, so it was not started.",
-      "incompatiblePackage": "This App needs a different version of the Hatch app. Update Hatch, or deploy the App again.",
+      "incompatiblePackage": "This App does not run in this version of the app. Update the app, or deploy the App again.",
       "tooMany": "Too many Apps are open. Close one, then try again.",
       "noFrontend": "This App has no screen to open.",
       "instanceOutdated": "This instance is too old to show its Apps here. Open the App in your browser, or update the instance.",
       "generic": "Something went wrong. Try again."
     },
     "cancelOpening": "Cancel",
-    "details": "App details"
+    "details": "App details",
+    "newApp": "New App",
+    "reload": "Reload"
   },
   "notifications": {
     "title": "Notifications",
@@ -502,14 +509,16 @@
       "pushDescription": "End-to-end encrypted for this device: the push service cannot read what a notification says.",
       "pushLabel": "Push notifications from this instance",
       "deniedTitle": "Notifications are off",
-      "deniedDescription": "Allow notifications for Hatch in the system settings, then try again.",
-      "deniedNote": "Notifications for Hatch are turned off in the system settings.",
+      "deniedDescription": "Allow notifications for this app in the system settings, then try again.",
+      "deniedNote": "Notifications for this app are turned off in the system settings.",
       "openSettings": "Open settings",
       "settingsNotOpened": "Couldn't open the system settings.",
       "changeFailed": "Couldn't change notifications",
       "registrationFailed": "The instance did not register this device. Try again.",
       "unavailableTitle": "Push isn't available here",
       "unavailableDescription": "This app can't receive push notifications on this device. New notifications still show in Notifications.",
+      "desktopTitle": "Notifications show while Hatch runs",
+      "desktopDescription": "This computer shows new notifications as long as Hatch runs, with its window open or closed. Once you quit Hatch, new ones only show in Notifications. You can turn them off in the system settings.",
       "stateFailed": "Couldn't read push settings on this device",
       "deviceFailed": "Couldn't load this device from the instance",
       "notRegistered": "This instance has not registered this device yet.",
@@ -607,6 +616,22 @@
       "dark": "Dark",
       "custom": "Custom",
       "invalid": "Needs fixing on the web"
+    },
+    "permissions": {
+      "title": "App permissions",
+      "description": "What you allowed Apps to use on this device. Your other devices keep their own.",
+      "alarm": "Alarms",
+      "allowed": "%{permission} · allowed on %{date}",
+      "unknownApp": "Unknown App",
+      "withdraw": "Withdraw",
+      "withdrawTitle": "Withdraw “%{permission}” from %{app}?",
+      "withdrawAlarm": "The alarms it set on this device are removed, including any that is ringing now. It can ask you again.",
+      "withdrawOther": "What it kept on this device with this permission is removed. It can ask you again.",
+      "withdrawFailed": "Could not withdraw the permission",
+      "readFailed": "Could not load the permissions",
+      "namesFailed": "Could not load the Apps' names",
+      "emptyTitle": "Nothing allowed yet",
+      "emptyDescription": "An App asks you before it first uses something sensitive on this device, such as alarms."
     }
   },
   "menuBar": {
@@ -645,7 +670,7 @@
     "manageFailed": "Could not open the web",
     "download": "Download",
     "downloadSource": "Source code",
-    "downloadSourceDescription": "The App's files, saved to your Downloads folder",
+    "downloadSourceDescription": "The App's files as they are now",
     "downloadRepo": "Git repository",
     "downloadRepoDescription": "The files with their history",
     "downloadFailed": "Could not start the download",
@@ -723,8 +748,8 @@
     "deniedBody": "The request was declined on %{instance}.",
     "expiredTitle": "Sign-in expired",
     "expiredBody": "Nobody approved the request in time.",
-    "tooNewTitle": "Update Hatch",
-    "tooNewBody": "%{instance} needs a newer version of the Hatch app. Update Hatch, then sign in again.",
+    "tooNewTitle": "Update the app",
+    "tooNewBody": "%{instance} needs a newer version of this app. Update it, then sign in again.",
     "tooOldTitle": "Update the instance",
     "tooOldBody": "%{instance} runs a version of Hatch too old for this app. Update Hatch on the instance, then sign in again.",
     "refusedTitle": "Sign-in not available",
@@ -756,6 +781,7 @@
     "failedTitle": "Could not open the page",
     "notFound": "There is no such page, or the app does not show it.",
     "unavailable": "The instance did not answer. Check the connection and try again.",
+    "refused": "Another site answered in place of the page, such as a sign-in page in front of the instance. Open it in your browser instead.",
     "browserFailed": "Could not open the browser",
     "signedOutTitle": "You were signed out",
     "signedOutDescription": "Your session ended, for example because the password was changed. Sign in again."
@@ -768,6 +794,12 @@
     "archivedDescription": "Restore it in Hatch to open it here again.",
     "unreachableTitle": "Could not load %{name}",
     "goneTitle": "%{name} isn’t on your instance",
-    "goneDescription": "It may have been deleted, or your account cannot open it. To remove this application, choose File › Show in Hatch."
+    "goneDescription": "It may have been deleted, or your account cannot open it.",
+    "goneDescriptionDesktop": "It may have been deleted, or your account cannot open it. To remove this application, choose File › Show in Hatch.",
+    "settings": "Settings",
+    "settingsNote": "Settings are behind a long press on this app’s icon.",
+    "signedInAs": "Signed in as",
+    "signOutDescription": "%{name} closes, and this device is signed out of %{address}.",
+    "notificationsNote": "This device gets every notification from %{name}, and no others."
   }
 }

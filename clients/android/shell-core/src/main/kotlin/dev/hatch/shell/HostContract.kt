@@ -41,11 +41,12 @@ object HostContract {
     }
 
     /** The `hello` answer. */
-    fun hello(role: Role, implemented: Set<Capability>, hostName: String, hostVersion: String): Map<String, Any?> =
+    fun hello(role: Role, implemented: Set<Capability>, hostName: String, hostVersion: String, language: String? = null): Map<String, Any?> =
         mapOf(
             "contract" to mapOf("min" to MAJOR, "max" to MAJOR),
             "host" to mapOf("name" to hostName, "version" to hostVersion, "platform" to "android"),
             "capabilities" to capabilities(role, implemented),
+            "language" to language,
         )
 
     /** An engine without a session has nothing to sign out of, run, receive or switch from. */
@@ -53,11 +54,13 @@ object HostContract {
         setOf(
             Capability.InstancesChoose,
             Capability.SessionSignOut,
+            Capability.Consents,
             Capability.AppsOpen,
             Capability.AppsAttach,
             Capability.AppsClose,
             Capability.Widgets,
             Capability.Push,
+            Capability.NotificationsDeleted,
             Capability.Theme,
             Capability.CameraCapture,
             Capability.Links,
@@ -86,10 +89,14 @@ enum class Capability(val wire: String) {
     Widgets("widgets"),
     CameraCapture("camera.capture"),
     Push("push"),
+    /** 1.14: the host takes the pushes of deleted notifications off the screen. This one shows none yet. */
+    NotificationsDeleted("notifications.deleted"),
     SessionSignOut("session.signOut"),
     Theme("theme"),
     Language("language"),
     Licenses("licenses"),
+    /** 1.17: what the device's user allowed the Apps ([NativeStanding]). */
+    Consents("consents"),
     Instances("instances"),
     InstancesChoose("instances.choose"),
     /** The host sends `hatch.host.link.open` for a `hatch:` link. */
@@ -129,10 +136,13 @@ enum class HostCall(val wire: String, val capability: Capability?) {
     PushGet("hatch.host.push.get", Capability.Push),
     PushSet("hatch.host.push.set", Capability.Push),
     PushOpenSettings("hatch.host.push.openSettings", Capability.Push),
+    NotificationsDeleted("hatch.host.notifications.deleted", Capability.NotificationsDeleted),
     SessionSignOut("hatch.host.session.signOut", Capability.SessionSignOut),
     ThemeChanged("hatch.host.theme.changed", Capability.Theme),
     LanguageChanged("hatch.host.language.changed", Capability.Language),
     LicensesShow("hatch.host.licenses.show", Capability.Licenses),
+    ConsentsList("hatch.host.consents.list", Capability.Consents),
+    ConsentsWithdraw("hatch.host.consents.withdraw", Capability.Consents),
     InstancesChoose("hatch.host.instances.choose", Capability.InstancesChoose),
     InstancesList("hatch.host.instances.list", Capability.Instances),
     InstancesAdd("hatch.host.instances.add", Capability.Instances),

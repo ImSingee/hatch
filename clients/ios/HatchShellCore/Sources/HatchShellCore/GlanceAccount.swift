@@ -31,11 +31,13 @@ public struct GlanceActivity: Equatable, Sendable {
 /// An App that may have glances.
 public struct GlanceListedApp: Hashable, Sendable {
     public var id: String
+    public var slug: String?
     /// Its live deployment's version.
     public var version: Int?
 
-    public init(id: String, version: Int?) {
+    public init(id: String, slug: String?, version: Int?) {
         self.id = id
+        self.slug = slug
         self.version = version
     }
 }
@@ -83,7 +85,8 @@ public struct PlatformGlanceAccount: GlanceAccount {
             guard let id = resource["id"] as? String, AppScope.isAppId(id), view?["status"] as? String != "archived",
                 has.isSuperset(of: ["frontend", "backend"])
             else { return nil }
-            return GlanceListedApp(id: id, version: (view?["currentVersion"] as? NSNumber)?.intValue)
+            return GlanceListedApp(
+                id: id, slug: resource["slug"] as? String, version: (view?["currentVersion"] as? NSNumber)?.intValue)
         }
     }
 

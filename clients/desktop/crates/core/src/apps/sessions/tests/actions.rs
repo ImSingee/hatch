@@ -78,6 +78,17 @@ impl Acting {
         rx.recv_timeout(Duration::from_secs(20)).unwrap()
     }
 
+    /// The answer to its App asking for the App `notes` to open.
+    fn leads(start: &NativeStart) -> Value {
+        let (tx, rx) = mpsc::channel();
+        start.bridge.call(
+            "hatch.nav.open",
+            &json!({ "slug": "notes" }),
+            Box::new(move |answer| tx.send(answer).unwrap()),
+        );
+        rx.recv_timeout(Duration::from_secs(20)).unwrap()
+    }
+
     fn stopped(&self, session: &str) -> bool {
         let stopped = self.fx.runner.stopped.lock().unwrap();
         stopped.iter().any(|one| one == session)
@@ -123,6 +134,8 @@ fn an_app_that_is_not_open_acts_in_an_engine_nobody_sees() {
         assert_eq!(host.len(), catalog::HOST_CALLS.len() + 1);
         assert!(host.contains(&json!(catalog::ACTION_DONE)));
         assert!(start.calls.contains(&catalog::ACTION_DONE));
+        // The user pressed an action, and stays where they are.
+        assert_eq!(Acting::leads(&start)["code"], "not_in_front");
         // It takes no App's place.
         assert!(it.fx.places(&["water".into()]).is_empty());
 
@@ -264,4 +277,23 @@ fn signing_out_ends_an_action() {
     assert!(it.stopped(&start.session));
     assert!(it.fx.events.closed.lock().unwrap().is_empty());
     assert!(result(&it.press("water")).is_err());
+}
+
+/// Its engine crashed, or its package was revoked: the UI, which knows of no
+/// such session, hears nothing.
+#[test]
+fn an_engine_that_ends_fails_its_action_alone() {
+    let it = acting();
+    let acted = it.press("water");
+    let start = it.fx.start_native();
+    // One that still starts is stopped unheard whoever it is for.
+    let end = Instant::now() + Duration::from_secs(20);
+    while !it.fx.sessions.state().running[&start.session].started {
+        assert!(Instant::now() < end, "it did not start");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    it.fx.sessions.end(&start.session, Ended::Crashed);
+    assert!(result(&acted).is_err());
+    assert!(it.stopped(&start.session));
+    assert!(it.fx.events.closed.lock().unwrap().is_empty());
 }

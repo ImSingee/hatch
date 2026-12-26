@@ -93,7 +93,9 @@ export function WebPage(props: { apps: HostApps | null; state: PagesState }) {
             ? t('webPage.notFound')
             : about === 'package_unavailable'
               ? t('webPage.unavailable')
-              : t('error.generic')
+              : about === 'page_refused'
+                ? t('webPage.refused')
+                : t('error.generic')
         }
         action={again}
         secondaryAction={inBrowser}

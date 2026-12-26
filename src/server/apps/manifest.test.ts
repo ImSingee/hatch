@@ -998,6 +998,12 @@ describe('Native capability declarations (app.native)', () => {
     expect(parseSourceManifest(manifest(native)).app?.native).toEqual(native);
   });
 
+  it('deploys a source that still declares the dropped `shortcut`', () => {
+    expect(
+      parseSourceManifest(manifest(['shortcut', 'widget'])).app?.native,
+    ).toEqual([{ id: 'widget', params: {} }]);
+  });
+
   it('rejects ids and params outside the catalog, repeats and web Apps', () => {
     for (const [native, message] of [
       [['camera'], /unknown native capability "camera"/],

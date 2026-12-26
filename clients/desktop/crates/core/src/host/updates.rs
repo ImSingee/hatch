@@ -216,6 +216,7 @@ impl<S: Shell> Host<S> {
             self.step(Step::Idle);
             return;
         }
+        updates.wanted();
         self.download_update(&updates, offer).await;
     }
 

@@ -63,6 +63,7 @@ import { registerAppPackageApi } from './app-packages';
 import { getPlatformUiPackage } from './platform-ui-package';
 import { registerAppNativeGrantApi } from './app-native-grants';
 import { registerAppGlanceApi } from './app-glance';
+import { appIdForSlug } from '~server/apps/access';
 import {
   deleteApp,
   renameAppSlug,
@@ -126,6 +127,16 @@ import {
   type AppIconView,
   MAX_APP_ICON_BYTES,
 } from '~server/apps/icon';
+import {
+  type AppShortcutView,
+  clearAppShortcutIcon,
+  disableAppShortcut,
+  enableAppShortcut,
+  getAppShortcut,
+  rotateAppShortcut,
+  setAppShortcutIcon,
+  setAppShortcutIconFromCandidate,
+} from '~server/apps/shortcut';
 import { generateImages } from '~server/images/generate';
 import {
   createImageModel,
@@ -292,6 +303,20 @@ const iconMessage = (icon: AppIconView) => ({
     sizes: icon.sizes,
   },
 });
+// Room for the largest accepted image plus message framing. Connect's JSON
+// encoding carries `bytes` as base64, four characters per three bytes; the
+// decoded image is still capped by the domain service.
+const ICON_UPLOAD = {
+  readMaxBytes: Math.ceil(MAX_APP_ICON_BYTES / 3) * 4 + ORDINARY_FRAMING_BYTES,
+};
+const shortcutMessage = (shortcut: AppShortcutView) => ({
+  shortcut: {
+    enabled: shortcut.enabled,
+    url: shortcut.url ?? undefined,
+    iconSource: shortcut.iconSource,
+    iconPath: shortcut.iconPath ?? undefined,
+  },
+});
 const pinMessage = (pin: SidebarItem) => ({
   id: pin.id,
   appId: pin.appId,
@@ -432,6 +457,13 @@ async function find(id: string) {
   return row;
 }
 
+/** As `find`, and by a slug the App left on a rename: what an address
+ * `/app/<slug>` reaches. */
+async function findByAddress(id: string) {
+  const row = await db.query.apps.findFirst({ where: { id }, columns });
+  return row ?? find((await appIdForSlug(id)) ?? id);
+}
+
 function files(value: { files: { path: string; contentBase64: string }[] }) {
   return value.files.map((file) => ({
     path: file.path,
@@ -471,8 +503,8 @@ const apps = {
     });
     return { ...created, files: files(created) };
   },
-  get: async (input: { id: string }) => {
-    const row = await find(input.id);
+  get: async (input: { id: string; byAddress: boolean }) => {
+    const row = await (input.byAddress ? findByAddress : find)(input.id);
     const detail = await getAppDetailForAgent(row.id);
     if (!detail) throw publicApiError('NOT_FOUND');
     const view = appDetailSchema.parse({
@@ -863,16 +895,41 @@ export function registerPlatformApi(
         );
       throw publicApiError('BAD_REQUEST');
     },
-    // Room for the largest accepted image plus message framing. Connect's
-    // JSON encoding carries `bytes` as base64, four characters per three
-    // bytes; the decoded image is still capped by the domain service.
-    {
-      readMaxBytes:
-        Math.ceil(MAX_APP_ICON_BYTES / 3) * 4 + ORDINARY_FRAMING_BYTES,
-    },
+    ICON_UPLOAD,
   );
   router.rpc(AppService.method.clearAppIcon, async (input) =>
     iconMessage(await clearAppIcon((await find(input.id)).id)),
+  );
+  router.rpc(AppService.method.getAppShortcut, async (input) =>
+    shortcutMessage(await getAppShortcut((await find(input.id)).id)),
+  );
+  router.rpc(AppService.method.enableAppShortcut, async (input) =>
+    shortcutMessage(await enableAppShortcut((await find(input.id)).id)),
+  );
+  router.rpc(AppService.method.rotateAppShortcut, async (input) =>
+    shortcutMessage(await rotateAppShortcut((await find(input.id)).id)),
+  );
+  router.rpc(AppService.method.disableAppShortcut, async (input) =>
+    shortcutMessage(await disableAppShortcut((await find(input.id)).id)),
+  );
+  router.rpc(
+    AppService.method.setAppShortcutIcon,
+    async (input) => {
+      const { id } = await find(input.id);
+      if (input.source.case === 'image')
+        return shortcutMessage(
+          await setAppShortcutIcon(id, Buffer.from(input.source.value)),
+        );
+      if (input.source.case === 'candidateId')
+        return shortcutMessage(
+          await setAppShortcutIconFromCandidate(id, input.source.value),
+        );
+      throw publicApiError('BAD_REQUEST');
+    },
+    ICON_UPLOAD,
+  );
+  router.rpc(AppService.method.clearAppShortcutIcon, async (input) =>
+    shortcutMessage(await clearAppShortcutIcon((await find(input.id)).id)),
   );
   router.rpc(AppService.method.listAppTasks, async (input) => {
     try {

@@ -33,7 +33,7 @@ export const DESKTOP_NSH_VERSION = '0.11.0';
 
 const desktop = fileURLToPath(new URL('..', import.meta.url));
 
-function nshBinary(): string {
+export function nshBinary(): string {
   const exe = process.platform === 'win32' ? 'nsh.exe' : 'nsh';
   const configured = process.env.HATCH_DESKTOP_NSH_BIN;
   if (configured) return configured;
@@ -46,7 +46,12 @@ function nshBinary(): string {
   return fs.existsSync(pinned) ? pinned : exe;
 }
 
-function run(nsh: string, args: string[], cwd: string, cache: string) {
+export function run(
+  nsh: string,
+  args: string[],
+  cwd: string,
+  cache: string,
+): string {
   const result = spawnSync(nsh, args, {
     cwd,
     encoding: 'utf8',

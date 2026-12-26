@@ -23,10 +23,13 @@ public enum HostContract {
         case pushGet = "hatch.host.push.get"
         case pushSet = "hatch.host.push.set"
         case pushOpenSettings = "hatch.host.push.openSettings"
+        case notificationsDeleted = "hatch.host.notifications.deleted"
         case sessionSignOut = "hatch.host.session.signOut"
         case themeChanged = "hatch.host.theme.changed"
         case languageChanged = "hatch.host.language.changed"
         case licensesShow = "hatch.host.licenses.show"
+        case consentsList = "hatch.host.consents.list"
+        case consentsWithdraw = "hatch.host.consents.withdraw"
         case instancesChoose = "hatch.host.instances.choose"
         case instancesList = "hatch.host.instances.list"
         case instancesAdd = "hatch.host.instances.add"
@@ -72,10 +75,12 @@ public enum HostContract {
             case .widgetsUnits, .widgetsRefresh: return .widgets
             case .cameraCapture: return .cameraCapture
             case .pushGet, .pushSet, .pushOpenSettings: return .push
+            case .notificationsDeleted: return .notificationsDeleted
             case .sessionSignOut: return .sessionSignOut
             case .themeChanged: return .theme
             case .languageChanged: return .language
             case .licensesShow: return .licenses
+            case .consentsList, .consentsWithdraw: return .consents
             case .instancesChoose: return .instancesChoose
             case .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove: return .standalone
             case .menuBarGet, .menuBarSet, .menuBarOpenAtLogin: return .menuBar
@@ -101,6 +106,8 @@ public enum HostContract {
         case windowChanged = "hatch.host.window.changed"
         /// The central server's announcements (`announcements`).
         case announcementsChanged = "hatch.host.announcements.changed"
+        /// A quick action of the app made for one App (`commands`).
+        case command = "hatch.host.command"
         /// `@hatch/ui`'s theme event, as every App gets it.
         case theme = "hatch.theme"
     }
@@ -113,10 +120,16 @@ public enum HostContract {
         case widgets
         case cameraCapture = "camera.capture"
         case push
+        /// The host takes the pushes of deleted notifications off the
+        /// screen.
+        case notificationsDeleted = "notifications.deleted"
         case sessionSignOut = "session.signOut"
         case theme
         case language
         case licenses
+        /// What the device's user allowed the Apps. This host asks for nothing
+        /// yet.
+        case consents
         case instances
         case instancesChoose = "instances.choose"
         /// The host sends `hatch.host.link.open` for a `hatch:` link.
@@ -132,7 +145,8 @@ public enum HostContract {
         /// `apps.open` takes a page of the instance (`InstancePages`).
         case pages
         /// The host sends `hatch.host.command` for what the user chose in
-        /// the app's menu. A phone has none.
+        /// the app's menu: on a phone, the quick actions of the app made for
+        /// one App, signed out too.
         case commands
         /// The host makes an application of one App. A phone does not.
         case standalone
@@ -161,9 +175,10 @@ public enum HostContract {
             // An engine without a session has nothing to sign out of, run
             // or receive.
             case (.sessionSignOut, .picker), (.appsOpen, .picker), (.appsAttach, .picker),
-                (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.theme, .picker),
+                (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.notificationsDeleted, .picker),
+                (.theme, .picker),
                 (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker),
-                (.commands, .picker), (.standalone, .picker), (.menuBar, .picker):
+                (.consents, .picker), (.standalone, .picker), (.menuBar, .picker):
                 return false
             default: return true
             }
@@ -180,12 +195,13 @@ public enum HostContract {
 
     /// The `hello` answer.
     public static func hello(
-        role: Role, implemented: Set<Capability>, hostName: String, hostVersion: String
+        role: Role, implemented: Set<Capability>, hostName: String, hostVersion: String, language: String? = nil
     ) -> [String: Any] {
         [
             "contract": ["min": major, "max": major],
             "host": ["name": hostName, "version": hostVersion, "platform": "ios"],
             "capabilities": capabilities(for: role, implemented: implemented),
+            "language": language as Any? ?? NSNull(),
         ]
     }
 }

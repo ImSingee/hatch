@@ -18,6 +18,8 @@ final class InstanceHostTests: XCTestCase {
         var uiMajor: Int?
         var verificationUrl = "\(InstanceHostTests.origin)/cli/authorize?user_code=ABCD-EFGH"
         var revoked: [String] = []
+        /// Called when a session is to be revoked, off the main thread.
+        var onRevoke: (() -> Void)?
         var statusFor: [String: HTTPResponse] = [:]
         /// Called when an address is checked (an anonymous GetStatus).
         var checked: (@Sendable () -> Void)?
@@ -56,6 +58,7 @@ final class InstanceHostTests: XCTestCase {
                         + Data([2, 0, 0, 0, 2]) + Data("{}".utf8))
             case "/api/auth/sign-out":
                 revoked.append(String((auth ?? "").dropFirst("Bearer ".count)))
+                onRevoke?()
                 return json(200, ["success": true])
             default:
                 return json(404, [:])
@@ -91,14 +94,30 @@ final class InstanceHostTests: XCTestCase {
     }
 
     /// Runs a sign-in to its end: the outcome the picker hears.
-    private func signIn(_ host: InstanceHost) async throws -> (attempt: [String: Any], outcome: String) {
+    private func signIn(_ host: InstanceHost, to origin: String = InstanceHostTests.origin) async throws
+        -> (attempt: [String: Any], outcome: String)
+    {
         let ended = expectation(description: "signIn.ended")
         delegate.onEnded = { ended.fulfill() }
-        let attempt = await host.beginSignIn(Self.origin)
+        let attempt = await host.beginSignIn(origin)
         XCTAssertNil(error(attempt), "\(attempt)")
         await fulfillment(of: [ended], timeout: 5)
         delegate.onEnded = nil
         return (attempt, delegate.ended.last!.1)
+    }
+
+    func testCarriesInstancesOverSignedOutAfterItsOwn() async throws {
+        let first = host()
+        _ = await first.add(Self.origin)
+        XCTAssertTrue(
+            first.carryOver([Self.origin, "https://old.example.test", "http://127.0.0.1:3000", "https://old.example.test/x"]))
+        // Kept for the next launch, with nobody signed in.
+        let next = host()
+        XCTAssertEqual(next.origins, [Self.origin, "https://old.example.test"])
+        let carried = try XCTUnwrap((next.list()["instances"] as? [[String: Any]])?.last)
+        XCTAssertTrue(carried["user"] is NSNull)
+        XCTAssertEqual(carried["expired"] as? Bool, false)
+        guard case .picker = next.launchRole else { return XCTFail("a session came along") }
     }
 
     func testAddsOnlyAnAddressWhoseAnonymousStatusIsRefused() async throws {
@@ -318,8 +337,77 @@ final class InstanceHostTests: XCTestCase {
         XCTAssertEqual(outcome, "failed")
         // Both the new session and the one the failed write dropped.
         XCTAssertEqual(instance.revoked.suffix(2), ["token-unkept", "token-kept"])
+        // The app forgets what the user of the dropped session chose.
+        XCTAssertTrue(delegate.log.contains("replaced \(Self.origin)"))
+        XCTAssertFalse(host.anySignedIn)
         XCTAssertTrue(delegate.started.isEmpty)
         XCTAssertEqual(host.launchRole, .picker)
+    }
+
+    /// What the last user chose goes with the session at once, whatever
+    /// becomes of the sign-in that dropped it.
+    func testSaysThatASessionIsGoneThoughTheSignInThatDroppedItIsCancelled() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        storage.refusesTokens = true
+        let delegate = try XCTUnwrap(delegate)
+        let replaced = "replaced \(Self.origin)"
+        delegate.log = []
+        var saidByThen: [Bool] = []
+        instance.onRevoke = {
+            DispatchQueue.main.sync {
+                MainActor.assumeIsolated {
+                    saidByThen.append(delegate.log.contains(replaced))
+                    host.cancelSignIn()
+                }
+            }
+        }
+        instance.polls = [json(200, ["access_token": "token-2"])]
+        _ = await host.beginSignIn(Self.origin)
+        await host.settled()
+        XCTAssertEqual(delegate.ended.count, 1, "the cancelled sign-in ends without a word")
+        XCTAssertEqual(instance.revoked, ["token-2", "token-1"])
+        XCTAssertEqual(saidByThen, [true, true])
+        XCTAssertFalse(host.anySignedIn)
+    }
+
+    /// What the last user chose is kept while someone is signed in.
+    func testKnowsWhetherAnySavedInstanceIsSignedIn() async throws {
+        let host = host()
+        let other = "https://other.example.test"
+        XCTAssertFalse(host.anySignedIn)
+        for (origin, token) in [(Self.origin, "token-1"), (other, "token-2")] {
+            _ = await host.add(origin)
+            instance.polls = [json(200, ["access_token": token])]
+            instance.verificationUrl = "\(origin)/cli/authorize?user_code=ABCD-EFGH"
+            _ = try await signIn(host, to: origin)
+        }
+        XCTAssertTrue(host.expire(origin: other, token: "token-2"))
+        XCTAssertTrue(host.anySignedIn)
+        await host.signOut(origin: Self.origin)
+        XCTAssertFalse(host.anySignedIn)
+    }
+
+    /// An App a widget's tap runs without a window may be refused by its own
+    /// backend: only the instance's word counts, and only of this session.
+    func testOnlyTheInstanceConfirmsARefusal() async throws {
+        let host = host()
+        _ = await host.add(Self.origin)
+        instance.polls = [json(200, ["access_token": "token-1"])]
+        _ = try await signIn(host)
+        var confirmed = await host.confirmsRefusal(origin: Self.origin, token: "token-1")
+        XCTAssertFalse(confirmed)
+        instance.statusFor["token-1"] = HTTPResponse(status: 401, body: Data("<html>Sign in to the proxy</html>".utf8))
+        confirmed = await host.confirmsRefusal(origin: Self.origin, token: "token-1")
+        XCTAssertFalse(confirmed)
+        for token in ["token-0", "token-1"] { instance.statusFor[token] = json(401, ["code": "unauthenticated"]) }
+        confirmed = await host.confirmsRefusal(origin: Self.origin, token: "token-0")
+        XCTAssertFalse(confirmed)
+        confirmed = await host.confirmsRefusal(origin: Self.origin, token: "token-1")
+        XCTAssertTrue(confirmed)
+        XCTAssertNotNil(host.session(for: Self.origin))
     }
 
     func testASessionTheInstanceRefusedSendsThePickerAndRemovalSignsOut() async throws {

@@ -41,6 +41,8 @@ public enum PushPermission: String, Sendable {
 public protocol PushPlatform: AnyObject {
     /// `sandbox` or `production`: the APNs environment the token is for.
     var environment: String { get }
+    /// The app's own bundle id, which is the topic of its pushes.
+    var bundleId: String { get }
     /// The name a new registration starts with.
     func deviceName() -> String
     func permission() async -> PushPermission
@@ -64,7 +66,9 @@ public protocol PushPlatform: AnyObject {
 /// The instance's side: `NotificationService.RegisterDevice` and
 /// `UnregisterDevice`, under the device's own session.
 public protocol PushAccount: Sendable {
-    func register(_ fields: [String: Any]) async throws
+    /// The id of the App the instance limited this device to; nil for a
+    /// device that gets every App's notifications.
+    func register(_ fields: [String: Any]) async throws -> String?
     func unregister() async throws
 }
 
@@ -85,10 +89,12 @@ public struct PlatformPushAccount: PushAccount {
         self.transport = transport
     }
 
-    public func register(_ fields: [String: Any]) async throws {
+    public func register(_ fields: [String: Any]) async throws -> String? {
         let token = token
         let client = PlatformClient(origin: origin, credential: { token }, transport: transport)
-        _ = try await client.unary("hatch.platform.v1.NotificationService", "RegisterDevice", fields)
+        let answer = try await client.unary("hatch.platform.v1.NotificationService", "RegisterDevice", fields)
+        let device = (answer["destination"] as? [String: Any])?["device"] as? [String: Any]
+        return (device?["onlyApp"] as? [String: Any])?["appId"] as? String
     }
 
     public func unregister() async throws {
@@ -128,6 +134,9 @@ public enum PushSetResult: Equatable, Sendable {
 @MainActor
 public final class PushRegistrar {
     private let platform: PushPlatform
+    /// The one App this app is made for, whose notifications alone it asks
+    /// for; nil in Hatch itself.
+    private let onlyApp: String?
     private var pending: [String: Task<Void, Never>] = [:]
     /// Cancels each operation under way or waiting, per instance.
     private var cancels: [String: [UUID: () -> Void]] = [:]
@@ -144,8 +153,9 @@ public final class PushRegistrar {
     /// registration (the glance tokens) may be new to it.
     public var registered: ((_ origin: String) -> Void)?
 
-    public init(platform: PushPlatform) {
+    public init(platform: PushPlatform, onlyApp: String? = nil) {
         self.platform = platform
+        self.onlyApp = onlyApp
     }
 
     /// Runs `operation` after the ones under way for `origin`, which it
@@ -202,7 +212,7 @@ public final class PushRegistrar {
                 try platform.setRecord(record, for: origin)
                 try await register(origin, record, account: account, token: nil)
             } catch let failure as PushFailure {
-                undo(origin, record, existing: existing)
+                if !failure.settled { undo(origin, record, existing: existing) }
                 return .failed(code: failure.code, message: failure.message)
             } catch {
                 undo(origin, record, existing: existing)
@@ -294,6 +304,24 @@ public final class PushRegistrar {
     private struct PushFailure: Error {
         let code: String
         let message: String
+        /// What this device keeps is already as it has to be.
+        var settled = false
+    }
+
+    /// An instance that predates apps made for one App registered an
+    /// ordinary device, which gets every App's notifications: it is turned
+    /// off again, now or, when that fails, at the next refresh.
+    private func takeBack(_ origin: String, _ record: PushRecord, account: PushAccount) async -> PushFailure {
+        var ending = record
+        ending.disabling = true
+        platform.removeSharedKey(kid: record.kid)
+        sent[origin] = nil
+        let kept = (try? platform.setRecord(ending, for: origin)) != nil
+        if (try? await account.unregister()) != nil || !kept { platform.removeRecord(for: origin) }
+        return PushFailure(
+            code: "registration_failed",
+            message: "This Hatch instance cannot send one App's notifications alone. Update the instance.",
+            settled: true)
     }
 
     private func register(_ origin: String, _ record: PushRecord, account: PushAccount, token: String?) async throws {
@@ -311,15 +339,24 @@ public final class PushRegistrar {
             throw PushFailure(code: "registration_failed", message: "The system gave an invalid push token.")
         }
         let name = String(platform.deviceName().prefix(80))
+        var fields: [String: Any] = [
+            "name": name.isEmpty ? "iPhone" : name, "platform": "ios", "apnsToken": hex,
+            "apnsEnvironment": platform.environment, "apnsTopic": platform.bundleId, "e2eKeyId": record.kid,
+            "e2eKey": Self.base64url(record.key),
+        ]
+        fields["appId"] = onlyApp
+        let limitedTo: String?
         do {
-            try await account.register([
-                "name": name.isEmpty ? "iPhone" : name, "platform": "ios", "apnsToken": hex,
-                "apnsEnvironment": platform.environment, "e2eKeyId": record.kid,
-                "e2eKey": Self.base64url(record.key),
-            ])
+            limitedTo = try await account.register(fields)
+        } catch let error as PlatformError where onlyApp != nil && error.fromPlatform && error.code == "not_found" {
+            // The App is gone from the instance: nothing will ever be sent
+            // here, and no later launch asks again.
+            forget(origin, record)
+            throw PushFailure(code: "registration_failed", message: error.message, settled: true)
         } catch {
             throw PushFailure(code: "registration_failed", message: String(describing: error))
         }
+        guard limitedTo == onlyApp else { throw await takeBack(origin, record, account: account) }
         sent[origin] = "\(record.kid) \(hex)"
         registered?(origin)
     }

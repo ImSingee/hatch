@@ -9,13 +9,12 @@ import {
   untracked,
 } from 'nsh';
 import type { JSX, ListRef } from 'nsh';
-import { TextView } from 'nsh/base';
 import { Each, If } from '../core/control';
 import { byLook, mobileLook } from '../core/env';
 import { CHAT_FOLLOW_THRESHOLD } from '../core/metrics';
 import { heldLoad } from '../display/List';
 import { Spinner } from '../display/Spinner';
-import { readableMarkdown } from '../markdown';
+import { ChatMarkdown } from './Markdown';
 import { mentionText, splitMentions } from './mentions';
 import type { ComposerMention } from './mentions';
 
@@ -320,11 +319,11 @@ export function ChatMessage(props: ChatMessageProps): JSX.Element {
       when={props.role === 'user'}
       else={
         <View class="self-stretch items-start gap-2">
-          <TextView
+          <ChatMarkdown
             class="self-stretch"
-            markdown={readableMarkdown(props.text)}
-            options={{ streaming: props.streaming === true }}
-            classes={{ root: REPLY.root }}
+            markdown={props.text}
+            root={REPLY.root}
+            streaming={props.streaming === true}
             selectable
             streamingCaret={
               props.streaming ? (
@@ -334,7 +333,7 @@ export function ChatMessage(props: ChatMessageProps): JSX.Element {
                 />
               ) : undefined
             }
-            onLinkPress={(event) => props.onLinkPress?.(event.url)}
+            onLinkPress={(url) => props.onLinkPress?.(url)}
           />
           {props.children}
           <Meta text={props.meta} />
@@ -342,28 +341,31 @@ export function ChatMessage(props: ChatMessageProps): JSX.Element {
       }
     >
       <View class="self-stretch items-end gap-2">
-        <View class={`max-w-[80%] ${BUBBLE.shape}`} selectable>
-          <Text class={BUBBLE.text}>
-            <If when={(props.mentions?.length ?? 0) > 0} else={props.text}>
-              <Each
-                of={splitMentions(props.text, props.mentions ?? [])}
-                // A changed piece is another row: a row reads its own once.
-                key={(piece, index) => JSON.stringify([index, piece])}
-              >
-                {(piece) => {
-                  const part = piece();
-                  return typeof part === 'string' ? (
-                    part
-                  ) : (
-                    <Text class="font-heading underline">
-                      {mentionText(part)}
-                    </Text>
-                  );
-                }}
-              </Each>
-            </If>
-          </Text>
-        </View>
+        {/* No empty bubble over a message of pictures or files alone. */}
+        <If when={props.text !== ''}>
+          <View class={`max-w-[80%] ${BUBBLE.shape}`} selectable>
+            <Text class={BUBBLE.text}>
+              <If when={(props.mentions?.length ?? 0) > 0} else={props.text}>
+                <Each
+                  of={splitMentions(props.text, props.mentions ?? [])}
+                  // A changed piece is another row: a row reads its own once.
+                  key={(piece, index) => JSON.stringify([index, piece])}
+                >
+                  {(piece) => {
+                    const part = piece();
+                    return typeof part === 'string' ? (
+                      part
+                    ) : (
+                      <Text class="font-heading underline">
+                        {mentionText(part)}
+                      </Text>
+                    );
+                  }}
+                </Each>
+              </If>
+            </Text>
+          </View>
+        </If>
         {props.children}
         <Meta text={props.meta} />
       </View>

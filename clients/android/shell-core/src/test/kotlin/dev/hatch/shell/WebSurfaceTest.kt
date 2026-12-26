@@ -26,6 +26,55 @@ class WebSurfaceTest {
         }
 
     @Test
+    fun aPageSavesItsOwnFilesAndTheInstances() {
+        val page = surface()
+        for (saved in
+            listOf("blob:$origin/1f0e", "blob:null/1f0e", "data:text/csv,a%2Cb", "$origin/app/notes/embed/report.csv", "$origin/api/agent/attachments/at_1")) {
+            assertEquals(Decision.Download, page.decideDownload(saved), saved)
+        }
+        for (blocked in
+            listOf(
+                "blob:https://elsewhere.example/1f0e",
+                "file:///etc/passwd",
+                "javascript:alert(1)",
+                origin + WebHandoff.CONSUME_PATH,
+                "$origin/api/auth/%2568andoffs/complete",
+                "$origin/%25252525252568",
+            )) {
+            assertEquals(Decision.Block, page.decideDownload(blocked), blocked)
+        }
+        assertEquals(Decision.External("https://elsewhere.example/a.zip"), page.decideDownload("https://elsewhere.example/a.zip"))
+        assertEquals(Decision.Block, surface(ready = false).decideDownload("blob:$origin/1f0e"))
+    }
+
+    /** `<a href="/api/app/…">` without `download`: the host asks whether it is a file, and the page stays. */
+    @Test
+    fun aLinkToTheAppsBackendMayBeAFile() {
+        val page = surface()
+        val file = "$origin/api/app/a1/app/export"
+        for (type in listOf(NavigationType.Click, NavigationType.Other)) assertEquals(Decision.Download, page.decideLoad(file, true, type))
+        // A new window always leaves for the browser, a webhook's page among them.
+        for (address in listOf(file, "$origin/api/app/a1/hook/page")) assertEquals(Decision.External(address), page.decideNewWindow(address))
+        for (blocked in listOf("/api/auth/x", "/api/app/../auth/x")) {
+            assertEquals(Decision.Block, page.decideLoad(origin + blocked, true, NavigationType.Click), blocked)
+        }
+        assertEquals(Decision.Block, surface(ready = false).decideLoad(file, true, NavigationType.Click))
+        // An address the page only wrote for itself loads nothing.
+        assertEquals(Decision.Block, page.decideLanded(file))
+    }
+
+    @Test
+    fun aPageOfTheInstanceSavesFilesOfItsPagesOnly() {
+        val page = WebSurface(origin, WebSurface.Scope.Pages, ticket, "$origin/api/auth/handoffs/complete").also { it.signedIn = true; it.ready = true }
+        for (saved in listOf("$origin/api/app/a1/download?mode=source", "blob:$origin/1f0e", "$origin/settings")) {
+            assertEquals(Decision.Download, page.decideDownload(saved), saved)
+        }
+        for (blocked in listOf("/api/rpc/x", "/dashboard", "/api/app/a1%2Fdownload")) {
+            assertEquals(Decision.Block, page.decideDownload(origin + blocked), blocked)
+        }
+    }
+
+    @Test
     fun takesOnlyTheInstancesOwnFreshHandoff() {
         val origin = "https://hatch.example.test"
 
@@ -97,8 +146,22 @@ class WebSurfaceTest {
         assertEquals(Decision.Load, app.decideLoad("$origin/app/notes/embed/a/../b", true, NavigationType.Click))
         assertEquals(Decision.Load, app.decideLoad("$origin/app//notes/./embed/x", true, NavigationType.Click))
         assertEquals(Decision.Expired, app.decideLoad("$origin/app/notes/embed/%2e%2e/%2e%2e/%2e%2e/login", true, NavigationType.Click))
-        for (page in listOf("$origin/app/reading#/books/7", "$origin/agent/s1", "$origin/api/rpc", "$origin/dashboard")) {
-            assertEquals(Decision.Block, app.decideLoad(page, true, NavigationType.Click), page)
+        // Another page of the instance opens in the app when the user follows
+        // its link; a page that sends itself there stays.
+        val pages =
+            mapOf(
+                "/app/reading#/books/7" to "hatch:app/reading#/books/7",
+                "/agent/s1" to "hatch:agent/s1",
+                "/dashboard" to "hatch:dashboard",
+                "/settings/members?tab=2#top" to "hatch:/settings/members?tab=2#top",
+            )
+        for ((page, link) in pages) {
+            assertEquals(Decision.Link(link), app.decideLoad(origin + page, true, NavigationType.Click), page)
+            assertEquals(Decision.Block, app.decideLoad(origin + page, true, NavigationType.Other), page)
+            assertEquals(Decision.Block, surface(signedIn = false).decideLoad(origin + page, true, NavigationType.Click), page)
+        }
+        for (page in listOf("/api/rpc", "/cli/login", "/settings?t=$ticket")) {
+            assertEquals(Decision.Block, app.decideLoad(origin + page, true, NavigationType.Click), page)
         }
         assertEquals(Decision.Expired, app.decideLoad("$origin/login", true, NavigationType.Click))
         // Another origin, or one with credentials, is not the instance.
@@ -111,12 +174,24 @@ class WebSurfaceTest {
         assertEquals(Decision.Load, app.decideLanded("https://elsewhere.example/"))
     }
 
+    /** Only a page the user sees, or one that opens for them, leads away. */
+    @Test
+    fun aPageOffScreenLeadsNowhere() {
+        val app = WebSurface.Scope.App("/app/notes/embed/")
+        for ((scope, ready, leads) in
+            listOf(Triple(app, true, false), Triple(app, false, false), Triple(WebSurface.Scope.Pages, true, false), Triple(WebSurface.Scope.Pages, false, true))) {
+            val view = WebSurface(origin, scope, ticket, "$origin/api/auth/handoffs/complete").also { it.signedIn = true; it.ready = ready }
+            assertEquals(leads, view.leadsAway(isOnScreen = false), "$scope $ready")
+            assertTrue(view.leadsAway(isOnScreen = true))
+        }
+    }
+
     /** A `hatch:` link the page follows opens in the app (`link.open`), never through the system and back. */
     @Test
     fun opensHatchLinksInTheApp() {
         val app = surface()
         // The link grammar decides, not java.net.URI's: these are links (the shared vectors) it refuses.
-        val links = listOf("hatch://app/reading?instance=other.example#/books", "HATCH://agent/s1", "hatch://app/demo##section", "hatch:", "hatch://")
+        val links = listOf("hatch://app/reading?instance=other.example#/books", "HATCH://agent/s1", "hatch://settings/members?tab=2", "hatch://app/demo##section", "hatch:", "hatch://")
         for (link in links) {
             assertEquals(Decision.Link(link), app.decideNewWindow(link))
             assertEquals(Decision.Link(link), app.decideLoad(link, true, NavigationType.Click))
@@ -128,7 +203,7 @@ class WebSurfaceTest {
         // app has no screen for, which the system browser could not show.
         assertEquals(Decision.Block, app.decideNewWindow("hatch://agent/$ticket"))
         assertEquals(Decision.Block, app.decideNewWindow("hatch://app/demo##$ticket"))
-        for (link in listOf("hatch://settings", "hatch://app/reading/other?instance=other.example", "hatch://api/rpc")) {
+        for (link in listOf("hatch://mobile/settings", "hatch://app/reading/other?instance=other.example", "hatch://api/rpc")) {
             assertEquals(Decision.Block, app.decideNewWindow(link), link)
             assertEquals(Decision.Block, app.decideLoad(link, true, NavigationType.Click), link)
         }

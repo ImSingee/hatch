@@ -161,12 +161,16 @@ pub(super) fn chosen(wparam: WPARAM) -> bool {
     let Some((_, (command, ..))) = item else {
         return false;
     };
+    run(*command);
+    true
+}
+
+pub(super) fn run(command: MenuCommand) {
     SERVES.with_borrow(|serves| {
         if let Some(serves) = serves {
-            (serves.does)(*command);
+            (serves.does)(command);
         }
     });
-    true
 }
 
 /// Hands a message of this thread's queue on, unless it is a shortcut. The

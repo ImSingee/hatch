@@ -18,15 +18,15 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Instant;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
 use super::bridge::{
-    AppScope, Bridge, BridgeShell, THEME_EVENT, UPDATE_EVENT, VISIBILITY_EVENT,
+    AppScope, Bridge, BridgeShell, Navigated, THEME_EVENT, UPDATE_EVENT, VISIBILITY_EVENT,
     WIDGET_REFRESH_EVENT, WIDGET_UNITS_EVENT, WidgetReport,
 };
 use super::fullscreen::{Entered, Refused};
 use super::ledger::{LIMIT, RunLedger};
-use super::packages::{AppPackages, InUse, InstanceAppSource, Opened, describe};
+use super::packages::{AppPackages, InUse, InstanceAppSource, Opened, RunningPackage, describe};
 use super::web::{Scope, WebHandoff, app_page};
 use super::{
     AppDescription, OpenFailure, OpenRequest, Runtime, WidgetOpen, WidgetUnits, catalog, data,
@@ -282,12 +282,17 @@ struct Running {
     runtime: Runtime,
     /// A native session's package assets, kept while it runs.
     _assets: Option<InUse>,
-    /// The live build a native session runs.
+    /// The package a native session runs, and its build.
+    package: Option<RunningPackage>,
     build: Option<u64>,
+    /// While it is there, so is the session, to its bridge.
+    alive: Option<watch::Sender<()>>,
     /// False until its start ended well.
     started: bool,
     /// The UI showed it: it drops a page the user left while it opened.
     attached: bool,
+    /// The user saw it, now or before.
+    shown: bool,
     /// Where the user is in a page of the instance, once it shows.
     at: Option<String>,
     /// Whether an open App takes the actions of its menu bar item.
@@ -452,6 +457,8 @@ impl AppSessions {
         });
         runtime.spawn(Self::read_background_minutes(Arc::downgrade(&sessions)));
         runtime.spawn(Self::stop_waiting(Arc::downgrade(&sessions)));
+        let revocations = sessions.packages.revocations();
+        runtime.spawn(Self::end_revoked(Arc::downgrade(&sessions), revocations));
         sessions
     }
 
@@ -635,7 +642,7 @@ impl AppSessions {
         name: Option<String>,
         purpose: Purpose<'_>,
     ) -> Result<String, OpenFailure> {
-        let live = opened.app;
+        let live = opened.app.clone();
         let deployment = live.deployment_id.clone().unwrap_or_default();
         let scope = AppScope::new(&live.app_id, &deployment, live.native_grants.clone())
             .ok_or_else(|| OpenFailure::new(OpenFailure::NOT_FOUND, "Not a plain App id."))?
@@ -651,15 +658,29 @@ impl AppSessions {
             calls.extend([catalog::FULLSCREEN_ENTER, catalog::FULLSCREEN_EXIT]);
         }
         let build = opened.loaded.app.build;
-        let native = Some((build, opened.in_use));
-        let session = self.reserve(runs, Runtime::Native, native)?;
+        let session = self.reserve(runs, Runtime::Native, Some(&opened))?;
         let _starting = Starting(self);
+        // What came before the session was listed did not find it
+        // (`end_revoked`).
+        if *self.packages.revocations().borrow() != opened.revocations
+            && self.revoked(opened.running).await
+        {
+            self.close(&session);
+            return Err(OpenFailure::new(
+                OpenFailure::PACKAGE_UNAVAILABLE,
+                "The App's package was revoked as it opened.",
+            ));
+        }
         let shell: Arc<dyn BridgeShell> = Arc::new(SessionShell {
             sessions: Arc::downgrade(self),
             session: session.clone(),
             app_id: live.app_id.clone(),
             build,
         });
+        let (alive, ends) = watch::channel(());
+        if let Some(running) = self.state().running.get_mut(&session) {
+            running.alive = Some(alive);
+        }
         let bridge = Bridge::new(
             scope,
             self.account.origin.clone(),
@@ -667,6 +688,7 @@ impl AppSessions {
             self.instances.http(&self.account.origin).clone(),
             self.runtime.clone(),
             shell,
+            ends,
         );
         let mut params = Map::new();
         params.insert("platform".into(), json!(self.account.platform));
@@ -803,7 +825,7 @@ impl AppSessions {
         &self,
         runs: &Runs,
         runtime: Runtime,
-        native: Option<(u64, InUse)>,
+        native: Option<&Opened>,
     ) -> Result<String, OpenFailure> {
         let mut state = self.state();
         if self.is_ended() {
@@ -812,16 +834,18 @@ impl AppSessions {
         state.next += 1;
         let session = format!("s{}-{}", state.next, random_suffix());
         state.starts += 1;
-        let (build, assets) = native.unzip();
         state.running.insert(
             session.clone(),
             Running {
                 runs: runs.clone(),
                 runtime,
-                _assets: assets,
-                build,
+                _assets: native.map(|opened| opened.in_use.clone()),
+                package: native.map(|opened| opened.running.clone()),
+                build: native.map(|opened| opened.loaded.app.build),
+                alive: None,
                 started: false,
                 attached: false,
+                shown: false,
                 at: None,
                 answers: false,
                 waits: HashMap::new(),
@@ -1010,13 +1034,21 @@ impl AppSessions {
 
     // ---- the host's and the platform's ----
 
-    /// The host ends `session` for `reason`, and tells the UI.
+    /// The host ends `session` for `reason`, and tells the UI. Of one that
+    /// is still starting the UI knows nothing: its open fails.
     pub fn end(&self, session: &str, reason: Ended) {
-        let removed = self.state().remove(session);
-        match removed {
-            // The UI never heard of it.
-            Some(Runs::Action(_)) => self.runner.stop(session),
-            Some(_) => self.tell_ended(session, reason),
+        let told = {
+            let mut state = self.state();
+            let told = state.running.get(session).map(|running| {
+                // Nor does it know of an action's engine.
+                running.started && !matches!(running.runs, Runs::Action(_))
+            });
+            state.remove(session);
+            told
+        };
+        match told {
+            Some(true) => self.tell_ended(session, reason),
+            Some(false) => self.runner.stop(session),
             None => {}
         }
     }
@@ -1087,6 +1119,13 @@ impl AppSessions {
                 .filter(|(id, _)| sessions.contains(*id) != state.visible.contains(*id))
                 .map(|(id, _)| (id.clone(), sessions.contains(id)))
                 .collect();
+            for (_, seen) in state
+                .running
+                .iter_mut()
+                .filter(|(id, _)| sessions.contains(*id))
+            {
+                seen.shown = true;
+            }
             state.visible = sessions.clone();
             changed
         };
@@ -1129,6 +1168,50 @@ impl AppSessions {
             this.state().ledger.set_background_minutes(minutes);
             this.wake.notify_one();
         }
+    }
+
+    /// Ends the sessions whose package the instance took back, each time it
+    /// takes something back, until the engine stops: a revoked package must
+    /// not keep the user's session. The UI offers to open the App again, and
+    /// that open says why it is refused, or takes the package signed again.
+    async fn end_revoked(sessions: Weak<Self>, mut revocations: watch::Receiver<u64>) {
+        while let Some(this) = sessions.upgrade() {
+            let ending = this.ending.notified();
+            tokio::pin!(ending);
+            ending.as_mut().enable();
+            if this.is_ended() {
+                return;
+            }
+            tokio::select! {
+                () = ending => return,
+                changed = revocations.changed() => if changed.is_err() {
+                    return;
+                }
+            }
+            let mut running: HashMap<RunningPackage, Vec<String>> = HashMap::new();
+            for (session, runs) in &this.state().running {
+                if let Some(package) = &runs.package {
+                    let sessions = running.entry(package.clone()).or_default();
+                    sessions.push(session.clone());
+                }
+            }
+            for (package, sessions) in running {
+                if this.revoked(package).await {
+                    for session in sessions {
+                        this.end(&session, Ended::Closed);
+                    }
+                }
+            }
+        }
+    }
+
+    /// [`AppPackages::revoked`], off the async threads.
+    async fn revoked(&self, package: RunningPackage) -> bool {
+        let packages = self.packages.clone();
+        let checked = self
+            .runtime
+            .spawn_blocking(move || packages.revoked(&package));
+        checked.await.unwrap_or(true)
     }
 
     /// Ends the sessions that waited off screen for the background minutes,
@@ -1175,16 +1258,15 @@ struct SessionShell {
 
 impl SessionShell {
     /// Runs `tell` while the session is listed, whether or not its open has
-    /// answered yet; `false` once it ended.
-    fn tell(&self, tell: impl FnOnce(&AppSessions)) -> bool {
+    /// answered yet.
+    fn tell(&self, tell: impl FnOnce(&AppSessions)) {
         let Some(sessions) = self.sessions.upgrade() else {
-            return false;
+            return;
         };
         let listed = sessions.state().running.contains_key(&self.session);
         if listed {
             tell(&sessions);
         }
-        listed
     }
 }
 
@@ -1202,15 +1284,26 @@ impl BridgeShell for SessionShell {
         }
     }
 
-    fn navigate(&self, slug: &str, route: &str) -> bool {
-        let unseen = |sessions: &Arc<AppSessions>| {
-            let state = sessions.state();
-            let running = state.running.get(&self.session);
-            running.is_some_and(|running| matches!(running.runs, Runs::Action(_)))
+    /// An App the user does not see would pull them out of what they do, so
+    /// it is refused; one that was not shown yet may, as when it moves on at
+    /// once: they just opened it. A widget has no such start.
+    fn navigate(&self, slug: &str, route: &str) -> Navigated {
+        let Some(sessions) = self.sessions.upgrade() else {
+            return Navigated::Ended;
         };
-        // The user pressed an action, and stays where they are.
-        !self.sessions.upgrade().as_ref().is_some_and(unseen)
-            && self.tell(|sessions| sessions.events.navigate(&self.session, slug, route))
+        let leads = {
+            let state = sessions.state();
+            let Some(running) = state.running.get(&self.session) else {
+                return Navigated::Ended;
+            };
+            let opening = !running.shown && matches!(running.runs, Runs::App(_));
+            opening || state.visible.contains(&self.session)
+        };
+        if !leads {
+            return Navigated::NotInFront;
+        }
+        sessions.events.navigate(&self.session, slug, route);
+        Navigated::Opened
     }
 
     fn action_done(&self, request_id: &str, ok: bool) -> bool {
@@ -1487,6 +1580,7 @@ mod tests {
                     app_id: app.into(),
                     build: 1,
                 }),
+                watch::channel(()).1,
             );
             let (tx, rx) = mpsc::channel();
             bridge.call(
@@ -1855,6 +1949,101 @@ mod tests {
         let opened = fx.widget("notes", "more");
         fx.start_native();
         session(answer(&opened));
+    }
+
+    /// A list that names a package ends the App and the widgets that run
+    /// it, and no other, as soon as another App's open brings it.
+    #[test]
+    fn a_revoked_package_ends_the_sessions_that_run_it() {
+        let fx = fixture();
+        let keys = crate::trust::tests::Keys::new();
+        let session = |answer: Value| answer["sessionId"].as_str().expect("runs").to_owned();
+        let trust = |sequence, named: &[&str]| {
+            let root = &keys.trust(None).roots[0];
+            let list = keys.revoke(sequence, named).to_json();
+            let trust = json!({ "trust": {
+                "initialized": true,
+                "roots": [{ "keyId": root.key_id, "publicKey": root.public_key }],
+                "revocations": { "signed": list },
+            } });
+            fx.stub.route(
+                "POST /api/rpc/hatch.platform.v1.AppService/GetAppRuntimeTrust",
+                Answer::json(200, trust),
+            );
+        };
+        let ask = |id: &str| fx.ask(json!({ "appId": id, "surface": "app" }));
+        // Opens it with that list in force.
+        let open = |id: &str, build, sequence, named: &[&str]| {
+            keys.serve_app(&fx.stub, id, build);
+            trust(sequence, named);
+            let opened = ask(id);
+            fx.start_native();
+            session(answer(&opened))
+        };
+        let identity = |id: &str| {
+            let file = fx._dir.path().join(format!("packages/{id}/4.nshpkg"));
+            nsh_package::identity(&std::fs::read(file).unwrap()).unwrap()
+        };
+        let closed = || fx.events.closed.lock().unwrap().clone();
+
+        let notes = open("notes", 4, 1, &[]);
+        let opened = fx.widget("notes", "p1");
+        fx.start_native();
+        let widget = session(answer(&opened));
+        let other = open("other", 4, 2, &["00"]);
+        // Two lists since, and none names it.
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(closed(), []);
+
+        // One that is starting ends unheard, and its open fails.
+        keys.serve_app(&fx.stub, "slow", 4);
+        trust(3, &[]);
+        let slow = ask("slow");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let (start, started) = loop {
+            if let Some(start) = fx.runner.natives.lock().unwrap().pop() {
+                break start;
+            }
+            assert!(Instant::now() < deadline, "nothing started");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let (first, second) = (identity("notes"), identity("slow"));
+        let third = open("third", 4, 4, &[&first, &second]);
+        while closed().len() < 2 || !fx.runner.stopped.lock().unwrap().contains(&start.session) {
+            assert!(Instant::now() < deadline, "{:?}", closed());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        started(Ok(()));
+        let refused = answer(&slow);
+        assert_eq!(
+            refused["error"]["code"],
+            OpenFailure::PACKAGE_UNAVAILABLE,
+            "{refused}"
+        );
+        let mut ended = closed();
+        ended.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut expected = [(notes, Ended::Closed), (widget, Ended::Closed)];
+        expected.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(ended, expected);
+        let mut runs = fx.sessions.sessions();
+        runs.sort();
+        let mut expected = [other, third];
+        expected.sort();
+        assert_eq!(runs, expected);
+
+        // Opened again, it runs a package the list does not name.
+        let again = open("notes", 5, 4, &[&first, &second]);
+        assert_eq!(fx.sessions.sessions().len(), 3);
+        // A dropped root takes back what it signed.
+        crate::trust::tests::Keys::new().serve_app(&fx.stub, "new", 4);
+        let opened = ask("new");
+        fx.start_native();
+        let new = session(answer(&opened));
+        while fx.sessions.sessions() != [new.clone()] {
+            assert!(Instant::now() < deadline, "{:?}", closed());
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(closed().contains(&(again, Ended::Closed)));
     }
 
     /// A widget may say it started before its open has answered: the UI

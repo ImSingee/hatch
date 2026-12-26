@@ -3,8 +3,7 @@
 Read this reference when a native App (`app.runtime: 'native'`) needs a
 device feature the web cannot give it: work in the background, a menu bar
 item, a Live Activity, audio and video or recording, full screen, home
-widgets, a home-screen shortcut, HTTP from other devices, Siri and
-Shortcuts, alarms, or health data.
+widgets, HTTP from other devices, Siri and Shortcuts, alarms, or health data.
 
 Hatch's Mobile and Desktop apps (the shells) implement each capability once,
 for every App. An App asks for a capability by declaring it; it can use the
@@ -37,7 +36,6 @@ app: {
 | `media`           | Native audio and video; `capture` records                       | `capture`: `camera`, `microphone`                                                                                                                                                         | only with capture |
 | `fullscreen`      | The App fills the screen without the shell's chrome             |                                                                                                                                                                                           | no                |
 | `widget`          | Home-screen and desktop widgets                                 |                                                                                                                                                                                           | no                |
-| `shortcut`        | A home-screen shortcut that opens the App                       |                                                                                                                                                                                           | no                |
 | `device-http`     | HTTP requests other devices make to this device                 |                                                                                                                                                                                           | yes               |
 | `siri`            | Siri and Shortcuts actions                                      |                                                                                                                                                                                           | no                |
 | `alarm`           | Alarms that ring when the device is silenced                    |                                                                                                                                                                                           | yes               |
@@ -48,13 +46,23 @@ app: {
   and `app.native` in a web App.
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
-- Hatch's native iOS app (iOS 17 and later) and its Android app offer
-  `widget` and `live-activity`, and Hatch for Mac offers `menu-bar` and
-  `fullscreen` ([below](#full-screen)); no shell offers any other capability
+- Hatch's native iOS app offers `background-task`, and `widget` and
+  `live-activity` on iOS 17 and later. Its Android app offers `widget`,
+  `live-activity` and `alarm`, and Hatch for Mac offers `menu-bar` and
+  `fullscreen` ([below](#full-screen)). No shell offers any other capability
   yet. Declare one only when the user asks for it, and build the App so it
   works without it (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
   [Home-screen widgets, Live Activities and the menu bar](glance.md).
+- `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
+- `background-task` is for work that lives on the device: sending what was
+  saved offline, or fetching ahead. The phone decides when it runs. Work that
+  can run on the server belongs in an App task:
+  [Background tasks on the device](background-tasks.md).
+
+An icon on a phone's home screen that opens the App is no capability and needs
+nothing from the App: any App with a UI can have one. Run
+`hatch app shortcut enable <app>` and give the user the address it prints.
 
 ## Granting
 
@@ -107,9 +115,13 @@ if (await native.supports('health')) {
 
 Sensitive capabilities (see the table) have a second gate: the first time the
 App uses one on a device, the shell asks that device's user, naming the App.
-The answer stays on the device, per App and signed-in account (signing out
-removes it), and the user can revoke it in the shell's settings. A refusal makes the call fail; ask again only when the user
-acts again. The platform grant and the device consent are separate: neither
+A yes stays on the device, per App and signed-in account (signing out
+removes it). A refusal makes the call fail with `not_consented`, and that run
+of the App is not asked again: only one that starts anew is, after the user
+closed or reloaded the App, not when they come back to one that still runs.
+The user is asked only while the App is on screen, so make the first call
+when they do something that needs it; a Desk widget fails with
+`not_in_front` until they allowed it in the App. The platform grant and the device consent are separate: neither
 replaces the other, and you cannot grant consent from the CLI.
 
 ## Full screen

@@ -113,6 +113,17 @@ impl Applied {
         };
         self.signed == other.signed && keys(self) == keys(other)
     }
+
+    /// Whether `self` may refuse a package that `before` took: it has a
+    /// newer list, or lacks a root.
+    pub fn revokes_since(&self, before: &Self) -> bool {
+        let sequence = |applied: &Self| {
+            let contents = applied.revocations.as_ref()?.contents().ok()?;
+            Some(contents.0)
+        };
+        sequence(self) > sequence(before)
+            || before.roots.iter().any(|root| !self.roots.contains(root))
+    }
 }
 
 /// An instance's trust store, kept in a directory of its own, with the
@@ -277,6 +288,15 @@ impl InstanceTrust {
                 Unverified::Failed(why)
             }
         })
+    }
+
+    /// The package in `bytes` if the store takes it still, whatever builds
+    /// it accepted since: for one that runs. Nothing is written.
+    pub fn takes_still(&self, bytes: &[u8]) -> Result<nsh_package::VerifiedPackage, Unverified> {
+        let (store, _copy) = self.store(false)?;
+        store
+            .verify(bytes, nsh_engine::BYTECODE_VERSION)
+            .map_err(|why| Unverified::Refused(why.to_string()))
     }
 
     /// Records the build of a package [`InstanceTrust::verify`] passed:

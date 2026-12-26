@@ -19,6 +19,7 @@ import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.PlatformUiGrant
 import dev.hatch.app.core.StrictJson
 import dev.hatch.app.core.UrlConnectionTransport
+import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.WaitingAlert
 import dev.hatch.shell.WidgetWebDataOwner
 import dev.hatch.shell.AnnouncementClient
@@ -45,6 +46,7 @@ import dev.hatch.shell.PlatformUiPackages
 import dev.hatch.shell.PlatformUiRefresh
 import dev.hatch.shell.RefreshSchedule
 import dev.hatch.shell.Role
+import dev.hatch.shell.RunningPackage
 import dev.hatch.shell.ShellServices
 import dev.hatch.shell.SystemClock
 import java.io.File
@@ -108,10 +110,28 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     /** The Apps' home-screen widgets and Live Activities, of every instance. */
     val glances = Glances(app, this)
+
+    /** The Apps' alarms, of every instance, and what the device's user lets the Apps use. */
+    val alarms = Alarms(app, this)
+    val questions = ConsentQuestions(this)
     private val localNetwork = LocalNetwork()
     private val main = Handler(Looper.getMainLooper())
 
     private var screen: ShellActivity? = null
+
+    /** What the user downloads. */
+    val downloads =
+        Downloads(app, File(app.cacheDir, "downloads"), scope, network, { screen }) { name, why ->
+            alert { activity ->
+                AlertDialog.Builder(activity)
+                    .setTitle(
+                        name?.let { HostText.get(activity, R.string.could_not_download_named, it) }
+                            ?: HostText.get(activity, R.string.could_not_download)
+                    )
+                    .setMessage(why)
+                    .setPositiveButton(HostText.get(activity, R.string.ok), null)
+            }
+        }
     private var engine: PlatformEngine? = null
 
     /** The engine the shell runs, or starts once a screen is back. */
@@ -189,6 +209,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
                 override fun onStart(owner: LifecycleOwner) {
                     glances.setForeground(true)
+                    alarms.inFront()
                     announcements?.setActive(true)
                     if (launched) enteredForeground() else launched = true
                 }
@@ -255,6 +276,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         if (screen !== activity) return
         stopEngine(keepSignIn = true)
         localNetwork.detach(activity)
+        downloads.detached()
         // A question over this screen went with it.
         glances.ask.answered(seen = false)
         screen = null
@@ -386,15 +408,29 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             }
         }
 
-    /** An App's call was refused the session's [token]: the session ended, and the picker starts. */
+    /**
+     * An App's call or open, or a download, was refused the session's [token]
+     * with HTTP 401. An App's backend or a reverse proxy may have said it, so
+     * [origin] is asked whether the session ended: by the platform UI that
+     * shows it, or from here for an App a widget's tap runs without one.
+     */
     fun appsUnauthorized(origin: String, token: String) {
-        if ((engine?.role as? Role.SignedIn)?.origin != origin) return
-        sessionRefused(origin, token)
+        val engine = engine
+        if (engine != null && (engine.role as? Role.SignedIn)?.origin == origin) return engine.host.refused(token)
+        scope.launch { if (instances.confirmsRefusal(origin, token)) sessionRefused(origin, token) }
     }
 
     /** The instance refused the session's [token]: it ended, and the picker replaces an engine that showed it. */
     fun sessionRefused(origin: String, token: String) {
         if (instances.expire(origin, token) && (engine?.role as? Role.SignedIn)?.origin == origin) startEngine(Role.Picker)
+    }
+
+    /** Ends the running Apps of [origin] whose release key was revoked, on screen or for a widget's tap. */
+    private fun endRevokedApps(origin: String, revocations: String?) {
+        val revoked: suspend (RunningPackage) -> Boolean = { appPackages(origin).revoked(it, revocations) }
+        scope.launch { glances.headless.endRevoked(origin, revoked) }
+        val apps = engine?.takeIf { (it.role as? Role.SignedIn)?.origin == origin }?.apps ?: return
+        scope.launch { apps.endRevoked(revoked) }
     }
 
     /** The instance's one trust store. */
@@ -403,6 +439,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             InstanceTrust(
                 BuiltInPlatformUi.instanceFiles(app, origin),
                 scratch = File(app.cacheDir, "trust-scratch"),
+                revoking = { revocations -> endRevokedApps(origin, revocations) },
                 makeStore = ::NshStore,
             )
         }
@@ -421,10 +458,13 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         if (role !is Role.SignedIn) {
             // No widget runs now: what those of an account signed out of, removed or expired kept goes.
             scope.launch { widgetData.sweep(::signedInUser) }
+            forgetLanguage()
         }
         val screen = screen ?: return
         if (role !is Role.SignedIn) return run(role, screen, PlatformUiChoice.BuiltIn)
         glances.syncSoon()
+        // Another account's alarms on this instance end with this one's sign-in.
+        signedInUser(role.origin)?.let { user -> scope.launch { alarms.host.signedOut(role.origin, except = user) } }
         scope.launch {
             if (localNetwork.mayAsk) localNetwork.allow(role.origin)
             if (start != starts || this@Shell.screen !== screen) return@launch
@@ -447,6 +487,14 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         }
     }
 
+    /**
+     * The language the last user chose is kept while someone is signed in to
+     * a saved instance; the next user's screens follow the device.
+     */
+    private fun forgetLanguage() {
+        if (!instances.anySignedIn) HostText.language = null
+    }
+
     private fun signedInUser(origin: String): String? = instances.session(origin)?.second?.id
 
     private fun stopEngine(keepSignIn: Boolean = false) {
@@ -454,9 +502,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         schedule = null
         engine?.stop(keepSignIn)
         engine = null
-        // The next engine shows neither until it read them.
+        // The next engine is light until it read a dark theme.
         screen?.setDark(false)
-        HostText.language = null
     }
 
     private fun run(role: Role, screen: ShellActivity, choice: PlatformUiChoice) {
@@ -575,13 +622,19 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     }
 
     override fun signInEnded(attemptId: String, outcome: String) {
+        // One that failed may have dropped the session it was to replace.
+        forgetLanguage()
         engine?.host?.signInEnded(attemptId, outcome)
     }
 
+    override fun signedOut(origin: String) = forgetLanguage()
+
     override suspend fun willSignOut(origin: String, token: String?) {
         opens.drop(origin)
+        downloads.stopAll(origin)
         // Here too: [appsSignedOut] does not run where the start of the sign-out could not be saved.
         glances.headless.stop(origin)
+        alarms.host.signedOut(origin)
         try {
             glances.host.signedOut(origin)
         } catch (error: IOException) {
@@ -601,11 +654,14 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     }
 
     override fun expired(origin: String) {
+        forgetLanguage()
         opens.drop(origin)
+        downloads.stopAll(origin)
         glances.expired(origin)
     }
 
     override suspend fun removed(origin: String) {
+        downloads.stopAll(origin)
         // A check or App load under way is given up first, so nothing writes the files back.
         glances.headless.stop(origin)
         packages?.remove(origin)
@@ -636,12 +692,26 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         }
     }
 
+    override fun download(url: String, origin: String, token: String): Boolean =
+        downloads.start(origin, refused = { appsUnauthorized(origin, token) }) { directory ->
+            // The session goes to the file's own address only: a redirect is an answer that is no file.
+            downloads.get(url, directory, headers = { address -> if (address == url) mapOf("Authorization" to "Bearer $token") else null })
+        }
+
     override fun showLicenses(): Boolean {
         val screen = screen ?: return false
         if (NoticesActivity.load(screen) == null) return false
         screen.startActivity(Intent(screen, NoticesActivity::class.java))
         return true
     }
+
+    override suspend fun consents(account: DeviceAccount) = alarms.standing.consents(account)
+
+    override suspend fun withdraw(account: DeviceAccount, appId: String, capability: String) =
+        alarms.standing.withdraw(account, appId, capability)
+
+    override val language: String?
+        get() = HostText.language
 
     override fun languageChanged(language: String?) {
         HostText.language = language
@@ -654,6 +724,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     override suspend fun appsSignedOut(origin: String) {
         // An App running for a widget's tap ends like those on screen.
         glances.headless.stop(origin)
+        // While their record is where they look for it.
+        alarms.host.signedOut(origin)
         val apps = BuiltInPlatformUi.apps(app, origin)
         // One rename while the session is still kept; the deletion, which can take long, comes after.
         val moved =

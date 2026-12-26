@@ -20,7 +20,6 @@ object NativeCapabilities {
         "media",
         "fullscreen",
         "widget",
-        "shortcut",
         "device-http",
         "siri",
         "alarm",
@@ -132,6 +131,10 @@ class NativeGrants(grants: List<NativeGrant>) {
  */
 interface NativeCapabilityHandler {
     val methods: Set<String>
+
+    /** Those of a sensitive capability that need no consent: they use nothing sensitive, or end it. */
+    val withoutConsent: Set<String>
+        get() = emptySet()
 
     /** Answers `method` with `args` for the App in `scope`; blocks like every bridge call. */
     fun call(method: String, args: Map<*, *>, scope: AppScope): Map<String, Any?>

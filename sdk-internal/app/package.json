@@ -59,6 +59,10 @@
       "types": "./dist/native-rpc.d.ts",
       "default": "./dist/native-rpc.js"
     },
+    "./native/alarm": {
+      "types": "./dist/native-alarm.d.ts",
+      "default": "./dist/native-alarm.js"
+    },
     "./native/fullscreen": {
       "types": "./dist/native-fullscreen.d.ts",
       "default": "./dist/native-fullscreen.js"

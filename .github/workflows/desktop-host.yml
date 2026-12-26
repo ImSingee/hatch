@@ -119,6 +119,11 @@ jobs:
       - name: Build the built-in platform UI
         run: pnpm desktop:platform-ui
 
+      - name: Build the widget the tests show (Windows)
+        if: runner.os == 'Windows'
+        run: node_modules/.bin/tsx clients/desktop/scripts/build-test-widget.ts
+        shell: bash
+
       - name: Format
         working-directory: clients/desktop
         run: cargo fmt --all --check
@@ -239,7 +244,7 @@ jobs:
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'installer'
           clients\desktop\scripts\bundle-windows.ps1 -Release -Out $out
-          clients\desktop\scripts\test-installer-windows.ps1 -App (Join-Path $out 'Hatch') -Out $out
+          clients\desktop\scripts\test-installer-windows.ps1 -App (Join-Path $out 'Hatch') -Out $out -WithoutWebView
 
       # Laid out as an installed app, with a key made for this run: the app
       # itself says whether it would find its updates.

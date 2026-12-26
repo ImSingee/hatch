@@ -186,6 +186,28 @@ test('a disabled composer neither stops nor removes attachments', async () => {
   expect(app.enabled('label:Remove map.png')).toBe(false);
 });
 
+test('a failed attachment comes into view and says all of why', async () => {
+  const app = await open('./strip.tsx', { width: 360, height: 700 });
+  const shown = (name: string) => {
+    const chip = app.layout(`text:${name}`);
+    return Boolean(chip && chip.x >= 0 && chip.x + chip.width <= 360);
+  };
+  await app.waitFor('text:file-0.txt');
+  expect(shown('file-5.txt')).toBe(false);
+  await app.press('Fail the last');
+  await app.waitUntil(() => shown('file-5.txt'));
+  const name = app.layout('text:file-5.txt');
+  const reason = app.layout(
+    'text:Copy this file from the network to your computer first',
+  );
+  if (!name || !reason) throw new Error('no chip');
+  // On more lines than one, inside the window.
+  expect(reason.height).toBeGreaterThan(name.height * 1.5);
+  expect(reason.x + reason.width).toBeLessThanOrEqual(360);
+  await app.press('Fail the first');
+  await app.waitUntil(() => shown('file-0.txt'));
+});
+
 test('ios: a swipe reveals the row actions, a press runs one', async () => {
   const app = await open('./rows.tsx', { platform: 'ios' });
   await app.drag('label:Row 1, A row', { x: -200 });
@@ -415,6 +437,35 @@ for (const platform of ['ios', 'macos'] as const) {
     expect(viewable()).not.toContain('m39');
   });
 }
+
+test('a reply or a question the Markdown reader cannot show keeps its words', async () => {
+  const app = await open('./unreadable.tsx', { platform: 'ios' });
+  const source = '- <!-- old\n1. Update now';
+  // The reader fails on it: the reply, still streaming, and the question.
+  expect(app.texts().filter((text) => text === source)).toHaveLength(2);
+  await app.press('label:Show deep');
+  expect(app.texts().some((text) => text.endsWith('> deep'))).toBe(true);
+  // A text that turns out unreadable as it streams in shows its source soon.
+  await app.press('label:Show definition');
+  await app.waitUntil(
+    () => app.texts().filter((text) => text === source).length === 1,
+  );
+  await app.press('label:Show fails');
+  await app.waitUntil(
+    () => app.texts().filter((text) => text === source).length === 2,
+  );
+  // What is not finished may be blank for now: the start of a code block.
+  await app.press('label:Show fence');
+  await app.waitUntil(() => !app.shows('text:```'));
+  await app.press('label:Finish');
+  await app.press('label:Show comment');
+  expect(app.shows('text:<!-- only a note -->')).toBe(true);
+  await app.press('label:Show definition');
+  expect(app.shows('text:[a]: https://example.com')).toBe(true);
+  // A picture is something to show, also as the summary of a closed part.
+  await app.press('label:Show picture');
+  expect(app.texts().some((text) => text.includes('<details>'))).toBe(false);
+});
 
 test('Markdown nested past reading shows as it is written', async () => {
   const app = await open('./deep.tsx', { platform: 'ios' });

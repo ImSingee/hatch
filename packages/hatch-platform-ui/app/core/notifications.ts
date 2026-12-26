@@ -523,6 +523,24 @@ export type NotificationEvent =
     }
   | { type: 'notification.read' };
 
+/** Whether one event's data from `/api/events` may change the theme the user
+ * sees: they picked another, or someone edited a theme of the shared library.
+ * So may the `resync` each connection begins with. */
+export function changesTheme(data: string): boolean {
+  let value: unknown;
+  try {
+    value = JSON.parse(data);
+  } catch {
+    return false;
+  }
+  return (
+    record(value) &&
+    (value.type === undefined ||
+      value.type === 'theme.updated' ||
+      value.type === 'themes.updated')
+  );
+}
+
 /** The events about one notification. */
 const NOTIFICATION_EVENTS = [
   'notification.created',

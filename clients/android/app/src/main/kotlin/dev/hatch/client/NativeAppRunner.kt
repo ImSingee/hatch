@@ -12,11 +12,21 @@ import dev.hatch.app.core.AppDescription
 import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.BridgeShell
 import dev.hatch.app.core.EngineSetup
+import dev.hatch.app.core.HandOff
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostEvents
+import dev.hatch.app.core.HttpCancellation
+import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpTransport
+import dev.hatch.app.core.NativeCapabilityHandler
+import dev.hatch.app.core.NativeConsentGate
+import dev.hatch.app.core.NativeConsentPrompt
+import dev.hatch.app.core.NativeConsentStore
+import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.WidgetSurface
+import dev.hatch.app.core.cancelledBy
 import dev.hatch.shell.HostContract
+import dev.hatch.shell.RunningPackage
 import dev.hatch.shell.WidgetReport
 import dev.hatch.shell.WidgetUnits
 import dev.hatch.shell.hostCallExecutor
@@ -45,6 +55,7 @@ fun NshView.apply(setup: EngineSetup) {
 class NativeAppRunner(
     activity: Activity,
     pkg: NshPackage,
+    override val runningPackage: RunningPackage,
     app: AppDescription,
     route: String,
     /** Set for a Desk widget's engine. */
@@ -65,11 +76,21 @@ class NativeAppRunner(
         /** The App's description now; blocks. */
         val describe: () -> AppDescription?,
         /** The App asked to open an App (`apps.navigate`); on the main thread. */
-        val navigate: (slug: String, route: String) -> Unit,
+        val navigate: (slug: String, route: String) -> OpenAppResult,
         /** What a widget engine said; on the main thread. */
         val report: (WidgetReport) -> Unit,
         /** The App's backend answered a call of an App that may show glances: it may have changed one. Off the main thread. */
         val glancesChanged: () -> Unit,
+        /** The capabilities the device answers itself, and its user's say over the sensitive ones. */
+        val device: Device,
+    )
+
+    /** What one run of an App may use of the device. */
+    class Device(
+        val offered: Set<String>,
+        val questions: (onScreen: () -> Boolean) -> ConsentQuestions.Run,
+        val consents: NativeConsentStore,
+        val handlers: (onScreen: () -> Boolean) -> Map<String, NativeCapabilityHandler>,
     )
 
     private val engine = NshView(activity)
@@ -83,6 +104,9 @@ class NativeAppRunner(
 
     /** `hatch.data.events` long polls, apart: they never hold up the App's other calls. */
     private val polls = hostCallExecutor(threads = 8, queued = 8)
+
+    /** Capability calls, apart too: one may wait for the user's answer. */
+    private val capabilities = hostCallExecutor(threads = 4, queued = 64)
     private val build = pkg.build.toInt()
 
     /** The credential the bridge sends; emptied when the session ends, so a late call sends none. */
@@ -90,12 +114,36 @@ class NativeAppRunner(
 
     private val bridge: HostBridge
 
+    /** What it asks the user; a Desk widget's engine asks nothing. */
+    private val questions = if (widget == null) shell.device.questions(::asksOnScreen) else null
+
+    /** Ends the `hatch.data.events` waits under way. */
+    private val waits = HttpCancellation()
+
     init {
         val scope =
-            AppScope.of(app.appId, app.deploymentId ?: "", app.rpcMethods, app.hasData, app.nativeGrants)
+            AppScope.of(app.appId, app.deploymentId ?: "", app.rpcMethods, app.hasData, app.nativeGrants, app.name)
                 ?: throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "Not an App id.")
-        bridge = HostBridge(origin, scope, { this.token }, transport, Bridge(), offered = Glances.offered(activity))
-        val glances = bridge.offered.any(app.nativeGrants::holds)
+        val changes = transport.cancelledBy(waits)
+        val http =
+            object : HttpTransport by transport {
+                // Only `hatch.data.events` reads lines: it waits, up to half a minute.
+                override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean) =
+                    changes.lines(request, deadlineMillis, line)
+            }
+        val shown = Glances.offered(activity)
+        bridge =
+            HostBridge(
+                origin,
+                scope,
+                { this.token },
+                http,
+                Bridge(),
+                offered = shown + shell.device.offered,
+                capabilityHandlers = shell.device.handlers(::asksOnScreen),
+                consent = NativeConsentGate(shell.device.consents, questions ?: NativeConsentPrompt.NEVER),
+            )
+        val glances = shown.any(app.nativeGrants::holds)
         try {
             engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget))
             val appId = app.appId
@@ -106,7 +154,12 @@ class NativeAppRunner(
             // hook for that), and the UI stops waiting for it.
             var started = widget == null
             for (name in bridge.hostCalls) {
-                val pool = if (name == "hatch.data.events") polls else calls
+                val pool =
+                    when {
+                        name == "hatch.data.events" -> polls
+                        name.startsWith(HostBridge.NATIVE_PREFIX) && name != "hatch.native.supports" -> capabilities
+                        else -> calls
+                    }
                 engine.handle(name) { data, reply ->
                     if (name == "hatch.theme.get" && !started) {
                         started = true
@@ -133,6 +186,9 @@ class NativeAppRunner(
             throw error
         }
     }
+
+    /** Whether the user looks at the App itself, so that something it does may ask them. Main thread. */
+    private fun asksOnScreen(): Boolean = widget == null && token != null && engine.isOnScreen
 
     /** What a widget posts: whether it refreshes, and a refresh it finished. */
     private fun handleWidgetPosts() {
@@ -165,11 +221,16 @@ class NativeAppRunner(
         override fun setRoute(route: String) {}
 
         /** The platform UI opens the App (`apps.navigate`). */
-        override fun openApp(slug: String, route: String): Boolean {
+        override fun openApp(slug: String, route: String): OpenAppResult {
             // A route the platform UI would drop opens nothing: the App hears so, not ok.
-            if (token == null || !HostContract.navigable(route)) return false
-            main.post { if (token != null) shell.navigate(slug, route) }
-            return true
+            if (token == null || !HostContract.navigable(route)) return OpenAppResult.Unavailable
+            var result = OpenAppResult.Unavailable
+            // One it gave up on never runs afterwards.
+            HandOff.ask(main::post, OPEN_APP_WAIT_MILLIS) {
+                if (token != null) result = shell.navigate(slug, route)
+                true
+            }
+            return result
         }
 
         override fun unauthorized() {
@@ -183,15 +244,23 @@ class NativeAppRunner(
         }
     }
 
+    /**
+     * A call under way finishes, though its answer reaches no one: the user
+     * may have closed the App right after they saved in it. Waits for changes
+     * end.
+     */
     override fun stop() {
         if (token == null) return
         token = null
+        questions?.end()
+        waits.cancel()
         release(engine)
         // The engine closes the package it runs.
         engine.destroy()
         // Calls queued already are answered `unavailable`; the threads end with them.
         calls.shutdown()
         polls.shutdown()
+        capabilities.shutdown()
     }
 
     override fun theme(theme: Any) {
@@ -199,6 +268,7 @@ class NativeAppRunner(
     }
 
     override fun visibilityChanged(visible: Boolean) {
+        if (!visible) questions?.left()
         if (token != null) engine.send(HostEvents.VISIBILITY, mapOf("visible" to visible))
     }
 
@@ -215,5 +285,8 @@ class NativeAppRunner(
 
     private companion object {
         const val TAG = "HatchApps"
+
+        /** How long `hatch.nav.open` waits for the main thread. */
+        const val OPEN_APP_WAIT_MILLIS = 5_000L
     }
 }
