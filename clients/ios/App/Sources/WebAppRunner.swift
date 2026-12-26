@@ -161,7 +161,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     }
 
     // The App's web player takes the instance's theme itself.
-    func theme(_ theme: Any) {}
+    func theme(_ theme: NativeTheme) {}
     func visibilityChanged(_ visible: Bool) {}
     var isOnScreen: Bool { webView.isOnScreen }
 

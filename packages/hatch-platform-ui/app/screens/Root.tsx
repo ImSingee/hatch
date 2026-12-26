@@ -37,6 +37,7 @@ import {
 import {
   OverPage,
   PaneLayout,
+  defineTheme,
   goBack,
   showLanguage,
   toggleSidebar,
@@ -55,6 +56,7 @@ import { HostContractError } from '../host/contract';
 import type { HostAnnouncement, HostFold, HostSession } from '../host/contract';
 import { BelowAnnouncements } from './Announcements';
 import { createAddress } from './address';
+import { createAppThemes } from './app-themes-state';
 import { Agent } from './Agent';
 import type { ChatRequest } from './Agent';
 import { Apps, appActions } from './Apps';
@@ -176,8 +178,11 @@ function Signed(props: {
       pickedModelKey(session.origin, session.user.id),
     ),
     mentionApps: createMentionApps(instance),
+    appThemes: createAppThemes({ host, instance, defineTheme }),
   };
   cleanup(ctx.mentionApps.dispose);
+  cleanup(ctx.appThemes.dispose);
+  void ctx.appThemes.refresh();
   // Answers record where they were given.
   const notifications = createNotifications(
     ctx,
@@ -188,10 +193,12 @@ function Signed(props: {
   const language = createLanguage(ctx, props.showIn, props.kept);
   void language.load();
   cleanup(language.dispose);
-  // Settings on the web changes the first two, an App's Manage the Apps.
+  // Settings on the web changes the first three, an App's Manage the Apps
+  // and their themes.
   cleanup(
     pages.onLeft(() => {
       host.themeChanged?.();
+      void ctx.appThemes.refresh();
       void language.load();
       void apps.made()?.state.refresh();
     }),
@@ -202,9 +209,10 @@ function Signed(props: {
     notifications.follow({
       // Picked on another device, or on a page over the sections: the host
       // draws what lies around it. The desktop host follows it by itself.
-      onThemeChanged: platform.desktop
-        ? undefined
-        : () => host.themeChanged?.(),
+      onThemeChanged: () => {
+        void ctx.appThemes.refresh();
+        if (!platform.desktop) host.themeChanged?.();
+      },
     }),
   );
   cleanup(notifications.dispose);
@@ -364,6 +372,7 @@ function Signed(props: {
     },
     clear: () => besideId.set(null),
     room: () => besideSplit(props.width(), props.fold()) !== null,
+    shown: () => split() !== null,
   };
   const besideApp = () => {
     const id = besideId();
@@ -404,6 +413,7 @@ function Signed(props: {
         <BesideApp
           app={besideApp}
           actions={appsOf().actions}
+          themes={ctx.appThemes}
           hide={beside.clear}
         />
       )}

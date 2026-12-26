@@ -58,6 +58,10 @@ public protocol GlanceAccount: Sendable {
     /// Those of `ids` that ended, as they ended.
     func endedActivities(_ appId: String, _ ids: Set<String>) async throws -> [GlanceActivity]
     func theme() async throws -> GlanceUserTheme?
+    /// The Apps the user gave a theme or an accent of their own.
+    func themedApps() async throws -> Set<String>
+    /// What such an App is drawn in; nil for one that takes no theme now.
+    func theme(of appId: String) async throws -> GlanceUserTheme?
     /// An empty token forgets the one kept.
     func registerPushToStart(_ token: String) async throws
     func registerActivity(_ activityId: String, token: String) async throws
@@ -67,6 +71,7 @@ public protocol GlanceAccount: Sendable {
 public struct PlatformGlanceAccount: GlanceAccount {
     private static let apps = "hatch.platform.v1.AppService"
     private static let notifications = "hatch.platform.v1.NotificationService"
+    private static let themes = "hatch.platform.v1.ThemeService"
     /// Pages asked for at most. A list of what there is that goes on is no
     /// answer, since what it left out would be taken for removed.
     private static let maxPages = 50
@@ -171,8 +176,24 @@ public struct PlatformGlanceAccount: GlanceAccount {
     }
 
     public func theme() async throws -> GlanceUserTheme? {
-        let answer = try await client.unary("hatch.platform.v1.ThemeService", "GetTheme", ["resolve": true])
+        let answer = try await client.unary(Self.themes, "GetTheme", ["resolve": true])
         return Self.theme(answer["resolved"])
+    }
+
+    public func themedApps() async throws -> Set<String> {
+        // Every one in a single answer.
+        let answer = try await client.unary(Self.themes, "ListAppThemes")
+        return Set((answer["themes"] as? [[String: Any]] ?? []).compactMap { $0["appId"] as? String })
+    }
+
+    public func theme(of appId: String) async throws -> GlanceUserTheme? {
+        do {
+            let answer = try await client.unary(Self.themes, "GetAppTheme", ["app": appId, "resolve": true])
+            return Self.theme(answer["resolved"])
+        } catch let refusal as PlatformError where refusal.fromPlatform && refusal.code == "aborted" {
+            // Its live version is no native App any more.
+            return nil
+        }
     }
 
     static func theme(_ resolved: Any?) -> GlanceUserTheme? {

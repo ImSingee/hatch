@@ -14,6 +14,7 @@ import {
   type HostCapability,
   type LanguageChangedPost,
   type PageOpenRequest,
+  type ThemeShownPost,
   type UrlOpenRequest,
   type WidgetsRefreshPost,
   type WidgetsUnitsPost,
@@ -39,6 +40,7 @@ export const CAPABILITIES: readonly HostCapability[] = [
   'widgets',
   'links',
   'theme',
+  'appThemes',
   'language',
   'session.signOut',
 ];
@@ -111,6 +113,7 @@ export function createHost(
       requestId,
     }: WidgetsRefreshPost) => apps.refresh(sessionId, requestId),
     [HOST_CALLS.themeChanged]: theme.changed,
+    [HOST_CALLS.themeShown]: ({ appId }: ThemeShownPost) => theme.shown(appId),
     [HOST_CALLS.languageChanged]: ({ language }: LanguageChangedPost) =>
       storeLanguage(language),
     'hatch.theme.get': theme.get,

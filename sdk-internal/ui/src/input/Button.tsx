@@ -15,6 +15,7 @@ import {
 import { Glyph } from '../icons/Icon';
 import type { GlyphColor, IconSize } from '../icons/Icon';
 import { SurfaceContext } from '../core/surface';
+import { usePaint } from '../core/theme-scope';
 import type { Surface } from '../core/surface';
 import { FormContext } from './form-context';
 
@@ -341,6 +342,7 @@ export type ButtonProps = {
 /** A button in a page's bar on iOS and Android: iOS's plain bar button,
  * Material's action icon or text button. */
 function BarButton(props: ButtonProps): JSX.Element {
+  const paint = usePaint();
   const form = FormContext();
   const ios = look === 'ios';
   const busy = () =>
@@ -363,15 +365,17 @@ function BarButton(props: ButtonProps): JSX.Element {
         (props.type === 'submit' && form !== null && form.disabled())
       }
       accessibilityLabel={busy() ? `${props.label}, working` : props.label}
-      class={[
-        'flex-row items-center justify-center disabled:opacity-40',
-        ios
-          ? 'h-11 min-w-11 rounded-(--radius-md) px-2 active:opacity-50'
-          : props.icon
-            ? 'size-12 rounded-full active:bg-surface-pressed'
-            : 'min-h-10 rounded-full px-3 active:bg-surface-pressed',
-        FOCUS_RING,
-      ].join(' ')}
+      class={paint(
+        [
+          'flex-row items-center justify-center disabled:opacity-40',
+          ios
+            ? 'h-11 min-w-11 rounded-(--radius-md) px-2 active:opacity-50'
+            : props.icon
+              ? 'size-12 rounded-full active:bg-surface-pressed'
+              : 'min-h-10 rounded-full px-3 active:bg-surface-pressed',
+          FOCUS_RING,
+        ].join(' '),
+      )}
     >
       {busy() ? (
         <Spinner size="lg" color={tone()} />
@@ -384,11 +388,11 @@ function BarButton(props: ButtonProps): JSX.Element {
       ) : (
         <Text
           maxFontSizeMultiplier={BAR_TEXT}
-          class={
+          class={paint(
             ios
               ? `text-ios-body ${props.kind === 'primary' || props.type === 'submit' ? 'font-semibold' : 'font-regular'} ${textTone()}`
-              : `text-m3-label-lg font-medium ${textTone()}`
-          }
+              : `text-m3-label-lg font-medium ${textTone()}`,
+          )}
         >
           {props.label}
         </Text>
@@ -405,6 +409,7 @@ function iosDefaultFill(surface: Surface): string {
 /** A button that runs an action of the App. */
 export function Button(props: ButtonProps): JSX.Element {
   if (BarActionsContext()) return <BarButton {...props} />;
+  const paint = usePaint();
   const form = FormContext();
   const surface = SurfaceContext();
   const stacked = StackedActionsContext();
@@ -438,14 +443,16 @@ export function Button(props: ButtonProps): JSX.Element {
           (props.type === 'submit' && form !== null && form.disabled())
         }
         accessibilityLabel={busy() ? `${props.label}, working` : props.label}
-        class={[
-          STYLE.base,
-          look === 'ios' && kind() === 'default'
-            ? `${STYLE.kind[kind()]} ${iosDefaultFill(surface)}`
-            : STYLE.kind[kind()],
-          STYLE.size[size()],
-          fullWidth() ? 'flex-1' : 'min-w-0 shrink',
-        ].join(' ')}
+        class={paint(
+          [
+            STYLE.base,
+            look === 'ios' && kind() === 'default'
+              ? `${STYLE.kind[kind()]} ${iosDefaultFill(surface)}`
+              : STYLE.kind[kind()],
+            STYLE.size[size()],
+            fullWidth() ? 'flex-1' : 'min-w-0 shrink',
+          ].join(' '),
+        )}
         // Room above and below a label of several lines.
         style={
           wrap
@@ -465,7 +472,9 @@ export function Button(props: ButtonProps): JSX.Element {
             />
           ) : null}
           <Text
-            class={`${STYLE.label[size()]} ${STYLE.labelColor[kind()]} min-w-0 shrink ${lines()}`}
+            class={paint(
+              `${STYLE.label[size()]} ${STYLE.labelColor[kind()]} min-w-0 shrink ${lines()}`,
+            )}
           >
             {props.label}
           </Text>
@@ -503,6 +512,7 @@ export type IconButtonProps = {
 
 /** A square button with an icon only. */
 export function IconButton(props: IconButtonProps): JSX.Element {
+  const paint = usePaint();
   const inOverlay = InOverlayContext();
   const surface = SurfaceContext();
   const kind = () => props.kind ?? 'subtle';
@@ -516,15 +526,17 @@ export function IconButton(props: IconButtonProps): JSX.Element {
       tooltip={
         touch || inOverlay ? undefined : <TooltipBubble label={props.label} />
       }
-      class={[
-        STYLE.base,
-        props.selected
-          ? 'bg-primary-tint'
-          : look === 'ios' && kind() === 'default'
-            ? `${STYLE.iconKind[kind()]} ${iosDefaultFill(surface)}`
-            : STYLE.iconKind[kind()],
-        STYLE.square[size()],
-      ].join(' ')}
+      class={paint(
+        [
+          STYLE.base,
+          props.selected
+            ? 'bg-primary-tint'
+            : look === 'ios' && kind() === 'default'
+              ? `${STYLE.iconKind[kind()]} ${iosDefaultFill(surface)}`
+              : STYLE.iconKind[kind()],
+          STYLE.square[size()],
+        ].join(' '),
+      )}
     >
       <Glyph
         icon={props.icon}

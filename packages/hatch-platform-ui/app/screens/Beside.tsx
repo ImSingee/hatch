@@ -27,6 +27,7 @@ import type { AppSummary } from '../core/apps';
 import type { HostFold } from '../host/contract';
 import { Detail } from './Apps';
 import type { AppActions } from './Apps';
+import type { AppThemes } from './app-themes-state';
 
 /** The narrowest an App beside the sections, and the sections beside it,
  * may be. */
@@ -123,6 +124,7 @@ export function BesideLayout(props: {
 export function BesideApp(props: {
   app: () => AppSummary | null;
   actions: AppActions;
+  themes: AppThemes;
   hide: () => void;
 }) {
   const { actions } = props;
@@ -164,7 +166,12 @@ export function BesideApp(props: {
                   onPress={close}
                 />
               </Row>
-              <Detail app={app} actions={actions} bare />
+              <Detail
+                app={app}
+                actions={actions}
+                bare
+                theme={() => props.themes.of(app().id)}
+              />
             </View>
           );
         })

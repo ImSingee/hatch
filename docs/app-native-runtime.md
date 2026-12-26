@@ -939,42 +939,51 @@ theme after its first frame; and one deployed before themes became data follows
 only the accent the page passes, so it starts right but takes a later change of
 its App's theme on its next load. Deploying the App again removes both.
 
-### What the native hosts still have to do
+### Themes in the native hosts
 
-The hosts in `clients/` and the platform UI in `packages/hatch-platform-ui` do
-not know the theme of one App yet: they read `/api/theme/native` once, without
-`app`, and give every App that theme. They keep working and draw the user's
-platform theme. To follow the theme of an App:
+The hosts in `clients/` and the platform UI in `packages/hatch-platform-ui`
+draw each native App in its theme too. `clients/desktop/crates/core/src/host/themes.rs`
+and `EngineThemes` in the iOS and Android shells do the same:
 
-1. **Read it per App.** For each App session, and each engine that runs a
-   native Desk widget, read `/api/theme/native?app=<App id>` with the user's
-   token before the engine starts. Use the App's id, not its slug. An older
-   platform ignores the parameter and answers the user's theme, so no version
-   check is needed. Answer `hatch.theme.get` from it and send `hatch.theme`
-   only to that session. The platform UI's own engine keeps reading without
-   `app`.
-2. **First frame.** Paint what the App has not drawn yet (the view's ground,
-   the loading screen, on Windows the opaque widget view) in the answer's
-   `background`, not the platform's. Keep the last answer per instance, user and
-   App for the next start, and drop it with the user's other data at sign-out.
-3. **Around the App.** While an App is in front, its `appearance` decides the
-   status and navigation bars, the window's appearance on macOS and Windows and
-   what the platform UI draws around it (title bar, loading and error screens,
-   widget cards). Go back to the platform's when it leaves.
-4. **Changes.** `/api/events` sends `theme.updated { userId, accent, appId? }`.
-   With `appId`, read again for that App only; without it, or on
-   `themes.updated`, read the platform theme and every running App's, since an
-   App may follow the user's theme in part. The phone hosts follow no events:
-   `hatch.host.theme.changed` from the platform UI has to say which App changed,
-   or the host reads all of them. Also read again on return to the foreground,
-   and send `hatch.theme` only when `key` differs.
-5. **Glance widgets, Live Activities and other system surfaces** compute their
-   colors from `ThemeService.GetTheme` with `resolve`. For an App with an entry
-   in `ListAppThemes` use `GetAppTheme` with `resolve` instead. `GetAppTheme`
-   refuses (`CONFLICT`) an App that is not `native`: it takes the user's theme.
-6. **An App built as an iPhone app of its own** reads its one App's theme the
-   same way, including for its launch and sign-in screens once signed in.
-7. **The setting.** The platform UI's App page needs what the web's Manage page
-   has: `GetAppTheme`, `SetAppTheme`, `ResetAppTheme`. Deleting a theme is now
-   also refused (`CONFLICT`) while the user gave it to one of their Apps; the
-   message names them.
+- **Read per App.** An App's session, and each engine of its native Desk
+  widgets, is drawn in `/api/theme/native?app=<App id>`, read with the user's
+  token while the package is checked; widgets that start together share a read.
+  `hatch.theme.get` answers the theme kept last at once and waits only while
+  there is none; an App whose theme does not read gets the user's. The
+  platform UI's own engine reads without `app`. An older platform ignores the
+  parameter and answers the user's theme.
+- **First frame.** What an App has not drawn yet shows the theme's
+  `background`. The last answer is kept per App in the account's directory
+  (`.themes/<App id>.json`) for the next start, and goes with it at sign-out.
+  When the user's own theme changes, the answers kept for Apps that do not run
+  go: most Apps follow it, and none starts in the old one. After any other
+  change that names no App they are read again.
+- **Around the App.** Each bar goes by what lies under it. The platform UI says
+  when that is an App with a theme of its own (`hatch.host.theme.shown`,
+  `docs/platform-ui-host.md`): not beside its sidebar or list, nor under its
+  tabs or an announcement. Then the status bar, and a desktop window with its
+  title bar, go with that App's theme. Android's navigation bar lies on the
+  platform UI's own bottom bar and stays in the user's. The platform UI draws the App's title
+  bar, loading and error screens and widget cards in it
+  (`app/screens/app-themes-state.ts`). Menus, dialogs and messages, and the
+  list of Apps beside an open one, keep the user's.
+- **Changes.** The desktop follows `/api/events`: `theme.updated` with `appId`
+  reads that App's theme again; without it, and on `themes.updated`, the
+  user's and every running App's, since an App may follow the user's theme in
+  part. A phone follows no events of its own: on `hatch.host.theme.changed`,
+  which the platform UI posts when the events it follows say so, it reads all of
+  them. So does every host when it comes back to the foreground.
+  A session is sent `hatch.theme` only when its App's `key` changed.
+- **Glance widgets and Live Activities** take their colors from
+  `ThemeService.GetTheme` with `resolve`, and for an App listed in
+  `ListAppThemes` from `GetAppTheme`. That one refuses (`CONFLICT`) an App that
+  is not `native` any more: it takes the user's theme. A change shows with the
+  next read of the glances.
+- **The app made for one App** is drawn in that App's theme as a whole, the
+  platform UI's own screens included: its engine reads with `app`. Before a
+  sign-in it has the built-in theme.
+- **The browser** (`clients/web`): the player in each frame reads its App's
+  theme itself; the host tells it when to read again.
+
+The setting is on the App's page (`app/screens/AppTheme.tsx`), over
+`GetAppTheme`, `SetAppTheme` and `ResetAppTheme`.

@@ -25,7 +25,7 @@ use nsh_platform_macos::objc2_app_kit::{
     NSApplicationDelegate, NSApplicationDidBecomeActiveNotification,
     NSApplicationWillTerminateNotification, NSBackingStoreType, NSColor, NSControlStateValueOff,
     NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem,
-    NSModalResponse, NSWindow, NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask,
+    NSModalResponse, NSView, NSWindow, NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask,
     NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
@@ -67,6 +67,8 @@ struct MainWindow {
 
 thread_local! {
     static WINDOW: RefCell<Option<MainWindow>> = const { RefCell::new(None) };
+    /// The ground of the platform UI, which its view goes with.
+    static CONTENT: Cell<Ground> = Cell::new(Ground::default());
     /// The window of the question the host asks ([`ask`]).
     static ASKS: RefCell<Option<Retained<NSWindow>>> = const { RefCell::new(None) };
 }
@@ -101,30 +103,46 @@ pub fn show_engine(start: EngineStart, channel: HostChannel, storage: PathBuf) {
             super::macos_apps::register_surface(&view);
         }
         view.load(bundle.into());
+        draw_in(&view.view(), CONTENT.get());
         shown.window.setContentView(Some(&view.view()));
         shown.engine = Some(view);
     });
 }
 
-pub fn show_ground(ground: Ground) {
-    if let Some(window) = window() {
-        draw_on(&window, ground);
+/// The title bar goes with the ground of the App that fills the window; what
+/// the platform UI shows in it, its menus too, with its own.
+pub fn show_ground(window: Ground, content: Ground) {
+    CONTENT.set(content);
+    if let Some(shown) = self::window() {
+        draw_on(&shown, window);
+        if let Some(view) = shown.contentView() {
+            draw_in(&view, content);
+        }
     }
 }
 
-/// The title bar shows the window's own background, and its text and what the
-/// system draws in the window (a web App's page too) follow the ground, not
-/// the system's setting.
-fn draw_on(window: &NSWindow, ground: Ground) {
+/// What the system draws in `view` goes with `ground`: menus, the pages of
+/// web Apps, selections.
+pub(super) fn draw_in(view: &NSView, ground: Ground) {
+    view.setAppearance(appearance(ground).as_deref());
+}
+
+fn appearance(ground: Ground) -> Option<Retained<NSAppearance>> {
     // SAFETY: immutable AppKit constants.
     let name = unsafe {
-        if ground.is_dark() {
+        if ground.dark {
             NSAppearanceNameDarkAqua
         } else {
             NSAppearanceNameAqua
         }
     };
-    window.setAppearance(NSAppearance::appearanceNamed(name).as_deref());
+    NSAppearance::appearanceNamed(name)
+}
+
+/// The title bar shows the window's own background, and its text follows the
+/// ground, not the system's setting.
+fn draw_on(window: &NSWindow, ground: Ground) {
+    window.setAppearance(appearance(ground).as_deref());
     window.setTitlebarAppearsTransparent(true);
     let [red, green, blue] = ground.color.map(|channel| f64::from(channel) / 255.0);
     let color = NSColor::colorWithSRGBRed_green_blue_alpha(red, green, blue, 1.0);

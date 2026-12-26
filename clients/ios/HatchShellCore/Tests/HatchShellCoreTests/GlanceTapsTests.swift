@@ -45,7 +45,7 @@ final class GlanceTapsTests: XCTestCase {
         var sent: [[String: Any]] = []
         var ids: [String] { sent.compactMap { $0["requestId"] as? String } }
         func stop() { taps.end() }
-        func theme(_ theme: Any) {}
+        func theme(_ theme: NativeTheme) {}
         func visibilityChanged(_ visible: Bool) {}
         var isOnScreen: Bool { false }
         func takesGlanceActions(from capability: String) -> Bool { capabilities.contains(capability) }

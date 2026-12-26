@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 20** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 21** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -192,7 +192,8 @@ either side may be the older one:
   of minor 11. Minor 13 needs no gate: an older UI ignores `hello`'s
   `language` and shows its general failure for `page_refused`. Minor 15 needs
   none: only the application of one App is sent `settings`, and that always runs
-  its built-in UI.
+  its built-in UI. Minor 21 needs none: a UI older than it never says which App
+  is shown, so the bars around an App keep the user's theme.
 
 The first minor after a release adds its own gate in the same change: the
 host sends the new event only to a UI whose minor knows it (an older UI
@@ -220,7 +221,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 20 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 21 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1723,22 +1724,39 @@ The host then stops the engine and starts the picker once
 it answered; the instance stays saved, signed out.
 
 `hatch.host.theme.changed` (post, capability `theme`). Payload `null`. The
-user picked another theme or accent in Me (`ThemeService.SetTheme`). The host
-reads `/api/theme/native` again with the token and sends `hatch.theme` to this
-engine and to every App session it runs, as when the theme changes elsewhere
+user picked another theme or accent in Me (`ThemeService.SetTheme`), or for one
+App on its page (`SetAppTheme`, `ResetAppTheme`). The host
+reads `/api/theme/native` again with the token, and that of every App it runs
+(`docs/app-native-runtime.md`, "Themes in the native hosts"). It sends
+`hatch.theme` to this engine, and to each App session whose theme is another
+one, as when a theme changes elsewhere
 (the desktop host reads it again when the instance's platform events say so,
 `theme.updated` for this user or `themes.updated`, and each time the app comes
 back to the foreground, and sends one that changed). The phone hosts follow no
 events of their own, so there the UI also posts it when the events it follows
 (`/api/events`) say so, and each time it connects to them: a theme picked on
 another device, or on a page over the sections, reaches the status bar and the
-Apps while they are on screen. The answer's `appearance` (`light` or
+Apps while they are on screen. The UI of one App (`hello`'s `app`) follows them
+there for this alone. The answer's `appearance` (`light` or
 `dark`) says how the system draws over the UI: iOS and Android give the status
 bar (Android the navigation bar too) light text on a dark theme, on every
 screen, an App's and a page's too, whatever the device's own appearance.
 Without the capability, Me shows the
 theme's name and says to change it on the web: the UI cannot draw a theme the
 host does not apply.
+
+`hatch.host.theme.shown` (post, capability `appThemes`, since 1.21). Payload
+`{ appId: string | null }`: an App with a theme of its own has the top of the
+surface and both its sides, its title bar included, whether it runs, opens or
+could not open. The host draws what lies on it in that App's theme until the
+next post: the status bar, a desktop window's title bar and ground. `null`: in
+the user's again. The UI posts `null` too while something of its own is beside
+the App (its sidebar, its list, another App) or above it (its row of tabs, an
+announcement). What it may still have is its bottom bar, on Android under the
+system's navigation bar, which therefore stays in the user's theme. Without the capability every App is drawn in the
+user's theme, so the UI draws the title bar, the messages and the widget cards
+of every App in it too. The application of one App has no such capability: its
+host draws all of it in that App's theme.
 
 `hatch.host.language.changed` (post, capability `language`). Payload
 `{ language: string | null }`: the user's language as the instance stores
@@ -1769,13 +1787,14 @@ notices could not open. The host shows the open source notices of
 what it bundles: the engine, the platform UI and their dependencies. Me
 offers the row only with the capability.
 
-The mock host (`app/dev/mock-host.tsx`) plays all four. Its sign-out
+The mock host (`app/dev/mock-host.tsx`) plays all of them. Its sign-out
 follows the order above: it ends its App and widget sessions with
 `signed_out`, turns push off (it has no device registration of its own),
 revokes the dev token on the instance, sends `session.changed` with `null`
 and then starts the picker. It draws the user's
 theme from `/api/theme/native` at start and after `theme.changed`, and
-logs the language and the licenses it would show.
+logs the App whose theme it would draw around the UI, the language and the
+licenses it would show.
 
 #### What Apps may use on this device: `hatch.host.consents.list`, `consents.withdraw`
 
@@ -2088,7 +2107,10 @@ known only at run time; the host may narrow it to the signed-in origin.
   `/api/users/<id>/avatar?size=128` (404 while there is none). These are
   the RPCs `hatch preferences` and `hatch theme` use.
 - For an App's details: `AppService.GetApp`, `PinService.ListPins` (to
-  mark it pinned) and its icon at 128 pixels.
+  mark it pinned) and its icon at 128 pixels; for a native App's theme
+  `ThemeService.GetAppTheme`, `SetAppTheme` and `ResetAppTheme`.
+- For what is around Apps with a theme of their own: `ThemeService.
+  ListAppThemes`, and `/api/theme/native?app=<id>` for each.
 - Notifications, as the Mobile app reads them: `NotificationService.
   ListNotifications` (`order: activity`, paged by cursor; a reload reads
   every page loaded again), `GetNotification`, `ListNotificationRevisions`,

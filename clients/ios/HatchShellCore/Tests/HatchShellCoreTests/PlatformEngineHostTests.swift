@@ -34,10 +34,14 @@ final class PlatformEngineHostTests: XCTestCase {
         func showLicenses() -> Bool { true }
         func languageChanged(_ language: String?) { languages.append(language) }
         var language: String? { languages.last ?? nil }
-        var dark: [Bool] = []
-        func themeRead(isDark: Bool) { dark.append(isDark) }
+        var grounds: [ThemeGround] = []
+        func groundRead(_ ground: ThemeGround) { grounds.append(ground) }
         var signedOut: [String] = []
-        func appsSignedOut(_ origin: String) { signedOut.append(origin) }
+        var onSignedOut: () -> Void = {}
+        func appsSignedOut(_ origin: String) {
+            onSignedOut()
+            signedOut.append(origin)
+        }
         var pushCalls: [String] = []
         func pushState(_ origin: String) async -> [String: Any] {
             pushCalls.append("get \(origin)")
@@ -177,7 +181,8 @@ final class PlatformEngineHostTests: XCTestCase {
             signedInHello["capabilities"] as? [String],
             [
                 "url.open", "apps.open", "apps.attach", "apps.close", "widgets", "push", "notifications.deleted",
-                "session.signOut", "theme", "language", "licenses", "instances.choose", "links", "window", "downloads", "pages",
+                "session.signOut", "theme", "appThemes", "language", "licenses", "instances.choose", "links", "window",
+                "downloads", "pages",
             ])
         // Push is the signed-in instance's, and the switch a boolean.
         _ = try await signedIn.answer(.pushGet, nil)
@@ -445,13 +450,13 @@ final class PlatformEngineHostTests: XCTestCase {
         let next = ((second["theme"] as? [String: Any])?["cssVars"] as? [String: Any])?["light"] as? [String: String]
         XCTAssertEqual(next?["primary"], "#222222")
         XCTAssertEqual(events.names(), ["hatch.theme", "hatch.theme"])
-        XCTAssertEqual(services.dark, [false, true])
+        XCTAssertEqual(services.grounds.map(\.isDark), [false, true])
         // An answer that is no theme keeps the one shown.
         themeAnswer = json(200, ["theme": "dark"])
         _ = try await engine.answer(.themeChanged, nil)
         _ = try await engine.answer(.themeGet, nil)
         XCTAssertEqual(events.sent.count, 2)
-        XCTAssertEqual(services.dark, [false, true])
+        XCTAssertEqual(services.grounds.map(\.isDark), [false, true])
         // The picker has no instance to read a theme from.
         let picker = self.engine(.picker)
         picker.start()
@@ -487,7 +492,7 @@ final class PlatformEngineHostTests: XCTestCase {
         func answer(_ index: Int, primary: String?) async {
             await asked(index + 1)
             let read = lock.withLock { held[index] }
-            read.resume(returning: primary.map { json(200, ["theme": PlatformEngineHostTests.theme($0)]) })
+            read.resume(returning: primary.map { json(200, ["key": $0, "theme": PlatformEngineHostTests.theme($0)]) })
         }
     }
 

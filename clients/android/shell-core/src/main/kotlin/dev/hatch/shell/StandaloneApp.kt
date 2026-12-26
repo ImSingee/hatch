@@ -61,7 +61,8 @@ data class StandaloneApp(
          * the commands of its icon's shortcuts.
          */
         internal fun capabilities(implemented: Set<Capability>): Set<Capability> =
-            implemented - setOf(Capability.InstancesChoose, Capability.Pages, Capability.Widgets, Capability.NotificationsDeleted) +
+            implemented -
+                setOf(Capability.InstancesChoose, Capability.Pages, Capability.Widgets, Capability.NotificationsDeleted, Capability.AppThemes) +
                 Capability.Commands
     }
 }

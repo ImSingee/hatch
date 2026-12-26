@@ -16,6 +16,7 @@ use hatch_desktop_core::apps::web::{
     is_attachment, replace_with,
 };
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
+use hatch_desktop_core::ground::Ground;
 use hatch_desktop_core::pages;
 use nsh_engine::HostChannel;
 use nsh_platform_macos::objc2::rc::{Allocated, Retained};
@@ -236,6 +237,17 @@ impl Runner for MacRunner {
         on_main(move |_| done());
     }
 
+    fn set_ground(&self, session: &str, ground: Ground) {
+        let session = session.to_owned();
+        on_main(move |_| {
+            APPS.with_borrow(|apps| {
+                if let Some(Shown::Native { view, .. }) = apps.sessions.get(&session) {
+                    super::macos::draw_in(&view.view(), ground);
+                }
+            });
+        });
+    }
+
     fn send(&self, session: &str, name: &str, data: Value) {
         let (session, name) = (session.to_owned(), name.to_owned());
         on_main(move |_| tell(&session, &name, data));
@@ -332,6 +344,9 @@ fn native(mtm: MainThreadMarker, start: NativeStart) -> Result<Shown, String> {
             ..AppOptions::default()
         },
     );
+    // Nothing is painted for it: until it draws, the platform UI around it
+    // shows through, in the App's theme too.
+    super::macos::draw_in(&view.view(), start.ground);
     view.load(bundle.into());
     Ok(Shown::Native {
         name: start.name,

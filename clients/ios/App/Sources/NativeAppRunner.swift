@@ -43,13 +43,13 @@ final class NativeAppRunner: ShownRunner {
     /// What the App's calls change outside it.
     final class Shell: BridgeShell, @unchecked Sendable {
         weak var runner: NativeAppRunner?
-        let themeJSON: @MainActor () -> String?
+        let themeJSON: @MainActor () async -> String?
         let unauthorized: @MainActor () -> Void
         let describe: @Sendable () async -> AppDescription?
         let navigate: @MainActor (String, String) -> OpenAppResult
 
         init(
-            themeJSON: @escaping @MainActor () -> String?, unauthorized: @escaping @MainActor () -> Void,
+            themeJSON: @escaping @MainActor () async -> String?, unauthorized: @escaping @MainActor () -> Void,
             describe: @escaping @Sendable () async -> AppDescription?,
             navigate: @escaping @MainActor (String, String) -> OpenAppResult
         ) {
@@ -59,7 +59,7 @@ final class NativeAppRunner: ShownRunner {
             self.navigate = navigate
         }
 
-        func themeJSON() async -> String? { await MainActor.run { themeJSON() } }
+        func themeJSON() async -> String? { await self.themeJSON() }
         // The platform UI draws the App's frame and keeps no route for it.
         func setTitle(_ title: String?) async {}
         func setRoute(_ route: String) async {}
@@ -85,14 +85,15 @@ final class NativeAppRunner: ShownRunner {
 
     /// Starts `package` (`app`'s live deployment) at `route`, or as the
     /// Desk widget `widget`, whose reports go to `report`. `offered` are
-    /// the native capabilities this device has. `acted` runs after each
+    /// the native capabilities this device has, `ground` what its theme is
+    /// drawn on. `acted` runs after each
     /// call to the backend of an App with a glance capability: the call may
     /// have written a widget or a Live Activity. `tasks` keeps the App's
     /// background tasks; a widget has none.
     init(
         package: NshPackage, running: RunningPackage, app: AppDescription, route: String,
         widget: WidgetSurface? = nil, instance: String, origin: URL, token: String, transport: HTTPTransport,
-        accountDirectory: URL, cacheRoot: URL, offered: Set<String>, shell: Shell,
+        accountDirectory: URL, cacheRoot: URL, offered: Set<String>, ground: ThemeGround = .builtIn, shell: Shell,
         report: @escaping @MainActor (WidgetReport) -> Void = { _ in },
         acted: @escaping @MainActor () -> Void = {}, tasks: BackgroundTaskCenter? = nil
     ) throws {
@@ -165,6 +166,7 @@ final class NativeAppRunner: ShownRunner {
             }
         }
         if widget != nil { Self.handleWidgetPosts(engine, token: box, report: report) }
+        show(ground)
         engine.run(package)
     }
 
@@ -218,8 +220,17 @@ final class NativeAppRunner: ShownRunner {
         engine.removeFromSuperview()
     }
 
-    func theme(_ theme: Any) {
-        engine.send(HostEvents.theme, ["theme": theme])
+    func theme(_ theme: NativeTheme) {
+        show(theme.ground)
+        engine.send(HostEvents.theme, ["theme": theme.nsh])
+    }
+
+    /// The App shows its theme's background until it draws, and what the
+    /// system draws for it (a keyboard, a menu) goes with it. A widget's card
+    /// is the platform UI's, seen through its view.
+    private func show(_ ground: ThemeGround) {
+        engine.overrideUserInterfaceStyle = ground.isDark ? .dark : .light
+        if widget == nil { engine.backgroundColor = UIColor(ground) }
     }
 
     func visibilityChanged(_ visible: Bool) {
@@ -251,6 +262,14 @@ final class NativeAppRunner: ShownRunner {
     }
 
     var isOnScreen: Bool { engine.isOnScreen }
+}
+
+extension UIColor {
+    convenience init(_ ground: ThemeGround) {
+        self.init(
+            red: CGFloat(ground.red) / 255, green: CGFloat(ground.green) / 255, blue: CGFloat(ground.blue) / 255,
+            alpha: 1)
+    }
 }
 
 extension NshAppView {

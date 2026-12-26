@@ -83,7 +83,7 @@ final class PlatformEngine: EngineEvents {
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
         host = PlatformEngineHost(
             role: role, instances: instances, client: client, events: self, services: services, hostVersion: version,
-            announcements: announcements, standalone: standalone)
+            announcements: announcements, standalone: standalone, accountDirectory: launcher?.accountDirectory)
         guard let launcher, case .signedIn = role else { return }
         let limit = UIDevice.current.userInterfaceIdiom == .pad ? RunLedger.tabletLimit : RunLedger.phoneLimit
         let apps = AppSessions(
@@ -93,7 +93,7 @@ final class PlatformEngine: EngineEvents {
                 self?.send(HostContract.Event.appsClosed.rawValue, ["sessionId": sessionId, "reason": reason])
             },
             send: { [weak self] event, data in self?.send(event, data) })
-        launcher.sessions = apps
+        launcher.themes = host.themes
         self.apps = apps
         host.apps = apps
         apps.setAppActive(UIApplication.shared.applicationState != .background)

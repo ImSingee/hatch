@@ -78,10 +78,12 @@ class PlatformEngineHostTest {
         override val language: String?
             get() = languages.lastOrNull()
 
-        val dark = mutableListOf<Boolean>()
+        val grounds = mutableListOf<ThemeGround>()
+        val below = mutableListOf<ThemeGround>()
 
-        override fun themeRead(isDark: Boolean) {
-            dark.add(isDark)
+        override fun groundRead(ground: ThemeGround, below: ThemeGround) {
+            grounds.add(ground)
+            this.below.add(below)
         }
 
         override var push: PushProvider? = null
@@ -297,7 +299,7 @@ class PlatformEngineHostTest {
         assertFailsWith<PlatformEngineHost.Refusal> { signedIn.answer(HostCall.InstancesList, null) }
         assertEquals(listOf("url.open", "language", "licenses", "instances", "window"), picker.obj(HostCall.Hello)["capabilities"])
         assertEquals(
-            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "language", "licenses", "consents", "instances.choose", "links", "window", "downloads", "pages"),
+            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "appThemes", "language", "licenses", "consents", "instances.choose", "links", "window", "downloads", "pages"),
             signedIn.obj(HostCall.Hello)["capabilities"],
         )
         assertEquals("android", picker.obj(HostCall.Hello)["host"].obj()["platform"])
@@ -588,7 +590,7 @@ class PlatformEngineHostTest {
         val engine = engine(Role.SignedIn(origin))
         fun primary(value: Any?) = value.obj()["theme"]?.let { it.obj()["cssVars"].obj()["light"].obj()["primary"] }
         fun answer(index: Int, primary: String?) {
-            held[index].complete(primary?.let { json(200, mapOf("theme" to PlayedInstance.theme(it))) })
+            held[index].complete(primary?.let { json(200, mapOf("key" to it, "theme" to PlayedInstance.theme(it))) })
             runCurrent()
         }
         engine.start()
@@ -625,18 +627,18 @@ class PlatformEngineHostTest {
         val second = engine.obj(HostCall.ThemeGet)
         assertEquals("#222222", second["theme"].obj()["cssVars"].obj()["light"].obj()["primary"])
         assertEquals(listOf("hatch.theme", "hatch.theme"), events.names())
-        assertEquals(listOf(false, true), services.dark)
+        assertEquals(listOf(false, true), services.grounds.map { it.isDark })
         // Two reads under way, answered in order: the newer one's theme stays.
-        instance.theme = json(200, mapOf("theme" to PlayedInstance.theme("#333333")))
+        instance.theme = json(200, mapOf("key" to "k3", "theme" to PlayedInstance.theme("#333333")))
         engine.answer(HostCall.ThemeChanged, null)
-        instance.theme = json(200, mapOf("theme" to PlayedInstance.theme("#444444")))
+        instance.theme = json(200, mapOf("key" to "k4", "theme" to PlayedInstance.theme("#444444")))
         engine.answer(HostCall.ThemeChanged, null)
         val newest = engine.obj(HostCall.ThemeGet)
         assertEquals("#444444", newest["theme"].obj()["cssVars"].obj()["light"].obj()["primary"])
         val sent = events.sent.size
         assertEquals("#444444", events.sent.last().second.obj()["theme"].obj()["cssVars"].obj()["light"].obj()["primary"])
         // An answer that is no theme keeps the one shown.
-        instance.theme = json(200, mapOf("theme" to "dark"))
+        instance.theme = json(200, mapOf("key" to "k5", "theme" to "dark"))
         engine.answer(HostCall.ThemeChanged, null)
         engine.answer(HostCall.ThemeGet, null)
         assertEquals(sent, events.sent.size)
@@ -715,6 +717,7 @@ class PlatformEngineHostTest {
                 "hatch.host.session.signOut",
                 "hatch.host.instances.choose",
                 "hatch.host.theme.changed",
+                "hatch.host.theme.shown",
                 "hatch.host.apps.open",
                 "hatch.host.widgets.units",
                 "hatch.host.camera.capture",

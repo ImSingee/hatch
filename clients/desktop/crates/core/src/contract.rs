@@ -14,6 +14,7 @@ pub const SESSION_SIGN_OUT: &str = "hatch.host.session.signOut";
 pub const SESSION_CHANGED: &str = "hatch.host.session.changed";
 pub const URL_OPEN: &str = "hatch.host.url.open";
 pub const THEME_CHANGED: &str = "hatch.host.theme.changed";
+pub const THEME_SHOWN: &str = "hatch.host.theme.shown";
 pub const LANGUAGE_CHANGED: &str = "hatch.host.language.changed";
 pub const INSTANCES_CHOOSE: &str = "hatch.host.instances.choose";
 pub const INSTANCES_LIST: &str = "hatch.host.instances.list";
@@ -89,7 +90,7 @@ pub const PICKER_HANDLED: [&str; 13] = [
 /// The calls the host answers for a signed-in engine, as above. The App
 /// calls are refused where the host runs no Apps (it lists them in `hello`
 /// only where it does).
-pub const SIGNED_IN_HANDLED: [&str; 24] = [
+pub const SIGNED_IN_HANDLED: [&str; 25] = [
     HELLO,
     SESSION_GET,
     SESSION_EXPIRED,
@@ -100,6 +101,7 @@ pub const SIGNED_IN_HANDLED: [&str; 24] = [
     NAV_SET_ROUTE,
     NAV_OPEN,
     THEME_CHANGED,
+    THEME_SHOWN,
     LANGUAGE_CHANGED,
     INSTANCES_CHOOSE,
     APPS_OPEN,
@@ -146,6 +148,11 @@ pub const APPS_CAPABILITIES: [&str; 3] = ["apps.open", "apps.attach", "apps.clos
 /// The capability a signed-in engine gets where the host runs native Apps:
 /// it runs their Desk widgets too.
 pub const WIDGETS_CAPABILITY: &str = "widgets";
+
+/// The capability that goes with it: the host draws each native App, and what
+/// lies around it, in the theme the user gave that App, and takes
+/// [`THEME_SHOWN`].
+pub const APP_THEMES_CAPABILITY: &str = "appThemes";
 
 /// The capability a signed-in engine gets with [`APPS_CAPABILITIES`]:
 /// `apps.open` takes a page of the instance ([`crate::pages`]) as the

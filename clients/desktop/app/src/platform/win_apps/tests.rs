@@ -18,7 +18,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 fn start(session: &str) -> (Rc<NativeApp>, Said) {
     let (options, channel, bundle, said) = bench::app(&format!("com.example.{session}"));
-    let app = Rc::new(NativeApp::new(options, channel).unwrap());
+    let app = Rc::new(NativeApp::new(options, channel, Ground::default()).unwrap());
     app.view.load(bundle.into());
     add_session(session.to_owned(), Shown::Native(app.clone()));
     (app, said)
@@ -331,7 +331,8 @@ fn the_window_follows_the_ground_and_an_app_draws_its_own() {
         attach("a", "v1");
         let ground = |color: &str| {
             let theme = json!({ "cssVars": { "light": { "background": color } } });
-            crate::platform::win::show_ground(hatch_desktop_core::ground::Ground::of(&theme));
+            let ground = Ground::of(&theme);
+            crate::platform::win::show_ground(ground, ground);
         };
         let bar = |dark: bool| {
             until("the title bar follows", || {
@@ -352,6 +353,24 @@ fn the_window_follows_the_ground_and_an_app_draws_its_own() {
     });
 }
 
+/// Until an App draws, its window shows the ground of its own theme, at
+/// whatever size: not white, nor the platform UI's.
+#[test]
+fn an_app_that_has_not_drawn_shows_its_themes_ground() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let ground =
+            |color: &str| Ground::of(&json!({ "cssVars": { "light": { "background": color } } }));
+        let (options, channel, _bundle, _said) = bench::app("com.example.waits");
+        let app = Rc::new(NativeApp::new(options, channel, ground("#22242c")).unwrap());
+        add_session("waits".into(), Shown::Native(app.clone()));
+        attach("waits", "v1");
+        desk.shows(400, 330, "#22242c");
+        app.set_ground(ground("#fdf6e3"));
+        desk.shows(400, 330, "#fdf6e3");
+    });
+}
+
 /// The host draws the card around a widget, in the theme's `card`. NSH's view
 /// is not see-through here, so a widget draws it too.
 #[test]
@@ -359,7 +378,7 @@ fn a_widget_has_the_colour_of_its_card() {
     on_ui(|| {
         let desk = Desk::new();
         let (options, channel, bundle) = bench::widget();
-        let app = Rc::new(NativeApp::new(options, channel).unwrap());
+        let app = Rc::new(NativeApp::new(options, channel, Ground::default()).unwrap());
         app.view.load(bundle.into());
         add_session("w".into(), Shown::Native(app.clone()));
         attach("w", "v1");
@@ -598,6 +617,7 @@ fn the_runner_starts_shows_and_stops_both_kinds() {
                 cache: folder.path().join("cache"),
                 heap_bytes: 64 << 20,
                 bridge,
+                ground: Ground::default(),
             },
             tell,
         );

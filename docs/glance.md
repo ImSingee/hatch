@@ -105,7 +105,9 @@ unknown fields, and use the default for an unknown value.
 - **Defaults.** Text: `body`, `regular`, `foreground`, 2 lines, `start`.
   Stack: spacing `sm`, no padding, `start` (`center` for `z`). Image: `md`,
   `foreground`. Progress, gauge and button: `primary`.
-- **Colors** come from the device's current Hatch theme, light or dark:
+- **Colors** come from the user's current Hatch theme, or the one they gave
+  the App (`docs/app-native-runtime.md`, "Themes in the native hosts"), light
+  or dark:
   `foreground` and `muted` are its text colors, `destructive` its error
   text, and `primary` and the hues the first of the ramp's text shades
   (7, then 8 and 9) that reads at 4.5:1 or better on its background, card
@@ -520,8 +522,8 @@ data holds the instance's session, which belongs in the Keychain, and the
 group's name starts with the signing team's own prefix, so whoever signs the
 app with their own team registers nothing. It holds, per signed-in instance:
 its origin and session token, the granted Apps with their widget ids, the
-theme's glance colors, whose each activity is, and the last document of each
-widget. Items are `AfterFirstUnlockThisDeviceOnly`: a widget can reload on a
+glance colors of the user's theme and of each App with one of its own, whose
+each activity is, and the last document of each widget. Items are `AfterFirstUnlockThisDeviceOnly`: a widget can reload on a
 locked device, and nothing is backed up or synced.
 
 A build signed without the group cannot share them. The app writes and reads
@@ -565,11 +567,13 @@ line. They have no buttons: a tap opens the App.
 
 ### Colors
 
-The app reads the user's theme with the instance's (`GetTheme`) and computes
-its glance colors as `glanceThemeColors` does (`GlanceUserTheme`, checked
-against `mobile/native/fixtures/glance-themes/resolved-themes.json`). Widgets and the
-Lock Screen use them on the theme's own background, whatever the system's
-appearance is. The Dynamic Island is always black, so it uses the built-in
+The app reads the user's theme (`GetTheme`), which Apps have one of their own
+(`ListAppThemes`) and the theme of each of those that may show a widget or an
+activity (`GetAppTheme`). It computes the glance colors of each as
+`glanceThemeColors` does (`GlanceUserTheme`, checked against
+`mobile/native/fixtures/glance-themes/resolved-themes.json`). Widgets and the
+Lock Screen use their App's on that theme's own background, whatever the
+system's appearance is. The Dynamic Island is always black, so it uses the built-in
 dark colors. So do widgets where iOS takes their background away: in StandBy,
 CarPlay and on the iPad's Lock Screen.
 
@@ -643,8 +647,8 @@ device has app widgets) and `live-activity`. The Expo app offers neither.
 
 **Fetched, never pushed.** The platform has no push to Android, so the client
 reads what to show with the public RPCs: `ListApps`, `ListNativeGrants`,
-`ListAppGlanceWidgets`, `ListAppLiveActivities` and the user's theme. It
-does so for every instance the user is signed in to (`GlanceHost` in
+`ListAppGlanceWidgets`, `ListAppLiveActivities`, and for the colors `GetTheme`,
+`ListAppThemes` and `GetAppTheme`. It does so for every instance the user is signed in to (`GlanceHost` in
 `shell-core`):
 
 - while the app is in front: at once when it comes to the front, then every
@@ -675,8 +679,8 @@ that lists the widgets of the user's Apps by App and widget id (and by the
 App's slug where two Apps share a name), and its settings change the choice.
 A widget appears there once its App has sent it. It draws the layout for its
 size with Jetpack Glance in the app process from the copy on the device, so
-drawing asks nobody. Its card and its texts are both in the user's Hatch
-theme: the device's dark mode and Material You colors change neither, so it
+drawing asks nobody. Its card and its texts are both in its App's theme, which
+is the user's until they give the App another: the device's dark mode and Material You colors change neither, so it
 stays readable. Resizing it picks another family: narrower than 250 dp is
 `small`, wider is `medium`, and `large` from 250 dp of height. On API 26-30
 Glance cannot round a view's corners or tint a progress bar, so a button is a

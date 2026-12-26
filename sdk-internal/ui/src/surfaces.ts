@@ -12,13 +12,21 @@
  * menu (`goBack`, `toggleSidebar`), keeps a text's mentions while another
  * field edits it (`moveMentions`, `trimMentioned`) and tells whether it holds
  * anything else (`onlyMentions`), shows the steps of an Agent's reply
- * (`StepRow`)
- * and lets a button's label take several lines (`WrapLabelsContext`). Not for App source.
+ * (`StepRow`),
+ * lets a button's label take several lines (`WrapLabelsContext`) and draws a
+ * part of its screen in another theme (`defineTheme`, `ThemeScope`,
+ * `DetailThemeContext`), for which it asks what `AppShell` has around a page
+ * (`SectionsContext`). Not for App source.
  */
-export { applyHostTheme, registerWidgets, startSurfaces } from './core/mount';
+export {
+  applyHostTheme,
+  defineTheme,
+  registerWidgets,
+  startSurfaces,
+} from './core/mount';
 export type { WidgetSurfaceHost } from './core/mount';
 export { windowSides } from './core/corner';
-export { currentPane } from './core/env';
+export { SectionsContext, currentPane } from './core/env';
 export { showLanguage } from './core/language';
 export { WrapLabelsContext } from './core/overlay';
 export { holdsHostedView } from './core/hosted-view';
@@ -33,5 +41,11 @@ export { MarkdownDocument } from './card/card';
 export { OverPage } from './navigation/OverPage';
 export { goBack } from './navigation/back';
 export { toggleSidebar } from './navigation/nav-context';
+export {
+  DetailThemeContext,
+  ThemeScope,
+  ThemeScopeContext,
+  usePaint,
+} from './core/theme-scope';
 export { splitAtFold } from './core/fold';
 export type { PaneFold, PaneSplit } from './core/fold';

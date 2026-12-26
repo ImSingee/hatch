@@ -37,6 +37,7 @@ import {
 import type { AppSummary } from '../core/apps';
 import { oneAtATime } from '../core/promises';
 import { ApplicationSection } from './Application';
+import { AppThemeSection } from './AppTheme';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import { RetryNote } from './notification-parts';
@@ -263,6 +264,9 @@ export function AppDetails(props: {
                 />
               </List>
             </Section>
+            {ctx.host.themeChanged && current().runtime === 'native' ? (
+              <AppThemeSection ctx={ctx} app={current()} />
+            ) : null}
             <Section title={t('appDetails.manage')}>
               <List>
                 <ListItem

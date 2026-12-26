@@ -17,12 +17,14 @@
 
 use super::win::appearance;
 use super::win_access::Reader;
+use super::win_cover::Cover;
 use super::win_web::{self, WebApp};
 use super::{main_hwnd, on_main, win_menu};
 use crate::shell::DesktopHost;
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
 use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
+use hatch_desktop_core::ground::Ground;
 use hatch_desktop_core::host::MenuCommand;
 use nsh_engine::HostChannel;
 use nsh_platform_windows::{
@@ -42,7 +44,7 @@ use windows::Win32::Graphics::DirectComposition::{
     IDCompositionVisual3,
 };
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
-use windows::Win32::Graphics::Gdi::MapWindowPoints;
+use windows::Win32::Graphics::Gdi::{MapWindowPoints, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
@@ -60,7 +62,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     LWA_ALPHA, MSG, PM_REMOVE, RegisterWindowMessageW, SW_HIDE, SWP_FRAMECHANGED, SWP_NOACTIVATE,
     SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetLayeredWindowAttributes,
     SetParent, SetWindowLongPtrW, SetWindowPos, SetWindowsHookExW, ShowWindow, WH_CBT,
-    WH_GETMESSAGE, WINDOW_EX_STYLE, WM_CAPTURECHANGED, WM_KEYDOWN, WM_LBUTTONDBLCLK,
+    WH_GETMESSAGE, WINDOW_EX_STYLE, WM_APP, WM_CAPTURECHANGED, WM_KEYDOWN, WM_LBUTTONDBLCLK,
     WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL,
     WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCDESTROY, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN,
     WM_POINTERUP, WM_POINTERUPDATE, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR,
@@ -98,6 +100,8 @@ struct WinRunner {
 struct NativeApp {
     view: Rc<AppView>,
     channel: HostChannel,
+    /// Shown in its place until it draws.
+    cover: RefCell<Option<Cover>>,
 }
 
 /// A session's view.
@@ -173,13 +177,13 @@ pub fn take_keyboard() -> bool {
     shows && app.focus(FocusDirection::Programmatic)
 }
 
-/// The window has another ground: each App is dark or light with it.
+/// The platform UI has another ground: a web App is dark or light with it. A
+/// native one has a theme of its own ([`WinRunner::set_ground`]).
 pub fn follow_ground() {
     let sessions: Vec<_> = APPS.with_borrow(|apps| apps.sessions.values().cloned().collect());
     for shown in sessions {
-        match shown {
-            Shown::Native(app) => app.view.set_appearance(appearance()),
-            Shown::Web(app) => app.follow_ground(),
+        if let Shown::Web(app) = shown {
+            app.follow_ground();
         }
     }
 }
@@ -299,6 +303,17 @@ impl Runner for WinRunner {
         on_main(done);
     }
 
+    fn set_ground(&self, session: &str, ground: Ground) {
+        let session = session.to_owned();
+        on_main(Box::new(move || {
+            APPS.with_borrow(|apps| {
+                if let Some(Shown::Native(app)) = apps.sessions.get(&session) {
+                    app.set_ground(ground);
+                }
+            });
+        }));
+    }
+
     fn send(&self, session: &str, name: &str, data: Value) {
         let (session, name) = (session.to_owned(), name.to_owned());
         on_main(Box::new(move || {
@@ -389,6 +404,7 @@ fn native(start: NativeStart) -> Result<NativeApp, String> {
             ..AppOptions::default()
         },
         channel,
+        start.ground,
     )?;
     app.view.load(bundle.into());
     Ok(app)
@@ -396,7 +412,7 @@ fn native(start: NativeStart) -> Result<NativeApp, String> {
 
 impl NativeApp {
     /// An engine in a window the system draws only as a visual's content.
-    fn new(options: AppOptions, channel: HostChannel) -> Result<Self, String> {
+    fn new(options: AppOptions, channel: HostChannel, ground: Ground) -> Result<Self, String> {
         let parent = parked().ok_or("there is no window to show it in")?;
         let view = AppView::new(
             Some(parent),
@@ -406,8 +422,15 @@ impl NativeApp {
             },
         )
         .map_err(|e| format!("the App's view was not made: {e}"))?;
-        view.set_appearance(appearance());
-        let app = Self { view, channel };
+        view.set_appearance(appearance(ground));
+        let cover = Cover::new(parent, ground)
+            .inspect_err(|error| log::warn!("hatch: an App opens on no ground: {error}"))
+            .ok();
+        let app = Self {
+            view,
+            channel,
+            cover: RefCell::new(cover),
+        };
         if let Err(error) = layer(app.hwnd()) {
             app.stop();
             return Err(format!("the App's window was not set up: {error}"));
@@ -417,6 +440,42 @@ impl NativeApp {
 
     fn hwnd(&self) -> HWND {
         self.view.hwnd()
+    }
+
+    /// Its window, and the one shown in its place until it draws.
+    fn windows(&self) -> Vec<HWND> {
+        let cover = self.cover.borrow().as_ref().map(Cover::hwnd);
+        std::iter::once(self.hwnd()).chain(cover).collect()
+    }
+
+    /// What the system draws in it goes with `ground`, which shows until the
+    /// App draws.
+    fn set_ground(&self, ground: Ground) {
+        self.view.set_appearance(appearance(ground));
+        if let Some(cover) = &*self.cover.borrow() {
+            cover.set_ground(ground);
+        }
+    }
+
+    /// Its first frame is there: it shows from now on.
+    fn first_frame(self: &Rc<Self>) {
+        let Some(cover) = self.cover.take() else {
+            return;
+        };
+        if let Some(slot) = slot_of(self.hwnd()) {
+            // Drawn before it shows: NSH's own ground is in the window yet.
+            // SAFETY: a plain call on a window of this thread.
+            let _ = unsafe {
+                RedrawWindow(
+                    Some(self.hwnd()),
+                    None,
+                    None,
+                    RDW_INVALIDATE | RDW_UPDATENOW,
+                )
+            };
+            Shown::Native(self.clone()).dress(&slot);
+        }
+        drop(cover);
     }
 
     fn has_focus(&self) -> bool {
@@ -429,6 +488,7 @@ impl NativeApp {
 
     fn stop(&self) {
         self.view.stop();
+        self.cover.take();
         // SAFETY: the engine's window, on its thread.
         let _ = unsafe { DestroyWindow(self.hwnd()) };
     }
@@ -491,9 +551,13 @@ impl Shown {
                 let Some(reader) = slot.reader.borrow().as_ref().map(Reader::hwnd) else {
                     return;
                 };
-                // SAFETY: two windows of this thread.
-                if let Err(error) = unsafe { SetParent(app.hwnd(), Some(reader)) } {
-                    log::error!("hatch: an App's window did not join the platform UI's: {error}");
+                for hwnd in app.windows() {
+                    // SAFETY: two windows of this thread.
+                    if let Err(error) = unsafe { SetParent(hwnd, Some(reader)) } {
+                        log::error!(
+                            "hatch: an App's window did not join the platform UI's: {error}"
+                        );
+                    }
                 }
             }
             Shown::Web(app) => app.enter(slot),
@@ -506,11 +570,13 @@ impl Shown {
         match self {
             Shown::Native(app) => {
                 app.yield_focus(slot.engine);
-                // SAFETY: windows of this thread.
-                unsafe {
-                    let _ = ShowWindow(app.hwnd(), SW_HIDE);
-                    if let Err(error) = SetParent(app.hwnd(), parked()) {
-                        log::error!("hatch: an App's window did not leave: {error}");
+                for hwnd in app.windows() {
+                    // SAFETY: windows of this thread.
+                    unsafe {
+                        let _ = ShowWindow(hwnd, SW_HIDE);
+                        if let Err(error) = SetParent(hwnd, parked()) {
+                            log::error!("hatch: an App's window did not leave: {error}");
+                        }
                     }
                 }
             }
@@ -526,9 +592,10 @@ impl Shown {
             // SAFETY: DirectComposition calls on live objects of this
             // thread, with a live window.
             Shown::Native(app) => unsafe {
+                let cover = app.cover.borrow().as_ref().map(Cover::hwnd);
                 visuals
                     .device
-                    .CreateSurfaceFromHwnd(app.hwnd())
+                    .CreateSurfaceFromHwnd(cover.unwrap_or(app.hwnd()))
                     .and_then(|content| visuals.inner.SetContent(&content))
             },
             Shown::Web(app) => app.draw_in(Some(&visuals.inner)),
@@ -549,22 +616,29 @@ impl Shown {
         let hwnd = app.hwnd();
         let Some(at) = at else {
             app.yield_focus(slot.engine);
-            // SAFETY: a plain call on a window of this thread.
-            let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+            for hwnd in app.windows() {
+                // SAFETY: a plain call on a window of this thread.
+                let _ = unsafe { ShowWindow(hwnd, SW_HIDE) };
+            }
             return;
         };
         // SAFETY: plain calls on a window of this thread.
         unsafe {
             let hidden = !IsWindowVisible(hwnd).as_bool();
-            let _ = SetWindowPos(
-                hwnd,
-                None,
-                0,
-                0,
-                at.size.0,
-                at.size.1,
-                SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW,
-            );
+            for hwnd in app.windows() {
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    at.size.0,
+                    at.size.1,
+                    SWP_NOACTIVATE | SWP_NOZORDER | SWP_SHOWWINDOW,
+                );
+            }
+            if let Some(cover) = &*app.cover.borrow() {
+                cover.draw();
+            }
             if hidden {
                 // A hidden window may have lost its content.
                 self.dress(slot);
@@ -1519,6 +1593,24 @@ fn slot_of(app: HWND) -> Option<Rc<Slot>> {
         .find(|slot| matches!(slot.shown(), Some(Shown::Native(native)) if native.hwnd() == app))
 }
 
+/// The native App with window `hwnd`, whether a surface shows it or not.
+fn native_with(hwnd: HWND) -> Option<Rc<NativeApp>> {
+    APPS.with_borrow(|apps| {
+        apps.sessions.values().find_map(|shown| match shown {
+            Shown::Native(app) if app.hwnd() == hwnd => Some(app.clone()),
+            _ => None,
+        })
+    })
+}
+
+/// NSH tells an App's window that its engine has something for it. The first
+/// time it is the App's first frame: an engine runs the App's code and lays
+/// it out before it says anything (`Driver::start` in nsh-engine 0.11.0), but
+/// for an error in that code. NSH has no public word for it: what it sends is
+/// its own (`WM_NSH_WAKE` in nsh-platform-windows 0.11.0), at the one release
+/// this app is built with, and the tests see that an App shows.
+const WM_NSH_WAKE: u32 = WM_APP + 1;
+
 /// A native App's window. The mouse is never over an unseen window, so the
 /// system tells it at once that the mouse left: only what the engine's
 /// window says counts.
@@ -1542,6 +1634,11 @@ unsafe extern "system" fn app_proc(
     match msg {
         #[cfg(test)]
         windows::Win32::UI::WindowsAndMessaging::WM_KILLFOCUS => LOST.set(LOST.get() + 1),
+        WM_NSH_WAKE => {
+            if let Some(app) = native_with(hwnd) {
+                app.first_frame();
+            }
+        }
         // The press ended: the mouse may be anywhere by now.
         WM_CAPTURECHANGED => {
             if let Some(slot) = slot_of(hwnd) {

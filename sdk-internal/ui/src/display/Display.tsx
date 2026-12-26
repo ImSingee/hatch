@@ -4,6 +4,7 @@ import { Avatar as BaseAvatar, Progress as BaseProgress } from 'nsh/base';
 import { Each } from '../core/control';
 import { byLook } from '../core/env';
 import { BAR_TEXT, TONE_FILL, TONE_TEXT, TONE_TINT } from '../core/styles';
+import { usePaint } from '../core/theme-scope';
 import type { Action, IconData, Tone } from '../core/types';
 import { Glyph } from '../icons/Icon';
 import type { GlyphColor } from '../icons/Icon';
@@ -319,10 +320,13 @@ export type EmptyStateProps = {
 
 /** What a page or a list shows while it has nothing to show. */
 export function EmptyState(props: EmptyStateProps): JSX.Element {
+  const paint = usePaint();
   if (props.compact) {
     return (
       <View class="self-stretch items-center px-4 py-6">
-        <NshText class={`text-center ${BODY.body} text-muted-foreground`}>
+        <NshText
+          class={paint(`text-center ${BODY.body} text-muted-foreground`)}
+        >
           {props.title}
         </NshText>
       </View>
@@ -332,7 +336,9 @@ export function EmptyState(props: EmptyStateProps): JSX.Element {
     <View class="w-full max-w-105 self-center items-center gap-3 px-4 py-10">
       {props.icon ? (
         <View
-          class={`size-14 items-center justify-center rounded-(--radius-lg) ${props.tone === 'accent' ? 'bg-primary-tint' : 'bg-surface-hover'}`}
+          class={paint(
+            `size-14 items-center justify-center rounded-(--radius-lg) ${props.tone === 'accent' ? 'bg-primary-tint' : 'bg-surface-hover'}`,
+          )}
         >
           <Glyph
             icon={props.icon}
@@ -353,7 +359,9 @@ export function EmptyState(props: EmptyStateProps): JSX.Element {
       </HeadingText>
       {props.description ? (
         <NshText
-          class={`text-center ${BODY.body} text-muted-foreground text-pretty`}
+          class={paint(
+            `text-center ${BODY.body} text-muted-foreground text-pretty`,
+          )}
         >
           {props.description}
         </NshText>
@@ -396,12 +404,13 @@ const PULSE = 'animate-pulse motion-reduce:animate-none bg-surface-hover';
 
 /** A placeholder in the shape of content that is loading. */
 export function Skeleton(props: SkeletonProps): JSX.Element {
+  const paint = usePaint();
   const shape = () => props.shape ?? 'text';
   if (shape() === 'circle') {
     return (
       <View
         accessibilityLabel={label('loading')}
-        class={`size-10 rounded-full ${PULSE}`}
+        class={paint(`size-10 rounded-full ${PULSE}`)}
       />
     );
   }
@@ -409,7 +418,7 @@ export function Skeleton(props: SkeletonProps): JSX.Element {
     return (
       <View
         accessibilityLabel={label('loading')}
-        class={`h-32 self-stretch rounded-(--radius-lg) ${PULSE}`}
+        class={paint(`h-32 self-stretch rounded-(--radius-lg) ${PULSE}`)}
       />
     );
   }
@@ -424,7 +433,9 @@ export function Skeleton(props: SkeletonProps): JSX.Element {
       <Each of={lines()} key="index">
         {(index) => (
           <View
-            class={`h-3 rounded-full ${PULSE} ${index() === lines().length - 1 && lines().length > 1 ? 'w-3/5' : 'self-stretch'}`}
+            class={paint(
+              `h-3 rounded-full ${PULSE} ${index() === lines().length - 1 && lines().length > 1 ? 'w-3/5' : 'self-stretch'}`,
+            )}
           />
         )}
       </Each>

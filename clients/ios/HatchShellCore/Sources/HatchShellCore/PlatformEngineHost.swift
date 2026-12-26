@@ -1,4 +1,5 @@
 import Foundation
+import HatchAppCore
 
 /// Where the host sends an engine its events (`NshAppView.send`).
 @MainActor
@@ -24,8 +25,9 @@ public protocol ShellServices: AnyObject {
     func languageChanged(_ language: String?)
     /// The language `languageChanged` gave last, for `hello`.
     var language: String? { get }
-    /// The running engine's theme was read: whether it is a dark one.
-    func themeRead(isDark: Bool)
+    /// What the status bar lies on, and what shows until the engine draws:
+    /// the theme of the App that has the whole screen, else the platform UI's.
+    func groundRead(_ ground: ThemeGround)
     /// The account signed out of `origin` and its App sessions ended: what
     /// its Apps saved on this device goes.
     func appsSignedOut(_ origin: String)
@@ -56,7 +58,7 @@ public final class PlatformEngineHost {
     /// The optional capabilities this host implements in every build;
     /// `announcements` only in one with a central server.
     public static let implemented: Set<HostContract.Capability> = [
-        .urlOpen, .appsOpen, .appsAttach, .appsClose, .widgets, .push, .notificationsDeleted, .sessionSignOut, .theme, .language, .licenses,
+        .urlOpen, .appsOpen, .appsAttach, .appsClose, .widgets, .push, .notificationsDeleted, .sessionSignOut, .theme, .appThemes, .language, .licenses,
         .instances, .instancesChoose, .links, .window, .downloads, .pages,
     ]
 
@@ -86,18 +88,18 @@ public final class PlatformEngineHost {
     public private(set) var uiMinor: Int?
     /// False once the engine stopped: its late calls change nothing.
     public private(set) var running = true
-    /// The theme sent last, which read it came from, and the newest read.
-    private var theme: [String: Any]?
-    private var themeKept = 0
-    private var themeRead: Task<Void, Never>?
-    private var themeReads = 0
+    /// The themes of a signed-in engine and its Apps.
+    public let themes: EngineThemes?
     /// The App sessions of a signed-in engine, which it opens with
     /// `apps.open`; every one ends when the engine stops.
-    public weak var apps: AppSessions?
+    public weak var apps: AppSessions? {
+        didSet { apps?.themes = themes }
+    }
 
     public init(
         role: HostContract.Role, instances: InstanceHost, client: InstanceClient, events: EngineEvents,
-        services: ShellServices, hostVersion: String, announcements: Bool = false, standalone: StandaloneLinks? = nil
+        services: ShellServices, hostVersion: String, announcements: Bool = false, standalone: StandaloneLinks? = nil,
+        accountDirectory: URL? = nil
     ) {
         self.standalone = standalone
         self.role = role
@@ -107,6 +109,19 @@ public final class PlatformEngineHost {
         self.services = services
         self.hostVersion = hostVersion
         self.announcements = announcements
+        guard case .signedIn(let origin) = role else {
+            themes = nil
+            return
+        }
+        let themes = EngineThemes(
+            origin: origin, own: standalone?.app.id, client: client, directory: accountDirectory,
+            token: { [weak instances] in instances?.session(for: origin)?.token })
+        self.themes = themes
+        themes.ownRead = { [weak self] theme in
+            self?.events?.send(HostContract.Event.theme.rawValue, ["theme": theme.nsh])
+        }
+        themes.appChanged = { [weak self] appId, theme in self?.apps?.themeChanged(appId, theme) }
+        themes.groundRead = { [weak self] ground in self?.services?.groundRead(ground) }
     }
 
     /// The calls the engine may make: the app registers handlers for these
@@ -130,14 +145,16 @@ public final class PlatformEngineHost {
     /// Ends the engine's part: nothing it asked for afterwards runs.
     public func stop() {
         running = false
-        themeRead?.cancel()
+        themes?.stop()
         apps?.endAll(reason: AppSessions.Reason.signedOut)
         if role == .picker { instances.cancelSignIn() }
     }
 
     /// Starts reading the instance's theme, before the engine asks for it.
     public func start() {
-        refreshTheme()
+        // An app made for one App starts on the one it had last.
+        themes?.tellGround()
+        refreshThemes()
     }
 
     // MARK: - Calls
@@ -184,7 +201,10 @@ public final class PlatformEngineHost {
         case .urlOpen:
             return ["opened": try await open(input)]
         case .themeChanged:
-            refreshTheme()
+            themes?.refresh(apps?.nativeApps ?? [], always: true)
+            return nil
+        case .themeShown:
+            themes?.shows((input["appId"] as? String).flatMap { AppScope.isAppId($0) ? $0 : nil })
             return nil
         case .languageChanged:
             services?.languageChanged(input["language"] as? String)
@@ -208,8 +228,7 @@ public final class PlatformEngineHost {
             instances.cancelSignIn(try text(input, "attemptId"))
             return nil
         case .themeGet:
-            await themeRead?.value
-            return ["ok": true, "theme": theme ?? NSNull()] as [String: Any]
+            return ["ok": true, "theme": await themes?.ownTheme()?.nsh ?? NSNull()] as [String: Any]
         case .navSetTitle, .navSetRoute:
             // The platform UI draws its own title and keeps its own route.
             return ["ok": true]
@@ -341,28 +360,14 @@ public final class PlatformEngineHost {
         return await services?.open(url, inApp: inApp) ?? false
     }
 
-    // MARK: - Theme
+    // MARK: - Themes
 
-    /// Reads the user's theme again, and keeps and sends it unless a read
-    /// begun after it was kept. A read that brings none ends with the ones
-    /// before it: who waits for the newest gets what they bring.
-    public func refreshTheme() {
-        guard running, let origin, let token = instances.session(for: origin)?.token else { return }
-        themeReads += 1
-        let read = themeReads
-        let previous = themeRead
-        themeRead = Task { [weak self, client] in
-            guard let fetched = await client.theme(origin, token: token) else {
-                await previous?.value
-                return
-            }
-            guard let self, self.running, read > self.themeKept else { return }
-            self.themeKept = read
-            self.theme = fetched.nsh
-            self.events?.send(HostContract.Event.theme.rawValue, ["theme": fetched.nsh])
-            self.apps?.setTheme(fetched.nsh)
-            self.services?.themeRead(isDark: fetched.isDark)
-        }
+    /// Reads the user's theme and that of each App that runs again: this
+    /// device hears of no change made elsewhere. What changed is sent to
+    /// what is drawn in it.
+    public func refreshThemes() {
+        guard running else { return }
+        themes?.refresh(apps?.nativeApps ?? [], always: false)
     }
 
     // MARK: - From the host

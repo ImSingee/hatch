@@ -251,9 +251,13 @@ export interface HostApi {
    * not; `null` where the host offers no sign-out here (no
    * `session.signOut`). */
   readonly signOut: (() => Promise<SessionSignOutResponse>) | null;
-  /** Tells the host the user's theme changed on the instance;
+  /** Tells the host the user's theme changed on the instance, or an App's;
    * `null` where the host applies no theme of the user's (no `theme`). */
   readonly themeChanged: (() => void) | null;
+  /** Tells the host which App's own theme the UI draws up to the window's
+   * edges (`null`: none, the user's theme); `null` where the host draws every
+   * App in the user's (no `appThemes`). */
+  readonly themeShown: ((appId: string | null) => void) | null;
   /** Tells the host of notifications the instance no longer has, whose
    * pushes it takes off the screen; `null` without
    * `notifications.deleted`. */

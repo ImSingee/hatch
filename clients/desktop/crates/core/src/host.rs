@@ -17,6 +17,7 @@ mod menu;
 mod menu_bar;
 mod notifications;
 mod standalone;
+mod themes;
 mod updates;
 pub use downloads::{Download, Stop};
 pub use links::{Agreed, Question};
@@ -36,7 +37,7 @@ use crate::ground::Ground;
 use crate::instance::{BeginError, Instances, MAX_SIGN_IN, Poll, Probe, StatusError, User};
 use crate::links::Link;
 use crate::menu_bar::MenuBarItem;
-use crate::notices::{Followed, Notice, Withdraw};
+use crate::notices::{Followed, Notice, ThemeChange, Withdraw};
 use crate::origin::instance_origin;
 use crate::pages;
 use crate::standalone::StandaloneApp;
@@ -120,10 +121,12 @@ pub trait Shell: Send + Sync + 'static {
     /// Sends event `name` to `engine`, if it still runs. It must not call the
     /// host back, which may hold its state.
     fn send(&self, engine: EngineId, name: &str, data: Value);
-    /// Draws the window's own parts (the title bar) on `ground`, the one the
-    /// engine shown is drawn on. Called in the order of the changes while the
+    /// Draws the window's own parts (the title bar) on `window`, the ground
+    /// of what fills it: the engine shown, or an App with a theme of its own.
+    /// What the system draws in the engine's view, its menus too, goes with
+    /// `content`, the engine's. Called in the order of the changes while the
     /// host holds its state: it must not call the host back.
-    fn show_ground(&self, ground: Ground);
+    fn show_ground(&self, window: Ground, content: Ground);
     /// Opens `url` in the system's browser (or mail, phone) app.
     fn open_url(&self, url: &str) -> bool;
     /// Shows `question` in a dialog of the app, and answers whether the
@@ -264,13 +267,7 @@ struct State {
     next_engine: u64,
     attempt: Option<Attempt>,
     next_attempt: u64,
-    /// The theme of the signed-in instance, once read: its origin, the
-    /// session it was read with, and the theme.
-    theme: Option<(String, String, Value)>,
-    /// Theme reads begun, and the latest of them whose theme was kept: an
-    /// older read that ends later is neither kept nor sent.
-    theme_reads: u64,
-    theme_kept: u64,
+    themes: themes::Themes,
     last_check: Option<Instant>,
     /// Tokens refused this run, so a refusal is acted on once.
     refused: Vec<String>,
@@ -419,9 +416,7 @@ impl<S: Shell> Host<S> {
                 next_engine: 0,
                 attempt: None,
                 next_attempt: 0,
-                theme: None,
-                theme_reads: 0,
-                theme_kept: 0,
+                themes: themes::Themes::default(),
                 last_check: None,
                 refused: Vec::new(),
                 asking: Vec::new(),
@@ -602,12 +597,10 @@ impl<S: Shell> Host<S> {
             if let Some(attempt) = state.attempt.take() {
                 attempt.cancel.cancel();
             }
-            if !matches!(&role, Role::SignedIn { origin } if state.theme.as_ref().is_some_and(|(o, _, _)| o == origin))
-            {
-                state.theme = None;
-            }
-            let ground = state.theme.as_ref().map(|(_, _, theme)| Ground::of(theme));
-            self.shell.show_ground(ground.unwrap_or_default());
+            state.themes.engine_starts(match &role {
+                Role::SignedIn { origin } => Some(origin),
+                Role::Picker => None,
+            });
             // The instance's package if one on this device passes every
             // check, else the built-in copy: the network is not waited for.
             let package = match (&storage, &self.packages) {
@@ -638,6 +631,7 @@ impl<S: Shell> Host<S> {
                 state.opens.left_instance();
             }
             state.engine = Some((id, role.clone()));
+            self.draw_ground(state);
             self.show_menu_bar(state);
             match &package {
                 Some(chosen) => log::info!(
@@ -906,9 +900,13 @@ impl<S: Shell> Host<S> {
                 "code": "unimplemented",
                 "message": "The platform UI opens Apps itself.",
             }))),
-            (THEME_CHANGED, Role::SignedIn { origin }) => {
+            (THEME_CHANGED, Role::SignedIn { .. }) => {
                 reply(Ok(Value::Null));
-                self.theme_changed(engine, origin.clone());
+                self.refresh_themes(&ThemeChange::All, Tell::Always);
+            }
+            (THEME_SHOWN, Role::SignedIn { origin }) => {
+                reply(Ok(Value::Null));
+                self.theme_shown(engine, origin, &data);
             }
             (LANGUAGE_CHANGED, Role::SignedIn { .. }) => {
                 reply(Ok(Value::Null));
@@ -984,6 +982,7 @@ impl<S: Shell> Host<S> {
             }
             if runtimes.contains(&Runtime::Native) && self.info.app.is_none() {
                 capabilities.push(WIDGETS_CAPABILITY);
+                capabilities.push(APP_THEMES_CAPABILITY);
             }
         }
         if matches!(role, Role::SignedIn { .. }) {
@@ -1121,7 +1120,7 @@ impl<S: Shell> Host<S> {
             state.nudge();
         }
         self.check_session();
-        self.refresh_theme();
+        self.refresh_themes(&ThemeChange::All, Tell::IfChanged);
         self.check_login_item();
     }
 
@@ -1501,131 +1500,6 @@ impl<S: Shell> Host<S> {
         }
     }
 
-    // ---- the theme ----
-
-    fn theme_get(self: &Arc<Self>, origin: String, reply: Reply) {
-        // The envelope of `docs/app-native-runtime.md` ("Host bridge").
-        self.theme_of(
-            origin,
-            Box::new(move |theme| match theme {
-                Some(theme) => reply(Ok(json!({ "ok": true, "theme": theme }))),
-                None => reply(Err("the theme is not available".into())),
-            }),
-        );
-    }
-
-    /// The user's theme on `origin`: the one read for its session, else
-    /// read now.
-    fn theme_of(self: &Arc<Self>, origin: String, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
-        let cached = {
-            let mut state = self.state();
-            let token = state.store.session(&origin).map(|session| session.token);
-            state
-                .theme
-                .as_ref()
-                .filter(|(o, t, _)| *o == origin && Some(t) == token.as_ref())
-                .map(|(_, _, theme)| theme.clone())
-        };
-        if let Some(theme) = cached {
-            reply(Some(theme));
-            return;
-        }
-        let host = self.clone();
-        self.runtime.spawn(async move {
-            reply(host.read_theme(&origin, None).await);
-        });
-    }
-
-    fn theme_changed(self: &Arc<Self>, engine: EngineId, origin: String) {
-        let host = self.clone();
-        self.runtime.spawn(async move {
-            host.read_theme(&origin, Some((engine, Tell::Always))).await;
-        });
-    }
-
-    /// The user may have changed their theme elsewhere (a page of the
-    /// instance in this app, the web, another device): the instance said so,
-    /// or the app came back to the foreground.
-    fn refresh_theme(self: &Arc<Self>) {
-        let (engine, origin) = {
-            let state = self.state();
-            match &state.engine {
-                Some((engine, Role::SignedIn { origin }))
-                    if state.signing_out.as_ref() != Some(origin) =>
-                {
-                    (*engine, origin.clone())
-                }
-                _ => return,
-            }
-        };
-        let host = self.clone();
-        self.runtime.spawn(async move {
-            host.read_theme(&origin, Some((engine, Tell::IfChanged)))
-                .await;
-        });
-    }
-
-    /// Reads the user's theme, and sends it to the engine `to` names while
-    /// that one runs, and to its App sessions. A read is kept and sent only
-    /// if no read begun after it was: themes reach the engine in the order
-    /// they were asked for, and one that comes too late gives the theme
-    /// kept since. One that ends after its session did is dropped: it is
-    /// not the user's now.
-    async fn read_theme(&self, origin: &str, to: Option<(EngineId, Tell)>) -> Option<Value> {
-        let (session, read) = {
-            let mut state = self.state();
-            state.theme_reads += 1;
-            (state.store.session(origin)?, state.theme_reads)
-        };
-        let theme = self
-            .instances
-            .native_theme(&session.origin, &session.token)
-            .await
-            .ok()?;
-        let mut state = self.state();
-        if state.store.session(origin).map(|now| now.token) != Some(session.token.clone()) {
-            return None;
-        }
-        let had = state
-            .theme
-            .as_ref()
-            .filter(|(o, t, _)| o == origin && *t == session.token)
-            .map(|(_, _, theme)| theme.clone());
-        if read < state.theme_kept {
-            return had;
-        }
-        state.theme_kept = read;
-        let changed = had.as_ref() != Some(&theme);
-        state.theme = Some((origin.to_owned(), session.token, theme.clone()));
-        // An engine of the instance that started since may have been
-        // given the theme before this one: it hears of the change
-        // whichever engine this was read for.
-        let engine = match &state.engine {
-            Some((id, Role::SignedIn { origin: shown })) if shown == origin => Some(*id),
-            _ => None,
-        };
-        let told = match to {
-            Some((asked, Tell::Always)) if engine == Some(asked) => true,
-            Some(_) => changed,
-            None => changed && had.is_some(),
-        };
-        if engine.is_some() {
-            self.shell.show_ground(Ground::of(&theme));
-        }
-        if let Some(engine) = engine.filter(|_| told) {
-            // Under the lock, so a later read cannot be sent first.
-            self.shell
-                .send(engine, THEME_EVENT, json!({ "theme": theme.clone() }));
-            // The engine's App sessions hear it too.
-            if let Some((id, sessions)) = &state.apps
-                && *id == engine
-            {
-                sessions.theme_changed(&theme);
-            }
-        }
-        Some(theme)
-    }
-
     // ---- the picker ----
 
     fn list(&self) -> Value {
@@ -1696,9 +1570,7 @@ impl<S: Shell> Host<S> {
                 reply(Err(format!("{origin} was not removed")));
                 return;
             }
-            if state.theme.as_ref().is_some_and(|(o, _, _)| *o == origin) {
-                state.theme = None;
-            }
+            state.themes.forget(&origin);
             self.forget_notices(&mut state, &origin);
             self.forget_menu_bar(&mut state, &origin);
             if let Some(storage) = &storage {
@@ -2120,9 +1992,22 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
         }
     }
 
-    fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
+    fn theme_ahead(&self, app_id: &str) {
+        if let Some(host) = self.host.upgrade() {
+            host.app_theme_ahead(self.engine, &self.origin, app_id);
+        }
+    }
+
+    fn ground(&self, app_id: &str, widget: bool) -> Ground {
+        self.host
+            .upgrade()
+            .map(|host| host.app_ground(&self.origin, app_id, widget))
+            .unwrap_or_default()
+    }
+
+    fn theme(&self, app_id: &str, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
         match self.host.upgrade() {
-            Some(host) => host.theme_of(self.origin.clone(), reply),
+            Some(host) => host.theme_of(self.origin.clone(), Some(app_id.to_owned()), reply),
             None => reply(None),
         }
     }

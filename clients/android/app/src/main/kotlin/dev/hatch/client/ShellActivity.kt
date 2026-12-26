@@ -18,6 +18,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
+import dev.hatch.shell.ThemeGround
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.launch
 
@@ -202,14 +203,16 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
     }
 
     /**
-     * The system's bars lie on the platform UI's background, under an App
-     * or a page too: what they draw goes by the theme, not by the device's
-     * appearance. Light until an engine read a dark theme.
+     * The system's bars lie on what the app draws, so they go by its theme,
+     * not by the device's appearance: the status bar on [ground], an App's
+     * own when it has the screen, the navigation bar on [below]. [ground]
+     * shows until something is drawn.
      */
-    fun setDark(isDark: Boolean) {
+    fun show(ground: ThemeGround, below: ThemeGround) {
+        root.setBackgroundColor(ground.argb)
         WindowCompat.getInsetsController(window, root).apply {
-            isAppearanceLightStatusBars = !isDark
-            isAppearanceLightNavigationBars = !isDark
+            isAppearanceLightStatusBars = !ground.isDark
+            isAppearanceLightNavigationBars = !below.isDark
         }
     }
 

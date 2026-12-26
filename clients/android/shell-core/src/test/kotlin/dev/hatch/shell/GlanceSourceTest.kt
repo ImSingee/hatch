@@ -70,6 +70,17 @@ class GlanceSourceTest {
         assertEquals("Bearer token", requests.last().headers["authorization"])
     }
 
+    @Test
+    fun `an App that takes no theme any more is drawn in the user's`() = runTest {
+        answer = { method, _ ->
+            if (method == "ListAppThemes") mapOf("themes" to listOf(mapOf("appId" to "water", "theme" to "night")))
+            else json(409, mapOf("code" to "aborted", "message" to "Not a native App."))
+        }
+        assertEquals(setOf("water"), source.themedApps())
+        assertNull(source.theme("water"))
+        assertEquals("water", body(requests.last())["app"])
+    }
+
     /** What is left out of a list counts as gone, so no list may be cut short. */
     @Test
     fun `a long list is read to its end, and ended activities as far as one may still show`() = runTest {

@@ -271,6 +271,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
             'push',
             'session.signOut',
             'theme',
+            'appThemes',
             'language',
             'licenses',
             'consents',
@@ -477,6 +478,9 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
     },
     themeChanged() {
       void followTheme();
+    },
+    themeShown(appId) {
+      console.info(`platform-ui dev: the bars take ${appId ?? 'no App'}'s`);
     },
     notificationsDeleted(ids) {
       console.info(`platform-ui dev: notifications deleted: ${ids.join(', ')}`);

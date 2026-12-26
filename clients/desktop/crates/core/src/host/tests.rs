@@ -13,6 +13,7 @@ use std::sync::mpsc;
 mod announcements;
 mod fullscreen;
 mod menu_bar;
+mod themes;
 mod updates;
 
 /// What says whether a session lives.
@@ -24,6 +25,8 @@ struct Recorded {
     sent: Vec<(EngineId, String, Value)>,
     /// The window's ground, each time it was named.
     grounds: Vec<Ground>,
+    /// That of the engine in it, each time.
+    contents: Vec<Ground>,
     opened: Vec<String>,
     forgotten: Vec<String>,
     marked: Vec<PathBuf>,
@@ -56,8 +59,10 @@ impl Shell for FakeShell {
             .sent
             .push((engine, name.to_owned(), data));
     }
-    fn show_ground(&self, ground: Ground) {
-        self.0.lock().unwrap().grounds.push(ground);
+    fn show_ground(&self, window: Ground, content: Ground) {
+        let mut recorded = self.0.lock().unwrap();
+        recorded.grounds.push(window);
+        recorded.contents.push(content);
     }
     fn open_url(&self, url: &str) -> bool {
         self.0.lock().unwrap().opened.push(url.to_owned());
@@ -209,7 +214,7 @@ fn fixture() -> Fixture {
 fn theme(primary: &str) -> Value {
     json!({
         "appearance": "light",
-        "key": "k1",
+        "key": primary,
         "theme": { "cssVars": { "light": { "primary": primary } } },
     })
 }
@@ -1479,9 +1484,10 @@ fn themes_reach_the_engine_in_the_order_they_were_asked_for() {
     let engine = fx.engine();
     let host = fx.host.clone();
     let origin = stub.origin();
-    let first = fx
-        .runtime
-        .spawn(async move { host.read_theme(&origin, Some((engine, Tell::Always))).await });
+    let first = fx.runtime.spawn(async move {
+        host.read_theme(&origin, None, Some((engine, Tell::Always)))
+            .await
+    });
     gate.wait_reached();
     // A second change is read while the first is still under way, and
     // answers first.
@@ -1494,7 +1500,7 @@ fn themes_reach_the_engine_in_the_order_they_were_asked_for() {
     // The first read has ended, was neither sent nor kept, and answers with
     // the theme kept since.
     let late = fx.runtime.block_on(first).unwrap().unwrap();
-    assert_eq!(late["cssVars"]["light"]["primary"], "#000002");
+    assert_eq!(late.theme()["cssVars"]["light"]["primary"], "#000002");
     let sent: Vec<_> = fx
         .shell
         .sent(THEME_EVENT)
@@ -1521,7 +1527,7 @@ fn a_theme_read_with_a_session_that_ended_is_dropped() {
     let host = fx.host.clone();
     let read_origin = origin.clone();
     let read = fx.runtime.spawn(async move {
-        host.read_theme(&read_origin, Some((engine, Tell::Always)))
+        host.read_theme(&read_origin, None, Some((engine, Tell::Always)))
             .await
     });
     gate.wait_reached();
@@ -1534,7 +1540,7 @@ fn a_theme_read_with_a_session_that_ended_is_dropped() {
     gate.open();
     assert_eq!(fx.runtime.block_on(read).unwrap(), None);
     assert!(fx.shell.sent(THEME_EVENT).is_empty());
-    assert!(fx.host.state().theme.is_none());
+    assert!(fx.host.state().themes.is_empty());
     // Nor does the title bar: only the engine's start named a ground.
     assert_eq!(fx.shell.0.lock().unwrap().grounds, [Ground::default()]);
 }
@@ -1687,7 +1693,7 @@ fn a_theme_read_for_a_replaced_engine_reaches_the_one_in_its_place() {
     fx.call(engine, THEME_GET, Value::Null).unwrap();
     stub.route("GET /api/theme/native", Answer::json(200, theme("#000002")));
     let to = Some((replaced, Tell::IfChanged));
-    fx.runtime.block_on(fx.host.read_theme(&origin, to));
+    fx.runtime.block_on(fx.host.read_theme(&origin, None, to));
     let sent = fx.shell.sent(THEME_EVENT);
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].0, engine);
@@ -1966,6 +1972,8 @@ mod apps {
         pub(super) bridges: Mutex<HashMap<String, Arc<Bridge>>>,
         /// What each native session was started with.
         pub(super) params: Mutex<HashMap<String, serde_json::Map<String, Value>>>,
+        /// The ground each native session was started on, and got since.
+        pub(super) grounds: Mutex<Vec<(String, Ground)>>,
         /// Which App was to leave full screen.
         pub(super) left: Mutex<Vec<String>>,
     }
@@ -1980,6 +1988,8 @@ mod apps {
             bridges.insert(start.session.clone(), start.bridge);
             let mut params = self.params.lock().unwrap();
             params.insert(start.session.clone(), start.params);
+            let mut grounds = self.grounds.lock().unwrap();
+            grounds.push((start.session.clone(), start.ground));
             self.started.lock().unwrap().push(start.session);
             started(Ok(()));
         }
@@ -1992,6 +2002,10 @@ mod apps {
         }
         fn attach(&self, _: &str, _: &str, reply: Box<dyn FnOnce(bool) + Send>) {
             reply(true);
+        }
+        fn set_ground(&self, session: &str, ground: Ground) {
+            let mut grounds = self.grounds.lock().unwrap();
+            grounds.push((session.to_owned(), ground));
         }
         fn send(&self, session: &str, name: &str, data: Value) {
             let sent = (session.to_owned(), name.to_owned(), data);
@@ -2848,6 +2862,9 @@ mod apps {
         let engine = f.engine();
         let opened = open(f, engine);
         let session = opened["sessionId"].as_str().expect("the App opens");
+        let given = theme("#778899");
+        w.stub
+            .route("GET /api/theme/native", Answer::json(200, given));
         f.call(engine, THEME_CHANGED, Value::Null).unwrap();
         f.wait_until("the App hears of the theme", |_| {
             w.runner
@@ -2858,7 +2875,7 @@ mod apps {
                 .any(|(to, name, sent)| {
                     to == session
                         && name == THEME_EVENT
-                        && sent["theme"]["cssVars"]["light"]["primary"] == "#445566"
+                        && sent["theme"]["cssVars"]["light"]["primary"] == "#778899"
                 })
         });
     }
@@ -4408,7 +4425,7 @@ mod notifications {
                 .grounds
                 .last()
                 .copied();
-            assert_eq!(ground, Some(Ground { color }));
+            assert_eq!(ground.map(|ground| ground.color), Some(color));
         };
         timeline
             .fixture

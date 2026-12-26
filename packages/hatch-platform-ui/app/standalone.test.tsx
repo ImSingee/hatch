@@ -66,6 +66,8 @@ function start(options: {
   pushRefused?: boolean;
   /** What this device kept from before. */
   storage?: Record<string, string>;
+  /** What each connection to the instance's events sends. */
+  events?: () => string[];
 }): Promise<App> {
   let sessions = 0;
   const push = { enabled: false, ...options.phone };
@@ -76,10 +78,18 @@ function start(options: {
     height: phone ? 844 : 720,
     ...(options.still ? { clock: {} } : {}),
     ...(options.storage ? { storage: options.storage } : {}),
-    network: network(
-      options.own ?? (() => ({ status: 'deployed', version: 4 })),
-      options.delay,
-    ),
+    network: {
+      [`GET ${ORIGIN}/api/events`]: (): StubResponse => ({
+        headers: { 'content-type': 'text/event-stream' },
+        body: (options.events?.() ?? [])
+          .map((data) => `data: ${data}\n\n`)
+          .join(''),
+      }),
+      ...(network(
+        options.own ?? (() => ({ status: 'deployed', version: 4 })),
+        options.delay,
+      ) as object),
+    },
     host: {
       handlers: {
         'hatch.host.hello': {
@@ -96,6 +106,7 @@ function start(options: {
                 'apps.close',
                 'links',
                 'commands',
+                'theme',
               ],
           app: OWN,
         },
@@ -103,6 +114,7 @@ function start(options: {
           ? null
           : { origin: ORIGIN, token: 't0k3n', user: USER },
         'hatch.host.session.expired': null,
+        'hatch.host.theme.changed': null,
         'hatch.host.url.open': { opened: true },
         'hatch.host.instances.list': {
           instances: [{ origin: ORIGIN, user: null, expired: true }],
@@ -182,6 +194,24 @@ test('opens the App by itself, in the whole window, and reloads it', async () =>
   await app.host.send('hatch.host.command', { command: 'reload' });
   await app.waitUntil(() => calls(app, 'apps.attach').length === 3);
   expect(calls(app, 'apps.close')).toEqual([{ sessionId: 's2' }]);
+});
+
+test('has the host read the theme again when the user changes it', async () => {
+  let connections = 0;
+  const app = await start({
+    android: true,
+    still: true,
+    events: () => {
+      connections += 1;
+      return connections === 1 ? ['{}'] : ['{"type":"theme.updated"}'];
+    },
+  });
+  const told = () =>
+    app.host.posts().filter((post) => post.name === 'hatch.host.theme.changed')
+      .length;
+  await app.waitUntil(() => told() === 1);
+  await app.clock?.runFor(1_000);
+  await app.waitUntil(() => told() === 2);
 });
 
 test('offers a newer version once, and never the one that runs', async () => {

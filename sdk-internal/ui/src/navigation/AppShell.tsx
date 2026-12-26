@@ -8,6 +8,7 @@ import {
   byLook,
   currentPane,
   BottomCoveredContext,
+  SectionsContext,
   pageInsets,
   look,
   touch,
@@ -507,6 +508,9 @@ function TabIcon(props: {
   );
 }
 
+/** Where each layout has the sections (`SectionsContext`). */
+const AROUND = { sidebar: 'beside', top: 'above', bottom: null } as const;
+
 /** The section id an address names: its first segment, decoded. */
 function sectionOf(path: RoutePath): string {
   const [segment] = firstSegment(path);
@@ -627,11 +631,13 @@ export function AppShell(props: AppShellProps): JSX.Element {
             <BottomChromeContext.Provider
               value={() => (layout() === 'bottom' ? 'h-20' : '')}
             >
-              <Panels
-                items={props.sections}
-                selected={selected.get}
-                scope={sectionScope}
-              />
+              <SectionsContext.Provider value={() => AROUND[layout()]}>
+                <Panels
+                  items={props.sections}
+                  selected={selected.get}
+                  scope={sectionScope}
+                />
+              </SectionsContext.Provider>
             </BottomChromeContext.Provider>
           </PaneContext.Provider>
         </View>
@@ -652,29 +658,35 @@ export function AppShell(props: AppShellProps): JSX.Element {
   // when they are created.
   const panels = (
     <BottomCoveredContext.Provider value={() => layout() === 'bottom'}>
-      <BarBelowContext.Provider value={below}>
-        {look === 'macos' ? (
-          <SidebarToggleContext.Provider
-            value={offerSidebar({
-              available: () => layout() === 'sidebar',
-              shown: sidebarShown,
-              toggle: () => sidebarShown.set(!untracked(sidebarShown)),
-            })}
-          >
+      <SectionsContext.Provider
+        value={() =>
+          layout() === 'sidebar' && !sidebarShown() ? null : AROUND[layout()]
+        }
+      >
+        <BarBelowContext.Provider value={below}>
+          {look === 'macos' ? (
+            <SidebarToggleContext.Provider
+              value={offerSidebar({
+                available: () => layout() === 'sidebar',
+                shown: sidebarShown,
+                toggle: () => sidebarShown.set(!untracked(sidebarShown)),
+              })}
+            >
+              <Panels
+                items={props.sections}
+                selected={selected.get}
+                scope={sectionScope}
+              />
+            </SidebarToggleContext.Provider>
+          ) : (
             <Panels
               items={props.sections}
               selected={selected.get}
               scope={sectionScope}
             />
-          </SidebarToggleContext.Provider>
-        ) : (
-          <Panels
-            items={props.sections}
-            selected={selected.get}
-            scope={sectionScope}
-          />
-        )}
-      </BarBelowContext.Provider>
+          )}
+        </BarBelowContext.Provider>
+      </SectionsContext.Provider>
     </BottomCoveredContext.Provider>
   );
   return (

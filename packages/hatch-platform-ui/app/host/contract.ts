@@ -14,7 +14,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 20;
+export const HOST_CONTRACT_MINOR = 21;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -51,8 +51,11 @@ export const HOST_CALLS = {
    * session and sends `session.changed` with `null`. */
   sessionSignOut: 'hatch.host.session.signOut',
   /** A post: the user picked another theme or accent on the
-   * instance; the host reads it again and restyles every engine. */
+   * instance, for everything or for one App; the host reads them again and
+   * restyles every engine. */
   themeChanged: 'hatch.host.theme.changed',
+  /** A post: the App whose own theme the UI draws around it now. */
+  themeShown: 'hatch.host.theme.shown',
   /** A post: the language the user's preference names, for the
    * host's own text; `null` while they have picked none. */
   languageChanged: 'hatch.host.language.changed',
@@ -184,6 +187,10 @@ export type HostCapability =
   /** The host applies the user's theme to every engine and reads it
    * again on `theme.changed`. */
   | 'theme'
+  /** 1.21: the host draws each App, and what lies around it, in the theme
+   * the user gave that App (`/api/theme/native?app=<id>`), and takes
+   * `theme.shown`. */
+  | 'appThemes'
   /** The host takes the user's language (`language.changed`). */
   | 'language'
   /** The host shows its open source notices (`licenses.show`). */
@@ -237,6 +244,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'notifications.deleted',
   'session.signOut',
   'theme',
+  'appThemes',
   'language',
   'licenses',
   'consents',
@@ -575,6 +583,13 @@ export type NotificationsDeletedPost = { notificationIds: string[] };
 export type SessionSignOutResponse =
   | { signedOut: boolean }
   | { error: { code: string; message: string } };
+
+/** `theme.shown`: an App with a theme of its own has the whole surface, its
+ * title bar included, whether it runs, opens or could not. The host draws
+ * what it owns around the surface (the status and navigation bars, a
+ * window's title bar) in that App's theme until the next post; `null`: in
+ * the user's. */
+export type ThemeShownPost = { appId: string | null };
 
 /** `language.changed`'s payload: the user's language preference on
  * the instance (`en`, `zh-CN`), `null` while they have picked none. */

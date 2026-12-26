@@ -25,6 +25,7 @@ import dev.hatch.shell.BackgroundTaskCalls
 import dev.hatch.shell.BackgroundTaskRequest
 import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.RunningPackage
+import dev.hatch.shell.ThemeGround
 import dev.hatch.shell.await
 import dev.hatch.shell.headless
 import java.io.File
@@ -110,7 +111,7 @@ class BackgroundTaskTest {
                         { open -> BackgroundTaskCalls(shell.tasks.host, shell.scope, account, "test", open) },
                     )
                 val calls = NativeAppRunner.Shell({ null }, { ended += instance.asked.get() }, { null }, { _, _ -> OpenAppResult.Unavailable }, {}, {}, device)
-                val started = NativeAppRunner(activity, pkg, RunningPackage(task.appId, pkg.build.toInt(), "test"), described, "", null, account.origin, "test", instance, File(app.cacheDir, "task-probe"), app.cacheDir, calls)
+                val started = NativeAppRunner(activity, pkg, RunningPackage(task.appId, pkg.build.toInt(), "test"), described, "", null, account.origin, "test", instance, File(app.cacheDir, "task-probe"), app.cacheDir, calls, ThemeGround.BUILT_IN)
                 runner = started
                 (started.view as NshView).handle("hatch.nav.setTitle") { _, reply -> reply.resolve(mapOf("ok" to true)).also { ready.countDown() } }
                 activity.setContentView(FrameLayout(activity).apply { addView(started.view) })
