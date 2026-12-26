@@ -40,9 +40,9 @@ final class ConsentQuestionsTests: XCTestCase {
     /// Whether an answer counts: Don't Allow no sooner than Allow.
     private var refusable: Bool { alert?.actions.first?.isEnabled == true }
 
-    private func ask() async throws {
+    private func ask(_ capability: String = "alarm", _ scope: [String: [String]] = [:]) async throws {
         Task {
-            answer = await run.ask(appName: "Notes", capability: "alarm", scope: [:], keep: {})
+            answer = await run.ask(appName: "Notes", capability: capability, scope: scope, keep: {})
         }
         try await waitUntil { alert != nil }
     }
@@ -84,6 +84,16 @@ final class ConsentQuestionsTests: XCTestCase {
         try await waitUntil { allowed }
         XCTAssertTrue(allowed)
         XCTAssertNil(answer)
+    }
+
+    func testTheQuestionNamesTheHealthDataItIsAbout() async throws {
+        HostText.language = "en"
+        defer { HostText.language = nil }
+        try await ask("health", ["read": ["steps", "sleep"], "write": ["weight"]])
+        let message = try XCTUnwrap(alert?.message)
+        XCTAssertTrue(message.contains("It can read: Steps and Sleep."), message)
+        XCTAssertTrue(message.contains("It can add entries: Weight."), message)
+        XCTAssertTrue(message.contains("hatch.example.test"), message)
     }
 
     /// UIKit takes the dialog away first, and says which button it was after.

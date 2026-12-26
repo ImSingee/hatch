@@ -44,6 +44,16 @@ public protocol HealthStore: AnyObject, Sendable {
     func remove(_ type: HealthType, _ ids: [String], app: String) async throws -> Int
 }
 
+extension Health {
+    /// Whether the device's user allowed all that the App is granted.
+    public static func isConsented(_ app: AppScope, _ consents: NativeConsentStore) -> Bool {
+        guard let params = app.nativeGrants.params(capability),
+            let scope = NativeConsent.scope(capability, params: params)
+        else { return false }
+        return consents.isConsented(appId: app.appId, capability: capability, scope: scope)
+    }
+}
+
 /// `hatch.native.health.*` for one run of an App (`docs/health.md`). That the
 /// device's user consented to the types granted is checked before a call
 /// gets here (`HostBridge`).

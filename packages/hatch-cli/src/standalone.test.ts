@@ -23,6 +23,11 @@ import { parseStandaloneCommand, runStandalone } from './standalone';
 const get = vi.hoisted(() =>
   vi.fn<() => Promise<{ id: string; slug: string; name: string }>>(),
 );
+const grants = vi.hoisted(() =>
+  vi.fn<
+    () => Promise<{ capabilities: { capability: string; declared: boolean }[] }>
+  >(),
+);
 /** Whether the command has the real client, over the stubbed `fetch`. */
 const real = vi.hoisted(() => ({ client: false }));
 vi.mock('./client', async (original) => {
@@ -30,7 +35,9 @@ vi.mock('./client', async (original) => {
   return {
     ...client,
     platformClient: (...args: Parameters<typeof client.platformClient>) =>
-      real.client ? client.platformClient(...args) : { apps: { get } },
+      real.client
+        ? client.platformClient(...args)
+        : { apps: { get, native: { list: grants } } },
   };
 });
 
@@ -58,6 +65,7 @@ const written = async () =>
   parseAppConfig(await readFile(path.join(dir, 'out/hatch-app.json'), 'utf8'));
 
 beforeEach(async () => {
+  grants.mockResolvedValue({ capabilities: [] });
   dir = await mkdtemp(path.join(os.tmpdir(), 'hatch-standalone-'));
   get.mockResolvedValue({ id: 'app1', slug: 'todo', name: 'Todo' });
   request = vi.fn<typeof fetch>(async () => new Response(png(256)));
@@ -135,6 +143,22 @@ describe('hatch app standalone', () => {
     expect(printed.build).toEqual({
       ios: expect.stringContaining('clients/ios/scripts/build.sh prepare'),
     });
+  });
+
+  it('says for an iPhone app whether the App uses health data', async () => {
+    const health = { capability: 'health', declared: true, grant: null };
+    grants.mockResolvedValue({ capabilities: [health] });
+    await run('todo', ...ID, '--out', 'out');
+    expect((await written()).ios).toEqual({
+      bundleId: 'com.example.todo',
+      health: true,
+    });
+    // Granted once, and no longer declared.
+    grants.mockResolvedValue({
+      capabilities: [{ ...health, declared: false }],
+    });
+    await run('todo', ...ID, '--out', 'out', '--force');
+    expect((await written()).ios).toEqual({ bundleId: 'com.example.todo' });
   });
 
   it('writes one folder for an iPhone app and an Android app', async () => {

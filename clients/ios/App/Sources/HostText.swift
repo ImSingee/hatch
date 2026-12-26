@@ -1,4 +1,5 @@
 import Foundation
+import HatchAppCore
 
 /// The words the app shows itself, outside the platform UI: its dialogs and
 /// the notices' title. `Localization/<language>.lproj/Localizable.strings`
@@ -12,6 +13,7 @@ enum HostText: String, CaseIterable {
     case answerNotNeeded, answerNotSent, answerInApp
     case noticesTitle
     case consentAlarmTitle, consentAlarm, consentInstance, consentYes, consentNo
+    case consentHealthTitle, consentHealthRead, consentHealthWrite
     case alarmStop
     /// The quick actions of the app made for one App.
     case reload, settings
@@ -31,6 +33,16 @@ enum HostText: String, CaseIterable {
     @MainActor func text(_ arguments: CVarArg...) -> String {
         let format = Self.bundle(for: Self.language).localizedString(forKey: rawValue, value: nil, table: nil)
         return arguments.isEmpty ? format : String(format: format, arguments: arguments)
+    }
+
+    @MainActor static func name(_ type: HealthType) -> String {
+        bundle(for: language).localizedString(forKey: "health.\(type.rawValue)", value: nil, table: nil)
+    }
+
+    @MainActor static func list(_ names: [String]) -> String {
+        let format = ListFormatter()
+        format.locale = Locale(identifier: bundle(for: language).preferredLocalizations.first ?? "en")
+        return format.string(from: names) ?? names.joined(separator: ", ")
     }
 
     /// The translation `language` means (`zh-CN` is `zh-Hans`).

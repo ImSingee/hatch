@@ -203,15 +203,12 @@ export async function runStandalone(
 
   const { credential, timeoutMs } = await resolveSession(flags);
   const origin = appOrigin(command, credential);
-  const { app, appName, name, icon } = await withDeadline(
+  const { app, appName, name, icon, health } = await withDeadline(
     signal,
     timeoutMs,
     async (deadline) => {
-      const app = await platformClient(
-        credential,
-        timeoutMs,
-        deadline,
-      ).apps.get({ id: command.app });
+      const { apps } = platformClient(credential, timeoutMs, deadline);
+      const app = await apps.get({ id: command.app });
       const appName = typeof app.name === 'string' ? app.name : app.slug;
       const name = command.name ?? appName;
       const nameProblem = appNameProblem(name);
@@ -220,7 +217,13 @@ export async function runStandalone(
           `The App's name cannot be the new app's: it ${nameProblem}. Supply --name.`,
         );
       const icon = chosen || (await storedIcon(credential, app.id, deadline));
-      return { app, appName, name, icon };
+      // Not whether it is granted: that may change without a new build.
+      const health =
+        command.bundleId !== undefined &&
+        (await apps.native.list({ id: app.id })).capabilities.some(
+          ({ capability, declared }) => capability === 'health' && declared,
+        );
+      return { app, appName, name, icon, health };
     },
   );
   if (!icon)
@@ -243,7 +246,14 @@ export async function runStandalone(
       app: { origin, id: app.id, slug: app.slug, name: appName },
       name,
       icon: ICON_FILE,
-      ...(command.bundleId ? { ios: { bundleId: command.bundleId } } : {}),
+      ...(command.bundleId
+        ? {
+            ios: {
+              bundleId: command.bundleId,
+              ...(health ? { health: true } : {}),
+            },
+          }
+        : {}),
       ...(command.applicationId
         ? { android: { applicationId: command.applicationId } }
         : {}),

@@ -26,7 +26,7 @@ final class ConsentQuestions {
             appName: String, capability: String, scope: [String: [String]], keep: @escaping @Sendable () -> Void
         ) async -> NativeConsentAnswer {
             guard !ended, let questions else { return .unanswered }
-            return await questions.ask(self, appName: appName, capability: capability, keep: keep)
+            return await questions.ask(self, appName: appName, capability: capability, scope: scope, keep: keep)
         }
 
         /// The App ended: its question goes unanswered, before anything
@@ -75,13 +75,13 @@ final class ConsentQuestions {
         if let open, open.run.origin == origin { open.run.end() }
     }
 
-    private func ask(_ run: Run, appName: String, capability: String, keep: @escaping @Sendable () -> Void) async
-        -> NativeConsentAnswer
-    {
+    private func ask(
+        _ run: Run, appName: String, capability: String, scope: [String: [String]], keep: @escaping @Sendable () -> Void
+    ) async -> NativeConsentAnswer {
         guard open == nil, UIApplication.shared.applicationState == .active, run.onScreen(),
-            let words = Self.words[capability]
+            let words = words(capability, scope)
         else { return .unanswered }
-        var message = words.message.text(self.appName)
+        var message = words.message
         if instances() > 1 {
             message += "\n\n" + HostText.consentInstance.text(appName, ShellController.name(run.origin))
         }
@@ -108,9 +108,19 @@ final class ConsentQuestions {
         }
     }
 
-    private static let words: [String: (title: HostText, message: HostText)] = [
-        Alarm.capability: (.consentAlarmTitle, .consentAlarm)
-    ]
+    private func words(_ capability: String, _ scope: [String: [String]]) -> (title: HostText, message: String)? {
+        switch capability {
+        case Alarm.capability: return (.consentAlarmTitle, HostText.consentAlarm.text(appName))
+        case Health.capability:
+            let lines = [("read", HostText.consentHealthRead), ("write", .consentHealthWrite)].compactMap {
+                param, line -> String? in
+                let types = HealthType.named(scope[param] ?? [])
+                return types.isEmpty ? nil : line.text(HostText.list(types.map(HostText.name)))
+            }
+            return lines.isEmpty ? nil : (.consentHealthTitle, lines.joined(separator: "\n\n"))
+        default: return nil
+        }
+    }
 
     private func look() {
         guard let open else { return }

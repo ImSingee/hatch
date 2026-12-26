@@ -508,12 +508,16 @@ describe('host contract', () => {
           { ...consent, later: 1 },
           { ...consent, capability: 'telepathy', at: null },
           { ...consent, at: 'yesterday' },
+          { ...consent, params: { read: ['steps'], write: [] } },
+          { ...consent, params: { read: 'steps' } },
         ],
       }),
     ).toEqual([
       consent,
       { ...consent, capability: 'telepathy', at: null },
       { ...consent, at: null },
+      { ...consent, params: { read: ['steps'], write: [] } },
+      consent,
     ]);
     for (const bad of [
       null,

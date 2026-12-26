@@ -1,3 +1,4 @@
+import HatchAppCore
 import XCTest
 
 @testable import Hatch
@@ -20,6 +21,17 @@ final class HostTextTests: XCTestCase {
                 chinese.components(separatedBy: "%@").count, english.components(separatedBy: "%@").count, text.rawValue)
         }
         XCTAssertEqual(HostText.openOnTitle.text("hatch.example"), "在 hatch.example 上打开？")
+    }
+
+    func testEveryHealthTypeHasANameInBothLanguages() {
+        for type in HealthType.allCases {
+            HostText.language = "en"
+            let english = HostText.name(type)
+            HostText.language = "zh-CN"
+            XCTAssertNotEqual(english, "health.\(type.rawValue)")
+            XCTAssertNotEqual(HostText.name(type), english, type.rawValue)
+        }
+        XCTAssertEqual(HostText.list(["步数", "睡眠", "体重"]), "步数、睡眠和体重")
     }
 
     /// The next launch starts in the language, and by the device again once

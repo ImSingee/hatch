@@ -12,8 +12,11 @@ final class SystemHealth: HealthStore {
     /// by one.
     private static let recordKey = "hatch.record"
 
-    /// False on a Mac, and on an iPad before iPadOS 17.
-    static var isAvailable: Bool { HKHealthStore.isHealthDataAvailable() }
+    /// False on a Mac, on an iPad before iPadOS 17, and in the app of one App
+    /// that was made without its entitlement.
+    static let isAvailable =
+        HKHealthStore.isHealthDataAvailable()
+        && Bundle.main.object(forInfoDictionaryKey: "HatchHealth") as? String == "YES"
 
     private let store = HKHealthStore()
 
@@ -87,15 +90,21 @@ final class SystemHealth: HealthStore {
     private func statistics(_ type: HKQuantityType, _ options: HKStatisticsOptions, _ days: [HealthDay]) async throws
         -> [HKStatistics?]
     {
-        guard let first = days.first, let last = days.last else { return [] }
+        // A midnight every zone has: the clocks may skip the one `days` begin
+        // at.
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        guard let first = days.first, let last = days.last,
+            let anchor = calendar.date(from: DateComponents(year: 2001, month: 1, day: 1))
+        else { return [] }
         return try await Self.naming {
             // Without its calendar and zone, HealthKit loses the days its
             // service takes to begin at another hour than this process.
-            let day = DateComponents(calendar: .current, timeZone: .current, day: 1)
+            let day = DateComponents(calendar: calendar, timeZone: .current, day: 1)
             let found: HKStatisticsCollection? = try await withCheckedThrowingContinuation { answer in
                 let query = HKStatisticsCollectionQuery(
                     quantityType: type, quantitySamplePredicate: Self.touching(first.start, last.end),
-                    options: options, anchorDate: first.start, intervalComponents: day)
+                    options: options, anchorDate: anchor, intervalComponents: day)
                 query.initialResultsHandler = { _, found, error in
                     if let error { answer.resume(throwing: error) } else { answer.resume(returning: found) }
                 }

@@ -34,7 +34,36 @@ import { RetryNote } from './notification-parts';
 /** A capability in the user's words; one this UI does not know (a newer
  * host's) by its id, so it can be taken back all the same. */
 function capabilityName(capability: string): string {
-  return capability === 'alarm' ? t('me.permissions.alarm') : capability;
+  if (capability === 'alarm') return t('me.permissions.alarm');
+  if (capability === 'health') return t('me.permissions.health');
+  return capability;
+}
+
+/** What of the capability was allowed, where the host says it and this UI
+ * knows its words. */
+function covered({ capability, params }: HostConsent): string[] {
+  if (capability !== 'health') return [];
+  const types = (values: string[] = []) =>
+    values
+      .map((type) => {
+        const key = `me.permissions.healthTypes.${type}`;
+        const name = t(key as 'me.permissions.healthTypes.steps');
+        // A newer host's type, by its id.
+        return name.endsWith(key) ? type : name;
+      })
+      .join(t('me.permissions.healthSeparator'));
+  const read = types(params?.read);
+  const write = types(params?.write);
+  return [
+    ...(read ? [t('me.permissions.healthRead', { types: read })] : []),
+    ...(write ? [t('me.permissions.healthWrite', { types: write })] : []),
+  ];
+}
+
+function withdrawn(capability: string): string {
+  if (capability === 'alarm') return t('me.permissions.withdrawAlarm');
+  if (capability === 'health') return t('me.permissions.withdrawHealth');
+  return t('me.permissions.withdrawOther');
 }
 
 const keyOf = (consent: HostConsent) =>
@@ -94,10 +123,7 @@ export function Permissions(props: {
         app,
         permission: capabilityName(consent.capability),
       }),
-      description:
-        consent.capability === 'alarm'
-          ? t('me.permissions.withdrawAlarm')
-          : t('me.permissions.withdrawOther'),
+      description: withdrawn(consent.capability),
       confirmLabel: t('me.permissions.withdraw'),
       destructive: true,
     });
@@ -117,7 +143,9 @@ export function Permissions(props: {
   };
 
   const description = (consent: HostConsent) => {
-    const name = capabilityName(consent.capability);
+    const name = [capabilityName(consent.capability), ...covered(consent)].join(
+      ' · ',
+    );
     if (consent.at === null) return name;
     const date = new Intl.DateTimeFormat(locale(), {
       dateStyle: 'medium',

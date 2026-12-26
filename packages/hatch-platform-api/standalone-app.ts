@@ -17,7 +17,12 @@ export type AppConfig = {
   /** A square PNG beside this file. */
   icon: string;
   /** Each kind of app the folder is for; at least one. */
-  ios?: { bundleId: string };
+  ios?: {
+    bundleId: string;
+    /** The App uses health data: the app asks for HealthKit, which its App
+     * ID then needs. */
+    health?: true;
+  };
   android?: { applicationId: string };
 };
 
@@ -138,6 +143,12 @@ export function parseAppConfig(text: string): AppConfig {
       string
     >;
   };
+  const health = (value: unknown): { health?: true } => {
+    if (value === undefined || value === false) return {};
+    return value === true
+      ? { health: true }
+      : fail('ios.health', 'must be true or false');
+  };
   const id = (field: 'id' | 'slug') => {
     const value = string(app[field], `app.${field}`);
     return checked(
@@ -178,7 +189,12 @@ export function parseAppConfig(text: string): AppConfig {
     ),
     ...(file.ios === undefined
       ? {}
-      : { ios: systemId('ios', 'bundleId', bundleIdProblem) }),
+      : {
+          ios: {
+            ...systemId('ios', 'bundleId', bundleIdProblem),
+            ...health(object(file.ios, 'ios').health),
+          },
+        }),
     ...(file.android === undefined
       ? {}
       : {

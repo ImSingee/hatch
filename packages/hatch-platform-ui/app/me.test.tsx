@@ -535,6 +535,12 @@ test('shows what Apps were allowed here, and takes it back', async () => {
   let readable = true;
   let consents = [
     { appId: 'a2', capability: 'alarm', at: '2026-12-20T09:00:00.000Z' },
+    {
+      appId: 'a1',
+      capability: 'health',
+      params: { read: ['steps', 'sleep', 'aura'], write: ['weight'] },
+      at: null,
+    },
     // An App the instance no longer lists, and what a newer host may ask.
     { appId: 'gone', capability: 'telepathy', at: null },
   ];
@@ -556,6 +562,9 @@ test('shows what Apps were allowed here, and takes it back', async () => {
   await app.press('text:App permissions');
   await app.waitFor('text:Seed swap');
   await app.waitFor('text:Alarms · allowed on Dec 20, 2026');
+  await app.waitFor(
+    'text:Health data · reads Steps, Sleep, aura · adds Weight',
+  );
   await app.waitFor('text:Unknown App');
   await app.waitFor('text:telepathy');
 
@@ -577,7 +586,7 @@ test('shows what Apps were allowed here, and takes it back', async () => {
     capability: 'alarm',
   });
 
-  await app.press('label:Withdraw');
+  await app.press('label:Withdraw >> nth=1');
   await app.waitFor('text:Withdraw “telepathy” from Unknown App?');
   await app.press('label:Withdraw >> nth=0');
   await app.waitFor('text:Could not withdraw the permission');

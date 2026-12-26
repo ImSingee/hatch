@@ -7,7 +7,7 @@
  *   node clients/ios/scripts/prepare-app.ts <folder with hatch-app.json>
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   readAppFolder,
@@ -23,6 +23,7 @@ const CONFIGURATIONS = ['Release', 'Debug'] as const;
 type Configuration = (typeof CONFIGURATIONS)[number];
 const FOLDER = 'build/app';
 const ICON_SIZE = 1024;
+const ENTITLEMENTS = 'Hatch.entitlements';
 
 const per = <T>(value: (configuration: Configuration) => T) =>
   Object.fromEntries(CONFIGURATIONS.map((name) => [name, value(name)]));
@@ -31,9 +32,21 @@ const per = <T>(value: (configuration: Configuration) => T) =>
 export const buildNumber = (now: Date) =>
   now.toISOString().replace(/\D/g, '').slice(0, 12);
 
+/** Hatch's entitlements without HealthKit, which the App ID of an app that
+ * has no use for it need not have. */
+export function withoutHealth(entitlements: string): string {
+  const out = entitlements.replace(
+    /\s*<key>com\.apple\.developer\.healthkit<\/key>\s*<true\/>/,
+    '',
+  );
+  if (out === entitlements || out.includes('healthkit'))
+    throw new Error(`App/${ENTITLEMENTS} names HealthKit in another way.`);
+  return out;
+}
+
 /** The XcodeGen spec, beside `project.yml` in everything but its ids. */
 export function appProject(config: AppConfig, build: string) {
-  const { bundleId } = requireSection(config.ios, '--ios-bundle-id');
+  const { bundleId, health } = requireSection(config.ios, '--ios-bundle-id');
   const id = (configuration: Configuration) =>
     bundleId + (configuration === 'Debug' ? '.dev' : '');
   // Xcode reads `$(…)` in a setting, so a `$` of the name comes from one.
@@ -77,7 +90,15 @@ export function appProject(config: AppConfig, build: string) {
             }
           : {}),
         settings: {
-          base: { ASSETCATALOG_COMPILER_APPICON_NAME: 'AppMade' },
+          base: {
+            ASSETCATALOG_COMPILER_APPICON_NAME: 'AppMade',
+            ...(health
+              ? {}
+              : {
+                  HATCH_HEALTH: 'NO',
+                  CODE_SIGN_ENTITLEMENTS: `${FOLDER}/${ENTITLEMENTS}`,
+                }),
+          },
           configs: per((c) => named(c)),
         },
       },
@@ -154,6 +175,11 @@ function prepare(ios: string, folder: string) {
     path.join(set, 'AppIcon.png'),
   );
   rmSync(flat);
+  if (!config.ios?.health)
+    writeFileSync(
+      path.join(out, ENTITLEMENTS),
+      withoutHealth(readFileSync(path.join(ios, 'App', ENTITLEMENTS), 'utf8')),
+    );
   json(path.join(out, APP_CONFIG_FILE), config);
   json(path.join(out, 'project.json'), project);
   console.log(

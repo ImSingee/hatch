@@ -63,9 +63,12 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     /// none there is nothing to show in Me, "App permissions", nor to ask
     /// the instances about.
     static var sensitive: Set<String> {
-        if #available(iOS 26.0, *) { return [Alarm.capability] }
-        return []
+        var out: Set<String> = SystemHealth.isAvailable ? [Health.capability] : []
+        if #available(iOS 26.0, *) { out.insert(Alarm.capability) }
+        return out
     }
+    /// The device's health data; nil where there is none.
+    private(set) lazy var health: SystemHealth? = SystemHealth.isAvailable ? SystemHealth() : nil
     /// The Apps' alarms; nil where the system has none for other apps.
     private(set) lazy var alarms: AlarmHost? = {
         guard #available(iOS 26.0, *) else { return nil }

@@ -34,6 +34,8 @@ final class AppLauncher: AppSessionLauncher {
     private let consents: NativeConsentStore
     /// The Apps' alarms, where the system has them.
     private let alarms: AlarmHost?
+    /// The device's health data, where it has any.
+    private let health: (any HealthStore)?
     private let account: DeviceAccount
     /// The App as the instance described it, as it opens.
     private let described: (AppDescription) async -> Void
@@ -56,7 +58,7 @@ final class AppLauncher: AppSessionLauncher {
         openLink: @escaping (URL) -> Bool, downloads: Downloads, offered: @escaping () -> Set<String>,
         glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, taps: GlanceTaps,
         questions: ConsentQuestions, consents: NativeConsentStore, alarms: AlarmHost?,
-        described: @escaping (AppDescription) async -> Void
+        health: (any HealthStore)?, described: @escaping (AppDescription) async -> Void
     ) {
         self.downloads = downloads
         self.taps = taps
@@ -64,6 +66,7 @@ final class AppLauncher: AppSessionLauncher {
         self.questions = questions
         self.consents = consents
         self.alarms = alarms
+        self.health = health
         account = apps.account
         self.described = described
         self.offered = offered
@@ -172,13 +175,18 @@ final class AppLauncher: AppSessionLauncher {
         let alarms = alarms.map {
             AlarmCalls(host: $0, account: account, slug: opened.app.slug) { questions?.onScreen() ?? false }
         }
+        let health = questions.flatMap { questions in
+            health.map { [consents] store in
+                HealthCalls(store: store, isConsented: { Health.isConsented($0, consents) }) { questions.onScreen() }
+            }
+        }
         do {
             return try NativeAppRunner(
                 package: package, running: opened.running, app: opened.app, route: route, widget: widget, instance: origin,
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
                 offered: offered(), consents: consents, shell: shell, report: events.widget,
                 acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
-                questions: questions, alarms: alarms)
+                questions: questions, alarms: alarms, health: health)
         } catch let failure as AppOpenFailure {
             throw failure
         } catch {

@@ -158,7 +158,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
             offered: { [host] in host.glance.offered },
             glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks,
             taps: host.taps, questions: questions, consents: host.consents(apps.account), alarms: host.alarms,
-            described: { [host] in await host.standing.learned(apps.account, $0) })
+            health: host.health, described: { [host] in await host.standing.learned(apps.account, $0) })
     }
 
     /// The questions of `origin`'s Apps go unanswered.

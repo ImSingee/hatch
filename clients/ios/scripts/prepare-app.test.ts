@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import type { AppConfig } from '../../../packages/hatch-platform-api/standalone-app';
-import { appProject } from './prepare-app';
+import { appProject, withoutHealth } from './prepare-app';
 
 type Json = Record<string, unknown>;
 
@@ -53,6 +53,29 @@ describe('the project of such an app', () => {
         check(target.settings, made.targets[name]?.settings, name);
     expect(kept).toEqual([]);
     expect(replaced).toBeGreaterThan(10);
+  });
+
+  it('asks for HealthKit only where the App uses it', () => {
+    const settings = (health?: true) =>
+      appProject(
+        { ...config, ios: { bundleId: 'com.example.todo', health } },
+        '1',
+      ).targets.Hatch.settings.base;
+    expect(settings()).toMatchObject({
+      HATCH_HEALTH: 'NO',
+      CODE_SIGN_ENTITLEMENTS: 'build/app/Hatch.entitlements',
+    });
+    expect(settings(true)).not.toHaveProperty('HATCH_HEALTH');
+    expect(settings(true)).not.toHaveProperty('CODE_SIGN_ENTITLEMENTS');
+    const hatch = readFileSync(
+      new URL('../App/Hatch.entitlements', import.meta.url),
+      'utf8',
+    );
+    const keys = (text: string) =>
+      [...text.matchAll(/<key>(.+?)<\/key>/g)].map(([, key]) => key);
+    expect(keys(withoutHealth(hatch))).toEqual(
+      keys(hatch).filter((key) => key !== 'com.apple.developer.healthkit'),
+    );
   });
 
   it('gives a Debug build ids of its own and keeps a $ in the name', () => {
