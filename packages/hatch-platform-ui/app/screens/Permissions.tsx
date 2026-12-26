@@ -8,6 +8,8 @@ import { t } from 'nsh/i18n';
 import {
   AlertDialog,
   Button,
+  Dialog,
+  Each,
   EmptyState,
   IconAlertTriangle,
   IconShield,
@@ -81,6 +83,9 @@ export function Permissions(props: {
   const apps = signal<ReadonlyMap<string, AppSummary> | null>(null);
   const appsFailed = signal<unknown>(null);
   const withdrawing = signal<string | null>(null);
+  /** The one the dialog shows, and still shows while it closes. */
+  const opened = signal<HostConsent | null>(null);
+  const open = signal(false);
   const icons = createIcons(ctx.instance);
   cleanup(() => icons.dispose());
 
@@ -143,9 +148,7 @@ export function Permissions(props: {
   };
 
   const description = (consent: HostConsent) => {
-    const name = [capabilityName(consent.capability), ...covered(consent)].join(
-      ' · ',
-    );
+    const name = capabilityName(consent.capability);
     if (consent.at === null) return name;
     const date = new Intl.DateTimeFormat(locale(), {
       dateStyle: 'medium',
@@ -213,6 +216,10 @@ export function Permissions(props: {
                       }}
                       title={appName(entry())}
                       description={description(entry())}
+                      onPress={() => {
+                        opened.set(entry());
+                        open.set(true);
+                      }}
                       control={
                         <Button
                           size="sm"
@@ -238,6 +245,23 @@ export function Permissions(props: {
           )}
         </If>
       </Stack>
+      {/* A row has one line, which the types of health data overflow. */}
+      <If when={opened()}>
+        {(consent) => (
+          <Dialog
+            open={open()}
+            onOpenChange={(next) => open.set(next)}
+            title={appName(consent())}
+            description={description(consent())}
+          >
+            <Stack gap="sm" align="stretch">
+              <Each of={covered(consent())}>
+                {(line) => <Text>{line()}</Text>}
+              </Each>
+            </Stack>
+          </Dialog>
+        )}
+      </If>
     </Page>
   );
 }

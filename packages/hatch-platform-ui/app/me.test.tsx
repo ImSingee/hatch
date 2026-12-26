@@ -562,9 +562,12 @@ test('shows what Apps were allowed here, and takes it back', async () => {
   await app.press('text:App permissions');
   await app.waitFor('text:Seed swap');
   await app.waitFor('text:Alarms · allowed on Dec 20, 2026');
-  await app.waitFor(
-    'text:Health data · reads Steps, Sleep, aura · adds Weight',
-  );
+  // What of it, in full: more than the row's line has room for.
+  await app.press('text:Health data');
+  await app.waitFor('text:Can read: Steps, Sleep, aura');
+  await app.waitFor('text:Can add: Weight');
+  await app.press('label:Close');
+  await app.waitUntil(() => !app.shows('text:Can add: Weight'));
   await app.waitFor('text:Unknown App');
   await app.waitFor('text:telepathy');
 

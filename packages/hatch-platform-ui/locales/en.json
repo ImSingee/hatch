@@ -623,8 +623,8 @@
       "description": "What you allowed Apps to use on this device. Your other devices keep their own.",
       "alarm": "Alarms",
       "health": "Health data",
-      "healthRead": "reads %{types}",
-      "healthWrite": "adds %{types}",
+      "healthRead": "Can read: %{types}",
+      "healthWrite": "Can add: %{types}",
       "withdrawHealth": "It can no longer use your health data. What it added stays in the Health app, where you can delete it. It can ask you again.",
       "healthSeparator": ", ",
       "healthTypes": {

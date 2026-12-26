@@ -623,8 +623,8 @@
       "description": "你允许 App 在此设备上使用的功能。其他设备各自单独记录。",
       "alarm": "闹钟",
       "health": "健康数据",
-      "healthRead": "读取%{types}",
-      "healthWrite": "添加%{types}",
+      "healthRead": "可以读取：%{types}",
+      "healthWrite": "可以添加：%{types}",
       "withdrawHealth": "它将无法再使用你的健康数据。它已添加的记录会保留在“健康”App 中，你可以在那里删除。它可以再次请求你允许。",
       "healthSeparator": "、",
       "healthTypes": {
