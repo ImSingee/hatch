@@ -55,7 +55,8 @@ final class SystemAlarms: AlarmSystem {
                     attributes: AlarmAttributes<Nothing>(presentation: .init(alert: alert), tintColor: .orange),
                     // One that rings once is over with that.
                     stopIntent: alarm.record.alarm.weekdays == nil ? nil : StopAlarm(alarm: id),
-                    secondaryIntent: OpenAlarmApp(alarm: id, instance: account.origin, slug: alarm.slug)))
+                    secondaryIntent: OpenAlarmApp(
+                        alarm: id, app: ShortcutAppID(origin: account.origin, appId: alarm.appId), slug: alarm.slug)))
             return .set
         } catch AlarmManager.AlarmError.maximumLimitReached {
             return .full
@@ -159,20 +160,22 @@ struct OpenAlarmApp: LiveActivityIntent {
 
     @Parameter(title: "Alarm") var alarm: String
     @Parameter(title: "Instance") var instance: String
-    @Parameter(title: "App") var slug: String
+    @Parameter(title: "App") var app: String
+    @Parameter(title: "Address") var slug: String
 
     init() {}
 
-    init(alarm: UUID, instance: String, slug: String) {
+    init(alarm: UUID, app: ShortcutAppID, slug: String) {
         self.alarm = alarm.uuidString
-        self.instance = instance
+        self.instance = app.origin
+        self.app = app.appId
         self.slug = slug
     }
 
     @MainActor
     func perform() async throws -> some IntentResult {
         if let id = UUID(uuidString: alarm) { try? AlarmManager.shared.stop(id: id) }
-        HatchHost.ready()?.openApp(slug, on: instance)
+        await HatchHost.ready()?.openAlarmApp(ShortcutAppID(origin: instance, appId: app), at: slug)
         return .result()
     }
 }

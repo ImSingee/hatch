@@ -117,10 +117,10 @@ public final class AppActionCenter {
 
     /// The App's slug, for opening it on its instance. The instance says it,
     /// as another App may have the one it had; where it does not answer
-    /// within `limit`, the kept one has to do. Throws `AppActionError` when
-    /// the App does not open.
+    /// within `limit`, the kept one has to do, or the one the caller has
+    /// `known`. Throws `AppActionError` when the App does not open.
     public func address(
-        _ id: ShortcutAppID, within limit: TimeInterval = AppActionCenter.patience
+        _ id: ShortcutAppID, known: String? = nil, within limit: TimeInterval = AppActionCenter.patience
     ) async throws -> String {
         guard let session = shell.session(id.origin), let client = client(id.origin, session.token) else {
             throw signedOut(id)
@@ -129,24 +129,38 @@ public final class AppActionCenter {
         let kept = list(account).apps.first { $0.id == id.appId }
         let apps: [AppActionList.App]
         do {
-            // Not kept: a shortcut from another device.
-            apps = try await within(kept == nil ? Self.answerLimit : limit) { try await client.openableApps() }
+            // No address: a shortcut from another device.
+            apps = try await within((kept?.slug ?? known) == nil ? Self.answerLimit : limit) { try await client.openableApps() }
         } catch is CancellationError {
             throw CancellationError()
         } catch {
-            guard let kept, !Self.isRefused(error), isCurrent(session.token, on: id.origin) else {
+            guard let slug = kept?.slug ?? known, !Self.isRefused(error), isCurrent(session.token, on: id.origin) else {
                 throw await refused(error, id, session.token)
             }
-            return kept.slug
+            return slug
         }
         guard isCurrent(session.token, on: id.origin) else { throw signedOut(id) }
-        var list = list(account)
-        list.apps = apps
-        keep(list, for: account)
+        // The app of one App offers no others to open.
+        if onlyApp == nil {
+            var list = list(account)
+            list.apps = apps
+            keep(list, for: account)
+        }
         guard let app = apps.first(where: { $0.id == id.appId }) else {
             throw error(.noApp, id, named: kept?.name)
         }
         return app.slug
+    }
+
+    /// Where Open on an alarm of the App goes, which had `slug` when it was
+    /// set. Nil: the App opens no more. Where nobody is signed in, the page at
+    /// `slug` asks the user to.
+    public func address(ofAlarmOf id: ShortcutAppID, at slug: String) async -> String? {
+        do {
+            return try await address(id, known: slug)
+        } catch {
+            return (error as? AppActionError)?.failure == .noApp ? nil : slug
+        }
     }
 
     private func isCurrent(_ token: String, on origin: String) -> Bool { shell.session(origin)?.token == token }

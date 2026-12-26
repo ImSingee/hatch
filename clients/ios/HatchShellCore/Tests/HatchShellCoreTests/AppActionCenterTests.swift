@@ -260,6 +260,35 @@ final class AppActionCenterTests: XCTestCase {
         await assertFails(.expired) { _ = try await center.address(garden) }
     }
 
+    /// An alarm keeps the address its App had: Open goes there only where
+    /// the instance does not say another.
+    func testAnAlarmOpensItsAppAndNoOther() async {
+        instances[one]!.apps = [app("garden", "Garden", slug: "todo-old"), app("notes", "Notes", slug: "todo")]
+        for onlyApp in ["garden", nil] {
+            let center = center(onlyApp: onlyApp)
+            let garden = ShortcutAppID(origin: one, appId: "garden")
+            let slug = { await center.address(ofAlarmOf: garden, at: "todo") }
+            var address = await slug()
+            XCTAssertEqual(address, "todo-old")
+            let gone = await center.address(ofAlarmOf: ShortcutAppID(origin: one, appId: "gone"), at: "todo")
+            XCTAssertNil(gone)
+            // The app of one App keeps nothing of the others.
+            XCTAssertEqual(center.apps().isEmpty, onlyApp != nil)
+
+            // An alarm outlives its session: the user signs in to see the App.
+            expired = [one]
+            address = await slug()
+            XCTAssertEqual(address, "todo")
+            expired = []
+        }
+        instances[one]!.refusal = json(503, [String: Any]())
+        let offline = center()
+        for (appId, expected) in [("garden", "todo-old"), ("new", "todo")] {
+            let address = await offline.address(ofAlarmOf: ShortcutAppID(origin: one, appId: appId), at: "todo")
+            XCTAssertEqual(address, expected)
+        }
+    }
+
     /// Another launch offers it before the instance answers, for the same
     /// user alone, and no backup has it.
     func testTheListIsKeptForItsAccount() async throws {

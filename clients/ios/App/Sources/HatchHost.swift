@@ -240,7 +240,14 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
         tasks.schedule()
     }
 
-    /// Opens the App of an alarm of this device on its instance.
+    /// Opens the App of an alarm of this device, which had `slug` when it was
+    /// set. One that is gone opens nothing.
+    func openAlarmApp(_ app: ShortcutAppID, at slug: String) async {
+        guard let actions else { return openApp(slug, on: app.origin) }
+        if let slug = await actions.address(ofAlarmOf: app, at: slug) { openApp(slug, on: app.origin) }
+    }
+
+    /// Opens an App on its instance.
     func openApp(_ slug: String, on origin: String) {
         let path = "/app/\(slug)"
         guard HatchLinks.hasScreen(path) else { return }
