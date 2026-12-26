@@ -1,0 +1,75 @@
+syntax = "proto3";
+
+package hatch.platform.v1;
+
+import "buf/validate/validate.proto";
+
+// The accounts of this instance, as in the Web UI's Settings → Users. Every
+// user has the same rights on the platform.
+service UserService {
+  // Every account, oldest first.
+  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse);
+  // Permanently deletes an account with its sessions, passkeys, avatar and
+  // personal settings; its API keys stop working. Apps, dashboards and other
+  // shared content stay. BAD_REQUEST for the account the call acts for and
+  // for the last account.
+  rpc DeleteUser(DeleteUserRequest) returns (DeleteUserResponse);
+  // Whether anyone who reaches the sign-in page can create an account.
+  rpc GetSignupSettings(GetSignupSettingsRequest) returns (GetSignupSettingsResponse);
+  rpc UpdateSignupSettings(UpdateSignupSettingsRequest) returns (UpdateSignupSettingsResponse);
+}
+
+message PlatformUser {
+  string id = 1;
+  string name = 2;
+  string email = 3;
+  bool email_verified = 4;
+  // Path or URL of the avatar; left out when the account has none.
+  optional string image = 5;
+  // RFC 3339.
+  string created_at = 6;
+  string updated_at = 7;
+}
+
+message ListUsersRequest {
+  // The next_cursor of the previous page.
+  optional string cursor = 1 [(buf.validate.field).string.pattern = "^[0-9]{1,9}$"];
+  // Accounts per page; 0 returns every account.
+  uint32 limit = 2 [(buf.validate.field).uint32.lte = 100];
+}
+
+message ListUsersResponse {
+  repeated PlatformUser users = 1;
+  // Set when more accounts follow this page.
+  optional string next_cursor = 2;
+  // The account the call acts for; left out for a Run no user prompted.
+  optional string current_user_id = 3;
+}
+
+message DeleteUserRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+}
+
+message DeleteUserResponse {}
+
+message SignupSettings {
+  bool allow_signup = 1;
+}
+
+message GetSignupSettingsRequest {}
+
+message GetSignupSettingsResponse {
+  SignupSettings settings = 1;
+}
+
+message UpdateSignupSettingsRequest {
+  // Required, so that leaving it out does not close sign-up.
+  optional bool allow_signup = 1 [(buf.validate.field).required = true];
+}
+
+message UpdateSignupSettingsResponse {
+  SignupSettings settings = 1;
+}

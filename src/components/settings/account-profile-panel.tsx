@@ -11,17 +11,12 @@ import { useForm } from '@mantine/form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRef } from 'react';
 import { toast } from 'sonner';
-import { z } from 'zod';
 import { authClient, type Session } from '~auth/client';
 import { type PlainTranslationKey, useErrorText, useI18n } from '~i18n';
 import { CodedError } from '~lib/error-codes';
+import { nicknameSchema } from '~lib/nickname';
 import { usersPanelQueryOptions } from '~queries/users';
 import { AccountAvatarField } from './account-avatar-field';
-
-const nicknameSchema = z
-  .string()
-  .trim()
-  .min(1, 'account.profile.nicknameRequired' satisfies PlainTranslationKey);
 
 export function AccountProfilePanel() {
   const { t } = useI18n();

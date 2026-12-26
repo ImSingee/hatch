@@ -13,6 +13,7 @@ pub mod ground;
 pub mod host;
 pub mod instance;
 pub mod links;
+pub mod menu_bar;
 pub mod notices;
 pub mod origin;
 pub mod pages;

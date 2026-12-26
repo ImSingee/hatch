@@ -13,7 +13,7 @@
  * them (stored grants and deployed manifests name them), and increment the
  * version with every change. Keep the shells' copies equal (a repository
  * test compares them). The rule holds from the first release that has the
- * catalog; `shortcut` was removed before it (see
+ * catalog; `shortcut` and `siri` were removed before it (see
  * `DROPPED_NATIVE_CAPABILITY_IDS`).
  */
 
@@ -70,8 +70,8 @@ export const NATIVE_CAPABILITIES = {
   widget: { params: {}, sensitive: false },
   /** HTTP requests other devices on the network make to this device. */
   'device-http': { params: {}, sensitive: true },
-  /** Siri and Shortcuts actions. */
-  siri: { params: {}, sensitive: false },
+  /** Actions in Siri, Shortcuts and behind the client's icon (`app.actions`). */
+  actions: { params: {}, sensitive: false },
   /** Alarms that ring even when the device is silenced. */
   alarm: { params: {}, sensitive: true },
   /** Health data, of the declared `types`. */
@@ -87,10 +87,12 @@ export const NATIVE_CAPABILITY_IDS = Object.keys(
 /**
  * Ids that left the catalog before its first release. An App still declaring
  * one deploys as if it did not: `shortcut` became a page of the platform
- * (`hatch app shortcut`), which needs nothing from the App.
+ * (`hatch app shortcut`), which needs nothing from the App; `siri` became
+ * `actions`, which an App declares and the user grants anew.
  */
 export const DROPPED_NATIVE_CAPABILITY_IDS: ReadonlySet<string> = new Set([
   'shortcut',
+  'siri',
 ]);
 
 /** Static params: param name to a sorted list of distinct values. */

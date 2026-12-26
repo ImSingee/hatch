@@ -25,6 +25,10 @@ service AppService {
   // Every unfinished deployment of every App, oldest first: the Builder
   // queue, builds in progress, local builds awaiting their package and
   // releases. Cancel one with CancelAppDeployment.
+  // The build log stored with a released version. Unlike
+  // WatchAppDeploymentLogs it also answers for versions released before
+  // deployments were requests of their own.
+  rpc GetAppReleaseBuildLog(GetAppReleaseBuildLogRequest) returns (GetAppReleaseBuildLogResponse);
   rpc ListDeploymentQueue(ListDeploymentQueueRequest) returns (ListDeploymentQueueResponse);
   // Cancel a deployment that has not started verifying its build package.
   rpc CancelAppDeployment(CancelAppDeploymentRequest) returns (CancelAppDeploymentResponse);
@@ -95,6 +99,8 @@ service AppService {
   // failed run and returned with status "failed".
   rpc RunAppTask(RunAppTaskRequest) returns (RunAppTaskResponse);
   rpc ListAppTaskRuns(ListAppTaskRunsRequest) returns (ListAppTaskRunsResponse);
+  // The runs of every App, newest first.
+  rpc ListTaskRuns(ListTaskRunsRequest) returns (ListTaskRunsResponse);
   rpc GetAppTaskRun(GetAppTaskRunRequest) returns (GetAppTaskRunResponse);
   // Cancel a queued or running run; a running one has its instance killed.
   rpc CancelAppTaskRun(CancelAppTaskRunRequest) returns (CancelAppTaskRunResponse);
@@ -165,6 +171,12 @@ service AppService {
   // item, archived or without that grant has none here; the item is kept
   // and listed again once the grant is in effect. Read-only.
   rpc ListMenuBarItems(ListMenuBarItemsRequest) returns (ListMenuBarItemsResponse);
+  // The actions the Apps offer in Siri, Shortcuts and behind the client's
+  // icon (`app.actions`): of every App whose live deployment declares them,
+  // whose `actions` capability is in effect and which is not archived, in
+  // App id order, or of one App. A shell asks again right before it runs an
+  // action. Read-only.
+  rpc ListAppActions(ListAppActionsRequest) returns (ListAppActionsResponse);
   // The App's Live Activities, newest first. Activities iOS has ended (8
   // hours after they started) are listed as ended. Read-only.
   rpc ListAppLiveActivities(ListAppLiveActivitiesRequest) returns (ListAppLiveActivitiesResponse);
@@ -342,6 +354,29 @@ message ListAppDeploymentsRequest {
 message ListAppDeploymentsResponse {
   repeated AppDeployment deployments = 1;
   optional uint32 next_cursor = 2;
+}
+
+message GetAppReleaseBuildLogRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  // The `id` of an entry of the App's version history (`GetApp`).
+  string deployment_id = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message GetAppReleaseBuildLogResponse {
+  string deployment_id = 1;
+  uint32 version = 2;
+  // building | deployed | failed
+  string status = 3;
+  // Absent when no log was stored.
+  optional string log = 4;
+  // Why the version failed.
+  optional string error = 5;
 }
 
 message ListDeploymentQueueRequest {
@@ -1016,6 +1051,43 @@ message ListAppTaskRunsRequest {
 message ListAppTaskRunsResponse {
   // Newest first.
   repeated AppTaskRunSummary runs = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2;
+}
+
+message ListTaskRunsRequest {
+  optional string status = 1 [(buf.validate.field).string = {
+    in: [
+      "queued",
+      "running",
+      "succeeded",
+      "failed",
+      "canceled"
+    ]
+  }];
+  // Page size; defaults to 50.
+  optional uint32 limit = 2 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 200
+  }];
+  // next_cursor of the previous page.
+  optional string cursor = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+// A run with the App it belongs to.
+message TaskRunEntry {
+  string app_id = 1;
+  string app_slug = 2;
+  string app_name = 3;
+  AppTaskRunSummary run = 4;
+}
+
+message ListTaskRunsResponse {
+  // Newest first.
+  repeated TaskRunEntry runs = 1;
   // Absent on the last page.
   optional string next_cursor = 2;
 }
@@ -1727,6 +1799,65 @@ message ListMenuBarItemsRequest {
 
 message ListMenuBarItemsResponse {
   repeated AppMenuBarItem items = 1;
+}
+
+// A value an action takes. An action has at most one input of each type.
+message AppActionInput {
+  // The App's name for it, the key of its value in a run.
+  string name = 1;
+  // "text", "number", "date" or "choice".
+  string type = 2;
+  string title = 3;
+  // The question for the user when the value is missing.
+  optional string ask = 4;
+  // `choice`: what to choose from.
+  repeated string options = 5;
+  // Used when the user gives no value; unset asks for one. A string, a
+  // number for `number`, and "now" for `date`.
+  optional google.protobuf.Value default_value = 6;
+}
+
+message AppAction {
+  // Unique in its App, and kept by the shortcuts a user saves.
+  string name = 1;
+  string title = 2;
+  // One of the glance icons.
+  optional string icon = 3;
+  // In the order to ask for them.
+  repeated AppActionInput inputs = 4;
+}
+
+message AppActions {
+  string app_id = 1;
+  string slug = 2;
+  string name = 3;
+  // The App's icon, a path on this instance; unset while it shows a monogram.
+  optional string icon_path = 4;
+  // In the App's order; never empty.
+  repeated AppAction actions = 5;
+}
+
+message ListAppActionsRequest {
+  // One App's id or slug; unset lists every App's.
+  optional string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  // Apps per page, 1-100; default 50.
+  optional uint32 limit = 2 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 100
+  }];
+  // `next_cursor` of the previous page.
+  optional string cursor = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message ListAppActionsResponse {
+  repeated AppActions apps = 1;
+  optional string next_cursor = 2;
 }
 
 message AppLiveActivity {

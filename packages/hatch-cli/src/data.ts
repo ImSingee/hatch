@@ -1,6 +1,5 @@
 /** Strict data commands; arbitrary record values are never normalized. */
 import { parseArgs } from 'node:util';
-import { resolve } from 'node:path';
 import { configPath, resolveCredential } from './config';
 import { platformClient } from './client';
 import { argumentsError, CliError } from './error';
@@ -109,12 +108,8 @@ export async function runData(
   );
   const client = platformClient(credential, Math.ceil(seconds * 1000), signal);
   const params = { id };
-  const inputPath =
-    v.file === '-'
-      ? '-'
-      : v.file === undefined
-        ? ''
-        : resolve(String(v.workdir ?? '.'), String(v.file));
+  const inputPath = String(v.file ?? '');
+  const workdir = String(v.workdir ?? '.');
   let result;
   if (surface === 'kv') {
     let body: QueryAppKvRequest;
@@ -136,7 +131,7 @@ export async function runData(
       body = {
         action: 'set',
         key,
-        value: await readTextInput(inputPath, signal, 65536),
+        value: await readTextInput(inputPath, workdir, signal, 65536),
         ...(v.secret
           ? { secret: true }
           : v['no-secret']
@@ -148,7 +143,12 @@ export async function runData(
     result = await client.apps.dbQuery({
       params,
       body: {
-        sql: await readTextInput(inputPath, signal, DATA_CALL_BODY_LIMIT),
+        sql: await readTextInput(
+          inputPath,
+          workdir,
+          signal,
+          DATA_CALL_BODY_LIMIT,
+        ),
       },
     });
   } else {
@@ -161,11 +161,21 @@ export async function runData(
     else if (action === 'sql')
       body = {
         action: 'raw_sql',
-        sql: await readTextInput(inputPath, signal, DATA_CALL_BODY_LIMIT),
+        sql: await readTextInput(
+          inputPath,
+          workdir,
+          signal,
+          DATA_CALL_BODY_LIMIT,
+        ),
         timeoutMs: statementTimeout,
       };
     else {
-      const input = await readInput(inputPath, signal, DATA_CALL_BODY_LIMIT);
+      const input = await readInput(
+        inputPath,
+        workdir,
+        signal,
+        DATA_CALL_BODY_LIMIT,
+      );
       if (Object.hasOwn(input, 'action'))
         throw new CliError(
           'invalid_input',

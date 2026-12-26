@@ -269,12 +269,14 @@ message RespondToNotificationRequest {
   }];
   map<string, NotificationAnswer> answers = 2 [(buf.validate.field).map.max_pairs = 10];
   // Where the answer was given, recorded for the history: mobile (the phone
-  // or tablet app), desktop (the desktop app) or cli. Defaults to cli. It
-  // never changes what the caller may do.
+  // or tablet app), desktop (the desktop app), web (the platform UI in a
+  // browser) or cli. Defaults to cli. It never changes what the caller may
+  // do.
   optional string via = 3 [(buf.validate.field).string = {
     in: [
       "mobile",
       "desktop",
+      "web",
       "cli"
     ]
   }];

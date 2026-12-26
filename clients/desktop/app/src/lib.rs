@@ -300,6 +300,12 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         .is_none()
         .then(|| platform::applications(&paths))
         .flatten();
+    let last_slug = paths.last_slug_file();
+    // Smoke runs keep out of the user's menu bar.
+    let menu_bar = smoke
+        .is_none()
+        .then(|| platform::menu_bar(&paths, app.as_ref()))
+        .flatten();
     let root = paths.root().to_owned();
     let (app_data, app_packages) = (paths.app_data_root(), paths.app_packages_root());
     let staging = paths.downloads_root();
@@ -317,7 +323,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         }),
     );
     DesktopShell::bind(&host);
-    host.keep_to_the_app();
+    host.keep_to_the_app(last_slug);
     if let Some(link) = link {
         host.open_link(&links::from_system(&link));
     }
@@ -326,6 +332,9 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
     }
     if let Some(applications) = applications {
         host.serve_applications(applications);
+    }
+    if let Some(menu_bar) = menu_bar {
+        host.serve_menu_bar(menu_bar);
     }
     if let Some(runner) = platform::apps_runner(&host) {
         host.serve_apps(HostApps {

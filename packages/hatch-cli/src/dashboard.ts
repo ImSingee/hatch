@@ -1,4 +1,5 @@
 /** Dashboard and dashboard widget commands. */
+import { z } from 'zod';
 import {
   invalid,
   openClient,
@@ -11,6 +12,8 @@ import {
   type OptionSpec,
   type Page,
 } from './command-session';
+import { CliError } from './error';
+import { readInput } from './input';
 
 export const MAX_DASHBOARD_NAME_LENGTH = 500;
 export const MAX_DASHBOARD_DESCRIPTION_LENGTH = 4000;
@@ -62,7 +65,104 @@ export type DashboardCommand =
       placementId: string;
       position: WidgetPosition;
     }
-  | { kind: 'widget-remove'; dashboardId: string; placementId: string };
+  | { kind: 'widget-remove'; dashboardId: string; placementId: string }
+  | {
+      kind: 'save';
+      dashboardId: string;
+      file: string;
+      /** Take off the widgets the file leaves out, instead of refusing it. */
+      removeMissing: boolean;
+    };
+
+/** Room for the most widgets a dashboard layout can have. */
+const MAX_LAYOUT_BYTES = 1024 * 1024;
+const MAX_LAYOUT_WIDGETS = 1000;
+
+const layoutItemSchema = (columns: number) =>
+  z.strictObject({
+    id: z.string().min(1).max(200),
+    x: z
+      .int()
+      .min(0)
+      .max(columns - 1),
+    y: z.int().min(0).max(MAX_Y),
+    w: z.int().min(1).max(columns),
+    h: z.int().min(1).max(MAX_HEIGHT),
+  });
+
+/**
+ * What `dashboard get --json` prints, edited. The settings and each widget's
+ * names and sizes are there to read; saving uses the rest.
+ */
+const layoutFileSchema = z.strictObject({
+  dashboard: z.object({ id: z.string() }).optional(),
+  revision: z.int().min(0),
+  widgets: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(200),
+        appId: z.string().min(1).max(200),
+        widgetId: z.string().min(1).max(200),
+      }),
+    )
+    .max(MAX_LAYOUT_WIDGETS),
+  layouts: z.strictObject({
+    desktop: z.array(layoutItemSchema(COLUMNS.desktop)),
+    tablet: z.array(layoutItemSchema(COLUMNS.tablet)),
+    mobile: z.array(layoutItemSchema(COLUMNS.mobile)),
+  }),
+});
+export type DashboardLayoutFile = z.infer<typeof layoutFileSchema>;
+
+/** Check an edited layout as far as the file alone can tell. */
+export function parseLayoutFile(
+  value: unknown,
+  dashboardId: string,
+): DashboardLayoutFile {
+  const bad = (message: string) => new CliError('invalid_input', message);
+  const parsed = layoutFileSchema.safeParse(value);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    throw bad(
+      `The layout file is invalid at ${issue?.path.join('.') || 'the top level'}: ${issue?.message ?? 'unknown error'}. Start from hatch dashboard get <dashboard-id> --json.`,
+    );
+  }
+  const file = parsed.data;
+  if (file.dashboard && file.dashboard.id !== dashboardId)
+    throw bad(
+      `The layout file is of dashboard ${file.dashboard.id}, not ${dashboardId}.`,
+    );
+  const ids = new Set<string>();
+  const placed = new Set<string>();
+  for (const { id, appId, widgetId } of file.widgets) {
+    if (ids.has(id)) throw bad(`widgets has the id ${id} more than once.`);
+    ids.add(id);
+    const key = JSON.stringify([appId, widgetId]);
+    if (placed.has(key))
+      throw bad(
+        `widgets has ${widgetId} of App ${appId} more than once; a dashboard can have each widget once.`,
+      );
+    placed.add(key);
+  }
+  for (const breakpoint of BREAKPOINTS) {
+    const seen = new Set<string>();
+    for (const { id } of file.layouts[breakpoint]) {
+      if (!ids.has(id))
+        throw bad(
+          `layouts.${breakpoint} places ${id}, which is not in widgets.`,
+        );
+      if (seen.has(id))
+        throw bad(`layouts.${breakpoint} places ${id} more than once.`);
+      seen.add(id);
+    }
+    const missing = [...ids].find((id) => !seen.has(id));
+    if (missing !== undefined)
+      throw bad(
+        `layouts.${breakpoint} has no place for ${missing}; every widget needs one at each breakpoint.`,
+      );
+  }
+  return file;
+}
 
 function name(flags: Flags): string | undefined {
   const value = textFlag(flags, 'name');
@@ -236,6 +336,25 @@ export function parseDashboardCommand(
       );
     return { command: { kind: 'delete', id: positionals[0] }, flags };
   }
+  if (operation === 'save') {
+    const { flags, positionals } = parse(
+      2,
+      { file: { type: 'string' }, 'remove-missing': { type: 'boolean' } },
+      ['dashboard-id'],
+    );
+    const file = textFlag(flags, 'file');
+    if (file === undefined)
+      throw invalid('Supply the edited layout with --file <path|->.');
+    return {
+      command: {
+        kind: 'save',
+        dashboardId: positionals[0],
+        file,
+        removeMissing: flags['remove-missing'] === true,
+      },
+      flags,
+    };
+  }
   if (operation === 'widget') {
     const action = args[offset + 2];
     if (action === 'available') {
@@ -306,7 +425,7 @@ export function parseDashboardCommand(
     );
   }
   throw invalid(
-    'Use hatch dashboard list, get, create, update, delete or widget.',
+    'Use hatch dashboard list, get, create, update, delete, save or widget.',
   );
 }
 
@@ -316,6 +435,18 @@ export async function runDashboard(
   signal: AbortSignal,
 ) {
   const { command, flags } = parseDashboardCommand(args, offset);
+  const layout =
+    command.kind === 'save'
+      ? parseLayoutFile(
+          await readInput(
+            command.file,
+            textFlag(flags, 'workdir') ?? '.',
+            signal,
+            MAX_LAYOUT_BYTES,
+          ),
+          command.dashboardId,
+        )
+      : undefined;
   const { dashboards } = await openClient(flags, signal);
   let result: unknown;
   if (command.kind === 'list') result = await dashboards.list(command.page);
@@ -330,6 +461,12 @@ export async function runDashboard(
     result = await dashboards.addWidget(command);
   else if (command.kind === 'widget-layout')
     result = await dashboards.setWidgetLayout(command);
+  else if (command.kind === 'save')
+    result = await dashboards.saveLayout({
+      dashboardId: command.dashboardId,
+      layout: layout!,
+      removeMissing: command.removeMissing,
+    });
   else result = await dashboards.removeWidget(command);
   printResult(result, flags);
 }

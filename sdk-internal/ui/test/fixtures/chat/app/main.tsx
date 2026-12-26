@@ -50,6 +50,10 @@ function App() {
           }
           onSend={(text) => add(`upload:${text}`)}
         />
+        <Button
+          label="Finish upload"
+          onPress={() => attachments.set([{ id: 'a1', name: 'plan.pdf' }])}
+        />
         <Composer
           label="Locked message"
           disabled

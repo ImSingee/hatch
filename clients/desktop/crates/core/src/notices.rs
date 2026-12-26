@@ -161,6 +161,15 @@ pub fn changes_theme(event: &Value, user: &str) -> bool {
     }
 }
 
+/// Whether an event may have changed the Apps' items in the menu bar: what
+/// one shows, or which Apps have one; or one with no `type`, as above.
+pub fn changes_menu_bar(event: &Value) -> bool {
+    matches!(
+        event["type"].as_str(),
+        Some("menu-bar.updated" | "apps.updated" | "app.deployment.activated") | None
+    )
+}
+
 /// What the events said since the last time it was dealt with.
 #[derive(Debug, Default)]
 pub struct Changes {

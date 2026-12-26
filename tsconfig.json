@@ -17,6 +17,7 @@
     "clients/desktop/scripts/*.ts",
     "clients/android/scripts/*.ts",
     "clients/ios/scripts/*.ts",
+    "clients/web/**/*.ts",
     "vite.config.ts",
     "vitest.config.ts",
     "vitest.browser.config.ts",

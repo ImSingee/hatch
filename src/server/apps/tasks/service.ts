@@ -1010,11 +1010,8 @@ export type ListTaskRunsOptions = {
   cursor?: string;
 };
 
-/** An App's runs, newest first, one page at a time. */
-export async function listTaskRuns(
-  appId: string,
-  options: ListTaskRunsOptions = {},
-): Promise<{ runs: AppTaskRunListItem[]; nextCursor: string | null }> {
+/** One page of run rows with their step counts, of one App or of every App. */
+async function runRowPage(options: ListTaskRunsOptions & { appId?: string }) {
   const limit = Math.min(Math.max(options.limit ?? 50, 1), 200);
   const runs = schema.appTaskRuns;
   const rows = await db
@@ -1022,7 +1019,7 @@ export async function listTaskRuns(
     .from(runs)
     .where(
       and(
-        eq(runs.appId, appId),
+        options.appId ? eq(runs.appId, options.appId) : undefined,
         options.taskName ? eq(runs.taskName, options.taskName) : undefined,
         options.status ? eq(runs.status, options.status) : undefined,
         options.cursor ? lt(runs.id, options.cursor) : undefined,
@@ -1033,8 +1030,23 @@ export async function listTaskRuns(
   const page = rows.slice(0, limit);
   const counts = await stepCounts(page.map((row) => row.id));
   return {
-    runs: page.map((row) => listItem(row, counts.get(row.id) ?? 0)),
+    rows: page.map((row) => ({
+      appId: row.appId,
+      item: listItem(row, counts.get(row.id) ?? 0),
+    })),
     nextCursor: rows.length > limit ? (page.at(-1)?.id ?? null) : null,
+  };
+}
+
+/** An App's runs, newest first, one page at a time. */
+export async function listTaskRuns(
+  appId: string,
+  options: ListTaskRunsOptions = {},
+): Promise<{ runs: AppTaskRunListItem[]; nextCursor: string | null }> {
+  const page = await runRowPage({ ...options, appId });
+  return {
+    runs: page.rows.map((row) => row.item),
+    nextCursor: page.nextCursor,
   };
 }
 
@@ -1272,26 +1284,24 @@ export type AppTaskRunGlobalItem = AppTaskRunListItem & {
   appName: string;
 };
 
-/** Recent task runs across every App, newest first (global run history). */
-export async function listRecentTaskRuns(
-  limit = 100,
-): Promise<AppTaskRunGlobalItem[]> {
-  const rows = await db
-    .select(summaryColumns())
-    .from(schema.appTaskRuns)
-    .orderBy(desc(schema.appTaskRuns.id))
-    .limit(limit);
-  if (rows.length === 0) return [];
-  const counts = await stepCounts(rows.map((row) => row.id));
+/** The runs of every App, newest first, one page at a time. */
+export async function listAllTaskRuns(
+  options: Omit<ListTaskRunsOptions, 'taskName'> = {},
+): Promise<{ runs: AppTaskRunGlobalItem[]; nextCursor: string | null }> {
+  const page = await runRowPage(options);
+  if (page.rows.length === 0) return { runs: [], nextCursor: null };
   const apps = await db.query.apps.findMany({
-    where: { id: { in: [...new Set(rows.map((row) => row.appId))] } },
+    where: { id: { in: [...new Set(page.rows.map((row) => row.appId))] } },
     columns: { id: true, slug: true, name: true },
   });
   const byId = new Map(apps.map((app) => [app.id, app]));
-  return rows.map((row) => ({
-    ...listItem(row, counts.get(row.id) ?? 0),
-    appId: row.appId,
-    appSlug: byId.get(row.appId)?.slug ?? row.appId,
-    appName: byId.get(row.appId)?.name ?? row.appId,
-  }));
+  return {
+    runs: page.rows.map(({ appId, item }) => ({
+      ...item,
+      appId,
+      appSlug: byId.get(appId)?.slug ?? appId,
+      appName: byId.get(appId)?.name ?? appId,
+    })),
+    nextCursor: page.nextCursor,
+  };
 }

@@ -8,6 +8,7 @@ use crate::platform;
 use hatch_desktop_core::contract::{HELLO, INSTANCES_LIST};
 use hatch_desktop_core::ground::Ground;
 use hatch_desktop_core::host::{Agreed, EngineId, EngineStart, Host, Question, Shell};
+use hatch_desktop_core::menu_bar::MenuBarItem;
 use hatch_desktop_core::notices::{Notice, Withdraw};
 use nsh_engine::HostChannel;
 use serde_json::Value;
@@ -206,6 +207,12 @@ impl Shell for DesktopShell {
 
     fn withdraw(&self, which: Withdraw) {
         platform::withdraw(which);
+    }
+
+    fn show_menu_bar(&self, items: Vec<MenuBarItem>) {
+        if let Some(host) = self.host.get().and_then(Weak::upgrade) {
+            platform::show_menu_bar(host, items);
+        }
     }
 
     fn quit(&self) {

@@ -145,6 +145,22 @@ export function canSend(state: SendState): boolean {
   );
 }
 
+/** An upload is all that holds the message back: a send says so rather than
+ * do nothing. A failed attachment says why itself. */
+export function uploadHoldsSend(state: SendState): boolean {
+  return (
+    state.attachments.some(attachmentUploading) &&
+    canSend({
+      ...state,
+      attachments: state.attachments.map((attachment) =>
+        attachmentUploading(attachment)
+          ? { ...attachment, progress: undefined }
+          : attachment,
+      ),
+    })
+  );
+}
+
 /**
  * Whether a composition under way holds the send button back, for the
  * keyboard the App faces (`keyboardHost`: NSH's OS, the one the shell of

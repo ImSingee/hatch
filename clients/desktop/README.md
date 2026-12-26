@@ -283,7 +283,30 @@ sidebar's are in the window's own menu (its icon, or Alt+Space) with `Ctrl+1`
 to `Ctrl+4`, `Ctrl+,`, `Ctrl+N`, `Alt+Left` and `Ctrl+Shift+O`, and closing the
 window quits.
 
-Not yet: the capabilities of `hatch.native.*`.
+On macOS the instance's Apps have their items in the menu bar, with the window
+open or closed ("The menu bar" in `docs/platform-ui-host.md`;
+`crates/core/src/menu_bar.rs`, `crates/core/src/host/menu_bar.rs`,
+`app/src/platform/macos_menu_bar.rs`). Each is an `NSStatusItem` of the host's
+own: NSH's `Tray` is one per process and comes with the application menu,
+global shortcuts and quitting, so no App is granted it. An action of an App
+that does not run gets an engine without a window for at most 25 seconds, two
+at a time. While an item shows the app asks the system not to slow it down
+(App Nap). What the user hid is in `menu-bar.json` in the app's data; where
+each item is, the system keeps in the preferences of the bundle id
+(`NSStatusItem …`). Up to macOS 26 it forgets that when an item is taken out:
+hidden, signed out, or left to the App's own application, an item comes back at
+the place of a new one. An item that goes counts as hidden by the user only if
+Command was held or just let go, as for dragging it out: macOS 26 takes all of
+an app's items out when "Allow in Menu Bar" is turned off for it in System
+Settings, and Hatch has those ask to show again whenever the user goes to
+another app. `HATCH_DESKTOP_SMOKE` shows none.
+
+"Open Hatch at login", off by default, is `SMAppService.mainApp`
+(`app/src/platform/macos_login.rs`), which System Settings lists under Login
+Items by the bundle id. Nothing but that switch changes it, and only an app
+bundle that runs with its own data from where it was put offers it.
+
+Not yet: the other capabilities of `hatch.native.*`.
 
 The title bar has the colour of the theme's `background` and goes dark or light
 with it, whatever the system is set to; so does a web App's
@@ -378,6 +401,11 @@ of one App"):
 - Its App runs until it quits. In Hatch one ends after the user's background
   minutes off screen.
 - It shows the notifications this App sends, and no others.
+- While it runs signed in it draws its App's menu bar item, and Hatch does
+  not: it holds a lock on `menu-bar.lock` in its data, and tells Hatch by a
+  distributed notification when it takes it or lets it go. Show in Menu Bar in
+  its own menu hides the item, for Hatch too as long as it runs. It never opens
+  at login.
 - It registers no link scheme, shows no announcements and updates nothing:
   Hatch does.
 

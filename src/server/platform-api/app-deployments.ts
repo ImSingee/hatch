@@ -17,6 +17,7 @@ import {
   type AppBuild,
   type BuildChangeFeed,
 } from '~server/apps/builds';
+import { releaseBuildLog } from '~server/apps/manage';
 import { projectAppManifestUrls } from '~server/apps/manifest';
 import { associateAgentSessionApp } from '~server/agent-session-apps';
 import { appManifestViewSchema } from '~/platform-api/views';
@@ -186,6 +187,23 @@ export function registerAppDeploymentApi(
           page.items.map((row) => deploymentMessage(row, app.slug)),
         ),
         nextCursor: page.nextCursor ?? undefined,
+      };
+    } catch (error) {
+      throw publicError(error);
+    }
+  });
+  router.rpc(AppService.method.getAppReleaseBuildLog, async (input) => {
+    try {
+      const app = await appRow(input.id);
+      const release = await releaseBuildLog(app.id, input.deploymentId);
+      if (!release)
+        throw publicApiError('NOT_FOUND', 'The App has no such version.');
+      return {
+        deploymentId: release.deploymentId,
+        version: release.version,
+        status: release.status,
+        log: release.log ?? undefined,
+        error: release.error ?? undefined,
       };
     } catch (error) {
       throw publicError(error);

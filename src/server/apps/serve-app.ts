@@ -5,6 +5,11 @@ import { appBuildDir, deploymentArtifactDir } from '~agent/paths';
 import { nativePackageBuildMeta } from '../../../sdk-internal/app/src/native-surface';
 import { liveAppDeployment } from './access';
 import { readLiveBuildFile } from './build-identity';
+import {
+  viewerNativeTheme,
+  viewerPlayerRules,
+  withViewerTheme,
+} from './native/viewer-theme';
 
 const CONTENT_TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -96,11 +101,13 @@ async function servePinnedFile(
 /**
  * Serve a static file from an app's built `app/` directory for the human-facing
  * `/app/<slug>` page and the id-based technical `/api/app/:id/app/*` route.
- * Guards against path traversal outside the app directory.
+ * Guards against path traversal outside the app directory. A native App's
+ * player page and stylesheet carry the theme `viewerId` sees the App in.
  */
 export async function serveAppAppFile(
   id: string,
   rawRel: string,
+  viewerId: string,
 ): Promise<Response> {
   // Don't serve a retired/never-deployed app's bundle from leftover build files
   // via a stale direct URL: require a live, non-archived frontend deployment.
@@ -151,12 +158,34 @@ export async function serveAppAppFile(
     // opened directly (an SVG, a page) gets no more than the player does.
     headers['content-security-policy'] = NATIVE_PLAYER_CSP;
     headers['x-content-type-options'] = 'nosniff';
+    // The player's requests name its page, so the platform can tell which
+    // App an older player asks a theme for (`/api/theme/native`).
+    headers['referrer-policy'] = 'same-origin';
+    const viewed = await viewerFile(result.data, {
+      rel,
+      id,
+      viewerId,
+      activationSeq: live.activationSeq,
+    });
+    if (viewed !== null) {
+      headers['cache-control'] = 'private, no-cache';
+      return new Response(viewed, { headers });
+    }
   }
-  const data =
-    native && rel === 'index.html'
-      ? withPackageBuild(result.data, live.activationSeq)
-      : result.data;
-  return new Response(new Uint8Array(data), { headers });
+  return new Response(new Uint8Array(result.data), { headers });
+}
+
+/** The files of a native frontend that depend on who views the App. */
+async function viewerFile(
+  data: Buffer,
+  view: { rel: string; id: string; viewerId: string; activationSeq: number },
+): Promise<string | null> {
+  if (view.rel !== 'index.html' && view.rel !== 'player.css') return null;
+  const theme = await viewerNativeTheme(view.viewerId, view.id);
+  const text = data.toString('utf8');
+  return view.rel === 'index.html'
+    ? withViewerTheme(withPackageBuild(text, view.activationSeq), theme)
+    : `${text}\n${viewerPlayerRules(theme)}`;
 }
 
 /**
@@ -166,14 +195,11 @@ export async function serveAppAppFile(
  * `no-cache`, so a rollback, a new activation of the same page, names its
  * own build.
  */
-function withPackageBuild(page: Buffer, activationSeq: number): Buffer {
-  if (activationSeq < 1) return page;
-  const html = page.toString('utf8');
-  const empty = nativePackageBuildMeta(null);
-  return html.includes(empty)
-    ? Buffer.from(
-        html.replace(empty, nativePackageBuildMeta(activationSeq)),
-        'utf8',
-      )
-    : page;
+function withPackageBuild(html: string, activationSeq: number): string {
+  return activationSeq < 1
+    ? html
+    : html.replace(
+        nativePackageBuildMeta(null),
+        nativePackageBuildMeta(activationSeq),
+      );
 }
