@@ -1523,7 +1523,7 @@ null
     name: string;
     shown: boolean; // The user has not hidden it here.
     fits: boolean; // false: it shows once another leaves (12 are drawn).
-    elsewhere: boolean; // The App's own application runs and has the item.
+    elsewhere: boolean; // The App's own application runs and holds the item, shown or hidden.
   }[] | null;
   // null: this copy of the app cannot open at login, and the UI does not
   // offer it.

@@ -428,7 +428,8 @@ export type MenuBarOpenAtLoginRequest = { open: boolean };
 /** An App that may have an item and sent one. `shown`: the user has not
  * hidden it on this computer. `fits` is false for one that shows once
  * another leaves: the host draws only so many. `elsewhere`: the App's own
- * application runs and has the item, so `shown` counts once it has quit. */
+ * application runs and holds the item, shown there or hidden, so `shown`
+ * counts once it has quit. */
 export type MenuBarApp = {
   appId: string;
   name: string;
