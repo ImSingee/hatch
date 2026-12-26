@@ -109,5 +109,9 @@ embed-resource = "3"
 [dev-dependencies]
 tempfile.workspace = true
 
+# What only the tests call of Win32.
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_System_Memory"] }
+
 [lints]
 workspace = true

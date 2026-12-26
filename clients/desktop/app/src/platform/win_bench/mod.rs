@@ -1,7 +1,8 @@
 //! Drives the real window code in tests: the main window on the desktop
 //! with a small platform UI in it ([`Desk`]), the mouse and keyboard, and
 //! pictures of the screen. All of it runs on one thread, one test at a
-//! time, as the app has one UI thread and the machine one mouse.
+//! time, as the app has one UI thread and the machine one mouse and one
+//! clipboard.
 
 use super::{on_main, win, win_apps, win_menu};
 use nsh_engine::{Bundle, HostChannel};
@@ -13,7 +14,7 @@ use std::rc::Rc;
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HANDLE, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, ClientToScreen, CreateCompatibleBitmap,
     CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, ReleaseDC,
@@ -22,7 +23,11 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx,
 };
-use windows::Win32::System::Ole::OleInitialize;
+use windows::Win32::System::DataExchange::{
+    CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
+};
+use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows::Win32::System::Ole::{CF_UNICODETEXT, OleInitialize};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, TreeScope_Descendants, UIA_NamePropertyId,
@@ -382,6 +387,27 @@ impl Desk {
         self.point_at(x, y);
         mouse(MOUSEEVENTF_WHEEL, -120);
         pump(200);
+    }
+
+    /// Puts `text` in the clipboard. While another program has it open, which
+    /// any may for a moment, it cannot be opened here.
+    #[track_caller]
+    pub fn copies(&self, text: &str) {
+        // SAFETY: plain call on our own window.
+        let opens = || unsafe { OpenClipboard(Some(self.window)) }.is_ok();
+        until("no other program has the clipboard open", opens);
+        let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
+        // SAFETY: the memory is as long as the text, and the clipboard's once
+        // it has it. The clipboard is open, and closed here.
+        unsafe {
+            EmptyClipboard().unwrap();
+            let memory = GlobalAlloc(GMEM_MOVEABLE, size_of_val(&text[..])).unwrap();
+            let to = GlobalLock(memory).cast::<u16>();
+            to.copy_from_nonoverlapping(text.as_ptr(), text.len());
+            let _ = GlobalUnlock(memory);
+            SetClipboardData(CF_UNICODETEXT.0.into(), Some(HANDLE(memory.0))).unwrap();
+            CloseClipboard().unwrap();
+        }
     }
 
     pub fn resize(&self, width: i32, height: i32) {
