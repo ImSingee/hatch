@@ -214,7 +214,7 @@ extension ShortcutItem {
         let icon = icon.flatMap { try? Data(contentsOf: $0) }
         return DisplayRepresentation(
             title: "\(title)", subtitle: subtitle.map { "\($0)" },
-            image: icon.map { DisplayRepresentation.Image(data: $0) })
+            image: icon.map { DisplayRepresentation.Image(data: $0) } ?? .init(systemName: "app"))
     }
 }
 

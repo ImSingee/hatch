@@ -100,7 +100,8 @@ if (!headless) mount(() => <App />);
   user's: read it as an instant (`new Date(value)`), not by its digits.
 - `say` is read aloud: one or two short sentences, at most 300 characters.
   `value` goes to the next step of the shortcut as text (JSON unless it is a
-  string, at most 64 KiB); without it that step gets `say`.
+  string, at most 64 KiB); without it that step gets `say`. A `value` alone is
+  not shown or read out, so return `say` for an answer the user waits for.
 - Throw an `ActionError` with a sentence for the user. Any other error only
   tells them that the App could not do it.
 - A handler has 25 seconds and may run while the user has the App open: do not
