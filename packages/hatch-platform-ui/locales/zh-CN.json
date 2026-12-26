@@ -115,6 +115,7 @@
     "size": "%{size} MB",
     "sizeKilobytes": "%{size} KB",
     "sizeBytes": "%{size} B",
+    "uploading": "照片或文件还在加载，准备好后请再发送。",
     "uploadFailed": "上传失败",
     "tooLarge": "超过 25 MB",
     "attachLimit": "每条合计最多 6 张照片和文件",
