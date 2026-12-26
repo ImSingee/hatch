@@ -66,6 +66,22 @@ fn the_platform_uis_dialog_is_drawn_over_an_app() {
     });
 }
 
+/// What `PickedFile.previewUrl()` gives an App draws: a picture's bytes, with
+/// no file and no network behind them.
+#[test]
+fn an_app_shows_a_picture_it_holds_as_bytes() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (options, channel, bundle) = bench::pictures();
+        let app = Rc::new(NativeApp::new(options, channel).unwrap());
+        app.view.load(bundle.into());
+        add_session("a".to_owned(), Shown::Native(app));
+        assert!(attach("a", "v1"));
+        desk.shows(200, 330, "#ff0000");
+        desk.shows(600, 330, "#00ff00");
+    });
+}
+
 /// Each click, key and turn of the wheel reaches what is drawn under it,
 /// once, and an App that has the keyboard keeps it as it is clicked.
 #[test]
