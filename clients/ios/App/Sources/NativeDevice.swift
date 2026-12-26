@@ -13,16 +13,18 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
     /// Copies of what users picked, a directory for each App session.
     static let picked = FileManager.default.temporaryDirectory.appendingPathComponent("Picked", isDirectory: true)
     /// How long a dialog on its way in or out has to get there.
-    private static let arrival = 20
+    private static let arrival = 100
     nonisolated private static let arrivalCheck: UInt64 = 100_000_000
     /// How long a picker has to come up.
-    nonisolated private static let start: UInt64 = 15_000_000_000
+    nonisolated static let start: UInt64 = 15_000_000_000
 
     /// A picker the App has up, or what the user picked coming in.
     private final class Picking {
         let controller: UIViewController
         let directory: URL
         let answer: CheckedContinuation<[PickedCopy], Error>
+        /// It came up, and may be gone again while the copies come in.
+        var wasUp = false
         /// Copies from the photo library under way.
         var loads: [Progress] = []
         /// Those that are there, in the order the user picked them.
@@ -98,14 +100,20 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
             picking = Picking(controller, directory, answer)
             opening = false
             top.present(controller, animated: true) { [weak self] in
-                // The App left meanwhile, or gave up on it.
-                if self?.picking?.controller !== controller { Self.takeAway(controller) }
+                if let picking = self?.picking, picking.controller === controller {
+                    picking.wasUp = true
+                } else {
+                    // The App left meanwhile, or gave up on it.
+                    Self.takeAway(controller)
+                }
             }
             Task {
                 // UIKit drops without a word what it cannot show now, and a
                 // picker is a process of its own, which can take its time.
                 try? await Task.sleep(nanoseconds: Self.start)
-                guard controller.presentingViewController == nil, picking?.controller === controller else { return }
+                guard let picking, picking.controller === controller, !picking.wasUp,
+                    controller.presentingViewController == nil
+                else { return }
                 finish(.failure(Unpicked.busy))
             }
         }

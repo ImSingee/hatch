@@ -77,6 +77,19 @@ final class NativeDeviceTests: XCTestCase {
         } catch Unpicked.busy {}
     }
 
+    /// A long video still comes in from the library after its picker went.
+    func testWhatTheUserPickedMayComeLongAfterThePickerWent() async throws {
+        let any = DevicePick(photos: false, types: [], multiple: true)
+        let picked = Task { try await device.pick(any, into: directory) }
+        try await waitUntil { picker != nil }
+        let up = try XCTUnwrap(picker)
+        try await close(up)
+        try await Task.sleep(nanoseconds: NativeDevice.start + 1_000_000_000)
+        up.delegate?.documentPicker?(up, didPickDocumentsAt: [try file("a.csv", "1")])
+        let files = try await picked.value
+        XCTAssertEqual(files.map(\.url.lastPathComponent), ["a.csv"])
+    }
+
     func testAnAppHearsWhetherTheUserSavedItsFile() async throws {
         func save(_ text: String) throws -> (outgoing: any OutgoingFile, saved: Task<Bool, Never>) {
             let outgoing = try XCTUnwrap(device.beginSave(stop: {}))

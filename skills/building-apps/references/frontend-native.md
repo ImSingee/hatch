@@ -166,6 +166,8 @@ async function addPhotos() {
   HEIC. Let the backend accept what `file.type` says, or answer with a message
   that names the formats it takes. Do not rely on a photo's name either:
   Android's picker gives a number (`21.png`).
+- `pickPhotos` answers once the files are on the device. A long video can take
+  a minute on a phone, so show that the App waits.
 - On the web `saveFile({ path })` needs an instance served over https, or
   `localhost`. Elsewhere it fails with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`;
   show the message. Saving needs no press of its own there, so it may follow a
