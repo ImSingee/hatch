@@ -82,6 +82,9 @@ export type SurfaceMessage =
   | { type: 'navigate'; route: string }
   | ({ type: 'theme'; accent: string } & ThemeIdentity)
   | { type: 'visibility'; visible: boolean }
+  /** Whether the App may open another App now (`hatch.nav.open`). A surface
+   * that never says so always lets it. */
+  | { type: 'may-open'; allowed: boolean }
   /** A newer deployment of this App is live. */
   | { type: 'update-available' }
   /** A widget surface's placement changed size (`hatch.widget.units`). */
@@ -99,8 +102,11 @@ export type PlayerMessage =
   | { type: 'open'; slug: string; route: string }
   /** The App's module ran: its surface is on screen. */
   | { type: 'started' }
-  /** The App could not start, or stopped with an error. */
+  /** The App could not start. */
   | { type: 'failed'; message: string }
+  /** The engine of the running App panicked: nothing runs any more. An error
+   * the App did not catch is not told: the App goes on. */
+  | { type: 'stopped'; message: string }
   /** A widget has (or no longer has) a refresh handler. */
   | { type: 'widget-refreshable'; supported: boolean }
   /** A widget finished a refresh the surface asked for. */
@@ -174,6 +180,10 @@ export function parseSurfaceMessage(value: unknown): SurfaceMessage | null {
       return typeof value.visible === 'boolean'
         ? { type: 'visibility', visible: value.visible }
         : null;
+    case 'may-open':
+      return typeof value.allowed === 'boolean'
+        ? { type: 'may-open', allowed: value.allowed }
+        : null;
     case 'update-available':
       return { type: 'update-available' };
     default:
@@ -209,9 +219,10 @@ export function parsePlayerMessage(value: unknown): PlayerMessage | null {
     case 'started':
       return { type: 'started' };
     case 'failed':
+    case 'stopped':
       return typeof value.message === 'string'
         ? {
-            type: 'failed',
+            type: value.type,
             message: value.message.slice(0, MAX_MESSAGE_LENGTH),
           }
         : null;

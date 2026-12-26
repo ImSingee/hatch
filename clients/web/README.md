@@ -1,0 +1,68 @@
+# Hatch for the web
+
+The host of the platform UI (`packages/hatch-platform-ui`) in a browser page.
+NSH's web player runs the UI; this module answers its `hatch.host.*` calls,
+as the iOS, Android and desktop hosts do in their shells. The contract is
+[`docs/platform-ui-host.md`](../../docs/platform-ui-host.md); its types and
+constants are imported from the UI's `app/host/contract.ts`.
+
+Nothing serves it yet: the instance's web UI is the React one in `src/`.
+
+## Build
+
+```bash
+pnpm exec tsx clients/web/scripts/build.ts [out]
+```
+
+It writes `src/host.ts` as one ES module, the `web.host` of the `nsh.json`
+that `nsh package --target web` reads.
+
+## What differs from the native hosts
+
+- **Session.** The browser holds it as a cookie scripts cannot read, so
+  `session.get` answers `token: null`: the UI sends its requests to its own
+  origin without an `Authorization` header. Only the instance ends a session.
+  After a refused request, on coming back to the tab (at most every 30
+  seconds) and when another tab, with either web UI, signed in or out (Better
+  Auth's `better-auth.message` entry of the local storage), the host asks
+  `AuthService/GetStatus` who is signed in. Only a 401 with `unauthenticated`
+  means nobody; any other failure leaves the page as it is. Nobody: `/login`, which leads back
+  here. Somebody else: the page loads again.
+- **Apps** run in same-origin frames, which lie inside the UI's own view, so
+  menus and dialogs lie above them. A press inside a frame is repeated on the
+  page, or an open menu would not close. A native App talks over the port of
+  `sdk-internal/app/src/native-surface.ts`; a web App's route and title are
+  read from its page. A web App may lead its frame anywhere, as in the React
+  UI: only what the instance answers when the host loads it can end it, and
+  when it does not load at all, the frame shows what the browser says.
+- **Moving a frame** loads it again, except in browsers with `moveBefore`
+  (Chrome 133, Firefox 144). There, an App that no view shows goes on unseen.
+  Elsewhere (Safari) an App starts in the first view that shows it, and starts
+  again, at the route it was on, each time another view takes it: also after
+  the user looked at another App in the same pane. What it held only in memory
+  is gone then.
+- **Signing out** ends the session on the instance first, and only then the
+  Apps: a page cannot forget the cookie itself, so without the instance's
+  answer (20 seconds) the user stays signed in (`signedOut: false`) with
+  everything still running. The other tabs leave too. What the UI and web Apps
+  keep in the browser's storage stays, as with the React UI; the UI's own
+  entries are kept per user.
+- **Web widgets** run in the instance's page for one widget
+  (`/mobile/widget/<dashboard>/<placement>`), so `apps.open` has to name the
+  dashboard (`widget.dashboardId`).
+- **Links.** Pages of the platform that the UI has no screen for load in this
+  tab (the host does not list `pages`); everything else opens a new one.
+  Browsers open a tab only while a press is fresh: otherwise the answer is
+  `opened: false`. The address this page itself was loaded from is never
+  loaded again, which would not end.
+- **Not here**: push, the camera, instances, licences, consents and
+  applications of single Apps. These belong to a device or an installed host.
+  The UI hides what the host does not list.
+
+A running App is not told of a new deployment yet. The React UI hears of one
+through the platform's events, which the host does not follow.
+
+## Tests
+
+`pnpm test:browser clients/web` runs the host against stand-ins for the player
+and the frames, in Chromium.

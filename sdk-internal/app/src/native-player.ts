@@ -77,6 +77,9 @@ type Player = {
   prefetchSides(sides: NativePlayerConfig['runtime']['sides']): void;
   /** Warms the on-demand side modules once the App runs. */
   preloadSides(sides: NativePlayerConfig['runtime']['sides']): void;
+  /** The engine panicked and takes no more calls. Not in NSH's documented
+   * interface, which has no other way to tell a panic from an error. */
+  trapped?: boolean;
 };
 
 type CreatePlayer = (
@@ -173,6 +176,8 @@ export function createNativeHost(
   shell: {
     /** The NSH theme to answer `hatch.theme.get` with. */
     theme(): unknown;
+    /** Whether the surface lets the App open another one now. */
+    mayOpen(): boolean;
     post(message: PlayerMessage): boolean;
     setTitle(title: string | null): void;
     setRoute(route: string): void;
@@ -426,6 +431,8 @@ export function createNativeHost(
                 'hatch.nav.open needs { slug, route? }.',
               );
             }
+            if (!shell.mayOpen())
+              return refuse('not_in_front', 'The App is not on screen.');
             return shell.post({ type: 'open', slug, route })
               ? { ok: true }
               : refuse('unavailable', 'No shell is framing this App.');
@@ -591,23 +598,37 @@ export function launchParams(
 }
 
 /**
- * How the page tells its surface whether the App started. A page that failed
- * stays failed: an engine error reported while the module ran is not undone
- * by the module finishing, so `started` never follows `failed`.
+ * What the page says about its App, on the page itself and to the surface (a
+ * Desk widget shows its own error state): `failed` when it could not start,
+ * `stopped` when its engine panicked later. Only the first of them counts.
+ * An error a running App did not catch is neither: the engine goes on, as in
+ * the native apps, and NSH has logged it.
  */
-export function createStartReport(
+export function createLifeReport(
   post: (message: PlayerMessage) => void,
-  fail: (message: string) => void,
-): { failed: (message: string) => void; started: () => void } {
-  let hasFailed = false;
+  show: (message: string) => void,
+): {
+  started: () => void;
+  /** `panicked`: the engine takes no more calls. */
+  error: (message: string, panicked: boolean) => void;
+} {
+  let state: 'starting' | 'running' | 'over' = 'starting';
   return {
-    failed(message) {
-      hasFailed = true;
-      fail(message);
-      post({ type: 'failed', message });
-    },
     started() {
-      if (!hasFailed) post({ type: 'started' });
+      if (state !== 'starting') return;
+      state = 'running';
+      post({ type: 'started' });
+    },
+    error(message, panicked) {
+      if (state === 'over' || (state === 'running' && !panicked)) return;
+      const type = state === 'starting' ? 'failed' : 'stopped';
+      state = 'over';
+      show(
+        type === 'failed'
+          ? `This App could not start: ${message}`
+          : `This App stopped: ${message}`,
+      );
+      post({ type, message });
     },
   };
 }
@@ -658,15 +679,15 @@ function rawHash(): string {
   return location.hash.replace(/^#/, '');
 }
 
-function fail(message: string): void {
+function showStatus(message: string): void {
   const status = document.getElementById('status');
   if (!status) return;
   status.hidden = false;
-  status.textContent = `This App could not start: ${message}`;
+  status.textContent = message;
 }
 
 /**
- * Draw the page behind the App, and the message `fail` shows there, in a
+ * Draw the page behind the App, and the message `showStatus` puts there, in a
  * theme. The page is served in the theme it starts with; this follows a
  * change. Set from script: the page's policy takes no inline styles.
  */
@@ -847,10 +868,9 @@ export async function startNativePlayer(): Promise<void> {
     port.postMessage(message);
     return true;
   };
-  // Shown on the page, and told to the surface (a Desk widget shows its
-  // own error state).
-  const startReport = createStartReport(post, fail);
-  const failed = startReport.failed;
+  const life = createLifeReport(post, showStatus);
+  /** What the surface said last (`may-open`). */
+  let mayOpen = true;
   // The App's theme for this user: the page comes with it, and the platform
   // answers with it later. A page without one has a theme per accent.
   let instance: InstanceNativeTheme | null = config.theme ?? null;
@@ -873,6 +893,10 @@ export async function startNativePlayer(): Promise<void> {
   });
 
   const apply = (message: SurfaceMessage) => {
+    if (message.type === 'may-open') {
+      mayOpen = message.allowed;
+      return;
+    }
     if (!player) {
       pending.push(message);
       return;
@@ -950,6 +974,7 @@ export async function startNativePlayer(): Promise<void> {
 
   const host = createNativeHost(config, {
     theme,
+    mayOpen: () => mayOpen,
     post,
     setTitle(title) {
       document.title = title ?? config.name;
@@ -1031,7 +1056,9 @@ export async function startNativePlayer(): Promise<void> {
       history: false,
       overlay: false,
       host: { call: (name: string, args: unknown) => host.call(name, args) },
-      onError: (message: string) => failed(message),
+      // NSH reports a panic like any other error, with `trapped` set by then.
+      onError: (message: string) =>
+        life.error(message, engine?.trapped === true),
     });
     engine = created;
     // Side modules not marked on demand download behind the first screen
@@ -1077,9 +1104,9 @@ export async function startNativePlayer(): Promise<void> {
       ),
     });
     unitsRelay?.started();
-    startReport.started();
+    life.started();
     created.preloadSides(sides);
   } catch (error) {
-    failed(error instanceof Error ? error.message : String(error));
+    life.error(error instanceof Error ? error.message : String(error), false);
   }
 }
