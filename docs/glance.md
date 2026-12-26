@@ -337,11 +337,10 @@ widget's tap came from, where `source` is
   still run when the next comes: the next does not wait for it, or a handler
   that never ends would block every later tap. Before it sends the event the
   shell reads the App's grant again (an open App keeps the one it started
-  with), and it takes `actionDone` only for a request it waits for. The iOS
-  client does so for each tap of an App that is open, on screen or off, and
-  the desktop host for the menu bar. The Android client starts an engine for
-  every tap.
-- In the iOS client an open App gets its taps one after the other, each once
+  with), and it takes `actionDone` only for a request it waits for. The iOS and
+  Android clients do so for each tap of an App that is open, on screen or off,
+  and the desktop host for the menu bar.
+- On the phones an open App gets its taps one after the other, each once
   the one before it was answered or ran out of time, on the
   deployment it was opened with, also when a newer one is live. A tap while
   the App opens waits for it. An App the user opens while a tap runs with no
@@ -350,6 +349,8 @@ widget's tap came from, where `source` is
   time, also when the App closes before it answers. Two kinds of open App
   could not answer, so their taps still get an engine: one opened before it
   was granted the capability, and one whose page is still a `web` frontend.
+  Android checks the lock again just before it sends the event, as before an
+  App starts.
 - In the App, `onGlanceAction(handler)` from `@hatch/app/native` does all of
   this: it runs the handler for the action the engine was started for (and
   returns `true`) or for each event in the App's own engine (and returns
@@ -408,9 +409,10 @@ widget's tap came from, where `source` is
   instance at a time (the Expo app) ends them on a switch too; the iOS
   client stays signed in to all of its instances, so a switch ends none. On
   Android too a tap runs on for its own instance after a switch.
-- On Android a tap runs only for the account whose glance was tapped: if that
-  account's session ended or another account signed in while the tap waited,
-  its App does not start.
+- On Android a tap runs only for the account whose glance was tapped, and
+  with the session it was made under: if that ended while the tap waited, its
+  App does not start and gets no event, also when the same account signed in
+  again. Signing out while an open App runs a tap ends both.
 
 On iOS the tap is a `LiveActivityIntent` (`GlanceActionIntent`), compiled
 into the app and its widget extension, so iOS runs it in the app process,

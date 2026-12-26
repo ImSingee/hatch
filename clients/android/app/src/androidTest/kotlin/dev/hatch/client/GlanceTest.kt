@@ -9,23 +9,49 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.os.Build
 import android.view.View
+import android.widget.FrameLayout
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.longbridge.nsh.NshView
+import dev.hatch.app.core.AppDescription
 import dev.hatch.app.core.GlanceActionDispatcher
 import dev.hatch.app.core.GlanceActionRequest
 import dev.hatch.app.core.GlanceActionResult
 import dev.hatch.app.core.GlanceActionSource
 import dev.hatch.app.core.HeadlessEngine
 import dev.hatch.app.core.HeadlessEngineLauncher
+import dev.hatch.app.core.HttpRequest
+import dev.hatch.app.core.HttpResponse
+import dev.hatch.app.core.HttpTransport
 import dev.hatch.app.core.Json
+import dev.hatch.app.core.NativeConsentStore
+import dev.hatch.app.core.NativeGrants
+import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.glance.await
+import dev.hatch.shell.AppEngine
+import dev.hatch.shell.BackgroundTaskCalls
+import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.GlanceActivity
 import dev.hatch.shell.GlanceNotification
+import dev.hatch.shell.GlanceTapApps
+import dev.hatch.shell.GlanceTaps
+import dev.hatch.shell.HostUser
+import dev.hatch.shell.RunningPackage
+import java.io.File
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
@@ -103,6 +129,92 @@ class GlanceTest {
         }
         val request = GlanceActionRequest(APP, "water.add", GlanceActionSource.Widget("water"))
         assertEquals(GlanceActionResult.Ok, runBlocking { GlanceActionDispatcher(launcher).await(request) })
+    }
+
+    /**
+     * An open App gets its taps as events in its own engine, under the grant
+     * it was opened with, and answers them; no other engine starts for it.
+     */
+    @Test
+    fun anOpenAppRunsItsTapsItself() = withFixture("glance-open") { pkg ->
+        val ready = CountDownLatch(1)
+        val described =
+            AppDescription(APP, "glance-open", "Glance open", "native", pkg.build.toInt(), "d1", emptyMap(), false, false, NativeGrants.parse(listOf(mapOf("capability" to "widget"))))
+        val shell = (app.applicationContext as HatchApplication).shell
+        val own = AtomicInteger()
+        var runner: NativeAppRunner? = null
+        val apps =
+            object : GlanceTapApps {
+                override fun session(origin: String) = "test" to HostUser("nobody", "Nobody", null)
+
+                override fun engine(origin: String, appId: String) = AppEngine.Open(runner!!)
+
+                override suspend fun started(origin: String, appId: String) {}
+
+                override suspend fun describe(origin: String, token: String, appId: String) = described
+
+                override fun refused(origin: String, token: String) {}
+
+                override fun locked() = false
+
+                override suspend fun windowless(origin: String, account: String, request: GlanceActionRequest): GlanceActionResult {
+                    own.incrementAndGet()
+                    return GlanceActionResult.TimedOut
+                }
+            }
+        val taps = GlanceTaps(apps)
+        fun tap(action: String) = runBlocking(Dispatchers.Main) { taps.run(ORIGIN, "nobody", GlanceActionRequest(APP, action, GlanceActionSource.Widget("water")), System.currentTimeMillis()) }
+        ActivityScenario.launch(EngineTestActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val device =
+                    NativeAppRunner.Device(
+                        emptySet(),
+                        { onScreen -> shell.questions.Run(ORIGIN, onScreen) },
+                        NativeConsentStore(File(app.cacheDir, "glance-open")),
+                        { emptyMap() },
+                        { open -> BackgroundTaskCalls(shell.tasks.host, shell.scope, DeviceAccount(ORIGIN, "nobody"), "test", open) },
+                    )
+                val transport =
+                    object : HttpTransport {
+                        override fun send(request: HttpRequest): HttpResponse = throw IOException("offline")
+
+                        override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean) = throw IOException("offline")
+                    }
+                val calls = NativeAppRunner.Shell({ null }, {}, { null }, { _, _ -> OpenAppResult.Unavailable }, {}, {}, device)
+                val started = NativeAppRunner(activity, pkg, RunningPackage(APP, pkg.build.toInt(), "test"), described, "", null, ORIGIN, "test", transport, File(app.cacheDir, "glance-open"), app.cacheDir, calls)
+                runner = started
+                (started.view as NshView).handle("hatch.nav.setTitle") { _, reply -> reply.resolve(mapOf("ok" to true)).also { ready.countDown() } }
+            }
+            // One that waited for the App to open: it has no window yet, and its module has not run.
+            val early = AtomicReference<GlanceActionResult>()
+            val opens = thread { early.set(tap("water.add")) }
+            Thread.sleep(500)
+            assertEquals(1L, ready.count)
+            scenario.onActivity { activity -> activity.setContentView(FrameLayout(activity).apply { addView(runner!!.view) }) }
+            try {
+                assertTrue(ready.await(30, TimeUnit.SECONDS), "the App listens")
+                opens.join(30_000)
+                assertEquals(GlanceActionResult.Ok, early.get())
+                assertTrue(runner!!.takesGlanceActions("widget"))
+                assertFalse(runner!!.takesGlanceActions("live-activity"), "it was opened without it")
+                assertEquals(GlanceActionResult.Ok, tap("water.add"))
+                assertEquals(GlanceActionDispatcher.ACTION_FAILED, (tap("water.fail") as GlanceActionResult.Failed).code)
+                // Also while it is off screen.
+                scenario.moveToState(Lifecycle.State.CREATED)
+                assertEquals(GlanceActionResult.Ok, tap("water.add"))
+                assertEquals(0, own.get(), "engines with no window")
+                // Its session ends in the middle of one.
+                val ended = AtomicReference<GlanceActionResult>()
+                val waits = thread { ended.set(tap("water.wait")) }
+                Thread.sleep(500)
+                instrumentation.runOnMainSync { runner!!.stop() }
+                waits.join(5_000)
+                assertEquals("unavailable", (ended.get() as? GlanceActionResult.Failed)?.code)
+                assertFalse(runner!!.takesGlanceActions("widget"))
+            } finally {
+                instrumentation.runOnMainSync { runner?.stop() }
+            }
+        }
     }
 
     private fun notification(progress: Double?, active: Boolean = true) =
