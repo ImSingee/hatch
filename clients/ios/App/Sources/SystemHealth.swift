@@ -89,9 +89,8 @@ final class SystemHealth: HealthStore {
     {
         guard let first = days.first, let last = days.last else { return [] }
         return try await Self.naming {
-            // Without its calendar and zone HealthKit loses the days it takes
-            // to begin at another hour, half a year of them with the clocks
-            // an hour on.
+            // Without its calendar and zone, HealthKit loses the days its
+            // service takes to begin at another hour than this process.
             let day = DateComponents(calendar: .current, timeZone: .current, day: 1)
             let found: HKStatisticsCollection? = try await withCheckedThrowingContinuation { answer in
                 let query = HKStatisticsCollectionQuery(

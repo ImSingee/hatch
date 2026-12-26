@@ -157,7 +157,8 @@ it is the user's record. They delete it in the Health app.
   is told.
 - Since iOS 27 the user may allow only the last 30 days and what comes after.
   `readableFrom` has the moment it starts, by type. `daily` has no day before
-  it; `samples` still has what Hatch itself wrote.
+  it, and only a part of the one it falls in; `samples` still has what Hatch
+  itself wrote.
 - The store is encrypted while the device is locked: every read fails with
   `device_locked`.
 - Daily numbers come from `HKStatisticsCollectionQuery`, which leaves out what
@@ -166,7 +167,8 @@ it is the user's record. They delete it in the Health app.
   makes a sample longer than its type allows: `isWritable` and the check in
   `write` keep both from happening.
 - The interval of a statistics query must name its calendar and time zone.
-  Without them days were missing in zones that change the clocks (iOS 27.2).
+  Without them days were missing when the process's zone changed the clocks and
+  that of the system's health service did not (iOS 27.2 Simulator).
 - In a Simulator that was just started, health calls may never return: its
   `healthd` waits for the task scheduler. End `com.apple.dasd` there once
   (`xcrun simctl spawn <id> launchctl list` has its pid), not `healthd`.
