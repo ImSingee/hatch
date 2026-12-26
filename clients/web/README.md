@@ -33,8 +33,16 @@ that `nsh package --target web` reads.
   read from its page.
 - **Moving a frame** loads it again, except in browsers with `moveBefore`
   (Chrome 133, Firefox 144). There, an App that no view shows goes on unseen.
-  In Safari it starts in the first view that shows it, and starts again, at
-  the route it was on, when the UI moves it to another view.
+  Elsewhere (Safari) an App starts in the first view that shows it, and starts
+  again, at the route it was on, each time another view takes it: also after
+  the user looked at another App in the same pane. What it held only in memory
+  is gone then.
+- **Signing out** ends the session on the instance first, and only then the
+  Apps: a page cannot forget the cookie itself, so without the instance's
+  answer (20 seconds) the user stays signed in (`signedOut: false`) with
+  everything still running. The other tabs leave too. What the UI and web Apps
+  keep in the browser's storage stays, as with the React UI; the UI's own
+  entries are kept per user.
 - **Web widgets** run in the instance's page for one widget
   (`/mobile/widget/<dashboard>/<placement>`), so `apps.open` has to name the
   dashboard (`widget.dashboardId`).

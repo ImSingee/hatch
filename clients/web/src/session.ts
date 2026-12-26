@@ -7,12 +7,17 @@
  * tab and a sign-out in another one all make the host ask who is signed in,
  * and the page leaves only on a clear answer.
  */
-import type { HostUser } from '../../../packages/hatch-platform-ui/app/host/contract';
+import type {
+  HostUser,
+  SessionSignOutResponse,
+} from '../../../packages/hatch-platform-ui/app/host/contract';
 
 export type WebSession = { origin: string; token: null; user: HostUser };
 
 /** Coming back to the tab asks at most this often. */
 const FOREGROUND_CHECK_MS = 30_000;
+/** The UI stops waiting for a sign-out after 30 seconds. */
+const SIGN_OUT_MS = 20_000;
 const CHANNEL = 'hatch.session';
 
 export type Sessions = {
@@ -20,7 +25,7 @@ export type Sessions = {
   get(): Promise<WebSession | null>;
   /** Asks the instance whether the session lives. */
   check(): void;
-  signOut(): Promise<{ signedOut: boolean }>;
+  signOut(): Promise<SessionSignOutResponse>;
   /** Stops listening to the browser. */
   dispose(): void;
 };
@@ -106,6 +111,7 @@ export function createSessions(options: {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: '{}',
+        signal: AbortSignal.timeout(SIGN_OUT_MS),
       }).catch(() => null);
       // The cookie is the instance's to clear: without its answer the
       // browser is still signed in.

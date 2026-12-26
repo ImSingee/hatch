@@ -18,7 +18,8 @@ const canonical = (route: string) =>
 export function linkPage(
   win: Window,
   doc: Document,
-  route: string,
+  /** Where to go; `null`: the page is where it wants to be. */
+  route: string | null,
   reports: AppReports,
 ): AppLink {
   const navigate = (next: string) => {
@@ -34,7 +35,7 @@ export function linkPage(
   };
   if (route) navigate(route);
   // Hash routers use `history.pushState`, which only the Navigation API
-  // reports.
+  // reports: without it, `route` is asked before the page goes.
   const events: [EventTarget, string][] = win.navigation
     ? [[win.navigation, 'currententrychange']]
     : [
@@ -51,6 +52,7 @@ export function linkPage(
   moved();
   return {
     navigate,
+    route: () => fragment(win.location.href),
     close() {
       for (const [target, type] of events)
         target.removeEventListener(type, moved);

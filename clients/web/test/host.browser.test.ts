@@ -4,9 +4,18 @@ import {
   HOST_CALLS,
   HOST_EVENTS,
   type AppsOpenResponse,
+  readAppsAttach,
+  readAppsClosed,
+  readHello,
+  readSession,
+  readSessionSignOut,
+  readUrlOpen,
+  readWidgetRefreshable,
+  readWidgetRefreshed,
+  readWidgetStarted,
 } from '../../../packages/hatch-platform-ui/app/host/contract';
 import { createApps } from '../src/apps';
-import { createHost, type WebHost } from '../src/host';
+import { CAPABILITIES, createHost, type WebHost } from '../src/host';
 import type { NativeComponentView } from '../src/player';
 
 type Sent = { name: string; payload: unknown };
@@ -136,6 +145,19 @@ test('answers the calls its capabilities promise and refuses the rest', () => {
       'standalone.remove',
     ],
   );
+  // What `hello` promises, as the UI reads it, is there to call.
+  const { capabilities } = readHello(host.call(HOST_CALLS.hello, null));
+  const promised: Record<string, string[]> = {
+    downloads: [HOST_CALLS.urlOpen],
+    language: [HOST_CALLS.languageChanged],
+    links: [],
+    theme: ['hatch.theme.get', HOST_CALLS.themeChanged],
+    widgets: [HOST_CALLS.widgetsUnits, HOST_CALLS.widgetsRefresh],
+  };
+  expect([...capabilities].sort()).toEqual([...CAPABILITIES].sort());
+  for (const capability of capabilities)
+    for (const name of promised[capability] ?? [`hatch.host.${capability}`])
+      expect(host.calls).toContain(name);
   expect(() => host.call(HOST_CALLS.pushGet, {})).toThrow('push.get');
   expect(() => host.call('toString', {})).toThrow('toString');
 });
@@ -259,9 +281,9 @@ test('an App that fails says so once, before or after it opened', async () => {
   );
 });
 
-test('a browser that reloads moved frames goes on at the same route', async () => {
-  let make: () => NativeComponentView = view;
-  const apps = createApps({
+/** Apps in a browser that loads a frame again when it moves. */
+const reloading = () =>
+  createApps({
     event: () => undefined,
     theme: () => ({ accent: '' }),
     onTitle: () => undefined,
@@ -269,7 +291,10 @@ test('a browser that reloads moved frames goes on at the same route', async () =
     onRefused: () => undefined,
     keepsFrames: false,
   });
-  make = apps.view;
+
+test('a browser that reloads moved frames goes on at the same route', async () => {
+  const apps = reloading();
+  const make = apps.view;
   const answer = await apps.open(app('native-c') as never);
   const { sessionId } = answer as { sessionId: string };
   // Nothing loads before a view shows it: it would load twice.
@@ -294,6 +319,50 @@ test('a browser that reloads moved frames goes on at the same route', async () =
       route: 'deep/2',
     }),
   );
+});
+
+test('a moved web App goes on where the user left it', async () => {
+  const apps = reloading();
+  const { sessionId } = (await apps.open(app('plain') as never)) as {
+    sessionId: string;
+  };
+  const first = mount('m1', apps.view);
+  await apps.attach(sessionId, 'm1');
+  const frame = frameOf('plain')!;
+  // A browser without the Navigation API reports no `pushState`.
+  Object.defineProperty(frame.contentWindow, 'navigation', {
+    value: undefined,
+  });
+  await vi.waitFor(() =>
+    expect(frame.contentDocument?.title).toBe('Embedded app'),
+  );
+  expect(frame.contentWindow?.navigation).toBeUndefined();
+  frame.contentWindow!.history.pushState(null, '', '#deep/3');
+  first.destroy?.();
+  first.element.remove();
+  mount('m2', apps.view);
+  await apps.attach(sessionId, 'm2');
+  await vi.waitFor(() =>
+    expect(frame.contentWindow?.location.hash).toBe('#deep/3'),
+  );
+});
+
+test('a moved web widget comes back at its size', async () => {
+  const apps = reloading();
+  const { sessionId } = (await apps.open(
+    app('plain', {
+      surface: 'widget:clock',
+      widget: { instanceId: 'i1', dashboardId: 'd1', units: { w: 2, h: 1 } },
+    }) as never,
+  )) as { sessionId: string };
+  const first = mount('u1', apps.view);
+  await apps.attach(sessionId, 'u1');
+  apps.units(sessionId, { w: 4, h: 3 });
+  first.destroy?.();
+  first.element.remove();
+  const { element } = mount('u2', apps.view);
+  await apps.attach(sessionId, 'u2');
+  expect(element.querySelector('iframe')?.src).toMatch(/#w=4&h=3$/);
 });
 
 test('a widget reports after its open, with the refreshes it was asked for', async () => {
@@ -374,6 +443,65 @@ test('a web widget runs in the page of its placement', async () => {
       { sessionId, requestId: 'r1', ok: true },
     ]),
   );
+});
+
+test('the UI can read the answers and events', async () => {
+  const session = await host.call(HOST_CALLS.sessionGet, null);
+  // The UI does not take `token: null` yet.
+  expect(readSession({ ...(session as object), token: 't' })).toMatchObject({
+    user: OWNER,
+  });
+  const sessionId = await open(
+    app('native-w', {
+      surface: 'widget:clock',
+      widget: { instanceId: 'i1', units: { w: 2, h: 1 } },
+    }),
+  );
+  mount('r1');
+  expect(
+    readAppsAttach(
+      await host.call(HOST_CALLS.appsAttach, { sessionId, viewId: 'r1' }),
+    ),
+  ).toEqual({ attached: true });
+  await vi.waitFor(() =>
+    expect(playerOf('native-w')?.surfacePort).toBeTruthy(),
+  );
+  const { surfacePort } = playerOf('native-w')!;
+  surfacePort.postMessage({ type: 'started' });
+  surfacePort.postMessage({ type: 'widget-refreshable', supported: true });
+  surfacePort.postMessage({
+    type: 'widget-refreshed',
+    requestId: 'r',
+    ok: true,
+  });
+  await vi.waitFor(() =>
+    expect(events(HOST_EVENTS.widgetsRefreshed)).toHaveLength(1),
+  );
+  const first = (name: string) => events(name)[0];
+  expect(readWidgetStarted(first(HOST_EVENTS.widgetsStarted))).not.toBeNull();
+  expect(
+    readWidgetRefreshable(first(HOST_EVENTS.widgetsRefreshable)),
+  ).not.toBeNull();
+  expect(
+    readWidgetRefreshed(first(HOST_EVENTS.widgetsRefreshed)),
+  ).not.toBeNull();
+  expect(
+    readUrlOpen(
+      host.call(HOST_CALLS.urlOpen, { url: location.href.split('#')[0] }),
+    ),
+  ).toEqual({ opened: false });
+  answers['/api/auth/sign-out'] = json({}, 500);
+  expect(
+    readSessionSignOut(await host.call(HOST_CALLS.sessionSignOut, null)),
+  ).toEqual({ signedOut: false });
+  answers['/api/auth/sign-out'] = json({ success: true });
+  expect(
+    readSessionSignOut(await host.call(HOST_CALLS.sessionSignOut, null)),
+  ).toEqual({ signedOut: true });
+  expect(readAppsClosed(first(HOST_EVENTS.appsClosed))).toEqual({
+    sessionId,
+    reason: 'signed_out',
+  });
 });
 
 test('only the instance ends a session', async () => {
@@ -490,6 +618,19 @@ test('a press inside a frame reaches the page as one on its view', async () => {
   inside.document.documentElement.dispatchEvent(
     new inside.PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }),
   );
-  document.removeEventListener('pointerdown', listen);
   expect(pressed).toEqual([element]);
+
+  // A web widget runs in a frame of its page's own.
+  const nested = inside.document.createElement('iframe');
+  const loaded = new Promise((resolve) => {
+    nested.addEventListener('load', resolve);
+  });
+  nested.srcdoc = '<p>widget</p>';
+  inside.document.body.append(nested);
+  await loaded;
+  nested.contentDocument!.body.dispatchEvent(
+    new inside.PointerEvent('pointerdown', { bubbles: true, pointerId: 1 }),
+  );
+  document.removeEventListener('pointerdown', listen);
+  expect(pressed).toEqual([element, element]);
 });

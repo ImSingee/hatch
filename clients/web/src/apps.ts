@@ -12,6 +12,7 @@
 import type { WidgetUnits } from '../../../sdk-internal/app/src/native-surface';
 import {
   HOST_EVENTS,
+  type AppsAttachResponse,
   type AppsClosedReason,
   type AppsOpenErrorCode,
   type AppsOpenRequest,
@@ -23,6 +24,7 @@ import { linkPage } from './links/page';
 import { isPlayerPage, linkPlayer } from './links/player';
 import { linkWidget, widgetPage } from './links/widget';
 import type { NativeComponentView } from './player';
+import { listenForPresses } from './press';
 
 /** `apps.open` for a `web` widget names its dashboard, whose page runs it. */
 export type OpenRequest = Omit<AppsOpenRequest, 'widget'> & {
@@ -39,6 +41,8 @@ type AppSession = {
   document: Document | null;
   link: AppLink | null;
   route: string;
+  /** The frame loads because the host put it somewhere. */
+  placed: boolean;
   title: string | null;
   view: HTMLElement | null;
   /** On screen; a widget counts as seen as long as it runs. */
@@ -58,7 +62,7 @@ const SLUG = /^[A-Za-z0-9_-]{1,191}$/;
 
 export type Apps = {
   open(request: OpenRequest | PageOpenRequest): Promise<AppsOpenResponse>;
-  attach(sessionId: string, viewId: string): Promise<{ attached: boolean }>;
+  attach(sessionId: string, viewId: string): Promise<AppsAttachResponse>;
   close(sessionId: string): void;
   /** Ends every session: the user signed out. */
   endAll(): void;
@@ -181,7 +185,18 @@ export function createApps(options: {
     if (frame.parentNode === parent) return;
     if (keepsFrames && frame.isConnected && parent.isConnected)
       parent.moveBefore(frame, null);
-    else parent.append(frame);
+    else {
+      // It loads now. A web widget's address names its size, which may have
+      // changed since.
+      const { request, units } = session;
+      const src =
+        request.widget && units
+          ? address({ ...request, widget: { ...request.widget, units } })
+          : null;
+      if (src && !frame.isConnected) frame.src = src;
+      session.placed = true;
+      parent.append(frame);
+    }
   };
 
   /** A widget reports once `apps.open` has answered: the UI knows a session
@@ -258,13 +273,13 @@ export function createApps(options: {
     session.document = doc;
     session.link?.close();
     session.link = null;
-    doc.addEventListener(
-      'pointerdown',
-      (press) => {
-        if (session.view) options.onPress(session.view, press);
-      },
-      { capture: true, passive: true },
-    );
+    // Another document without a move: the App loaded itself again, and is
+    // where its own address says.
+    const { placed } = session;
+    session.placed = false;
+    listenForPresses(doc, (press) => {
+      if (session.view) options.onPress(session.view, press);
+    });
     const reports = reportsOf(session);
     if (isPlayerPage(doc))
       session.link = linkPlayer(
@@ -282,7 +297,8 @@ export function createApps(options: {
       // Its live deployment is no longer native, or its page is broken.
       return lose(session, 'package_unavailable', 'The App has no player.');
     else if (request.widget) session.link = linkWidget(win, reports);
-    else session.link = linkPage(win, doc, session.route, reports);
+    else
+      session.link = linkPage(win, doc, placed ? session.route : null, reports);
     // A player says when its App started; any other page shows now.
     if (request.widget || request.runtime === 'web')
       session.settle({ sessionId: session.id, presentation: 'embedded' });
@@ -323,6 +339,7 @@ export function createApps(options: {
       document: null,
       link: null,
       route: request.route,
+      placed: true,
       title: null,
       view: null,
       visible: false,
@@ -442,6 +459,7 @@ export function createApps(options: {
             setVisible(session, false);
             if (keepsFrames) place(session, shelf);
             else {
+              session.route = session.link?.route?.() ?? session.route;
               session.link?.close();
               session.link = null;
               session.frame.remove();
