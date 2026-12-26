@@ -244,6 +244,13 @@ public final class InstanceHost {
         saved.instances.filter { $0.signingOut == true }.map(\.origin)
     }
 
+    /// Saved instances the user signed out of, also where that did not end
+    /// yet: what an account still has there is nobody's. An expired session
+    /// is no sign-out.
+    public var signedOutOrigins: [String] {
+        saved.instances.filter { $0.signingOut == true || $0.user == nil }.map(\.origin)
+    }
+
     /// Signs out of `origin` as `session.signOut` does: `cleanUp` (the App
     /// sessions end and what Apps saved is moved aside), the push
     /// registration, then the session on the instance (offline, it forgets

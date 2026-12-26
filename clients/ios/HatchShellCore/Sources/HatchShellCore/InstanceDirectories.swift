@@ -34,6 +34,11 @@ public struct InstanceDirectories: Sendable {
         instancesRoot.appendingPathComponent(Self.key(origin), isDirectory: true)
     }
 
+    /// Where the Apps of `account` keep what they save (`AppStorage`).
+    public func account(_ account: DeviceAccount) -> URL {
+        AppStorage.accountDirectory(instance(account.origin), accountKey: Self.key(account.user))
+    }
+
     public func platformUiPackages(_ origin: String) -> URL {
         caches.appendingPathComponent("PlatformUI/\(Self.key(origin))", isDirectory: true)
     }

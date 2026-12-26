@@ -110,13 +110,9 @@ function Settings(props: {
 }) {
   const { host, app, session } = props;
   const address = app.origin.replace(/^https?:\/\//, '');
-  /** The page over Settings. It stays named as it leaves. */
-  const page = signal<'notifications' | 'permissions'>('notifications');
-  const paged = signal(false);
-  const show = (next: 'notifications' | 'permissions') => {
-    page.set(next);
-    paged.set(true);
-  };
+  /** The page over Settings. */
+  const page = signal<'notifications' | 'permissions' | null>(null);
+  const ctx = session && { ...session, host, showsAt: () => undefined };
   const languages = session ? languagePicker(session.language) : null;
   const inBrowser = () =>
     void host
@@ -127,12 +123,12 @@ function Settings(props: {
       });
   return (
     <OverPage
-      open={paged}
-      onBack={() => paged.set(false)}
+      open={() => page() !== null}
+      onBack={() => page.set(null)}
       page={() => {
-        if (!session) return <></>;
-        const ctx = { ...session, host, showsAt: () => undefined };
-        return page() === 'permissions' && host.consents ? (
+        if (!ctx) return <></>;
+        // It stays the page it is as it leaves.
+        return untracked(page) === 'permissions' && host.consents ? (
           <Permissions ctx={ctx} consents={host.consents} />
         ) : (
           <NotificationSettings
@@ -175,14 +171,14 @@ function Settings(props: {
                   <ListItem
                     icon={IconBell}
                     title={t('me.notifications')}
-                    onPress={() => show('notifications')}
+                    onPress={() => page.set('notifications')}
                   />
                 ) : null}
                 {host.consents ? (
                   <ListItem
                     icon={IconShield}
                     title={t('me.permissions.title')}
-                    onPress={() => show('permissions')}
+                    onPress={() => page.set('permissions')}
                   />
                 ) : null}
                 {languages.item()}
