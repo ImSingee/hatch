@@ -199,7 +199,7 @@ class AlarmHost(
             turn.withLock {
                 for (book in withContext(io) { files.readAll(failed) }) books[book.account] = book.alarms
                 // Before any rings: the sign-out ends them, but waits for this.
-                dropNow { signingOut(it.account.origin) }
+                dropNow { signingOut(it.account.origin) || replaced(it.account) }
                 dropWithoutConsent()
                 settleAll()
                 anyChanged(any)
@@ -377,9 +377,8 @@ class AlarmHost(
     }
 
     private suspend fun settle(account: DeviceAccount, which: (KeptAlarm) -> Boolean) {
-        // Another account is signed in: this one's no longer ring ([signedOut] drops them).
-        val user = session(account.origin)?.second?.id
-        if (user != null && user != account.user) return
+        // This one's no longer ring: [signedOut] drops them.
+        if (replaced(account)) return
         val kept = books[account].orEmpty()
         val set = mutableListOf<KeptAlarm>()
         val next =
@@ -397,6 +396,9 @@ class AlarmHost(
         // Denied, or no room: it stays kept, and is set once the system lets it.
         for (alarm in set) system.set(alarm.key(account), alarm.record.next)
     }
+
+    /** Another account is signed in to the instance now; not where none is. */
+    private fun replaced(account: DeviceAccount) = session(account.origin)?.second?.id.let { it != null && it != account.user }
 
     private fun KeptAlarm.key(account: DeviceAccount) = AlarmKey(account, appId, record.alarm.id)
 

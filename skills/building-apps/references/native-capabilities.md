@@ -44,13 +44,14 @@ app: {
 - Declare only what the App uses, and the fewest param values. A deploy
   rejects an unknown id, a repeated id, a param or value outside this table,
   and `app.native` in a web App.
+- `media` works in Hatch's native iOS app so far.
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
-- Hatch's native iOS app offers `background-task` and `media`, and `widget` and
-  `live-activity` on iOS 17 and later. Its Android app offers `widget`,
-  `live-activity` and `alarm`. No shell offers any other capability yet.
-  Declare one only when the user asks for it, and build the App so it works
-  without it (below).
+- Hatch's native iOS app offers `background-task`, and `widget` and
+  `live-activity` on iOS 17 and later. Its Android app offers
+  `background-task`, `widget`, `live-activity` and `alarm`. No shell offers
+  any other capability yet. Declare one only when the user asks for it, and
+  build the App so it works without it (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
   [Home-screen widgets, Live Activities and the menu bar](glance.md). The
   platform side of `menu-bar` works today; Macs draw the item once Hatch for
@@ -123,6 +124,7 @@ removes it). A refusal makes the call fail with `not_consented`, and that run
 of the App is not asked again: only one that starts anew is, after the user
 closed or reloaded the App, not when they come back to one that still runs.
 The user is asked only while the App is on screen, so make the first call
-when they do something that needs it; a Desk widget fails with
-`not_in_front` until they allowed it in the App. The platform grant and the device consent are separate: neither
+when they do something that needs it; not from a
+background task. A Desk widget fails with `not_in_front` until they allowed it
+in the App. The platform grant and the device consent are separate: neither
 replaces the other, and you cannot grant consent from the CLI.

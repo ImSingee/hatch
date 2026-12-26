@@ -43,6 +43,7 @@ class AlarmSound(private val context: Context, private val scope: CoroutineScope
     /** Alarms sound with the ringer off, and have a volume of their own. */
     private val attributes = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build()
     private var playing: Job? = null
+    private var player: Player? = null
 
     fun start() {
         if (playing?.isActive == true) return
@@ -52,13 +53,19 @@ class AlarmSound(private val context: Context, private val scope: CoroutineScope
     fun stop() {
         playing?.cancel()
         playing = null
+        player?.end()
+        player = null
         vibrator?.cancel()
     }
 
     private suspend fun play() {
         // Pauses what plays. An app that lets nobody else have the focus, or a call, does not keep an alarm quiet.
-        val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes).build()
+        // Its listener, one of its own, names the request: without, one that ends late would give up the next one's focus.
+        val listener = object : AudioManager.OnAudioFocusChangeListener { override fun onAudioFocusChange(change: Int) {} }
+        val focus =
+            AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes).setOnAudioFocusChangeListener(listener).build()
         val player = Player()
+        this.player = player
         val mine = currentCoroutineContext().job
         try {
             vibrate()
@@ -90,9 +97,11 @@ class AlarmSound(private val context: Context, private val scope: CoroutineScope
         }
     }
 
-    /** One sound, repeated. [open] and [openBuiltIn] block. */
+    /** One sound, repeated. [open] and [openBuiltIn] block, and cannot be interrupted: they start nothing after [end]. */
     private inner class Player {
         private var player: MediaPlayer? = null
+        private val starting = Any()
+        private var ended = false
 
         @Volatile
         var broken = false
@@ -124,7 +133,7 @@ class AlarmSound(private val context: Context, private val scope: CoroutineScope
                 next.isLooping = true
                 next.prepare()
                 next.setVolume(volume(), volume())
-                next.start()
+                synchronized(starting) { if (!ended) next.start() }
                 true
             } catch (error: IOException) {
                 failed(error)
@@ -138,6 +147,8 @@ class AlarmSound(private val context: Context, private val scope: CoroutineScope
             Log.w(TAG, "an alarm sound cannot be played", error)
             return false
         }
+
+        fun end() = synchronized(starting) { ended = true }
 
         fun volume(value: Float) {
             player?.setVolume(value, value)
