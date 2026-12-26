@@ -128,6 +128,27 @@ describe('which web UI answers a page', () => {
     expect(await ask('/login?web-ui=nsh')).toBeNull();
   });
 
+  it('keeps a choice only when the user went to the address', async () => {
+    const address = '/dashboard?web-ui=nsh';
+    const kept = async (site?: string, destination?: string) => {
+      const answer = await ask(address, {
+        ...(site ? { 'sec-fetch-site': site } : {}),
+        ...(destination ? { 'sec-fetch-dest': destination } : {}),
+      });
+      return answer !== null;
+    };
+    // Typed, followed on the instance, and over plain HTTP, where a browser
+    // says nothing.
+    expect(await kept('none', 'document')).toBe(true);
+    expect(await kept('same-origin', 'document')).toBe(true);
+    expect(await kept()).toBe(true);
+    // Led there by another site, or asked for by a page.
+    expect(await kept('cross-site', 'document')).toBe(false);
+    expect(await kept('same-origin', 'image')).toBe(false);
+    expect(await kept('same-origin', 'empty')).toBe(false);
+    expect(await kept('same-origin', 'iframe')).toBe(false);
+  });
+
   it('is React’s where the NSH UI is not built', async () => {
     env.webUi = 'nsh';
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

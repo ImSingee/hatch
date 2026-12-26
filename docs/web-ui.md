@@ -19,7 +19,9 @@ fits wins:
    `/cli`, `/mobile`, `/s/<slug>`, an App's `embed`) answers as ever.
 2. `?web-ui=react` or `?web-ui=nsh` keeps the browser's choice for a year in
    the cookie `hatch_web_ui`, and `?web-ui=default` forgets it. All three lead
-   to the same address without the parameter.
+   to the same address without the parameter. It counts only when the user
+   goes there themselves: not when another site leads there, nor when a page
+   asks for the address as a picture, a frame or data.
 3. A page the platform UI has no screen for (Settings, an App's Manage) is
    React's. `nshShows` in `src/web-ui.ts` says which, through the platform
    UI's own `pagePlace`: there is no second list.
@@ -58,11 +60,13 @@ named by its content or `nsh package` writes another page than expected.
   An App's frame may go to another site, as in the React UI. In both, that site
   cannot lead back to the App by itself: the browser keeps the session cookie
   (`SameSite=Lax`) from a frame another site navigates, and the App's page
-  answers 401. The NSH UI then says that the App stopped and offers to open it again.
+  answers 401, which stays in the frame until the App is closed.
 - The page has no script or style of its own inline. Its first script
   (`clients/web/src/boot.ts`) draws the theme this browser showed last.
-- "Open the classic version" (`?web-ui=react`) appears when the UI has not come
-  up after ten seconds, or at once when it fails to start.
+- "Open the classic version" (`?web-ui=react`) appears when the page's files or
+  the engine have not loaded after ten seconds, or at once when they fail to.
+  The UI's own "Could not start" screen, for a failure after that, does not
+  have it yet: there the parameter leads back.
 
 In development, run `pnpm build:platform-ui` once and open
 `/?web-ui=nsh`; run it again after a change to the platform UI.

@@ -4,8 +4,8 @@
  *
  * 1. an address that is no page of the signed-in web UI (an endpoint,
  *    `/login`, `/cli`, `/mobile`, an App's own page): as if there were one;
- * 2. `?web-ui=react`, `nsh` or `default`: keeps or forgets the browser's
- *    choice and leads to the same address without it;
+ * 2. `?web-ui=react`, `nsh` or `default`, when the user went there: keeps or
+ *    forgets the browser's choice and leads to the same address without it;
  * 3. a page only React has: React;
  * 4. the browser's choice;
  * 5. `HATCH_WEB_UI`.
@@ -85,6 +85,16 @@ function switchAnswer(url: URL): Response | null {
   });
 }
 
+/** Whether the user went to the address themselves: no other site led them
+ * there, and no page asked for it as a picture, a frame or data. Browsers do
+ * not say over plain HTTP, which counts as yes. */
+function wentThere({ headers }: Request): boolean {
+  const destination = headers.get('sec-fetch-dest') ?? 'document';
+  return (
+    destination === 'document' && headers.get('sec-fetch-site') !== 'cross-site'
+  );
+}
+
 let missingReported = false;
 
 /** The page `pnpm build:platform-ui` made, or `null` without that build. */
@@ -113,8 +123,10 @@ export async function answerWebUi(request: Request): Promise<Response | null> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return null;
   const url = new URL(request.url);
   if (!isPlatformPage(url)) return null;
-  const switched = switchAnswer(url);
-  if (switched) return switched;
+  if (wentThere(request)) {
+    const switched = switchAnswer(url);
+    if (switched) return switched;
+  }
   if (!nshShows(url) || chosenWebUi(request) !== 'nsh') return null;
   // In a frame it would be the platform inside the platform.
   const destination = request.headers.get('sec-fetch-dest');
