@@ -1002,14 +1002,14 @@ Errors:
 
 ```sh
 hatch app native list <id-or-slug> --json
-hatch app native grant <id-or-slug> health --param types=steps,sleep --json
+hatch app native grant <id-or-slug> health --param read=steps,sleep --param write=weight --json
 hatch app native grant <id-or-slug> media --no-params
 hatch app native revoke <id-or-slug> health
 ```
 
 A native App declares the device features it uses in `app.native` (catalog
 ids such as `health`, `widget` or `media`, some with static params such as
-`health` `types`). Declaring only asks: native shells give the App a
+`health` `read` and `write`). Declaring only asks: native shells give the App a
 capability once it is granted here or on the App's manage page. A shell
 applies a change when it next starts the App: when it opens the App while it
 is not running, or reloads it. An App already running keeps the grant it

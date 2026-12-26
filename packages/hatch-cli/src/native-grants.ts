@@ -54,10 +54,18 @@ function parseParams(
       throw invalid(`--param ${name} has an empty value.`);
     params[name] = items;
   }
+  return checked(capability, params, '--param');
+}
+
+function checked(
+  capability: string,
+  params: Record<string, string[]>,
+  flag: string,
+): Record<string, string[]> {
   if (!isNativeCapabilityId(capability)) return params;
   const normalized = normalizeNativeCapabilityParams(capability, params);
   if (!normalized.ok)
-    throw invalid(`--param: ${normalized.errors.join('; ')}.`);
+    throw invalid(`${flag}: ${normalized.errors.join('; ')}.`);
   return params;
 }
 
@@ -112,7 +120,7 @@ export function parseNativeGrantsCommand(
     action !== 'grant'
       ? undefined
       : v['no-params']
-        ? {}
+        ? checked(capability as string, {}, '--no-params')
         : v.param !== undefined
           ? parseParams(capability as string, v.param)
           : undefined;

@@ -1,0 +1,644 @@
+{
+  "about": "Health data (docs/health.md). `types` is every type with its unit (null: no number), its kind and whether an App may write it. `days` is what `hatch.native.health.daily` covers, `entries` what `write` takes (no `expected`: refused as invalid_argument), `covered` the minutes of a day that periods cover, `sleep` the minutes of a night. Moments are ISO 8601 here and Unix milliseconds (`at`, `start`, `end`) in `entries`.",
+  "types": {
+    "steps": { "kind": "amount", "unit": "count", "writable": true },
+    "distance": { "kind": "amount", "unit": "m", "writable": true },
+    "cycling-distance": { "kind": "amount", "unit": "m", "writable": true },
+    "floors": { "kind": "amount", "unit": "count", "writable": true },
+    "active-energy": { "kind": "amount", "unit": "kcal", "writable": true },
+    "resting-energy": { "kind": "amount", "unit": "kcal", "writable": true },
+    "exercise-minutes": { "kind": "amount", "unit": "min", "writable": false },
+    "wheelchair-pushes": {
+      "kind": "amount",
+      "unit": "count",
+      "writable": true
+    },
+    "workouts": { "kind": "workout", "unit": null, "writable": true },
+    "heart-rate": { "kind": "reading", "unit": "bpm", "writable": true },
+    "resting-heart-rate": { "kind": "level", "unit": "bpm", "writable": true },
+    "walking-heart-rate": { "kind": "level", "unit": "bpm", "writable": false },
+    "heart-rate-variability": {
+      "kind": "level",
+      "unit": "ms",
+      "writable": false
+    },
+    "blood-oxygen": { "kind": "reading", "unit": "%", "writable": true },
+    "respiratory-rate": { "kind": "reading", "unit": "/min", "writable": true },
+    "vo2-max": { "kind": "level", "unit": "ml/(kg·min)", "writable": true },
+    "blood-pressure": { "kind": "pressure", "unit": "mmHg", "writable": true },
+    "blood-glucose": { "kind": "reading", "unit": "mmol/L", "writable": true },
+    "body-temperature": { "kind": "reading", "unit": "°C", "writable": true },
+    "sleep": { "kind": "sleep", "unit": null, "writable": true },
+    "mindfulness": { "kind": "period", "unit": null, "writable": true },
+    "weight": { "kind": "level", "unit": "kg", "writable": true },
+    "height": { "kind": "level", "unit": "m", "writable": true },
+    "body-fat": { "kind": "level", "unit": "%", "writable": true },
+    "lean-body-mass": { "kind": "level", "unit": "kg", "writable": true },
+    "water": { "kind": "intake", "unit": "ml", "writable": true },
+    "energy-eaten": { "kind": "intake", "unit": "kcal", "writable": true },
+    "caffeine": { "kind": "intake", "unit": "mg", "writable": true },
+    "menstruation": { "kind": "flow", "unit": null, "writable": true }
+  },
+  "days": [
+    {
+      "name": "today alone",
+      "type": "steps",
+      "args": { "days": 1 },
+      "now": "2027-03-10T15:00:00Z",
+      "zone": "Asia/Shanghai",
+      "expected": [
+        {
+          "day": "2027-03-10",
+          "start": "2027-03-09T16:00:00Z",
+          "end": "2027-03-10T16:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "the last days end today where the device is",
+      "type": "steps",
+      "args": { "days": 2 },
+      "now": "2027-03-10T16:30:00Z",
+      "zone": "Asia/Shanghai",
+      "expected": [
+        {
+          "day": "2027-03-10",
+          "start": "2027-03-09T16:00:00Z",
+          "end": "2027-03-10T16:00:00Z"
+        },
+        {
+          "day": "2027-03-11",
+          "start": "2027-03-10T16:00:00Z",
+          "end": "2027-03-11T16:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "a day the clocks go forward has 23 hours",
+      "type": "steps",
+      "args": { "from": "2027-03-14", "to": "2027-03-14" },
+      "now": "2027-03-20T12:00:00Z",
+      "zone": "America/New_York",
+      "expected": [
+        {
+          "day": "2027-03-14",
+          "start": "2027-03-14T05:00:00Z",
+          "end": "2027-03-15T04:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "a day the clocks go back has 25 hours",
+      "type": "steps",
+      "args": { "from": "2027-11-07", "to": "2027-11-07" },
+      "now": "2027-11-20T12:00:00Z",
+      "zone": "America/New_York",
+      "expected": [
+        {
+          "day": "2027-11-07",
+          "start": "2027-11-07T04:00:00Z",
+          "end": "2027-11-08T05:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "a day whose midnight the clocks skip starts at one",
+      "type": "steps",
+      "args": { "from": "2027-09-05", "to": "2027-09-05" },
+      "now": "2027-09-20T12:00:00Z",
+      "zone": "America/Santiago",
+      "expected": [
+        {
+          "day": "2027-09-05",
+          "start": "2027-09-05T04:00:00Z",
+          "end": "2027-09-06T03:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "across a month and a leap day",
+      "type": "weight",
+      "args": { "from": "2028-02-28", "to": "2028-03-01" },
+      "now": "2028-04-01T00:00:00Z",
+      "zone": "UTC",
+      "expected": [
+        {
+          "day": "2028-02-28",
+          "start": "2028-02-28T00:00:00Z",
+          "end": "2028-02-29T00:00:00Z"
+        },
+        {
+          "day": "2028-02-29",
+          "start": "2028-02-29T00:00:00Z",
+          "end": "2028-03-01T00:00:00Z"
+        },
+        {
+          "day": "2028-03-01",
+          "start": "2028-03-01T00:00:00Z",
+          "end": "2028-03-02T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "a night counts for the day it ends on",
+      "type": "sleep",
+      "args": { "from": "2027-03-10", "to": "2027-03-10" },
+      "now": "2027-03-20T00:00:00Z",
+      "zone": "Asia/Shanghai",
+      "expected": [
+        {
+          "day": "2027-03-10",
+          "start": "2027-03-09T10:00:00Z",
+          "end": "2027-03-10T10:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "null is not given",
+      "type": "steps",
+      "args": { "days": 1, "from": null, "to": null },
+      "now": "2027-03-10T15:00:00Z",
+      "zone": "UTC",
+      "expected": [
+        {
+          "day": "2027-03-10",
+          "start": "2027-03-10T00:00:00Z",
+          "end": "2027-03-11T00:00:00Z"
+        }
+      ]
+    },
+    {
+      "name": "nothing named",
+      "type": "steps",
+      "args": {},
+      "now": "2027-03-10T15:00:00Z",
+      "zone": "UTC"
+    },
+    {
+      "name": "no days",
+      "type": "steps",
+      "args": { "days": 0 },
+      "now": "2027-03-10T15:00:00Z",
+      "zone": "UTC"
+    },
+    {
+      "name": "more than a year",
+      "type": "steps",
+      "args": { "days": 367 },
+      "now": "2027-03-10T15:00:00Z",
+      "zone": "UTC"
+    },
+    {
+      "name": "a part of a day",
+      "type": "steps",
+      "args": { "days": 1.5 },
+      "now": "2027-03-10T15:00:00Z",
+      "zone": "UTC"
+    },
+    {
+      "name": "true is no number",
+      "type": "steps",
+      "args": { "days": true },
+      "now": "2027-03-10T15:00:00Z",
+      "zone": "UTC"
+    },
+    {
+      "name": "both ways at once",
+      "type": "steps",
+      "args": { "days": 1, "from": "2027-03-10" },
+      "now": "2027-03-10T15:00:00Z",
+      "zone": "UTC"
+    },
+    {
+      "name": "backwards",
+      "type": "steps",
+      "args": { "from": "2027-03-10", "to": "2027-03-09" },
+      "now": "2027-03-10T15:00:00Z",
+      "zone": "UTC"
+    },
+    {
+      "name": "no such date",
+      "type": "steps",
+      "args": { "from": "2027-02-29", "to": "2027-03-01" },
+      "now": "2027-03-10T15:00:00Z",
+      "zone": "UTC"
+    },
+    {
+      "name": "a type without a daily value",
+      "type": "menstruation",
+      "args": { "days": 1 },
+      "now": "2027-03-10T15:00:00Z",
+      "zone": "UTC"
+    }
+  ],
+  "entries": [
+    {
+      "name": "an amount over a period",
+      "type": "steps",
+      "sample": { "start": 1804676400000, "end": 1804680000000, "value": 1200 },
+      "expected": {
+        "start": 1804676400000,
+        "end": 1804680000000,
+        "value": 1200
+      }
+    },
+    {
+      "name": "a level at a moment",
+      "type": "weight",
+      "sample": { "at": 1804676400000, "value": 71.45 },
+      "expected": {
+        "start": 1804676400000,
+        "end": 1804676400000,
+        "value": 71.45
+      }
+    },
+    {
+      "name": "an intake",
+      "type": "water",
+      "sample": { "at": 1804676400000, "value": 250 },
+      "expected": { "start": 1804676400000, "end": 1804676400000, "value": 250 }
+    },
+    {
+      "name": "blood pressure has two numbers",
+      "type": "blood-pressure",
+      "sample": { "at": 1804676400000, "systolic": 118, "diastolic": 76 },
+      "expected": {
+        "start": 1804676400000,
+        "end": 1804676400000,
+        "systolic": 118,
+        "diastolic": 76
+      }
+    },
+    {
+      "name": "a stage of sleep",
+      "type": "sleep",
+      "sample": {
+        "start": 1804676400000,
+        "end": 1804680000000,
+        "stage": "deep"
+      },
+      "expected": {
+        "start": 1804676400000,
+        "end": 1804680000000,
+        "stage": "deep"
+      }
+    },
+    {
+      "name": "a workout",
+      "type": "workouts",
+      "sample": {
+        "start": 1804676400000,
+        "end": 1804680000000,
+        "activity": "running"
+      },
+      "expected": {
+        "start": 1804676400000,
+        "end": 1804680000000,
+        "activity": "running"
+      }
+    },
+    {
+      "name": "a workout of no named activity",
+      "type": "workouts",
+      "sample": {
+        "start": 1804676400000,
+        "end": 1804680000000,
+        "activity": null
+      },
+      "expected": {
+        "start": 1804676400000,
+        "end": 1804680000000,
+        "activity": "other"
+      }
+    },
+    {
+      "name": "a mindful period",
+      "type": "mindfulness",
+      "sample": { "start": 1804676400000, "end": 1804677000000 },
+      "expected": { "start": 1804676400000, "end": 1804677000000 }
+    },
+    {
+      "name": "menstruation",
+      "type": "menstruation",
+      "sample": {
+        "start": 1804676400000,
+        "end": 1804680000000,
+        "flow": "light",
+        "cycleStart": true
+      },
+      "expected": {
+        "start": 1804676400000,
+        "end": 1804680000000,
+        "flow": "light",
+        "cycleStart": true
+      }
+    },
+    {
+      "name": "no start of a cycle",
+      "type": "menstruation",
+      "sample": {
+        "start": 1804676400000,
+        "end": 1804680000000,
+        "flow": "none"
+      },
+      "expected": {
+        "start": 1804676400000,
+        "end": 1804680000000,
+        "flow": "none",
+        "cycleStart": false
+      }
+    },
+    { "name": "no moment", "type": "weight", "sample": { "value": 71 } },
+    {
+      "name": "a period for a moment",
+      "type": "weight",
+      "sample": { "start": 1804676400000, "end": 1804680000000, "value": 71 }
+    },
+    {
+      "name": "a moment for a period",
+      "type": "steps",
+      "sample": { "at": 1804676400000, "value": 5 }
+    },
+    {
+      "name": "no length",
+      "type": "steps",
+      "sample": { "start": 1804676400000, "end": 1804676400000, "value": 5 }
+    },
+    {
+      "name": "more than a day",
+      "type": "steps",
+      "sample": { "start": 1804593599999, "end": 1804680000000, "value": 5 }
+    },
+    {
+      "name": "in the future",
+      "type": "weight",
+      "sample": { "at": 1804683660001, "value": 71 }
+    },
+    { "name": "no value", "type": "weight", "sample": { "at": 1804676400000 } },
+    {
+      "name": "below nothing",
+      "type": "weight",
+      "sample": { "at": 1804676400000, "value": -1 }
+    },
+    {
+      "name": "text for a number",
+      "type": "weight",
+      "sample": { "at": 1804676400000, "value": "71" }
+    },
+    {
+      "name": "true for a number",
+      "type": "weight",
+      "sample": { "at": 1804676400000, "value": true }
+    },
+    {
+      "name": "more than all",
+      "type": "body-fat",
+      "sample": { "at": 1804676400000, "value": 101 }
+    },
+    {
+      "name": "half a step",
+      "type": "steps",
+      "sample": { "start": 1804676400000, "end": 1804680000000, "value": 0.5 }
+    },
+    {
+      "name": "one number of two",
+      "type": "blood-pressure",
+      "sample": { "at": 1804676400000, "systolic": 118 }
+    },
+    {
+      "name": "no such stage",
+      "type": "sleep",
+      "sample": {
+        "start": 1804676400000,
+        "end": 1804680000000,
+        "stage": "core"
+      }
+    },
+    {
+      "name": "no such activity",
+      "type": "workouts",
+      "sample": {
+        "start": 1804676400000,
+        "end": 1804680000000,
+        "activity": "chess"
+      }
+    },
+    {
+      "name": "no flow",
+      "type": "menstruation",
+      "sample": { "start": 1804676400000, "end": 1804680000000 }
+    }
+  ],
+  "entriesNow": 1804683600000,
+  "covered": [
+    {
+      "name": "one after the other",
+      "periods": [
+        ["2027-03-10T08:00:00Z", "2027-03-10T08:30:00Z"],
+        ["2027-03-10T18:00:00Z", "2027-03-10T18:15:00Z"]
+      ],
+      "expected": 45
+    },
+    {
+      "name": "two records of one workout count once",
+      "periods": [
+        ["2027-03-10T08:00:00Z", "2027-03-10T08:30:00Z"],
+        ["2027-03-10T08:10:00Z", "2027-03-10T08:40:00Z"],
+        ["2027-03-10T08:12:00Z", "2027-03-10T08:14:00Z"]
+      ],
+      "expected": 40
+    },
+    {
+      "name": "over midnight, the part of the day",
+      "periods": [["2027-03-09T23:30:00Z", "2027-03-10T00:20:00Z"]],
+      "expected": 20
+    },
+    {
+      "name": "of another day",
+      "periods": [["2027-03-09T10:00:00Z", "2027-03-10T00:00:00Z"]],
+      "expected": null
+    }
+  ],
+  "sleep": [
+    {
+      "name": "a watch alone",
+      "samples": [
+        {
+          "source": "Watch",
+          "stage": "light",
+          "start": "2027-03-09T22:00:00Z",
+          "end": "2027-03-10T01:00:00Z"
+        },
+        {
+          "source": "Watch",
+          "stage": "deep",
+          "start": "2027-03-10T01:00:00Z",
+          "end": "2027-03-10T02:00:00Z"
+        },
+        {
+          "source": "Watch",
+          "stage": "awake",
+          "start": "2027-03-10T02:00:00Z",
+          "end": "2027-03-10T02:10:00Z"
+        },
+        {
+          "source": "Watch",
+          "stage": "rem",
+          "start": "2027-03-10T02:10:00Z",
+          "end": "2027-03-10T04:00:00Z"
+        }
+      ],
+      "expected": {
+        "asleep": 350,
+        "light": 180,
+        "deep": 60,
+        "rem": 110,
+        "awake": 10,
+        "inBed": 360
+      }
+    },
+    {
+      "name": "the phone knows only the time in bed, the watch the stages",
+      "samples": [
+        {
+          "source": "Phone",
+          "stage": "in-bed",
+          "start": "2027-03-09T21:30:00Z",
+          "end": "2027-03-10T06:00:00Z"
+        },
+        {
+          "source": "Phone",
+          "stage": "asleep",
+          "start": "2027-03-09T21:45:00Z",
+          "end": "2027-03-10T05:45:00Z"
+        },
+        {
+          "source": "Watch",
+          "stage": "light",
+          "start": "2027-03-09T22:00:00Z",
+          "end": "2027-03-10T02:00:00Z"
+        },
+        {
+          "source": "Watch",
+          "stage": "awake",
+          "start": "2027-03-10T02:00:00Z",
+          "end": "2027-03-10T02:30:00Z"
+        },
+        {
+          "source": "Watch",
+          "stage": "rem",
+          "start": "2027-03-10T02:30:00Z",
+          "end": "2027-03-10T05:00:00Z"
+        }
+      ],
+      "expected": {
+        "asleep": 450,
+        "light": 240,
+        "deep": 0,
+        "rem": 150,
+        "awake": 30,
+        "inBed": 510
+      }
+    },
+    {
+      "name": "a stage wins over the sleep around it from the same source",
+      "samples": [
+        {
+          "source": "App",
+          "stage": "asleep",
+          "start": "2027-03-10T00:00:00Z",
+          "end": "2027-03-10T04:00:00Z"
+        },
+        {
+          "source": "App",
+          "stage": "deep",
+          "start": "2027-03-10T01:00:00Z",
+          "end": "2027-03-10T02:00:00Z"
+        }
+      ],
+      "expected": {
+        "asleep": 240,
+        "light": 0,
+        "deep": 60,
+        "rem": 0,
+        "awake": 0,
+        "inBed": 240
+      }
+    },
+    {
+      "name": "a night and a nap",
+      "samples": [
+        {
+          "source": "Watch",
+          "stage": "asleep",
+          "start": "2027-03-09T23:00:00Z",
+          "end": "2027-03-10T05:00:00Z"
+        },
+        {
+          "source": "Watch",
+          "stage": "asleep",
+          "start": "2027-03-10T13:00:00Z",
+          "end": "2027-03-10T13:40:00Z"
+        }
+      ],
+      "expected": {
+        "asleep": 400,
+        "light": 0,
+        "deep": 0,
+        "rem": 0,
+        "awake": 0,
+        "inBed": 400
+      }
+    },
+    {
+      "name": "cut where the day starts",
+      "samples": [
+        {
+          "source": "Watch",
+          "stage": "asleep",
+          "start": "2027-03-09T17:30:00Z",
+          "end": "2027-03-09T18:20:00Z"
+        }
+      ],
+      "expected": {
+        "asleep": 20,
+        "light": 0,
+        "deep": 0,
+        "rem": 0,
+        "awake": 0,
+        "inBed": 20
+      }
+    },
+    {
+      "name": "only the time in bed",
+      "samples": [
+        {
+          "source": "Phone",
+          "stage": "in-bed",
+          "start": "2027-03-09T22:00:00Z",
+          "end": "2027-03-10T06:00:00Z"
+        }
+      ],
+      "expected": {
+        "asleep": 0,
+        "light": 0,
+        "deep": 0,
+        "rem": 0,
+        "awake": 0,
+        "inBed": 480
+      }
+    },
+    {
+      "name": "of the next night",
+      "samples": [
+        {
+          "source": "Watch",
+          "stage": "asleep",
+          "start": "2027-03-10T18:00:00Z",
+          "end": "2027-03-10T23:00:00Z"
+        }
+      ],
+      "expected": null
+    }
+  ]
+}

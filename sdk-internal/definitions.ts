@@ -88,6 +88,8 @@ export const APP_SDK: SdkDefinition = {
     './native/rpc': { source: 'native-rpc.ts', runtime: 'native' },
     // Alarms on the user's phone.
     './native/alarm': { source: 'native-alarm.ts', runtime: 'native' },
+    // Health data of who holds the phone.
+    './native/health': { source: 'native-health.ts', runtime: 'native' },
     // The whole screen for the App.
     './native/fullscreen': {
       source: 'native-fullscreen.ts',

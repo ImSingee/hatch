@@ -983,13 +983,19 @@ describe('Native capability declarations (app.native)', () => {
     const source = parseSourceManifest(
       manifest([
         'widget',
-        { id: 'health', params: { types: ['steps', 'sleep', 'steps'] } },
+        {
+          id: 'health',
+          params: { read: ['steps', 'sleep', 'steps'], write: ['weight'] },
+        },
         { id: 'media' },
       ]),
     );
     const native = [
       { id: 'widget', params: {} },
-      { id: 'health', params: { types: ['sleep', 'steps'] } },
+      {
+        id: 'health',
+        params: { read: ['sleep', 'steps'], write: ['weight'] },
+      },
       { id: 'media', params: {} },
     ];
     expect(source.app?.native).toEqual(native);
@@ -1008,7 +1014,10 @@ describe('Native capability declarations (app.native)', () => {
     for (const [native, message] of [
       [['camera'], /unknown native capability "camera"/],
       [['widget', 'widget'], /declared twice/],
-      [[{ id: 'health', params: { types: ['blood-type'] } }], /no value/],
+      [[{ id: 'health', params: { read: ['blood-type'] } }], /no value/],
+      // Only the device computes it.
+      [[{ id: 'health', params: { write: ['exercise-minutes'] } }], /no value/],
+      [['health'], /needs at least one value of: read, write/],
       [[{ id: 'widget', params: { toString: ['x'] } }], /takes no params/],
       [[{ id: 'media', params: { constructor: [] } }], /no param/],
     ] as const) {
