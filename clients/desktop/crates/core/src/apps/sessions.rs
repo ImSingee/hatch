@@ -24,6 +24,7 @@ use super::bridge::{
     AppScope, Bridge, BridgeShell, Navigated, THEME_EVENT, UPDATE_EVENT, VISIBILITY_EVENT,
     WIDGET_REFRESH_EVENT, WIDGET_UNITS_EVENT, WidgetReport,
 };
+use super::device::{DEVICE_CALLS, Pick, Picked, Unpicked};
 use super::fullscreen::{Entered, Refused};
 use super::ledger::{LIMIT, RunLedger};
 use super::packages::{AppPackages, InUse, InstanceAppSource, Opened, RunningPackage, describe};
@@ -32,6 +33,7 @@ use super::{
     AppDescription, OpenFailure, OpenRequest, Runtime, WidgetOpen, WidgetUnits, catalog, data,
     nsh_app_id,
 };
+use crate::downloads::{Download, Stop};
 use crate::instance::Instances;
 use crate::pages::{self, Place};
 
@@ -170,6 +172,12 @@ pub trait Runner: Send + Sync + 'static {
     }
     /// The App that is full screen leaves it, if `which` means that one.
     fn leave_fullscreen(&self, _which: Leaves<'_>) {}
+    /// Has the user pick files for the App in `session`, in a dialog of the
+    /// system's over it. One the user has not answered goes with the session,
+    /// and as the App leaves the screen.
+    fn pick(&self, _session: &str, _pick: Pick, reply: Box<dyn FnOnce(Picked) + Send>) {
+        reply(Err(Unpicked::Failed));
+    }
     /// Calls `done` once every start and stop asked for before it has
     /// finished: a stopped engine has written back what it saved. A runner
     /// whose stops finish before they return calls it at once.
@@ -190,6 +198,19 @@ pub trait AccountEvents: Send + Sync + 'static {
     fn navigate(&self, session: &str, slug: &str, route: &str);
     /// What a widget session says (`widgets.*`).
     fn widget(&self, session: &str, report: WidgetReport);
+    /// Opens a link outside; `false` when nothing takes it.
+    fn open_link(&self, url: &str) -> bool;
+    /// Puts text on the clipboard; whether it is there.
+    fn copy(&self, text: &str) -> bool;
+    /// Begins a file for the Downloads folder; see [`BridgeShell`].
+    fn begin_save(&self, stop: Stop) -> Option<Download>;
+    fn end_save(
+        &self,
+        download: Download,
+        name: Option<String>,
+        ended: Result<(), String>,
+        heard: Box<dyn FnOnce(Result<(), String>) + Send>,
+    );
 }
 
 /// The signed-in account the sessions run for.
@@ -648,8 +669,15 @@ impl AppSessions {
             .ok_or_else(|| OpenFailure::new(OpenFailure::NOT_FOUND, "Not a plain App id."))?
             .offering(self.state().offered);
         let widget = matches!(purpose, Purpose::Widget { .. });
-        let scope = if widget { scope.for_widget() } else { scope };
+        let scope = match purpose {
+            Purpose::App { .. } => scope.for_app(),
+            Purpose::Widget { .. } => scope.for_widget(),
+            Purpose::Action { .. } => scope,
+        };
         let mut calls: Vec<&'static str> = catalog::host_calls(widget).collect();
+        if scope.device {
+            calls.extend(DEVICE_CALLS);
+        }
         let answers = scope.answers_actions();
         if answers {
             calls.push(catalog::ACTION_DONE);
@@ -1326,6 +1354,52 @@ impl BridgeShell for SessionShell {
         }
     }
 
+    /// One the user has not seen yet is not on screen, unlike in
+    /// [`Self::navigate`]: a dialog would come out of nowhere.
+    fn on_screen(&self) -> bool {
+        self.sessions.upgrade().is_some_and(|sessions| {
+            let state = sessions.state();
+            state.running.contains_key(&self.session) && state.visible.contains(&self.session)
+        })
+    }
+
+    fn send(&self, event: &str, data: Value) {
+        self.tell(|sessions| sessions.runner.send(&self.session, event, data));
+    }
+
+    fn pick(&self, pick: Pick, reply: Box<dyn FnOnce(Picked) + Send>) {
+        match self.sessions.upgrade() {
+            Some(sessions) => sessions.runner.pick(&self.session, pick, reply),
+            None => reply(Err(Unpicked::NotInFront)),
+        }
+    }
+
+    fn open_link(&self, url: &str) -> bool {
+        let sessions = self.sessions.upgrade();
+        sessions.is_some_and(|sessions| sessions.events.open_link(url))
+    }
+
+    fn copy(&self, text: &str) -> bool {
+        let sessions = self.sessions.upgrade();
+        sessions.is_some_and(|sessions| sessions.events.copy(text))
+    }
+
+    fn begin_save(&self, stop: Stop) -> Option<Download> {
+        self.sessions.upgrade()?.events.begin_save(stop)
+    }
+
+    fn end_save(
+        &self,
+        download: Download,
+        name: Option<String>,
+        ended: Result<(), String>,
+        heard: Box<dyn FnOnce(Result<(), String>) + Send>,
+    ) {
+        if let Some(sessions) = self.sessions.upgrade() {
+            sessions.events.end_save(download, name, ended, heard);
+        }
+    }
+
     fn report(&self, report: WidgetReport) {
         self.tell(|sessions| sessions.events.widget(&self.session, report));
     }
@@ -1366,6 +1440,7 @@ impl BridgeShell for SessionShell {
 #[cfg(test)]
 mod tests {
     mod actions;
+    mod device;
     mod fullscreen;
 
     use super::*;
@@ -1435,6 +1510,8 @@ mod tests {
         closed: Mutex<Vec<(String, Ended)>>,
         unauthorized: AtomicBool,
         reports: Mutex<Vec<(String, WidgetReport)>>,
+        /// The links opened and the texts copied.
+        handed: Mutex<Vec<String>>,
     }
 
     impl AccountEvents for Events {
@@ -1452,6 +1529,25 @@ mod tests {
         fn widget(&self, session: &str, report: WidgetReport) {
             let mut reports = self.reports.lock().unwrap();
             reports.push((session.to_owned(), report));
+        }
+        fn open_link(&self, url: &str) -> bool {
+            self.handed.lock().unwrap().push(url.to_owned());
+            true
+        }
+        fn copy(&self, text: &str) -> bool {
+            self.handed.lock().unwrap().push(text.to_owned());
+            true
+        }
+        fn begin_save(&self, _: Stop) -> Option<Download> {
+            None
+        }
+        fn end_save(
+            &self,
+            _: Download,
+            _: Option<String>,
+            _: Result<(), String>,
+            _: Box<dyn FnOnce(Result<(), String>) + Send>,
+        ) {
         }
     }
 
@@ -1865,7 +1961,10 @@ mod tests {
         assert_eq!(started.heap_bytes, NATIVE_HEAP_BYTES);
         assert_eq!(started.params["route"], "/a");
         assert!(!started.params.contains_key("surface"));
-        assert_eq!(started.calls, catalog::HOST_CALLS);
+        assert_eq!(
+            started.calls,
+            [&catalog::HOST_CALLS[..], &DEVICE_CALLS].concat()
+        );
         let app_storage = started.storage;
 
         // As many as run at once, all asked for together.

@@ -51,6 +51,7 @@ describe('native capabilities in @hatch/app', () => {
       offered: ['health', 'alarm'],
       granted: ['health', 'widget'],
       catalogVersion: 1,
+      device: [],
     });
     // The answer is fixed while the App runs.
     expect(call).toHaveBeenCalledTimes(1);

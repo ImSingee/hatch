@@ -35,6 +35,8 @@
 //! - `development_run()`: whether this is a development run (`cargo run`),
 //!   which never takes the released app's data and credentials.
 //! - `open_url(url)`: hands a URL to the system.
+//! - `copy(text)`: on the UI thread, puts `text` on the clipboard; whether it
+//!   is there now.
 //! - `ask(question, answer)`: shows a dialog on the window, from any thread,
 //!   and answers whether the user agreed.
 //! - `downloads_folder()`: the user's Downloads folder, where the platform
@@ -123,6 +125,8 @@ mod win_notices;
 #[cfg(windows)]
 mod win_open;
 #[cfg(windows)]
+mod win_pick;
+#[cfg(windows)]
 mod win_place;
 #[cfg(windows)]
 mod win_web;
@@ -138,6 +142,8 @@ pub use win_links::{HAND_OVER, hand_over, launch_link};
 pub use win_notices::{notifications, notify, withdraw};
 #[cfg(windows)]
 pub use win_open::open_url;
+#[cfg(windows)]
+pub use win_pick::copy;
 
 /// Starts the first engine off the UI thread ([`hatch_desktop_core::host::Host::launch`]):
 /// it reads the credential store, which may wait on the user.

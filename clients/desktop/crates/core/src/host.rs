@@ -18,6 +18,7 @@ mod menu_bar;
 mod notifications;
 mod standalone;
 mod updates;
+use downloads::Heard;
 pub use downloads::{Download, Stop};
 pub use links::{Agreed, Question};
 pub use menu::MenuCommand;
@@ -126,6 +127,9 @@ pub trait Shell: Send + Sync + 'static {
     fn show_ground(&self, ground: Ground);
     /// Opens `url` in the system's browser (or mail, phone) app.
     fn open_url(&self, url: &str) -> bool;
+    /// Puts `text` on the clipboard, in place of what is there; whether it
+    /// is there now. Called on the platform layer's UI thread.
+    fn copy(&self, text: &str) -> bool;
     /// Shows `question` in a dialog of the app, and answers whether the
     /// user agreed (`false` when nothing could show). It must not wait for
     /// the answer.
@@ -356,7 +360,7 @@ pub(crate) fn now_ms() -> u64 {
         .unwrap_or_default()
 }
 
-fn random_id() -> String {
+pub(crate) fn random_id() -> String {
     let mut bytes = [0u8; 9];
     getrandom::fill(&mut bytes).expect("the system has randomness");
     bytes.iter().map(|b| format!("{b:02x}")).collect()
@@ -2156,6 +2160,32 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
             ),
         };
         host.shell.send(self.engine, event, data);
+    }
+
+    fn open_link(&self, url: &str) -> bool {
+        let host = self.host.upgrade();
+        host.is_some_and(|host| host.shell.open_url(url))
+    }
+
+    fn copy(&self, text: &str) -> bool {
+        let host = self.host.upgrade();
+        host.is_some_and(|host| host.shell.copy(text))
+    }
+
+    fn begin_save(&self, stop: Stop) -> Option<Download> {
+        self.host.upgrade()?.begin_download(&self.origin, stop)
+    }
+
+    fn end_save(
+        &self,
+        download: Download,
+        name: Option<String>,
+        ended: Result<(), String>,
+        heard: Heard,
+    ) {
+        if let Some(host) = self.host.upgrade() {
+            host.end_download_for(download, name, ended, Some(heard));
+        }
     }
 
     /// A call for an App was refused with 401.

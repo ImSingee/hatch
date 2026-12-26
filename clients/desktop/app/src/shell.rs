@@ -177,6 +177,10 @@ impl Shell for DesktopShell {
         platform::open_url(url)
     }
 
+    fn copy(&self, text: &str) -> bool {
+        platform::copy(text)
+    }
+
     fn open_in_hatch(&self, link: &str) -> bool {
         platform::open_in_hatch(link)
     }

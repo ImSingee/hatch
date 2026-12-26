@@ -23,10 +23,11 @@ export { nshAppId } from '../../../app-native-config';
 
 /**
  * Host calls a native App is granted on every shell, and nothing else: no
- * network, files, clipboard or URL access. A native capability the App
- * declares adds its prefix (`hatch.native.<id>.*`) to the package, and
- * `media` also NSH's `audio` (`NATIVE_CAPABILITY_NSH_PERMISSIONS`); a shell
- * grants them only while the capability is granted.
+ * network, and none of NSH's own file, clipboard or URL access
+ * (`NATIVE_DEVICE_CALLS` below is what Apps have instead). A native capability
+ * the App declares adds its prefix (`hatch.native.<id>.*`) to the package,
+ * and `media` also NSH's `audio` (`NATIVE_CAPABILITY_NSH_PERMISSIONS`); a
+ * shell grants them only while the capability is granted.
  */
 export const NATIVE_HOST_CALLS = [
   'hatch.rpc',
@@ -41,6 +42,28 @@ export const NATIVE_HOST_CALLS = [
 ] as const;
 
 /**
+ * Files the user picks or saves, links and writing the clipboard: every
+ * native App declares them and no grant is asked for. A shell gives them only
+ * to a session of the App itself, never to a widget or an engine without a
+ * window, and does the work: an App sees no path, no address of its own
+ * choosing and never what is on the clipboard (`docs/app-native-runtime.md`,
+ * "Files, links and the clipboard").
+ */
+export const NATIVE_DEVICE_CALLS = [
+  'hatch.files.pick',
+  'hatch.files.read',
+  'hatch.files.upload',
+  'hatch.files.save',
+  'hatch.files.cancel',
+  'hatch.files.release',
+  'hatch.links.open',
+  'hatch.clipboard.write',
+] as const;
+
+/** What every native App's package declares. */
+const PACKAGE_HOST_CALLS = [...NATIVE_HOST_CALLS, ...NATIVE_DEVICE_CALLS];
+
+/**
  * The grant a shell hands NSH for an App, as the JSON text NSH reads: the
  * host calls, plus the prefix of each native capability granted to it and
  * what NSH itself guards for it.
@@ -50,7 +73,7 @@ export function nativeGrant(
   widgets = false,
 ): string {
   return JSON.stringify({
-    host: nativePackageHostCalls(NATIVE_HOST_CALLS, granted, widgets),
+    host: nativePackageHostCalls(PACKAGE_HOST_CALLS, granted, widgets),
     ...nativeNshPermissions(granted),
   });
 }
@@ -95,7 +118,7 @@ export function nativePackageCapabilities(manifest: {
     picker: false,
     ...nativeNshPermissions(manifest.app.native),
     host: nativePackageHostCalls(
-      NATIVE_HOST_CALLS,
+      PACKAGE_HOST_CALLS,
       manifest.app.native,
       hasNativeWidgets(manifest),
     ),
@@ -118,7 +141,7 @@ export function nativeNshBase(): Record<string, unknown> {
     version: NATIVE_PACKAGE_APP_VERSION,
     build: 1,
     // Declared capabilities deny everything not listed.
-    capabilities: { host: [...NATIVE_HOST_CALLS] },
+    capabilities: { host: PACKAGE_HOST_CALLS },
     resolve: { alias: nativeSdkAliases() },
     // Hatch is light-only until the theme-data phase adds dark presets.
     appearance: 'light',

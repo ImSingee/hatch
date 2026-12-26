@@ -23,6 +23,18 @@ pub struct Folders {
     pub staging: PathBuf,
 }
 
+/// Stops a download under way.
+pub type Stop = Box<dyn FnOnce() + Send>;
+
+/// A download under way: what fetches it writes `staged`, a file that does
+/// not exist yet, and then says that it ended
+/// ([`crate::host::Host::end_download`]).
+#[derive(Debug)]
+pub struct Download {
+    pub(crate) id: u64,
+    pub staged: PathBuf,
+}
+
 /// The name a file called `suggested` is saved under: its last component,
 /// without what would hide the file or its real ending, or `download`.
 pub fn file_name(suggested: &str) -> String {
@@ -318,7 +330,7 @@ fn parameters(header: &str) -> Vec<&str> {
     parts
 }
 
-fn percent_decoded(value: &str) -> String {
+pub(crate) fn percent_decoded(value: &str) -> String {
     let bytes = value.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;

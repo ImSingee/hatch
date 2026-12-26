@@ -4,9 +4,11 @@
 //! session manager ([`sessions::AppSessions`]) decides which sessions run;
 //! the platform layer shows them.
 
+pub mod addresses;
 pub mod bridge;
 pub mod catalog;
 pub mod data;
+pub mod device;
 pub mod fullscreen;
 pub mod ledger;
 pub mod packages;

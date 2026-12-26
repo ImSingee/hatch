@@ -17,6 +17,7 @@ import {
   composeNativeNshJson,
 } from '../../../app-native-config';
 import {
+  NATIVE_DEVICE_CALLS,
   NATIVE_HOST_CALLS,
   nativeNshBase,
   nativePackageCapabilities,
@@ -130,6 +131,14 @@ describe('desktop host calls', () => {
   const catalog = 'catalog.rs';
 
   it('grants Apps and widget engines exactly the platform lists', () => {
+    expect(
+      namesIn(
+        'device.rs',
+        'pub const DEVICE_CALLS: [&str; 8] = [',
+        '];',
+        desktop,
+      ),
+    ).toEqual([...NATIVE_DEVICE_CALLS]);
     expect(
       namesIn(catalog, 'pub const HOST_CALLS: [&str; 9] = [', '];', desktop),
     ).toEqual([...NATIVE_HOST_CALLS]);

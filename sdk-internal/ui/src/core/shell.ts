@@ -12,6 +12,7 @@
  * A refused or unavailable call changes nothing on screen.
  */
 import { context, effect, host, signal, untracked } from 'nsh';
+import type { Signal } from 'nsh';
 
 /** A route: `/`, `/notes` or `/notes/42`; the raw, percent-encoded path. */
 export type RoutePath = string;
@@ -40,6 +41,42 @@ function call(name: string, data: unknown): void {
   } catch {
     // A shell without the call keeps its own route and title.
   }
+}
+
+let opens: Signal<boolean> | undefined;
+
+/** Whether the shell opens web, mail and phone links for the App: false until
+ * it has said so. */
+function opensLinks(): boolean {
+  if (!opens) {
+    const said = signal(false);
+    opens = said;
+    if (host.available())
+      void host.call('hatch.native.supports', {}).then(
+        (answer) => {
+          const device = (answer as { device?: unknown } | null)?.device;
+          said.set(Array.isArray(device) && device.includes('links'));
+        },
+        () => undefined,
+      );
+  }
+  return opens();
+}
+
+/** How a press opens a web, mail or phone link outside the App
+ * (`hatch.links.open`); null where the shell opens none. */
+export function openOutside(href: string): (() => void) | null {
+  if (!/^(?:https?:\/\/|mailto:|tel:)/i.test(href) || !opensLinks())
+    return null;
+  return () => {
+    let url: string;
+    try {
+      url = new URL(href).href.replaceAll(' ', '%20');
+    } catch {
+      return;
+    }
+    call('hatch.links.open', { url });
+  };
 }
 
 type RootRoute = {

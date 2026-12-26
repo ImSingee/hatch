@@ -1,6 +1,7 @@
 import { Text, View, cleanup, computed, effect, signal, untracked } from 'nsh';
 import type { JSX } from 'nsh';
 import { TextView } from 'nsh/base';
+import { linkAction } from '../card/form';
 import { If } from '../core/control';
 import { readableMarkdown } from '../markdown';
 
@@ -111,7 +112,7 @@ export function ChatMarkdown(props: {
         classes={{ root: props.root }}
         selectable={props.selectable}
         streamingCaret={props.streamingCaret}
-        onLinkPress={(event) => props.onLinkPress?.(event.url)}
+        onLinkPress={(event) => linkAction(event.url, props.onLinkPress)?.()}
       />
     </If>
   );

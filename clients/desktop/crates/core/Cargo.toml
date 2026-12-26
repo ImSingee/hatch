@@ -21,6 +21,11 @@ nsh-engine.workspace = true
 nsh-package.workspace = true
 nsh-updater.workspace = true
 base64 = "0.22"
+# An upload is a body `reqwest` reads as it sends it.
+bytes = "1"
+http-body = "1"
+# Which endings a type of file has, and the other way round.
+mime_guess = "2"
 # The release NSH verifies its packages with.
 ed25519-dalek = { version = "3", default-features = false }
 

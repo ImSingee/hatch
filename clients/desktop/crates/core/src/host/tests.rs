@@ -63,6 +63,9 @@ impl Shell for FakeShell {
         self.0.lock().unwrap().opened.push(url.to_owned());
         true
     }
+    fn copy(&self, _: &str) -> bool {
+        true
+    }
     fn ask(&self, question: Question, answer: Agreed) {
         self.0.lock().unwrap().asked.push((question, Some(answer)));
     }

@@ -19,7 +19,9 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 use super::catalog::{self, NativeGrants};
+use super::device::{self, DEVICE_CALLS, Device, DeviceCall, Pick, Picked};
 use super::fullscreen::Entered;
+use crate::downloads::{Download, Stop};
 
 /// How long one `hatch.data.events` call waits before answering "none".
 pub const DATA_EVENTS_WAIT: Duration = Duration::from_secs(25);
@@ -69,6 +71,9 @@ pub struct AppScope {
     pub native_grants: NativeGrants,
     /// Whether the session runs one of the App's Desk widgets.
     pub widget: bool,
+    /// Whether the session is the App's own, with a window: it has files,
+    /// links and the clipboard.
+    pub device: bool,
     /// The native capabilities the host implements.
     pub offered: &'static [&'static str],
 }
@@ -81,7 +86,7 @@ pub struct Refusal {
 }
 
 impl Refusal {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub(super) fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
@@ -137,6 +142,8 @@ pub enum Planned {
     ActionDone { request_id: String, ok: bool },
     /// The App enters full screen, or leaves it.
     Fullscreen(bool),
+    /// Files, links and the clipboard.
+    Device(DeviceCall),
     /// A request to the instance.
     Instance(InstanceRequest),
 }
@@ -185,6 +192,7 @@ impl AppScope {
             deployment_id: deployment_id.to_owned(),
             native_grants,
             widget: false,
+            device: false,
             offered: &[],
         })
     }
@@ -198,6 +206,14 @@ impl AppScope {
     pub fn for_widget(self) -> Self {
         Self {
             widget: true,
+            ..self
+        }
+    }
+
+    /// The scope of the App itself, in a window.
+    pub fn for_app(self) -> Self {
+        Self {
+            device: true,
             ..self
         }
     }
@@ -300,7 +316,11 @@ impl AppScope {
             "hatch.native.supports" => Ok(Planned::Answer(catalog::supports(
                 &self.native_grants,
                 self.offered,
+                self.device,
             ))),
+            _ if self.device && DEVICE_CALLS.contains(&name) => {
+                device::plan(name, input).map(Planned::Device)
+            }
             catalog::ACTION_DONE if self.answers_actions() => {
                 let request_id = input
                     .get("requestId")
@@ -576,26 +596,52 @@ pub trait BridgeShell: Send + Sync {
     fn action_done(&self, request_id: &str, ok: bool) -> bool;
     /// The App asked to enter full screen, or to leave it.
     fn fullscreen(&self, enter: bool, reply: Box<dyn FnOnce(Entered) + Send>);
+    /// Whether the user sees the App now.
+    fn on_screen(&self) -> bool;
+    /// Sends the App an event.
+    fn send(&self, event: &str, data: Value);
+    /// Has the user pick files.
+    fn pick(&self, pick: Pick, reply: Box<dyn FnOnce(Picked) + Send>);
+    /// Opens `url` outside; `false` when nothing takes it.
+    fn open_link(&self, url: &str) -> bool;
+    /// Puts `text` on the clipboard; whether it is there.
+    fn copy(&self, text: &str) -> bool;
+    /// As [`crate::host::Host::begin_download`].
+    fn begin_save(&self, stop: Stop) -> Option<Download>;
+    /// As [`crate::host::Host::end_download`], but `heard` hears how it
+    /// ended, and not the user.
+    fn end_save(
+        &self,
+        download: Download,
+        name: Option<String>,
+        ended: Result<(), String>,
+        heard: Box<dyn FnOnce(Result<(), String>) + Send>,
+    );
 }
 
 /// One native session's bridge: its calls, scoped to its App, on the
 /// signed-in instance with the signed-in session.
 pub struct Bridge {
-    scope: AppScope,
-    origin: String,
-    token: String,
-    http: reqwest::Client,
-    runtime: tokio::runtime::Handle,
+    pub(super) scope: AppScope,
+    pub(super) origin: String,
+    pub(super) token: String,
+    pub(super) http: reqwest::Client,
+    pub(super) runtime: tokio::runtime::Handle,
     /// Holds the session weakly: a bridge outlives nothing.
-    shell: Arc<dyn BridgeShell>,
+    pub(super) shell: Arc<dyn BridgeShell>,
     /// Closed when the session ends.
-    session: watch::Receiver<()>,
+    pub(super) session: watch::Receiver<()>,
+    pub(super) device: Device,
     /// Its widget has reported [`WidgetReport::Started`].
     started: AtomicBool,
 }
 
+pub(super) fn session_ended() -> Refusal {
+    Refusal::new("unavailable", "The App's session ended.")
+}
+
 fn session_over() -> Value {
-    Refusal::new("unavailable", "The App's session ended.").envelope()
+    session_ended().envelope()
 }
 
 impl Bridge {
@@ -616,6 +662,7 @@ impl Bridge {
             runtime,
             shell,
             session,
+            device: Device::default(),
             started: AtomicBool::new(false),
         })
     }
@@ -671,6 +718,7 @@ impl Bridge {
                     });
                 }),
             ),
+            Ok(Planned::Device(call)) => self.device_call(call, reply),
             Ok(Planned::Instance(request)) => {
                 let bridge = self.clone();
                 self.runtime.spawn(async move {
@@ -873,7 +921,7 @@ mod tests {
             scope().plan("hatch.native.supports", &Value::Null),
             Ok(Planned::Answer(json!({
                 "ok": true, "capabilities": [], "offered": [], "granted": ["widget"],
-                "catalogVersion": 1,
+                "catalogVersion": 1, "device": [],
             })))
         );
     }
@@ -936,6 +984,28 @@ mod tests {
                 false
             }
             fn fullscreen(&self, _: bool, _: Box<dyn FnOnce(Entered) + Send>) {}
+            fn on_screen(&self) -> bool {
+                true
+            }
+            fn send(&self, _: &str, _: Value) {}
+            fn pick(&self, _: Pick, _: Box<dyn FnOnce(Picked) + Send>) {}
+            fn open_link(&self, _: &str) -> bool {
+                false
+            }
+            fn copy(&self, _: &str) -> bool {
+                false
+            }
+            fn begin_save(&self, _: Stop) -> Option<Download> {
+                None
+            }
+            fn end_save(
+                &self,
+                _: Download,
+                _: Option<String>,
+                _: Result<(), String>,
+                _: Box<dyn FnOnce(Result<(), String>) + Send>,
+            ) {
+            }
         }
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let stub = StubInstance::start();

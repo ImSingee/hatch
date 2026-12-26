@@ -17,6 +17,12 @@ import {
   type SurfaceMessage,
   type WidgetUnits,
 } from './native-surface.js';
+import {
+  createPlayerDevice,
+  DEVICE_FEATURES,
+  isDeviceCall,
+  type PlayerDevice,
+} from './native-player-device.js';
 
 /** What the platform build writes into `#hatch-player` (JSON). */
 export type NativePlayerConfig = {
@@ -181,6 +187,8 @@ export function createNativeHost(
     post(message: PlayerMessage): boolean;
     setTitle(title: string | null): void;
     setRoute(route: string): void;
+    /** Files, links and the clipboard; a widget has none. */
+    device?: PlayerDevice;
   },
   fetchImpl: typeof fetch = fetch,
 ): { call(name: string, args: unknown): Promise<Answer> } {
@@ -468,8 +476,16 @@ export function createNativeHost(
           }
           case 'hatch.native.supports':
             // The web player provides no native capabilities.
-            return { ok: true, capabilities: [], offered: [], granted: [] };
+            return {
+              ok: true,
+              capabilities: [],
+              offered: [],
+              granted: [],
+              device: shell.device ? DEVICE_FEATURES : [],
+            };
           default:
+            if (shell.device && isDeviceCall(name))
+              return await shell.device.call(name, input);
             if (name.startsWith('hatch.native.'))
               return refuse(
                 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM',
@@ -549,18 +565,21 @@ const WIDGET_HOST_CALLS = [
 
 /**
  * The grant the page's engine runs under: the App's (`config.grant`), less
- * the widget reports unless the page shows a widget (`?surface=widget:<id>`),
- * as on a shell, which grants them only to a widget's engine.
+ * the widget reports, or on a page that shows a widget
+ * (`?surface=widget:<id>`) less files, links and the clipboard, as on a
+ * shell, which grants each only to the engine it is for.
  */
 export function surfaceGrant(grant: string, search: string): string {
-  if (surfaceParam(search)?.startsWith('widget:')) return grant;
+  const widget = surfaceParam(search)?.startsWith('widget:') === true;
   const document = JSON.parse(grant) as { host?: unknown };
   if (!Array.isArray(document.host)) return grant;
   return JSON.stringify({
     ...document,
     host: document.host.filter(
       (name: unknown) =>
-        typeof name !== 'string' || !WIDGET_HOST_CALLS.includes(name),
+        !(widget
+          ? isDeviceCall(name)
+          : WIDGET_HOST_CALLS.includes(String(name))),
     ),
   });
 }
@@ -871,6 +890,8 @@ export async function startNativePlayer(): Promise<void> {
   const life = createLifeReport(post, showStatus);
   /** What the surface said last (`may-open`). */
   let mayOpen = true;
+  /** Whether the surface shows the App; one opened on its own always does. */
+  let visible = true;
   // The App's theme for this user: the page comes with it, and the platform
   // answers with it later. A page without one has a theme per accent.
   let instance: InstanceNativeTheme | null = config.theme ?? null;
@@ -920,6 +941,7 @@ export async function startNativePlayer(): Promise<void> {
         break;
       }
       case 'visibility':
+        visible = message.visible;
         if (message.visible) themes.refreshIfStale();
         player.hostEvent('hatch.visibility', { visible: message.visible });
         break;
@@ -949,6 +971,7 @@ export async function startNativePlayer(): Promise<void> {
     units = connected.init.units;
     accent = connected.init.accent;
     themeKey = connected.init.themeKey;
+    visible = connected.init.visible;
     if (rawHash() !== route) {
       history.replaceState(history.state, '', `#${route}`);
     }
@@ -986,6 +1009,14 @@ export async function startNativePlayer(): Promise<void> {
       }
       post({ type: 'route', route: next });
     },
+    ...(!surfaceParam(location.search)?.startsWith('widget:') && {
+      device: createPlayerDevice({
+        appId: config.appId,
+        onScreen: () =>
+          visible && mayOpen && document.visibilityState === 'visible',
+        send: (event, payload) => player?.hostEvent(event, payload),
+      }),
+    }),
   });
 
   const runtimeUrl = (file: string) =>

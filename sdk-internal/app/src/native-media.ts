@@ -9,7 +9,12 @@
  *   while the App is on screen.
  */
 import { host, nativeComponent, signal } from 'nsh';
-import { APP_ACTION, BACKGROUND_TASK, GLANCE_ACTION } from './native-bridge.js';
+import {
+  APP_ACTION,
+  BACKGROUND_TASK,
+  encodedAddress,
+  GLANCE_ACTION,
+} from './native-bridge.js';
 import { native, nativeSupport } from './native.js';
 
 /**
@@ -92,21 +97,6 @@ export type MediaStatus = {
   last: { itemId: string; seconds: number; at: number } | null;
 };
 
-/**
- * Percent-encodes what an address may not hold as it is: spaces, letters
- * beyond ASCII and some signs. The device takes the strict form only and
- * checks it. `%`, `?`, `#`, `/` and `\` keep their meaning, right or wrong.
- */
-function encoded(address: string): string {
-  const [, origin = '', rest] = /^(https?:\/\/[^/?#]*)?([^]*)$/i.exec(address)!;
-  return (
-    origin +
-    rest
-      .replace(/[^\x21-\x7e]+|["<>[\]^`{|}]/gu, encodeURIComponent)
-      .replaceAll("'", '%27')
-  );
-}
-
 const command = async (method: string, args: unknown = {}) =>
   (await native.call<{ state: MediaState | null }>(MEDIA, method, args)).state;
 
@@ -148,10 +138,10 @@ export const media = {
   async play(queue: MediaQueue): Promise<MediaState> {
     const items = queue.items.map((item) => ({
       ...item,
-      ...(typeof item.path === 'string' && { path: encoded(item.path) }),
-      ...(typeof item.url === 'string' && { url: encoded(item.url) }),
+      ...(typeof item.path === 'string' && { path: encodedAddress(item.path) }),
+      ...(typeof item.url === 'string' && { url: encodedAddress(item.url) }),
       ...(typeof item.artwork === 'string' && {
-        artwork: encoded(item.artwork),
+        artwork: encodedAddress(item.artwork),
       }),
     }));
     return (await command('play', { ...queue, items }))!;

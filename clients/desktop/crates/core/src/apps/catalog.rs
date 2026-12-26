@@ -8,6 +8,7 @@
 //! prefix, `hatch.native.<id>.*`, so it needs no list of each capability's
 //! calls.
 
+use super::device::{DEVICE_CALLS, DEVICE_FEATURES};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 
@@ -175,13 +176,16 @@ fn parse_params(value: Option<&Value>) -> Option<Params> {
 const NSH_PERMISSIONS: [(&str, &str); 1] = [("media", "audio")];
 
 /// The grant an App's engine runs under, as NSH's capabilities JSON: `host`
-/// with the base calls ([`host_calls`]), then `hatch.native.<id>.*` for each
+/// with the base calls ([`host_calls`]), files, links and the clipboard for
+/// the App itself ([`DEVICE_CALLS`]), then `hatch.native.<id>.*` for each
 /// capability the App holds, what NSH itself guards for it
-/// ([`NSH_PERMISSIONS`]), and nothing else (no network, clipboard, files or
-/// URLs). It is always given: without one NSH lets a package do whatever it
+/// ([`NSH_PERMISSIONS`]), and nothing else (no network, and none of NSH's
+/// own clipboard, files or URLs). It is always given: without one NSH lets a package do whatever it
 /// declared.
 pub fn grant(grants: &NativeGrants, widget: bool) -> Value {
-    let mut host: Vec<String> = host_calls(widget).map(str::to_owned).collect();
+    let device: &[&str] = if widget { &[] } else { &DEVICE_CALLS };
+    let host = host_calls(widget).chain(device.iter().copied());
+    let mut host: Vec<String> = host.map(str::to_owned).collect();
     host.extend(grants.ids().map(|id| format!("hatch.native.{id}.*")));
     let mut grant = serde_json::json!({ "host": host });
     for (id, permission) in NSH_PERMISSIONS {
@@ -209,8 +213,9 @@ pub fn action_grant(grants: &NativeGrants) -> Value {
 }
 
 /// `hatch.native.supports`: what the App can use here, where the host has
-/// `offered`.
-pub fn supports(grants: &NativeGrants, offered: &[&str]) -> Value {
+/// `offered`, and whether the session has files, links and the clipboard.
+pub fn supports(grants: &NativeGrants, offered: &[&str], device: bool) -> Value {
+    let device: &[&str] = if device { &DEVICE_FEATURES } else { &[] };
     let granted: Vec<&str> = grants.ids().collect();
     let usable = ordered(granted.iter().copied().filter(|id| offered.contains(id)));
     serde_json::json!({
@@ -219,6 +224,7 @@ pub fn supports(grants: &NativeGrants, offered: &[&str]) -> Value {
         "offered": ordered(offered.iter().copied()),
         "granted": ordered(granted),
         "catalogVersion": CATALOG_VERSION,
+        "device": device,
     })
 }
 
@@ -244,11 +250,16 @@ mod tests {
             .iter()
             .map(|c| c.as_str().unwrap())
             .collect();
-        assert_eq!(&host[..HOST_CALLS.len()], HOST_CALLS);
-        assert_eq!(
-            &host[HOST_CALLS.len()..],
-            ["hatch.native.widget.*", "hatch.native.alarm.*"]
-        );
+        let (base, rest) = host.split_at(HOST_CALLS.len());
+        assert_eq!(base, HOST_CALLS);
+        let (device, held) = rest.split_at(DEVICE_CALLS.len());
+        assert_eq!(device, DEVICE_CALLS);
+        assert_eq!(held, ["hatch.native.widget.*", "hatch.native.alarm.*"]);
+        // Not to what has no window of the App's.
+        for less in [grant(&grants, true), action_grant(&grants)] {
+            let less = less["host"].to_string();
+            assert!(!DEVICE_CALLS.iter().any(|call| less.contains(call)));
+        }
         assert_eq!(granted.as_object().unwrap().len(), 1);
         // A package that declared everything NSH knows still gets only
         // this.

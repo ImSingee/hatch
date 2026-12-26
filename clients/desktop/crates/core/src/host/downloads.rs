@@ -5,23 +5,15 @@
 
 use super::{Agreed, Cancel, Host, Question, Reply, Shell, State};
 use crate::downloads::{self, Folders};
+pub use crate::downloads::{Download, Stop};
 use crate::instance::FileError;
 use crate::store::Session;
 use serde_json::json;
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 
-/// Stops a download under way.
-pub type Stop = Box<dyn FnOnce() + Send>;
-
-/// A download under way: what fetches it writes `staged`, a file that does
-/// not exist yet, and then calls [`Host::end_download`].
-#[derive(Debug)]
-pub struct Download {
-    id: u64,
-    pub staged: PathBuf,
-}
+/// Hears how a download an App asked for ended, in place of the user.
+pub type Heard = Box<dyn FnOnce(Result<(), String>) + Send>;
 
 struct Failed {
     /// The instance it was of.
@@ -122,6 +114,18 @@ impl<S: Shell> Host<S> {
         name: Option<String>,
         ended: Result<(), String>,
     ) {
+        self.end_download_for(download, name, ended, None);
+    }
+
+    /// [`Self::end_download`], where `heard` hears how it ended, if it is
+    /// given, and the user nothing.
+    pub(super) fn end_download_for(
+        self: &Arc<Self>,
+        download: Download,
+        name: Option<String>,
+        ended: Result<(), String>,
+        heard: Option<Heard>,
+    ) {
         let host = self.clone();
         self.runtime.spawn_blocking(move || {
             // It can be stopped until the file has its name: the copy into
@@ -143,6 +147,11 @@ impl<S: Shell> Host<S> {
             let ran = host.state().files.running.remove(&download.id);
             // `None`: it was stopped.
             let origin = ran.map(|(origin, _)| origin);
+            let heard = heard.map(|heard| {
+                let ended = placed.as_ref().map(|_| ()).map_err(Clone::clone);
+                let stopped = || Err("It was stopped.".to_owned());
+                heard(if origin.is_some() { ended } else { stopped() });
+            });
             match placed {
                 Ok(file) if origin.is_none() => {
                     if let Err(e) = std::fs::remove_file(&file) {
@@ -152,7 +161,7 @@ impl<S: Shell> Host<S> {
                 Ok(file) => host.shell.downloaded(&file),
                 Err(why) => {
                     let _ = std::fs::remove_file(&download.staged);
-                    if let Some(origin) = origin {
+                    if let Some(origin) = origin.filter(|_| heard.is_none()) {
                         log::warn!("hatch: a download failed: {why}");
                         host.download_failed(origin, name, why);
                     }
