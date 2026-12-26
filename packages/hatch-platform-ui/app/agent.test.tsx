@@ -180,13 +180,15 @@ test('pages the chats, and marks them unread until opened', async () => {
     },
   });
   await app.waitFor('text:Chat 35');
-  const unread = unreadCount(app);
-  expect(unread).toBeGreaterThan(0);
+  expect(unreadCount(app)).toBeGreaterThan(0);
   await app.press('text:Chat 35');
-  await app.waitUntil(() => unreadCount(app) === unread - 1);
-  expect(JSON.parse(app.storage()[READ_KEY]).seen.c35).toBe(at(35));
+  await app.waitUntil(
+    () => JSON.parse(app.storage()[READ_KEY]).seen.c35 === at(35),
+  );
   await app.scroll('text:Chat 30', 4000);
   await app.waitFor('text:Chat 1');
+  // Counted with every page there: the next one comes when it does.
+  await app.waitUntil(() => unreadCount(app) === 34);
   expect(
     app
       .requests()
@@ -394,6 +396,9 @@ for (const platform of ['macos', 'windows', 'web', 'ios', 'android'] as const) {
     });
     await app.waitFor('text:Habit tracker');
     await app.press('text:Habit tracker');
+    // The question shows from the chat at first: a press just as the run's
+    // stream brings it again is lost.
+    await app.waitFor('text:Let me check.');
     await app.waitFor('text:Which platforms first?');
     await app.press('text:Desktop');
     await app.press('text:Send answers');
@@ -439,7 +444,7 @@ test('stops following a run the instance no longer has', async () => {
       .filter((request) =>
         /\/api\/agent\/runs\/[^/]+\/events/.test(request.url),
       ).length;
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitUntil(() => events() === 1);
   chat.activeRun = undefined;
   chat.runs = [];
@@ -514,7 +519,7 @@ test('follows a run again when the instance ends its stream with an error of its
     },
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped all.');
   expect(streams).toBe(2);
   expect(reads).toBe(1);
@@ -523,6 +528,12 @@ test('follows a run again when the instance ends its stream with an error of its
 });
 
 /** A chat that ended its last run: a message and its reply. */
+/** Opens the chat `Seed swap`, once the list of chats has come. */
+async function openChat(app: App) {
+  await app.waitFor('text:Seed swap');
+  await app.press('text:Seed swap');
+}
+
 function quietChat(): Chat {
   return {
     id: 'c1',
@@ -565,8 +576,7 @@ test('sends a photo as an image the model sees, once per message', async () => {
     host: host(),
   });
   app.onPick(() => [{ name: 'leaf.png', type: 'image/png', data: photo }]);
-  await app.waitFor('text:Seed swap');
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   await app.press('label:Attach');
   await app.press('text:Photos');
@@ -632,7 +642,7 @@ test("replies with the chat's own model, and with the default once that is disab
     host: host(),
     network: server.network,
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   await app.type('label:Message', 'Plant these.');
   await app.press('label:Send');
@@ -699,7 +709,7 @@ test('sends with the default model, under the same id, once the one a draft took
           : post(request),
     },
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   await app.type('label:Message', 'Plant these.');
   await app.press('label:Send');
@@ -742,7 +752,7 @@ test('counts photos and files together against the six a message takes', async (
           },
         ],
   );
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   await app.press('label:Attach');
   await app.press('text:Photos');
@@ -783,7 +793,7 @@ test('a send while a file still loads says so, and goes only when asked again', 
   app.onPick(() => [
     { name: 'beds.txt', type: 'text/plain', data: new Uint8Array([104, 105]) },
   ]);
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   await app.press('label:Attach');
   await app.press('text:Files');
@@ -821,7 +831,7 @@ test('ios: a message waits for the photos its picker still scales', async () => 
     await new Promise((resolve) => setTimeout(resolve, 3000));
     return [{ name: 'leaf.png', type: 'image/png', data: photo }];
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   await app.type('label:Message', 'Plant these.');
   await app.press('label:Attach');
@@ -845,9 +855,10 @@ test('ios: a message waits for the photos its picker still scales', async () => 
 });
 
 test('says a message is full of photos, not that the photo cannot go', async () => {
-  // The largest photo a message takes; three fill it.
-  const photo = new Uint8Array(6_000_000);
-  photo.set([137, 80, 78, 71, 13, 10, 26, 10]);
+  // Three of the largest photos a message takes fill it.
+  const signature = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const largest = new Uint8Array(6_000_000);
+  largest.set(signature);
   const server = instance([quietChat()]);
   const app = await open('./main.tsx', {
     platform: 'macos',
@@ -856,17 +867,21 @@ test('says a message is full of photos, not that the photo cannot go', async () 
     network: server.network,
     host: host(),
   });
-  app.onPick(() =>
-    Array.from({ length: 4 }, (_, index) => ({
-      name: `leaf-${index}.png`,
-      type: 'image/png',
-      data: photo,
-    })),
-  );
-  await app.press('text:Seed swap');
+  let picked = 0;
+  const pick = async (data: Uint8Array) => {
+    const name = `leaf-${picked++}.png`;
+    app.onPick(() => [{ name, type: 'image/png', data }]);
+    await app.press('label:Attach');
+    await app.press('text:Photos');
+    await app.waitFor(`text:${name}`);
+  };
+  await openChat(app);
   await app.waitFor('text:Swapped.');
-  await app.press('label:Attach');
-  await app.press('text:Photos');
+  // One after the other: together they take the app long to be given.
+  await pick(largest);
+  await pick(largest);
+  await pick(largest);
+  await pick(signature);
   await app.waitFor(
     "text:No room left: this message's photos are too large together",
   );
@@ -937,8 +952,7 @@ test('follows the run again once the host replaces a refused token', async () =>
     network: server.network,
     host: host(),
   });
-  await app.waitFor('text:Seed swap');
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitUntil(() => tokens.length === 1);
   // The host hears which token was refused, then signs in again.
   await app.waitUntil(() => app.host.posts().length === 1);
@@ -984,8 +998,7 @@ test('follows the run again with the token the host kept', async () => {
     host: host(),
     clock: {},
   });
-  await app.waitFor('text:Seed swap');
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitUntil(() => app.host.posts().length === 1);
   expect(asked).toBe(1);
   // Refused again: the host hears of it again, for its session may have
@@ -1050,8 +1063,7 @@ test('reads the open chat again when another device changes it', async () => {
     host: host(),
     clock: {},
   });
-  await app.waitFor('text:Seed swap');
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   chat.messages = [
     ...(chat.messages ?? []),
@@ -1114,8 +1126,7 @@ test('keeps a reply unread while the Apps section shows', async () => {
     host: host(),
     clock: {},
   });
-  await app.waitFor('text:Seed swap');
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   const seen = () => JSON.parse(app.storage()[READ_KEY]).seen[chat.id];
   expect(seen()).toBe(at(5));
@@ -1159,8 +1170,7 @@ test('reads a change another device made again after the read failed', async () 
     host: host(),
     clock: {},
   });
-  await app.waitFor('text:Seed swap');
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   chat.messages = [
     ...(chat.messages ?? []),
@@ -1189,8 +1199,7 @@ test('keeps the open chat and its draft while new chats push it off the first pa
     host: host(),
     clock: {},
   });
-  await app.waitFor('text:Seed swap');
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   await app.type('label:Message', 'Half a thought');
   // Another device makes more chats than the first page holds.
@@ -1216,7 +1225,7 @@ test('keeps the draft as the window crosses the wide/narrow width', async () => 
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   await app.type('label:Message', 'Half a thought');
   // Narrow, the chat is a page pushed over the list; wide again, beside it.
@@ -1250,7 +1259,7 @@ test('stops following a chat once another one opens', async () => {
     host: host(),
     clock: {},
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitUntil(() => streamReads() > 0);
   await app.press('text:Compost');
   await app.clock?.runFor(1_000);
@@ -1318,8 +1327,7 @@ test('follows a run started elsewhere after one that saved no reply', async () =
     host: host(),
     clock: {},
   });
-  await app.waitFor('text:Seed swap');
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:The run failed: The Runner went away.');
   // The chat looks for the reply for a while, then stops waiting.
   await app.clock?.runFor(20_000);
@@ -1371,7 +1379,7 @@ test('drops a stopped reply once the instance saves it', async () => {
     host: host(),
     clock: {},
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Half an answer');
   await app.clock?.runFor(20_000);
   // The Runner saves the partial reply later (told apart from the live
@@ -1438,7 +1446,7 @@ test('lets a message be sent after a run that vanished while the chat could not 
           : post(request),
     },
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swap seeds.');
   await app.clock?.runFor(20_000);
   expect(app.shows('label:Stop')).toBe(true);
@@ -1483,7 +1491,7 @@ test('opens only links a chat may open, and says so when none opened', async () 
       },
     },
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:the planting guide');
   await app.press('text:the planting guide');
   await app.waitFor('text:No app on this device could open the link.');
@@ -1677,7 +1685,7 @@ test('queues a message while the Agent works, and edits, steers and sends it now
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   // The reply is still being written, so its text ends in the cursor.
   await app.waitUntil(() =>
     app.texts().some((text) => text.startsWith('Sorting seeds.')),
@@ -1746,7 +1754,7 @@ test('says a send failed above the composer, clear of Send and the message', asy
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.type('label:Message', 'Plant these.');
   await app.press('label:Send');
   const problem = 'The chat changed meanwhile. Check it and try again.';
@@ -1826,7 +1834,7 @@ test('shows a steered message the instance returned after its run failed', async
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:The run failed: The Runner went away.');
   await app.waitFor('text:Resume');
   expect(app.shows('label:Message actions')).toBe(true);
@@ -1898,7 +1906,7 @@ test('resumes a paused tray and follows the run that delivers it, cancelling one
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Label the jars.');
   expect(
     app.shows(
@@ -2025,7 +2033,7 @@ test('gives the Agent the environment values it asks for, and keeps them nowhere
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Deploying needs the seed vendor key.');
   await app.type('label:SEED_API_KEY', KEY);
   await app.type('label:SEED_REGION', REGION);
@@ -2089,7 +2097,7 @@ test('declines an environment request by stopping the reply', async () => {
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Deploying needs the seed vendor key.');
   await app.type('label:SEED_API_KEY', 'typed-then-declined');
   await app.press('text:Decline');
@@ -2189,7 +2197,7 @@ test('retries a failed turn with the model the next message uses, after stopping
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:The run failed: The provider is overloaded.');
   await app.waitUntil(() =>
     app
@@ -2264,7 +2272,7 @@ test('replies with a model picked for the chat, and starts new chats with it on 
       },
     },
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   // The chat's own model shows until another is picked.
   await app.press('label:Sprout');
@@ -2301,7 +2309,7 @@ test('fits an environment request on a phone', async () => {
     host: host(),
   });
   await app.press('text:Agent');
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Deploying needs the seed vendor key.');
   // The summary says what is saved and shared; the buttons stay inside
   // the card.
@@ -2335,7 +2343,7 @@ test('keeps the composer in reach under a long tray', async () => {
     host: host(),
   });
   await app.press('text:Agent');
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Water row 1 of the bean field.');
   const send = app.layout('label:Send');
   expect(send?.clipped).toBe(false);
@@ -2380,7 +2388,7 @@ test('stops nothing when another device answered the request being declined', as
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Deploying needs the seed vendor key.');
   await app.press('text:Decline');
   await app.waitFor('text:Decline and stop the reply?');
@@ -2417,7 +2425,7 @@ test('sends a variable named like a built-in as left, not as nothing', async () 
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Deploying needs a hook.');
   await app.press('text:Save values');
   await app.waitUntil(
@@ -2467,7 +2475,7 @@ test('sends a kept draft again with the model picked since, under the same id', 
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.type('label:Message', 'Plant these.');
   await app.press('label:Send');
   await app.waitFor('text:The chat changed meanwhile. Check it and try again.');
@@ -2505,7 +2513,7 @@ test("takes the default after the model picked, also the chat's own, is refused"
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.press('label:Sprout');
   await app.press('text:Open Lab · Sprout');
   await app.type('label:Message', 'Plant these.');
@@ -2535,7 +2543,7 @@ test('says a value named like a built-in is shared when it is', async () => {
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Deploying needs a hook.');
   await app.type('label:toString', 'invented-hook');
   expect(
@@ -2864,7 +2872,7 @@ test('queues a message sent while a retry is starting', async () => {
     host: host(),
     clock: {},
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:The run failed: The provider is overloaded.');
   await app.press('text:Retry');
   await app.waitUntil(() => runStarts(app).length === 1);
@@ -2899,7 +2907,7 @@ test("shows the default in the model menu once the chat's own is refused", async
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('label:Sprout');
   await app.type('label:Message', 'Plant these.');
   await app.press('label:Send');
@@ -2921,7 +2929,7 @@ test('does not open the edit dialog again when its message comes back to the tra
     host: host(),
     clock: {},
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.press('label:Message actions');
   await app.press('text:Edit message');
   await app.waitFor('label:Message text');
@@ -2957,7 +2965,7 @@ test('keeps the edit dialog open, with why, when saving fails', async () => {
     host: host(),
     clock: {},
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.press('label:Message actions');
   await app.press('text:Edit message');
   await app.clear('label:Message text');
@@ -3005,7 +3013,7 @@ test('keeps environment values typed while the reply replays from its start', as
     host: host(),
     clock: {},
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Deploying needs the seed vendor key.');
   await app.type('label:SEED_API_KEY', 'typed-before-the-replay');
   broken = true;
@@ -3054,7 +3062,7 @@ test('reads a chat less often while its automatic retry is overdue', async () =>
     host: host(),
     clock: {},
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Retrying now · attempt 1 of 3');
   const reads = () =>
     app.requests().filter((request) => request.url.endsWith('/GetSession'))
@@ -3089,7 +3097,7 @@ test('says a save failed when the run took the message meanwhile', async () => {
     host: host(),
     clock: {},
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.press('label:Message actions');
   await app.press('text:Edit message');
   await app.clear('label:Message text');
@@ -3127,7 +3135,7 @@ test('saves a file of a message where the host downloads', async () => {
         handlers: { ...on.handlers, 'hatch.host.url.open': { opened: true } },
       },
     });
-    await app.press('text:Seed swap');
+    await openChat(app);
     await app.waitFor('text:Swapped.');
     return app;
   };
@@ -3205,7 +3213,7 @@ test('mentions an App in a message, and keeps it while the waiting message is ed
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   await app.type('label:Message', 'Check @water');
   await app.waitFor('text:Watering plan');
@@ -3308,7 +3316,7 @@ for (const platform of ['macos', 'ios'] as const)
       host: host(),
     });
     if (platform === 'ios') await app.press('text:Agent');
-    await app.press('text:Seed swap');
+    await openChat(app);
     // The chat's own level, which a message without a pick leaves to it.
     await app.waitFor('label:Sprout · High');
     const send = async (text: string) => {
@@ -3407,7 +3415,7 @@ for (const [when, own] of [
       network: server.network,
       host: host(),
     });
-    await app.press('text:Seed swap');
+    await openChat(app);
     // The model's default, as the Web's picker shows it.
     await app.waitFor('label:Sprout · Low');
     await app.type('label:Message', 'One');
@@ -3704,7 +3712,7 @@ test('a message that only mentions an App is not sent, nor saved in the tray', a
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   await app.type('label:Message', '@water');
   await app.waitFor('text:Watering plan');
@@ -3771,7 +3779,7 @@ test('after a refused level the picker shows the level the chat will run with', 
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('label:Sprout · High');
   await app.press('label:Sprout · High');
   await app.press('label:Thinking, High');
@@ -3812,7 +3820,7 @@ test('a message sent again is the same one after its App was renamed', async () 
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   await app.type('label:Message', '@water');
   await app.waitFor('text:Watering plan');
@@ -3850,7 +3858,7 @@ test('keeps what is not sent in each chat while the user is in another', async (
     host: host(),
   });
   app.onPick(() => [{ name: 'leaf.png', type: 'image/png', data: photo }]);
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:Swapped.');
   await app.press('label:Attach');
   await app.press('text:Photos');
@@ -3859,7 +3867,7 @@ test('keeps what is not sent in each chat while the user is in another', async (
   await app.press('text:Compost');
   await app.waitUntil(() => app.value('label:Message') === '');
   expect(app.shows('text:leaf.png')).toBe(false);
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('text:leaf.png');
   expect(app.value('label:Message')).toBe('Half a thought');
   await app.press('label:Send');
@@ -3899,7 +3907,7 @@ test('shows the picture sent with a message, and opens an App the chat built', a
     network: server.network,
     host: host(),
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('label:Image');
   await app.waitFor('text:Worked on in this chat');
   expect(app.count('text:Worked on in this chat')).toBe(1);
@@ -3929,7 +3937,7 @@ test('starts a chat with the Agent from the Apps', async () => {
       },
     },
   });
-  await app.press('text:Seed swap');
+  await openChat(app);
   await app.waitFor('label:Message');
   await app.press('label:Apps');
   await app.press('label:New App');
