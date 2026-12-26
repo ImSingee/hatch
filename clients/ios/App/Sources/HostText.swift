@@ -41,15 +41,22 @@ enum HostText: String, CaseIterable {
 
     @MainActor static func list(_ names: [String]) -> String {
         let format = ListFormatter()
-        format.locale = Locale(identifier: bundle(for: language).preferredLocalizations.first ?? "en")
+        format.locale = Locale(identifier: localization(for: language))
         return format.string(from: names) ?? names.joined(separator: ", ")
     }
 
-    /// The translation `language` means (`zh-CN` is `zh-Hans`).
-    static func bundle(for language: String?) -> Bundle {
-        guard let language,
-            let name = Bundle.preferredLocalizations(from: Bundle.main.localizations, forPreferences: [language]).first,
-            let path = Bundle.main.path(forResource: name, ofType: "lproj"), let bundle = Bundle(path: path)
+    /// The translation `language` means (`zh-CN` is `zh-Hans`), or the
+    /// device's.
+    private static func localization(for language: String?) -> String {
+        let named = language.flatMap {
+            Bundle.preferredLocalizations(from: Bundle.main.localizations, forPreferences: [$0]).first
+        }
+        return named ?? Bundle.main.preferredLocalizations.first ?? "en"
+    }
+
+    private static func bundle(for language: String?) -> Bundle {
+        guard let path = Bundle.main.path(forResource: localization(for: language), ofType: "lproj"),
+            let bundle = Bundle(path: path)
         else { return .main }
         return bundle
     }
