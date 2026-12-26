@@ -344,13 +344,7 @@ public final class BackgroundTaskCenter {
             var all = before
             change(&all)
             guard all != before else { return true }
-            try FileManager.default.createDirectory(at: account.directory, withIntermediateDirectories: true)
-            var options: Data.WritingOptions = .atomic
-            #if os(iOS)
-                // Read on a locked device, once it was unlocked since it started.
-                options.insert(.completeFileProtectionUntilFirstUserAuthentication)
-            #endif
-            try JSONEncoder().encode(all).write(to: file(account), options: options)
+            try AppStorage.writeForThisDevice(JSONEncoder().encode(all), to: file(account))
             return true
         } catch {
             Self.log.error("could not save background tasks: \(String(describing: error), privacy: .public)")

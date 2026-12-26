@@ -107,6 +107,17 @@ final class BackgroundTaskCenterTests: XCTestCase {
         XCTAssertTrue(condition())
     }
 
+    /// The tasks were set on this device: a new phone starts with none.
+    func testTheTasksAreInNoBackup() throws {
+        let directory = apps.accounts[one]!.directory
+        for name in ["sync", "clean"] {
+            set("notes", [name])
+            let file = directory.appendingPathComponent("background-tasks.json")
+            XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["background-tasks.json"])
+    }
+
     func testADueTaskRunsOnceAndTheSystemIsAskedForTheNext() async {
         set("a")
         XCTAssertEqual(system.wakes.last, Date(timeIntervalSince1970: Double(clock + 60 * minute) / 1000))
