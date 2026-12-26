@@ -148,7 +148,9 @@ async function addPhotos() {
 - An empty list means that the user picked nothing: do nothing then, and show
   no error. `saveFile` answers `'saved'` or `'cancelled'`.
 - `types` only helps in the picker. Check each file yourself, in the App for a
-  helpful message and in the backend for safety.
+  helpful message and in the backend for safety. Tell a kind of document by
+  the end of its name: systems do not agree on `file.type` (a CSV is
+  `text/csv` on an iPhone and `text/comma-separated-values` on Android).
 - Picking, saving, opening and copying need the App on screen (`not_in_front`
   otherwise). An upload that began goes on while the user looks at something
   else, until Hatch stops the App; on a phone that can be half a minute after
@@ -162,7 +164,8 @@ async function addPhotos() {
   `'clipboard'`.
 - A photo keeps the format of the device, except that an iPhone gives JPEG for
   HEIC. Let the backend accept what `file.type` says, or answer with a message
-  that names the formats it takes.
+  that names the formats it takes. Do not rely on a photo's name either:
+  Android's picker gives a number (`21.png`).
 - On the web `saveFile({ path })` needs an instance served over https, or
   `localhost`. Elsewhere it fails with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`;
   show the message. Saving needs no press of its own there, so it may follow a

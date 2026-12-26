@@ -26,7 +26,6 @@ final class MediaServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "media-server")
     private var connections: [NWConnection] = []
     private var _requests: [Request] = []
-    private var _cutOff = 0
     private var _answer: (Request) -> Answer = { _ in Answer(status: 404) }
     var answer: (Request) -> Answer {
         get { queue.sync { _answer } }
@@ -40,8 +39,6 @@ final class MediaServer: @unchecked Sendable {
     }
 
     var requests: [Request] { queue.sync { _requests } }
-    /// Requests whose client went before all of the body was here.
-    var cutOff: Int { queue.sync { _cutOff } }
 
     func start() async -> Int {
         await withCheckedContinuation { started in
@@ -74,10 +71,7 @@ final class MediaServer: @unchecked Sendable {
     private func read(_ connection: NWConnection, _ before: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
             guard let self else { return }
-            guard let data, error == nil else {
-                if !before.isEmpty { _cutOff += 1 }
-                return
-            }
+            guard let data, error == nil else { return }
             let all = before + data
             guard let end = all.range(of: Data("\r\n\r\n".utf8)) else {
                 if !done { read(connection, all) }

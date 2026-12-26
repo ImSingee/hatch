@@ -28,11 +28,10 @@ import kotlinx.coroutines.withContext
 /**
  * The files the user downloads (`docs/platform-ui-host.md`, "Downloads"):
  * the instance's, those a web App or a page starts, and those a native App
- * saves. Each is written to a
- * directory of the app's own first; once it is whole, the system asks the
- * user where it goes, one file after another. A download that takes longer
- * shows that it runs, and one that failed says why. Runs on the main thread;
- * it outlives the screen.
+ * saves. Each is written to a directory of the app's own first; once it is
+ * whole, the system asks the user where it goes, one file after another. A
+ * download that takes longer shows that it runs, and one that failed says
+ * why. Runs on the main thread; it outlives the screen.
  */
 class Downloads(
     private val context: Context,
@@ -135,12 +134,8 @@ class Downloads(
                 } catch (error: Exception) {
                     Log.w(TAG, "a download failed: $error")
                     val failure = error as? Failure
-                    tell(
-                        page,
-                        item.hidden,
-                        failure?.name,
-                        failure?.status?.let { text(R.string.download_refused, it) } ?: text(R.string.download_lost),
-                    )
+                    val why = failure?.status?.let { text(R.string.download_refused, it) } ?: text(R.string.download_lost)
+                    if (item.outcome == null) tell(page, item.hidden, failure?.name, why) else item.ended(SavedFile.Failed(why))
                     if (failure?.status == 401) refused()
                 } finally {
                     running -= item
