@@ -2,6 +2,8 @@ package dev.hatch.shell
 
 import dev.hatch.app.core.AppDescription
 import dev.hatch.app.core.AppScope
+import dev.hatch.app.core.GlanceActionRequest
+import dev.hatch.app.core.GlanceActionResult
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.PlatformException
@@ -220,17 +222,25 @@ interface AppSessionRunner {
 
     /** Runs a background task in the App's engine, as it is open. */
     suspend fun backgroundTask(request: BackgroundTaskRequest): BackgroundTaskResult = BackgroundTaskResult.SKIPPED
+
+    /** Whether the App, as it is open, can run and answer a tap on a glance of [capability] (`widget`, `live-activity`). */
+    fun takesGlanceActions(capability: String): Boolean = false
+
+    /** Runs a glance tap in the App's engine, as it is open; cancelled, nothing waits for its answer any more. */
+    suspend fun glanceAction(request: GlanceActionRequest): GlanceActionResult =
+        GlanceActionResult.Failed("unavailable", "This App runs no glance actions.")
 }
 
-/** Where a background task of an App runs, for only one engine of an App may. */
-sealed class TaskEngine {
-    /** The App is not open. */
-    data object Own : TaskEngine()
+/** What runs an App now, for a background task or a glance tap: only one engine of an App may. */
+sealed class AppEngine {
+    /** The App is not open: the work needs an engine of its own. */
+    data object None : AppEngine()
 
     /** The App opens now. */
-    data object Busy : TaskEngine()
+    data object Starting : AppEngine()
 
-    data class Open(val runner: AppSessionRunner) : TaskEngine()
+    /** The App is open, on screen or off: it does the work itself. */
+    data class Open(val runner: AppSessionRunner) : AppEngine()
 }
 
 /**
@@ -510,14 +520,23 @@ class AppSessions(
         return answer.await()
     }
 
-    /** Where a background task of the App would run now. One whose background minutes passed is not open any more. */
-    fun taskEngine(appId: String): TaskEngine {
+    /** What runs the App now. One whose background minutes passed is not open any more. */
+    fun engine(appId: String): AppEngine {
         refreshVisibility()
         val key = "$appId\napp"
         return when {
-            key in opening -> TaskEngine.Busy
-            else -> byKey[key]?.let(sessions::get)?.let { TaskEngine.Open(it.runner) } ?: TaskEngine.Own
+            key in opening -> AppEngine.Starting
+            else -> byKey[key]?.let(sessions::get)?.let { AppEngine.Open(it.runner) } ?: AppEngine.None
         }
+    }
+
+    /** Returns once the App that starts now runs or failed to. */
+    suspend fun started(appId: String) {
+        val key = "$appId\napp"
+        val start = opening[key] ?: return
+        start.join()
+        // As the open's own caller does, whichever of the two comes first.
+        if (opening[key] === start) opening.remove(key)
     }
 
     /** `apps.close`: ends the session; one that ended changes nothing. The UI asked, so no `apps.closed` goes back. */

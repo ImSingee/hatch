@@ -184,8 +184,9 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
     private val running = mutableSetOf<Engine>()
     private val packages = mutableMapOf<String, HeadlessPackages>()
 
-    /** Runs the App of [request] for [account]'s tap, until it answered. */
+    /** Runs the App of [request] for [account]'s tap, until it answered. Returns once its engine is stopped. */
     suspend fun act(origin: String, account: String, request: GlanceActionRequest): GlanceActionResult {
+        var engine: Engine? = null
         val tap =
             Purpose(
                 origin,
@@ -193,9 +194,14 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
                 { token -> InstanceAppSource(origin, token, shell.transport, shell.network) },
                 Glances.offered(app),
                 endsSession = true,
+                started = { engine = it },
             )
-        // Only while the device is unlocked.
-        return GlanceActionDispatcher(launcher(tap).whileUnlocked { Glances.locked(app) }).await(request)
+        try {
+            // Only while the device is unlocked.
+            return GlanceActionDispatcher(launcher(tap).whileUnlocked { Glances.locked(app) }).await(request)
+        } finally {
+            withContext(NonCancellable) { engine?.gone?.await() }
+        }
     }
 
     /**
