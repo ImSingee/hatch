@@ -13,9 +13,10 @@ hoc. The platform holds no signing certificate and signs for nobody.
 - It opens the App at once, in the whole screen: no Desk, no list, no other App.
   Signed out it shows the sign-in to its instance, and no other.
 - Its icon has two quick actions (touch and hold it): **Reload** opens the App
-  again in its newest version, and **Settings** has its notifications, the
-  language, the App in the browser, versions, licences and signing out. Every
-  screen that is not the App itself has a button to Settings too.
+  again in its newest version, and **Settings** has its notifications, what you
+  allowed it on this phone, the language, the App in the browser, versions,
+  licences and signing out. Every screen that is not the App itself has a button
+  to Settings too.
 - A link to this App opens here, with the scheme below; anything else of the
   instance opens in Hatch, or on the web when the phone has no Hatch. So does
   another App that this one opens.
@@ -27,6 +28,9 @@ hoc. The platform holds no signing certificate and signs for nobody.
 - Files the App lets the user download are saved as in Hatch, and its
   [background tasks](background-tasks.md) run here too. With Hatch on the same
   phone both apps run them, each once the App was opened in it.
+- [Alarms](alarms.md) the App sets here ring by this app's name. The App needs
+  your consent here, and iOS asks for this app too: what you allowed Hatch does
+  not count, and each of the two rings what was set in it.
 - To sign in, the browser asks to approve "Hatch Mobile", not this app's name.
 - It always runs the platform UI it was built with, not the instance's newer one.
 

@@ -28,9 +28,9 @@ final class NativeStandingTests: XCTestCase {
 
     override func tearDown() async throws { try? FileManager.default.removeItem(at: directory) }
 
-    private func standing(_ capabilities: Set<String> = ["alarm"]) -> NativeStanding {
+    private func standing(_ capabilities: Set<String> = ["alarm"], onlyApp: String? = nil) -> NativeStanding {
         NativeStanding(
-            capabilities: capabilities,
+            capabilities: capabilities, onlyApp: onlyApp,
             shell: .init(
                 store: { [unowned self] _ in store }, session: { [unowned self] _ in session },
                 describe: { [unowned self] _, _, appId in
@@ -87,6 +87,19 @@ final class NativeStandingTests: XCTestCase {
             XCTAssertEqual(refused, name == "signed out there" ? ["token-1"] : [], name)
             XCTAssertEqual(described.isEmpty, !["archived", "no grant", "a web App now", "as before"].contains(name), name)
         }
+    }
+
+    /// A build for another App, under the same bundle id, ran here before.
+    func testAnAppMadeForOneAppKeepsNoOthersConsent() async throws {
+        try allow("notes")
+        try allow("tea")
+        let standing = standing(onlyApp: "notes")
+        XCTAssertEqual(try standing.consents(avery).map(\.appId), ["notes"])
+        // Offline: nobody has to be asked.
+        await standing.check(origin)
+        XCTAssertEqual(try store.entries().map(\.appId), ["notes"])
+        XCTAssertEqual(holders, ["notes"])
+        XCTAssertEqual(asked, ["notes"])
     }
 
     /// The answer to a session that ended says nothing of the next one's

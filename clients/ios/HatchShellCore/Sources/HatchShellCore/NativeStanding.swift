@@ -60,15 +60,23 @@ public final class NativeStanding {
     private let shell: Shell
     /// Every sensitive capability this shell offers.
     private let capabilities: Set<String>
+    /// The one App of an app made for it. What a build for another App left
+    /// under the same bundle id is nobody's.
+    private let onlyApp: String?
 
-    public init(capabilities: Set<String>, shell: Shell) {
+    public init(capabilities: Set<String>, onlyApp: String? = nil, shell: Shell) {
         self.capabilities = capabilities
+        self.onlyApp = onlyApp
         self.shell = shell
     }
 
     /// What the account's user allows the Apps on this device now. Throws
     /// when that cannot be read: it is not nothing.
-    public func consents(_ account: DeviceAccount) throws -> [NativeConsentEntry] { try shell.store(account).entries() }
+    public func consents(_ account: DeviceAccount) throws -> [NativeConsentEntry] {
+        try shell.store(account).entries().filter { isHere($0.appId) }
+    }
+
+    private func isHere(_ appId: String) -> Bool { onlyApp == nil || appId == onlyApp }
 
     /// The user took the consent back, or it ended; false when that could
     /// not be written, so the App may still use it.
@@ -104,11 +112,14 @@ public final class NativeStanding {
         let account = DeviceAccount(origin: origin, user: user.id)
         var apps = await shell.holders(account)
         do {
-            apps.formUnion(try consents(account).map(\.appId))
+            apps.formUnion(try shell.store(account).entries().map(\.appId))
         } catch {
             shell.failed(error)
         }
-        for appId in apps.sorted() {
+        for appId in apps.sorted() where !isHere(appId) {
+            for capability in capabilities.sorted() { await withdraw(account, appId: appId, capability: capability) }
+        }
+        for appId in apps.sorted() where isHere(appId) {
             // Signed out, or in as another, meanwhile.
             guard shell.session(origin)?.token == token else { return }
             let app: AppDescription?

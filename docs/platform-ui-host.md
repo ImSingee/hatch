@@ -1434,8 +1434,9 @@ sections, no list, no Desk.
 - **A newer version** of the App than the one that runs is offered, not
   forced: the user reloads.
 - **Settings**, on a phone, which has no menu for it: the `settings` command
-  shows a page over the App with its notifications, the user's language, the App
-  in the browser, versions, licences and signing out. Every screen that is not
+  shows a page over the App with its notifications, what the user allowed the App
+  on this device (`consents`), the user's language, the App in the browser,
+  versions, licences and signing out. Every screen that is not
   the App itself (the sign-in, a failure, archived, deleted) has a button to it,
   and once, after the App first ran, a note says where it is.
 - **Notifications**, on a phone, are turned on when the App runs (`push.set`),

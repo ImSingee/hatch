@@ -75,7 +75,9 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
             shell: .init(
                 session: { [instances] in instances.session(for: $0) },
                 consented: { [unowned self] account, appId in
-                    consents(account).stands(appId: appId, capability: Alarm.capability, scope: [:])
+                    // A build for another App may have left its alarms.
+                    guard standalone == nil || standalone?.app.id == appId else { return false }
+                    return consents(account).stands(appId: appId, capability: Alarm.capability, scope: [:])
                 },
                 signingOut: { [instances] in instances.interruptedSignOuts.contains($0) },
                 failed: { Self.log.error("alarms: \(String(describing: $0), privacy: .public)") }))
@@ -87,7 +89,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     private var waitingOpen: (slug: String, origin: String)?
     private var consentStores: [DeviceAccount: NativeConsentStore] = [:]
     private(set) lazy var standing = NativeStanding(
-        capabilities: Self.sensitive,
+        capabilities: Self.sensitive, onlyApp: standalone?.app.id,
         shell: .init(
             store: { [unowned self] in consents($0) }, session: { [instances] in instances.session(for: $0) },
             describe: { [transport] origin, token, appId in
