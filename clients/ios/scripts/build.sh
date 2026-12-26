@@ -70,11 +70,12 @@ if [ "${1:-}" = "" ] || [ "$1" = prepare ]; then
   mkdir -p "$fixtures" "$work"
   cp -R "$native/fixtures/parts-probe" "$native/fixtures/storage-probe" \
     "$native/fixtures/task-probe" "$work/"
+  cp -R "$native/fixtures/grant-probe" "$work/app-grant-probe"
   "$nsh" keygen "$work/root" > /dev/null
   "$nsh" keygen "$work/release" > /dev/null
   "$nsh" certify --root "$work/root.secret" --key "$work/release.pub" \
     --apps 'dev.hatch.test.*' --days 365 --out "$work/release.cert" > /dev/null
-  for probe in parts-probe storage-probe task-probe; do
+  for probe in parts-probe storage-probe task-probe app-grant-probe; do
     (cd "$work/$probe" && "$nsh" publish --key "$work/release.secret" --cert "$work/release.cert" \
       --source-map none --out "$fixtures/$probe.nshpkg" .)
   done

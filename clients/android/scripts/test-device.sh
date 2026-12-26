@@ -60,6 +60,9 @@ for probe in parts-probe storage-probe task-probe; do
   cp -R "$native/fixtures/$probe" "$work/$probe"
   publish "$work/$probe" "$probe"
 done
+# An App that declares every capability.
+cp -R "$native/fixtures/grant-probe" "$work/app-grant-probe"
+publish "$work/app-grant-probe" app-grant-probe
 
 # An App started for a tap on its widget.
 for app in glance-action background-task; do
