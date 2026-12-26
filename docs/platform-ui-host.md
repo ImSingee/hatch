@@ -1445,8 +1445,8 @@ sections, no list, no Desk.
   forced: the user reloads.
 - **Settings**, on a phone, which has no menu for it: the `settings` command
   shows a page over the App with its notifications (where the host has `push`),
-  what the user allowed it (where the host has `consents`), the user's language,
-  the App in the browser, versions, licences and signing out. Every screen that is not
+  what the user allowed it on this device (where the host has `consents`), the
+  user's language, the App in the browser, versions, licences and signing out. Every screen that is not
   the App itself (the sign-in, a failure, archived, deleted) has a button to it,
   and once, after the App first ran, a note says where it is.
 - **Notifications**, on a phone whose host has `push`, are turned on when the App runs (`push.set`),
@@ -1791,8 +1791,9 @@ sensitive native capability needs the consent of the device's user, which
 the host asks for and keeps on the device
 ([app-native-runtime.md](app-native-runtime.md), "Device consent"). Me then
 has "App permissions", the list where the user takes one back; without the
-capability it has no such row. The Android host lists it; the iOS and desktop
-hosts ask for no consent yet and do not.
+capability it has no such row. A host lists it once it offers Apps a
+sensitive capability: the Android host does, and the iOS host on iOS 26 and
+later. The desktop hosts ask for no consent yet.
 
 `consents.list` (request `null`) answers what the signed-in user of this
 engine's instance allowed on this device, and nothing of another account or
@@ -2873,8 +2874,8 @@ Not in this slice:
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
-  it but pages, commands, `standalone`, `menuBar` and `covered`, the iOS host (`clients/ios`) serves it all but camera capture
-  and `consents`, the Android host (`clients/android`) all but camera capture
+  it but pages, commands, `standalone`, `menuBar` and `covered`, the iOS host (`clients/ios`) serves it all but camera
+  capture, the Android host (`clients/android`) all but camera capture
   and push so far (neither lists `commands`, but for the phone app of one
   App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`, nor
   shows an App full screen yet), and the desktop host (`clients/desktop`) the

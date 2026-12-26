@@ -30,11 +30,11 @@ final class AppStorageTests: XCTestCase {
     /// A sign-out ends what each of them plays by these: they are the URLs
     /// the accounts were opened with.
     func testTheAccountsOfAnInstance() throws {
-        XCTAssertEqual(AppStorage.accountDirectories(instance), [])
+        XCTAssertEqual(try AppStorage.accountDirectories(instance), [])
         try save("account-a")
         try save("account-b")
         XCTAssertEqual(
-            Set(AppStorage.accountDirectories(instance)),
+            Set(try AppStorage.accountDirectories(instance)),
             Set(["account-a", "account-b"].map { AppStorage.accountDirectory(instance, accountKey: $0) }))
     }
 

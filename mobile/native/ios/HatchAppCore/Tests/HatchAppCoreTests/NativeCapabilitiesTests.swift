@@ -11,6 +11,7 @@ final class NativeCapabilitiesTests: XCTestCase {
 
     struct Health: NativeCapabilityHandler {
         let methods: Set<String> = ["read"]
+        let withoutConsent: Set<String> = ["read"]
         func call(_ method: String, _ args: [String: Any], scope: AppScope) async -> [String: Any] {
             ["ok": true, "method": method, "app": scope.appId]
         }
@@ -155,62 +156,29 @@ final class NativeCapabilitiesTests: XCTestCase {
         XCTAssertEqual(NativeConsent.scope("alarm", params: [:]), [:])
     }
 
-    final class Prompt: NativeConsentPrompt, @unchecked Sendable {
-        var answer: Bool
-        var asked: [(String, String, [String: [String]])] = []
-        init(_ answer: Bool) { self.answer = answer }
-        func ask(appName: String, capability: String, scope: [String: [String]]) async -> Bool {
-            asked.append((appName, capability, scope))
-            return answer
-        }
-    }
-
     private func directory() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("consent-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: url) }
         return url
     }
 
-    func testConsentIsAskedOnceKeptOnTheDeviceAndRevocable() async throws {
+    func testConsentIsKeptPerAppOnTheDeviceAndRevocable() throws {
         let dir = try directory()
-        let prompt = Prompt(false)
-        let gate = NativeConsentGate(store: NativeConsentStore(directory: dir), prompt: prompt)
-        let health = ["types": ["steps"]]
+        let store = NativeConsentStore(directory: dir)
+        try store.record(appId: "a1", capability: "health", scope: ["types": ["steps"]])
+        try store.record(appId: "a2", capability: "health", scope: ["types": ["steps"]])
 
-        // Not sensitive: never asked.
-        let widget = await gate.allow(appId: "a1", appName: "Tracker", capability: "widget", params: [:])
-        XCTAssertTrue(widget)
-        XCTAssertTrue(prompt.asked.isEmpty)
+        // A new store over the same directory knows it.
+        let reopened = NativeConsentStore(directory: dir)
+        XCTAssertTrue(reopened.isConsented(appId: "a1", capability: "health", scope: ["types": ["steps"]]))
+        XCTAssertFalse(reopened.isConsented(appId: "a1", capability: "health", scope: ["types": ["steps", "sleep"]]))
+        try reopened.record(appId: "a1", capability: "health", scope: ["types": ["sleep"]])
+        XCTAssertEqual(try reopened.entries().map(\.appId), ["a1", "a2"])
+        XCTAssertEqual(try reopened.entries().first?.params, ["types": ["sleep", "steps"]])
 
-        // A no is not kept.
-        var allowed = await gate.allow(appId: "a1", appName: "Tracker", capability: "health", params: health)
-        XCTAssertFalse(allowed)
-        prompt.answer = true
-        allowed = await gate.allow(appId: "a1", appName: "Tracker", capability: "health", params: health)
-        XCTAssertTrue(allowed)
-        XCTAssertEqual(prompt.asked.count, 2)
-        XCTAssertEqual(prompt.asked.last?.0, "Tracker")
-
-        // Kept on the device: a new store over the same directory knows it.
-        let reopened = NativeConsentGate(store: NativeConsentStore(directory: dir), prompt: prompt)
-        allowed = await reopened.allow(appId: "a1", appName: "Tracker", capability: "health", params: health)
-        XCTAssertTrue(allowed)
-        XCTAssertEqual(prompt.asked.count, 2)
-
-        // A wider scope, or another App, asks again.
-        _ = await reopened.allow(
-            appId: "a1", appName: "Tracker", capability: "health", params: ["types": ["steps", "sleep"]])
-        _ = await reopened.allow(appId: "a2", appName: "Other", capability: "health", params: health)
-        XCTAssertEqual(prompt.asked.count, 4)
-        XCTAssertEqual(reopened.store.entries().map(\.appId), ["a1", "a2"])
-        XCTAssertEqual(reopened.store.entries().first?.params, ["types": ["sleep", "steps"]])
-
-        // Revoked from the shell's settings: asked again.
-        try reopened.store.revoke(appId: "a1", capability: "health")
-        try reopened.store.revokeApp("a2")
-        XCTAssertTrue(reopened.store.entries().isEmpty)
-        _ = await reopened.allow(appId: "a1", appName: "Tracker", capability: "health", params: health)
-        XCTAssertEqual(prompt.asked.count, 5)
+        try reopened.revoke(appId: "a1", capability: "health")
+        try reopened.revokeApp("a2")
+        XCTAssertTrue(try reopened.entries().isEmpty)
     }
 
     func testACorruptConsentFileIsNoConsent() throws {

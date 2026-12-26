@@ -15,9 +15,10 @@ hoc. The platform holds no signing certificate and signs for nobody.
 - It opens the App at once, in the whole screen: no Desk, no list, no other App.
   Signed out it shows the sign-in to its instance, and no other.
 - Its icon has two quick actions (touch and hold it): **Reload** opens the App
-  again in its newest version, and **Settings** has its notifications, the
-  language, the App in the browser, versions, licences and signing out. Every
-  screen that is not the App itself has a button to Settings too.
+  again in its newest version, and **Settings** has its notifications, what you
+  allowed it on this phone, the language, the App in the browser, versions,
+  licences and signing out. Every screen that is not the App itself has a button
+  to Settings too.
 - A link to this App opens here, with the scheme below; anything else of the
   instance opens in Hatch, or on the web when the phone has no Hatch. So does
   another App that this one opens.
@@ -34,6 +35,13 @@ hoc. The platform holds no signing certificate and signs for nobody.
   shown it yet. Only an App that declares `media` when `hatch-app.json` is
   written gets the `audio` background mode. One that declares it later needs
   the file and the app made again; until then its sound stops off screen.
+- [Alarms](alarms.md) the App sets here ring by this app's name. The App needs
+  your consent here, and iOS asks for this app too: what you allowed Hatch does
+  not count, and each of the two rings what was set in it.
+- A build for another App under the same bundle id takes the place of the one
+  before. What that one's App left on the phone does nothing any more: its
+  background tasks and the taps on its widgets do not run, and its alarms and
+  what you allowed it go when the new app starts.
 - To sign in, the browser asks to approve "Hatch Mobile", not this app's name.
 - It always runs the platform UI it was built with, not the instance's newer one.
 

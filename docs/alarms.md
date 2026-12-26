@@ -5,15 +5,16 @@ runs on (`@hatch/app/native/alarm`). The phone's Hatch client keeps them and
 rings them, with the App and the client closed, the phone silenced or
 offline. No App code runs as one rings, and the instance never hears of them.
 
-| Piece                                                   | Where                                                                                               |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| App API                                                 | `sdk-internal/app/src/native-alarm.ts`; for App authors `skills/building-apps/references/alarms.md` |
-| Arguments, next ring time, what becomes of a kept alarm | `Alarms.kt` in `mobile/native/android/core`                                                         |
-| Shared cases, which every shell's core runs             | `mobile/native/fixtures/alarms/schedule.json`                                                       |
-| What is kept, the limits, when alarms go                | `AlarmHost.kt`, `NativeStanding.kt` in `clients/android/shell-core`                                 |
-| Setting, ringing, settings                              | `Alarms.kt`, `AlarmService.kt`, `AlarmSound.kt`, `AlarmActivity.kt` in `clients/android/app`        |
+| Piece                                                   | Where                                                                                                                                          |
+| ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| App API                                                 | `sdk-internal/app/src/native-alarm.ts`; for App authors `skills/building-apps/references/alarms.md`                                            |
+| Arguments, next ring time, what becomes of a kept alarm | `Alarms.kt` in `mobile/native/android/core`, `Alarms.swift` in `mobile/native/ios/HatchAppCore`                                                |
+| Shared cases, which every shell's core runs             | `mobile/native/fixtures/alarms/schedule.json`                                                                                                  |
+| What is kept, the limits, when alarms go                | `AlarmHost.kt`, `NativeStanding.kt` in `clients/android/shell-core`; `AlarmHost.swift`, `NativeStanding.swift` in `clients/ios/HatchShellCore` |
+| Setting, ringing, settings                              | `Alarms.kt`, `AlarmService.kt`, `AlarmSound.kt`, `AlarmActivity.kt` in `clients/android/app`; `SystemAlarms.swift` in `clients/ios/App`        |
 
-Only the Android client offers it yet. Desktop and the web player do not.
+The Android client offers it, and the iOS client on iOS 26 and later. Desktop
+and the web player do not.
 
 `alarm` is sensitive: besides the platform's grant, the phone's user allows
 it per App, when the App first sets one
@@ -42,7 +43,8 @@ Host calls `hatch.native.alarm.<method>`; answers are the usual envelope.
 - An alarm in an answer is what was set, with `next`: when it rings next.
 - `set` answers once the system has the alarm. It may wait for the user, so
   the SDK gives it no time limit.
-- An App sees its own alarms only: at most 20, and 200 on a device.
+- An App sees its own alarms only: at most 20, and 200 on a device. One that
+  still rings counts, though `list` has it no more.
 
 `set` fails with `not_consented` (the user said no; the same run of the App
 is not asked again), `not_in_front` (the user would have to be asked, and is
@@ -69,12 +71,14 @@ one it was started for, so it sets none.
 ## What becomes of a kept alarm
 
 The client's record is the truth. It is `alarms.json` in the signed-in
-account's directory, written before the system is told. An alarm that rang
-for the last time leaves it; a repeating one goes on. How long one rings, and
-what becomes of one that is late, is each system's own. A client that starts
-drops the alarms of an App without the user's consent, should their removal
-not have been written; consents that cannot be read end nothing. So it does
-with those of an instance whose sign-out it stopped in, before any rings.
+account's directory, written before the system is told. On iOS neither it nor
+the user's consents are in the device's backup: a new phone starts with none.
+An alarm that rang for the last time leaves it; a repeating one goes on. How
+long one rings, and what becomes of one that is late, is each system's own. A
+client that starts drops the alarms of an App without the user's consent,
+should their removal not have been written; consents that cannot be read end
+nothing. So it does with those of an instance whose sign-out it stopped in,
+before any rings.
 
 An alarm at a time of day moves with the zone; one at a moment does not.
 Where that time has just passed in the new zone, one without weekdays rings,
@@ -153,3 +157,57 @@ Not covered:
 - Do Not Disturb silences alarms too when it is set to total silence, or to
   let no alarms through.
 - A maker's battery saver may stop the client as a force stop does.
+
+## iOS
+
+On iOS and iPadOS 26 and later the system rings the alarms (AlarmKit), with
+its own sound and screen; older versions offer none. It calls nobody as one
+rings, and draws Stop itself. The client gives it the title and an Open
+button, which ends the alarm and shows the App. The system names only Hatch,
+so the title starts with the App's: "Notes: Tea is ready".
+
+- iOS asks the user once, after the host's own question and only while the
+  App is on screen. `status` answers `unasked` until then, and `denied` with
+  `alarms-off` once they said no; the switch is in the Settings app, under
+  Hatch.
+- Each `set` gives the system a new alarm, and the one before it goes, unless
+  it rings: that one goes on until it is stopped or removed. Of one that is set
+  anew each time it rings, only the newest rings on.
+- Stop on a repeating alarm also starts the client in the background, which
+  compares (below): had the App set that alarm anew while it rang, the system
+  would ring the old one again at its next time (`StopAlarm`).
+- `at` is given as a moment, `time` as a time of day, which the system follows
+  into another zone, and tells the client only that the zone changed. Flown
+  west, one whose time has passed where it was set is still to come: while the
+  system has it waiting, it is not over.
+- Apple names no number for how many alarms an app may have; the Simulator
+  took 1000. Where the system takes no more, `set` answers `too_many`.
+- As the client starts or comes to the front, and whenever the system says
+  that its alarms, the permission or the zone changed, the client compares:
+  an alarm the system misses is set again, and one that is not in the
+  record goes.
+- Nothing says that an alarm was missed, and `list` answers from the time it
+  is now.
+- An App that is renamed has its alarms set again under the new name.
+- While there are alarms, the client's background refresh asks the instances
+  whether their Apps still may have them, every 4 hours at most
+  (`StandingSchedule`). iOS decides when it runs, if at all.
+
+What AlarmKit does with them, as seen in the iOS 27.2 Simulator. A real
+device has not been tried, nor how it sounds:
+
+- One rings on after the client's process ended, and until it is stopped: one
+  rang for 19 minutes. Open starts the client, but ends nothing by itself:
+  the client has to (`OpenAlarmApp`).
+- On a phone in use it is a banner with Open and Stop, over a locked one the
+  whole screen, with about 45 characters of the title. The side button stops
+  it there, and only locks a phone in use.
+- Of two that ring, the second shows once the first was stopped.
+- All that wait outlive a restart. One that comes due while the device is
+  off, or that rang as it went off, counts as ringing once it is on, but in
+  four of five restarts nothing showed it: it went on like that until it was
+  ended. Twice a later alarm was set after such a restart, and showed. The
+  client does not end such a ring: it cannot tell it from one that nobody
+  has heard yet.
+- A moment that has passed is refused. A time of day that has passed today is
+  taken for tomorrow.

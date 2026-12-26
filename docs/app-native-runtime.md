@@ -657,9 +657,9 @@ generic feature; no App ever needs a shell build of its own.
 - **Offering.** Each shell has the set of capabilities it implements: the
   native iOS client offers `background-task`
   ([background-tasks.md](background-tasks.md)), `media`
-  ([media.md](media.md)), and `widget` and
-  `live-activity` on iOS 17 and later
-  ([glance.md](glance.md#the-ios-client)); the native Android client offers
+  ([media.md](media.md)), `widget` and `live-activity`
+  on iOS 17 and later ([glance.md](glance.md#the-ios-client)), and `alarm` on
+  iOS 26 and later ([alarms.md](alarms.md#ios)); the native Android client offers
   `background-task`, `widget` and `live-activity`
   ([glance.md](glance.md#android)) and `alarm` ([alarms.md](alarms.md));
   Hatch for Mac offers `menu-bar` ([glance.md](glance.md#the-macos-menu-bar))
@@ -709,8 +709,8 @@ generic feature; no App ever needs a shell build of its own.
     again. A device that did not hear of the end before the App was granted
     it again knows of no end, and does not ask.
   - Every shell runs the cases of
-    `mobile/native/fixtures/native-consent/gate.json`. The Android client is
-    the first to ask, for [alarms](alarms.md). The user withdraws a consent
+    `mobile/native/fixtures/native-consent/gate.json`. The Android and
+    iOS clients ask for [alarms](alarms.md). The user withdraws a consent
     in Me, "App permissions"
     ([platform-ui-host.md](platform-ui-host.md), `consents.list`).
 
