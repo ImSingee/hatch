@@ -133,6 +133,21 @@ final class DownloadsTests: XCTestCase {
         XCTAssertEqual(held(downloads), ["made.txt": "hello"])
     }
 
+    /// WebKit starts no download before its check for fraudulent sites ends,
+    /// which a busy or offline device can draw out for minutes. The view shows
+    /// nothing but the instance, so it asks for no such check.
+    func testNoFileWaitsForACheckOfTheInstance() async throws {
+        let path = "/app/notes/embed/"
+        let instance = try await LoopbackInstance(answering: path, with: 200, body: "<p>Notes")
+        defer { instance.close() }
+        for scope in [WebSurface.Scope.app(target: path), .pages] {
+            let runner = try WebAppRunnerTests().runner(on: instance, opening: path, scope: scope)
+            defer { runner.stop() }
+            let web = try XCTUnwrap(runner.view as? WKWebView)
+            XCTAssertFalse(web.configuration.preferences.isFraudulentWebsiteWarningEnabled)
+        }
+    }
+
     /// A backend may take long to answer with its file, which WebKit takes
     /// for a page until then: the user sees that it is on its way, and can
     /// give it up.
@@ -389,6 +404,7 @@ final class DownloadsTests: XCTestCase {
         instance.hold(export)
         try await web.evaluateJavaScript("{const a = document.createElement('a'); a.href = '\(export)'; a.download = ''; a.click()}; true")
         try await waitUntil { !downloads.kept.isEmpty }
+        XCTAssertEqual(downloads.kept.count, 1)
         downloads.stopAll(from: instance.origin)
         XCTAssertTrue(downloads.kept.isEmpty)
         instance.release()
