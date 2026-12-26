@@ -195,8 +195,8 @@ interface AppSessionRunner {
     /** Ends it for good; the session's view goes with it. */
     fun stop()
 
-    /** The host's NSH theme, as `hatch.theme` sends it. */
-    fun theme(theme: Any)
+    /** The App's theme changed (`hatch.theme`). */
+    fun theme(theme: NativeTheme)
 
     /** Whether the user can see it, or the app went to the background. */
     fun visibilityChanged(visible: Boolean)
@@ -315,7 +315,14 @@ class AppSessions(
         const val SIGNED_OUT = "signed_out"
     }
 
-    private class Session(val id: String, val key: String, val runner: AppSessionRunner, val widget: Boolean) {
+    private class Session(
+        val id: String,
+        val key: String,
+        val runner: AppSessionRunner,
+        val widget: Boolean,
+        /** The App it runs; null for a page. */
+        val appId: String?,
+    ) {
         /** The user saw it, now or before. */
         var wasShown = false
     }
@@ -348,11 +355,8 @@ class AppSessions(
     private var revocations = 0
     private var refuses: suspend (RunningPackage) -> Boolean = { false }
 
-    /** The NSH theme every session gets. */
-    /** Read by native Apps' bridges off the main thread too (`hatch.theme.get`). */
-    @Volatile
-    var theme: Any? = null
-        private set
+    /** The themes its Apps start with ([PlatformEngineHost.themes]). */
+    var themes: EngineThemes? = null
 
     val sessionIds: Set<String>
         get() = sessions.keys.toSet()
@@ -388,7 +392,7 @@ class AppSessions(
                         .async {
                             starting += id
                             try {
-                                start(id, key, request.route, request.widget != null) { launcher.launch(request, it) }
+                                start(id, key, request.route, request.appId, request.widget != null) { launcher.launch(request, it) }
                             } finally {
                                 // Once it runs (counted as a session) or failed, in one turn.
                                 starting -= id
@@ -410,7 +414,7 @@ class AppSessions(
         if (stopped) return answer(AppOpenFailure.signedOut("Signed out."))
         val id = UUID.randomUUID().toString().lowercase()
         val key = "page\n$id"
-        val started = scope.async { start(id, key, route = "", widget = false) { launcher.launchPage(path, it) } }
+        val started = scope.async { start(id, key, route = "", appId = null, widget = false) { launcher.launchPage(path, it) } }
         opening[key] = started
         return answered(key, started)
     }
@@ -431,6 +435,7 @@ class AppSessions(
         id: String,
         key: String,
         route: String,
+        appId: String?,
         widget: Boolean,
         launch: suspend (AppSessionEvents) -> AppSessionRunner,
     ): Map<String, Any?> {
@@ -449,6 +454,7 @@ class AppSessions(
                 },
             )
         val before = revocations
+        val theme = appId?.let { themes?.current(it) }
         val runner =
             try {
                 launch(events)
@@ -476,14 +482,15 @@ class AppSessions(
             runner.stop()
             return answer(AppOpenFailure(AppOpenFailure.PACKAGE_UNAVAILABLE, "The App ended while it opened."))
         }
-        sessions[id] = Session(id, key, runner, widget)
+        sessions[id] = Session(id, key, runner, widget, appId)
         byKey[key] = id
         if (!widget) {
             for (victim in ledger.start(key, route, now())) {
                 byKey[victim]?.let { end(it, Reason.EVICTED) }
             }
         }
-        theme?.let(runner::theme)
+        // One read while it started: it may have been given the one before.
+        appId?.let { themes?.current(it) }?.takeIf { it != theme }?.let(runner::theme)
         runner.visibilityChanged(false)
         refreshVisibility()
         return embedded(id)
@@ -656,11 +663,15 @@ class AppSessions(
         }
     }
 
-    // Theme, visibility and background time
+    // Themes, visibility and background time
 
-    fun setTheme(theme: Any) {
-        this.theme = theme
-        for (session in sessions.values) session.runner.theme(theme)
+    /** The Apps that are drawn in a theme now. */
+    val nativeApps: Set<String>
+        get() = sessions.values.filter { it.runner.runningPackage != null }.mapNotNullTo(mutableSetOf()) { it.appId }
+
+    /** The theme of an App changed: its page and its widgets hear of it. */
+    fun themeChanged(appId: String, theme: NativeTheme) {
+        for (session in sessions.values) if (session.appId == appId) session.runner.theme(theme)
     }
 
     /** The app went to the background (false) or came back (true). */

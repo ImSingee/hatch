@@ -1,6 +1,8 @@
 package dev.hatch.shell
 
+import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.NativeConsentEntry
+import java.io.File
 import java.io.IOException
 import java.net.URI
 import kotlinx.coroutines.CancellationException
@@ -40,8 +42,11 @@ interface ShellServices {
     /** The language [languageChanged] gave last, for `hello`. */
     val language: String?
 
-    /** The running engine's theme was read: whether it is a dark one. */
-    fun themeRead(isDark: Boolean)
+    /**
+     * What the system's bars lie on, and what shows until the engine draws:
+     * the theme of the App that has the whole screen, else the user's own.
+     */
+    fun groundRead(ground: ThemeGround)
 
     /**
      * The App sessions of [origin] ended and its account signs out: what its
@@ -74,6 +79,8 @@ class PlatformEngineHost(
     private val scope: CoroutineScope,
     /** The app's announcements; null in a build without a central server. */
     private val announcements: AnnouncementFeed? = null,
+    /** Where the account's Apps keep what they save, on a signed-in engine; the themes they had last go there too. */
+    accountDirectory: File? = null,
 ) {
     /** A refused call: NSH rejects it with this message. */
     class Refusal(message: String) : Exception(message)
@@ -92,12 +99,6 @@ class PlatformEngineHost(
     /** The check of the session that is out, and the token it asks about. */
     private var checking: Pair<String, Job>? = null
 
-    /** The theme sent last, which read it came from, and the newest read. */
-    private var theme: Map<String, Any?>? = null
-    private var themeKept = 0
-    private var themeRead: Job? = null
-    private var themeReads = 0
-
     /**
      * The App sessions of a signed-in engine, which it opens with
      * `apps.open`; every one ends when the engine stops. Null for the picker,
@@ -105,6 +106,10 @@ class PlatformEngineHost(
      * answers that no App runs here.
      */
     var apps: AppSessions? = null
+        set(value) {
+            field = value
+            value?.themes = themes
+        }
 
     /** The optional capabilities this engine's host implements: push only with a provider, announcements only with a central server. */
     val implemented: Set<Capability> = implemented(push = services.push != null, announcements = announcements != null)
@@ -113,6 +118,21 @@ class PlatformEngineHost(
     val handled: List<HostCall> = handled(role, implemented)
 
     private val origin: String? = (role as? Role.SignedIn)?.origin
+
+    /** The themes of a signed-in engine and its Apps. */
+    val themes: EngineThemes? =
+        origin?.let { origin ->
+            EngineThemes(
+                origin,
+                client,
+                accountDirectory,
+                scope,
+                token = { instances.session(origin)?.first },
+                ownRead = { events.send(HostEvent.Theme.wire, mapOf("theme" to it.nsh)) },
+                appChanged = { appId, theme -> apps?.themeChanged(appId, theme) },
+                groundRead = services::groundRead,
+            )
+        }
 
     /**
      * Ends the engine's part: nothing it asked for afterwards runs. A
@@ -123,14 +143,14 @@ class PlatformEngineHost(
     fun stop(keepSignIn: Boolean = false) {
         if (running) announcements?.engineStopped()
         running = false
-        themeRead?.cancel()
+        themes?.stop()
         apps?.endAll(AppSessions.Reason.SIGNED_OUT)
         if (role == Role.Picker && !keepSignIn) instances.cancelSignIn()
     }
 
-    /** Starts reading the instance's theme, before the engine asks for it. */
+    /** Starts reading the user's theme, before the engine asks for it. */
     fun start() {
-        refreshTheme()
+        refreshThemes()
     }
 
     // Calls
@@ -178,7 +198,11 @@ class PlatformEngineHost(
             HostCall.SessionSignOut -> signOut()
             HostCall.UrlOpen -> mapOf("opened" to open(input))
             HostCall.ThemeChanged -> {
-                refreshTheme()
+                themes?.refresh(apps?.nativeApps.orEmpty(), always = true)
+                null
+            }
+            HostCall.ThemeShown -> {
+                themes?.shows((input["appId"] as? String)?.takeIf(AppScope::isAppId))
                 null
             }
             HostCall.LanguageChanged -> {
@@ -212,10 +236,7 @@ class PlatformEngineHost(
                 instances.cancelSignIn(text(input, "attemptId"))
                 null
             }
-            HostCall.ThemeGet -> {
-                themeRead?.join()
-                mapOf("ok" to true, "theme" to theme)
-            }
+            HostCall.ThemeGet -> mapOf("ok" to true, "theme" to themes?.ownTheme()?.nsh)
             // The platform UI draws its own title and keeps its own route.
             HostCall.NavSetTitle, HostCall.NavSetRoute -> mapOf("ok" to true)
             // The flat envelope every App host call answers with (`docs/app-native-runtime.md`).
@@ -380,34 +401,15 @@ class PlatformEngineHost(
         return services.open(text, inApp)
     }
 
-    // Theme
+    // Themes
 
     /**
-     * Reads the user's theme again, and keeps and sends it unless a read
-     * begun after it was kept. A read that brings none ends with the ones
-     * before it: who waits for the newest gets what they bring.
+     * Reads the user's theme and that of each App that runs again: this
+     * device hears of no change made elsewhere. What changed is sent to what
+     * is drawn in it.
      */
-    fun refreshTheme() {
-        val origin = origin ?: return
-        if (!running) return
-        val token = instances.session(origin)?.first ?: return
-        themeReads += 1
-        val read = themeReads
-        val previous = themeRead
-        themeRead =
-            scope.launch(CallScope.none) {
-                val fetched = client.theme(origin, token)
-                if (fetched == null) {
-                    previous?.join()
-                    return@launch
-                }
-                if (!running || read < themeKept) return@launch
-                themeKept = read
-                theme = fetched.nsh
-                events.send(HostEvent.Theme.wire, mapOf("theme" to fetched.nsh))
-                apps?.setTheme(fetched.nsh)
-                services.themeRead(fetched.isDark)
-            }
+    fun refreshThemes() {
+        if (running) themes?.refresh(apps?.nativeApps.orEmpty(), always = false)
     }
 
     // From the host
@@ -461,6 +463,7 @@ class PlatformEngineHost(
                 Capability.Widgets,
                 Capability.SessionSignOut,
                 Capability.Theme,
+                Capability.AppThemes,
                 Capability.Language,
                 Capability.Licenses,
                 Capability.Consents,

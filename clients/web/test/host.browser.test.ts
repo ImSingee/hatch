@@ -156,6 +156,7 @@ test('answers the calls its capabilities promise and refuses the rest', () => {
     language: [HOST_CALLS.languageChanged],
     links: [],
     theme: ['hatch.theme.get', HOST_CALLS.themeChanged],
+    appThemes: [HOST_CALLS.themeShown],
     widgets: [HOST_CALLS.widgetsUnits, HOST_CALLS.widgetsRefresh],
   };
   expect([...capabilities].sort()).toEqual([...CAPABILITIES].sort());
@@ -822,17 +823,43 @@ test('running Apps read the theme again when it changed', async () => {
     expect(playerOf('native-t')?.surfacePort).toBeTruthy(),
   );
   expect(await host.call('hatch.theme.get', {})).toEqual(THEME);
+  const told = () => {
+    const last = playerOf('native-t')?.received.at(-1);
+    return last?.type === 'theme' ? String(last.themeKey) : '';
+  };
   answers['/api/theme/native'] = json({ ...THEME, key: 'k2' });
   await host.call(HOST_CALLS.themeChanged, {});
   expect(events('hatch.theme')).toMatchObject([{ key: 'k2' }]);
-  await vi.waitFor(() =>
-    expect(playerOf('native-t')?.received.at(-1)).toMatchObject({
-      type: 'theme',
-      themeKey: 'k2',
-    }),
-  );
+  await vi.waitFor(() => expect(told()).toContain('k2'));
+  // The theme of one App: the user's stays, and the App reads its own again.
+  const before = told();
+  await host.call(HOST_CALLS.themeChanged, {});
+  await vi.waitFor(() => expect(told()).not.toBe(before));
   playerOf('native-t')?.surfacePort.postMessage({ type: 'started' });
   await opening;
+});
+
+test('the browser draws around the App that has the whole page', async () => {
+  const drawn = () => [
+    document.documentElement.style.colorScheme,
+    document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+      ?.content,
+  ];
+  const paper = (background: string) =>
+    json({
+      appearance: 'light',
+      key: background,
+      theme: { cssVars: { light: { background } } },
+    });
+  await host.call('hatch.theme.get', {});
+  answers['/api/theme/native?app=a1'] = paper('#fdf6e3');
+  await host.call(HOST_CALLS.themeShown, { appId: 'a1' });
+  expect(drawn()).toEqual(['light', '#fdf6e3']);
+  answers['/api/theme/native?app=a1'] = paper('#ffffff');
+  await host.call(HOST_CALLS.themeChanged, null);
+  expect(drawn()).toEqual(['light', '#ffffff']);
+  await host.call(HOST_CALLS.themeShown, { appId: null });
+  expect(drawn()).toEqual(['dark', '#101010']);
 });
 
 test('opens only what is safe to open', () => {

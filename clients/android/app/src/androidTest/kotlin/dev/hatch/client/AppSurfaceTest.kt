@@ -9,6 +9,7 @@ import dev.hatch.shell.AppSessionEvents
 import dev.hatch.shell.AppSessionLauncher
 import dev.hatch.shell.AppSessionRunner
 import dev.hatch.shell.AppSessions
+import dev.hatch.shell.NativeTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.coroutines.MainScope
@@ -22,7 +23,7 @@ class AppSurfaceTest {
     private class Shown(override val view: View) : ShownRunner {
         override fun stop() {}
 
-        override fun theme(theme: Any) {}
+        override fun theme(theme: NativeTheme) {}
 
         override fun visibilityChanged(visible: Boolean) {}
 

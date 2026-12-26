@@ -29,8 +29,10 @@ import dev.hatch.app.core.cancelledBy
 import dev.hatch.shell.BackgroundTaskRequest
 import dev.hatch.shell.BackgroundTaskResult
 import dev.hatch.shell.HostContract
+import dev.hatch.shell.NativeTheme
 import dev.hatch.shell.OpenAppTask
 import dev.hatch.shell.RunningPackage
+import dev.hatch.shell.ThemeGround
 import dev.hatch.shell.WidgetReport
 import dev.hatch.shell.WidgetUnits
 import dev.hatch.shell.hostCallExecutor
@@ -70,10 +72,12 @@ class NativeAppRunner(
     accountDirectory: File,
     cacheRoot: File,
     private val shell: Shell,
+    /** What shows until the App draws. */
+    ground: ThemeGround,
 ) : ShownRunner {
     /** What the App's calls change outside it; called off the main thread. */
     class Shell(
-        /** The NSH theme (JSON text) native Apps read (`hatch.theme.get`). */
+        /** The App's theme as NSH reads it (JSON text, `hatch.theme.get`); may wait for its first read. Off the main thread. */
         val themeJson: () -> String?,
         /** The instance refused the session's token; on the main thread. */
         val unauthorized: () -> Unit,
@@ -102,6 +106,9 @@ class NativeAppRunner(
     private val engine = NshView(activity)
     override val view: View
         get() = engine
+
+    /** Behind what the App draws; a widget's card is the platform UI's. */
+    private fun draw(ground: ThemeGround) = engine.setBackgroundColor(ground.argb)
 
     private val main = Handler(Looper.getMainLooper())
 
@@ -195,7 +202,7 @@ class NativeAppRunner(
                     }
                 }
             }
-            if (widget != null) handleWidgetPosts()
+            if (widget == null) draw(ground) else handleWidgetPosts()
             engine.runPackage(pkg)
         } catch (error: Exception) {
             engine.destroy()
@@ -282,8 +289,10 @@ class NativeAppRunner(
         capabilities.shutdown()
     }
 
-    override fun theme(theme: Any) {
-        if (token != null) engine.send(HostEvents.THEME, mapOf("theme" to theme))
+    override fun theme(theme: NativeTheme) {
+        if (token == null) return
+        engine.send(HostEvents.THEME, mapOf("theme" to theme.nsh))
+        if (widget == null) draw(theme.ground)
     }
 
     override fun visibilityChanged(visible: Boolean) {

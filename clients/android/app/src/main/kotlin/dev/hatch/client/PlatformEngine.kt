@@ -16,6 +16,7 @@ import dev.hatch.shell.AppSessions
 import dev.hatch.shell.EngineEvents
 import dev.hatch.shell.HostEvent
 import dev.hatch.shell.HostContract
+import dev.hatch.shell.HostUser
 import dev.hatch.shell.InstanceKeys
 import dev.hatch.shell.OpenedPackage
 import dev.hatch.shell.PackageStore
@@ -145,7 +146,17 @@ class NshStore(directory: File) : PackageStore {
 class PlatformEngine(private val activity: ShellActivity, role: Role, private val shell: Shell) : EngineEvents {
     val view = NshView(activity)
     val host =
-        PlatformEngineHost(role, shell.instances, shell.client, this, shell, BuildConfig.VERSION_NAME, shell.scope, shell.announcements)
+        PlatformEngineHost(
+            role,
+            shell.instances,
+            shell.client,
+            this,
+            shell,
+            BuildConfig.VERSION_NAME,
+            shell.scope,
+            shell.announcements,
+            (role as? Role.SignedIn)?.let { (origin) -> shell.instances.session(origin)?.let { (_, user) -> accountDirectory(origin, user) } },
+        )
 
     val role: Role
         get() = host.role
@@ -159,6 +170,10 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
 
     /** What the engine's App sessions run in: everything under way ends with the engine. */
     private val appScope = CoroutineScope(shell.scope.coroutineContext + SupervisorJob(shell.scope.coroutineContext[Job]))
+
+    /** Where [user]'s Apps on an instance keep what they save. */
+    private fun accountDirectory(origin: String, user: HostUser) =
+        AppStorage.accountDirectory(BuiltInPlatformUi.apps(activity, origin), AppStorage.accountKey(user.id))
 
     /** The App sessions of a signed-in engine (`apps.open`), and what starts them. */
     var apps: AppSessions? = null
@@ -221,7 +236,6 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
     private fun setUpApps() {
         val origin = (role as? Role.SignedIn)?.origin ?: return
         val (token, user) = shell.instances.session(origin) ?: return
-        val apps = BuiltInPlatformUi.apps(activity, origin)
         val account = DeviceAccount(origin, user.id)
         val launcher =
             AppLauncher(
@@ -231,7 +245,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                 shell.transport,
                 shell.network,
                 shell.appPackages(origin),
-                AppStorage.accountDirectory(apps, AppStorage.accountKey(user.id)),
+                accountDirectory(origin, user),
                 BuiltInPlatformUi.appsCache(activity, origin),
                 unauthorized = { shell.appsUnauthorized(origin, token) },
                 openLink = { shell.openUrl(it) },
@@ -262,7 +276,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                 send = ::send,
                 now = SystemClock::elapsedRealtime,
             )
-        launcher.sessions = sessions
+        launcher.themes = host.themes
         sessions.setAppActive(shell.inForeground)
         view.registerComponent(AppSurfaceComponent.NAME) { context -> AppSurfaceComponent(context.context, sessions) }
         host.apps = sessions

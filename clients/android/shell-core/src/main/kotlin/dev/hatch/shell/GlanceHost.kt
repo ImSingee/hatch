@@ -361,6 +361,8 @@ class GlanceHost(
         val apps: Map<String, GlanceApp>
         var surface: GlanceSurface? = null
         var themeRead = false
+        // Kept for an App whose theme does not read.
+        var appSurfaces = line.state?.appSurfaces.orEmpty()
         var complete = true
         // The connection failed: nothing more is asked, and what was read so far counts.
         var stopped = false
@@ -419,11 +421,19 @@ class GlanceHost(
                     found[app.id] = Found.Unknown
                 }
             }
-            val drawn = line.state?.placements?.isNotEmpty() == true || found.values.any { (it as? Found.Known)?.activities?.isNotEmpty() == true }
-            if (drawn && !stopped) {
+            val drawn =
+                line.state?.placements?.values.orEmpty().mapTo(mutableSetOf()) { it.appId } +
+                    found.filterValues { (it as? Found.Known)?.activities?.isNotEmpty() == true }.keys
+            if (drawn.isNotEmpty() && !stopped) {
                 try {
                     surface = source.theme()
                     themeRead = true
+                    val themed = source.themedApps() intersect drawn
+                    appSurfaces = appSurfaces.filterKeys(themed::contains)
+                    for (appId in themed) {
+                        val given = source.theme(appId)
+                        appSurfaces = if (given == null) appSurfaces - appId else appSurfaces + (appId to given)
+                    }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (error: Exception) {
@@ -448,7 +458,7 @@ class GlanceHost(
             // An App that was not asked, or did not answer, was not withdrawn. One that is not live was not asked either.
             if (known == null || (known is Found.Known && GlanceCapability.WIDGET !in known.held)) line.withdrawn[appId] = ended
         }
-        change(origin) { kept -> (kept.takeIf { it.user == user.id } ?: GlanceState(origin, user.id)).with(apps, found, declared, if (themeRead) surface else kept.surface) }
+        change(origin) { kept -> (kept.takeIf { it.user == user.id } ?: GlanceState(origin, user.id)).with(apps, found, declared, if (themeRead) surface else kept.surface, appSurfaces) }
         try {
             save(origin)
         } catch (error: IOException) {
@@ -468,6 +478,7 @@ class GlanceHost(
         found: Map<String, Found>,
         declared: Map<String, GlanceState.Declared>,
         surface: GlanceSurface?,
+        appSurfaces: Map<String, GlanceSurface>,
     ): GlanceState {
         val contents = mutableMapOf<String, GlanceAppContent>()
         val refused = mutableSetOf<String>()
@@ -522,6 +533,7 @@ class GlanceHost(
             activityApps = holders,
             declared = declared,
             surface = surface,
+            appSurfaces = appSurfaces,
         )
     }
 
@@ -585,9 +597,9 @@ class GlanceHost(
                 continue
             }
             // Up again too after a restart of the device, which drops every notification.
-            if (old == notification && before.surface == after.surface && id in up) continue
+            if (old == notification && before.surfaceOf(old.appId) == after.surfaceOf(old.appId) && id in up) continue
             // Sounds for one that starts, not for one that was over before this device heard of it.
-            system.show(origin, notification, after.surface, alert = old == null && notification.activity.active)
+            system.show(origin, notification, after.surfaceOf(notification.appId), alert = old == null && notification.activity.active)
         }
         publish()
     }
@@ -618,7 +630,7 @@ class GlanceHost(
                         user == null -> GlanceWidgetView.SignedOut(state.origin)
                         at.appId in state.refused -> GlanceWidgetView.Refused
                         app == null || document == null -> GlanceWidgetView.Empty(state.origin, app?.slug ?: "", app?.name ?: "")
-                        else -> GlanceWidgetView.Shown(state.origin, state.user, at.appId, app.slug, app.name, at.widgetId, document, state.surface)
+                        else -> GlanceWidgetView.Shown(state.origin, state.user, at.appId, app.slug, app.name, at.widgetId, document, state.surfaceOf(at.appId))
                     }
             }
         }

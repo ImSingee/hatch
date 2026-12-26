@@ -16,13 +16,15 @@ import dev.hatch.shell.AppPackages
 import dev.hatch.shell.AppSessionEvents
 import dev.hatch.shell.AppSessionLauncher
 import dev.hatch.shell.AppSessionRunner
-import dev.hatch.shell.AppSessions
+import dev.hatch.shell.EngineThemes
 import dev.hatch.shell.InstanceAppSource
+import dev.hatch.shell.ThemeGround
 import dev.hatch.shell.WebHandoff
 import dev.hatch.shell.WebSurface
 import java.io.File
 import java.util.concurrent.Executor
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runBlocking
@@ -61,8 +63,8 @@ class AppLauncher(
 ) : AppSessionLauncher {
     private val source = InstanceAppSource(origin, token, transport, network)
 
-    /** The sessions this launcher starts runners for: native Apps read their theme. */
-    var sessions: AppSessions? = null
+    /** The themes its native Apps are drawn in. */
+    var themes: EngineThemes? = null
 
     /** The user's background minutes (`GetDeskPreferences`), null without an answer. */
     suspend fun backgroundMinutes(): Int? = source.backgroundMinutes()
@@ -117,6 +119,8 @@ class AppLauncher(
     }
 
     private suspend fun native(appId: String, app: AppDescription, route: String, widget: WidgetSurface?, events: AppSessionEvents): AppSessionRunner {
+        // Read while the package is checked.
+        themes?.startsApp(appId)
         val opened = packages.open(appId, app, source)
         val pkg = opened.pkg.handle as? NshPackage
         if (pkg == null) {
@@ -133,7 +137,7 @@ class AppLauncher(
         }
         val shell =
             NativeAppRunner.Shell(
-                themeJson = { sessions?.theme?.let { Json.stringify(it) } },
+                themeJson = { runBlocking(Dispatchers.Main) { themes?.theme(appId) }?.let { Json.stringify(it.nsh) } },
                 unauthorized = unauthorized,
                 // Off the main thread, on the bridge's own call.
                 describe = { runCatching { runBlocking { source.describe(appId) } }.getOrNull() },
@@ -143,7 +147,7 @@ class AppLauncher(
                 device = device(opened.app.slug),
             )
         return try {
-            NativeAppRunner(activity, pkg, opened.running, opened.app, route, widget, origin, token, transport, accountDirectory, cacheRoot, shell)
+            NativeAppRunner(activity, pkg, opened.running, opened.app, route, widget, origin, token, transport, accountDirectory, cacheRoot, shell, themes?.ground(appId) ?: ThemeGround.BUILT_IN)
         } catch (failure: AppOpenFailure) {
             pkg.close()
             throw failure

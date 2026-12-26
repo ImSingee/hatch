@@ -50,6 +50,7 @@ import dev.hatch.shell.RunningPackage
 import dev.hatch.shell.ShellServices
 import dev.hatch.shell.SystemClock
 import dev.hatch.shell.TaskEngine
+import dev.hatch.shell.ThemeGround
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -513,8 +514,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         schedule = null
         engine?.stop(keepSignIn)
         engine = null
-        // The next engine is light until it read a dark theme.
-        screen?.setDark(false)
+        // The next engine lies on the built-in theme until it read one.
+        screen?.show(ThemeGround.BUILT_IN)
     }
 
     private fun run(role: Role, screen: ShellActivity, choice: PlatformUiChoice) {
@@ -597,12 +598,12 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         if (back) schedule?.now()
     }
 
-    /** The app is back in front: the session may have ended meanwhile, and the theme may have changed. */
+    /** The app is back in front: the session may have ended meanwhile, and the themes may have changed. */
     private fun enteredForeground() {
         schedule?.now()
         engine?.appActive(true)
         val host = engine?.host ?: return
-        host.refreshTheme()
+        host.refreshThemes()
         scope.launch { host.checkSession() }
     }
 
@@ -731,8 +732,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         HostText.language = language
     }
 
-    override fun themeRead(isDark: Boolean) {
-        screen?.setDark(isDark)
+    override fun groundRead(ground: ThemeGround) {
+        screen?.show(ground)
     }
 
     override suspend fun appsSignedOut(origin: String) {

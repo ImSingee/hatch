@@ -68,11 +68,19 @@ class GlanceHostTest {
 
         override suspend fun activities(appId: String) = answer("activities", appId) { activities[appId].orEmpty() }
 
-        override suspend fun theme(): GlanceSurface? = answer("theme", null) { null }
+        override suspend fun theme(): GlanceSurface? = answer("theme", null) { theme }
+
+        var theme: GlanceSurface? = null
+        val appThemes = mutableMapOf<String, GlanceSurface?>()
+
+        override suspend fun themedApps(): Set<String> = answer("themed", null) { appThemes.keys.toSet() }
+
+        override suspend fun theme(appId: String): GlanceSurface? = answer("theme", appId) { appThemes[appId] }
     }
 
     private class System : GlanceSystem {
         val up = mutableMapOf<String, GlanceNotification>()
+        val surfaces = mutableMapOf<String, GlanceSurface?>()
         val alerts = mutableListOf<String>()
         var placed = emptySet<Int>()
         var changed = emptySet<Int>()
@@ -86,6 +94,7 @@ class GlanceHostTest {
 
         override fun show(origin: String, notification: GlanceNotification, surface: GlanceSurface?, alert: Boolean) {
             up[notification.activity.id] = notification
+            surfaces[notification.activity.id] = surface
             if (alert) alerts += notification.activity.id
         }
 
@@ -136,6 +145,40 @@ class GlanceHostTest {
         instance.app("water", "widget", "live-activity")
         instance.widgets["water"] = listOf(GlanceWidget("today", document("5 of 8")))
         instance.activities["water"] = listOf(activity("01A"))
+    }
+
+    /** An App with a theme of its own is drawn in it, its Live Activity too; one that does not read keeps the last. */
+    @Test
+    fun `a glance is drawn in the theme of its App`() = runTest {
+        fun surface(card: String) = GlanceSurface(dark = false, card, emptyMap())
+        widgetApp()
+        instance.app("notes", "live-activity")
+        instance.activities["notes"] = listOf(activity("01B"))
+        instance.theme = surface("#FFFFFF")
+        instance.appThemes += mapOf("water" to surface("#101418"), "unseen" to surface("#222222"))
+        val host = host()
+        host.placeFirst()
+        fun card() = assertIs<GlanceWidgetView.Shown>(host.views.value[7]).surface?.card
+        assertEquals("#101418", card())
+        assertEquals(mapOf("01A" to "#101418", "01B" to "#FFFFFF"), system.surfaces.mapValues { it.value?.card })
+        assertTrue("theme unseen" !in instance.asked)
+
+        instance.appThemes["water"] = surface("#FDF6E3")
+        instance.failures["theme water"] = IOException("The network is down.")
+        assertEquals(GlanceSync.Incomplete, host.sync(ORIGIN))
+        assertEquals("#101418", card())
+        instance.failures.clear()
+        host.sync(ORIGIN)
+        assertEquals("#FDF6E3", card())
+        assertEquals("#FDF6E3", system.surfaces["01A"]?.card)
+        // Another process reads the same from its file.
+        val next = host()
+        next.loaded()
+        assertEquals("#FDF6E3", assertIs<GlanceWidgetView.Shown>(next.views.value[7]).surface?.card)
+
+        instance.appThemes.clear()
+        host.sync(ORIGIN)
+        assertEquals("#FFFFFF", card())
     }
 
     /** Everything the instance's file holds, as text: what an App sent must not be in it once it was cleared. */

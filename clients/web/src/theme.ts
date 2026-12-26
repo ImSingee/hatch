@@ -1,8 +1,9 @@
 /**
  * The user's theme, from `/api/theme/native`: for the platform UI
- * (`hatch.theme.get` and the `hatch.theme` event), the native Apps in its
- * frames, which read it again when its key changes, and what the browser
- * draws around the page.
+ * (`hatch.theme.get` and the `hatch.theme` event) and what the browser draws
+ * around the page, which goes with the App that has the whole of it. The
+ * native Apps in the frames read their own: they only hear that one may have
+ * changed.
  */
 import type { SurfaceTheme } from './links/link';
 
@@ -42,8 +43,10 @@ function drawAround({ appearance, theme }: NativeTheme): void {
 export type HostTheme = {
   /** Reads it for the UI's first screen. */
   get(): Promise<unknown>;
-  /** The user picked another. */
+  /** The user picked another, for everything or for one App. */
   changed(): Promise<void>;
+  /** The App that has the whole page, or none. */
+  shown(appId: string | null): Promise<void>;
   surface(): SurfaceTheme;
 };
 
@@ -53,23 +56,49 @@ export function createTheme(options: {
 }): HostTheme {
   let latest: NativeTheme | undefined;
   let reads = 0;
+  /** An App's theme may change while the user's does not. */
+  let changes = 0;
+  let front: string | null = null;
+  let frontReads = 0;
+  const frontThemes = new Map<string, NativeTheme>();
   const surface = (): SurfaceTheme => ({
     accent: storedAccent(),
-    ...(latest ? { themeKey: latest.key } : {}),
+    ...(latest ? { themeKey: `${latest.key}-${changes}` } : {}),
   });
+  const ask = async (appId?: string) => {
+    const query = appId ? `?app=${encodeURIComponent(appId)}` : '';
+    const response = await fetch(`/api/theme/native${query}`, {
+      cache: 'no-store',
+    });
+    if (!response.ok)
+      throw new Error(`The theme did not arrive (HTTP ${response.status}).`);
+    return (await response.json()) as NativeTheme;
+  };
+  /** What the browser draws around the page, as far as it is known. */
+  const redraw = () => {
+    const theme = (front && frontThemes.get(front)) || latest;
+    if (theme) drawAround(theme);
+  };
+  const readFront = async () => {
+    if (!front) return;
+    const appId = front;
+    const at = ++frontReads;
+    // Without an answer it stays as it is.
+    const theme = await ask(appId).catch(() => undefined);
+    if (!theme || at !== frontReads) return;
+    frontThemes.set(appId, theme);
+    redraw();
+  };
   /** The theme, and whether no later read has overtaken this one: then it is
    * that one's theme, once it has arrived. */
   const read = async () => {
     const at = ++reads;
-    const response = await fetch('/api/theme/native', { cache: 'no-store' });
-    if (!response.ok)
-      throw new Error(`The theme did not arrive (HTTP ${response.status}).`);
-    const theme = (await response.json()) as NativeTheme;
+    const theme = await ask();
     const newest = at === reads;
     if (newest) {
       const changed = latest?.key !== theme.key;
       latest = theme;
-      drawAround(theme);
+      redraw();
       if (changed) options.onSurface(surface());
     }
     return { theme: newest ? theme : (latest ?? theme), newest };
@@ -77,8 +106,15 @@ export function createTheme(options: {
   return {
     get: async () => (await read()).theme,
     async changed() {
-      const { theme, newest } = await read();
+      changes += 1;
+      options.onSurface(surface());
+      const [{ theme, newest }] = await Promise.all([read(), readFront()]);
       if (newest) options.send(theme);
+    },
+    async shown(appId) {
+      front = appId;
+      redraw();
+      await readFront();
     },
     surface,
   };

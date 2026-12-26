@@ -62,6 +62,7 @@ object HostContract {
             Capability.Push,
             Capability.NotificationsDeleted,
             Capability.Theme,
+            Capability.AppThemes,
             Capability.CameraCapture,
             Capability.Links,
             Capability.Downloads,
@@ -93,6 +94,8 @@ enum class Capability(val wire: String) {
     NotificationsDeleted("notifications.deleted"),
     SessionSignOut("session.signOut"),
     Theme("theme"),
+    /** Every App has the theme its user gave it, and the platform UI says which App has the whole screen (`theme.shown`). */
+    AppThemes("appThemes"),
     Language("language"),
     Licenses("licenses"),
     /** 1.17: what the device's user allowed the Apps ([NativeStanding]). */
@@ -139,6 +142,7 @@ enum class HostCall(val wire: String, val capability: Capability?) {
     NotificationsDeleted("hatch.host.notifications.deleted", Capability.NotificationsDeleted),
     SessionSignOut("hatch.host.session.signOut", Capability.SessionSignOut),
     ThemeChanged("hatch.host.theme.changed", Capability.Theme),
+    ThemeShown("hatch.host.theme.shown", Capability.AppThemes),
     LanguageChanged("hatch.host.language.changed", Capability.Language),
     LicensesShow("hatch.host.licenses.show", Capability.Licenses),
     ConsentsList("hatch.host.consents.list", Capability.Consents),
