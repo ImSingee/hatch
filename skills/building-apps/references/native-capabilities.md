@@ -49,10 +49,10 @@ app: {
   asks: the declaration does nothing until the capability is granted.
 - Hatch's native iOS app offers `background-task`; on iOS 17 and later also
   `widget` and `live-activity`, and on iOS 26 and later `alarm`. Its Android
-  app offers `background-task`, `widget`, `live-activity` and `alarm`, and
-  Hatch for Mac offers `menu-bar` and `fullscreen` ([below](#full-screen)). No
-  shell offers any other capability yet. Declare one only when the user asks
-  for it, and build the App so it works without it (below).
+  app offers `background-task`, `widget`, `live-activity`, `alarm` and
+  `fullscreen` ([below](#full-screen)), and Hatch for Mac offers `menu-bar`
+  and `fullscreen`. No shell offers any other capability yet. Declare one only
+  when the user asks for it, and build the App so it works without it (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
   [Home-screen widgets, Live Activities and the menu bar](glance.md).
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
@@ -166,7 +166,9 @@ async function present() {
 
 - Call `enter()` as the user presses something. It fails with `needs_touch`
   more than five seconds after their last touch, or when they left full
-  screen and touched nothing since: never go back in from `onChange`. It
+  screen and touched nothing since: never go back in from `onChange`. While
+  a screen reader runs no touch is needed, except in the five seconds after
+  the App left full screen. It
   fails with `not_in_front` while the App is not on screen or a dialog of the
   system is open, on a phone any dialog (close the App's own first), and with
   `failed` when the system does not make the change.

@@ -167,6 +167,27 @@ class PlatformEngineHostTest {
     }
 
     /**
+     * An App in full screen lies over a UI that knows what that means: an
+     * older one would mark what arrives under the App as read.
+     */
+    @Test
+    fun anAppCoversOnlyAUiThatKnowsIt() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        assertFalse(engine.mayBeCovered, "before hello")
+        for ((minor, may) in listOf(19 to false, 20 to true)) {
+            engine.answer(HostCall.Hello, mapOf("contract" to mapOf("major" to 1, "minor" to minor)))
+            assertEquals(may, engine.mayBeCovered, "minor $minor")
+        }
+        events.sent.clear()
+        engine.covered(true)
+        engine.covered(false)
+        engine.stop()
+        engine.covered(true)
+        assertEquals(listOf(true, false).map { "hatch.host.covered" to mapOf("covered" to it) }, events.sent.toList())
+    }
+
+    /**
      * A build without a central server lists no `announcements`; one with it
      * lists them to the picker too and tells every engine that reads them,
      * at its `hello`, what to show.

@@ -8,6 +8,9 @@ package dev.hatch.shell
 object HostContract {
     const val MAJOR = 1
 
+    /** The first minor whose UI knows that an App may cover it (`hatch.host.covered`). */
+    const val COVERED_MINOR = 20
+
     /** The longest route `apps.navigate` carries: the platform UI drops the event with a longer one. */
     const val APPS_NAVIGATE_MAX_ROUTE = 2048
 
@@ -186,6 +189,8 @@ enum class HostEvent(val wire: String) {
     AnnouncementsChanged("hatch.host.announcements.changed"),
     /** What the user chose outside the engine ([Capability.Commands]). */
     Command("hatch.host.command"),
+    /** An App fills the screen over the UI, or no longer does. */
+    Covered("hatch.host.covered"),
     /** `@hatch/ui`'s theme event, as every App gets it. */
     Theme("hatch.theme"),
 }

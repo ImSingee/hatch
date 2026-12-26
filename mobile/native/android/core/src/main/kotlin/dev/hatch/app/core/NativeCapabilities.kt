@@ -136,7 +136,7 @@ interface NativeCapabilityHandler {
     val withoutConsent: Set<String>
         get() = emptySet()
 
-    /** Answers `method` with `args` for the App in `scope`; blocks like every bridge call. */
+    /** Answers `method` with `args` for the App in `scope`: `ok` with what the SDK reads, or [HostBridge.refuse]. Blocks like every bridge call. */
     fun call(method: String, args: Map<*, *>, scope: AppScope): Map<String, Any?>
 }
 

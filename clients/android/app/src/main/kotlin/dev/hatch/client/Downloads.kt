@@ -48,6 +48,9 @@ class Downloads(
         /** Whether the user sees and uses it: only then something shows over it. */
         val canShow: Boolean
 
+        /** A dialog is about to show: nothing may fill the screen under it. */
+        fun clear() {}
+
         /** Asks the user, with the system's picker, where a file goes; the answer comes to [picked]. False when the device has none. */
         fun saveFile(name: String, type: String): Boolean
     }
@@ -333,7 +336,9 @@ class Downloads(
 
     private fun showProgress() {
         if (!slow || running.none { !it.hidden } || progress != null) return
-        val activity = screen()?.takeIf { it.canShow }?.activity ?: return
+        val screen = screen()?.takeIf { it.canShow } ?: return
+        val activity = screen.activity
+        screen.clear()
         progress =
             AlertDialog.Builder(activity)
                 .setTitle(HostText.get(activity, R.string.downloading))

@@ -82,7 +82,7 @@ class PlatformEngineHost(
 
     /**
      * The contract minor the UI said in `hello`, null before it and for one that said none: what a UI older than this
-     * host does not know is held back by it ("Contract version"). Nothing is yet.
+     * host does not know is held back by it ("Contract version"), see [mayBeCovered].
      */
     var uiMinor: Int? = null
         private set
@@ -303,6 +303,19 @@ class PlatformEngineHost(
     fun foldsRead(regions: List<WindowFolds.Region>) {
         if (!running) return
         folds.read(regions)?.let { events.send(HostEvent.WindowChanged.wire, it) }
+    }
+
+    /**
+     * Whether an App may fill the screen over this engine's UI. An older one
+     * would mark what arrives under the App as read, so with it Apps are
+     * offered no full screen.
+     */
+    val mayBeCovered: Boolean
+        get() = (uiMinor ?: 0) >= HostContract.COVERED_MINOR
+
+    /** An App lies over the UI now, or no longer does: `covered`. */
+    fun covered(covered: Boolean) {
+        if (running) events.send(HostEvent.Covered.wire, mapOf("covered" to covered))
     }
 
     /** The announcements to show changed: `announcements.changed`. */
