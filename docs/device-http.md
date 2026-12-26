@@ -161,7 +161,8 @@ When the disk refuses what ends a consent, the consent and the key are over
 until Hatch restarts, and gone for good with the next write that works. Until
 then the App stays in "App permissions", which says that it failed.
 
-A question open as the grant ends goes away, and a yes to it is none.
+A question open as the grant ends goes away, and a yes to it is none, also when
+the grant is back by then.
 
 A device that was offline while a grant ended and was given again knows of
 neither.

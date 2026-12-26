@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::apps::consent::Answer as Said;
+use crate::apps::device_http::check::Access;
 use crate::apps::device_http::keys;
 use crate::test_server::Gate;
 use crate::trust::tests::Keys;
@@ -291,6 +292,33 @@ fn a_question_ends_with_the_grant_it_asks_for() {
     late(Said::Yes);
     serve(&fx, "garden", link());
     fx.runtime.block_on(fx.sessions.check_grants());
+    assert!(fx.sessions.consents().unwrap().is_empty());
+    allowed(&fx, &app, json!({}));
+}
+
+/// Nor when the grant is back before the question went away.
+#[test]
+fn a_question_does_not_outlive_a_grant_that_ends_and_returns() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    let started = begin(&app, START, json!({}));
+    let (_, late) = asked(&fx);
+    // The question hears of neither before both are over.
+    let workers = fx.runtime.metrics().num_workers();
+    let busy = Arc::new(std::sync::Barrier::new(workers + 1));
+    for _ in 0..workers {
+        let busy = busy.clone();
+        fx.runtime.spawn(async move {
+            busy.wait();
+            busy.wait();
+        });
+    }
+    busy.wait();
+    fx.sessions.granted("garden", None);
+    fx.sessions.granted("garden", Some(Access::Link));
+    late(Said::Yes);
+    busy.wait();
+    assert_eq!(answer(&started)["code"], "permission_denied");
     assert!(fx.sessions.consents().unwrap().is_empty());
     allowed(&fx, &app, json!({}));
 }

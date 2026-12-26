@@ -43,7 +43,29 @@ pub(super) struct Serves {
     gate: Arc<Gate>,
     /// The access its grant allows now; `None` once that ended.
     access: Option<Access>,
+    /// How often the grant ended for each access, by its order: a question
+    /// asked before that is none any longer, though the grant returned.
+    ends: [u64; 2],
     server: Option<Ends>,
+}
+
+impl Serves {
+    fn grant(&mut self, access: Option<Access>) {
+        for each in [Access::Link, Access::Open] {
+            if Some(each) <= self.access && Some(each) > access {
+                self.ends[each as usize] += 1;
+            }
+        }
+        self.access = access;
+    }
+}
+
+/// What the user is asked for: `access`, by a grant that ended `ends` times
+/// before.
+#[derive(Clone, Copy)]
+struct Asked {
+    access: Access,
+    ends: u64,
 }
 
 /// A server that ends with its session.
@@ -110,6 +132,7 @@ impl Serving {
             name: name.to_owned(),
             gate: Arc::new(Gate::new(app, self.consents.clone())),
             access,
+            ends: [0; 2],
             server: None,
         }
     }
@@ -331,7 +354,7 @@ impl AppSessions {
                 "An App starts its server while the user looks at it.",
             )
         };
-        let (gate, name) = {
+        let (gate, name, asked) = {
             let state = self.state();
             let running = state.running.get(session).ok_or_else(over)?;
             // A widget, or an engine that acts for the App, has no window.
@@ -352,14 +375,15 @@ impl AppSessions {
             if wish.background && !state.ledger.may_hold(app_id) {
                 return Err(too_many());
             }
-            (serves.gate.clone(), serves.name.clone())
+            let asked = Asked {
+                access: wish.access,
+                ends: serves.ends[wish.access as usize],
+            };
+            (serves.gate.clone(), serves.name.clone(), asked)
         };
         let scope = wish.access.consent();
-        let ask = async || {
-            self.ask(session, wish.access, question(&name, wish.access))
-                .await
-        };
-        let granted = || !self.is_denied(session, wish.access);
+        let ask = async || self.ask(session, asked, question(&name, wish.access)).await;
+        let granted = || !self.is_over(session, asked);
         match gate.decide(DEVICE_HTTP, &scope, ask, granted).await {
             Decision::Allowed => {}
             Decision::Refused => return Err(not_consented()),
@@ -419,16 +443,17 @@ impl AppSessions {
         })
     }
 
-    /// Whether the grant of the App in `session` does not allow `access` now.
-    fn is_denied(&self, session: &str, access: Access) -> bool {
+    /// Whether the grant by which the App in `session` asks has ended.
+    fn is_over(&self, session: &str, asked: Asked) -> bool {
         let state = self.state();
         let serves = state.running.get(session).and_then(|r| r.serves.as_ref());
-        serves.is_some_and(|serves| Some(access) > serves.access)
+        serves.is_some_and(|serves| {
+            Some(asked.access) > serves.access || serves.ends[asked.access as usize] != asked.ends
+        })
     }
 
-    /// Asks the user, as long as they look at the App and it is granted
-    /// `access`.
-    async fn ask(&self, session: &str, access: Access, question: ConsentQuestion) -> Answer {
+    /// Asks the user, as long as they look at the App and its grant stands.
+    async fn ask(&self, session: &str, asked: Asked, question: ConsentQuestion) -> Answer {
         let (sender, mut answered) = oneshot::channel();
         let mut sender = Some(sender);
         loop {
@@ -437,7 +462,7 @@ impl AppSessions {
             left.as_mut().enable();
             if !self.state().visible.contains(session)
                 || self.is_ended()
-                || self.is_denied(session, access)
+                || self.is_over(session, asked)
             {
                 if sender.is_none() {
                     self.events.unask();
@@ -582,7 +607,7 @@ impl AppSessions {
             if matches!(&running.runs, Runs::App(id) if id == app_id)
                 && let Some(serves) = &mut running.serves
             {
-                serves.access = access;
+                serves.grant(access);
             }
         }
         // A question for more is none any longer.
