@@ -20,6 +20,11 @@ const definitions = {
   NOT_FOUND: [Code.NotFound, 404, 'Resource not found.'],
   CONFLICT: [Code.Aborted, 409, 'Resource conflict.'],
   APP_SLUG_TAKEN: [Code.AlreadyExists, 409, 'Another App has this slug.'],
+  DASHBOARD_CHANGED: [
+    Code.Aborted,
+    409,
+    'The dashboard changed since this revision. Read it again and redo the change.',
+  ],
   RESOURCE_GENERATION_CONFLICT: [
     Code.Aborted,
     409,
@@ -124,10 +129,25 @@ const definitions = {
     400,
     'The params go beyond what the live deployment declares.',
   ],
+  TAILSCALE_UNAVAILABLE: [
+    Code.FailedPrecondition,
+    409,
+    'Tailscale is not included in this installation.',
+  ],
   APP_SHORTCUT_OFF: [
     Code.FailedPrecondition,
     409,
     "The App's home-screen page is off.",
+  ],
+  HOMEPAGE_UNAVAILABLE: [
+    Code.FailedPrecondition,
+    409,
+    'This homepage is no longer available. Choose another page.',
+  ],
+  LOGIN_SESSION_CURRENT: [
+    Code.FailedPrecondition,
+    409,
+    'The current session cannot be signed out here.',
   ],
   DEVICE_NOT_REGISTERED: [
     Code.FailedPrecondition,
@@ -165,6 +185,9 @@ const DOMAIN_CODES = {
   'nativeGrants.notDeclared': 'NATIVE_CAPABILITY_NOT_DECLARED',
   'nativeGrants.paramsNotDeclared': 'NATIVE_CAPABILITY_PARAMS_NOT_DECLARED',
   'appShortcut.off': 'APP_SHORTCUT_OFF',
+  'homepage.unavailable': 'HOMEPAGE_UNAVAILABLE',
+  'account.currentSessionRevoke': 'LOGIN_SESSION_CURRENT',
+  'tailscale.unavailable': 'TAILSCALE_UNAVAILABLE',
   DEVICE_NOT_REGISTERED: 'DEVICE_NOT_REGISTERED',
   GLANCE_ACTIVITY_ENDED: 'LIVE_ACTIVITY_ENDED',
 } as const satisfies Record<string, PublicErrorCode>;

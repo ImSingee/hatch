@@ -78,6 +78,11 @@ describe('hatch app task arguments', () => {
       cursor: '01abc',
       json: true,
     });
+    expect(parse('runs', '--all', '--status', 'running')).toMatchObject({
+      action: 'runs',
+      all: true,
+      status: 'running',
+    });
     expect(parse('get-run', 'digest-app', '01abc')).toMatchObject({
       action: 'get-run',
       target: '01abc',
@@ -96,6 +101,10 @@ describe('hatch app task arguments', () => {
     [['launch', 'a'], /get-run, cancel or rotate-webhook-secret/],
     [['run', 'a'], /task name/],
     [['list', 'a', 'extra'], /exactly one App/],
+    [['runs'], /exactly one App ID or slug to task runs, or --all/],
+    [['runs', 'a', '--all'], /takes no App/],
+    [['runs', '--all', '--task', 'digest'], /no --task/],
+    [['list', '--all'], /--all applies only/],
     [
       ['run', 'a', 'b', '--input', '{}', '--file', 'x'],
       /at most one of --input and --file/,

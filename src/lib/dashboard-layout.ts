@@ -77,7 +77,7 @@ function compareLayoutItems(
   );
 }
 
-function overlaps(
+export function dashboardItemsOverlap(
   left: DashboardLayoutItem,
   right: DashboardLayoutItem,
 ): boolean {
@@ -113,7 +113,7 @@ function placeWithoutCollision(
   ) {
     for (const x of positions) {
       const candidate = { ...item, x, y };
-      if (!occupied.some((other) => overlaps(candidate, other))) {
+      if (!occupied.some((other) => dashboardItemsOverlap(candidate, other))) {
         return candidate;
       }
     }
@@ -313,7 +313,9 @@ export function compactDashboardLayout(
     let y = item.y;
     while (
       y > 0 &&
-      !placed.some((other) => overlaps({ ...item, y: y - 1 }, other))
+      !placed.some((other) =>
+        dashboardItemsOverlap({ ...item, y: y - 1 }, other),
+      )
     )
       y -= 1;
     placed.push({ ...item, y });
@@ -336,7 +338,10 @@ export function placeDashboardLayoutItem(
     .sort(compareLayoutItems);
   for (const other of others) {
     let y = other.y;
-    while (placed.some((taken) => overlaps({ ...other, y }, taken))) y += 1;
+    while (
+      placed.some((taken) => dashboardItemsOverlap({ ...other, y }, taken))
+    )
+      y += 1;
     placed.push({ ...other, y });
   }
   // Compact around the placed item: it keeps its column and only rises when

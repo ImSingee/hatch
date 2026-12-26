@@ -1,8 +1,10 @@
 import { listPage } from '~server/list-page';
 import {
+  type AppTaskRunListItem,
   MAX_TASK_INPUT_BYTES,
   cancelTaskRun,
   getTaskRun,
+  listAllTaskRuns,
   listAppTasks,
   listTaskRuns,
   rotateAppWebhookSecret,
@@ -42,13 +44,22 @@ import {
   renameAgentSession,
 } from '~server/agent-session-actions';
 import { sessionOriginError } from '~server/session-http-auth';
+import { getAgentRunnerStatusSnapshot } from '~server/agent-runner/status';
+import {
+  homepageState,
+  listHomepageApps,
+  saveHomepage,
+} from '~server/homepage-store';
 import { sdkPayload } from './sdk';
 import {
   ConnectError,
   type HandlerContext,
   type ConnectRouter,
 } from '@connectrpc/connect';
+import { registerAccountApi } from './account';
+import { actingUserId, preferenceUserId } from './acting-user';
 import { publicApiContext } from './context';
+import { homepageMessage, homepageTarget } from './homepage';
 import { registerNotificationApi } from './notifications';
 import { AppService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/app_pb';
 import { AuthService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/auth_pb';
@@ -147,6 +158,11 @@ import {
 
 import { ThemeService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/theme_pb';
 import { ServerService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/server_pb';
+import { TailscaleService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/tailscale_pb';
+import { UserService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/user_pb';
+import { getPlatformConfig, setPlatformConfig } from '~server/platform-config';
+import { listPlatformUsers, removePlatformUser } from '~server/users-store';
+import { tailscaleHandlers } from './tailscale';
 import { buildInfo } from '~/build-info';
 import { registerModelServices } from './model-rpc';
 import {
@@ -191,12 +207,14 @@ import {
   listAvailableWidgets,
   listDashboards,
   removeDashboardWidget,
+  saveDashboardDraft,
   setDashboardWidgetLayout,
   updateDashboard,
   type Dashboard,
   type DashboardData,
 } from '~server/dashboard-service';
 import type { DashboardBreakpoint } from '~/lib/dashboard-layout';
+import { dashboardDraftSchema } from '~server/dashboard-draft';
 
 export { publicApiContext };
 const dashboardMessage = (dashboard: Dashboard) => ({
@@ -258,6 +276,8 @@ const columns = {
   updatedAt: true,
 } as const;
 const ORDINARY_FRAMING_BYTES = 16 * 1024;
+// A saved layout names every widget once and places it at three breakpoints.
+const DASHBOARD_BODY_LIMIT = 1024 * 1024;
 
 async function list() {
   const rows = await db.query.apps.findMany({ columns });
@@ -336,42 +356,6 @@ function interfacePreferencesMessage({ language }: InterfacePreferences) {
   return { preferences: { language: language ?? undefined } };
 }
 
-/**
- * The user a call acts for: the user behind a session or API key, or for a
- * Run credential the user who sent the prompt the run answers. Null for a Run
- * no user prompted; shared resources still work for it, seen by nobody.
- */
-async function actingUserId(context: HandlerContext): Promise<string | null> {
-  const { status, run } = context.values.get(publicApiContext);
-  if (
-    status?.credentialType === 'session' ||
-    status?.credentialType === 'api-key'
-  ) {
-    return status.user.id;
-  }
-  const row = run
-    ? await db.query.agentRuns.findFirst({
-        where: { id: run.runId },
-        columns: { userId: true },
-      })
-    : null;
-  return row?.userId ?? null;
-}
-
-/**
- * Whose personal settings a call reads and writes (preferences, theme,
- * pins): the acting user, or a 409 for a Run no user prompted.
- */
-async function preferenceUserId(context: HandlerContext): Promise<string> {
-  const userId = await actingUserId(context);
-  if (!userId) {
-    throw publicApiError(
-      'CONFLICT',
-      'This Run has no user whose preferences it can use.',
-    );
-  }
-  return userId;
-}
 async function associate(id: string, context: HandlerContext) {
   const run = context.values.get(publicApiContext).run;
   if (!run) return { appId: id, association: 'not-applicable' };
@@ -998,6 +982,27 @@ export function registerPlatformApi(
       throw publicError(error);
     }
   });
+  router.rpc(AppService.method.listTaskRuns, async (input) => {
+    try {
+      const page = await listAllTaskRuns({
+        // Protovalidate has already limited this to the run statuses.
+        status: input.status as AppTaskRunListItem['status'] | undefined,
+        limit: input.limit,
+        cursor: input.cursor,
+      });
+      return {
+        runs: page.runs.map((run) => ({
+          appId: run.appId,
+          appSlug: run.appSlug,
+          appName: run.appName,
+          run: runSummaryMessage(run),
+        })),
+        nextCursor: page.nextCursor ?? undefined,
+      };
+    } catch (error) {
+      throw publicError(error);
+    }
+  });
   router.rpc(AppService.method.getAppTaskRun, async (input) => {
     try {
       const { id } = await find(input.id);
@@ -1149,6 +1154,24 @@ export function registerPlatformApi(
           : { backgroundAppMinutes: input.backgroundAppMinutes },
       ),
     }),
+    getHomepage: async (_input, context) => {
+      const [state, apps] = await Promise.all([
+        homepageState(await preferenceUserId(context)),
+        listHomepageApps(),
+      ]);
+      return {
+        homepage: homepageMessage(state),
+        apps: apps.map(({ id, name }) => ({ id, name })),
+      };
+    },
+    setHomepage: async (input, context) => {
+      const userId = await preferenceUserId(context);
+      const target = await homepageTarget(
+        input.target,
+        async (idOrSlug) => (await find(idOrSlug)).id,
+      );
+      return { homepage: homepageMessage(await saveHomepage(userId, target)) };
+    },
   });
   router.service(ImageService, {
     listImageModels: async (input) => {
@@ -1311,7 +1334,61 @@ export function registerPlatformApi(
       },
       builder: await builderStatus(),
     }),
+    getAgentRunnerStatus: async () => {
+      const status = await getAgentRunnerStatusSnapshot();
+      return {
+        generatedAt: status.generatedAt,
+        state: status.state,
+        blockedRuns: status.summary.blockedRuns,
+        staleLeases: status.summary.staleLeases,
+        heartbeatIntervalMs: status.summary.heartbeatIntervalMs,
+        leaseTtlMs: status.summary.leaseTtlMs,
+        runners: status.runners.map((runner) => ({
+          id: runner.runnerId,
+          protocolVersion: runner.protocolVersion,
+          activeRuns: runner.activeRunCount,
+          connectedAt: runner.connectedAt,
+          lastSeenAt: runner.lastSeenAt,
+        })),
+        activeRuns: status.activeRuns.map((run) => ({
+          runId: run.runId,
+          sessionId: run.sessionId,
+          sessionTitle: run.sessionTitle,
+          status: run.status,
+          runnerId: run.runnerId ?? undefined,
+          runnerConnected: run.runnerConnected,
+          lease: run.lease,
+          startedAt: run.startedAt,
+        })),
+      };
+    },
     getPlatformUiPackage,
+  });
+  registerAccountApi(router, ORDINARY_FRAMING_BYTES);
+  router.service(TailscaleService, tailscaleHandlers);
+  router.service(UserService, {
+    listUsers: async (input, context) => {
+      const page = listPage(await listPlatformUsers(), input);
+      return {
+        users: page.items.map((entry) => ({
+          ...entry,
+          image: entry.image ?? undefined,
+        })),
+        nextCursor: page.nextCursor,
+        currentUserId: (await actingUserId(context)) ?? undefined,
+      };
+    },
+    deleteUser: async (input, context) => {
+      await removePlatformUser(input.id, await actingUserId(context));
+      return {};
+    },
+    getSignupSettings: async () => ({
+      settings: { allowSignup: await getPlatformConfig('auth.allowSignup') },
+    }),
+    updateSignupSettings: async ({ allowSignup = false }) => {
+      await setPlatformConfig('auth.allowSignup', allowSignup);
+      return { settings: { allowSignup } };
+    },
   });
   router.service(PinService, {
     listPins: async (input, context) => {
@@ -1378,91 +1455,119 @@ export function registerPlatformApi(
         input.pinned,
       ),
   });
-  router.service(DashboardService, {
-    listDashboards: async (input, context) => {
-      const page = listPage(
-        await listDashboards(await actingUserId(context)),
-        input,
-      );
-      return {
-        dashboards: page.items.map(dashboardMessage),
-        nextCursor: page.nextCursor,
-      };
-    },
-    getDashboard: async (input, context) => ({
-      detail: await dashboardDetail(await actingUserId(context), input.id),
-    }),
-    createDashboard: async (input, context) => ({
-      dashboard: dashboardMessage(
-        await createDashboard(await actingUserId(context), input),
-      ),
-    }),
-    updateDashboard: async (input, context) => ({
-      dashboard: dashboardMessage(
-        await updateDashboard(await actingUserId(context), input.id, {
-          name: input.name,
-          description: input.description,
-          autoRefreshSeconds: input.autoRefreshSeconds,
-        }),
-      ),
-    }),
-    deleteDashboard: async (input) => {
-      await deleteDashboard(input.id);
-      return { id: input.id };
-    },
-    listAvailableWidgets: async (input) => {
-      const page = listPage(await listAvailableWidgets(), input);
-      return {
-        widgets: page.items.map((widget) => ({
-          appId: widget.appId,
-          appSlug: widget.appSlug,
-          appName: widget.appName,
-          widgetId: widget.widgetId,
-          name: widget.name,
-          defaultSize: widget.defaultSize,
-          supportedSizes: widget.supportedSizes,
-          runtime: widget.runtime,
-        })),
-        nextCursor: page.nextCursor,
-      };
-    },
-    addDashboardWidget: async (input, context) => {
-      const result = await addDashboardWidget(input.dashboardId, {
-        app: input.app,
-        widgetId: input.widgetId,
-        position: input.position && widgetPosition(input.position),
-      });
-      return {
-        detail: await dashboardDetail(
-          await actingUserId(context),
-          input.dashboardId,
-          result.data,
+  router.service(
+    DashboardService,
+    {
+      listDashboards: async (input, context) => {
+        const page = listPage(
+          await listDashboards(await actingUserId(context)),
+          input,
+        );
+        return {
+          dashboards: page.items.map(dashboardMessage),
+          nextCursor: page.nextCursor,
+        };
+      },
+      getDashboard: async (input, context) => ({
+        detail: await dashboardDetail(await actingUserId(context), input.id),
+      }),
+      createDashboard: async (input, context) => ({
+        dashboard: dashboardMessage(
+          await createDashboard(await actingUserId(context), input),
         ),
-        placementId: result.placementId,
-      };
-    },
-    setDashboardWidgetLayout: async (input, context) => {
-      if (!input.position) throw publicApiError('BAD_REQUEST');
-      return {
-        detail: await dashboardDetail(
-          await actingUserId(context),
-          input.dashboardId,
-          await setDashboardWidgetLayout(
+      }),
+      updateDashboard: async (input, context) => ({
+        dashboard: dashboardMessage(
+          await updateDashboard(await actingUserId(context), input.id, {
+            name: input.name,
+            description: input.description,
+            autoRefreshSeconds: input.autoRefreshSeconds,
+          }),
+        ),
+      }),
+      deleteDashboard: async (input) => {
+        await deleteDashboard(input.id);
+        return { id: input.id };
+      },
+      listAvailableWidgets: async (input) => {
+        const page = listPage(await listAvailableWidgets(), input);
+        return {
+          widgets: page.items.map((widget) => ({
+            appId: widget.appId,
+            appSlug: widget.appSlug,
+            appName: widget.appName,
+            widgetId: widget.widgetId,
+            name: widget.name,
+            defaultSize: widget.defaultSize,
+            supportedSizes: widget.supportedSizes,
+            runtime: widget.runtime,
+          })),
+          nextCursor: page.nextCursor,
+        };
+      },
+      addDashboardWidget: async (input, context) => {
+        const result = await addDashboardWidget(input.dashboardId, {
+          app: input.app,
+          widgetId: input.widgetId,
+          position: input.position && widgetPosition(input.position),
+        });
+        return {
+          detail: await dashboardDetail(
+            await actingUserId(context),
             input.dashboardId,
-            input.placementId,
-            widgetPosition(input.position),
+            result.data,
           ),
+          placementId: result.placementId,
+        };
+      },
+      setDashboardWidgetLayout: async (input, context) => {
+        if (!input.position) throw publicApiError('BAD_REQUEST');
+        return {
+          detail: await dashboardDetail(
+            await actingUserId(context),
+            input.dashboardId,
+            await setDashboardWidgetLayout(
+              input.dashboardId,
+              input.placementId,
+              widgetPosition(input.position),
+            ),
+          ),
+        };
+      },
+      removeDashboardWidget: async (input, context) => ({
+        detail: await dashboardDetail(
+          await actingUserId(context),
+          input.dashboardId,
+          await removeDashboardWidget(input.dashboardId, input.placementId),
         ),
-      };
+      }),
+      saveDashboardLayout: async (input, context) => {
+        const draft = dashboardDraftSchema.safeParse({
+          dashboardId: input.dashboardId,
+          expectedRevision: input.expectedRevision,
+          removedWidgetIds: input.removedPlacementIds,
+          widgets: input.widgets,
+          layouts: input.layouts,
+        });
+        if (!draft.success)
+          throw publicApiError('BAD_REQUEST', draft.error.issues[0]?.message);
+        const saved = await saveDashboardDraft({
+          ...draft.data,
+          exact: input.exact,
+        });
+        if (saved.status === 'conflict')
+          throw publicApiError('DASHBOARD_CHANGED');
+        return {
+          detail: await dashboardDetail(
+            await actingUserId(context),
+            input.dashboardId,
+            saved.data,
+          ),
+        };
+      },
     },
-    removeDashboardWidget: async (input, context) => ({
-      detail: await dashboardDetail(
-        await actingUserId(context),
-        input.dashboardId,
-        await removeDashboardWidget(input.dashboardId, input.placementId),
-      ),
-    }),
-  });
+    { readMaxBytes: DASHBOARD_BODY_LIMIT },
+  );
   router.rpc(AppService.method.listApps, apps.list);
   router.rpc(AppService.method.createApp, apps.create);
   router.rpc(AppService.method.getApp, apps.get);

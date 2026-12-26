@@ -308,6 +308,9 @@ App) answers `TOO_MANY_REQUESTS`. `ListAppTaskRuns` pages newest first with
 `limit` (1-200) and `next_cursor`. See [App tasks](../skills/building-apps/references/tasks.md)
 and `hatch app task` in the [CLI README](../packages/hatch-cli/README.md).
 
+`ListTaskRuns` pages the runs of every App the same way, with a status filter
+and each run's App.
+
 ### App docs
 
 `AppService` adds `ListAppDocs` and `GetAppDoc`, read-only views of the
@@ -319,6 +322,20 @@ RPC endpoints, paged with an offset `cursor`/`limit` (every doc when unset).
 or never-deployed App answers `CONFLICT`; an unknown doc answers `NOT_FOUND`.
 Rollback serves the docs of the restored deployment. See `hatch app docs` in
 the [CLI README](../packages/hatch-cli/README.md).
+
+### Dashboard layouts
+
+`SaveDashboardLayout` saves the widgets and all three layouts of a dashboard as
+one change, like the web editor's Save, through the same domain service.
+`expected_revision` is the `revision` of the `GetDashboard` answer the draft
+started from; when the dashboard has moved on, nothing is saved and the call
+fails with `DASHBOARD_CHANGED` (`aborted`, logical HTTP 409). New widgets carry
+an id of the client's choice and come back with a placement id. A placement
+the request neither lists nor removes stays as it is, because it can be one
+`GetDashboard` leaves out. Without `exact` the platform moves and resizes what
+does not fit and returns the result, which is what an editor wants; with
+`exact` it refuses, also when the request forgets a visible widget. The answer
+is the whole dashboard, as `GetDashboard` returns it.
 
 ### Native App packages and the platform UI package
 
@@ -467,6 +484,37 @@ slug is free for another App to take. The one exception is a read: `GetApp`
 with `by_address` takes `id` as an address does, so a client can follow an old
 link (`hatch app get <old-slug> --by-address`). See `hatch app rename` in the
 [CLI README](../packages/hatch-cli/README.md).
+
+### Account and homepage
+
+`AccountService` and the homepage calls of `PreferenceService` act on the
+calling user; a Run credential acts for the user who sent the prompt its run
+answers, and a Run without one gets `CONFLICT`.
+
+- `GetName` and `SetName` read and replace the user's nickname. A blank name is
+  refused with `BAD_REQUEST`. Better Auth's `/update-user` stays for clients
+  with a login session, but an API key or a Run cannot use it.
+- `GetAvatar`, `SetAvatar` and `ClearAvatar` read, replace and remove the
+  user's avatar. The image rules are those of App icons.
+- `ListLoginSessions` lists the user's active login sessions, never with a
+  token, and `RevokeLoginSession` signs one out. `revoked` is false for an id
+  the user has no active session for, whoever's it is. The session that
+  authenticates the call is refused with `LOGIN_SESSION_CURRENT`
+  (`failed_precondition`, logical HTTP 409). An API key or a Run is no
+  session, so with those `current` is false everywhere and any session of the
+  user can be signed out.
+- `GetHomepage` and `SetHomepage` read and replace the page the platform opens
+  on: a built-in page, a dashboard, or an App (by id or slug) with an optional
+  entry point. A target that is gone or has no page is refused with
+  `HOMEPAGE_UNAVAILABLE` (`failed_precondition`, logical HTTP 409); one that
+  goes away later is kept and read with `available: false`.
+
+### Agent Runner status and stored build logs
+
+`GetAgentRunnerStatus` returns the connected Agent Runners, the Agent runs in
+progress and the state of their leases, as Settings → Agent runner shows them.
+`GetAppReleaseBuildLog` returns the build log stored with a version of an
+App's history; for versions older than deployments it is the only one.
 
 ### App cron jobs
 
