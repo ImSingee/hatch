@@ -5,7 +5,10 @@ import {
 } from '../tailscale';
 import { authMiddleware } from './auth';
 import { AppError } from './errors';
-import { getTailscaleManager } from './tailscale-manager';
+import {
+  configureTailscaleConnection,
+  getTailscaleManager,
+} from './tailscale-manager';
 
 export const getTailscaleStatus = createServerFn({ method: 'GET' })
   .middleware([authMiddleware])
@@ -24,5 +27,5 @@ export const configureTailscale = createServerFn({ method: 'POST' })
     return result.data;
   })
   .handler(async ({ data }) => {
-    return getTailscaleManager().configure(data);
+    return configureTailscaleConnection(data);
   });

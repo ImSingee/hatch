@@ -192,8 +192,8 @@ describe('Tailscale', () => {
   let config: TailscaleConfig;
 
   /** The real manager with a stand-in for the Tailscale program. */
-  const install = (binary: string) => {
-    globalThis.hatchTailscaleManager = new TailscaleManager({
+  const install = (binary: string, Manager = TailscaleManager) => {
+    globalThis.hatchTailscaleManager = new Manager({
       binary,
       stateDir: path.join(dir, 'state'),
       port: 3700,
@@ -275,7 +275,12 @@ console.log(JSON.stringify({ state: 'connected', origin: 'https://hatch.example.
   });
 
   it('says so when the instance has no Tailscale program', async () => {
-    install(path.join(dir, 'missing'));
+    // The production build has two copies of the server modules, and the one
+    // that starts the platform creates the manager: its error classes are not
+    // the ones the RPC layer knows.
+    vi.resetModules();
+    const otherCopy = await import('~server/tailscale-manager');
+    install(path.join(dir, 'missing'), otherCopy.TailscaleManager);
     const refused = await call('TailscaleService/ConnectTailscale');
     expect(JSON.stringify(refused.data.details)).toContain(
       'TAILSCALE_UNAVAILABLE',

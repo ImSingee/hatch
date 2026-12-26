@@ -2,7 +2,10 @@
 import type { ServiceImpl } from '@connectrpc/connect';
 import type { TailscaleService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/tailscale_pb';
 import type { TailscaleStatus } from '~/tailscale';
-import { getTailscaleManager } from '~server/tailscale-manager';
+import {
+  configureTailscaleConnection,
+  getTailscaleManager,
+} from '~server/tailscale-manager';
 
 const statusMessage = (status: TailscaleStatus) => ({
   enabled: status.enabled,
@@ -22,31 +25,28 @@ const statusMessage = (status: TailscaleStatus) => ({
     : undefined,
 });
 
+const currentHostname = async () =>
+  (await getTailscaleManager().getStatus()).hostname;
+
 export const tailscaleHandlers: ServiceImpl<typeof TailscaleService> = {
   getTailscaleStatus: async () => ({
     status: statusMessage(await getTailscaleManager().getStatus()),
   }),
-  connectTailscale: async (input) => {
-    const manager = getTailscaleManager();
-    return {
-      status: statusMessage(
-        await manager.configure({
-          enabled: true,
-          hostname: input.hostname ?? (await manager.getStatus()).hostname,
-          ...(input.authKey === undefined ? {} : { authKey: input.authKey }),
-        }),
-      ),
-    };
-  },
-  disconnectTailscale: async () => {
-    const manager = getTailscaleManager();
-    return {
-      status: statusMessage(
-        await manager.configure({
-          enabled: false,
-          hostname: (await manager.getStatus()).hostname,
-        }),
-      ),
-    };
-  },
+  connectTailscale: async ({ hostname, authKey }) => ({
+    status: statusMessage(
+      await configureTailscaleConnection({
+        enabled: true,
+        hostname: hostname ?? (await currentHostname()),
+        ...(authKey === undefined ? {} : { authKey }),
+      }),
+    ),
+  }),
+  disconnectTailscale: async () => ({
+    status: statusMessage(
+      await configureTailscaleConnection({
+        enabled: false,
+        hostname: await currentHostname(),
+      }),
+    ),
+  }),
 };
