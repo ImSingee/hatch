@@ -5,6 +5,8 @@
  * native Apps in the frames read their own: they only hear that one may have
  * changed.
  */
+import { drawFirstPaint, keepFirstPaint } from './first-paint';
+import type { FirstPaint } from './first-paint';
 import type { SurfaceTheme } from './links/link';
 
 type NativeTheme = {
@@ -25,7 +27,14 @@ function storedAccent(): string {
   }
 }
 
-function drawAround({ appearance, theme }: NativeTheme): void {
+const paintOf = ({ appearance, theme }: NativeTheme): FirstPaint => ({
+  appearance,
+  background: theme.cssVars.light.background!,
+  foreground: theme.cssVars.light.foreground,
+});
+
+function drawAround(drawn: NativeTheme): void {
+  const { appearance, theme } = drawn;
   document.documentElement.style.colorScheme = appearance;
   const background = theme.cssVars.light.background;
   if (!background) return;
@@ -38,6 +47,7 @@ function drawAround({ appearance, theme }: NativeTheme): void {
     document.head.append(meta);
   }
   meta.content = background;
+  drawFirstPaint(paintOf(drawn));
 }
 
 export type HostTheme = {
@@ -76,6 +86,8 @@ export function createTheme(options: {
   };
   /** What the browser draws around the page, as far as it is known. */
   const redraw = () => {
+    // The next page starts in the user's own, whatever is in front now.
+    if (latest) keepFirstPaint(paintOf(latest));
     const theme = (front && frontThemes.get(front)) || latest;
     if (theme) drawAround(theme);
   };

@@ -268,7 +268,7 @@ fn an_update_put_off_comes_back_only_when_asked_for() {
 }
 
 #[test]
-fn an_offer_waits_for_the_window_and_for_other_dialogs() {
+fn an_offer_waits_for_the_window_an_app_in_full_screen_and_other_dialogs() {
     let released = released();
     let fixture = fixture_unlaunched(two_instances);
     fixture.host.serve_updates(released.updates());
@@ -284,7 +284,11 @@ fn an_offer_waits_for_the_window_and_for_other_dialogs() {
     std::thread::sleep(Duration::from_millis(200));
     assert_eq!(fixture.asked().len(), 1);
     assert_eq!(fixture.asked()[0].title, "Open on b.example.com?");
+    fixture.host.apps_covered(true);
     fixture.answer(false);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(fixture.asked().len(), 1);
+    fixture.host.apps_covered(false);
     assert_eq!(fixture.dialog(2).title, "Hatch 2.0.0 is available");
 }
 

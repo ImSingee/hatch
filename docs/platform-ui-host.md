@@ -1523,7 +1523,7 @@ null
     name: string;
     shown: boolean; // The user has not hidden it here.
     fits: boolean; // false: it shows once another leaves (12 are drawn).
-    elsewhere: boolean; // The App's own application runs and has the item.
+    elsewhere: boolean; // The App's own application runs and holds the item, shown or hidden.
   }[] | null;
   // null: this copy of the app cannot open at login, and the UI does not
   // offer it.
@@ -1566,6 +1566,32 @@ null
   to allow it in the system's settings.
 - **A UI older than minor 18** has no page that brings an item back, so the host
   offers it no way to hide one and sends it no `menuBar.changed`.
+
+#### An App over the UI: `hatch.host.covered`
+
+An App with the native capability `fullscreen` can fill the screen
+(`docs/app-native-runtime.md`, "Full screen"). The host does that alone: the
+UI is not asked, has no call for it, and stays laid out under the App.
+
+```ts
+// hatch.host.covered
+{
+  covered: boolean;
+}
+```
+
+- `true` once the App lies over the UI, `false` however that ends. It needs no
+  capability: a host without full screen never sends it, and until it does
+  nothing covers the UI.
+- While it is covered nobody sees the UI, though it is on screen and active as
+  far as NSH tells it (`lifecycle()`). So the UI marks no notification and no
+  Agent reply as read, and the Desk's widgets stop as they do in the
+  background.
+- A new engine starts uncovered. A host whose UI is replaced or stops while an
+  App covers it ends full screen first.
+- **A UI older than minor 20** would mark what arrives under the App as read,
+  so with it the host offers Apps no full screen: `native.supports` answers
+  `false`.
 
 #### Announcements: `hatch.host.announcements.changed`
 
@@ -2028,6 +2054,7 @@ per-instance storage to clear on a removal.
 | `hatch.host.announcements.changed` | `{ announcements: HostAnnouncement[] }`: every announcement to show now, sent after `hello` and on every change (see "Announcements").                                                                         |
 | `hatch.host.command`               | `{ command: string }`: the user chose this in the app's menu, about the page on screen (see "The app's menu").                                                                                                 |
 | `hatch.host.menuBar.changed`       | None: what `menuBar.get` answers may have changed (see "The menu bar").                                                                                                                                        |
+| `hatch.host.covered`               | `{ covered: boolean }`: an App fills the screen over the UI, or no longer does (see "An App over the UI").                                                                                                     |
 | `hatch.host.signIn.ended`          | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
 
 ### Library calls
@@ -2853,13 +2880,15 @@ Not in this slice:
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
-  it but pages, commands, `standalone` and `menuBar`, the iOS host (`clients/ios`) serves it all but camera capture
+  it but pages, commands, `standalone`, `menuBar` and `covered`, the iOS host (`clients/ios`) serves it all but camera capture
   and `consents`, the Android host (`clients/android`) all but camera capture
   and push so far (neither lists `commands`, but for the iPhone app of one
-  App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`), and the desktop host (`clients/desktop`) the
+  App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`, nor
+  shows an App full screen yet), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance,
-  the menu and, on macOS, applications of one App and the menu bar (the Expo app will not
+  the menu and, on macOS, applications of one App, the menu bar and an App in
+  full screen (the Expo app will not
   host the platform UI);
 - keeping each web widget's website data in its own view on Android
   (NSH's `incognito` does not there): the host clears WebView's default

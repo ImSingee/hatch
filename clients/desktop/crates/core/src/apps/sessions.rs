@@ -24,6 +24,7 @@ use super::bridge::{
     AppScope, Bridge, BridgeShell, Navigated, THEME_EVENT, UPDATE_EVENT, VISIBILITY_EVENT,
     WIDGET_REFRESH_EVENT, WIDGET_UNITS_EVENT, WidgetReport,
 };
+use super::fullscreen::{Entered, Refused};
 use super::ledger::{LIMIT, RunLedger};
 use super::packages::{AppPackages, InUse, InstanceAppSource, Opened, RunningPackage, describe};
 use super::web::{Scope, WebHandoff, app_page};
@@ -124,6 +125,27 @@ pub struct WebStart {
 /// loaded), or why it did not.
 pub type Started = Box<dyn FnOnce(Result<(), OpenFailure>) + Send>;
 
+/// Which App leaves full screen ([`Runner::leave_fullscreen`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leaves<'a> {
+    /// Whichever it is.
+    Any,
+    /// The one in this session.
+    If(&'a str),
+    /// Any but the one in this session.
+    Unless(&'a str),
+}
+
+impl Leaves<'_> {
+    pub fn means(self, session: &str) -> bool {
+        match self {
+            Self::Any => true,
+            Self::If(this) => this == session,
+            Self::Unless(this) => this != session,
+        }
+    }
+}
+
 /// The platform layer's side: it runs, shows and stops sessions on its UI
 /// thread. Every call returns at once.
 pub trait Runner: Send + Sync + 'static {
@@ -143,6 +165,17 @@ pub trait Runner: Send + Sync + 'static {
     /// A native session is drawn on another ground: what the system draws in
     /// it goes dark or light with it.
     fn set_ground(&self, session: &str, ground: Ground);
+    /// Whether an App can be full screen on this platform
+    /// ([`super::fullscreen`]).
+    fn has_fullscreen(&self) -> bool {
+        false
+    }
+    /// The App in `session` enters full screen, or leaves it.
+    fn fullscreen(&self, _session: &str, enter: bool, reply: Box<dyn FnOnce(Entered) + Send>) {
+        reply(if enter { Err(Refused::Failed) } else { Ok(()) });
+    }
+    /// The App that is full screen leaves it, if `which` means that one.
+    fn leave_fullscreen(&self, _which: Leaves<'_>) {}
     /// Calls `done` once every start and stop asked for before it has
     /// finished: a stopped engine has written back what it saved. A runner
     /// whose stops finish before they return calls it at once.
@@ -181,7 +214,8 @@ pub struct Account {
     pub cache: PathBuf,
     /// `macos`, `windows`: what an App's page and engine are told.
     pub platform: String,
-    /// The native capabilities this host implements ([`catalog`]).
+    /// The native capabilities this host implements ([`catalog`]), until
+    /// [`AppSessions::offer`] says otherwise.
     pub offered: &'static [&'static str],
     /// In the application of one App: it runs until the application ends,
     /// on screen or not.
@@ -304,6 +338,8 @@ impl Drop for Shared<'_> {
 }
 
 struct State {
+    /// The native capabilities an App opened now can use here.
+    offered: &'static [&'static str],
     running: HashMap<String, Running>,
     /// The Apps and widgets being opened.
     opening: HashMap<Runs, Opening>,
@@ -410,13 +446,8 @@ impl AppSessions {
             ledger.keep_off_screen();
         }
         let sessions = Arc::new(Self {
-            account,
-            instances,
-            runtime: runtime.clone(),
-            packages,
-            runner,
-            events,
             state: Mutex::new(State {
+                offered: account.offered,
                 running: HashMap::new(),
                 opening: HashMap::new(),
                 acting: HashMap::new(),
@@ -426,6 +457,12 @@ impl AppSessions {
                 visible: HashSet::new(),
                 next: 0,
             }),
+            account,
+            instances,
+            runtime: runtime.clone(),
+            packages,
+            runner,
+            events,
             ended: AtomicBool::new(false),
             wake: Notify::new(),
             settle: Notify::new(),
@@ -446,6 +483,11 @@ impl AppSessions {
 
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The native capabilities an App opened from now on can use here.
+    pub fn offer(&self, offered: &'static [&'static str]) {
+        self.state().offered = offered;
     }
 
     fn is_ended(&self) -> bool {
@@ -624,13 +666,16 @@ impl AppSessions {
         let deployment = live.deployment_id.clone().unwrap_or_default();
         let scope = AppScope::new(&live.app_id, &deployment, live.native_grants.clone())
             .ok_or_else(|| OpenFailure::new(OpenFailure::NOT_FOUND, "Not a plain App id."))?
-            .offering(self.account.offered);
+            .offering(self.state().offered);
         let widget = matches!(purpose, Purpose::Widget { .. });
         let scope = if widget { scope.for_widget() } else { scope };
         let mut calls: Vec<&'static str> = catalog::host_calls(widget).collect();
         let answers = scope.answers_actions();
         if answers {
             calls.push(catalog::ACTION_DONE);
+        }
+        if scope.fills_screen() {
+            calls.extend([catalog::FULLSCREEN_ENTER, catalog::FULLSCREEN_EXIT]);
         }
         let build = opened.loaded.app.build;
         let session = self.reserve(runs, Runtime::Native, Some(&opened))?;
@@ -694,7 +739,7 @@ impl AppSessions {
             } => {
                 params.insert("surface".into(), json!(surface));
                 params.insert("glanceAction".into(), action);
-                grant = catalog::action_grant();
+                grant = catalog::action_grant(&live.native_grants);
                 // Before it starts: it may answer at once.
                 if let Some(running) = self.state().running.get_mut(&session) {
                     running.waits.insert(request_id, answer);
@@ -963,13 +1008,17 @@ impl AppSessions {
         let runs = match self.state().running.get_mut(session) {
             Some(running) if running.started => {
                 running.attached = true;
-                true
+                Some(running.runs.is_widget())
             }
-            _ => false,
+            _ => None,
         };
-        if !runs {
+        let Some(widget) = runs else {
             reply(false);
             return;
+        };
+        // The UI shows it, which nobody would see behind another App.
+        if !widget {
+            self.runner.leave_fullscreen(Leaves::Unless(session));
         }
         self.runner.attach(session, view_id, reply);
     }
@@ -1295,6 +1344,20 @@ impl BridgeShell for SessionShell {
             .is_some_and(|sessions| sessions.answered(&self.session, request_id, ok))
     }
 
+    /// Only the App itself has a place in the window to leave.
+    fn fullscreen(&self, enter: bool, reply: Box<dyn FnOnce(Entered) + Send>) {
+        let sessions = self.sessions.upgrade().filter(|sessions| {
+            let state = sessions.state();
+            let running = state.running.get(&self.session);
+            running.is_some_and(|running| matches!(running.runs, Runs::App(_)))
+        });
+        match sessions {
+            Some(sessions) => sessions.runner.fullscreen(&self.session, enter, reply),
+            None if enter => reply(Err(Refused::NotInFront)),
+            None => reply(Ok(())),
+        }
+    }
+
     fn report(&self, report: WidgetReport) {
         self.tell(|sessions| sessions.events.widget(&self.session, report));
     }
@@ -1335,6 +1398,7 @@ impl BridgeShell for SessionShell {
 #[cfg(test)]
 mod tests {
     mod actions;
+    mod fullscreen;
 
     use super::*;
     use crate::test_server::{Reply as Answer, StubInstance};
@@ -1352,6 +1416,9 @@ mod tests {
         /// The events each session was sent.
         sent: Mutex<Vec<(String, String, Value)>>,
         drops_settle: AtomicBool,
+        /// Which session entered full screen or left it, and what was to
+        /// leave.
+        full: Mutex<Vec<String>>,
     }
 
     impl Runner for HeldRunner {
@@ -1381,6 +1448,18 @@ mod tests {
         fn send(&self, session: &str, name: &str, data: Value) {
             let mut sent = self.sent.lock().unwrap();
             sent.push((session.to_owned(), name.to_owned(), data));
+        }
+        fn fullscreen(&self, session: &str, enter: bool, reply: Box<dyn FnOnce(Entered) + Send>) {
+            let mut full = self.full.lock().unwrap();
+            full.push(format!("{session} {enter}"));
+            reply(if enter {
+                Err(Refused::NeedsTouch)
+            } else {
+                Ok(())
+            });
+        }
+        fn leave_fullscreen(&self, which: Leaves<'_>) {
+            self.full.lock().unwrap().push(format!("{which:?}"));
         }
     }
 
@@ -1462,7 +1541,7 @@ mod tests {
                 storage: dir.path().join("data"),
                 cache: dir.path().join("cache"),
                 platform: "macos".into(),
-                offered: &catalog::WITH_MENU_BAR,
+                offered: catalog::implemented(true, true),
                 stays: false,
             },
             Instances::new("HatchDesktopTest/0"),

@@ -19,6 +19,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 
 use super::catalog::{self, NativeGrants};
+use super::fullscreen::Entered;
 
 /// How long one `hatch.data.events` call waits before answering "none".
 pub const DATA_EVENTS_WAIT: Duration = Duration::from_secs(25);
@@ -42,6 +43,8 @@ pub const MAX_REQUEST_ID: usize = 200;
 pub const THEME_EVENT: &str = "hatch.theme";
 pub const VISIBILITY_EVENT: &str = "hatch.visibility";
 pub const UPDATE_EVENT: &str = "hatch.update";
+/// `{ active }`: the App entered or left full screen, whoever ended it.
+pub const FULLSCREEN_EVENT: &str = "hatch.fullscreen";
 /// Events the host sends a Desk widget's engine.
 pub const WIDGET_UNITS_EVENT: &str = "hatch.widget.units";
 pub const WIDGET_REFRESH_EVENT: &str = "hatch.widget.refresh";
@@ -132,6 +135,8 @@ pub enum Planned {
     Report(WidgetReport),
     /// The App finished an action of its menu bar item.
     ActionDone { request_id: String, ok: bool },
+    /// The App enters full screen, or leaves it.
+    Fullscreen(bool),
     /// A request to the instance.
     Instance(InstanceRequest),
 }
@@ -312,6 +317,9 @@ impl AppScope {
                     )),
                 }
             }
+            catalog::FULLSCREEN_ENTER | catalog::FULLSCREEN_EXIT if self.fills_screen() => {
+                Ok(Planned::Fullscreen(name == catalog::FULLSCREEN_ENTER))
+            }
             _ if name.starts_with(NATIVE_PREFIX) => Err(self.native(name)),
             _ => Err(Refusal::new(
                 "unimplemented",
@@ -322,9 +330,17 @@ impl AppScope {
 
     /// Whether the App may answer actions of its menu bar item.
     pub fn answers_actions(&self) -> bool {
-        !self.widget
-            && self.offered.contains(&catalog::MENU_BAR)
-            && self.native_grants.holds(catalog::MENU_BAR)
+        !self.widget && self.has(catalog::MENU_BAR)
+    }
+
+    /// Whether the App may be full screen here.
+    pub fn fills_screen(&self) -> bool {
+        self.has(catalog::FULLSCREEN)
+    }
+
+    /// Whether the App holds `capability` and the host implements it.
+    fn has(&self, capability: &str) -> bool {
+        self.offered.contains(&capability) && self.native_grants.holds(capability)
     }
 
     /// A capability's call this host has no answer for,
@@ -558,6 +574,8 @@ pub trait BridgeShell: Send + Sync {
     /// The App finished the action `request_id` of its menu bar item;
     /// `false` when nobody waits for that one.
     fn action_done(&self, request_id: &str, ok: bool) -> bool;
+    /// The App asked to enter full screen, or to leave it.
+    fn fullscreen(&self, enter: bool, reply: Box<dyn FnOnce(Entered) + Send>);
 }
 
 /// One native session's bridge: its calls, scoped to its App, on the
@@ -644,6 +662,15 @@ impl Bridge {
                     Refusal::new("not_found", message).envelope()
                 });
             }
+            Ok(Planned::Fullscreen(enter)) => self.shell.fullscreen(
+                enter,
+                Box::new(move |entered| {
+                    reply(match entered {
+                        Ok(()) => json!({ "ok": true }),
+                        Err(why) => Refusal::new(why.code(), why.message()).envelope(),
+                    });
+                }),
+            ),
             Ok(Planned::Instance(request)) => {
                 let bridge = self.clone();
                 self.runtime.spawn(async move {
@@ -908,6 +935,7 @@ mod tests {
             fn action_done(&self, _: &str, _: bool) -> bool {
                 false
             }
+            fn fullscreen(&self, _: bool, _: Box<dyn FnOnce(Entered) + Send>) {}
         }
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let stub = StubInstance::start();

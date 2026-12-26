@@ -16,6 +16,7 @@ import {
 } from '../../../packages/hatch-platform-ui/app/host/contract';
 import { createApps } from '../src/apps';
 import { CAPABILITIES, createHost, type WebHost } from '../src/host';
+import { readFirstPaint } from '../src/first-paint';
 import type { NativeComponentView } from '../src/player';
 
 type Sent = { name: string; payload: unknown };
@@ -858,6 +859,8 @@ test('the browser draws around the App that has the whole page', async () => {
   answers['/api/theme/native?app=a1'] = paper('#ffffff');
   await host.call(HOST_CALLS.themeChanged, null);
   expect(drawn()).toEqual(['light', '#ffffff']);
+  // The next page starts in the user's own theme, not in this App's.
+  expect(readFirstPaint()?.background).toBe('#101010');
   await host.call(HOST_CALLS.themeShown, { appId: null });
   expect(drawn()).toEqual(['dark', '#101010']);
 });

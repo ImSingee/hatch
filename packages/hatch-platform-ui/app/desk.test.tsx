@@ -457,6 +457,12 @@ test('stops native widgets a moment after the app goes to the background', async
   ]);
   await app.setLifecycle('active');
   await app.waitUntil(() => widgetOpens(app).length === 2);
+  // Nor does anyone see them under an App that fills the screen.
+  await app.host.send('hatch.host.covered', { covered: true });
+  await app.clock?.runFor(1600);
+  expect(calls(app, 'apps.close')).toHaveLength(2);
+  await app.host.send('hatch.host.covered', { covered: false });
+  await app.waitUntil(() => widgetOpens(app).length === 3);
 });
 
 test('names a widget card as its widget and App are named now', async () => {

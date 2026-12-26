@@ -1,10 +1,11 @@
 /**
- * What the built server sends for its static files and page shell. It needs
- * `pnpm build:platform` first, so CI runs it after its build step:
+ * What the built server sends for its static files and pages. It needs
+ * `pnpm build:platform` and `pnpm build:platform-ui` first, so CI runs it after its build step:
  *
  *   HATCH_BUILT_SERVER_TEST=1 pnpm exec vitest run --project unit src/server/built-server.integration.test.ts
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { readdir, readFile } from 'node:fs/promises';
 import { request, type IncomingHttpHeaders } from 'node:http';
@@ -179,6 +180,87 @@ describe.runIf(Boolean(process.env.HATCH_BUILT_SERVER_TEST))(
       });
       expect(api.status).toBe(404);
       expect(api.headers['content-encoding']).toBeUndefined();
+    });
+
+    it('serves React unless the browser chose the NSH web UI', async () => {
+      const react = await get('/dashboard');
+      expect(react.headers).toMatchObject({
+        'cache-control': 'private, no-cache',
+        vary: expect.stringMatching(/cookie/i),
+      });
+      expect(react.headers['content-security-policy']).toBeUndefined();
+      expect(react.headers['set-cookie']).toBeUndefined();
+      expect(react.body.toString()).not.toContain('data-web-ui');
+      // The shell names the page's own files besides those of every page.
+      const preloads = async (path: string) =>
+        (await get(path)).body.toString().split('rel="modulepreload"').length;
+      expect(await preloads('/dashboard')).toBeGreaterThan(
+        await preloads('/no-such-page'),
+      );
+
+      const chosen = await get('/dashboard?web-ui=nsh');
+      expect(chosen.status).toBe(302);
+      expect(chosen.headers.location).toBe('/dashboard');
+      const cookie = chosen.headers['set-cookie']![0].split(';')[0];
+
+      const nsh = await get('/dashboard', {
+        cookie,
+        'accept-encoding': 'br',
+      });
+      expect(nsh.headers).toMatchObject({
+        'content-type': 'text/html; charset=utf-8',
+        'content-encoding': 'br',
+        'cache-control': 'private, no-cache',
+        vary: expect.stringMatching(/cookie/i),
+        'content-security-policy':
+          expect.stringContaining("default-src 'none'"),
+      });
+      const page = brotliDecompressSync(nsh.body).toString();
+      // Its policy refuses what lies in the page itself, but by its hash.
+      expect(page).not.toMatch(/\sstyle=|\son\w+=/);
+      const own = [...page.matchAll(/<(script|style)>([^]*?)<\/\1>/g)];
+      expect(own.map(([, tag]) => tag).sort()).toEqual([
+        'script',
+        'style',
+        'style',
+      ]);
+      const policy = String(nsh.headers['content-security-policy']).split('; ');
+      for (const [, tag, text] of own)
+        expect(
+          policy.find((directive) => directive.startsWith(`${tag}-src `)),
+        ).toContain(
+          `'sha256-${createHash('sha256').update(text).digest('base64')}'`,
+        );
+      // A request that never ends must not keep the way back to React from
+      // showing: the page is drawn before any is answered.
+      expect(page).not.toContain('rel="stylesheet"');
+      for (const [tag] of page.matchAll(/<script [^>]*>/g))
+        expect(tag).toMatch(/ defer| type="(?:module|application\/json)"/);
+      const files = new Set(
+        [...page.matchAll(/"(\/api\/platform-ui\/[^"]+)"/g)].map(
+          ([, file]) => file,
+        ),
+      );
+      expect(files.size).toBeGreaterThan(8);
+      for (const file of files) {
+        const { status, headers } = await get(file, {
+          'accept-encoding': 'br',
+        });
+        expect({ file, status, cache: headers['cache-control'] }).toEqual({
+          file,
+          status: 200,
+          cache: 'public, max-age=31536000, immutable',
+        });
+      }
+      // A page of an older build asks for files that are gone.
+      const gone = await get('/api/platform-ui/app.0123456789.js', { cookie });
+      expect(gone.status).toBe(404);
+      expect(gone.body.toString()).toBe('Not found');
+
+      // Only React has Settings; its page then leads back to the NSH UI.
+      const settings = await get('/settings', { cookie });
+      expect(settings.headers['content-security-policy']).toBeUndefined();
+      expect(settings.body.toString()).toContain('<html data-web-ui="nsh"');
     });
   },
 );

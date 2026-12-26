@@ -74,17 +74,27 @@ impl AppSessions {
     /// Runs the action `action_id` of App `app_id`'s menu bar item. An error
     /// says why it is not known to have worked.
     pub async fn act(self: &Arc<Self>, app_id: &str, action_id: &str) -> Result<(), OpenFailure> {
+        let deadline = Duration::from_millis(self.action_deadline.load(Ordering::SeqCst));
+        self.act_until(app_id, action_id, tokio::time::sleep(deadline))
+            .await
+    }
+
+    /// [`Self::act`], given up once `deadline` ends.
+    pub(super) async fn act_until(
+        self: &Arc<Self>,
+        app_id: &str,
+        action_id: &str,
+        deadline: impl Future<Output = ()>,
+    ) -> Result<(), OpenFailure> {
         let ending = self.ending.notified();
         tokio::pin!(ending);
         ending.as_mut().enable();
         if self.is_ended() {
             return Err(OpenFailure::signed_out());
         }
-        let deadline = Duration::from_millis(self.action_deadline.load(Ordering::SeqCst));
         let result = tokio::select! {
-            result = tokio::time::timeout(deadline, self.perform(app_id, action_id)) => {
-                result.unwrap_or_else(|_| Err(unfinished("The App did not answer in time.")))
-            }
+            result = self.perform(app_id, action_id) => result,
+            () = deadline => Err(unfinished("The App did not answer in time.")),
             () = ending => Err(OpenFailure::signed_out()),
         };
         if result.as_ref().is_err_and(|why| why.session_refused) {
