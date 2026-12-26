@@ -89,6 +89,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     /** What is different in the app made for one App; null in Hatch itself. */
     val standalone = StandaloneShell.of(app)
 
+    /** Whether this app is for the App: any in Hatch itself. What an earlier build, for another App, left on the device goes. */
+    val own: (origin: String, appId: String) -> Boolean = { origin, appId -> standalone?.links?.app?.isOwn(origin, appId) != false }
+
     /** The central server's announcements, for every engine; null in a build without one. */
     val announcements: AnnouncementFeed? =
         CentralServer.of(

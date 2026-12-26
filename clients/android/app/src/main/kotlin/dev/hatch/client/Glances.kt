@@ -55,7 +55,7 @@ import kotlinx.coroutines.withContext
 class Glances(private val app: HatchApplication, private val shell: Shell) : GlanceSystem {
     private val notifications = GlanceNotifications(app)
     val headless = HeadlessApps(app, shell)
-    val taps = GlanceTaps(headless::act)
+    val taps = GlanceTaps(headless::act, own = shell.own)
 
     val host =
         GlanceHost(
@@ -69,6 +69,7 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
             this,
             shell::sessionRefused,
             failed = { _, error -> Log.i(TAG, "a glance refresh did not finish: $error") },
+            own = shell.own,
         )
 
     private var polling: Job? = null

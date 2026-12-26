@@ -117,6 +117,8 @@ class GlanceHost(
     private val now: () -> Long = System::currentTimeMillis,
     private val io: CoroutineContext = Dispatchers.IO,
     private val failed: (origin: String, error: Exception) -> Unit = { _, _ -> },
+    /** Whether this app is for the App at all: the one made for one App may hold what an earlier build, for another, left. */
+    private val own: (origin: String, appId: String) -> Boolean = { _, _ -> true },
 ) {
     /** One instance's glances. */
     private class Line {
@@ -159,15 +161,22 @@ class GlanceHost(
             // Only [expired] comes before this: the rest waits for it. A session may also have ended with the last
             // process, before that one cleared what it showed.
             val (ended, going) = kept.partition { line(it.origin).generation > 0 || session(it.origin) == null }
-            for (state in going) line(state.origin).state = state
+            val changed = ended.toMutableList()
+            for (state in going) {
+                val left = state.only { own(state.origin, it) }
+                line(state.origin).state = left
+                if (left == state) continue
+                changed += state
+                (system.shown(state.origin) - left.notifications.keys).forEach { system.cancel(state.origin, it) }
+            }
             for (state in ended) {
-                line(state.origin).state = state.emptied()
+                line(state.origin).state = state.emptied().only { own(state.origin, it) }
                 system.shown(state.origin).forEach { system.cancel(state.origin, it) }
             }
             publish()
             // The last process may have ended before a cleared widget was drawn again.
             (system.widgets() - views.value.keys).takeIf { it.isNotEmpty() }?.let(system::widgetsChanged)
-            for (state in ended) saveSoon(state.origin)
+            for (state in changed) saveSoon(state.origin)
         }
 
     /** What every placed widget draws, by the system's widget id; a widget that is absent has nothing chosen. */

@@ -225,6 +225,9 @@ class StandaloneTest {
                 override suspend fun theme(): GlanceSurface? = null
             }
         assertEquals(listOf("a1"), StandaloneGlanceSource(source, links).apps().map { it.id })
+        assertTrue(app.isOwn(origin, "a1"))
+        // The same id on another instance: one is a copy of the other.
+        assertFalse(app.isOwn("https://other.example.com", "a1"))
         assertTrue(takes("hatch://app/tasks"))
         assertFalse(takes("hatch://app/todo"))
     }

@@ -22,8 +22,9 @@ neither: the system decides when it runs, and whether.
 | `BackgroundApps.kt` (`clients/android`)   | WorkManager behind it, and where a run gets its engine                  |
 
 The iOS client offers it, also as the app of one App
-([standalone-ios.md](standalone-ios.md)), and so does the Android client. The
-desktop app, the web player and the Expo app in `mobile/` do not yet.
+([standalone-ios.md](standalone-ios.md)), and so does the Android client
+([standalone-android.md](standalone-android.md)). The desktop app, the web
+player and the Expo app in `mobile/` do not yet.
 
 **On iOS it is built, not proven.** iOS never starts a background refresh on
 a Simulator, so that iOS wakes the app at all, how often, on a locked device

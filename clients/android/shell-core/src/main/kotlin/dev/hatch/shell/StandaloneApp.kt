@@ -21,6 +21,9 @@ data class StandaloneApp(
     val json: Map<String, Any?>
         get() = mapOf("origin" to origin, "id" to id, "slug" to slug, "name" to name)
 
+    /** Whether [appId] on [origin] is this App: a build for another one may have run under the same application id before. */
+    fun isOwn(origin: String, appId: String) = origin == this.origin && appId == id
+
     /**
      * Whether [link] opens in this app: this App, under [slug], or named by
      * its id, as this app's own widgets, activities and alarms do

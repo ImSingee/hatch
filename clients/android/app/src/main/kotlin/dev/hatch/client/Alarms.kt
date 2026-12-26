@@ -110,6 +110,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
             signingOut = { it in shell.instances.interruptedSignOuts },
             failed = { Log.e(TAG, "what the device keeps of the alarms is not up to date", it) },
             anyChanged = shell.glances::refreshForAlarms,
+            own = shell.own,
         )
 
     init {
@@ -133,6 +134,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
             shell::sessionRefused,
             setOf(AlarmHost.CAPABILITY),
             failed = { Log.i(TAG, "whether the Apps may still ring was not read: $it") },
+            own = shell.own,
         )
 
     /** The one store of the account: two would lose each other's changes. */

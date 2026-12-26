@@ -36,6 +36,8 @@ platform holds no signing key and signs for nobody.
 - With one widget the App offers, a placed "App widget" shows it without asking.
 - [Alarms](alarms.md) the App sets ring under this app's name and icon. The user
   allows them here, apart from Hatch.
+- Its [background tasks](background-tasks.md) run here too, apart from those in
+  Hatch: with both on a phone, each runs them.
 - To sign in, the browser asks to approve "Hatch Mobile", not this app's name.
 - It always runs the platform UI it was built with, not the instance's newer one.
 - To Android it is another app than Hatch: with both on a phone each has its own
@@ -72,6 +74,10 @@ hyphen. The id is also the scheme of the app's links.
 
 - The id is yours to choose, once: another one is another app to Android. Ids
   under `app.hatch` are refused. A Debug build adds `.dev`.
+- Give each App an id of its own. A build for another App under an id that is in
+  use replaces the app on the phone: what the first App left there no longer runs,
+  rings or shows (background tasks, alarms, widgets, Live Activities), and the
+  user's permissions for it go. A widget on the home screen asks to be chosen anew.
 - An icon of 512 px is enough. The platform keeps App icons up to 256 px, which
   is slightly soft on the sharpest screens.
 - The address must be `https://`. `http://` is taken on this computer
