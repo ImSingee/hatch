@@ -681,6 +681,16 @@
       "deployed": "Deployed",
       "failed": "Deploy failed",
       "archived": "Archived"
+    },
+    "theme": {
+      "title": "Appearance",
+      "follow": "Same as Hatch",
+      "sheet": "Theme of %{name}",
+      "description": "How this App, its window and its widgets look for you. Other people keep their own choice.",
+      "invalid": "“%{name}” needs fixing on the web. Until then the App looks the same as Hatch.",
+      "accentDescription": "Used for buttons, links and selection in this App, over the theme above.",
+      "accentNotDrawn": "%{accent} is too faint to read on “%{theme}”, so the App shows that theme’s own colour.",
+      "reset": "Look the same as Hatch"
     }
   },
   "application": {

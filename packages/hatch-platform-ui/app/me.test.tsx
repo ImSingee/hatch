@@ -94,6 +94,9 @@ type Instance = {
   slowIcon: number | null;
   /** The instance's Apps. */
   apps: typeof APPS;
+  /** What the user gave the App: a theme's id and an accent, if any. */
+  appTheme: string;
+  appAccent: string;
 };
 
 function instance(settings: Partial<Instance> = {}) {
@@ -114,6 +117,8 @@ function instance(settings: Partial<Instance> = {}) {
     iconVersion: 1,
     slowIcon: null,
     apps: APPS,
+    appTheme: '',
+    appAccent: '',
     ...settings,
   };
   const themeState = () => ({
@@ -127,8 +132,32 @@ function instance(settings: Partial<Instance> = {}) {
       theme: THEMES.find((theme) => theme.id === state.theme),
     },
   });
+  const appThemeState = () => {
+    const chosen = THEMES.find((theme) => theme.id === state.appTheme);
+    return {
+      theme: {
+        appId: 'a1',
+        appSlug: 'garden-desk',
+        ...(chosen ? { chosenTheme: chosen } : {}),
+        ...(state.appAccent ? { chosenAccent: state.appAccent } : {}),
+        theme: chosen ?? THEMES.find((theme) => theme.id === state.theme),
+        accent: state.appAccent || state.accent,
+      },
+    };
+  };
   const rpc = (method: string, body: Record<string, unknown>) => {
     switch (method) {
+      case 'GetAppTheme':
+        return appThemeState();
+      case 'SetAppTheme':
+        if (typeof body.theme === 'string') state.appTheme = body.theme;
+        if (typeof body.accent === 'string') state.appAccent = body.accent;
+        if (body.clearTheme) state.appTheme = '';
+        if (body.clearAccent) state.appAccent = '';
+        return appThemeState();
+      case 'ResetAppTheme':
+        state.appTheme = state.appAccent = '';
+        return appThemeState();
       case 'GetStatus':
         return {
           session: {
@@ -1557,4 +1586,35 @@ test('goes back from the page that covers a screen, not from the screen', async 
   await back();
   await app.waitFor('text:Garden desk');
   expect(app.shows('text:Seed swap')).toBe(true);
+});
+
+test('gives an App a theme and an accent of its own, and takes them back', async () => {
+  const { network, state } = instance();
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 900,
+    network,
+    host: host(),
+  });
+  await app.waitFor('label:Garden beds');
+  await app.rightClick('label:Garden beds');
+  await app.press('label:App details');
+  await app.press('text:Theme');
+  await app.waitFor('text:Theme of Garden desk');
+  await app.press('text:Night garden');
+  await app.waitUntil(() => state.appTheme === 'night-garden');
+  expect(body(app, 'SetAppTheme')).toEqual({
+    app: 'a1',
+    theme: 'night-garden',
+  });
+  // The host reads it again, and the user's own theme stays.
+  await app.waitUntil(() => posts(app, 'theme.changed').length === 1);
+  expect(state.theme).toBe('paper');
+  await app.press('text:Teal');
+  await app.waitUntil(() => state.appAccent === 'teal');
+  await app.waitFor('text:Night garden · Teal');
+  await app.press('text:Look the same as Hatch');
+  await app.waitUntil(() => state.appTheme === '');
+  expect(body(app, 'ResetAppTheme')).toEqual({ app: 'a1' });
 });

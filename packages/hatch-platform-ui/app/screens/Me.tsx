@@ -6,14 +6,12 @@
  * 1.4). The account itself (name, picture, password, sign-in methods, API
  * keys) is managed on the web.
  */
-import { View, cleanup, untracked } from 'nsh';
+import { cleanup, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Avatar,
   Dialog,
-  Icon,
   IconBell,
-  IconCheck,
   IconExternalLink,
   IconMessage,
   IconPalette,
@@ -36,7 +34,6 @@ import {
   createNavStack,
   signal,
 } from '@hatch/ui';
-import type { JSX } from 'nsh';
 import { oneAtATime } from '../core/promises';
 import type {
   AccountUser,
@@ -58,6 +55,7 @@ import {
 import { NotificationSettings } from './NotificationSettings';
 import { RetryNote } from './notification-parts';
 import { Permissions } from './Permissions';
+import { SwatchList, accentOption, themeOption } from './theme-parts';
 
 type Route =
   | { name: 'me' }
@@ -65,22 +63,6 @@ type Route =
   | { name: 'menuBar' }
   | { name: 'appearance' }
   | { name: 'permissions' };
-
-/** An accent the instance offers, by the name it stores. */
-function accentName(name: string): string {
-  switch (name) {
-    case 'indigo':
-      return t('me.appearance.accentIndigo');
-    case 'teal':
-      return t('me.appearance.accentTeal');
-    case 'clay':
-      return t('me.appearance.accentClay');
-    case 'violet':
-      return t('me.appearance.accentViolet');
-    default:
-      return name;
-  }
-}
 
 /** The user's theme, shared by the overview and the appearance page. Its
  * reads and saves belong to the section, not to a page: one the user left
@@ -456,16 +438,6 @@ function Overview(props: {
   );
 }
 
-/** A theme's or an accent's colour, as a dot. */
-function Swatch(props: { color: string }): JSX.Element {
-  return (
-    <View
-      class="size-5 rounded-full border border-border"
-      style={{ backgroundColor: props.color }}
-    />
-  );
-}
-
 /** The user's theme and accent, which every client draws (the host
  * applies them: `theme`). */
 function Appearance(props: { ctx: Ctx; theme: ThemeStore }) {
@@ -492,9 +464,6 @@ function Appearance(props: { ctx: Ctx; theme: ThemeStore }) {
         Toast.error(t('me.appearance.saveFailed'), errorText(error));
     });
 
-  const chosen = (yes: boolean) =>
-    yes ? <Icon icon={IconCheck} tone="accent" label={t('me.chosen')} /> : null;
-
   return (
     <Page title={t('me.appearance.title')} width="narrow">
       <Stack gap="xl" align="stretch">
@@ -517,33 +486,18 @@ function Appearance(props: { ctx: Ctx; theme: ThemeStore }) {
             }
           >
             {(settings) => (
-              <List
-                items={[
-                  ...settings().accents.map((accent) => ({
-                    value: accent.name,
-                    label: accentName(accent.name),
-                    color: accent.color,
-                  })),
+              <SwatchList
+                options={[
+                  ...settings().accents.map(accentOption),
                   {
                     value: '',
-                    label: t('me.appearance.themeColour'),
+                    title: t('me.appearance.themeColour'),
                     color: settings().theme?.primary ?? '#000000',
                   },
                 ]}
-                getKey={(option) => option.value}
-                renderItem={(option) => (
-                  <ListItem
-                    title={option().label}
-                    disabled={saving()}
-                    control={
-                      <Row gap="sm" align="center">
-                        {chosen(settings().accent === option().value)}
-                        <Swatch color={option().color} />
-                      </Row>
-                    }
-                    onPress={() => void save({ accent: option().value })}
-                  />
-                )}
+                chosen={settings().accent}
+                disabled={saving()}
+                onPick={(accent) => void save({ accent })}
               />
             )}
           </If>
@@ -567,33 +521,11 @@ function Appearance(props: { ctx: Ctx; theme: ThemeStore }) {
             }
           >
             {(list) => (
-              <List
-                items={list()}
-                getKey={(theme) => theme.id}
-                renderItem={(theme) => (
-                  <ListItem
-                    title={theme().name}
-                    description={[
-                      theme().appearance === 'dark'
-                        ? t('me.appearance.dark')
-                        : t('me.appearance.light'),
-                      theme().source === 'custom'
-                        ? t('me.appearance.custom')
-                        : null,
-                      theme().valid ? null : t('me.appearance.invalid'),
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                    disabled={saving() || !theme().valid}
-                    control={
-                      <Row gap="sm" align="center">
-                        {chosen(props.theme.value()?.theme?.id === theme().id)}
-                        <Swatch color={theme().primary} />
-                      </Row>
-                    }
-                    onPress={() => void save({ theme: theme().id })}
-                  />
-                )}
+              <SwatchList
+                options={list().map(themeOption)}
+                chosen={props.theme.value()?.theme?.id ?? null}
+                disabled={saving()}
+                onPick={(theme) => void save({ theme })}
               />
             )}
           </If>

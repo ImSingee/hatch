@@ -1,0 +1,97 @@
+/**
+ * The themes the user gave Apps of their own, for what this UI draws around
+ * those Apps: their title bar, their loading and error messages and their
+ * widgets' cards. The host draws the Apps themselves, and what is around
+ * the whole window, in the same themes.
+ */
+import { computed, effect, signal, untracked } from 'nsh';
+import { defineTheme } from '@hatch/ui/surfaces';
+import type { AppThemeChange, AppThemeSettings } from '../core/account';
+import { isCancelled } from '../core/errors';
+import type { Instance } from '../core/instance';
+import { oneAtATime } from '../core/promises';
+import type { HostApi } from '../host/api';
+
+export type AppThemes = {
+  /** The App's theme, as `ThemeScope` takes it; `null` while it looks the
+   * same as Hatch. */
+  of: (appId: string) => string | null;
+  /** Reads them again: they may have changed. */
+  refresh: () => Promise<void>;
+  /** Changes what the user gave an App, and has the host draw it. Throws
+   * when the instance refused it. */
+  change: (appId: string, change: AppThemeChange) => Promise<AppThemeSettings>;
+  /** `appId()` names an App that has the whole window, in a theme of its
+   * own: the host draws the bars around it in that theme meanwhile. Answers
+   * how to stop. */
+  fills: (appId: () => string | null) => () => void;
+  dispose: () => void;
+};
+
+export function createAppThemes(ctx: {
+  host: Pick<HostApi, 'themeChanged' | 'themeShown'>;
+  instance: Instance;
+}): AppThemes {
+  const { host, instance } = ctx;
+  const controller = new AbortController();
+  const scopeOf = (appId: string) => `app ${appId}`;
+  const known = signal<ReadonlySet<string>>(new Set());
+
+  const read = async () => {
+    // A host that draws every App in the user's theme.
+    if (!host.themeShown) return;
+    const listed = await instance.themedApps(controller.signal);
+    const drawn = await Promise.all(
+      listed.map(async (appId) => {
+        try {
+          const theme = await instance.nativeTheme(appId, controller.signal);
+          return defineTheme(scopeOf(appId), theme) ? appId : null;
+        } catch (error) {
+          if (isCancelled(error)) throw error;
+          // As it was read last; the next read tries again.
+          return untracked(known).has(appId) ? appId : null;
+        }
+      }),
+    );
+    known.set(new Set(drawn.filter((appId) => appId !== null)));
+  };
+  const refresh = oneAtATime(() =>
+    read().catch((error: unknown) => {
+      if (!isCancelled(error))
+        console.warn(`platform-ui: no Apps' themes: ${String(error)}`);
+    }),
+  );
+
+  /** The parts of the UI an App may fill, the newest last. */
+  const parts = signal<readonly (() => string | null)[]>([]);
+  const shown = computed(() =>
+    parts().reduce<string | null>((id, part) => part() ?? id, null),
+  );
+  let told: string | null = null;
+  effect(() => {
+    const appId = shown();
+    if (appId === told) return;
+    told = appId;
+    host.themeShown?.(appId);
+  });
+
+  return {
+    of: (appId) => (known().has(appId) ? scopeOf(appId) : null),
+    refresh,
+    async change(appId, change) {
+      const saved = await instance.setAppTheme(
+        appId,
+        change,
+        controller.signal,
+      );
+      host.themeChanged?.();
+      void refresh();
+      return saved;
+    },
+    fills(appId) {
+      parts.set([...untracked(parts), appId]);
+      return () => parts.set(untracked(parts).filter((part) => part !== appId));
+    },
+    dispose: () => controller.abort(),
+  };
+}

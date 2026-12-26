@@ -15,14 +15,18 @@ import {
 } from './errors';
 import {
   readAccountUser,
+  readAppTheme,
   readLanguage,
   readMessageMode,
   readServerBuild,
   readThemePage,
   readThemeSettings,
+  readThemedApps,
 } from './account';
 import type {
   AccountUser,
+  AppThemeChange,
+  AppThemeSettings,
   Language,
   MessageMode,
   ServerBuild,
@@ -678,6 +682,76 @@ export class Instance {
           : { clearAccent: true };
     return readThemeSettings(
       await this.rpc('ThemeService', 'SetTheme', input, signal),
+    );
+  }
+
+  /** What the user gave one App. */
+  async appTheme(
+    appId: string,
+    signal?: AbortSignal,
+  ): Promise<AppThemeSettings> {
+    return readAppTheme(
+      await this.rpc('ThemeService', 'GetAppTheme', { app: appId }, signal),
+    );
+  }
+
+  async setAppTheme(
+    appId: string,
+    change: AppThemeChange,
+    signal?: AbortSignal,
+  ): Promise<AppThemeSettings> {
+    const app = { app: appId };
+    if (change === 'reset')
+      return readAppTheme(
+        await this.rpc('ThemeService', 'ResetAppTheme', app, signal),
+      );
+    const input =
+      'theme' in change
+        ? change.theme === null
+          ? { clearTheme: true }
+          : change
+        : change.accent === null
+          ? { clearAccent: true }
+          : change;
+    return readAppTheme(
+      await this.rpc(
+        'ThemeService',
+        'SetAppTheme',
+        { ...app, ...input },
+        signal,
+      ),
+    );
+  }
+
+  /** The Apps the user gave a theme or an accent; none on an instance older
+   * than those. */
+  async themedApps(signal?: AbortSignal): Promise<string[]> {
+    const all: string[] = [];
+    let cursor: string | null = null;
+    do {
+      const answer = readThemedApps(
+        await this.rpc(
+          'ThemeService',
+          'ListAppThemes',
+          cursor ? { limit: 200, cursor } : { limit: 200 },
+          signal,
+        ).catch((error: unknown) => {
+          if (error instanceof UiError && error.code === 'not_found') return {};
+          throw error;
+        }),
+      );
+      all.push(...answer.appIds);
+      cursor = answer.nextCursor === cursor ? null : answer.nextCursor;
+    } while (cursor);
+    return all;
+  }
+
+  /** An App's theme as the hosts read it, to draw. */
+  async nativeTheme(appId: string, signal?: AbortSignal): Promise<unknown> {
+    return this.request(
+      `/api/theme/native?app=${encodeURIComponent(appId)}`,
+      { method: 'GET', signal },
+      (response) => this.json(response),
     );
   }
 

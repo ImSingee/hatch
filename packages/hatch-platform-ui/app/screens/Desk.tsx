@@ -46,6 +46,7 @@ import {
   onScreen,
   signal,
 } from '@hatch/ui';
+import { ThemeScope } from '@hatch/ui/surfaces';
 import type { MenuEntry } from '@hatch/ui';
 import type { AppTarget } from '../core/apps';
 import { AppDetails } from './AppDetails';
@@ -223,56 +224,61 @@ function WidgetCard(props: {
     const now = props.widget();
     props.openApp({ appId: now.appId, slug: now.appSlug, route: '' });
   };
+  /** A web widget draws its own page, in the user's theme or none. */
+  const theme = () =>
+    widget.runtime === 'native' ? props.ctx.appThemes.of(widget.appId) : null;
   return (
-    <Card
-      title={name()}
-      description={appName()}
-      padding="sm"
-      gap="sm"
-      actions={
-        <Row gap="xs">
-          {state().supported ? (
+    <ThemeScope theme={theme}>
+      <Card
+        title={name()}
+        description={appName()}
+        padding="sm"
+        gap="sm"
+        actions={
+          <Row gap="xs">
+            {state().supported ? (
+              <IconButton
+                icon={IconRefresh}
+                label={
+                  state().busy
+                    ? t('desk.widget.refreshing')
+                    : t('desk.widget.refresh', { name: name() })
+                }
+                disabled={state().busy}
+                onPress={refresh}
+              />
+            ) : null}
             <IconButton
-              icon={IconRefresh}
-              label={
-                state().busy
-                  ? t('desk.widget.refreshing')
-                  : t('desk.widget.refresh', { name: name() })
-              }
-              disabled={state().busy}
-              onPress={refresh}
+              icon={IconExternalLink}
+              label={t('desk.widget.open', { app: appName() })}
+              onPress={open}
             />
-          ) : null}
-          <IconButton
-            icon={IconExternalLink}
-            label={t('desk.widget.open', { app: appName() })}
-            onPress={open}
+          </Row>
+        }
+      >
+        {widget.runtime === 'native' ? (
+          <NativeWidget desk={desk} widget={widget} />
+        ) : widget.runtime === 'web' ? (
+          <WebWidget
+            ctx={props.ctx}
+            dashboardId={props.dashboardId}
+            widget={widget}
+            units={() => ({ w: props.place().w, h: props.place().h })}
+            refreshTick={() => props.refreshTick() + webRefresh()}
+            onState={(next) => web.set(next)}
           />
-        </Row>
-      }
-    >
-      {widget.runtime === 'native' ? (
-        <NativeWidget desk={desk} widget={widget} />
-      ) : widget.runtime === 'web' ? (
-        <WebWidget
-          ctx={props.ctx}
-          dashboardId={props.dashboardId}
-          widget={widget}
-          units={() => ({ w: props.place().w, h: props.place().h })}
-          refreshTick={() => props.refreshTick() + webRefresh()}
-          onState={(next) => web.set(next)}
-        />
-      ) : (
-        <WidgetProblem
-          title={t('desk.widget.unknownRuntime')}
-          description={
-            widget.runtimeNamed
-              ? t('desk.widget.unknownRuntimeDescription')
-              : t('desk.widget.instanceOutdated')
-          }
-        />
-      )}
-    </Card>
+        ) : (
+          <WidgetProblem
+            title={t('desk.widget.unknownRuntime')}
+            description={
+              widget.runtimeNamed
+                ? t('desk.widget.unknownRuntimeDescription')
+                : t('desk.widget.instanceOutdated')
+            }
+          />
+        )}
+      </Card>
+    </ThemeScope>
   );
 }
 

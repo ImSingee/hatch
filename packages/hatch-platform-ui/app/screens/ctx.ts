@@ -4,6 +4,7 @@
 import type { Instance } from '../core/instance';
 import type { HostApi } from '../host/api';
 import type { HostUser } from '../host/contract';
+import type { AppThemes } from './app-themes-state';
 import type { MentionApps } from './mentions-state';
 import type { Models } from './models-state';
 
@@ -29,4 +30,6 @@ export type Ctx = {
   models: Models;
   /** The Apps a message can mention. */
   mentionApps: MentionApps;
+  /** The themes the user gave Apps of their own. */
+  appThemes: AppThemes;
 };

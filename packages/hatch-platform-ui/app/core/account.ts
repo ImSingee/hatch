@@ -37,12 +37,34 @@ export type ThemeChoice = {
   valid: boolean;
 };
 
+/** An accent the instance offers. */
+export type AccentChoice = { name: string; color: string };
+
+/** What the user gave one App, and what it draws. */
+export type AppThemeSettings = {
+  /** `null` while the App follows the user's theme. */
+  chosenTheme: ThemeChoice | null;
+  /** `''` while it has no accent of its own. */
+  chosenAccent: string;
+  /** What it draws: not the chosen theme while that needs fixing, nor an
+   * accent that does not read on the theme. */
+  theme: ThemeChoice | null;
+  accent: string;
+};
+
+/** A change to that; `null` follows the user's again, `reset` does for
+ * both. */
+export type AppThemeChange =
+  | { theme: string | null }
+  | { accent: string | null }
+  | 'reset';
+
 /** The user's theme and accent, and the accents they may pick. */
 export type ThemeSettings = {
   theme: ThemeChoice | null;
   /** The accent picked, `''` while the theme shows its own primary. */
   accent: string;
-  accents: readonly { name: string; color: string }[];
+  accents: readonly AccentChoice[];
 };
 
 function invalid(what: string): UiError {
@@ -131,6 +153,34 @@ export function readThemeSettings(value: unknown): ThemeSettings {
         ? [{ name: entry.name as string, color: entry.color }]
         : [],
     ),
+  };
+}
+
+/** Reads `GetAppTheme`'s, `SetAppTheme`'s and `ResetAppTheme`'s answers. */
+export function readAppTheme(value: unknown): AppThemeSettings {
+  const state = record(value) && record(value.theme) ? value.theme : null;
+  if (!state) throw invalid('theme');
+  return {
+    chosenTheme: readThemeChoice(state.chosenTheme),
+    chosenAccent: text(state.chosenAccent) ?? '',
+    theme: readThemeChoice(state.theme),
+    accent: text(state.accent) ?? '',
+  };
+}
+
+/** Reads one page of `ListAppThemes`: the Apps' ids. */
+export function readThemedApps(value: unknown): {
+  appIds: string[];
+  nextCursor: string | null;
+} {
+  if (!record(value)) throw invalid('themes');
+  const themes = Array.isArray(value.themes) ? value.themes : [];
+  return {
+    appIds: themes.flatMap((entry) => {
+      const id = record(entry) ? text(entry.appId) : null;
+      return id ? [id] : [];
+    }),
+    nextCursor: text(value.nextCursor),
   };
 }
 

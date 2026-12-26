@@ -40,6 +40,11 @@ export { MarkdownDocument } from './card/card';
 export { OverPage } from './navigation/OverPage';
 export { goBack } from './navigation/back';
 export { toggleSidebar } from './navigation/nav-context';
-export { DetailThemeContext, ThemeScope, usePaint } from './core/theme-scope';
+export {
+  DetailThemeContext,
+  ThemeScope,
+  ThemeScopeContext,
+  usePaint,
+} from './core/theme-scope';
 export { splitAtFold } from './core/fold';
 export type { PaneFold, PaneSplit } from './core/fold';

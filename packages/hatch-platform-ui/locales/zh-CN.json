@@ -681,6 +681,16 @@
       "deployed": "已部署",
       "failed": "部署失败",
       "archived": "已归档"
+    },
+    "theme": {
+      "title": "外观",
+      "follow": "与 Hatch 相同",
+      "sheet": "%{name}的主题",
+      "description": "这个 App 及其窗口和小组件在你这里的外观。其他人保留各自的选择。",
+      "invalid": "“%{name}”需要在网页上修复。在此之前，这个 App 的外观与 Hatch 相同。",
+      "accentDescription": "用于这个 App 的按钮、链接和选中状态，叠加在上面的主题之上。",
+      "accentNotDrawn": "%{accent}在“%{theme}”上过淡，无法看清，因此 App 显示该主题自己的颜色。",
+      "reset": "恢复为与 Hatch 相同"
     }
   },
   "application": {
