@@ -1,3 +1,6 @@
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { createRouterTransport } from '@connectrpc/connect';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -5,7 +8,11 @@ import {
   type SaveDashboardLayoutRequest,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/dashboard_pb';
 import { cliClient } from './client';
-import { parseDashboardCommand, parseLayoutFile } from './dashboard';
+import {
+  parseDashboardCommand,
+  parseLayoutFile,
+  runDashboard,
+} from './dashboard';
 
 const command = (...args: string[]) => parseDashboardCommand(args, 0).command;
 const rejected = (...args: string[]) => {
@@ -313,6 +320,34 @@ describe('dashboard save', () => {
     expect(() => parseLayoutFile({ ...file('p1'), ...change }, 'home')).toThrow(
       message,
     );
+  });
+
+  it('reads a relative file from --workdir', async () => {
+    const workdir = await mkdtemp(path.join(tmpdir(), 'hatch-layout-'));
+    try {
+      await writeFile(
+        path.join(workdir, 'layout.json'),
+        JSON.stringify({ ...file('p1'), dashboard: { id: 'other' } }),
+      );
+      // Only the file's content can name that dashboard; nothing is requested.
+      await expect(
+        runDashboard(
+          [
+            'dashboard',
+            'save',
+            'home',
+            '--file',
+            'layout.json',
+            '--workdir',
+            workdir,
+          ],
+          0,
+          new AbortController().signal,
+        ),
+      ).rejects.toThrow('The layout file is of dashboard other, not home.');
+    } finally {
+      await rm(workdir, { recursive: true });
+    }
   });
 
   it('saves the whole layout at the revision it was edited from', async () => {

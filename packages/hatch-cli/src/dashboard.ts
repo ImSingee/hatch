@@ -1,4 +1,5 @@
 /** Dashboard and dashboard widget commands. */
+import path from 'node:path';
 import { z } from 'zod';
 import {
   invalid,
@@ -438,7 +439,13 @@ export async function runDashboard(
   const layout =
     command.kind === 'save'
       ? parseLayoutFile(
-          await readInput(command.file, signal, MAX_LAYOUT_BYTES),
+          await readInput(
+            command.file === '-'
+              ? '-'
+              : path.resolve(textFlag(flags, 'workdir') ?? '.', command.file),
+            signal,
+            MAX_LAYOUT_BYTES,
+          ),
           command.dashboardId,
         )
       : undefined;
