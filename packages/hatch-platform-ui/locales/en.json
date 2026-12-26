@@ -115,6 +115,7 @@
     "size": "%{size} MB",
     "sizeKilobytes": "%{size} KB",
     "sizeBytes": "%{size} B",
+    "uploading": "A photo or file is still loading. Send again once it's ready.",
     "uploadFailed": "Upload failed",
     "tooLarge": "Larger than 25 MB",
     "attachLimit": "Up to 6 photos and files in all",

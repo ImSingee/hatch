@@ -978,6 +978,29 @@ export function createChat(
     for (const file of files) admit(add(file), file);
   }
 
+  /** Adds what a picker gives. A phone's picker closes at once and scales
+   * the photos before it gives them, so `name` stands for them from the
+   * start: a message sent meanwhile waits for them. Removed meanwhile, it
+   * takes them along. */
+  async function attachPicked(
+    name: string,
+    image: boolean,
+    picking: Promise<LocalFile[]>,
+  ) {
+    const id = add({ name, image });
+    looking.add(id);
+    let files: LocalFile[] = [];
+    try {
+      files = await picking;
+    } finally {
+      batch(() => {
+        const wanted = looking.has(id);
+        removeUpload(id);
+        if (wanted) attach(files);
+      });
+    }
+  }
+
   /** Adds pasted or dropped files. They show at once, so that a message sent
    * right away waits for them. */
   async function attachHanded(files: HandedFile[]) {
@@ -1366,7 +1389,7 @@ export function createChat(
     reload: open,
     answer,
     stop,
-    attach,
+    attachPicked,
     attachHanded,
     removeUpload,
     send,
