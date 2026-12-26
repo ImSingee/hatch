@@ -53,9 +53,12 @@ named by its content or `nsh package` writes another page than expected.
 - Both UIs' pages are sent with `Cache-Control: private, no-cache` and
   `Vary: Cookie, Accept-Encoding`, as one address has two answers. The files
   are `immutable`; a file of an older build is a 404, never a page.
-- The NSH page's Content Security Policy allows only the instance's own
-  origin. Pictures from other sites in answers do not show, and an App's frame
-  cannot go to another site.
+- The NSH page's Content Security Policy lets the page load only from the
+  instance's own origin, so pictures from other sites in answers do not show.
+  An App's frame may go to another site, as in the React UI. In both, that site
+  cannot lead back to the App by itself: the browser keeps the session cookie
+  (`SameSite=Lax`) from a frame another site navigates, and the App's page
+  answers 401. The NSH UI then says that the App stopped and offers to open it again.
 - The page has no script or style of its own inline. Its first script
   (`clients/web/src/boot.ts`) draws the theme this browser showed last.
 - "Open the classic version" (`?web-ui=react`) appears when the UI has not come

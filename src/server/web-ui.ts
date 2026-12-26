@@ -29,9 +29,10 @@ export const PAGE_HEADERS = {
 };
 
 /**
- * The page loads nothing from anywhere but the instance, so a picture an
- * answer links to on another site does not show. `'wasm-unsafe-eval'` is
- * NSH's engine; Apps are frames of the instance's own origin.
+ * The page itself loads nothing from anywhere but the instance, so a picture
+ * an answer links to on another site does not show. `'wasm-unsafe-eval'` is
+ * NSH's engine. Apps start as frames of the instance's own origin, but may go
+ * wherever a link in one leads: the React UI has no policy that stops them.
  */
 const CONTENT_SECURITY_POLICY = [
   "default-src 'none'",
@@ -41,7 +42,7 @@ const CONTENT_SECURITY_POLICY = [
   "font-src 'self' data:",
   "media-src 'self' blob:",
   "connect-src 'self'",
-  "frame-src 'self'",
+  "frame-src 'self' http: https: blob: data: mailto: tel:",
   "manifest-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
