@@ -213,6 +213,72 @@ describe('the Apps screen and its host', () => {
     expect(closes).toEqual(['s1']);
   });
 
+  it('takes an App to the page asked for last, also while it is on its way to another', async () => {
+    const { state, routes, readAnswers, openAnswers } = opened();
+    const app = { ...UNREAD, id: 'a4' };
+    readAnswers.push(Promise.resolve({ ...app, runtime: 'native' }));
+    state.open(app, 'beds/1');
+    await settle();
+    const session = { sessionId: 's1', presentation: 'external' } as const;
+    const read = () => {
+      const answer = held<AppSummary>();
+      readAnswers.push(answer.promise);
+      return () => answer.resolve({ ...app, runtime: 'native' });
+    };
+
+    // While the App is read: the host never hears of the first.
+    let answered = read();
+    readAnswers.push(Promise.resolve({ ...app, runtime: 'native' }));
+    openAnswers.push(Promise.resolve(session));
+    let shown = state.showAgain(app, 'beds/2');
+    await settle();
+    await expect(state.showAgain(app, 'beds/3')).resolves.toBeNull();
+    answered();
+    await shown;
+    expect(routes).toEqual(['beds/1', 'beds/3']);
+    expect(state.sessions().a4).toMatchObject({ route: 'beds/3' });
+
+    // While the host's answer is out.
+    const answer = held<AppsOpenResponse>();
+    openAnswers.push(answer.promise, Promise.resolve(session));
+    for (let times = 0; times < 2; times += 1)
+      readAnswers.push(Promise.resolve({ ...app, runtime: 'native' }));
+    shown = state.showAgain(app, 'beds/4');
+    await settle();
+    void state.showAgain(app, 'beds/5');
+    void state.showAgain(app, 'beds/6');
+    answer.resolve(session);
+    await shown;
+    expect(routes.slice(2)).toEqual(['beds/4', 'beds/6']);
+    expect(state.sessions().a4).toMatchObject({ route: 'beds/6' });
+
+    // Back to the page it still shows.
+    answered = read();
+    readAnswers.push(Promise.resolve({ ...app, runtime: 'native' }));
+    openAnswers.push(Promise.resolve(session));
+    shown = state.showAgain(app, 'beds/7');
+    await settle();
+    expect(state.elsewhere('a4', 'beds/7')).toBe(false);
+    expect(state.elsewhere('a4', 'beds/6')).toBe(true);
+    void state.showAgain(app, 'beds/6');
+    answered();
+    await shown;
+    expect(routes.at(-1)).toBe('beds/6');
+    expect(state.sessions().a4).toMatchObject({ route: 'beds/6' });
+
+    // Closing the App drops what it was still to be taken to.
+    const last = held<AppsOpenResponse>();
+    openAnswers.push(last.promise);
+    readAnswers.push(Promise.resolve({ ...app, runtime: 'native' }));
+    shown = state.showAgain(app, 'beds/8');
+    await settle();
+    void state.showAgain(app, 'beds/9');
+    await state.close(app);
+    last.resolve(session);
+    await expect(shown).resolves.toBeNull();
+    expect(routes.at(-1)).toBe('beds/8');
+  });
+
   it('asks the host to show an App again once at a time', async () => {
     const { state, opens, openAnswers } = opened();
     state.open(SEEDS);

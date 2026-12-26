@@ -40,7 +40,7 @@ import {
   signal,
 } from '@hatch/ui';
 import type { BadgeProps, ListItemProps } from '@hatch/ui';
-import { elsewhere, sessionOf } from '../core/app-sessions';
+import { sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
 import { appPageUrl, shownApps, targetApp } from '../core/apps';
 import type { AppSummary, AppTarget } from '../core/apps';
@@ -541,7 +541,7 @@ function AppList(props: {
     // to the front, as Show again brings it, and one that runs here is shown
     // where it is, with what the user typed.
     const now = sessionOf(untracked(sessions), app.id);
-    const moves = elsewhere(untracked(sessions), app.id, wanted.route);
+    const moves = state.elsewhere(app.id, wanted.route);
     if (moves && now?.kind === 'running' && state.hostApps?.onRoute)
       actions.showAgain(app, wanted.route);
     else if (moves) void actions.reload(app, wanted.route);
