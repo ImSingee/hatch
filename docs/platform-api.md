@@ -304,6 +304,9 @@ App) answers `TOO_MANY_REQUESTS`. `ListAppTaskRuns` pages newest first with
 `limit` (1-200) and `next_cursor`. See [App tasks](../skills/building-apps/references/tasks.md)
 and `hatch app task` in the [CLI README](../packages/hatch-cli/README.md).
 
+`ListTaskRuns` pages the runs of every App the same way, with a status filter
+and each run's App.
+
 ### App docs
 
 `AppService` adds `ListAppDocs` and `GetAppDoc`, read-only views of the
@@ -450,6 +453,34 @@ slug is free for another App to take. The one exception is a read: `GetApp`
 with `by_address` takes `id` as an address does, so a client can follow an old
 link (`hatch app get <old-slug> --by-address`). See `hatch app rename` in the
 [CLI README](../packages/hatch-cli/README.md).
+
+### Account and homepage
+
+`AccountService` and the homepage calls of `PreferenceService` act on the
+calling user; a Run credential acts for the user who sent the prompt its run
+answers, and a Run without one gets `CONFLICT`.
+
+- `GetAvatar`, `SetAvatar` and `ClearAvatar` read, replace and remove the
+  user's avatar. The image rules are those of App icons.
+- `ListLoginSessions` lists the user's active login sessions, never with a
+  token, and `RevokeLoginSession` signs one out. `revoked` is false for an id
+  the user has no active session for, whoever's it is. The session that
+  authenticates the call is refused with `LOGIN_SESSION_CURRENT`
+  (`failed_precondition`, logical HTTP 409). An API key or a Run is no
+  session, so with those `current` is false everywhere and any session of the
+  user can be signed out.
+- `GetHomepage` and `SetHomepage` read and replace the page the platform opens
+  on: a built-in page, a dashboard, or an App (by id or slug) with an optional
+  entry point. A target that is gone or has no page is refused with
+  `HOMEPAGE_UNAVAILABLE` (`failed_precondition`, logical HTTP 409); one that
+  goes away later is kept and read with `available: false`.
+
+### Agent Runner status and stored build logs
+
+`GetAgentRunnerStatus` returns the connected Agent Runners, the Agent runs in
+progress and the state of their leases, as Settings → Agent runner shows them.
+`GetAppReleaseBuildLog` returns the build log stored with a version of an
+App's history; for versions older than deployments it is the only one.
 
 ### App cron jobs
 
