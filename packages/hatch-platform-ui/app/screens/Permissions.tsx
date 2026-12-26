@@ -6,7 +6,6 @@
 import { cleanup, effect, locale, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
-  AlertDialog,
   Button,
   Dialog,
   Each,
@@ -82,7 +81,7 @@ export function Permissions(props: {
   const failed = signal<unknown>(null);
   const apps = signal<ReadonlyMap<string, AppSummary> | null>(null);
   const appsFailed = signal<unknown>(null);
-  const withdrawing = signal<string | null>(null);
+  const withdrawing = signal(false);
   /** The one the dialog shows, and still shows while it closes. */
   const opened = signal<HostConsent | null>(null);
   const open = signal(false);
@@ -121,20 +120,9 @@ export function Permissions(props: {
     (apps() || appsFailed() ? t('me.permissions.unknownApp') : '…');
 
   const withdraw = async (consent: HostConsent) => {
-    if (untracked(withdrawing) !== null) return;
-    const app = untracked(() => appName(consent));
-    const sure = await AlertDialog.confirm({
-      title: t('me.permissions.withdrawTitle', {
-        app,
-        permission: capabilityName(consent.capability),
-      }),
-      description: withdrawn(consent.capability),
-      confirmLabel: t('me.permissions.withdraw'),
-      destructive: true,
-    });
-    // Another user signed in while it asked: their consents are not these.
-    if (!sure || controller.signal.aborted) return;
-    withdrawing.set(keyOf(consent));
+    if (untracked(withdrawing)) return;
+    open.set(false);
+    withdrawing.set(true);
     try {
       if (!(await consents.withdraw(consent)))
         Toast.error(t('me.permissions.withdrawFailed'));
@@ -143,7 +131,7 @@ export function Permissions(props: {
         Toast.error(t('me.permissions.withdrawFailed'), errorText(error));
     } finally {
       await read();
-      withdrawing.set(null);
+      withdrawing.set(false);
     }
   };
 
@@ -220,14 +208,6 @@ export function Permissions(props: {
                         opened.set(entry());
                         open.set(true);
                       }}
-                      control={
-                        <Button
-                          size="sm"
-                          label={t('me.permissions.withdraw')}
-                          loading={withdrawing() === keyOf(entry())}
-                          onPress={() => void withdraw(entry())}
-                        />
-                      }
                     />
                   );
                 }}
@@ -245,7 +225,6 @@ export function Permissions(props: {
           )}
         </If>
       </Stack>
-      {/* A row has one line, which the types of health data overflow. */}
       <If when={opened()}>
         {(consent) => (
           <Dialog
@@ -253,11 +232,20 @@ export function Permissions(props: {
             onOpenChange={(next) => open.set(next)}
             title={appName(consent())}
             description={description(consent())}
+            actions={
+              <Button
+                label={t('me.permissions.withdraw')}
+                kind="danger"
+                loading={withdrawing()}
+                onPress={() => void withdraw(consent())}
+              />
+            }
           >
-            <Stack gap="sm" align="stretch">
+            <Stack gap="md" align="stretch">
               <Each of={covered(consent())}>
                 {(line) => <Text>{line()}</Text>}
               </Each>
+              <Text tone="muted">{withdrawn(consent().capability)}</Text>
             </Stack>
           </Dialog>
         )}

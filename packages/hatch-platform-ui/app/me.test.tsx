@@ -571,27 +571,24 @@ test('shows what Apps were allowed here, and takes it back', async () => {
   await app.waitFor('text:Unknown App');
   await app.waitFor('text:telepathy');
 
-  await app.press('label:Withdraw >> nth=0');
-  await app.waitFor('text:Withdraw “Alarms” from Seed swap?');
-  await app.press('label:Cancel');
-  await app.waitUntil(
-    () => !app.shows('text:Withdraw “Alarms” from Seed swap?'),
-  );
+  await app.press('text:Seed swap');
+  const lost =
+    'text:Withdrawing this removes the alarms it set on this device, including any that is ringing now. It can ask you again.';
+  await app.waitFor(lost);
+  await app.press('label:Close');
+  await app.waitUntil(() => !app.shows(lost));
   expect(calls(app, 'consents.withdraw')).toHaveLength(0);
 
-  await app.press('label:Withdraw >> nth=0');
-  await app.waitFor('text:Withdraw “Alarms” from Seed swap?');
-  // The dialog's button, over the rows'.
-  await app.press('label:Withdraw >> nth=0');
-  await app.waitUntil(() => !app.shows('text:Seed swap'));
+  await app.press('text:Seed swap');
+  await app.press('label:Withdraw');
+  await app.waitUntil(() => !app.shows('text:Alarms'));
   expect(calls(app, 'consents.withdraw')[0].data).toEqual({
     appId: 'a2',
     capability: 'alarm',
   });
 
-  await app.press('label:Withdraw >> nth=1');
-  await app.waitFor('text:Withdraw “telepathy” from Unknown App?');
-  await app.press('label:Withdraw >> nth=0');
+  await app.press('text:Unknown App');
+  await app.press('label:Withdraw');
   await app.waitFor('text:Could not withdraw the permission');
   expect(app.shows('text:Unknown App')).toBe(true);
 
