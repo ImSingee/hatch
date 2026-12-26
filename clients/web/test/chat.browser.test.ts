@@ -373,6 +373,23 @@ test('select all stands when a saved answer’s row gets another key', async () 
   );
 });
 
+test('Shift and a press shorten select all, whose first message is far away', async () => {
+  mouse('pointerdown', 'm12');
+  mouse('pointerup', 'm12');
+  expect(selectAll()).toBe(true);
+  // It is read again before the press.
+  view.setProp('texts', { ...TEXTS, m0: 'text of m0 anew' });
+  await frame();
+  mouse('pointerdown', 'm12', 'end', { shiftKey: true });
+  mouse('pointerup', 'm12', 'end', { shiftKey: true });
+  await frame();
+  expect(copied()).toBe(
+    ['text of m0 anew', ...KEYS.slice(1, 13).map((key) => TEXTS[key])].join(
+      '\n\n',
+    ),
+  );
+});
+
 test('a copy has what the rows show, also what came after the press', async () => {
   mouse('pointerdown', 'm11');
   mouse('pointerup', 'm11');

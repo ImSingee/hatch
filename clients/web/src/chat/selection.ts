@@ -144,11 +144,14 @@ export function createSelecting(
   /** Cuts the ends again where their messages say something else by now. */
   function renew(shown: Map<string, HTMLElement>) {
     for (const end of all ? [] : [anchor, focus]) {
-      const row = end && shown.get(end.key);
-      if (!row) continue;
+      if (!end) continue;
       const said = rows.textOf(end.key);
-      if (said !== end.said)
+      if (said === end.said) continue;
+      const row = shown.get(end.key);
+      if (row)
         Object.assign(end, { said, ...splitText(row, end.offset, said) });
+      // The start of a message, as select all leaves it, needs no row.
+      else if (end.offset === 0) Object.assign(end, { said, after: said });
     }
   }
 
