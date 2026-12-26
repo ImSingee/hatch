@@ -246,7 +246,10 @@ test('an attach waits for its view, and says when the session is gone', async ()
   });
   mount('late');
   expect(await attached).toEqual({ attached: true });
+  // The session ends before the view of another attach comes.
+  const never = host.call(HOST_CALLS.appsAttach, { sessionId, viewId: 'none' });
   host.call(HOST_CALLS.appsClose, { sessionId });
+  expect(await never).toEqual({ attached: false });
   expect(frameOf('plain')).toBeNull();
   expect(events(HOST_EVENTS.appsClosed)).toEqual([]);
   expect(
@@ -758,6 +761,56 @@ test('follows a sign-in the React UI announces', async () => {
     JSON.stringify({ event: 'session', data: { trigger: 'getSession' } }),
   );
   await vi.waitFor(() => expect(left).toEqual([null]));
+});
+
+test('a sign-in while the host asks makes it ask again', async () => {
+  await host.call(HOST_CALLS.sessionGet, {});
+  const other = await otherTab();
+  // Asked before the sign-in, answered after it.
+  const asked: ((answer: Response) => void)[] = [];
+  const usual = globalThis.fetch;
+  vi.stubGlobal('fetch', (path: string) =>
+    path === STATUS && asked.length === 0
+      ? new Promise<Response>((resolve) => asked.push(resolve))
+      : usual(path),
+  );
+  host.call(HOST_CALLS.sessionExpired, {});
+  expect(asked).toHaveLength(1);
+  answers[STATUS] = json({ session: { user: { ...OWNER, id: 'u2' } } });
+  const heard = new Promise((resolve) => {
+    window.addEventListener('storage', resolve, { once: true });
+  });
+  other.localStorage.setItem('better-auth.message', 'signed in');
+  await heard;
+  // Nobody was signed in then, which is no reason to leave for `/login`.
+  asked[0](json({ code: 'unauthenticated' }, 401)());
+  await vi.waitFor(() => expect(left).toEqual([null]));
+});
+
+test('a theme read that a later one overtook answers with the later theme', async () => {
+  const slow: ((answer: Response) => void)[] = [];
+  const usual = globalThis.fetch;
+  vi.stubGlobal('fetch', (path: string) =>
+    slow.length === 0
+      ? new Promise<Response>((resolve) => slow.push(resolve))
+      : usual(path),
+  );
+  const first = host.call('hatch.theme.get', {});
+  answers['/api/theme/native'] = json({ ...THEME, key: 'k2' });
+  await host.call(HOST_CALLS.themeChanged, {});
+  slow[0](json(THEME)());
+  expect(await first).toMatchObject({ key: 'k2' });
+});
+
+test('the page names the language the UI shows', () => {
+  const pick = (language: string | null) =>
+    host.call(HOST_CALLS.languageChanged, { language });
+  vi.stubGlobal('navigator', { languages: ['en-GB'] });
+  pick('zh-CN');
+  expect(document.documentElement.lang).toBe('zh-CN');
+  // None picked: the browser's own again.
+  pick(null);
+  expect(document.documentElement.lang).toBe('en');
 });
 
 test('running Apps read the theme again when it changed', async () => {

@@ -86,6 +86,8 @@ export function createSessions(options: {
   let leaving = false;
   let checkedAt = 0;
   let checking: Promise<void> | null = null;
+  /** Sign-ins and sign-outs other tabs announced. */
+  let announced = 0;
 
   const leave = (address: string | null) => {
     if (leaving) return;
@@ -99,9 +101,21 @@ export function createSessions(options: {
       `/login?redirect=${encodeURIComponent(`${pathname}${search}${hash}`)}`,
     );
   };
+  /** Who is signed in now: an answer from before another tab's sign-in or
+   * sign-out, a failure as well, is asked for again. */
+  const currentUser = async (): Promise<HostUser | null> => {
+    const before = announced;
+    try {
+      const now = await readUser();
+      if (before === announced) return now;
+    } catch (error) {
+      if (before === announced) throw error;
+    }
+    return currentUser();
+  };
   const ask = async () => {
     checkedAt = Date.now();
-    const now = await readUser();
+    const now = await currentUser();
     if (leaving) return null;
     if (!now) signIn();
     // Somebody else signed in, in another tab: nothing on screen is theirs.
@@ -132,7 +146,9 @@ export function createSessions(options: {
     if (event.persisted) check();
   };
   const onAnnounced = ({ key }: StorageEvent) => {
-    if (key === ANNOUNCEMENT) check();
+    if (key !== ANNOUNCEMENT) return;
+    announced += 1;
+    check();
   };
   window.addEventListener('storage', onAnnounced);
   document.addEventListener('visibilitychange', onVisible);

@@ -93,7 +93,7 @@ export function createApps(options: {
   const sessions = new Map<string, AppSession>();
   const views = new Map<string, HTMLElement>();
   /** `apps.attach` calls that came before their view knew its id. */
-  const waiting = new Map<string, () => void>();
+  const waiting = new Map<string, { sessionId: string; attach: () => void }>();
   /** The Apps on screen, the one shown last at the end. */
   const onScreen = new Set<AppSession>();
   const run = crypto.randomUUID();
@@ -176,6 +176,9 @@ export function createApps(options: {
     session.link?.close();
     session.frame.remove();
     session.settle(fail('closed', 'The App was closed.'));
+    // They answer that the session is gone.
+    for (const one of waiting.values())
+      if (one.sessionId === session.id) one.attach();
     if (reason && session.opened)
       event(HOST_EVENTS.appsClosed, { sessionId: session.id, reason });
   };
@@ -440,7 +443,7 @@ export function createApps(options: {
           resolve({ attached: true });
         };
         if (views.has(viewId) || unknown(sessionId)) attach();
-        else waiting.set(viewId, attach);
+        else waiting.set(viewId, { sessionId, attach });
       });
     },
 
@@ -478,7 +481,7 @@ export function createApps(options: {
           if (viewId !== null) views.delete(viewId);
           viewId = value;
           views.set(viewId, element);
-          waiting.get(viewId)?.();
+          waiting.get(viewId)?.attach();
         },
         destroy() {
           if (viewId !== null) views.delete(viewId);
