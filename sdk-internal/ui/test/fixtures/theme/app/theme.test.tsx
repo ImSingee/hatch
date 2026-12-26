@@ -94,7 +94,10 @@ const ink = (app: Awaited<ReturnType<typeof open>>, text: string) =>
   app.spanStyle(text).color.slice(0, 7).toUpperCase();
 
 test('draws a part of the UI in another theme, and only that part', async () => {
-  const app = await openDetail({ platform: 'web' });
+  const app = await openDetail({
+    platform: 'web',
+    host: { handlers: { 'hatch.theme.get': { ok: false } } },
+  });
   expect(ink(app, 'text:Harvest')).toBe('#1E2230');
   expect(fill(app, 'label:Try')).toBe('#3F51C7');
   await app.press('Define');
