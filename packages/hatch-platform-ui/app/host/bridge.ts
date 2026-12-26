@@ -422,7 +422,7 @@ export async function connectHost(): Promise<HostApi> {
           host.on(HOST_EVENTS.menuBarChanged, () => listener()),
       }
     : null;
-  // A host without full screen, or older than 1.19, never sends it.
+  // A host without full screen, or older than 1.20, never sends it.
   const covered = signal(false);
   listen(HOST_EVENTS.covered, readCovered, (event) =>
     covered.set(event.covered),

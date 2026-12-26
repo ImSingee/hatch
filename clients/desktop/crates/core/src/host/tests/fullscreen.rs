@@ -88,7 +88,7 @@ impl Water {
 /// One that does not would mark what comes meanwhile as read.
 #[test]
 fn it_is_offered_over_a_ui_that_hears_it_is_covered() {
-    for (minor, offered) in [(18, json!([])), (19, json!(["fullscreen"]))] {
+    for (minor, offered) in [(19, json!([])), (20, json!(["fullscreen"]))] {
         let it = water(minor);
         assert_eq!(it.supports(&it.open()), offered, "1.{minor}");
     }
@@ -101,7 +101,7 @@ fn an_app_opened_after_the_hello_is_offered_what_the_ui_can_do() {
     let it = water_of(None);
     let session = it.open();
     assert_eq!(it.supports(&session), json!([]));
-    it.f.call(it.f.engine(), HELLO, hello(19)).unwrap();
+    it.f.call(it.f.engine(), HELLO, hello(20)).unwrap();
     let ended = json!({ "sessionId": session });
     it.f.call(it.f.engine(), APPS_CLOSE, ended).unwrap();
     assert_eq!(it.supports(&it.open()), json!(["fullscreen"]));
@@ -109,7 +109,7 @@ fn an_app_opened_after_the_hello_is_offered_what_the_ui_can_do() {
 
 #[test]
 fn the_ui_hears_when_it_is_covered() {
-    let it = water(19);
+    let it = water(20);
     let engine = it.f.engine();
     it.f.host.apps_covered(true);
     it.f.host.apps_covered(false);
@@ -119,7 +119,7 @@ fn the_ui_hears_when_it_is_covered() {
 
 #[test]
 fn what_the_user_opens_in_hatch_shows() {
-    let it = water(19);
+    let it = water(20);
     let session = it.open();
     assert!(it.left().is_empty());
     it.f.host.open_link("hatch://agent/c1");

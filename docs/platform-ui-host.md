@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 19** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 20** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -220,7 +220,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 19 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 20 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1589,7 +1589,7 @@ UI is not asked, has no call for it, and stays laid out under the App.
   background.
 - A new engine starts uncovered. A host whose UI is replaced or stops while an
   App covers it ends full screen first.
-- **A UI older than minor 19** would mark what arrives under the App as read,
+- **A UI older than minor 20** would mark what arrives under the App as read,
   so with it the host offers Apps no full screen: `native.supports` answers
   `false`.
 

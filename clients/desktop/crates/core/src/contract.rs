@@ -48,7 +48,7 @@ pub const COMMAND: &str = "hatch.host.command";
 /// meanwhile, nobody sees.
 pub const COVERED: &str = "hatch.host.covered";
 /// The first contract whose UI hears [`COVERED`].
-pub const COVERED_MINOR: u32 = 19;
+pub const COVERED_MINOR: u32 = 20;
 
 /// `@hatch/ui`'s own calls (not versioned), which every engine may make.
 pub const THEME_GET: &str = "hatch.theme.get";
