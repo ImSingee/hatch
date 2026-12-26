@@ -194,8 +194,10 @@ device has not been tried, nor how it sounds:
   it there, and only locks a phone in use.
 - Of two that ring, the second shows once the first was stopped.
 - All that wait outlive a restart. One that comes due while the device is
-  off, or that rang as it went off, rings once it is on. The Simulator's
-  scheduler (`dasd`) often hangs after a start: until it answers, or is
-  ended, neither that alarm nor a later one shows.
+  off, or that rang as it went off, counts as ringing once it is on, but in
+  four of five restarts nothing showed it: it went on like that until it was
+  ended. Twice a later alarm was set after such a restart, and showed. The
+  client does not end such a ring: it cannot tell it from one that nobody
+  has heard yet.
 - A moment that has passed is refused. A time of day that has passed today is
   taken for tomorrow.
