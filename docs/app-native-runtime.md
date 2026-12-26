@@ -660,9 +660,9 @@ generic feature; no App ever needs a shell build of its own.
   `live-activity` on iOS 17 and later
   ([glance.md](glance.md#the-ios-client)); the native Android client offers
   `background-task`, `widget` and `live-activity`
-  ([glance.md](glance.md#android)) and `alarm` ([alarms.md](alarms.md));
-  Hatch for Mac offers `menu-bar` ([glance.md](glance.md#the-macos-menu-bar))
-  and `fullscreen` ([below](#full-screen)); the other shells offer none yet.
+  ([glance.md](glance.md#android)), `alarm` ([alarms.md](alarms.md)) and
+  `fullscreen` ([below](#full-screen)); Hatch for Mac offers `menu-bar`
+  ([glance.md](glance.md#the-macos-menu-bar)) and `fullscreen`; the other shells offer none yet.
   `hatch.native.supports` answers `capabilities` (offered and
   granted), `offered`, `granted` and `catalogVersion`; the web player offers
   none and answers no version. A capability call the shell does not offer
@@ -754,8 +754,8 @@ not answer.
 
 It ends when the App calls `exit`, the user leaves, the App's session ends,
 the page the App was opened on goes away, or, on a phone, the client goes to
-the background, the device locks or the shell asks the user something (a
-consent, for example). It does not come back by itself.
+the background, the device locks, the shell shows a dialog of its own (a
+consent, for example) or a link or a tapped widget opens a page in Hatch. It does not come back by itself.
 
 On a desktop the platform UI under the App may lay itself out for the new
 width, and make the App's surface anew under another view id. So a session
@@ -790,6 +790,37 @@ does not offer it yet.
   keyboard and screen readers too. A dialog the host shows because of
   something the user did is over the App; one nobody asked for (an update) waits.
 - A window the user made full screen before the App did stays so.
+
+On Android:
+
+- A touch is a finger or a key that goes down in the App's view, and the same
+  one as it is released. One that went down elsewhere is not, nor are the
+  device's own keys (back, volume). A finger in a dialog of the App's or in a
+  system menu it opens counts too, from Android 10 on: they have windows of
+  their own, which the client tells by the context the App's engine was made
+  with (`AppWindows`).
+  A finger in the system's alert (NSH's `AlertDialog`, the confirmations of
+  `@hatch/ui`) does not: NSH makes it with the activity, as it makes the
+  platform UI's, and nothing says whose it is. An App that enters from one
+  gets `needs_touch` when it was open for more than five seconds.
+- An App that closes its dialog and enters at once is not refused: `enter`
+  waits up to a second for the dialog to go.
+- Back leaves it, by gesture, button or key, before the App hears of it; so
+  does swiping the system's bars back in. While the bars are hidden the
+  system takes the first swipe from an edge, a back gesture too, as asking
+  for them. The shell hides them in the system's default way
+  (`BEHAVIOR_DEFAULT`), in which it hears of that and leaves at once; in the
+  transient way it would not, and the user would have to go back twice.
+  With the on-screen keyboard up, a back button or key closes that first.
+- On each entry a note of the shell's own names the App and says how to
+  leave. Its time runs only while it can be read: the first time a client
+  hides the bars the system covers it with an explanation of its own.
+- NSH draws an App's dialogs and menus in windows of their own. In full
+  screen as outside it they get back first, and may be over the note. An App
+  that opens one again and again can keep the user from the page below, but
+  not from Home or the recent apps.
+- The platform UI's dialogs are such windows too and stay above the App;
+  what it draws in its own view is covered.
 
 NSH's own `statusBar` prop does nothing in an App: it needs a grant of NSH's
 that Hatch never gives, and a page that asks to hide the bar keeps it.

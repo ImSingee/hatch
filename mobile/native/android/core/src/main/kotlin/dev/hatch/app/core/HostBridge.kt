@@ -50,6 +50,9 @@ object HostEvents {
     const val VISIBILITY = "hatch.visibility"
     const val UPDATE = "hatch.update"
 
+    /** The App entered or left full screen (`{ active }`), whoever ended it. */
+    const val FULLSCREEN = "hatch.fullscreen"
+
     /** A widget engine's card spans other grid units (`{ w, h }`). */
     const val WIDGET_UNITS = "hatch.widget.units"
 

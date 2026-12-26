@@ -48,6 +48,7 @@
     <string name="alarms_silent_title">闹钟无法响铃</string>
     <string name="alarms_silent">有 App 在此手机上设置了闹钟，但系统设置不允许 %1$s 响铃。请为 %1$s 允许通知和闹钟。</string>
     <string name="reload">重新加载</string>
+    <string name="fullscreen_note">“%1$s”正在全屏显示。返回即可退出。</string>
     <string name="settings">设置</string>
     <string name="not_now">以后再说</string>
 </resources>

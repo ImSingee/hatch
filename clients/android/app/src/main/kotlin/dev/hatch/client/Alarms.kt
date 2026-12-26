@@ -453,6 +453,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         val screen = shell.shownScreen?.takeIf { it.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) } ?: return
         if (kept.getBoolean(TOLD, false)) return
         kept.edit().putBoolean(TOLD, true).apply()
+        screen.exitFullscreen()
         AlertDialog.Builder(screen)
             .setTitle(HostText.get(screen, R.string.alarms_silent_title))
             .setMessage(HostText.get(screen, R.string.alarms_silent, HostText.appName(screen)))

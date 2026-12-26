@@ -2869,8 +2869,8 @@ Not in this slice:
   it but pages, commands, `standalone`, `menuBar` and `covered`, the iOS host (`clients/ios`) serves it all but camera capture
   and `consents`, the Android host (`clients/android`) all but camera capture
   and push so far (neither lists `commands`, but for the phone app of one
-  App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`, nor
-  shows an App full screen yet), and the desktop host (`clients/desktop`) the
+  App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`; the iOS
+  host shows no App full screen yet), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance,
   the menu and, on macOS, applications of one App, the menu bar and an App in

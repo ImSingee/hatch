@@ -212,6 +212,8 @@ class GlanceTest {
                 assertEquals("unavailable", (ended.get() as? GlanceActionResult.Failed)?.code)
                 assertFalse(runner!!.takesGlanceActions("widget"))
             } finally {
+                // Closing a scenario that is off screen waits 45 s for nothing.
+                scenario.moveToState(Lifecycle.State.RESUMED)
                 instrumentation.runOnMainSync { runner?.stop() }
             }
         }

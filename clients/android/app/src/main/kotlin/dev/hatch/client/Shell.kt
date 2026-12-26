@@ -399,6 +399,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     /** The user chose a shortcut of the icon ([StandaloneShell]). An engine about to be replaced does not get it. */
     fun shortcut(command: String?) {
+        screen?.exitFullscreen()
         standalone?.perform(command, engine?.takeIf { it.listening && pending == null })
     }
 
@@ -411,12 +412,19 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         val open = opens.take(origin) ?: return
         // An engine not given the capability does not listen for the event.
         if (open.capability !in engine.host.implemented) return
+        // What it opens may show beside an App, or under it.
+        screen?.exitFullscreen()
         engine.send(open.event.wire, open.data)
+    }
+
+    /** An App lies over the platform UI in full screen, or no longer does. */
+    fun covered(covered: Boolean) {
+        engine?.host?.covered(covered)
     }
 
     /** Shows a dialog on the screen, or on the next one when none is there. */
     private fun alert(build: (ShellActivity) -> AlertDialog.Builder) {
-        main.post { waitingAlert.show(screen?.takeUnless { it.isFinishing }) { build(it).show() } }
+        main.post { waitingAlert.show(screen?.takeUnless { it.isFinishing }) { it.exitFullscreen(); build(it).show() } }
     }
 
     /** The system's back that no engine took by itself (see `ShellRoot`): the platform UI's own, else false and the app goes to the background. */
