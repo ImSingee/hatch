@@ -278,6 +278,7 @@ mod tests {
             let file = folder.path().join("r\u{e9}sum\u{e9} 1.csv");
             std::fs::write(&file, "a").unwrap();
             let name = HSTRING::from(file.as_os_str());
+            let whole = |path: &PathBuf| std::fs::canonicalize(path).unwrap();
             for ends in ["picks", "closes", "app goes"] {
                 let (question, rx) = asked(&["text/csv", ".tsv"]);
                 assert!(shows());
@@ -314,11 +315,15 @@ mod tests {
                     picked = picked.take().or_else(|| rx.try_recv().ok());
                     picked.is_some() && !shows()
                 });
-                let expected = match ends {
-                    "picks" => vec![file.clone()],
-                    _ => Vec::new(),
-                };
-                assert_eq!(picked, Some(Ok(expected)), "{ends}");
+                let picked = picked.unwrap().unwrap();
+                match ends {
+                    // The dialog spells out what the temporary folder's
+                    // path may have in its short form (`RUNNER~1`).
+                    "picks" => {
+                        assert_eq!(picked.iter().map(whole).collect::<Vec<_>>(), [whole(&file)])
+                    }
+                    _ => assert!(picked.is_empty(), "{ends}: {picked:?}"),
+                }
                 // SAFETY: a plain query.
                 assert!(unsafe { IsWindowEnabled(main_hwnd().unwrap()) }.as_bool());
             }
