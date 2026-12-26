@@ -350,7 +350,7 @@ export const deviceServer = {
    * Starts the App's server, or gives the running one a new handler and new
    * options. Call it as the user asks for it, with the App on screen: the
    * first call, and the first with `open`, asks them. It waits for their
-   * answer.
+   * answer, and for a start before it.
    *
    * Fails with a `HostCallError`, whose `code` says why: `not_consented` (the
    * user said no: do not ask again until they act), `not_in_front` (the App is

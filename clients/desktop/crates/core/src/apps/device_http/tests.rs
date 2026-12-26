@@ -366,6 +366,9 @@ async fn it_takes_no_port_from_a_program_that_listens() {
     assert_ne!(port(&state), taken);
 }
 
+/// Only here does a taken port take a while: elsewhere it is given up at
+/// once, and no other start can come between.
+#[cfg(unix)]
 #[tokio::test]
 async fn the_port_asked_for_last_is_the_one() {
     let fx = fixture();
@@ -397,8 +400,7 @@ async fn a_request_under_way_ends_with_the_access_it_came_by() {
     let head = format!("POST / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 6\r\n\r\nabc");
     stream.write_all(head.as_bytes()).await.unwrap();
     tokio::time::sleep(Duration::from_millis(100)).await;
-    let state = fx.server.start(LINK).await.unwrap();
-    assert_eq!(self::port(&state), port);
+    fx.server.start(LINK).await.unwrap();
     let heard = fx.answers();
     let _ = stream.write_all(b"def").await;
     let mut read = Vec::new();

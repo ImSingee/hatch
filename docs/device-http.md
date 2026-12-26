@@ -153,9 +153,13 @@ again: they allowed it in another network.
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | The App closes, crashes or reloads                 | The server ends; requests under way get 503. The App starts it again itself                                 |
 | The user presses "Stop server" in the list of Apps | It ends, and the App hears it                                                                               |
-| Consent withdrawn                                  | It ends; the key is deleted. If the disk refuses, `withdrawn` is false: both are over, but still listed     |
+| Consent withdrawn                                  | It ends; the key is deleted. If the disk refuses, see below                                                 |
 | Grant ended or narrowed, App archived or deleted   | Hatch reads the grant again on the instance's `apps.updated` event. The server ends, consent and key go too |
 | Signed out, or another instance chosen             | It ends with every App session. Signing out deletes the key and the consent with the account's data         |
+
+When the disk refuses what ends a consent, the consent and the key are over
+until Hatch restarts, and gone for good with the next write that works. Until
+then the App stays in "App permissions", which says that it failed.
 
 A question open as the grant ends goes away, and a yes to it is none.
 
