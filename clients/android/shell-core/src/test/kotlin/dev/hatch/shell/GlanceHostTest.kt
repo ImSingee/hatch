@@ -106,6 +106,9 @@ class GlanceHostTest {
     private val refused = mutableListOf<String>()
     private var time = 1_800_000_000_000L
 
+    /** The one App this app is made for; null in Hatch. */
+    private var only: String? = null
+
     private fun TestScope.host(vararg origins: String = arrayOf(ORIGIN), io: CoroutineContext = coroutineContext[ContinuationInterceptor]!!) =
         GlanceHost(
             GlanceFiles(directory),
@@ -116,6 +119,7 @@ class GlanceHostTest {
             { _, token -> refused += token },
             now = { time },
             io = io,
+            own = { _, app -> only.let { it == null || it == app } },
         )
 
     private fun document(text: String) = mapOf("v" to 1, "layouts" to mapOf("small" to mapOf("type" to "text", "text" to text)))
@@ -167,6 +171,29 @@ class GlanceHostTest {
         time += 2000
         host.sync(ORIGIN)
         assertEquals(emptySet(), system.up.keys)
+    }
+
+    @Test
+    fun `the app made for one App shows nothing of the App an earlier build was for, also offline`() = runTest {
+        widgetApp()
+        host().placeFirst()
+        assertEquals(setOf("01A"), system.up.keys)
+        system.placed = setOf(7)
+        system.changed = emptySet()
+
+        only = "todo"
+        instance.failure = IOException("offline")
+        val host = host()
+        host.loaded()
+        assertEquals(emptyMap(), host.views.value)
+        // Drawn again: the launcher still has what it showed.
+        assertEquals(setOf(7), system.changed)
+        assertEquals(emptySet(), system.up.keys)
+        assertNull(host.account(ORIGIN, "01A"))
+        assertNull(host.tapped(7, GlanceActionRequest("water", "add", GlanceActionSource.of("widget", "today")!!), GlanceHost.owner(ORIGIN, "u1")))
+        assertEquals(false, system.needed)
+        runCurrent()
+        assertFalse("5 of 8" in kept())
     }
 
     @Test

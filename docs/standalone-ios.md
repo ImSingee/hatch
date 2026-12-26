@@ -5,6 +5,8 @@ id, for one App on one instance. It is the iOS client (`clients/ios`) with
 another identity, not another client. The App itself still comes from the
 instance, so deploying a new version of it needs no new build.
 
+`docs/standalone-android.md` is the same for Android.
+
 You build it, with your own Apple account, and hand it out by TestFlight or ad
 hoc. The platform holds no signing certificate and signs for nobody.
 
@@ -61,7 +63,9 @@ It writes `hatch-app.json` and `icon.png` and changes nothing on the platform:
 ```
 
 `app` names the App on its instance; `name` is the name on the Home Screen;
-`native` lists the native capabilities the App declares now. The folder holds no secret, so it can be kept in a repository. Everything else
+`native` lists the native capabilities the App declares now. With
+`--android-app-id` as well the folder also has the Android app's id. The
+folder holds no secret, so it can be kept in a repository. Everything else
 follows from the bundle id:
 
 | What                    | From `com.example.todo`                |

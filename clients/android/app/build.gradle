@@ -1,6 +1,9 @@
 // The Hatch app for Android: the NSH platform UI (built in by
 // scripts/build.sh prepare) for the instance picker and for one signed-in
 // instance at a time, with the host logic in :shell-core.
+import java.security.KeyStore
+import java.security.MessageDigest
+
 plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
@@ -10,17 +13,27 @@ plugins {
 
 def assets = rootProject.file('build/assets')
 
-// Release is signed with the key whose keystore these name, as Gradle
-// properties (`-P`, or ~/.gradle/gradle.properties) or as environment
-// variables; the key password defaults to the keystore's. The key is never in
-// the repository. Without them a Release build fails, unless
+// The app made for one App (docs/standalone-android.md): what
+// scripts/prepare-app.ts wrote for it. Hatch itself has no such folder.
+def appFiles = rootProject.file('build/app')
+def madeApp = new File(appFiles, 'build.json').isFile() ? new groovy.json.JsonSlurper().parse(new File(appFiles, 'build.json')) : null
+
+// Release is signed with the key whose keystore these name, as environment
+// variables or as Gradle properties (`-P`, or ~/.gradle/gradle.properties);
+// the key password defaults to the keystore's. The environment goes first, and
+// a keystore it names takes nothing from the properties: a machine that keeps
+// Hatch's key there signs another app with that app's key alone. The key is
+// never in the repository. Without them a Release build fails, unless
 // `hatch.android.release.unsigned=true` asks for an unsigned APK (CI).
 def releaseSigning = [
     keystore: ['hatch.android.release.keystore', 'HATCH_ANDROID_KEYSTORE'],
     storePassword: ['hatch.android.release.keystorePassword', 'HATCH_ANDROID_KEYSTORE_PASSWORD'],
     keyAlias: ['hatch.android.release.keyAlias', 'HATCH_ANDROID_KEY_ALIAS'],
     keyPassword: ['hatch.android.release.keyPassword', 'HATCH_ANDROID_KEY_PASSWORD'],
-].collectEntries { name, keys -> [(name): [keys: keys, value: project.findProperty(keys[0]) ?: System.getenv(keys[1]) ?: null]] }
+].collectEntries { name, keys ->
+    def kept = System.getenv('HATCH_ANDROID_KEYSTORE') ? null : project.findProperty(keys[0])
+    [(name): [keys: keys, value: System.getenv(keys[1]) ?: kept ?: null]]
+}
 releaseSigning.keyPassword.value = releaseSigning.keyPassword.value ?: releaseSigning.storePassword.value
 def releaseUnsigned = project.findProperty('hatch.android.release.unsigned') == 'true'
 def releaseMissing = releaseSigning.findAll { name, entry -> !entry.value }.collect { name, entry -> "${entry.keys[0]} (or ${entry.keys[1]})" }
@@ -43,21 +56,24 @@ android {
         // Not the Expo app's `app.hatch.mobile`: it is signed with another
         // key, so this app could not update it anyway, and beside it the user
         // signs out of the Expo app before uninstalling it.
-        applicationId 'app.hatch.mobile.next'
+        applicationId madeApp?.applicationId ?: 'app.hatch.mobile.next'
         minSdk 26
         targetSdk 37
         // Set by scripts/release-version.ts for a release.
         versionName '0.1.0'
         // Android refuses an update with a lower code. A release's follows
         // from its version (1.2.3 is 1002003); the variable names a higher
-        // one for a second build of the same version.
-        versionCode((System.getenv('HATCH_ANDROID_VERSION_CODE') ?: versionName.replaceFirst(/[-+].*/, '')
+        // one for a second build of the same version. An app made for one App
+        // has its own, of the time it was prepared.
+        versionCode(madeApp?.versionCode ?: (System.getenv('HATCH_ANDROID_VERSION_CODE') ?: versionName.replaceFirst(/[-+].*/, '')
             .tokenize('.').inject(0) { code, part -> code * 1000 + (part as int) }) as int)
         // NSH ships no 32-bit x86 engine, and the 64-bit one is for
         // emulators the arm64 image serves too.
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
         centralServer.each { field, property ->
-            buildConfigField 'String', field, groovy.json.JsonOutput.toJson(project.property(property))
+            // Hatch's own announcements are not those of an app made for one App.
+            def value = madeApp && field != 'RELEASE_CHANNEL' ? '' : project.property(property)
+            buildConfigField 'String', field, groovy.json.JsonOutput.toJson(value)
         }
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
     }
@@ -75,16 +91,29 @@ android {
 
     // Never a Release signed with some other key: one the user's devices
     // would take as an update from anyone holding that key.
-    if (releaseMissing && !releaseUnsigned) {
+    def keyless = releaseMissing && !releaseUnsigned
+    if (keyless || madeApp?.debugOnly) {
         gradle.taskGraph.whenReady { graph ->
             // The tasks that write an APK or a bundle: compiling Release needs no key.
             def packaging = ['packageRelease', 'packageReleaseBundle', 'packageReleaseUniversalApk', 'signReleaseBundle', 'bundleRelease']
-            if (graph.allTasks.any { it.project == project && it.name in packaging }) {
-                throw new GradleException(
-                    "The Release key is not set: ${releaseMissing.join(', ')}. See clients/android/README.md, \"Signing a Release\", " +
-                        'or pass -Phatch.android.release.unsigned=true for an unsigned APK.')
+            if (!graph.allTasks.any { it.project == project && it.name in packaging }) return
+            if (madeApp?.debugOnly) {
+                throw new GradleException('Only a Debug build reaches an http:// instance: make hatch-app.json with an https:// --origin.')
             }
+            throw new GradleException(
+                "The Release key is not set: ${releaseMissing.join(', ')}. See clients/android/README.md, \"Signing a Release\", " +
+                    'or pass -Phatch.android.release.unsigned=true for an unsigned APK.')
         }
+    }
+
+    // The app's own scheme (`URL_SCHEME`) and that of the Hatch of the same
+    // build type. In an app made for one App its own is its id: no other app
+    // has that.
+    def schemes = { type, hatch, suffix ->
+        def own = madeApp ? madeApp.applicationId + suffix : hatch
+        type.manifestPlaceholders = [hatchScheme: own]
+        type.buildConfigField 'String', 'URL_SCHEME', "\"$own\""
+        type.buildConfigField 'String', 'HATCH_SCHEME', "\"$hatch\""
     }
 
     buildTypes {
@@ -92,12 +121,10 @@ android {
             // A development build of its own, beside the Release app: its own
             // scheme too, so it never takes the `hatch:` links.
             applicationIdSuffix '.dev'
-            manifestPlaceholders = [hatchScheme: 'hatch-next-dev']
-            buildConfigField 'String', 'URL_SCHEME', '"hatch-next-dev"'
+            schemes(it, 'hatch-next-dev', '.dev')
         }
         release {
-            manifestPlaceholders = [hatchScheme: 'hatch']
-            buildConfigField 'String', 'URL_SCHEME', '"hatch"'
+            schemes(it, 'hatch', '')
             minifyEnabled false
             // Unsigned when asked, even with a key set up on this machine.
             if (!releaseMissing && !releaseUnsigned) signingConfig signingConfigs.release
@@ -111,6 +138,7 @@ android {
 
     sourceSets {
         main.assets.srcDirs += assets
+        if (madeApp) main.assets.srcDirs += new File(appFiles, 'assets')
         // The engine tests' signed fixture packages: scripts/test-device.sh.
         androidTest.assets.srcDirs += rootProject.file('build/engine-test-assets')
     }
@@ -124,6 +152,33 @@ android {
         jniLibs { useLegacyPackaging false }
     }
 }
+
+// Its name and icon, over those of every other source set.
+if (madeApp) {
+    androidComponents {
+        onVariants(selector().all()) { variant ->
+            variant.sources.res.addStaticSourceDirectory("$appFiles/res/main")
+            variant.sources.res.addStaticSourceDirectory("$appFiles/res/${variant.buildType}")
+        }
+    }
+}
+
+// What an app is registered with at Google, and told apart by on a phone.
+def releaseIdentity = tasks.register('releaseIdentity') {
+    def id = android.defaultConfig.applicationId
+    def signing = releaseMissing || releaseUnsigned ? null : releaseSigning.collectEntries { name, entry -> [(name): entry.value] }
+    def keystore = signing ? file(signing.keystore) : null
+    doLast {
+        println "Application id: $id"
+        if (signing) {
+            def certificate = KeyStore.getInstance(keystore, signing.storePassword.toCharArray()).getCertificate(signing.keyAlias)
+            println "Signing certificate, SHA-256: ${MessageDigest.getInstance('SHA-256').digest(certificate.encoded).encodeHex()}"
+        } else {
+            println 'Not signed.'
+        }
+    }
+}
+tasks.configureEach { if (it.name == 'assembleRelease') it.finalizedBy(releaseIdentity) }
 
 kotlin {
     compilerOptions {

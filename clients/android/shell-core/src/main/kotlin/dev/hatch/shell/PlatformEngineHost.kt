@@ -74,6 +74,8 @@ class PlatformEngineHost(
     private val scope: CoroutineScope,
     /** The app's announcements; null in a build without a central server. */
     private val announcements: AnnouncementFeed? = null,
+    /** In the app made for one App: its links. */
+    private val standalone: StandaloneLinks? = null,
 ) {
     /** A refused call: NSH rejects it with this message. */
     class Refusal(message: String) : Exception(message)
@@ -107,10 +109,13 @@ class PlatformEngineHost(
     var apps: AppSessions? = null
 
     /** The optional capabilities this engine's host implements: push only with a provider, announcements only with a central server. */
-    val implemented: Set<Capability> = implemented(push = services.push != null, announcements = announcements != null)
+    val implemented: Set<Capability> =
+        implemented(push = services.push != null, announcements = announcements != null).let {
+            if (standalone == null) it else StandaloneApp.capabilities(it)
+        }
 
     /** The calls the engine may make: the app registers handlers for these only, and its grant names no other ([PlatformGrant]). */
-    val handled: List<HostCall> = handled(role, implemented)
+    val handled: List<HostCall> = handled(role, implemented, standalone != null)
 
     private val origin: String? = (role as? Role.SignedIn)?.origin
 
@@ -168,7 +173,8 @@ class PlatformEngineHost(
                 // NSH keeps the event until the UI listens.
                 events.send(HostEvent.WindowChanged.wire, folds.hello())
                 announcements?.let { events.send(HostEvent.AnnouncementsChanged.wire, it.hello()) }
-                HostContract.hello(role, implemented, "Hatch", hostVersion, services.language)
+                val hello = HostContract.hello(role, implemented, "Hatch", hostVersion, services.language)
+                if (standalone == null) hello else hello + ("app" to standalone.app.json)
             }
             HostCall.SessionGet -> origin?.let { instances.sessionAnswer(it) }
             HostCall.SessionExpired -> {
@@ -230,6 +236,12 @@ class PlatformEngineHost(
                 val request =
                     AppOpenRequest.read(input)
                         ?: return AppSessions.answer(AppOpenFailure(AppOpenFailure.NOT_FOUND, "apps.open needs { appId, slug, name, runtime }."))
+                if (standalone != null) {
+                    if (request.appId != standalone.app.id) {
+                        return AppSessions.answer(AppOpenFailure(AppOpenFailure.NOT_FOUND, "This app runs one App."))
+                    }
+                    request.slug?.let(standalone::learned)
+                }
                 apps?.open(request) ?: AppSessions.answer(AppOpenFailure.signedOut("No App runs here."))
             }
             HostCall.AppsAttach -> {
@@ -493,8 +505,10 @@ class PlatformEngineHost(
 
         private val OPENABLE = setOf("https", "http", "mailto", "tel")
 
-        /** The calls an engine of [role] may make, given what its host [implemented]. */
-        fun handled(role: Role, implemented: Set<Capability> = IMPLEMENTED): List<HostCall> =
-            HostCall.entries.filter { it !in NOT_SERVED && HostContract.allows(it, role, implemented) }
+        /** The calls an engine of [role] may make, given what its host [implemented]; [standalone]: in the app made for one App. */
+        fun handled(role: Role, implemented: Set<Capability> = IMPLEMENTED, standalone: Boolean = false): List<HostCall> =
+            HostCall.entries.filter {
+                it !in NOT_SERVED && !(standalone && it in StandaloneApp.REFUSED) && HostContract.allows(it, role, implemented)
+            }
     }
 }

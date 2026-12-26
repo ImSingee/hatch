@@ -612,14 +612,15 @@ operator task done rarely and on purpose, so it has no Web UI; the CLI is its
 only interface, and it works with any credential, a Run's included. No Agent
 Tool is added.
 
-## An iPhone app of one App: CLI only, no Web UI
+## A phone app of one App: CLI only, no Web UI
 
-`hatch app standalone <app> --ios-bundle-id <id> --out <dir>` writes the
-`hatch-app.json` and icon such an app is built from (`docs/standalone-ios.md`).
+`hatch app standalone <app> [--ios-bundle-id <id>] [--android-app-id <id>] --out
+<dir>` writes the `hatch-app.json` and icon such an app is built from
+(`docs/standalone-ios.md`, `docs/standalone-android.md`).
 It reads the App with `AppService/GetApp` and its icon from
 `/api/app/<id>/icon`, and changes nothing on the platform. There is no Web UI:
-the next step is a terminal in a checkout of Hatch on a Mac, so a page could
-only show this command. It works with every credential.
+the next step is a terminal in a checkout of Hatch, so a page could only show
+this command. It works with every credential.
 
 ## Reserved keyboard shortcuts: manifest only
 

@@ -72,7 +72,7 @@ class ConsentQuestions(private val shell: Shell, private val now: () -> Long = S
         val dialog =
             AlertDialog.Builder(screen)
                 .setTitle(HostText.get(screen, title, appName))
-                .setMessage(HostText.get(screen, message) + from)
+                .setMessage(HostText.get(screen, message, HostText.appName(screen)) + from)
                 .setNegativeButton(HostText.get(screen, R.string.consent_no)) { _, _ -> answer.complete(NativeConsentAnswer.NO) }
                 .setPositiveButton(HostText.get(screen, R.string.consent_yes)) { _, _ -> answer.complete(NativeConsentAnswer.YES) }
                 // Back is a no, so that the App may not ask again at once; but none before the user can have seen the question.

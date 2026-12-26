@@ -91,7 +91,12 @@ describe('hatch app standalone arguments', () => {
     [['todo', ...ID], '--out'],
     [[...ID, '--out', 'a'], 'App ID or slug'],
     [['todo', 'other', ...ID, '--out', 'a'], 'App ID or slug'],
+    [['todo', '--out', 'a'], '--android-app-id'],
     [['todo', '--ios-bundle-id', 'todo', '--out', 'a'], '--ios-bundle-id'],
+    [
+      ['todo', ...ID, '--android-app-id', 'com.example.to-do', '--out', 'a'],
+      '--android-app-id',
+    ],
     [
       ['todo', '--ios-bundle-id', 'app.hatch.todo', '--out', 'a'],
       '--ios-bundle-id',
@@ -139,6 +144,42 @@ describe('hatch app standalone', () => {
     // One command for each kind of app the folder is for.
     expect(printed.build).toEqual({
       ios: expect.stringContaining('clients/ios/scripts/build.sh prepare'),
+    });
+  });
+
+  it('writes one folder for an iPhone app and an Android app', async () => {
+    await run(
+      'todo',
+      '--ios-bundle-id',
+      'com.example.to-do',
+      '--android-app-id',
+      'com.example.todo',
+      '--out',
+      'out',
+    );
+    expect(await written()).toMatchObject({
+      ios: { bundleId: 'com.example.to-do' },
+      native: ['media'],
+      android: { applicationId: 'com.example.todo' },
+    });
+    // `--force` replaces the whole file: an id left out is gone.
+    await run(
+      'todo',
+      '--android-app-id',
+      'com.example.todo',
+      '--out',
+      'out',
+      '--force',
+    );
+    expect(await written()).not.toHaveProperty('ios');
+    const [both, one] = stdout.mock.calls.map(([text]) =>
+      JSON.parse(String(text)),
+    );
+    expect(Object.keys(both.build)).toEqual(['ios', 'android']);
+    expect(one.build).toEqual({
+      android: expect.stringContaining(
+        'clients/android/scripts/build.sh prepare',
+      ),
     });
   });
 

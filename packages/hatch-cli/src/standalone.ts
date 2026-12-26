@@ -1,13 +1,15 @@
 /**
- * `hatch app standalone`: write the folder an iPhone app of its own is built
- * from, for one App: `hatch-app.json` and `icon.png`. Building and signing it
- * is the deployer's (docs/standalone-ios.md); the platform signs for nobody.
+ * `hatch app standalone`: write the folder an iPhone app and an Android app of
+ * its own are built from, for one App: `hatch-app.json` and `icon.png`.
+ * Building and signing them is the deployer's (docs/standalone-ios.md,
+ * docs/standalone-android.md); the platform signs for nobody.
  */
 import { mkdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import {
   APP_CONFIG_FILE,
   appNameProblem,
+  applicationIdProblem,
   bundleIdProblem,
   instanceOrigin,
   isDevelopmentOrigin,
@@ -28,8 +30,8 @@ import type { Profile } from './config';
 import { CliError, fetchFailure, withDeadline } from './error';
 import { exists, writeWhole } from './native-package';
 
-/** What iOS asks of an app's icon. The platform stores up to 256 px. */
-const ICON_SIZE = 1024;
+/** The largest each system shows. The platform stores up to 256 px. */
+const ICON_SIZES = { ios: 1024, android: 288 };
 const STORED_ICON_SIZE = 256;
 const MAX_ICON_FILE_BYTES = 16 * 1024 * 1024;
 const ICON_FILE = 'icon.png';
@@ -37,7 +39,9 @@ const ICON_FILE = 'icon.png';
 export type StandaloneCommand = {
   /** App id or slug. */
   app: string;
-  bundleId: string;
+  /** One of the two at least. */
+  bundleId: string | undefined;
+  applicationId: string | undefined;
   out: string;
   name: string | undefined;
   icon: string | undefined;
@@ -52,6 +56,7 @@ export function parseStandaloneCommand(
 ): { command: StandaloneCommand; flags: Flags } {
   const { flags, positionals } = parseCommandArgs(args, offset, 2, {
     'ios-bundle-id': { type: 'string' },
+    'android-app-id': { type: 'string' },
     out: { type: 'string' },
     name: { type: 'string' },
     icon: { type: 'string' },
@@ -61,13 +66,18 @@ export function parseStandaloneCommand(
   textFlag(flags, 'workdir');
   timeoutSeconds(flags);
   const app = onePositional(positionals, 'App ID or slug to app standalone');
-  const bundleId = textFlag(flags, 'ios-bundle-id');
-  if (bundleId === undefined)
+  const id = (flag: string, problem: (value: string) => string | null) => {
+    const value = textFlag(flags, flag);
+    const found = value === undefined ? null : problem(value);
+    if (found) throw invalid(`--${flag} ${found}.`);
+    return value;
+  };
+  const bundleId = id('ios-bundle-id', bundleIdProblem);
+  const applicationId = id('android-app-id', applicationIdProblem);
+  if (bundleId === undefined && applicationId === undefined)
     throw invalid(
-      'Supply --ios-bundle-id <id>: the bundle id of the new app, such as com.example.todo.',
+      'Supply --ios-bundle-id <id>, --android-app-id <id> or both: the ids of the new apps, such as com.example.todo.',
     );
-  const idProblem = bundleIdProblem(bundleId);
-  if (idProblem) throw invalid(`--ios-bundle-id ${idProblem}.`);
   const out = textFlag(flags, 'out');
   if (out === undefined)
     throw invalid('Supply --out <dir>: the folder to write.');
@@ -84,6 +94,7 @@ export function parseStandaloneCommand(
     command: {
       app,
       bundleId,
+      applicationId,
       out,
       name,
       icon: textFlag(flags, 'icon'),
@@ -214,7 +225,7 @@ export async function runStandalone(
   );
   if (!icon)
     throw invalid(
-      `${appName} has no icon and iOS needs one. Supply --icon <file> (a square PNG, ${ICON_SIZE} px).`,
+      `${appName} has no icon and an app needs one. Supply --icon <file> (a square PNG, ${ICON_SIZES.ios} px).`,
     );
   const size = pngSize(icon);
   if (!size || size.width !== size.height)
@@ -233,7 +244,10 @@ export async function runStandalone(
       name,
       icon: ICON_FILE,
       native,
-      ios: { bundleId: command.bundleId },
+      ...(command.bundleId ? { ios: { bundleId: command.bundleId } } : {}),
+      ...(command.applicationId
+        ? { android: { applicationId: command.applicationId } }
+        : {}),
     },
     null,
     2,
@@ -249,17 +263,28 @@ export async function runStandalone(
   }
 
   const warnings: string[] = [];
-  if (size.width < ICON_SIZE)
+  const systems = [
+    { key: 'ios', name: 'iOS', id: command.bundleId, on: ', on a Mac' },
+    { key: 'android', name: 'Android', id: command.applicationId, on: '' },
+  ] as const;
+  const made = systems.filter((system) => system.id !== undefined);
+  const soft = made
+    .filter(({ key }) => size.width < ICON_SIZES[key])
+    .map(({ key, name }) => `${name} shows ${ICON_SIZES[key]} px`);
+  if (soft.length)
     warnings.push(
-      `The icon is ${size.width} px and iOS shows ${ICON_SIZE} px, so it will look soft. Supply --icon <file> with a larger one.`,
+      `The icon is ${size.width} px and ${soft.join(' and ')}, so it will look soft. Supply --icon <file> with a larger one.`,
     );
   if (isDevelopmentOrigin(origin))
     warnings.push(
-      `${origin} is this computer: only a Debug build in the Simulator can open it. Supply --origin for a phone.`,
+      `${origin} is this computer: only a Debug build in a simulator or an emulator can open it. Supply --origin for a phone.`,
     );
-  const build = {
-    ios: `HATCH_APP_CONFIG=${shellWord(out)} clients/ios/scripts/build.sh prepare`,
-  };
+  const build = Object.fromEntries(
+    made.map(({ key }) => [
+      key,
+      `HATCH_APP_CONFIG=${shellWord(out)} clients/${key}/scripts/build.sh prepare`,
+    ]),
+  );
   if (flags.json) {
     process.stdout.write(
       `${JSON.stringify({ config, files, iconSize: size.width, warnings, build })}\n`,
@@ -268,6 +293,11 @@ export async function runStandalone(
   }
   for (const warning of warnings) process.stderr.write(`Warning: ${warning}\n`);
   process.stdout.write(
-    `Wrote ${files.config} and ${files.icon}\n${name} (${command.bundleId}) opens ${appName} (${app.id}, ${app.slug}) on ${origin}.\nIn a checkout of Hatch, on a Mac: ${build.ios}\n`,
+    `Wrote ${files.config} and ${files.icon}\n${name} (${made.map(({ name, id }) => `${name} ${id}`).join(', ')}) opens ${appName} (${app.id}, ${app.slug}) on ${origin}.\n${made
+      .map(
+        ({ key, name, on }) =>
+          `For ${name}, in a checkout of Hatch${on}: ${build[key]}\n`,
+      )
+      .join('')}`,
   );
 }
