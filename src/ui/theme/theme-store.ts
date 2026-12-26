@@ -19,7 +19,11 @@ import {
 } from '../../../packages/hatch-design-tokens/src';
 import { applyAccent } from './accent-store';
 import { DEFAULT_ACCENT, isAccentName, type AccentName } from './accents';
-import { THEME_STORAGE_KEY, type WebThemeState } from './theme-cache';
+import {
+  FIRST_PAINT_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+  type WebThemeState,
+} from './theme-cache';
 
 const BOOT_STYLE_ID = 'hatch-theme-boot';
 
@@ -68,6 +72,7 @@ export function applyThemeState(next: WebThemeState): void {
   applyAccent(next.accent ?? DEFAULT_ACCENT);
   try {
     localStorage.setItem(THEME_STORAGE_KEY, JSON.stringify(next));
+    localStorage.removeItem(FIRST_PAINT_STORAGE_KEY);
   } catch {
     // Not remembered; the next load starts from the built-in theme.
   }

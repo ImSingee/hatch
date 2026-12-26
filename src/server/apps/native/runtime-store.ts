@@ -15,7 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { WORKSPACE_ROOT } from '~agent/paths';
-import { acceptedCodings } from '~lib/accept-encoding';
+import { serveImmutableFile } from '~server/static-file';
 import { isRuntimeFileName } from './runtime-names';
 
 export { isRuntimeFileName };
@@ -137,14 +137,6 @@ export async function publishRuntimeSet(
   return `${nshRuntimeBase(version)}${set}/`;
 }
 
-const CONTENT_TYPES: Record<string, string> = {
-  '.js': 'text/javascript; charset=utf-8',
-  '.wasm': 'application/wasm',
-  '.css': 'text/css; charset=utf-8',
-  '.bin': 'application/octet-stream',
-  '.txt': 'text/plain; charset=utf-8',
-};
-
 /**
  * Serve a runtime file. The runtime is NSH's own open-source code, the same
  * for every viewer, so it needs no session; names change with content, so
@@ -162,38 +154,5 @@ export async function serveNshRuntimeFile(
     return new Response('Not found', { status: 404 });
   }
   const file = path.join(nshRuntimeDir(version), ...relative.split('/'));
-  const accepts = acceptedCodings(acceptEncoding);
-  const variants: [string, string | null][] = [
-    ...(accepts('br') ? [[`${file}.br`, 'br'] as [string, string]] : []),
-    ...(accepts('gzip') ? [[`${file}.gz`, 'gzip'] as [string, string]] : []),
-    ...(accepts('identity') ? [[file, null] as [string, null]] : []),
-  ];
-  for (const [candidate, encoding] of variants) {
-    let data: Buffer;
-    try {
-      data = await fs.readFile(candidate);
-    } catch {
-      continue;
-    }
-    const headers: Record<string, string> = {
-      'content-type':
-        CONTENT_TYPES[path.extname(file)] ?? 'application/octet-stream',
-      'cache-control': 'public, max-age=31536000, immutable',
-      vary: 'accept-encoding',
-      'x-content-type-options': 'nosniff',
-    };
-    if (encoding) headers['content-encoding'] = encoding;
-    return new Response(new Uint8Array(data), { headers });
-  }
-  // The file exists, but the client accepts none of its representations.
-  const exists = await fs
-    .access(file)
-    .then(() => true)
-    .catch(() => false);
-  return exists
-    ? new Response('Not acceptable', {
-        status: 406,
-        headers: { vary: 'accept-encoding' },
-      })
-    : new Response('Not found', { status: 404 });
+  return serveImmutableFile(file, acceptEncoding);
 }
