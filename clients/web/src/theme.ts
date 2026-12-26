@@ -57,13 +57,14 @@ export function createTheme(options: {
   send: (theme: unknown) => void;
   onSurface: (theme: SurfaceTheme) => void;
 }): HostTheme {
-  let key: string | undefined;
+  let latest: NativeTheme | undefined;
   let reads = 0;
   const surface = (): SurfaceTheme => ({
     accent: storedAccent(),
-    ...(key === undefined ? {} : { themeKey: key }),
+    ...(latest ? { themeKey: latest.key } : {}),
   });
-  /** The theme, and whether a later read has not overtaken this one. */
+  /** The theme, and whether no later read has overtaken this one: then it is
+   * that one's theme, once it has arrived. */
   const read = async () => {
     const at = ++reads;
     const response = await fetch('/api/theme/native', { cache: 'no-store' });
@@ -72,12 +73,12 @@ export function createTheme(options: {
     const theme = (await response.json()) as NativeTheme;
     const newest = at === reads;
     if (newest) {
-      const changed = key !== theme.key;
-      key = theme.key;
+      const changed = latest?.key !== theme.key;
+      latest = theme;
       drawAround(theme);
       if (changed) options.onSurface(surface());
     }
-    return { theme, newest };
+    return { theme: newest ? theme : (latest ?? theme), newest };
   };
   return {
     get: async () => (await read()).theme,

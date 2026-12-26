@@ -1,6 +1,10 @@
 /** The language this browser showed last, under the React UI's key: both UIs
  * and the sign-in page start in it. */
-import { LOCALE_STORAGE_KEY, isLocale } from '../../../src/i18n/locale';
+import {
+  LOCALE_STORAGE_KEY,
+  detectLocale,
+  isLocale,
+} from '../../../src/i18n/locale';
 
 export function storedLanguage(): string | null {
   try {
@@ -19,5 +23,6 @@ export function storeLanguage(language: unknown): void {
   } catch {
     // Storage is blocked: the choice lasts as long as the page.
   }
-  if (isLocale(language)) document.documentElement.lang = language;
+  if (isLocale(language) || language === null)
+    document.documentElement.lang = detectLocale(language, navigator.languages);
 }
