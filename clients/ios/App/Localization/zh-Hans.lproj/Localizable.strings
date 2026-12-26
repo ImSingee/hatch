@@ -5,10 +5,10 @@
 "openOnLink" = "此链接属于你已登录的另一个实例。";
 "openOnPush" = "此通知来自你已登录的另一个实例。";
 "notSignedInTitle" = "未登录 %@";
-"notSignedInMessage" = "请先在 Hatch 中登录该实例，再重新打开链接。";
-"couldNotStart" = "Hatch 无法启动，请重新安装。";
+"notSignedInMessage" = "请先登录该实例，再重新打开链接。";
+"couldNotStart" = "%@ 无法启动，请重新安装。";
 "couldNotOpenTitle" = "无法打开 %@";
-"couldNotOpenMessage" = "%@\n\n你仍处于登录状态。请选择该实例重试，或更新 App。";
+"couldNotOpenMessage" = "%@\n\n你仍处于登录状态。请重试，或更新 App。";
 "downloading" = "正在下载…";
 "couldNotDownload" = "无法下载文件";
 "couldNotDownloadNamed" = "无法下载“%@”";
@@ -18,3 +18,5 @@
 "answerNotSent" = "回答未发送";
 "answerInApp" = "请打开通知进行回答。";
 "noticesTitle" = "开源许可声明";
+"reload" = "重新加载";
+"settings" = "设置";

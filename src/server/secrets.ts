@@ -28,6 +28,37 @@ export const HATCH_CALLER_APP_HEADER = 'x-hatch-caller-app';
 export const HATCH_CALLER_SIGNATURE_HEADER = 'x-hatch-caller-signature';
 
 /**
+ * A caller of a `platform` webhook sends `x-hatch-body: streamed` to have the
+ * body streamed to the App instead of buffered and signed. The App then gets
+ * `x-hatch-upload-signature` in place of `x-hatch-signature`.
+ */
+export const HATCH_BODY_MODE_HEADER = 'x-hatch-body';
+export const HATCH_UPLOAD_SIGNATURE_HEADER = 'x-hatch-upload-signature';
+
+/**
+ * Signature of a streamed upload: the timestamp, the HTTP method and the path
+ * with its query as the backend receives them. The body is not signed.
+ *
+ * The tag comes first, before the timestamp. Every other signature made with
+ * the App's secret starts with `<timestamp>.`, and a webhook body is chosen by
+ * its sender: with the tag inside the payload, an ordinary webhook whose body
+ * spells it would carry a valid upload signature.
+ */
+export function hatchUploadSignature(
+  secret: string,
+  timestamp: string,
+  method: string,
+  pathAndQuery: string,
+): string {
+  const mac = createHmac('sha256', secret)
+    .update(
+      `hatch-upload-v1\n${timestamp}\n${method.toUpperCase()}\n${pathAndQuery}`,
+    )
+    .digest('hex');
+  return `sha256=${mac}`;
+}
+
+/**
  * What an App-to-App access signature covers besides the timestamp: the
  * calling App, the HTTP method and the path with its query. The body is not
  * signed so large uploads stream through untouched.

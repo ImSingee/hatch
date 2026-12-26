@@ -86,9 +86,21 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         self.window = window
         self.shell = shell
         PushController.shared.opener = shell
-        retireExpoSessions()
+        if let standalone = HatchHost.shared.standalone {
+            standalone.offerQuickActions()
+            if let item = options.shortcutItem { standalone.perform(item) }
+        } else {
+            retireExpoSessions()
+        }
         // The link that launched the app.
         for context in options.urlContexts { shell.openURL(context.url) }
+    }
+
+    func windowScene(
+        _ windowScene: UIWindowScene, performActionFor shortcutItem: UIApplicationShortcutItem,
+        completionHandler: @escaping (Bool) -> Void
+    ) {
+        completionHandler(HatchHost.shared.standalone?.perform(shortcutItem) ?? false)
     }
 
     func scene(_ scene: UIScene, openURLContexts URLContexts: Set<UIOpenURLContext>) {
@@ -144,6 +156,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func sceneDidEnterBackground(_ scene: UIScene) {
         shell?.enteredBackground()
+        // Again, as the user may have picked another language.
+        HatchHost.shared.standalone?.offerQuickActions()
     }
 
     func sceneWillEnterForeground(_ scene: UIScene) {

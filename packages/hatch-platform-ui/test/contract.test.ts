@@ -433,7 +433,13 @@ describe('host contract', () => {
     expect(
       readHello(hello({ min: 1, max: 1 }, ['commands'])).capabilities,
     ).toEqual(['commands']);
-    for (const command of ['back', 'openInBrowser', 'toggleSidebar'])
+    for (const command of [
+      'back',
+      'openInBrowser',
+      'toggleSidebar',
+      'reload',
+      'settings',
+    ])
       expect(readCommand({ command, extra: true })).toEqual({ command });
     expect(readCommand({ command: 'zoomIn' })).toBe(null);
     for (const bad of [null, 'back', {}, { command: 7 }])
