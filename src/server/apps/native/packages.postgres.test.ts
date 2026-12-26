@@ -109,9 +109,9 @@ async function webPackageBuild(appId: string): Promise<number | null> {
   const { serveAppAppFile } = await import('../serve-app');
   const { launchParams } =
     await import('../../../../sdk-internal/app/src/native-player');
-  const response = await serveAppAppFile(appId, '');
+  const response = await serveAppAppFile(appId, '', 'viewer');
   expect(response.status).toBe(200);
-  expect(response.headers.get('cache-control')).toBe('no-cache');
+  expect(response.headers.get('cache-control')).toBe('private, no-cache');
   const page = await response.text();
   const meta = /<meta name="hatch-package-build" content="([^"]*)">/.exec(page);
   return launchParams('', '', meta?.[1] ?? null).packageBuild ?? null;

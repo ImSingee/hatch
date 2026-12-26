@@ -75,6 +75,104 @@ describe('theme command arguments', () => {
   });
 });
 
+describe('the theme of one App', () => {
+  it('maps --app on get, set and reset, and lists the Apps with a setting', () => {
+    expect(command('theme', 'get', '--app', 'notes', '--resolved')).toEqual({
+      kind: 'get',
+      resolve: true,
+      app: 'notes',
+    });
+    expect(
+      command(
+        'theme',
+        'set',
+        '--app',
+        'notes',
+        '--theme',
+        'desk-dark',
+        '--clear-accent',
+      ),
+    ).toEqual({
+      kind: 'set-app',
+      app: 'notes',
+      theme: 'desk-dark',
+      clearAccent: true,
+    });
+    expect(
+      command(
+        'theme',
+        'set',
+        '--app',
+        'notes',
+        '--clear-theme',
+        '--accent',
+        'teal',
+      ),
+    ).toEqual({
+      kind: 'set-app',
+      app: 'notes',
+      clearTheme: true,
+      accent: 'teal',
+    });
+    expect(command('theme', 'reset', '--app', 'notes')).toEqual({
+      kind: 'reset',
+      app: 'notes',
+    });
+    expect(command('theme', 'apps', '--limit', '5')).toEqual({
+      kind: 'apps',
+      page: { limit: 5 },
+    });
+  });
+
+  it('rejects contradictory input instead of changing the platform theme', () => {
+    for (const [args, message] of [
+      [['theme', 'set', '--app', 'notes'], 'Supply --theme, --clear-theme'],
+      [['theme', 'set', '--app', ''], '--app must not be empty'],
+      [['theme', 'set', '--app', '--theme', 'desk'], '--app needs a value'],
+      [['theme', 'set', '--clear-theme'], 'name it with --app'],
+      [
+        [
+          'theme',
+          'set',
+          '--app',
+          'notes',
+          '--theme',
+          'desk-dark',
+          '--clear-theme',
+        ],
+        'at most one of --theme and --clear-theme',
+      ],
+      [
+        [
+          'theme',
+          'set',
+          '--app',
+          'notes',
+          '--accent',
+          'teal',
+          '--clear-accent',
+        ],
+        'at most one of --accent and --clear-accent',
+      ],
+      [
+        ['theme', 'set', '--app', 'notes', '--accent', 'teal', '--dock-labels'],
+        'not a setting of one App',
+      ],
+      [['theme', 'list', '--app', 'notes'], '--app is not a flag'],
+      [['theme', 'apps', 'notes'], 'no positional arguments'],
+    ] as const)
+      expect({
+        args,
+        code: rejected(...args).code,
+        message: rejected(...args).message,
+      }).toEqual({
+        args,
+        code: 'invalid_arguments',
+        message: expect.stringContaining(message),
+      });
+  });
+});
+
 describe('the theme library commands', () => {
   it('maps get --resolved, activation, listing and every library change', () => {
     expect(command('theme', 'get', '--resolved')).toEqual({
@@ -182,6 +280,12 @@ describe('theme set after activating a theme', () => {
   it('notes an accent that hides the theme primary and names the fix', () => {
     expect(accentOverrideNote(state('teal', true))).toBe(
       'Note: the teal accent replaces the primary #2F6B3A of the theme "Meadow". Run hatch theme set --clear-accent to show it.',
+    );
+  });
+
+  it('names the App whose accent it is', () => {
+    expect(accentOverrideNote(state('teal', true), 'my-app')).toContain(
+      'Run hatch theme set --app my-app --clear-accent to show it.',
     );
   });
 

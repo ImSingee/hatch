@@ -197,6 +197,10 @@ one by one gives unreadable combinations.
   most 100 documents beside the presets that everyone can use, edit and
   delete; deleting one that others have active falls them back to `desk`.
   Names are unique, ignoring case, preset names included.
+- A native App can have a theme, an accent or both of its own, per user
+  (Manage → Theme). Its window and its widget cards are drawn in that theme
+  with it, whatever the desk around them draws: a dark App on a light desk has
+  a dark title bar. Menus and tooltips keep the platform theme.
 - Light and dark are not modes. `appearance` is a property of a theme: a dark
   theme is activated like any other, and no client follows the device's or
   browser's light or dark setting. Each client draws the active theme's

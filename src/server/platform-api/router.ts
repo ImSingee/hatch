@@ -168,14 +168,20 @@ import { registerModelServices } from './model-rpc';
 import {
   createTheme,
   deleteTheme,
+  getAppTheme,
   getTheme,
+  listAppThemes,
   listThemes,
+  resetAppTheme,
   resetTheme,
+  resolveEntry,
+  setAppTheme,
   updateCustomTheme,
   updateTheme,
   validateTheme,
 } from '~server/theme-settings';
 import {
+  appThemeMessage,
   resolvedThemeMessage,
   themeEntryMessage,
   themeProblemMessage,
@@ -1280,6 +1286,43 @@ export function registerPlatformApi(
         resolved: result.resolved
           ? resolvedThemeMessage(result.resolved)
           : undefined,
+      };
+    },
+    // What an App draws for the caller; their own, as the theme above.
+    getAppTheme: async (input, context) => {
+      const userId = await preferenceUserId(context);
+      const app = await find(input.app);
+      const state = await getAppTheme(userId, app.id);
+      return {
+        theme: appThemeMessage(app, state),
+        resolved: input.resolve
+          ? resolvedThemeMessage(resolveEntry(state.theme, state.accent))
+          : undefined,
+      };
+    },
+    setAppTheme: async (input, context) => {
+      const userId = await preferenceUserId(context);
+      const app = await find(input.app);
+      const state = await setAppTheme(userId, app.id, {
+        theme: input.clearTheme ? null : input.theme,
+        accent: input.clearAccent ? null : input.accent,
+      });
+      return { theme: appThemeMessage(app, state) };
+    },
+    resetAppTheme: async (input, context) => {
+      const userId = await preferenceUserId(context);
+      const app = await find(input.app);
+      const state = await resetAppTheme(userId, app.id);
+      return { theme: state ? appThemeMessage(app, state) : undefined };
+    },
+    listAppThemes: async (input, context) => {
+      const page = listPage(
+        await listAppThemes(await preferenceUserId(context)),
+        input,
+      );
+      return {
+        themes: page.items.map((state) => appThemeMessage(state.app, state)),
+        nextCursor: page.nextCursor,
       };
     },
   });
