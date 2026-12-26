@@ -31,6 +31,26 @@ public enum AppStorage {
         }
     }
 
+    /// Writes what this device keeps for itself alone, such as what its user
+    /// allowed: `file` as a whole or not at all, in no backup, as another
+    /// device would start with it.
+    public static func writeForThisDevice(_ data: Data, to file: URL) throws {
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // Marked before it takes the old one's place, which is another file.
+        var new = file.appendingPathExtension("new")
+        var options: Data.WritingOptions = []
+        #if os(iOS)
+            // Read on a locked device, once it was unlocked since it started.
+            options.insert(.completeFileProtectionUntilFirstUserAuthentication)
+        #endif
+        try data.write(to: new, options: options)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try new.setResourceValues(values)
+        guard rename(new.path, file.path) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    }
+
     /// Deletes what Apps saved for the instance; false when some of it is still there.
     @discardableResult
     public static func forget(_ instanceDirectory: URL) -> Bool {

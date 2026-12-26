@@ -145,7 +145,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     /// Asks the user what an App may do on this device.
     private lazy var questions = ConsentQuestions(
         presenter: { [weak self] in self.flatMap { $0.view.window == nil ? nil : $0.topmost } },
-        instances: { [host] in host.instances.origins.count })
+        instances: { [host] in host.instances.origins.count }, appName: host.standalone?.iconName ?? "Hatch")
 
     /// What starts the App sessions of `origin`'s engine, with the session
     /// it starts with.

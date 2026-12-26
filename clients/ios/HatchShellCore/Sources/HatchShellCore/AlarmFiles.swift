@@ -84,14 +84,8 @@ struct AlarmFiles {
     func write(_ alarms: [KeptAlarm], of account: DeviceAccount) throws {
         let file = file(account)
         guard !alarms.isEmpty else { return try delete(file) }
-        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        var options: Data.WritingOptions = .atomic
-        #if os(iOS)
-            // Read on a locked device, once it was unlocked since it started.
-            options.insert(.completeFileProtectionUntilFirstUserAuthentication)
-        #endif
         let book = Book(origin: account.origin, user: account.user, alarms: alarms.map(Book.Entry.init))
-        try JSONEncoder().encode(book).write(to: file, options: options)
+        try AppStorage.writeForThisDevice(JSONEncoder().encode(book), to: file)
     }
 
     func delete(_ file: URL) throws {

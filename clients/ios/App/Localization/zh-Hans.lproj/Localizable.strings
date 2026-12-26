@@ -19,7 +19,7 @@
 "answerInApp" = "请打开通知进行回答。";
 "noticesTitle" = "开源许可声明";
 "consentAlarmTitle" = "允许“%@”在此设备上设置闹钟？";
-"consentAlarm" = "闹钟会在它设定的时间响铃，即使 Hatch 已关闭或设备处于静音状态。";
+"consentAlarm" = "闹钟会在它设定的时间响铃，即使 %@ 已关闭或设备处于静音状态。";
 "consentInstance" = "“%@”是 %@ 上的 App。";
 "consentYes" = "允许";
 "consentNo" = "不允许";

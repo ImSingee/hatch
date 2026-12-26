@@ -166,11 +166,14 @@ public struct AlarmRecord: Codable, Equatable, Sendable {
         return AlarmRecord(alarm: alarm, next: next, day: alarm.weekdays == nil ? name : nil)
     }
 
-    /// What becomes of it at `now` with the device in `zone`.
-    public func settle(now: Int, zone: TimeZone) -> Settled {
+    /// What becomes of it at `now` with the device in `zone`. `waiting`: it
+    /// did not ring yet, as the system that follows the zone by itself says.
+    public func settle(now: Int, zone: TimeZone, waiting: Bool = false) -> Settled {
         // One that came due is judged by when it was set for, not by a zone
-        // the device is in only since.
-        let due = next <= now ? next : dated(zone) ?? next
+        // the device is in only since: unless it did not, and its time is
+        // still to come there.
+        let there = dated(zone) ?? next
+        let due = next > now || (waiting && there > now) ? there : next
         let following = alarm.weekdays == nil ? nil : Self.first(alarm, now: now, zone: zone)
         if due > now {
             return Settled(

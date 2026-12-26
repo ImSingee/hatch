@@ -87,15 +87,8 @@ public final class NativeConsentStore: @unchecked Sendable {
     }
 
     private func write(_ document: Document) throws {
-        try FileManager.default.createDirectory(
-            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        let data = try JSONSerialization.data(withJSONObject: document, options: [.sortedKeys])
-        var options: Data.WritingOptions = .atomic
-        #if os(iOS)
-            // Read on a locked device, once it was unlocked since it started.
-            options.insert(.completeFileProtectionUntilFirstUserAuthentication)
-        #endif
-        try data.write(to: file, options: options)
+        try AppStorage.writeForThisDevice(
+            JSONSerialization.data(withJSONObject: document, options: [.sortedKeys]), to: file)
     }
 
     private static func isScope(_ value: Any?) -> Bool {
@@ -196,8 +189,8 @@ public protocol NativeConsentPrompt: Sendable {
 
 /// Whether the user has had the question before them long enough to mean
 /// their answer. The App picks when the question appears and may put a dialog
-/// of its own over it, so that a tap meant for the App would land on Allow.
-/// The shell looks again and again; Allow counts only once every look for
+/// of its own over it, so that a tap meant for the App would land on an
+/// answer. The shell looks again and again; one counts only once every look for
 /// `needed` seconds found the question in front.
 public struct NativeConsentSight: Sendable {
     public static let needed: TimeInterval = 1
@@ -211,8 +204,8 @@ public struct NativeConsentSight: Sendable {
 
     public init() {}
 
-    /// A look at `now`, on a clock that only goes forward: whether Allow
-    /// counts.
+    /// A look at `now`, on a clock that only goes forward: whether an
+    /// answer counts.
     public mutating func look(inFront: Bool, now: TimeInterval) -> Bool {
         if !inFront || now - last > Self.gap { since = nil }
         last = now

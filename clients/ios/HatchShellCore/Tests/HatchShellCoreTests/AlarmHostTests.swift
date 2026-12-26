@@ -63,6 +63,7 @@ final class AlarmHostTests: XCTestCase {
     private var consent: Bool? = true
     private var signingOut = false
     private var time = 1_798_192_800_000  // 2026-12-25 10:00 UTC, a Friday
+    private var zone = TimeZone(identifier: "UTC")!
     private var failures = 0
 
     override func setUp() async throws {
@@ -84,7 +85,7 @@ final class AlarmHostTests: XCTestCase {
             shell: .init(
                 session: { [unowned self] in $0 == origin ? session : nil },
                 consented: { [unowned self] _, _ in consent }, signingOut: { [unowned self] _ in signingOut },
-                now: { [unowned self] in time }, zone: { TimeZone(identifier: "UTC")! },
+                now: { [unowned self] in time }, zone: { [unowned self] in zone },
                 failed: { [unowned self] _ in failures += 1 }))
     }
 
@@ -94,6 +95,10 @@ final class AlarmHostTests: XCTestCase {
 
     private func at(_ id: String, _ minutes: Int) throws -> Alarm {
         try Alarm.read(["id": id, "title": id, "at": time + minutes * Self.minute])
+    }
+
+    private func once(_ id: String, _ time: String) throws -> Alarm {
+        try Alarm.read(["id": id, "title": id, "time": time])
     }
 
     private func daily(_ id: String) throws -> Alarm {
@@ -187,6 +192,57 @@ final class AlarmHostTests: XCTestCase {
         XCTAssertEqual(system.titles(), ["Notes: wake"])
     }
 
+    /// The system follows a time of day into another zone by itself, and
+    /// does not say so.
+    func testATimeOfDayIsNotOverWhereItIsStillToCome() async throws {
+        let hour = 60 * Self.minute
+        zone = TimeZone(identifier: "America/New_York")!  // 05:00
+        let there = try await set(host(), once("wake", "07:00")).next
+        XCTAssertEqual(there, time + 2 * hour)
+        zone = TimeZone(identifier: "America/Los_Angeles")!
+        for late in [0, 10, 11, 179] {
+            time = there + late * Self.minute
+            let host = host()
+            var next = await host.list(avery, "notes").first?.next
+            XCTAssertEqual(next, there + 3 * hour, "before anything was compared")
+            await host.settle()
+            XCTAssertEqual(system.titles(), ["Notes: wake"], "\(late) minutes after 07:00 in New York")
+            next = await host.list(avery, "notes").first?.next
+            XCTAssertEqual(next, there + 3 * hour)
+        }
+        XCTAssertEqual(system.given.count, 1)
+        time = there + 3 * hour
+        system.ring("Notes: wake")
+        system.stop()
+        await host().settle()
+        var left = await ids(host())
+        XCTAssertEqual(left, [])
+
+        // One that rang before the flight does not ring again.
+        time = there - hour
+        zone = TimeZone(identifier: "America/New_York")!
+        try await set(host(), once("wake", "07:00"))
+        system.ring("Notes: wake")
+        system.stop()
+        time = there + hour
+        zone = TimeZone(identifier: "America/Los_Angeles")!
+        await host().settle()
+        XCTAssertTrue(system.alarms.isEmpty)
+        left = await ids(host())
+        XCTAssertEqual(left, [])
+
+        // East, its time comes earlier, or has passed: it is of that day.
+        zone = TimeZone(identifier: "America/New_York")!  // 08:00
+        let evening = try await set(host(), once("evening", "20:00")).next
+        try await set(host(), once("noon", "12:00"))
+        zone = TimeZone(identifier: "Europe/Berlin")!  // 14:00
+        await host().settle()
+        let list = await host().list(avery, "notes")
+        XCTAssertEqual(list.map(\.alarm.id), ["evening"])
+        XCTAssertEqual(list.first?.next, evening - 6 * hour)
+        XCTAssertEqual(system.titles(), ["Notes: evening"])
+    }
+
     func testTheSameIdReplacesAndAPastTimeIsRefusedBeforeTheUserIsAsked() async throws {
         let host = host()
         try await set(host, at("tea", 5))
@@ -232,14 +288,57 @@ final class AlarmHostTests: XCTestCase {
         XCTAssertEqual(system.alarms.values.map(\.alarm.record), [next])
     }
 
+    /// One set anew each time it rings: the App cannot have ever more ring.
+    func testOfOneReplacedAgainAndAgainOnlyTheNewestRingsOn() async throws {
+        let host = host()
+        for _ in 0..<4 {
+            try await set(host, at("tea", 1))
+            time += Self.minute
+            system.ring("Notes: tea")
+        }
+        try await set(host, at("tea", 1))
+        XCTAssertEqual(system.titles(), ["Notes: tea"])
+        XCTAssertEqual(system.alarms.filter { $0.value.phase == .ringing }.map(\.key), [system.given[3]])
+        try await host.remove(avery, "notes", "tea")
+        XCTAssertTrue(system.alarms.isEmpty)
+    }
+
+    /// What is kept is this device's own: a new phone starts with neither the
+    /// old one's alarms nor its user's word.
+    func testWhatIsKeptIsInNoBackup() async throws {
+        let store = NativeConsentStore(directory: directories.account(avery))
+        for minutes in [5, 6] {
+            try await set(host(), at("tea", minutes))
+            try store.record(appId: "notes\(minutes)", capability: "alarm", scope: [:])
+            for name in ["alarms.json", "native-consent.json"] {
+                let file = directories.account(avery).appendingPathComponent(name)
+                XCTAssertEqual(
+                    try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true, name)
+            }
+        }
+        XCTAssertEqual(
+            Set(try FileManager.default.contentsOfDirectory(atPath: directories.account(avery).path)),
+            ["alarms.json", "native-consent.json"])
+    }
+
     func testAnAppAndTheDeviceHaveOnlySoManyToCome() async throws {
         let host = host()
         for index in 0..<AlarmHost.perApp { try await set(host, at("a\(index)", 5 + index)) }
         let more = await code { try await self.set(host, self.at("more", 5)) }
         XCTAssertEqual(more, "too_many")
-        // In place of one it has, or of one that is over.
+        // In place of one it has, or of one that is over, but not of one
+        // that rings.
         try await set(host, at("a1", 6))
         time += 5 * Self.minute
+        system.ring("Notes: a0")
+        for _ in 0..<2 {
+            let ringing = await code { try await self.set(host, self.at("more", 60)) }
+            XCTAssertEqual(ringing, "too_many")
+            time += 30 * Self.minute
+            for index in 1..<AlarmHost.perApp { try await set(host, at("a\(index)", 60)) }
+            await host.settle()
+        }
+        system.stop()
         try await set(host, at("more", 60))
         for app in 1..<AlarmHost.perDevice / AlarmHost.perApp {
             for index in 0..<AlarmHost.perApp { try await set(host, at("a\(index)", 60), self.app("app\(app)")) }

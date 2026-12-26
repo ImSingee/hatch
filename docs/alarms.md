@@ -43,7 +43,8 @@ Host calls `hatch.native.alarm.<method>`; answers are the usual envelope.
 - An alarm in an answer is what was set, with `next`: when it rings next.
 - `set` answers once the system has the alarm. It may wait for the user, so
   the SDK gives it no time limit.
-- An App sees its own alarms only: at most 20, and 200 on a device.
+- An App sees its own alarms only: at most 20, and 200 on a device. One that
+  still rings counts, though `list` has it no more.
 
 `set` fails with `not_consented` (the user said no; the same run of the App
 is not asked again), `not_in_front` (the user would have to be asked, and is
@@ -70,12 +71,14 @@ one it was started for, so it sets none.
 ## What becomes of a kept alarm
 
 The client's record is the truth. It is `alarms.json` in the signed-in
-account's directory, written before the system is told. An alarm that rang
-for the last time leaves it; a repeating one goes on. How long one rings, and
-what becomes of one that is late, is each system's own. A client that starts
-drops the alarms of an App without the user's consent, should their removal
-not have been written; consents that cannot be read end nothing. So it does
-with those of an instance whose sign-out it stopped in, before any rings.
+account's directory, written before the system is told. On iOS neither it nor
+the user's consents are in the device's backup: a new phone starts with none.
+An alarm that rang for the last time leaves it; a repeating one goes on. How
+long one rings, and what becomes of one that is late, is each system's own. A
+client that starts drops the alarms of an App without the user's consent,
+should their removal not have been written; consents that cannot be read end
+nothing. So it does with those of an instance whose sign-out it stopped in,
+before any rings.
 
 An alarm at a time of day moves with the zone; one at a moment does not.
 Where that time has just passed in the new zone, one without weekdays rings,
@@ -168,14 +171,21 @@ so the title starts with the App's: "Notes: Tea is ready".
   `alarms-off` once they said no; the switch is in the Settings app, under
   Hatch.
 - Each `set` gives the system a new alarm, and the one before it goes, unless
-  it rings: that one goes on until it is stopped or removed.
+  it rings: that one goes on until it is stopped or removed. Of one that is set
+  anew each time it rings, only the newest rings on.
+- Stop on a repeating alarm also starts the client in the background, which
+  compares (below): had the App set that alarm anew while it rang, the system
+  would ring the old one again at its next time (`StopAlarm`).
 - `at` is given as a moment, `time` as a time of day, which the system follows
-  into another zone.
+  into another zone, and tells the client only that the zone changed. Flown
+  west, one whose time has passed where it was set is still to come: while the
+  system has it waiting, it is not over.
 - Apple names no number for how many alarms an app may have; the Simulator
   took 1000. Where the system takes no more, `set` answers `too_many`.
 - As the client starts or comes to the front, and whenever the system says
-  that its alarms or the permission changed, the client compares: an alarm
-  the system misses is set again, and one that is not in the record goes.
+  that its alarms, the permission or the zone changed, the client compares:
+  an alarm the system misses is set again, and one that is not in the
+  record goes.
 - Nothing says that an alarm was missed, and `list` answers from the time it
   is now.
 - An App that is renamed has its alarms set again under the new name.

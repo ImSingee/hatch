@@ -14,11 +14,15 @@ final class SystemAlarms: AlarmSystem {
     nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "alarms")
     private let manager = AlarmManager.shared
 
-    /// Runs `changed` whenever the user's permission or what the system has
-    /// changed: one was stopped, say.
+    /// Runs `changed` whenever the user's permission, what the system has
+    /// (one was stopped, say) or the device's zone changed.
     func watch(_ changed: @escaping @MainActor () async -> Void) {
         Task { [manager] in for await _ in manager.alarmUpdates { await changed() } }
         Task { [manager] in for await _ in manager.authorizationUpdates { await changed() } }
+        Task {
+            let zones = NotificationCenter.default.notifications(named: .NSSystemTimeZoneDidChange).map { _ in }
+            for await _ in zones { await changed() }
+        }
     }
 
     // MARK: - AlarmSystem
@@ -49,6 +53,8 @@ final class SystemAlarms: AlarmSystem {
                 configuration: .alarm(
                     schedule: schedule,
                     attributes: AlarmAttributes<Nothing>(presentation: .init(alert: alert), tintColor: .orange),
+                    // One that rings once is over with that.
+                    stopIntent: alarm.record.alarm.weekdays == nil ? nil : StopAlarm(alarm: id),
                     secondaryIntent: OpenAlarmApp(alarm: id, instance: account.origin, slug: alarm.slug)))
             return .set
         } catch AlarmManager.AlarmError.maximumLimitReached {
@@ -118,6 +124,29 @@ final class SystemAlarms: AlarmSystem {
     }
 
     struct Nothing: AlarmMetadata {}
+}
+
+/// "Stop" on a repeating alarm that rings. The App may have set it anew
+/// meanwhile: the one that rang then goes, or the system rings it again at its
+/// old time. iOS runs it in this app, which it starts in the background.
+@available(iOS 26.0, *)
+struct StopAlarm: LiveActivityIntent {
+    static let title: LocalizedStringResource = "Stop"
+    static let isDiscoverable = false
+    static var supportedModes: IntentModes { .background }
+
+    @Parameter(title: "Alarm") var alarm: String
+
+    init() {}
+
+    init(alarm: UUID) { self.alarm = alarm.uuidString }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        if let id = UUID(uuidString: alarm) { try? AlarmManager.shared.stop(id: id) }
+        await HatchHost.ready()?.alarms?.settle()
+        return .result()
+    }
 }
 
 /// "Open" on an alarm that rings: ends it and shows its App. iOS runs it in

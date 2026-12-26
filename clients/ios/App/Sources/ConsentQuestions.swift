@@ -4,8 +4,8 @@ import UIKit
 /// Asks the device's user whether an App may use a sensitive capability
 /// (`docs/app-native-runtime.md`, "Device consent"): in the host's own
 /// dialog, which names the App, over the App they look at, one at a time.
-/// Allow counts only once the dialog was in front for a while without a
-/// break (`NativeConsentSight`); until then it is off.
+/// An answer counts only once the dialog was in front for a while without a
+/// break (`NativeConsentSight`); until then both buttons are off.
 @MainActor
 final class ConsentQuestions {
     /// The questions of one run of an App of `origin`.
@@ -40,7 +40,8 @@ final class ConsentQuestions {
     private struct Question {
         let run: Run
         let alert: UIAlertController
-        let allow: UIAlertAction
+        /// What the dialog lies over, once it shows.
+        weak var under: UIViewController?
         let answer: CheckedContinuation<NativeConsentAnswer, Never>
     }
 
@@ -49,15 +50,22 @@ final class ConsentQuestions {
     /// How many instances are kept: with more than one the dialog names the
     /// App's.
     private let instances: () -> Int
+    /// What rings the alarms: the name this app goes by.
+    private let appName: String
     private var open: Question?
     private var looks: Timer?
     private var sight = NativeConsentSight()
-    /// The last look found the dialog gone, and no answer.
-    private var gone = false
+    /// Since when no look found the dialog there.
+    private var gone: TimeInterval?
+    /// Where the last look would have shown it.
+    private weak var next: UIViewController?
+    /// How long a question waits for a screen that stays.
+    private static let patience: TimeInterval = 3
 
-    init(presenter: @escaping () -> UIViewController?, instances: @escaping () -> Int) {
+    init(presenter: @escaping () -> UIViewController?, instances: @escaping () -> Int, appName: String) {
         self.presenter = presenter
         self.instances = instances
+        self.appName = appName
     }
 
     func run(_ origin: String) -> Run { Run(self, origin: origin) }
@@ -71,9 +79,9 @@ final class ConsentQuestions {
         -> NativeConsentAnswer
     {
         guard open == nil, UIApplication.shared.applicationState == .active, run.onScreen(),
-            let words = Self.words[capability], let presenter = presenter(), !(presenter is UIAlertController)
+            let words = Self.words[capability]
         else { return .unanswered }
-        var message = words.message.text()
+        var message = words.message.text(self.appName)
         if instances() > 1 {
             message += "\n\n" + HostText.consentInstance.text(appName, ShellController.name(run.origin))
         }
@@ -83,21 +91,20 @@ final class ConsentQuestions {
                 UIAlertAction(title: HostText.consentNo.text(), style: .cancel) { [weak self] _ in
                     self?.finish(alert, .no)
                 })
-            let allow = UIAlertAction(title: HostText.consentYes.text(), style: .default) { [weak self] _ in
-                self?.finish(alert, .yes, keep)
-            }
-            allow.isEnabled = false
-            alert.addAction(allow)
-            open = Question(run: run, alert: alert, allow: allow, answer: answer)
-            sight = NativeConsentSight()
-            gone = false
+            alert.addAction(
+                UIAlertAction(title: HostText.consentYes.text(), style: .default) { [weak self] _ in
+                    self?.finish(alert, .yes, keep)
+                })
+            open = Question(run: run, alert: alert, answer: answer)
+            gone = nil
+            next = nil
             // Also while the user scrolls or holds something.
             let looks = Timer(timeInterval: NativeConsentSight.every, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.look() }
             }
             RunLoop.main.add(looks, forMode: .common)
             self.looks = looks
-            presenter.present(alert, animated: true)
+            look()
         }
     }
 
@@ -113,12 +120,40 @@ final class ConsentQuestions {
         // UIKit says which button was pressed once the dialog went away. Where
         // none was, something else took it.
         guard !alert.isBeingDismissed else { return }
-        guard alert.presentingViewController != nil else {
-            if gone { close(open.run) }
-            gone = true
+        let now = ProcessInfo.processInfo.systemUptime
+        guard alert.presentingViewController != nil else { return show(open, now) }
+        gone = nil
+        let counts = sight.look(inFront: Self.isInFront(alert), now: now)
+        for action in alert.actions { action.isEnabled = counts }
+    }
+
+    /// Shows the dialog over what the user sees, once that stays: the App may
+    /// close a sheet or an alert of its own in the press that asks, and UIKit
+    /// drops a dialog over one that goes, or takes it along.
+    private func show(_ question: Question, _ now: TimeInterval) {
+        let since = gone ?? now
+        gone = since
+        if let under = question.under, !Self.isGoing(under) {
+            // The dialog alone went: the handler of the button that was
+            // pressed runs before the next look.
+            if since != now { close(question.run) }
             return
         }
-        open.allow.isEnabled = sight.look(inFront: Self.isInFront(alert), now: ProcessInfo.processInfo.systemUptime)
+        guard now - since < Self.patience else { return close(question.run) }
+        let top = presenter()
+        defer { next = top }
+        // The same twice: a sheet closed by this press may be about to go.
+        guard let top, top === next, !Self.isGoing(top), !top.isBeingPresented, !(top is UIAlertController) else {
+            return
+        }
+        for action in question.alert.actions { action.isEnabled = false }
+        sight = NativeConsentSight()
+        top.present(question.alert, animated: true)
+        if question.alert.presentingViewController != nil { open?.under = top }
+    }
+
+    private static func isGoing(_ controller: UIViewController) -> Bool {
+        controller.isBeingDismissed || controller.viewIfLoaded?.window == nil
     }
 
     /// Whether a tap anywhere on the dialog reaches it: nothing is presented

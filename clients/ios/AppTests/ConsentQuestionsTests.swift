@@ -20,7 +20,7 @@ final class ConsentQuestionsTests: XCTestCase {
         window.rootViewController = UIViewController()
         window.makeKeyAndVisible()
         questions = ConsentQuestions(
-            presenter: { [unowned self] in top(window.rootViewController!) }, instances: { 2 })
+            presenter: { [unowned self] in top(window.rootViewController!) }, instances: { 2 }, appName: "Tea timer")
         run = questions.run("https://hatch.example.test")
         run.onScreen = { [unowned self] in onScreen }
     }
@@ -37,6 +37,8 @@ final class ConsentQuestionsTests: XCTestCase {
 
     private var alert: UIAlertController? { window.rootViewController?.presentedViewController as? UIAlertController }
     private var allowed: Bool { alert?.actions.last?.isEnabled == true }
+    /// Whether an answer counts: Don't Allow no sooner than Allow.
+    private var refusable: Bool { alert?.actions.first?.isEnabled == true }
 
     private func ask() async throws {
         Task {
@@ -52,15 +54,19 @@ final class ConsentQuestionsTests: XCTestCase {
         try await ask()
         XCTAssertEqual(alert?.title?.contains("Notes"), true)
         XCTAssertEqual(alert?.message?.contains("hatch.example.test"), true)
+        XCTAssertEqual(alert?.message?.contains("while Tea timer is closed"), true)
         XCTAssertFalse(allowed)
+        XCTAssertFalse(refusable)
         var shown = ProcessInfo.processInfo.systemUptime
         try await waitUntil { allowed }
         XCTAssertTrue(allowed)
+        XCTAssertTrue(refusable)
         XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - shown, NativeConsentSight.needed)
 
         alert?.present(UIAlertController(title: "Over it", message: nil, preferredStyle: .alert), animated: false)
         try await waitUntil { !allowed }
         XCTAssertFalse(allowed)
+        XCTAssertFalse(refusable)
         try await Task.sleep(nanoseconds: 1_500_000_000)
         XCTAssertFalse(allowed, "as long as it is covered")
         alert?.dismiss(animated: false)
@@ -106,6 +112,31 @@ final class ConsentQuestionsTests: XCTestCase {
         alert?.dismiss(animated: true)
         try await waitUntil { answer != nil }
         XCTAssertEqual(answer, .unanswered)
+    }
+
+    /// The App closes a sheet of its own in the press that needs the user's
+    /// word: before the call, or just after it.
+    func testTheQuestionOutlivesASheetThatGoesAsItIsAsked() async throws {
+        for sheetFirst in [true, false] {
+            let sheet = UIViewController()
+            window.rootViewController?.present(sheet, animated: false)
+            try await waitUntil { sheet.view.window != nil && !sheet.isBeingPresented }
+            answer = nil
+            func close() { window.rootViewController?.dismiss(animated: true) }
+            if sheetFirst { close() }
+            Task { answer = await run.ask(appName: "Notes", capability: "alarm", scope: [:], keep: {}) }
+            if !sheetFirst {
+                await Task.yield()
+                close()
+            }
+            try await waitUntil { allowed || answer != nil }
+            XCTAssertNil(answer, "sheet first: \(sheetFirst)")
+            XCTAssertNil(sheet.viewIfLoaded?.window)
+            XCTAssertTrue(allowed, "sheet first: \(sheetFirst)")
+            if alert != nil { try press(XCTUnwrap(alert?.actions.first)) }
+            try await waitUntil { answer != nil && alert == nil }
+            XCTAssertEqual(answer, .no, "sheet first: \(sheetFirst)")
+        }
     }
 
     func testTheQuestionClosesUnansweredWhenItsAppLeavesTheScreen() async throws {

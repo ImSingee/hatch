@@ -156,14 +156,15 @@ do most of this work while they are locked.
 
 ## The iOS client
 
-iOS gives an app one pending `BGAppRefreshTask`
-(`<bundle id>.background-tasks` in `Info.plist`, with the `fetch` background
-mode) and up to 30 s for it. The client asks for one whenever it goes to the
-background and at the start and end of each, no sooner than the first task is
-due, and for none without tasks. iOS uses up the request when it starts the
-task, so if the lists cannot be read then, the client asks again for 15
-minutes later. When iOS takes the time back, the run is saved as skipped
-before the client calls the work complete.
+iOS gives an app one pending `BGAppRefreshTask` (`<bundle
+id>.background-tasks` in `Info.plist`, with the `fetch` background mode) and
+up to 30 s for it. The client asks for one whenever it goes to the background
+and at the start and end of each, no sooner than the first task is due.
+Without tasks it asks for none, unless there are [alarms](alarms.md#ios): then
+for one to ask the instances whether their Apps may still have them. iOS uses
+up the request when it starts the task, so if the lists cannot be read then,
+the client asks again for 15 minutes later. When iOS takes the time back, the
+run is saved as skipped before the client calls the work complete.
 
 A Simulator never starts one. A Debug build launched there with
 `HATCH_RUN_BACKGROUND_TASKS=1` runs what is due whenever it goes to the

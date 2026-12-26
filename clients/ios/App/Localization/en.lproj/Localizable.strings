@@ -19,7 +19,7 @@
 "answerInApp" = "Open the notification to answer it.";
 "noticesTitle" = "Open Source Notices";
 "consentAlarmTitle" = "Allow %@ to set alarms on this device?";
-"consentAlarm" = "They ring aloud at the times it sets, also while Hatch is closed or the device is silent.";
+"consentAlarm" = "They ring aloud at the times it sets, also while %@ is closed or the device is silent.";
 "consentInstance" = "%@ is an App on %@.";
 "consentYes" = "Allow";
 "consentNo" = "Don't Allow";

@@ -177,11 +177,12 @@ public final class AlarmHost {
         let kept = books[account] ?? []
         let old = kept.first { $0.isFor(app.appId, alarm.id) }
         let others = kept.filter { !$0.isFor(app.appId, alarm.id) }
-        guard others.filter({ $0.appId == app.appId && next($0) != nil }).count < Self.perApp else {
+        let held = held()
+        guard others.filter({ $0.appId == app.appId && isLeft($0, held) }).count < Self.perApp else {
             throw PlatformError(code: "too_many", message: "An App has at most \(Self.perApp) alarms on a device.")
         }
         let elsewhere = books.filter { $0.key != account }.values.joined()
-        guard (others + elsewhere).filter({ next($0) != nil }).count < Self.perDevice else { throw Self.full }
+        guard (others + elsewhere).filter({ isLeft($0, held) }).count < Self.perDevice else { throw Self.full }
         let new = KeptAlarm(
             appId: app.appId, appName: app.appName, slug: slug, record: record, system: UUID(), before: old?.all ?? [])
         do {
@@ -219,7 +220,8 @@ public final class AlarmHost {
     /// they are read as they are now.
     public func list(_ account: DeviceAccount, _ appId: String) async -> [AlarmRecord] {
         await inTurn { [self] in
-            (books[account] ?? []).filter { $0.appId == appId }.compactMap(next)
+            let held = held()
+            return (books[account] ?? []).filter { $0.appId == appId }.compactMap { next($0, held) }
                 .sorted { ($0.next, $0.alarm.id) < ($1.next, $1.alarm.id) }
         }
     }
@@ -292,8 +294,9 @@ public final class AlarmHost {
     /// with each alarm, so they are set again.
     public func renamed(_ account: DeviceAccount, _ appId: String, name: String, slug: String) async {
         await inTurn { [self] in
+            let held = held()
             @MainActor func isOld(_ alarm: KeptAlarm) -> Bool {
-                alarm.appId == appId && next(alarm) != nil && (alarm.appName != name || alarm.slug != slug)
+                alarm.appId == appId && next(alarm, held) != nil && (alarm.appName != name || alarm.slug != slug)
             }
             guard books[account]?.contains(where: isOld) == true, await system.ready(asking: false).rings else { return }
             for var alarm in books[account] ?? [] where isOld(alarm) {
@@ -332,9 +335,8 @@ public final class AlarmHost {
         for (account, kept) in books {
             let left = kept.compactMap { alarm -> KeptAlarm? in
                 var alarm = alarm
-                for id in alarm.before where held[id] == .waiting { system.cancel(id) }
-                alarm.before.removeAll { held[$0] != .ringing }
-                let settled = alarm.record.settle(now: shell.now(), zone: shell.zone())
+                alarm.before = ringOn(alarm.before, held)
+                let settled = settle(alarm, held)
                 if let next = settled.keeps {
                     alarm.record = next
                     if held[alarm.system] == nil { missing.append((account, alarm)) }
@@ -374,18 +376,27 @@ public final class AlarmHost {
         forgetReplaced(new, of: account)
     }
 
-    /// The system has `alarm`: of those before it only one that rings stays,
-    /// until it ends.
+    /// The system has `alarm`: of those before it only the newest that rings
+    /// stays, until it ends.
     private func forgetReplaced(_ alarm: KeptAlarm, of account: DeviceAccount) {
         guard !alarm.before.isEmpty, let held = held() else { return }
-        for id in alarm.before where held[id] == .waiting { system.cancel(id) }
+        let before = ringOn(alarm.before, held)
         keep(
             (books[account] ?? []).map {
                 guard $0.system == alarm.system else { return $0 }
                 var alarm = $0
-                alarm.before.removeAll { held[$0] != .ringing }
+                alarm.before = before
                 return alarm
             }, of: account)
+    }
+
+    /// Of the system's alarms that another took the place of, newest first,
+    /// the one that rings on: the others go, or an App that sets one anew
+    /// each time it rings would have ever more of them ring.
+    private func ringOn(_ replaced: [UUID], _ held: [UUID: AlarmPhase]) -> [UUID] {
+        let left = replaced.first { held[$0] == .ringing }
+        for id in replaced where id != left && held[id] != nil { system.cancel(id) }
+        return left.map { [$0] } ?? []
     }
 
     private func held() -> [UUID: AlarmPhase]? {
@@ -397,9 +408,20 @@ public final class AlarmHost {
         }
     }
 
+    /// What becomes of the alarm now. `held` is what the system has; where
+    /// it does not say, nobody knows that the alarm rang.
+    private func settle(_ alarm: KeptAlarm, _ held: [UUID: AlarmPhase]?) -> AlarmRecord.Settled {
+        alarm.record.settle(
+            now: shell.now(), zone: shell.zone(), waiting: held.map { $0[alarm.system] == .waiting } ?? true)
+    }
+
     /// The alarm as it is now; nil when it is over.
-    private func next(_ alarm: KeptAlarm) -> AlarmRecord? {
-        alarm.record.settle(now: shell.now(), zone: shell.zone()).keeps
+    private func next(_ alarm: KeptAlarm, _ held: [UUID: AlarmPhase]?) -> AlarmRecord? { settle(alarm, held).keeps }
+
+    /// Whether the alarm takes one of the places there are: it is to come, or
+    /// the system still has one for it, which may ring.
+    private func isLeft(_ alarm: KeptAlarm, _ held: [UUID: AlarmPhase]?) -> Bool {
+        next(alarm, held) != nil || held.map { held in alarm.all.contains { held[$0] != nil } } ?? true
     }
 
     // MARK: - What is kept
