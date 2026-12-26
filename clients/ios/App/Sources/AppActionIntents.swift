@@ -102,7 +102,7 @@ struct RunAppActionIntent: AppIntent {
             try await ask(input, &fields)
         }
         let said = AppActionText.answer(result.say, of: result.action.title, unused: result.unused)
-        return .result(value: result.value, dialog: IntentDialog(said))
+        return .result(value: result.value, dialog: "\(said)")
     }
 
     /// Asks the user in the App's words.
@@ -215,26 +215,25 @@ extension ShortcutItem {
     }
 }
 
-/// The words of the actions. The system looks them up: an answer in Siri's
-/// language, as its own words around it.
+/// The words of the actions, in the device's language. They are looked up
+/// here: the system, given a text of this app's, shows its English.
 enum AppActionText {
     /// This app's name, as under its icon.
     static let hatch = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Hatch"
 
     /// What a run ends with. The system shows an empty box for no words at
-    /// all, so an App that says nothing gets some.
-    static func answer(_ say: String?, of action: String, unused: [AppAction.Input.Kind]) -> LocalizedStringResource {
+    /// all, so an App that says nothing gets some, and it shows a line break
+    /// as a space, so each is a sentence.
+    static func answer(_ say: String?, of action: String, unused: [AppAction.Input.Kind]) -> String {
         let say = say.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
-        // A line break of the format itself is shown as a space.
-        let line = "\n"
-        return unused.reduce(say.map { "\($0)" } ?? done(action)) { "\($0)\(line)\(self.unused($1, by: action))" }
+        return ([say ?? done(action)] + unused.map { self.unused($0, by: action) }).joined(separator: " ")
     }
 
-    static func done(_ action: String) -> LocalizedStringResource {
-        LocalizedStringResource("actionDone", defaultValue: "Done: \(action)")
+    static func done(_ action: String) -> String {
+        String(localized: "actionDone", defaultValue: "“\(action)” is done.")
     }
 
-    static func unused(_ kind: AppAction.Input.Kind, by action: String) -> LocalizedStringResource {
+    static func unused(_ kind: AppAction.Input.Kind, by action: String) -> String {
         let field: LocalizedStringResource =
             switch kind {
             case .text: "inputText"
@@ -242,28 +241,29 @@ enum AppActionText {
             case .date: "inputDate"
             case .choice: "inputChoice"
             }
-        return LocalizedStringResource("actionUnused", defaultValue: "\(action) does not use \(field).")
+        return String(
+            localized: "actionUnused", defaultValue: "\(action) does not use \(String(localized: field)).")
     }
 }
 
 /// Only an error of this kind keeps its words on the way to the user.
 extension AppActionError: @retroactive CustomLocalizedStringResourceConvertible {
-    public var localizedStringResource: LocalizedStringResource {
+    public var localizedStringResource: LocalizedStringResource { "\(words)" }
+
+    private var words: String {
         let app = app ?? host
         let hatch = AppActionText.hatch
         switch failure {
-        case .said(let words): return "\(words)"
-        case .couldNot: return LocalizedStringResource("actionCouldNot", defaultValue: "\(app) could not do this.")
-        case .tooMuch: return LocalizedStringResource("actionTooMuch", defaultValue: "\(app) returned too much.")
-        case .reopen: return LocalizedStringResource("actionReopen", defaultValue: "Reopen \(app) to use this action.")
-        case .tooLong: return LocalizedStringResource("actionTooLong", defaultValue: "\(app) took too long.")
-        case .gone: return LocalizedStringResource("actionGone", defaultValue: "\(app) no longer offers this action.")
-        case .noApp: return LocalizedStringResource("actionNoApp", defaultValue: "\(app) cannot be opened any more.")
-        case .signedOut:
-            return LocalizedStringResource("actionSignedOut", defaultValue: "Sign in to \(host) in \(hatch).")
-        case .expired: return LocalizedStringResource("actionExpired", defaultValue: "Open \(hatch) and sign in again.")
-        case .unreachable:
-            return LocalizedStringResource("actionUnreachable", defaultValue: "\(hatch) cannot be reached.")
+        case .said(let words): return words
+        case .couldNot: return String(localized: "actionCouldNot", defaultValue: "\(app) could not do this.")
+        case .tooMuch: return String(localized: "actionTooMuch", defaultValue: "\(app) returned too much.")
+        case .reopen: return String(localized: "actionReopen", defaultValue: "Reopen \(app) to use this action.")
+        case .tooLong: return String(localized: "actionTooLong", defaultValue: "\(app) took too long.")
+        case .gone: return String(localized: "actionGone", defaultValue: "\(app) no longer offers this action.")
+        case .noApp: return String(localized: "actionNoApp", defaultValue: "\(app) cannot be opened any more.")
+        case .signedOut: return String(localized: "actionSignedOut", defaultValue: "Sign in to \(host) in \(hatch).")
+        case .expired: return String(localized: "actionExpired", defaultValue: "Open \(hatch) and sign in again.")
+        case .unreachable: return String(localized: "actionUnreachable", defaultValue: "\(hatch) cannot be reached.")
         }
     }
 }

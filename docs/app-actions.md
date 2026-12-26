@@ -156,8 +156,9 @@ their fields and the ids of what the user picked: none of them may change.
 - **An id that is on no list still stands** in its shortcut, and the run says
   what is wrong with it. Signing in to the same instance again makes it work.
 - **The result** of the step is text. `say` is the dialog that is shown and
-  spoken; without it that is "Done: Log water". Each field that is filled in
-  and that the action has no input for adds a line to it.
+  spoken; without it that is "“Log water” is done." Each field that is filled
+  in and that the action has no input for adds a sentence to it. The client's
+  own words are in the device's language.
 - **Time.** iOS gives an app in the background about 30 s, and none of it goes
   while a question waits for the user. The 25 s therefore begin after the last
   answer, and contain the check of the App's grant.

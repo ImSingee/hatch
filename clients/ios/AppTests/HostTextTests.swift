@@ -1,4 +1,5 @@
 import HatchAppCore
+import HatchShellCore
 import XCTest
 
 @testable import Hatch
@@ -48,17 +49,28 @@ final class HostTextTests: XCTestCase {
     /// The system shows an empty box for an answer without words.
     func testAnActionAlwaysEndsWithWords() {
         func answer(_ say: String?, _ unused: [AppAction.Input.Kind] = []) -> String {
-            String(localized: AppActionText.answer(say, of: "Log 100% water", unused: unused))
+            AppActionText.answer(say, of: "Log 100% water", unused: unused)
         }
-        let done = String(localized: AppActionText.done("Log 100% water"))
-        XCTAssertTrue(done.hasSuffix("Log 100% water") && done != "Log 100% water")
+        let done = AppActionText.done("Log 100% water")
+        XCTAssertTrue(done.contains("“Log 100% water”"), done)
         XCTAssertEqual(answer("Logged 50%."), "Logged 50%.")
         for say in [nil, "", " \n"] { XCTAssertEqual(answer(say), done) }
-        let unused = [AppAction.Input.Kind.text, .date].map {
-            String(localized: AppActionText.unused($0, by: "Log 100% water"))
+        let unused = [AppAction.Input.Kind.text, .date].map { AppActionText.unused($0, by: "Log 100% water") }
+        XCTAssertEqual(answer("Logged.", [.text, .date]), (["Logged."] + unused).joined(separator: " "))
+    }
+
+    /// The system does not find a text of this app's in the device's
+    /// language: it gets the words, not the name of a text.
+    func testTheSystemGetsAnErrorInWords() {
+        let failures: [AppActionFailure] = [
+            .said("No battery."), .couldNot, .tooMuch, .reopen, .tooLong, .gone, .noApp, .signedOut, .expired,
+            .unreachable,
+        ]
+        for failure in failures {
+            let words = AppActionError(failure: failure, app: "Garden", host: "hatch.example").localizedStringResource
+            XCTAssertEqual(words.key, "%@", "\(failure)")
+            XCTAssertGreaterThan(String(localized: words).count, 5)
         }
-        XCTAssertEqual(answer("Logged.", [.text, .date]), (["Logged."] + unused).joined(separator: "\n"))
-        XCTAssertEqual(answer(nil, [.date]), "\(done)\n\(unused[1])")
     }
 
     /// The next launch starts in the language, and by the device again once
