@@ -79,6 +79,7 @@ describe('RespondToNotification', () => {
   it.each([
     ['mobile', 'mobile'],
     ['desktop', 'desktop'],
+    ['web', 'web'],
     ['cli', 'cli'],
     [undefined, 'cli'],
   ])('records via %s as %s', async (via, recorded) => {
@@ -88,7 +89,7 @@ describe('RespondToNotification', () => {
     expect(data.response.via).toBe(recorded);
   });
 
-  it.each(['web', 'push', 'phone'])('refuses via %s', async (via) => {
+  it.each(['push', 'phone'])('refuses via %s', async (via) => {
     const { status, data } = await respond(via);
     expect(status).toBe(400);
     expect(data.code).toBe('invalid_argument');
