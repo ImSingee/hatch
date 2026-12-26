@@ -579,19 +579,26 @@ function AppList(props: {
   const status = (session: AppSession | null): ListItemProps['status'] => {
     switch (session?.kind) {
       case 'running':
-        // One that waits for a network is reachable again without a word.
-        switch (serverOf(session)?.reachable) {
-          case true:
-            return { tone: 'warning', label: t('apps.reachable') };
-          case false:
-            return { tone: 'success', label: t('apps.serverWaits') };
-          default:
-            return { tone: 'success', label: t('apps.running') };
-        }
+        return {
+          tone: serverOf(session)?.reachable ? 'warning' : 'success',
+          label: t('apps.running'),
+        };
       case 'opening':
         return { tone: 'accent', label: t('apps.openingShort') };
       case 'failed':
         return { tone: 'danger', label: t('apps.failedShort') };
+      default:
+        return undefined;
+    }
+  };
+  /** That other devices reach the App here, in words. */
+  const serverText = (session: AppSession | null) => {
+    switch (serverOf(session)?.reachable) {
+      case true:
+        return t('apps.reachable');
+      case false:
+        // It is reachable again by itself.
+        return t('apps.serverWaits');
       default:
         return undefined;
     }
@@ -765,6 +772,7 @@ function AppList(props: {
         const session = sessionOf(sessions(), app.id);
         return {
           title: app.name,
+          description: serverText(session),
           avatar: {
             name: app.name,
             src: (app.iconPath && icons()[app.iconPath]) || undefined,

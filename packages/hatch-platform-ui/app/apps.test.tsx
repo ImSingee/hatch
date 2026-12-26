@@ -1403,15 +1403,17 @@ test('shows which Apps have a server on this device, and stops one', async () =>
     { sessionId: 's1', reachable: true },
     { sessionId: 's9', reachable: true },
   ]);
-  await app.waitFor('label:Seed swap, Reachable on the network');
+  await app.waitFor('label:Seed swap, Running, Reachable on the network');
+  // In words, not only by the colour of a dot.
+  expect(app.shows('text:Reachable on the network')).toBe(true);
   await servers([{ sessionId: 's1', reachable: false }]);
-  await app.waitFor('label:Seed swap, Server waits for a network');
+  await app.waitFor('label:Seed swap, Running, Server waits for a network');
 
-  await app.rightClick('label:Seed swap, Server waits for a network');
+  await app.rightClick('label:Seed swap, Running, Server waits for a network');
   await app.press('text:Stop server');
   await app.waitFor('text:Could not stop the server');
   failing = false;
-  await app.rightClick('label:Seed swap, Server waits for a network');
+  await app.rightClick('label:Seed swap, Running, Server waits for a network');
   await app.press('text:Stop server');
   await app.waitUntil(() => calls(app, 'servers.stop').length === 2);
   expect(calls(app, 'servers.stop')[1].data).toEqual({ sessionId: 's1' });
