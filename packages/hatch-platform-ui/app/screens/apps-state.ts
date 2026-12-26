@@ -27,7 +27,11 @@ import {
   settled,
   shownAgain,
 } from '../core/app-sessions';
-import type { AppSessions, ShowAgainSince } from '../core/app-sessions';
+import type {
+  AppSession,
+  AppSessions,
+  ShowAgainSince,
+} from '../core/app-sessions';
 import { goneApps, openRequest } from '../core/apps';
 import type { AppSummary } from '../core/apps';
 import { inFlight, oneAtATime } from '../core/promises';
@@ -73,6 +77,21 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
   /** Apps whose close is out: it may fail and give the App its session
    * back, so the list keeps them meanwhile (`held`). */
   const closing = signal<ReadonlySet<string>>(new Set());
+  /** The sessions those closes would end, by App: where an App is counts
+   * while its close is out too, which may fail. */
+  const parked = new Map<string, Extract<AppSession, { kind: 'running' }>>();
+  /** `sessionId` is at `route`, in the App that has it. */
+  const moved = (sessionId: string, route: string, appId?: string) => {
+    const holder = holderOf(untracked(sessions), sessionId);
+    if (holder !== null && (appId === undefined || holder === appId))
+      sessions.set(movedTo(untracked(sessions), sessionId, route));
+    for (const [id, session] of parked)
+      if (
+        session.sessionId === sessionId &&
+        (appId === undefined ? holder === null : id === appId)
+      )
+        parked.set(id, { ...session, route });
+  };
   /** The Apps the list keeps showing even when they were archived or left
    * the list: those whose session runs or opens, or whose close is out. */
   const held = (): ReadonlySet<string> =>
@@ -217,7 +236,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
     hostApps?.onRoute?.(({ sessionId, route }) => {
       for (const shown of showing.values())
         if (shown.sessionId === sessionId) shown.from = null;
-      sessions.set(movedTo(untracked(sessions), sessionId, route));
+      moved(sessionId, route);
     }),
   ];
 
@@ -253,8 +272,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
     const cancelled = () => shown.since === 'cancelled';
     /** The host did not take the App there. */
     const stayed = () => {
-      if (shown.from !== null)
-        sessions.set(movedTo(untracked(sessions), sessionId, shown.from));
+      if (shown.from !== null) moved(sessionId, shown.from, app.id);
     };
     // As an open: the App's earlier opens and closes, and the closes they
     // sent, settle first, since the host may answer with a session one of
@@ -432,11 +450,13 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
       sessions.set(next.state);
       if (!next.close || !hostApps) return;
       const sessionId = next.close;
+      if (before?.kind === 'running') parked.set(app.id, before);
       closing.set(new Set([...untracked(closing), app.id]));
       const done = track(hostApps, app.id, () => hostApps.close(sessionId));
       // Out of `closing` only once a failed close gave the session back, so
       // the row never leaves in between.
       const closed = () => {
+        parked.delete(app.id);
         const rest = new Set(untracked(closing));
         rest.delete(app.id);
         closing.set(rest);
@@ -454,14 +474,15 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
         // that gives way: it asks the host nothing, and the App runs as
         // before.
         const now = sessionOf(untracked(sessions), app.id);
+        const was = parked.get(app.id);
         if (
           !disposed &&
-          before?.kind === 'running' &&
+          was &&
           (now === null || now.kind === 'opening') &&
           holderOf(untracked(sessions), sessionId) === null &&
           !unmatched.has(sessionId)
         )
-          sessions.set({ ...untracked(sessions), [app.id]: before });
+          sessions.set({ ...untracked(sessions), [app.id]: was });
         closed();
         throw error;
       }

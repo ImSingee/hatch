@@ -129,6 +129,64 @@ describe('instance requests', () => {
     expect(await (body as Blob).text()).toBe('hi!\n');
   });
 
+  it('stops reading such a file once its upload is stopped or late', async () => {
+    vi.useFakeTimers();
+    try {
+      const sent = vi.fn<() => void>();
+      const upload = (stop?: AbortSignal) => {
+        const client = new Instance({
+          origin: ORIGIN,
+          token: () => null,
+          wholeUploads: true,
+          fetch: async (_input, init) => {
+            init?.signal?.throwIfAborted();
+            sent();
+            return Response.json({ attachment: { id: 'f1', name: 'a' } });
+          },
+        });
+        const cancel = vi.fn<() => void>();
+        const outcome = client
+          .uploadAttachment(
+            'c1',
+            'a1',
+            {
+              name: 'notes.txt',
+              type: 'text/plain',
+              size: 4,
+              // As a file on a drive that does not answer.
+              stream: () =>
+                new ReadableStream<Uint8Array>({
+                  start: (controller) =>
+                    controller.enqueue(new Uint8Array([104, 105])),
+                  cancel,
+                }),
+            },
+            undefined,
+            stop,
+          )
+          .catch((error: unknown) => error);
+        return { client, cancel, outcome };
+      };
+      const stop = new AbortController();
+      const removed = upload(stop.signal);
+      const left = upload();
+      const late = upload();
+      await vi.advanceTimersByTimeAsync(10);
+      stop.abort();
+      left.client.dispose();
+      expect(await removed.outcome).toMatchObject({ code: 'cancelled' });
+      expect(await left.outcome).toMatchObject({ code: 'cancelled' });
+      expect(late.cancel).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(uploadDeadlineMs(4));
+      expect(await late.outcome).toMatchObject({ code: 'network' });
+      for (const { cancel } of [removed, left, late])
+        expect(cancel).toHaveBeenCalledOnce();
+      expect(sent).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 5_000);
+
   it('gives up a stalled upload, as a failure, after the time its size takes', async () => {
     vi.useFakeTimers();
     try {

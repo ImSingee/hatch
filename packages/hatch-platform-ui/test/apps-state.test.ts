@@ -326,6 +326,55 @@ describe('the Apps screen and its host', () => {
     });
   });
 
+  it("leaves another App's route to it when a stale Show again fails", async () => {
+    const other = { ...SEEDS, id: 'a2', slug: 'harvest-log' };
+    const { state, openAnswers } = opened(() => [SEEDS, other]);
+    state.open(SEEDS, 'beds/1');
+    await settle();
+    const answer = held<AppsOpenResponse>();
+    // The host gives the other App the session it had for this one.
+    openAnswers.push(
+      answer.promise,
+      Promise.resolve({ sessionId: 's1', presentation: 'external' }),
+    );
+    const shown = state.showAgain(SEEDS, 'beds/2');
+    await settle();
+    await state.close(SEEDS);
+    state.open(other, 'today');
+    await settle();
+    answer.resolve({ error: { code: 'failed', message: '' } });
+    await shown;
+    expect(state.sessions().a2).toMatchObject({
+      sessionId: 's1',
+      route: 'today',
+    });
+  });
+
+  it('knows where an App is when neither Show again nor its close went through', async () => {
+    const { state, openAnswers, closeAnswers, move } = opened();
+    state.open(SEEDS, 'beds/1');
+    await settle();
+    const fails = async (meanwhile: () => void) => {
+      const answer = held<AppsOpenResponse>();
+      const close = held<void>();
+      openAnswers.push(answer.promise);
+      closeAnswers.push(close.promise);
+      const shown = state.showAgain(SEEDS, 'beds/2');
+      await settle();
+      const closing = state.close(SEEDS);
+      meanwhile();
+      answer.resolve({ error: { code: 'failed', message: '' } });
+      await shown;
+      close.reject(new Error('The host timed out.'));
+      await expect(closing).rejects.toThrow('timed out');
+    };
+    await fails(() => undefined);
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/1' });
+    // What the App itself said meanwhile stands.
+    await fails(() => move('s1', 'beds/7'));
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/7' });
+  });
+
   it('asks the host to show an App again once at a time', async () => {
     const { state, opens, openAnswers } = opened();
     state.open(SEEDS);

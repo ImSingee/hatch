@@ -222,6 +222,9 @@ export class Instance {
     path: string,
     init: RequestInit & {
       timeoutMs?: number;
+      /** The body, where it takes time to make: within the deadline, and
+       * until `signal` stops it. */
+      prepare?: (signal: AbortSignal) => Promise<Blob>;
     },
     read: (response: Response) => Promise<T>,
   ): Promise<T> {
@@ -244,6 +247,9 @@ export class Instance {
       try {
         response = await this.fetcher(`${this.origin}${path}`, {
           ...init,
+          ...(init.prepare
+            ? { body: await init.prepare(controller.signal) }
+            : {}),
           signal: controller.signal,
           headers: {
             ...(init.headers as Record<string, string> | undefined),
@@ -1007,7 +1013,21 @@ export class Instance {
       {
         method: 'PUT',
         ...(this.wholeUploads
-          ? { body: await new Response(body).blob() }
+          ? {
+              prepare: async (stop) => {
+                const cancel = () =>
+                  void source.cancel().catch(() => undefined);
+                stop.addEventListener('abort', cancel, { once: true });
+                try {
+                  const whole = await new Response(body).blob();
+                  // What a stopped read leaves is a part of the file.
+                  throwIfAborted(stop);
+                  return whole;
+                } finally {
+                  stop.removeEventListener('abort', cancel);
+                }
+              },
+            }
           : // A streamed body (NSH needs it said).
             ({ body, duplex: 'half' } as RequestInit)),
         headers: {
