@@ -55,6 +55,8 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
   const departed = signal<AppSummary[]>([]);
   const loading = signal(true);
   const loadFailed = signal<unknown>(null);
+  /** Counts the times the list was read. */
+  const reads = signal(0);
   const sessions = signal<AppSessions>(NO_APP_SESSIONS);
   /** Why an App's last session ended, until it opens again. */
   const ended = signal<Readonly<Record<string, AppsClosedReason>>>({});
@@ -116,6 +118,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
         );
         apps.set(list);
         loadFailed.set(null);
+        reads.set(untracked(reads) + 1);
         iconReader.read(list);
       })
       .catch((error) => {
@@ -343,6 +346,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
     departed,
     loading,
     loadFailed,
+    reads,
     sessions,
     ended,
     unattached,

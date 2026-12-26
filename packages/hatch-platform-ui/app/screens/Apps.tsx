@@ -40,6 +40,7 @@ import {
   signal,
 } from '@hatch/ui';
 import type { BadgeProps, ListItemProps } from '@hatch/ui';
+import { UiError } from '../core/errors';
 import { sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
 import { appPageUrl, shownApps, targetApp } from '../core/apps';
@@ -500,13 +501,13 @@ function AppList(props: {
   const handled = signal(0);
   const settled = signal(0);
   const looking = signal(false);
-  /** Whether what shows may still become the App asked for. While the list
-   * cannot be read, a reload may show it. */
+  /** The instance could not be asked for the App: it is looked for again
+   * once the list can be read. */
+  const unreached = signal(false);
+  /** Whether what shows may still become the App asked for. */
   const pending = () => {
     const at = props.request()?.at ?? 0;
-    return (
-      at > handled() || (at > settled() && (looking() || loadFailed() !== null))
-    );
+    return at > handled() || (at > settled() && (looking() || unreached()));
   };
 
   const select = (id: string | null) => {
@@ -555,7 +556,16 @@ function AppList(props: {
   };
   effect(() => {
     const wanted = props.request();
-    if (!wanted || wanted.at === untracked(handled) || loading()) return;
+    state.reads();
+    if (!wanted || loading()) return;
+    const again = wanted.at === untracked(handled);
+    if (
+      again &&
+      (untracked(looking) ||
+        !untracked(unreached) ||
+        wanted.at <= untracked(settled))
+    )
+      return;
     handled.set(wanted.at);
     if (untracked(() => openWanted(wanted, false))) return;
     // Deployed or renamed since the list was read: once more, unless
@@ -568,17 +578,34 @@ function AppList(props: {
     looking.set(true);
     const look = async () => {
       await refresh();
-      if (passed() || openWanted(wanted, true)) return;
-      // An old link names the slug the App had before it was renamed.
-      const renamed =
-        wanted.appId === null
-          ? await props.ctx.instance.app(wanted.slug).catch(() => null)
-          : null;
       if (passed()) return;
-      if (renamed && openWanted({ ...wanted, appId: renamed.id }, true)) return;
+      let failure = untracked(loadFailed);
+      if (openWanted(wanted, failure === null)) return;
+      // An old link names the slug the App had before it was renamed.
+      if (wanted.appId === null) {
+        const renamed = await props.ctx.instance
+          .app(wanted.slug)
+          .catch((error: unknown) => {
+            // The instance knows no such App, whatever the list would say.
+            failure =
+              error instanceof UiError && error.code === 'not_found'
+                ? null
+                : error;
+            return null;
+          });
+        if (passed()) return;
+        if (
+          renamed &&
+          openWanted({ ...wanted, appId: renamed.id }, failure === null)
+        )
+          return;
+      }
+      unreached.set(failure !== null);
+      // Said once, not at each read that fails.
+      if (failure !== null && again) return;
       Toast.error(
         t('apps.openFailedTitle', { name: wanted.slug }),
-        t('apps.error.notFound'),
+        failure === null ? t('apps.error.notFound') : errorText(failure),
       );
     };
     void look().finally(() => {

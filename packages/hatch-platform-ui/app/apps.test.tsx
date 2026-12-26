@@ -1418,6 +1418,55 @@ test('keeps a running App as it is when a link names the page it was opened at',
   expect(calls(app, 'apps.open')).toHaveLength(2);
 });
 
+for (const down of ['the list', 'an App by its old name'])
+  test(`opens the App a link names once ${down} can be read again`, async () => {
+    let failing = true;
+    const usual = (
+      network(undefined, () =>
+        failing && down === 'the list' ? null : APPS,
+      ) as Record<string, (request: StubRequest) => StubResponse>
+    )[`POST ${ORIGIN}/*`];
+    const app = await open('./main.tsx', {
+      platform: 'macos',
+      width: 1100,
+      height: 760,
+      clock: {},
+      host: host(['apps.open', 'apps.attach', 'apps.close', 'links'], {
+        'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+        'hatch.host.apps.attach': { attached: true },
+      }),
+      network: {
+        ...(network() as object),
+        [`POST ${ORIGIN}/*`]: (request: StubRequest): StubResponse => {
+          if (!request.url.endsWith('/GetApp')) return usual(request);
+          if (failing) return { status: 503, body: { code: 'unavailable' } };
+          return usual(
+            (request.body ?? '').includes('seed-exchange')
+              ? { ...request, body: JSON.stringify({ id: 'a1' }) }
+              : request,
+          );
+        },
+      },
+    });
+    await app.waitFor('label:Apps');
+    const slug = down === 'the list' ? 'seed-swap' : 'seed-exchange';
+    await app.host.send('hatch.host.link.open', {
+      path: `/app/${slug}#beds/3`,
+    });
+    // That it was not reached does not say that there is none.
+    await app.waitFor(`text:Could not open ${slug}`);
+    expect(
+      app.shows('text:This App no longer exists, or you cannot open it.'),
+    ).toBe(false);
+    failing = false;
+    await app.clock?.runFor(31_000);
+    await app.waitUntil(() => calls(app, 'apps.open').length === 1);
+    expect(calls(app, 'apps.open')[0].data).toMatchObject({
+      appId: 'a1',
+      route: 'beds/3',
+    });
+  });
+
 test('opens an App that was deployed since the list was read', async () => {
   let listed: readonly unknown[] = [
     APPS[0],
