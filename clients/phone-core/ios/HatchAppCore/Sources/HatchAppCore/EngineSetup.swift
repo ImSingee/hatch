@@ -75,17 +75,3 @@ public struct WidgetSurface: Equatable {
             }
     }
 }
-
-/// A stable directory name for an instance origin (its URL may hold
-/// characters a path cannot).
-public enum InstanceKey {
-    public static func of(_ origin: URL) -> String {
-        // FNV-1a 64: stable across launches and platforms, unlike `hashValue`.
-        var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in origin.absoluteString.lowercased().utf8 {
-            hash ^= UInt64(byte)
-            hash = hash &* 0x100_0000_01b3
-        }
-        return String(hash, radix: 16)
-    }
-}

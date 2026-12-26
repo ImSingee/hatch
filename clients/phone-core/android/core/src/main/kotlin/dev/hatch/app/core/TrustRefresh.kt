@@ -76,39 +76,3 @@ class TrustRefresh(private val marker: File, private val state: File) {
         return saved != null && saved == wanted
     }
 }
-
-/**
- * The one trust store of an instance's trust directory, shared by every
- * session for that instance. NSH saves a store's whole state at once, so a
- * second store on the same directory could write back what it read before
- * the first saved (a revocation list, an accepted build). One store, and one
- * caller at a time: refreshing it, replacing it, and whatever `use` runs with
- * it (opening and accepting a package) never overlap, and a session that
- * ended (`active` false) neither refreshes nor uses it.
- */
-class TrustDirectory<S : TrustStore>(
-    private val refresh: TrustRefresh,
-    private val open: () -> S,
-    private val fresh: () -> TrustStore,
-) {
-    private var store: S? = null
-
-    @Synchronized
-    fun <T> use(material: RuntimeTrust, active: () -> Boolean, block: (S) -> T): T {
-        if (!active()) throw PlatformException("unauthenticated", message = "Sign in to this instance again.")
-        refresh.refresh(
-            store ?: open().also { store = it },
-            material,
-            reopen = {
-                // Forgotten before it closes, kept only once the new one opened:
-                // a closed store is never handed out.
-                store?.also { store = null }?.close()
-                open().also { store = it }
-            },
-            fresh,
-        )
-        val current = store!!
-        if (!active()) throw PlatformException("unauthenticated", message = "Sign in to this instance again.")
-        return block(current)
-    }
-}

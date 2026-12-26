@@ -122,9 +122,7 @@ public enum PushSetResult: Equatable, Sendable {
     }
 }
 
-/// Push registration per instance, as the Mobile app does it
-/// (`PushRegistrar` in `mobile/src/core/push.ts`): one random key per
-/// device and instance, shared only with that instance over its session and
+/// Push registration per instance: one random key per device and instance, shared only with that instance over its session and
 /// with the extension through the Keychain, so a push that does not decrypt
 /// with it shows as unverified. Push is on for an instance while this
 /// device keeps its record, from the moment the instance registered it

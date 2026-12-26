@@ -1,8 +1,9 @@
 // swift-tools-version:5.9
-// Hatch's native App runtime on iOS: one NSH engine per App, owned here and
-// not by any view, verified packages, the fixed grant and the host bridge.
-// Depends on UIKit and NSH only (no React Native, no Expo). Needs the NSH SDK
-// in ../vendor (`node ../../scripts/fetch-nsh-sdk.mjs ios`).
+// What Hatch's native App runtime on iOS shares that needs UIKit and NSH: the
+// NSH SDK itself (`NativeShell`), linked from here only, and how an engine
+// registers a native capability's components. The engines are the client's
+// (`clients/ios`). Needs the NSH SDK in ../vendor
+// (`node ../../scripts/fetch-nsh-sdk.mjs ios`).
 import PackageDescription
 
 let package = Package(

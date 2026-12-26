@@ -3,8 +3,7 @@ import XCTest
 
 @testable import HatchShellCore
 
-/// The Mobile app's vectors (`mobile/src/core/surface-navigation.test.ts`,
-/// `core.test.ts`) for a web App's view, which routes to no Hatch page.
+/// A web App's view, which routes to no Hatch page.
 final class WebSurfaceTests: XCTestCase {
     static let origin = "https://hatch.example"
     static let ticket = "T1cketValueThatIsLongEnough_0123"

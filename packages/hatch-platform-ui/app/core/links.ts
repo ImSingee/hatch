@@ -1,7 +1,5 @@
 /**
- * What a link in a chat may open, as the Mobile app decides it
- * (`externalUrl` in `mobile/src/core/surface-navigation.ts`), and where a
- * notification's link goes.
+ * What a link in a chat may open, and where a notification's link goes.
  */
 import {
   hatchLinkPath,
@@ -183,8 +181,7 @@ export const ID = /^[A-Za-z0-9_-]{1,256}$/;
 
 /**
  * The page `path` names on `origin`, by the `hatch:` link grammar the Web
- * and the Mobile app share (`platformTarget` in
- * `mobile/src/core/deep-link.ts`): `/` the Desk, `/dashboard/<id>`,
+ * and the apps share: `/` the Desk, `/dashboard/<id>`,
  * `/app/<slug>[#route]`, `/app/<slug>/manage`, `/agent/<id>`,
  * `/notifications/log/<id>`, the sections at `/apps`, `/agent`,
  * `/notifications`, the phone's `/mobile/dashboard/<id>` and the Mobile

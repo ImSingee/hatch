@@ -10,16 +10,16 @@ needs the `widget`, `live-activity` or `menu-bar` native capability, declared
 in `app.native` and granted on the platform
 ([native capabilities](app-native-runtime.md)).
 
-| Piece                  | Where                                                                                         |
-| ---------------------- | --------------------------------------------------------------------------------------------- |
-| Format and validator   | `packages/hatch-platform-api/glance.ts`                                                       |
-| Shared fixtures        | `clients/phone-core/fixtures/glance/`                                                              |
-| TSX components and API | `@hatch/app/glance` (`sdk-internal/app/src/glance*.ts`), for App backends                     |
-| Platform               | `src/server/glance/`, routes under `/api/app/<appId>/glance/`                                 |
-| iOS interpreter        | `clients/phone-core/ios/HatchGlance` (SwiftUI; no NSH, no JS)                                      |
-| iOS client             | `clients/ios`: the `Widgets` extension, `GlanceCenter`, `HeadlessApps` (below)                |
+| Piece                  | Where                                                                                                   |
+| ---------------------- | ------------------------------------------------------------------------------------------------------- |
+| Format and validator   | `packages/hatch-platform-api/glance.ts`                                                                 |
+| Shared fixtures        | `clients/phone-core/fixtures/glance/`                                                                   |
+| TSX components and API | `@hatch/app/glance` (`sdk-internal/app/src/glance*.ts`), for App backends                               |
+| Platform               | `src/server/glance/`, routes under `/api/app/<appId>/glance/`                                           |
+| iOS interpreter        | `clients/phone-core/ios/HatchGlance` (SwiftUI; no NSH, no JS)                                           |
+| iOS client             | `clients/ios`: the `Widgets` extension, `GlanceCenter`, `HeadlessApps` (below)                          |
 | Android interpreter    | `clients/phone-core/android/core` (`dev.hatch.app.core.glance`) and `clients/phone-core/android/glance` |
-| Generated assets       | `pnpm glance:generate` (icon paths, built-in theme colors)                                    |
+| Generated assets       | `pnpm glance:generate` (icon paths, built-in theme colors)                                              |
 
 ## The document
 
@@ -404,8 +404,7 @@ widget's tap came from, where `source` is
 - Signing out of an instance ends the taps on it whose engines are running
   or loading, at once, on both platforms. In the iOS client it also ends
   those still waiting for their turn, and so does any other end of the
-  session: a tap never runs with the session that follows. A shell that is signed in to one
-  instance at a time (the Expo app) ends them on a switch too; the iOS
+  session: a tap never runs with the session that follows. The iOS
   client stays signed in to all of its instances, so a switch ends none. On
   Android too a tap runs on for its own instance after a switch.
 - On Android a tap runs only for the account whose glance was tapped: if that
@@ -639,7 +638,7 @@ runs nothing: the shell asks the instance again before it starts the App.
 ## Android
 
 The native Android client (`clients/android`) offers `widget` (where the
-device has app widgets) and `live-activity`. The Expo app offers neither.
+device has app widgets) and `live-activity`.
 
 **Fetched, never pushed.** The platform has no push to Android, so the client
 reads what to show with the public RPCs: `ListApps`, `ListNativeGrants`,
@@ -715,9 +714,6 @@ not answer changes nothing, and neither does a proxy in front of it: only the
 instance's own error code in the answer's body counts, not a bare HTTP 404 or 401. A grant that was read counts even when what the App sent cannot be read:
 a revoked capability clears then too, and the other keeps what it showed. Android lets no app take its widgets off the home screen, so the cleared
 ones stay there, with the text above.
-
-The runtime of the Expo app has a headless launcher of its own
-(`AppEngineManager`), which nothing uses.
 
 Glance drops a container's children past its tenth, and shares a row's or
 column's free room equally among the children that spread along it (it has

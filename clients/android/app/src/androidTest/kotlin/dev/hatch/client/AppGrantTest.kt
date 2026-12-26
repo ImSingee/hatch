@@ -16,7 +16,7 @@ import org.junit.runner.RunWith
 
 /**
  * What NSH lets an App do under the setup the app gives every App's engine.
- * The App (`grant-probe` in `mobile/native/fixtures`) declares every
+ * The App (`grant-probe` in `clients/phone-core/fixtures`) declares every
  * capability and reports what it reached.
  */
 @RunWith(AndroidJUnit4::class)

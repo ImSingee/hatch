@@ -202,15 +202,3 @@ class WidgetSurface private constructor(
         fun isName(value: String): Boolean = NAME.matches(value)
     }
 }
-
-/** A stable directory name for an instance origin (FNV-1a 64, as on iOS). */
-object InstanceKey {
-    fun of(origin: String): String {
-        var hash = -0x340d631b7bdddcdbL
-        for (byte in origin.lowercase().toByteArray()) {
-            hash = hash xor (byte.toLong() and 0xff)
-            hash *= 0x100000001b3L
-        }
-        return java.lang.Long.toUnsignedString(hash, 16)
-    }
-}

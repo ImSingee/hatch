@@ -94,8 +94,7 @@ targets:
           # refuses http in Release, and Release has no exception.
           INFOPLIST_PREPROCESSOR_DEFINITIONS: HATCH_LOCAL_NETWORKING=1
   # Decrypts Hatch's end-to-end encrypted pushes with the key the app
-  # shares through the Keychain group. Its source is the Expo app's
-  # extension too (mobile/plugins/with-notification-service-extension.cjs).
+  # shares through the Keychain group.
   NotificationService:
     type: app-extension
     platform: iOS

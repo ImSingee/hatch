@@ -10,20 +10,20 @@ Work that belongs on the server is an App task, which runs on time and keeps
 a history (`skills/building-apps/references/tasks.md`). A device task has
 neither: the system decides when it runs, and whether.
 
-| Part                                      | What it does                                                            |
-| ----------------------------------------- | ----------------------------------------------------------------------- |
-| `backgroundTasks`, `backgroundTaskStatus` | The App's side, in `sdk-internal/app/src/native.ts`                     |
+| Part                                           | What it does                                                            |
+| ---------------------------------------------- | ----------------------------------------------------------------------- |
+| `backgroundTasks`, `backgroundTaskStatus`      | The App's side, in `sdk-internal/app/src/native.ts`                     |
 | `clients/phone-core/fixtures/background-tasks` | The rule for when tasks run, as cases every shell's core is tested with |
-| `BackgroundTasks.swift` (`HatchAppCore`)  | That rule in Swift, the records and what `set` accepts                  |
-| `BackgroundTaskCenter` (`HatchShellCore`) | The iOS client: keeps the lists, runs what is due, clears               |
-| `App/Sources/BackgroundRefresh.swift`     | `BGAppRefreshTask` behind it                                            |
-| `BackgroundTasks.kt` (`hatch-app-core`)   | The same rule, records and `set` in Kotlin                              |
-| `BackgroundTaskHost` (`shell-core`)       | The Android client: keeps the lists, runs what is due, clears           |
-| `BackgroundApps.kt` (`clients/android`)   | WorkManager behind it, and where a run gets its engine                  |
+| `BackgroundTasks.swift` (`HatchAppCore`)       | That rule in Swift, the records and what `set` accepts                  |
+| `BackgroundTaskCenter` (`HatchShellCore`)      | The iOS client: keeps the lists, runs what is due, clears               |
+| `App/Sources/BackgroundRefresh.swift`          | `BGAppRefreshTask` behind it                                            |
+| `BackgroundTasks.kt` (`hatch-app-core`)        | The same rule, records and `set` in Kotlin                              |
+| `BackgroundTaskHost` (`shell-core`)            | The Android client: keeps the lists, runs what is due, clears           |
+| `BackgroundApps.kt` (`clients/android`)        | WorkManager behind it, and where a run gets its engine                  |
 
 The iOS client offers it, also as the app of one App
 ([standalone-ios.md](standalone-ios.md)), and so does the Android client. The
-desktop app, the web player and the Expo app in `mobile/` do not yet.
+desktop app and the web player do not yet.
 
 **On iOS it is built, not proven.** iOS never starts a background refresh on
 a Simulator, so that iOS wakes the app at all, how often, on a locked device

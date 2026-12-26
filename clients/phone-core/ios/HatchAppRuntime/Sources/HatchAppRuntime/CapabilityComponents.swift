@@ -1,10 +1,6 @@
-import Foundation
+import HatchAppCore
 import NativeShell
 import UIKit
-
-#if canImport(HatchAppCore)
-    import HatchAppCore
-#endif
 
 /// An empty native view: what a capability's component renders in an App
 /// that does not hold the capability, or in a shell that does not offer it.

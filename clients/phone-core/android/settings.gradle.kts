@@ -1,7 +1,6 @@
-// Hatch's native App runtime on Android, built on its own for its tests
-// (`core`: JVM unit tests; `runtime`: engine tests on a device; `glance`:
-// the glance interpreter's JVM unit tests). The Expo app includes `core` and
-// `runtime` (see mobile/plugins).
+// What Hatch's native App runtime on Android shares, built on its own for its
+// JVM unit tests: `core` and the glance interpreter, `glance`. The Android
+// client includes both in its build (clients/android/settings.gradle.kts).
 pluginManagement {
     repositories {
         google()
@@ -20,20 +19,11 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
-        // NSH's nsh.aar, which scripts/fetch-nsh-sdk.mjs downloads and checks
-        // by SHA-256, served from here only: no other repository may provide
-        // com.longbridge.nsh.
-        exclusiveContent {
-            forRepository { maven { url = uri("vendor/maven") } }
-            filter { includeGroup("com.longbridge.nsh") }
-        }
     }
 }
 
 rootProject.name = "hatch-app-native"
 include(":hatch-app-core")
 project(":hatch-app-core").projectDir = file("core")
-include(":hatch-app-runtime")
-project(":hatch-app-runtime").projectDir = file("runtime")
 include(":hatch-app-glance")
 project(":hatch-app-glance").projectDir = file("glance")

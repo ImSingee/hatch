@@ -1,8 +1,8 @@
 // The Hatch Android client: the platform UI on NSH in a native host.
 // `shell-core` is the host logic on the JVM (no Android, no NSH); `app` is
-// the Android app. The phone runtime's Kotlin core still lives in
-// clients/phone-core/android, which the Expo app builds too, and is included
-// from there until that app retires.
+// the Android app. The phone runtime's Kotlin core and the glance interpreter
+// are included from clients/phone-core/android, which has a build of its own
+// for their tests.
 pluginManagement {
     repositories {
         google()

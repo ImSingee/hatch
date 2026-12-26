@@ -39,9 +39,8 @@ acceptance build never replaces the Release app on an emulator or device.
 | `scripts/build.sh`       | Fetches the NSH SDK, builds the built-in platform UI and the notices into `build/assets`, and builds the APK.                                                                                                                     |
 | `scripts/test-device.sh` | Builds the engine tests' signed fixtures and runs the tests on the connected device or emulator.                                                                                                                                  |
 
-The App runtime it will embed (`hatch-app-core`, then the runtime and
-glance renderer) still lives in `clients/phone-core/android` and is referenced
-from there.
+What it shares with the iOS client (`hatch-app-core`, `hatch-app-glance`) is
+in [`clients/phone-core`](../phone-core).
 
 ## Building
 

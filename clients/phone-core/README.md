@@ -1,23 +1,24 @@
-# Native App runtime (iOS and Android)
+# What the phone clients share (iOS and Android)
 
-Runs Hatch `native` Apps on the phone: one NSH engine per App, owned here and
-not by any view, each running the App's signed package from the instance. No
-React Native or Expo in here: the Expo app reaches it through the thin module
-`mobile/modules/hatch-app-view`, and another host could use it as is.
+The parts of Hatch's phone runtime that `clients/ios` and `clients/android`
+have in common: the core that decides what an App may do and when it runs,
+the glance interpreters, the NSH release both link, and the cases and fixture
+Apps their tests run. The engines and views themselves are the clients'.
 
-| Path                          | What                                                                                                                                                                                                                                                     |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `nsh-sdk.json`                | The NSH embedding SDK: release URL and SHA-256 per platform (NSH 0.11.0).                                                                                                                                                                                |
-| `scripts/fetch-nsh-sdk.mjs`   | Downloads and checks the SDK into `ios/vendor` and `android/vendor`, and the `nsh` CLI of that release (macOS arm64 or Linux x86_64) into `cli/` (all gitignored). The config plugin `mobile/plugins/with-hatch-native-runtime.cjs` runs it at prebuild. |
-| `ios/HatchAppCore`            | Swift package, Foundation only: the host bridge, the platform client, the run rules.                                                                                                                                                                     |
-| `ios/HatchAppRuntime`         | Swift package: the engine manager (UIKit, NSH).                                                                                                                                                                                                          |
-| `ios/HatchAppRuntime.podspec` | Both packages as one pod for the Expo app; the only pod that links NSH.                                                                                                                                                                                  |
-| `android/core`                | Kotlin (JVM): the same core.                                                                                                                                                                                                                             |
-| `android/runtime`             | Android library: the engine manager (NSH's `nsh.aar`, which Gradle takes only from `android/vendor/maven`).                                                                                                                                              |
-| `fixtures/grant-probe`        | The engine tests' fixture App.                                                                                                                                                                                                                           |
-| `fixtures/storage-probe`      | An App whose engines share one storage directory, run by the tests of `clients/ios`.                                                                                                                                                                     |
-| `fixtures/task-probe`         | An App that runs a background task while it is open, run by the tests of `clients/ios` and `clients/android`.                                                                                                                                            |
-| `fixtures/parts-probe`        | An App that uses every optional runtime part, run by the tests of both NSH clients (`clients/ios`, `clients/android`).                                                                                                                                   |
+| Path                        | What                                                                                                                                                                                                       |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `nsh-sdk.json`              | The NSH embedding SDK: release URL and SHA-256 per platform (NSH 0.11.0).                                                                                                                                  |
+| `scripts/fetch-nsh-sdk.mjs` | Downloads and checks the SDK into `ios/vendor` and `android/vendor`, and the `nsh` CLI of that release (macOS arm64 or Linux x86_64) into `cli/` (all gitignored). The clients' `scripts/build.sh` run it. |
+| `ios/HatchAppCore`          | Swift package, Foundation only: the host bridge, the platform client, the run rules.                                                                                                                       |
+| `ios/HatchAppRuntime`       | Swift package: the NSH SDK (`NativeShell`), and how an engine registers a native capability's components.                                                                                                  |
+| `ios/HatchGlance`           | Swift package: the glance interpreter (`docs/glance.md`).                                                                                                                                                  |
+| `android/core`              | Kotlin (JVM): the same core, and the glance model.                                                                                                                                                         |
+| `android/glance`            | Android library: the glance interpreter.                                                                                                                                                                   |
+| `fixtures/grant-probe`      | An App that declares every capability and reports what it reached, run by the engine tests of both clients.                                                                                                |
+| `fixtures/storage-probe`    | An App whose engines share one storage directory, run by both.                                                                                                                                             |
+| `fixtures/task-probe`       | An App that runs a background task while it is open, run by both.                                                                                                                                          |
+| `fixtures/parts-probe`      | An App that uses every optional runtime part, run by both.                                                                                                                                                 |
+| `fixtures/*` (the others)   | Cases as JSON, which the core of every shell that has the feature runs in its own language.                                                                                                                |
 
 ## What every engine gets
 
@@ -26,12 +27,12 @@ React Native or Expo in here: the Expo app reaches it through the thin module
   revocation list of `GetAppRuntimeTrust`. The store refuses older builds.
   The live build is cached; a cached package the store refuses (its release
   key was revoked since, say) is deleted and the live package is downloaded
-  and opened at once, once (`PackageLoad` in both cores). Only a package
+  and opened at once, once. Only a package
   just downloaded that is refused fails the open.
 - Packages built with an older NSH release run on the newer runtime, their
   bytecode included while its version is unchanged. A package built for a
-  newer runtime than the app's is refused; the App page then asks the person
-  to update the app (`runtimeOutdated` in `mobile/src/core`).
+  newer runtime than the app's is refused as `incompatible_package`
+  (`AppOpenFailure.refused` in both clients).
 - A 96 MB heap and exactly the grant `{ "host": [the nine hatch.* calls] }`.
   The grant is always set: without one NSH lets a package do whatever it
   declares (the engine tests show both).
@@ -53,9 +54,9 @@ page stayed open starts again when the app returns.
 ## Tests
 
 - CI (`mobile-native` job): `swift test` in `ios/HatchAppCore` and
-  `./gradlew :hatch-app-core:test` in `android`.
-- Engines (local): `scripts/test-ios.sh` (iOS Simulator; needs Xcode and
-  xcodegen) and `scripts/test-android.sh` (a device or emulator; needs the
-  Android SDK). Both build their fixture with the SDK's own `nsh`, the
-  release `nsh-sdk.json` pins: set `NSH_BIN` to it (default: `nsh` on
-  `PATH`); the scripts stop when its version differs.
+  `ios/HatchGlance`, and
+  `./gradlew :hatch-app-core:test :hatch-app-glance:testDebugUnitTest` in
+  `android`.
+- On real engines: the clients' own tests (`clients/ios/scripts/build.sh test`,
+  `clients/android/scripts/test-device.sh`). They build and sign the fixture
+  Apps with the `nsh` of the release `nsh-sdk.json` pins.

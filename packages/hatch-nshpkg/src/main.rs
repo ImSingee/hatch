@@ -1017,10 +1017,10 @@ mod tests {
     }
 
     /// The apps tell a person to update them when a package needs a newer
-    /// runtime by reading this refusal (`runtimeOutdated` in
-    /// `mobile/src/core/runtime-outdated.ts`, `refused` in
-    /// `clients/desktop/crates/core/src/apps.rs`): its wording must not change
-    /// unnoticed with an NSH upgrade.
+    /// runtime by reading this refusal (`refused` in
+    /// `clients/desktop/crates/core/src/apps.rs`, `AppOpenFailure.refused` in
+    /// the phone clients): its wording must not change unnoticed with an NSH
+    /// upgrade.
     #[test]
     fn a_package_for_a_newer_runtime_is_refused_in_the_words_shells_read() {
         let refusal = nsh_package::Error::RuntimeTooOld {
