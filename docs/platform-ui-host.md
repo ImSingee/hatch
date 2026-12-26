@@ -1579,13 +1579,27 @@ props:
 - `rows`: the row of the message `key` has the test id `<rows>/<key>`.
 - `keys`: every message, oldest first.
 - `texts`: what they say, by key, as a copy of the shown text has it. A long
-  chat's come in parts, the newest messages' first.
+  chat's come in parts, the newest messages' first; a message that changed
+  says what it said before until it is read again.
 - `live`: the same of messages that still change, twice a second at most.
 
 `app/core/chat-text.ts` lists what each kind of row says. What a user is asked
 for as an environment value, and that request itself, are never handed over.
 The event `reveal` carries a key: the UI scrolls to that message at once. The
 host forgets the text when the component goes away.
+
+The limits of the web host (`clients/web/src/chat`):
+
+- What only the row shows is copied while the row is in the page, and found
+  only there: what an opened step holds, and of a question the card's title,
+  "Other" and the answers.
+- A selection over several messages that starts or ends in a reply still
+  being written goes when the reply is saved, as its row gets another key.
+  Select all stays.
+- Finding backwards scrolls to a message that had no row but does not mark the
+  match, and goes on from that message's start.
+- Shift and an arrow make such a selection the browser's own again, without
+  what is not in the page.
 
 #### Announcements: `hatch.host.announcements.changed`
 
@@ -2857,9 +2871,9 @@ Not in this slice:
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
-  it but pages, commands, `standalone` and `menuBar`, the iOS host (`clients/ios`) serves it all but camera capture
+  it but pages, commands, `standalone`, `menuBar` and `chat.text`, the iOS host (`clients/ios`) serves it all but camera capture
   and `consents`, the Android host (`clients/android`) all but camera capture
-  and push so far (neither lists `commands`, but for the iPhone app of one
+  and push so far (neither has `chat.text`, which only a browser page's host needs, nor lists `commands`, but for the iPhone app of one
   App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance,

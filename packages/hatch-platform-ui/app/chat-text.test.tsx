@@ -4,6 +4,7 @@
  * with the test ids that name the rows, and it scrolls where the host asks.
  */
 import { expect, open, test } from 'nsh/test';
+import type { ChatText } from './host/contract';
 
 const ORIGIN = 'https://hatch.example.test';
 const LENGTH = 60;
@@ -60,11 +61,12 @@ async function show(capabilities: string[]) {
 
 test('a host that takes the text of a chat gets all of it', async () => {
   const { app, rows } = await show(['chat.text']);
-  const given = async () => (await app.nativeProps(`id:${rows}/`))!.props;
-  let texts: Record<string, string> = {};
+  const given = async () =>
+    (await app.nativeProps(`id:${rows}/`))!.props as unknown as ChatText;
+  let texts: ChatText['texts'] = {};
   for (let wait = 0; wait < 50 && !texts['m:user/0']; wait += 1) {
     await new Promise((resolve) => setTimeout(resolve, 20));
-    texts = (await given()).texts as typeof texts;
+    texts = (await given()).texts;
   }
   const { keys, live } = await given();
   expect(keys).toHaveLength(LENGTH);
