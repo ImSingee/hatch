@@ -52,6 +52,7 @@ class BackgroundApps(private val app: HatchApplication, private val shell: Shell
             this,
             failed = { Log.e(TAG, "what the device keeps of the background tasks is not up to date", it) },
             noted = { Log.i(TAG, it) },
+            own = shell.own,
         )
 
     /** Answers `hatch.native.background-task.*` in an App of [account] that runs with the session [token]; [open]: in an engine that stays. */

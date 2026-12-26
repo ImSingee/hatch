@@ -13,6 +13,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -106,7 +107,7 @@ class GlanceTapsTest {
     @Test
     fun `one engine per App and two in all`() = runTest {
         val host = PlayedTapApps()
-        val taps = GlanceTaps(host) { currentTime }
+        val taps = GlanceTaps(host, { currentTime })
         for ((app, action) in listOf("a" to "one", "a" to "two", "b" to "one", "c" to "one")) {
             launch { assertEquals(GlanceActionResult.Ok, taps.run("o", "u1", tap(app, action), 0)) }
         }
@@ -119,7 +120,7 @@ class GlanceTapsTest {
     @Test
     fun `a tap's 25 seconds count from when it was made`() = runTest {
         val host = PlayedTapApps(millis = 20_000)
-        val taps = GlanceTaps(host) { currentTime }
+        val taps = GlanceTaps(host, { currentTime })
         val first = async { taps.run("o", "u1", tap(action = "first"), 0) }
         val second = async { taps.run("o", "u1", tap(action = "second"), 0) }
         assertEquals(GlanceActionResult.Ok, first.await())
@@ -130,6 +131,15 @@ class GlanceTapsTest {
         assertEquals(GlanceActionResult.TimedOut, taps.run("o", "u1", tap(action = "late"), 0))
         assertEquals(GlanceActionResult.TimedOut, taps.run("o", "u1", tap(action = "future"), currentTime + 60_000))
         assertEquals(listOf("a.first", "a.second"), host.ran)
+    }
+
+    @Test
+    fun `a tap that waited while the app became one for another App runs nothing`() = runTest {
+        val apps = PlayedTapApps()
+        val taps = GlanceTaps(apps, { currentTime }, own = { _, app -> app == "todo" })
+        assertIs<GlanceActionResult.Failed>(taps.run("o", "u1", tap("notes"), 0))
+        assertEquals(GlanceActionResult.Ok, taps.run("o", "u1", tap("todo"), 0))
+        assertEquals(listOf("todo.add"), apps.ran)
     }
 
     @Test
@@ -145,7 +155,7 @@ class GlanceTapsTest {
         // Another account's, or a new one of the same account.
         for (next in listOf("token-2" to HostUser("u2", "Blake", null), "token-2" to HostUser("u1", "Avery", null), null)) {
             val host = PlayedTapApps()
-            val taps = GlanceTaps(host) { currentTime }
+            val taps = GlanceTaps(host, { currentTime })
             val at = currentTime
             val first = async { taps.run("o", "u1", tap(action = "first"), at) }
             val waiting = async { taps.run("o", "u1", tap(action = "second"), at) }
@@ -167,7 +177,7 @@ class GlanceTapsTest {
     fun `an open App runs its taps itself, one after the other`() = runTest {
         val open = Open()
         val host = openHost(open)
-        val taps = GlanceTaps(host) { currentTime }
+        val taps = GlanceTaps(host, { currentTime })
         val first = async { taps.run("o", "u1", tap(action = "add"), 0) }
         val second = async { taps.run("o", "u1", tap(action = "clear"), 0) }
         advanceTimeBy(5_000)
@@ -191,7 +201,7 @@ class GlanceTapsTest {
     fun `a tap an open App was sent ends with its time or its App, and never runs again`() = runTest {
         val open = Open()
         val host = openHost(open)
-        val taps = GlanceTaps(host) { currentTime }
+        val taps = GlanceTaps(host, { currentTime })
         // One that does not listen, or does not answer.
         assertEquals(GlanceActionResult.TimedOut, taps.run("o", "u1", tap(), 0))
         assertEquals(25_000, currentTime)
@@ -210,7 +220,7 @@ class GlanceTapsTest {
     fun `an open App gets a tap only while it may run it`() = runTest {
         val open = Open()
         val host = openHost(open)
-        val taps = GlanceTaps(host) { currentTime }
+        val taps = GlanceTaps(host, { currentTime })
         for ((described, code) in listOf(app() to "ERR_ACCESS_DENIED", app("widget", archived = true) to "APP_ARCHIVED")) {
             host.described = { described }
             assertEquals(code, taps.run("o", "u1", tap(), currentTime).code())
@@ -239,7 +249,7 @@ class GlanceTapsTest {
     fun `an App that cannot answer, or closed meanwhile, runs a tap with no window`() = runTest {
         val open = Open()
         val host = openHost(open)
-        val taps = GlanceTaps(host) { currentTime }
+        val taps = GlanceTaps(host, { currentTime })
         open.capabilities = emptySet()
         assertEquals(GlanceActionResult.Ok, taps.run("o", "u1", tap(action = "web"), currentTime))
         open.capabilities = setOf("widget")
@@ -254,7 +264,7 @@ class GlanceTapsTest {
         val open = Open()
         val host = openHost(open)
         host.described = { app("widget").also { host.signedIn = "token-2" to HostUser("u1", "Avery", null) } }
-        assertEquals("unauthenticated", GlanceTaps(host) { currentTime }.run("o", "u1", tap(), 0).code())
+        assertEquals("unauthenticated", GlanceTaps(host, { currentTime }).run("o", "u1", tap(), 0).code())
         assertEquals(0, open.sent.size)
         assertEquals(emptyList(), host.ran)
     }
@@ -264,7 +274,7 @@ class GlanceTapsTest {
         val open = Open()
         val host = openHost(open)
         host.engines["a"] = AppEngine.Starting
-        val taps = GlanceTaps(host) { currentTime }
+        val taps = GlanceTaps(host, { currentTime })
         assertEquals(GlanceActionResult.TimedOut, taps.run("o", "u1", tap(action = "late"), 0))
         val tap = async { taps.run("o", "u1", tap(), currentTime) }
         advanceTimeBy(5_000)
@@ -281,7 +291,7 @@ class GlanceTapsTest {
         val open = Open()
         val host = openHost(open).apply { engines -= "a" }
         val slow = PlayedTapApps(millis = 60_000).apply { engines["a"] = AppEngine.Starting }
-        val quick = GlanceTaps(host) { currentTime }
+        val quick = GlanceTaps(host, { currentTime })
         val ends = async { quick.run("o", "u1", tap(), 0) }
         runCurrent()
         quick.userOpens("o", "a")
@@ -290,7 +300,7 @@ class GlanceTapsTest {
 
         slow.engines -= "a"
         slow.described = { app("widget") }
-        val taps = GlanceTaps(slow) { currentTime }
+        val taps = GlanceTaps(slow, { currentTime })
         val at = currentTime
         val first = async { taps.run("o", "u1", tap(action = "first"), at) }
         val second = async { taps.run("o", "u1", tap(action = "second"), at) }
@@ -312,7 +322,7 @@ class GlanceTapsTest {
     fun `an App that opens while its tap waits for an engine takes it`() = runTest {
         val open = Open()
         val host = openHost(open).apply { engines -= "a" }
-        val taps = GlanceTaps(host) { currentTime }
+        val taps = GlanceTaps(host, { currentTime })
         for (other in listOf("b", "c")) launch { taps.run("o", "u1", tap(other), 0) }
         runCurrent()
         val tap = async { taps.run("o", "u1", tap(), 0) }

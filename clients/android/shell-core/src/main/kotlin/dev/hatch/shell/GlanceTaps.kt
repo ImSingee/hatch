@@ -63,6 +63,8 @@ interface GlanceTapApps {
 class GlanceTaps(
     private val apps: GlanceTapApps,
     private val now: () -> Long = System::currentTimeMillis,
+    /** Whether this app is for the App at all: the one made for one App may hold what an earlier build, for another, left. */
+    private val own: (origin: String, appId: String) -> Boolean = { _, _ -> true },
 ) {
     private val turns = mutableMapOf<String, Mutex>()
     private val engines = Semaphore(ENGINES)
@@ -78,6 +80,8 @@ class GlanceTaps(
      * which reached the client at [tappedAt] (milliseconds since the epoch).
      */
     suspend fun run(origin: String, account: String, request: GlanceActionRequest, tappedAt: Long): GlanceActionResult {
+        // Tapped before the app became the one for another App.
+        if (!own(origin, request.appId)) return GlanceActionResult.Failed("not_found", "This app is not for that App.")
         val left = tappedAt + GlanceActionDispatcher.TIMEOUT_MILLIS - now()
         // Too old to be what the user still wants, or the clock was set back since.
         if (left !in 1..GlanceActionDispatcher.TIMEOUT_MILLIS) return GlanceActionResult.TimedOut

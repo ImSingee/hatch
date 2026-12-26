@@ -256,7 +256,10 @@ and the iOS app takes them.
 
 The Release key is the user's: it is never in the repository, and a
 Release build without it fails, naming what is missing. The build reads it
-from Gradle properties or from environment variables. Keep the passwords
+from environment variables or from Gradle properties. An environment variable
+goes first, and with `HATCH_ANDROID_KEYSTORE` set nothing is read from the
+properties, so another app's key (`docs/standalone-android.md`) is never mixed
+with the one kept there. Keep the passwords
 in `~/.gradle/gradle.properties` (readable by you alone) or in environment
 variables, not on the command line with `-P`, where they stay in the
 shell's history and show in `ps`. The keystore's path must be absolute:
@@ -268,6 +271,9 @@ shell's history and show in `ps`. The keystore's path must be absolute:
 | `hatch.android.release.keystorePassword` | `HATCH_ANDROID_KEYSTORE_PASSWORD` | Its password.                                     |
 | `hatch.android.release.keyAlias`         | `HATCH_ANDROID_KEY_ALIAS`         | The key's alias in it.                            |
 | `hatch.android.release.keyPassword`      | `HATCH_ANDROID_KEY_PASSWORD`      | The key's password; the keystore's when left out. |
+
+A Release build prints its application id and the SHA-256 of the certificate it
+was signed with.
 
 Create the key once, outside the repository (`keytool` asks for the
 password):
@@ -297,6 +303,13 @@ released version's APK.
 `-Phatch.android.release.unsigned=true` builds an unsigned Release APK
 instead (`app-release-unsigned.apk`), which no device installs; CI builds
 Release that way, since it holds no key.
+
+## An app of one App
+
+`HATCH_APP_CONFIG=<folder> clients/android/scripts/build.sh` builds this client
+as an app of its own for one App, with that App's name, icon and application id,
+signed with its deployer's key: `docs/standalone-android.md`. `StandaloneShell`
+is what is different in it, and `hatch-app.json` in the assets turns it on.
 
 ## Before Release replaces the Expo app
 

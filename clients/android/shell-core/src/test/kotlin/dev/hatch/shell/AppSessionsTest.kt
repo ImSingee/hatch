@@ -119,8 +119,8 @@ class AppSessionsTest {
     private val sent = mutableListOf<Pair<String, Map<String, Any?>>>()
     private var clock = 1_000_000L
 
-    private fun TestScope.sessions(limit: Int = 3) =
-        AppSessions(launcher, limit, backgroundScope, { id, reason -> closed += id to reason }, { event, data -> sent += event to data }, now = { clock })
+    private fun TestScope.sessions(limit: Int = 3, stays: Boolean = false, leaves: (String, String) -> Boolean = { _, _ -> false }) =
+        AppSessions(launcher, limit, backgroundScope, { id, reason -> closed += id to reason }, { event, data -> sent += event to data }, now = { clock }, stays = stays, leaves = leaves)
 
     private fun id(answer: Map<String, Any?>) = answer["sessionId"] as? String
 
@@ -372,6 +372,30 @@ class AppSessionsTest {
         sessions.refreshVisibility()
         assertEquals(listOf("closed"), closed.map { it.second })
         assertTrue(launcher.runners[0].stopped)
+    }
+
+    /** The app made for one App: it is the App, whatever the user's background minutes, and what it opens leaves for Hatch. */
+    @Test
+    fun theOneAppOfItsAppStaysAndOpensNoOtherHere() = runTest {
+        val asked = mutableListOf<String>()
+        val sessions = sessions(stays = true) { slug, route -> (slug == "notes").also { asked += "$slug $route" } }
+        sessions.setBackgroundMinutes(1)
+        val a = id(sessions.open(AppOpenRequest("a1")))!!
+        sessions.register(Slot(), "v1")
+        sessions.attach(a, "v1")
+        assertEquals(OpenAppResult.Opened, launcher.events[0].navigate("notes", "/n/1"))
+        assertTrue(sent.isEmpty())
+        assertEquals(OpenAppResult.Opened, launcher.events[0].navigate("todo", "/x"))
+        assertEquals(1, sent.size)
+        sessions.setAppActive(false)
+        // Nothing leaves this app for one the user does not see.
+        assertEquals(OpenAppResult.NotInFront, launcher.events[0].navigate("notes", ""))
+        assertEquals(listOf("notes /n/1", "todo /x"), asked)
+        clock += 60 * 60_000
+        sessions.refreshVisibility()
+        sessions.setAppActive(true)
+        assertTrue(closed.isEmpty())
+        assertFalse(launcher.runners[0].stopped)
     }
 
     /** Back from the background past the deadline, a session ends before it is shown again: the process may not have run meanwhile. */

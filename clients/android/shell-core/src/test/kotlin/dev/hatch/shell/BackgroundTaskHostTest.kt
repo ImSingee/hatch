@@ -82,6 +82,9 @@ class BackgroundTaskHostTest {
             override suspend fun behindFailure(account: DeviceAccount, token: String, appId: String, millis: Long) = behind[appId]?.invoke()
         }
 
+    /** The one App this app is made for; null in Hatch. */
+    private var only: String? = null
+
     /** Thrown as the device is asked for time. */
     private var unasked: Exception? = null
 
@@ -107,6 +110,7 @@ class BackgroundTaskHostTest {
             { clock + currentTime },
             io,
             failures::add,
+            own = { _, app -> only.let { it == null || it == app } },
         )
 
     private fun tasks(vararg tasks: Pair<String, Int>) =
@@ -117,6 +121,25 @@ class BackgroundTaskHostTest {
 
     private suspend fun BackgroundTaskHost.of(appId: String): Map<String, Any?> =
         (status(avery, "token-1", appId)["tasks"] as List<*>).firstOrNull().let { (it as? Map<*, *>)?.entries?.associate { (key, value) -> key as String to value } ?: emptyMap() }
+
+    @Test
+    fun `the app made for one App runs no task of the App an earlier build was for`() = runTest {
+        host().register("notes", "outbox" to 60)
+        only = "todo"
+        val host = host()
+        // Nothing of its own yet: the device is asked for no time.
+        host.schedule()
+        assertEquals(null, wakes.last())
+        // Gone for good, also for a later build for the first App: it was not opened since.
+        only = null
+        assertEquals(emptyMap(), host().of("notes"))
+        only = "todo"
+        host.register("todo", "sync" to 120)
+        assertEquals(clock + currentTime + 2 * HOUR, wakes.last())
+        clock += 3 * HOUR
+        host.runDue(WINDOW)
+        assertEquals(listOf("todo.sync"), ran)
+    }
 
     @Test
     fun `a due task runs once, and the device is asked for time when the next is due`() = runTest {
@@ -514,7 +537,7 @@ class BackgroundTaskHostTest {
                     return GlanceActionResult.Ok
                 }
             }
-        val taps = GlanceTaps(apps) { currentTime }
+        val taps = GlanceTaps(apps, { currentTime })
         suspend fun task(open: Boolean, app: String = "notes", body: suspend () -> Unit = {}) = taps.unlessTapped(ORIGIN, app, open) { body().also { order += "task" } }
         fun tap() = async { taps.run(ORIGIN, "u1", GlanceActionRequest("notes", "add", GlanceActionSource.Widget("w")), currentTime) }
 

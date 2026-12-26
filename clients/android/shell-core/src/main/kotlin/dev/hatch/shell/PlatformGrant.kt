@@ -13,7 +13,8 @@ object PlatformGrant {
     class Unreadable(val path: String) : Exception("The built-in grant's $path is unreadable.")
 
     /**
-     * [builtIn] narrowed for [role] and what its host [implemented], as JSON for `NshView.setGrantedCapabilities`.
+     * [builtIn] narrowed for [role] and what its host [implemented], as JSON for `NshView.setGrantedCapabilities`;
+     * [standalone]: in the app made for one App.
      *
      * - Each engine's grant names only the host calls its role may make
      *   ([PlatformEngineHost.handled]), so NSH refuses any other before it
@@ -24,11 +25,16 @@ object PlatformGrant {
      *   port; not another port or plain http on the same host), and gets none
      *   of the picker's calls.
      */
-    fun narrowed(builtIn: ByteArray, role: Role, implemented: Set<Capability> = PlatformEngineHost.IMPLEMENTED): String {
+    fun narrowed(
+        builtIn: ByteArray,
+        role: Role,
+        implemented: Set<Capability> = PlatformEngineHost.IMPLEMENTED,
+        standalone: Boolean = false,
+    ): String {
         val caps = (runCatching { Json.parse(String(builtIn)) }.getOrNull() as? Map<*, *>)?.toMutableMap()
             ?: throw Unreadable("capabilities")
         val calls = caps["host"] as? List<*> ?: throw Unreadable("host")
-        val handled = PlatformEngineHost.handled(role, implemented).map { it.wire }.toSet()
+        val handled = PlatformEngineHost.handled(role, implemented, standalone).map { it.wire }.toSet()
         caps["host"] = calls.filter { it in handled }
         val network = (caps["network"] as? Map<*, *>)?.toMutableMap() ?: mutableMapOf()
         // No host as a whole: NSH matches `hosts` without scheme or port.

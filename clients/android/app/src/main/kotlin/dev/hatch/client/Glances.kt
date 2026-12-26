@@ -35,6 +35,7 @@ import dev.hatch.shell.InstanceAppSource
 import dev.hatch.shell.InstanceGlanceSource
 import dev.hatch.shell.LatestSetting
 import dev.hatch.shell.NotificationAsk
+import dev.hatch.shell.StandaloneGlanceSource
 import dev.hatch.shell.WantedByAny
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -56,17 +57,21 @@ import kotlinx.coroutines.withContext
 class Glances(private val app: HatchApplication, private val shell: Shell) : GlanceSystem, GlanceTapApps {
     private val notifications = GlanceNotifications(app)
     val headless = HeadlessApps(app, shell)
-    val taps = GlanceTaps(this)
+    val taps = GlanceTaps(this, own = shell.own)
 
     val host =
         GlanceHost(
             GlanceFiles(BuiltInPlatformUi.glances(app)),
             shell.scope,
             shell.instances::session,
-            { origin, token -> InstanceGlanceSource(origin, token, shell.transport, shell.network) },
+            { origin, token ->
+                val source = InstanceGlanceSource(origin, token, shell.transport, shell.network)
+                shell.standalone?.let { StandaloneGlanceSource(source, it.links) } ?: source
+            },
             this,
             shell::sessionRefused,
             failed = { _, error -> Log.i(TAG, "a glance refresh did not finish: $error") },
+            own = shell.own,
         )
 
     private var polling: Job? = null
