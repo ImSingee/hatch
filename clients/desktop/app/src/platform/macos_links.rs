@@ -146,7 +146,8 @@ fn launched_with() -> Option<String> {
     });
     // SAFETY: `NSObject`'s `init`.
     let delegate: Retained<SecondStart> = unsafe { msg_send![super(this), init] };
-    let app = NSApplication::sharedApplication(mtm);
+    // The first to make the app when a link starts it: the class stays.
+    let app = super::macos_fullscreen::application(mtm);
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
     app.run();
     app.setDelegate(None);

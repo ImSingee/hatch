@@ -4,6 +4,7 @@
 //! about the page on screen is the UI's to do.
 
 use super::{Host, Question, Role, Shell};
+use crate::apps::sessions::Leaves;
 use crate::contract::COMMAND;
 use crate::links::Link;
 use serde_json::json;
@@ -157,6 +158,9 @@ impl<S: Shell> Host<S> {
         {
             self.shell.open_url(&page);
         } else if let Some(engine) = engine {
+            if command != MenuCommand::OpenInBrowser {
+                self.uncover(Leaves::Any);
+            }
             self.shell
                 .send(engine, COMMAND, json!({ "command": asked }));
         }
