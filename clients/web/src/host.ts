@@ -7,6 +7,7 @@
 import {
   HOST_CALLS,
   APP_SURFACE_COMPONENT,
+  CHAT_TEXT_COMPONENT,
   HOST_EVENTS,
   type AppsAttachRequest,
   type AppsCloseRequest,
@@ -19,6 +20,7 @@ import {
   type WidgetsUnitsPost,
 } from '../../../packages/hatch-platform-ui/app/host/contract';
 import { createApps, type OpenRequest } from './apps';
+import { createChatText } from './chat/text';
 import { storeLanguage, storedLanguage } from './language';
 import { openUrl } from './open-url';
 import type { PageHost, Player } from './player';
@@ -41,6 +43,7 @@ export const CAPABILITIES: readonly HostCapability[] = [
   'theme',
   'language',
   'session.signOut',
+  'chat.text',
 ];
 
 export type WebHost = PageHost & {
@@ -80,6 +83,7 @@ export function createHost(
     onRefused: sessions.check,
   });
   player.registerComponent(APP_SURFACE_COMPONENT, apps.view);
+  player.registerComponent(CHAT_TEXT_COMPONENT, createChatText);
 
   const calls: Record<string, (args: never) => unknown> = {
     [HOST_CALLS.hello]: (): HelloResponse => ({

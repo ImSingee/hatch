@@ -46,6 +46,28 @@ closes the Apps open in the tab.
 through `/api/auth/handoffs/consume`. That answer also chooses React for the
 view: they draw the platform UI themselves.
 
+## Finding and copying in a chat
+
+NSH's list keeps only the messages near the screen in the page. The page host
+(`clients/web/src/chat`) takes what the whole chat says (`HatchChatText` in
+`docs/platform-ui-host.md`), so that "Find in page", select all, a drag over
+several messages and Copy reach all of it. Find needs Chrome 102, Firefox 139
+or Safari 26.2; an older browser finds what is near the screen. Its limits:
+
+- What only the row shows is copied while the row is in the page, and found
+  only there: what an opened step holds, and of a question the card's title,
+  the descriptions of its options, "Other" and the answers. Of steps that
+  still run, their lines alone are copied.
+- A selection over several messages that starts or ends in a reply still
+  being written goes when the reply is saved, as its row gets another key.
+  Select all stays.
+- Finding backwards scrolls to a message that had no row but does not mark the
+  match, and goes on from that message's start.
+- Shift and an arrow make such a selection the browser's own again, without
+  what is not in the page.
+- An App's own chat (`ChatThread` in a native App) has only what is near the
+  screen.
+
 ## Build and files
 
 `pnpm build:platform-ui` also makes `dist/platform-ui/web/`

@@ -14,7 +14,7 @@ import { MAX_DEEP_LINK_LENGTH } from '../core/shared/deep-link.gen';
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 20;
+export const HOST_CONTRACT_MINOR = 22;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -224,7 +224,10 @@ export type HostCapability =
   | 'standalone'
   /** The host shows Apps' items in the menu bar: it answers `menuBar.get`,
    * `set` and `openAtLogin`, and sends `menuBar.changed`. */
-  | 'menuBar';
+  | 'menuBar'
+  /** 1.22: the host registers `CHAT_TEXT_COMPONENT`, which takes what an
+   * open chat says: a browser finds and selects only what is in its page. */
+  | 'chat.text';
 
 const CAPABILITIES: readonly HostCapability[] = [
   'url.open',
@@ -250,6 +253,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'commands',
   'standalone',
   'menuBar',
+  'chat.text',
 ];
 
 /** What the UI sends with `hello`. */
@@ -515,6 +519,22 @@ export type AppsNavigateEvent = {
  * `viewId`, and nothing before that. Where no host registered it (`nsh
  * run`), NSH renders an empty view. */
 export const APP_SURFACE_COMPONENT = 'HatchAppSurface';
+
+/** The native component of an open chat's text (capability `chat.text`),
+ * which shows nothing. Its event `reveal` asks for a message by its key. */
+export const CHAT_TEXT_COMPONENT = 'HatchChatText';
+
+export type ChatText = {
+  /** The row of the message `key` has the test id `<rows>/<key>`. */
+  rows: string;
+  /** Every message of the chat, oldest first. */
+  keys: readonly string[];
+  /** What the messages say, as plain text, by key. A long chat's come in
+   * parts, the newest messages' first. */
+  texts: Readonly<Record<string, string>>;
+  /** The same of those that still change. */
+  live: Readonly<Record<string, string>>;
+};
 
 /** `camera.capture`: one photo, or `null` when the user cancelled. */
 export type CameraCaptureResponse = {

@@ -68,6 +68,7 @@ object HostContract {
             Capability.Pages,
             Capability.Standalone,
             Capability.MenuBar,
+            Capability.ChatText,
         )
 }
 
@@ -114,6 +115,8 @@ enum class Capability(val wire: String) {
     Standalone("standalone"),
     /** The host shows Apps' items in the menu bar. A phone has none. */
     MenuBar("menuBar"),
+    /** 1.22: a browser's host takes what an open chat says. An app's screen needs none. */
+    ChatText("chat.text"),
 }
 
 /**

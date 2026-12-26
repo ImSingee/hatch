@@ -12,7 +12,7 @@
  * menu (`goBack`, `toggleSidebar`), keeps a text's mentions while another
  * field edits it (`moveMentions`, `trimMentioned`) and tells whether it holds
  * anything else (`onlyMentions`), shows the steps of an Agent's reply
- * (`StepRow`)
+ * (`StepRow`), reads an Agent's Markdown as plain text (`markdownAsCopied`)
  * and lets a button's label take several lines (`WrapLabelsContext`). Not for App source.
  */
 export { applyHostTheme, registerWidgets, startSurfaces } from './core/mount';
@@ -27,6 +27,7 @@ export type { ListTop } from './core/list-top';
 export { PaneLayout } from './core/pane';
 export type { PaneLayoutProps } from './core/pane';
 export { moveMentions, onlyMentions, trimMentioned } from './chat/mentions';
+export { markdownAsCopied } from './chat/Markdown';
 export { StepDiff, StepRow, StepText } from './chat/Steps';
 export type { StepMark } from './chat/Steps';
 export { MarkdownDocument } from './card/card';

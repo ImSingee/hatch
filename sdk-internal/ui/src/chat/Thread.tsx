@@ -44,8 +44,9 @@ export type ChatThreadProps<T> = {
    * change: whether the reader reached the newest, which they read. */
   onViewable?: (keys: readonly string[]) => void;
   /** Scrolls to a message, its top at the top of the thread: each new
-   * request (a new object) scrolls once, when that message is listed. */
-  scrollTo?: { key: string } | null;
+   * request (a new object) scrolls once, when that message is listed.
+   * `animated: false` goes there at once. */
+  scrollTo?: { key: string; animated?: boolean } | null;
 };
 
 /**
@@ -138,8 +139,8 @@ function listHandle() {
     rested(offset: number) {
       if (offset > 0 && untracked(room)) keepPlace(() => undefined);
     },
-    scrollTo(index: number) {
-      list?.scrollToIndex({ index, animated: true });
+    scrollTo(index: number, animated: boolean) {
+      list?.scrollToIndex({ index, animated });
     },
   };
 }
@@ -167,7 +168,7 @@ function Messages<T>(props: ChatThreadProps<T>): JSX.Element {
       : -1;
     if (!request || request === handled || index < 0) return;
     handled = request;
-    untracked(() => list.scrollTo(index));
+    untracked(() => list.scrollTo(index, request.animated ?? true));
   });
   const messages = (
     <BaseList

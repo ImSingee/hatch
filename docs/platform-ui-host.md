@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 20** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 22** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -220,7 +220,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 20 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 22 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1595,6 +1595,30 @@ UI is not asked, has no call for it, and stays laid out under the App.
   so with it the host offers Apps no full screen: `native.supports` answers
   `false`.
 
+#### An open chat's text: the component `HatchChatText` (capability `chat.text`)
+
+Since 1.22, and only of a browser page's host. NSH's list keeps the rows near
+the screen in the page and no others, and a browser finds and selects only
+what is in its page. So the UI hands the host what the whole chat says.
+
+It is a native component (`CHAT_TEXT_COMPONENT`) and no call, so the grant
+stays as it is. The UI renders it, unseen, while a chat is open, with these
+props:
+
+- `rows`: the row of the message `key` has the test id `<rows>/<key>`.
+- `keys`: every message, oldest first.
+- `texts`: what they say, by key, as a copy of the shown text has it. A long
+  chat's come in parts, the newest messages' first; a message that changed
+  says what it said before until it is read again.
+- `live`: the same of messages that still change, twice a second at most.
+
+`app/core/chat-text.ts` lists what each kind of row says. What a user is asked
+for as an environment value, and that request itself, are never handed over.
+The event `reveal` carries a key: the UI scrolls to that message at once. The
+host forgets the text when the component goes away.
+
+`docs/web-ui.md` says what the browser then does with it, and its limits.
+
 #### Announcements: `hatch.host.announcements.changed`
 
 Capability `announcements`. The central server
@@ -2866,9 +2890,9 @@ Not in this slice:
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
-  it but pages, commands, `standalone`, `menuBar` and `covered`, the iOS host (`clients/ios`) serves it all but camera capture
+  it but pages, commands, `standalone`, `menuBar`, `covered` and `chat.text`, the iOS host (`clients/ios`) serves it all but camera capture
   and `consents`, the Android host (`clients/android`) all but camera capture
-  and push so far (neither lists `commands`, but for the phone app of one
+  and push so far (neither has `chat.text`, which only a browser page's host needs, nor lists `commands`, but for the phone app of one
   App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`, nor
   shows an App full screen yet), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,

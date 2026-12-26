@@ -31,6 +31,10 @@ const nsh = configured
       }
     });
 
+const TESTS = fs
+  .readdirSync(path.join(PLATFORM_UI_ROOT, 'app'))
+  .filter((name) => name.endsWith('.test.tsx'));
+
 /** Runs `nsh`: `ok` and its output when it succeeds, else `exit <status>`
  * and its output. */
 function run(args: string[], cwd: string): string {
@@ -76,39 +80,14 @@ describe.skipIf(!nsh)('platform UI with NSH', () => {
     expect(run(['check', 'app/dev.tsx'], root)).toMatch(/^ok\n/);
   }, 240_000);
 
-  it('passes its NSH tests', () => {
-    expect(run(['test', 'app/agent.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b[1-9]\d* passed/,
-    );
-    expect(run(['test', 'app/chat-files.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b[1-9]\d* passed/,
-    );
-    expect(run(['test', 'app/apps.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b[1-9]\d* passed/,
-    );
-    expect(run(['test', 'app/desk.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b[1-9]\d* passed/,
-    );
-    expect(run(['test', 'app/me.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b[1-9]\d* passed/,
-    );
-    expect(run(['test', 'app/instances.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b[1-9]\d* passed/,
-    );
-    expect(run(['test', 'app/standalone.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b[1-9]\d* passed/,
-    );
-    expect(run(['test', 'app/dev.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b[1-9]\d* passed/,
-    );
-    expect(run(['test', 'app/announcements.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b[1-9]\d* passed/,
-    );
-    expect(run(['test', 'app/language.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b[1-9]\d* passed/,
-    );
-    expect(run(['test', 'app/notifications.test.tsx'], root)).toMatch(
-      /^ok\n[\s\S]*\b[1-9]\d* passed/,
-    );
-  }, 480_000);
+  // Read from the directory: no file can be left out.
+  it.each(TESTS)(
+    'passes %s',
+    (file) => {
+      expect(run(['test', `app/${file}`], root)).toMatch(
+        /^ok\n[\s\S]*\b[1-9]\d* passed/,
+      );
+    },
+    240_000,
+  );
 });

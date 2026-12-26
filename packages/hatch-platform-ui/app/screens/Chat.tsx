@@ -5,7 +5,15 @@
  * mentions of Apps, the model and how long it thinks. It fills its pane (`ListDetailPage`'s
  * `detailScroll={false}`).
  */
-import { Image, View, computed, effect, platform, untracked } from 'nsh';
+import {
+  Image,
+  View,
+  computed,
+  effect,
+  platform,
+  signal,
+  untracked,
+} from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AskCard,
@@ -31,6 +39,7 @@ import {
   Text,
 } from '@hatch/ui';
 import type { Attachment, MentionOption } from '@hatch/ui';
+import { markdownAsCopied } from '@hatch/ui/surfaces';
 import type { AppTarget } from '../core/apps';
 import { MAX_MENTIONS } from '../core/mentions';
 import type { ChatItem, NoticeKind } from '../core/transcript';
@@ -40,8 +49,9 @@ import type { Handed } from '../host/handed';
 import { ready } from './chat-state';
 import { FileDropArea } from './chat-files';
 import type { ChatState, Upload } from './chat-state';
+import { ChatTexts } from './chat-text';
 import type { Ctx } from './context';
-import { chatErrorText } from './context';
+import { chatErrorText, randomId } from './context';
 import { openableLink } from '../core/links';
 import {
   ChatProblem,
@@ -50,7 +60,7 @@ import {
   PendingTray,
   RetryRow,
 } from './chat-parts';
-import { ChatSteps } from './chat-steps';
+import { ChatSteps, stepLine } from './chat-steps';
 
 function noticeText(notice: NoticeKind, detail: string | null): string {
   switch (notice) {
@@ -173,7 +183,7 @@ export function Chat(props: {
     })),
   );
 
-  const renderItem = (item: () => ChatItem) => {
+  const renderRow = (item: () => ChatItem) => {
     // A row keeps its kind; the props read `item()` as a reply streams.
     const kind = item().kind;
     if (kind === 'user') {
@@ -336,10 +346,43 @@ export function Chat(props: {
     );
   };
 
+  const { ChatText } = props.ctx.host;
+  /** What the rows' test ids start with, for a host that takes the text. */
+  const rows = `chat-${randomId()}`;
+  const renderItem = (item: () => ChatItem) =>
+    ChatText ? (
+      <View testID={`${rows}/${untracked(item).key}`} class="self-stretch">
+        {renderRow(item)}
+      </View>
+    ) : (
+      renderRow(item)
+    );
+  /** The message the host asked for. */
+  const reveal = signal<{ key: string; animated: false } | null>(null);
+  const appName = (appId: string) =>
+    (mentionApps.apps() ?? []).find(
+      (app) => app.id === appId && app.status !== 'archived',
+    )?.name ?? null;
+
   const conversation = () => (
     <>
+      {ChatText ? (
+        <ChatTexts
+          chat={chat}
+          rows={rows}
+          Host={ChatText}
+          words={{
+            reply: markdownAsCopied,
+            step: stepLine,
+            notice: ({ notice, detail }) => noticeText(notice, detail),
+            app: appName,
+          }}
+          onReveal={(key) => reveal.set({ key, animated: false })}
+        />
+      ) : null}
       <ChatThread
         label={t('chat.label')}
+        scrollTo={reveal()}
         items={chat.items()}
         getKey={(item) => item.key}
         renderItem={renderItem}

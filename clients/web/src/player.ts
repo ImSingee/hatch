@@ -9,11 +9,20 @@ export type NativeComponentView = {
   destroy?(): void;
 };
 
+/** What a component's factory gets. */
+export type ComponentContext = {
+  /** Reaches the UI's `on<Name>` of the component. */
+  emit(event: string, data?: unknown): void;
+};
+
 export type Player = {
   /** Sends the UI's `host.on` listeners an event; one sent before the UI
    * runs waits for it. */
   hostEvent(event: string, payload?: unknown): void;
-  registerComponent(name: string, factory: () => NativeComponentView): void;
+  registerComponent(
+    name: string,
+    factory: (context: ComponentContext) => NativeComponentView,
+  ): void;
 };
 
 /** What `createPlayer` takes as `host`. A throw or a rejection rejects the
