@@ -270,6 +270,32 @@ class ShellRootTest {
         assertEquals("app", back())
     }
 
+    /** Ended by a swipe of the bars, an exit or a link, no back of the user's is spent on it. */
+    @Test
+    fun theFirstBackAfterFullScreenIsTheEnginesAgain() = screen {
+        on { platform.want(true); other.want(true); app.want(true) }
+        fun ends(end: () -> Unit): String {
+            assertTrue(enter())
+            // As the platform UI does when it hears that it is covered.
+            on { platform.want(false); platform.want(true) }
+            on(end)
+            until { !root.isFullscreen(session) }
+            return back()
+        }
+        fun swipe() = root.getChildAt(root.childCount - 1).let { layer ->
+            for (visible in listOf(false, true)) {
+                layer.dispatchApplyWindowInsets(WindowInsets.Builder().setVisible(WindowInsets.Type.statusBars(), visible).build())
+            }
+        }
+
+        // An App with a page of its own to go back from asks anew as its view moves.
+        assertEquals("app", ends { root.exitFullscreen(); app.want(true) })
+        on { app.want(false); other.want(false) }
+        assertEquals("platform", ends { root.exitFullscreen() })
+        assertEquals("platform", ends(::swipe))
+        assertEquals("platform", back())
+    }
+
     @Test
     fun fullScreenEndsWithThePageItCameFrom() = screen {
         assertTrue(enter())
