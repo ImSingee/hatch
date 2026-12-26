@@ -152,6 +152,9 @@ public enum HostContract {
         case standalone
         /// The host shows Apps' items in the menu bar. A phone has none.
         case menuBar
+        /// A browser's host takes what an open chat says. An app's screen
+        /// needs none.
+        case chatText = "chat.text"
     }
 
     /// What started an engine. Only the host's own record of it decides
@@ -178,7 +181,7 @@ public enum HostContract {
                 (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.notificationsDeleted, .picker),
                 (.theme, .picker),
                 (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker),
-                (.consents, .picker), (.standalone, .picker), (.menuBar, .picker):
+                (.consents, .picker), (.standalone, .picker), (.menuBar, .picker), (.chatText, .picker):
                 return false
             default: return true
             }

@@ -103,6 +103,13 @@ export function splitText(
   let left = solid(whole.slice(0, offset)).length;
   let at = 0;
   for (; left > 0; at += 1) if (!/\s/.test(text[at]!)) left -= 1;
+  // The white space before the offset, as of an indented line. The lines'
+  // ends are not in the row.
+  for (const space of /\s*$/.exec(whole.slice(0, offset))![0]) {
+    while (space !== '\n' && text[at] === '\n') at += 1;
+    if (text[at] !== space) break;
+    at += 1;
+  }
   return { before: text.slice(0, at), after: text.slice(at) };
 }
 

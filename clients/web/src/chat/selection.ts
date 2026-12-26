@@ -20,6 +20,12 @@ type End = { key: string; offset: number; before: string; after: string };
 const NAME = 'hatch-chat';
 const ON = 'hatch-chat-selection';
 
+const MOVES = /^(?:Arrow(?:Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/;
+
+/** Without the empty lines around it; a line keeps its white space. */
+const lines = (text: string) =>
+  text.replace(/^(?:[^\S\n]*\n)+/, '').replace(/(?:\n[^\S\n]*)+$/, '');
+
 const inField = () =>
   document.activeElement?.matches('input, textarea, [contenteditable]') ??
   false;
@@ -108,6 +114,10 @@ export function createSelecting(
   let all = false;
   /** The pointer, while its button is down. */
   let held: { x: number; y: number } | null = null;
+  /** The last key was one that moves a caret. */
+  let moved = false;
+  /** The browser's own selection is not drawn. */
+  let hiding = false;
 
   /** The ends in reading order, once they lie in two messages. */
   function span() {
@@ -130,8 +140,8 @@ export function createSelecting(
         ? between(0, now.last + 1)
         : [now.from.after, ...between(now.first + 1, now.last), now.to.before]
     )
-      .map((part) => part.trim())
-      .filter(Boolean)
+      .map(lines)
+      .filter((part) => part.trim())
       .join('\n\n');
   }
 
@@ -139,6 +149,35 @@ export function createSelecting(
     for (const range of mine) painted.delete(range);
     mine.clear();
   };
+  const hide = (value: boolean) => {
+    if (hiding !== value) document.documentElement.classList.toggle(ON, value);
+    hiding = value;
+  };
+
+  /** Has the browser's own select what is painted. */
+  function handOver() {
+    const now = span();
+    const ranges = [...mine].sort((a, b) =>
+      a.compareBoundaryPoints(Range.START_TO_START, b),
+    );
+    const first = ranges[0];
+    const last = ranges.at(-1);
+    if (!now || !first || !last) return false;
+    const from = [first.startContainer, first.startOffset] as const;
+    const to = [last.endContainer, last.endOffset] as const;
+    getSelection()?.setBaseAndExtent(
+      ...(now.from === anchor
+        ? ([...from, ...to] as const)
+        : ([...to, ...from] as const)),
+    );
+    return true;
+  }
+
+  function leave() {
+    focus = null;
+    all = false;
+    changed();
+  }
 
   const listeners = new AbortController();
   const on = <K extends keyof WindowEventMap>(
@@ -189,6 +228,9 @@ export function createSelecting(
   on('pointerup', release);
   on('pointercancel', release);
   on('keydown', (event) => {
+    moved = MOVES.test(event.key) && !inField();
+    // The browser moves the end of its own, and that is the selection then.
+    if (moved && event.shiftKey && !held && handOver()) leave();
     if (!(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey)
       return;
     const order = rows.order();
@@ -201,21 +243,22 @@ export function createSelecting(
     all = true;
     changed();
   });
+  // A caret the keys move (caret browsing) ends a selection. One whose row
+  // left the page is in no text.
+  document.addEventListener(
+    'selectionchange',
+    () => {
+      const own = getSelection();
+      if (moved && !held && own?.isCollapsed && own.anchorNode instanceof Text)
+        leave();
+    },
+    { signal: listeners.signal },
+  );
   // The browser's menu offers Copy only for a selection of its own.
-  on('contextmenu', () => {
-    if (!span() || !mine.size) return;
-    const ranges = [...mine].sort((a, b) =>
-      a.compareBoundaryPoints(Range.START_TO_START, b),
-    );
-    const first = ranges[0]!;
-    const last = ranges.at(-1)!;
-    getSelection()?.setBaseAndExtent(
-      first.startContainer,
-      first.startOffset,
-      last.endContainer,
-      last.endOffset,
-    );
-  });
+  on('contextmenu', () => void handOver());
+  // A field shows what is selected in it.
+  on('focusin', changed);
+  on('focusout', changed);
   on('copy', (event) => {
     const value = inField() || !rows.shown().size ? null : text();
     if (value === null || !event.clipboardData) return;
@@ -227,9 +270,9 @@ export function createSelecting(
   function paint(shown: Map<string, HTMLElement>) {
     if (held) focus = endAt(rows, shown, held.x, held.y) ?? focus;
     const now = span();
-    if (!now && !mine.size) return;
+    if (!now && !mine.size && !hiding) return;
     clear();
-    document.documentElement.classList.toggle(ON, now !== null);
+    hide(now !== null && shown.size > 0 && !inField());
     if (!now) return;
     for (const [key, row] of shown) {
       const at = rows.indexOf(key) ?? -1;
@@ -249,7 +292,7 @@ export function createSelecting(
     paint,
     end() {
       listeners.abort();
-      if (mine.size) document.documentElement.classList.remove(ON);
+      hide(false);
       clear();
     },
   };

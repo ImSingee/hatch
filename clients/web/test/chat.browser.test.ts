@@ -78,6 +78,10 @@ function copied(): string | null {
     : null;
 }
 
+/** Whether the browser's own selection is not drawn. */
+const hidden = () =>
+  document.documentElement.classList.contains('hatch-chat-selection');
+
 function selectAll() {
   const event = new KeyboardEvent('keydown', {
     key: 'a',
@@ -235,6 +239,84 @@ test('select all takes the chat after a press in it, and a field its own', async
   field.focus();
   expect(copied()).toBeNull();
   expect(selectAll()).toBe(false);
+});
+
+test('a copy keeps the white space of what is selected', async () => {
+  const code = '    if (a)\n      b();';
+  view.setProp('texts', { ...TEXTS, m11: code, m12: '\n' });
+  const [first, blank] = [rowOf('m11'), rowOf('m12')];
+  for (const [span, text] of [
+    [first, code],
+    [blank, '\n'],
+  ] as const) {
+    span.textContent = text;
+    span.style.whiteSpace = 'pre';
+  }
+  await frame();
+  mouse('pointerdown', 'm13', 'end');
+  mouse('pointermove', 'm11');
+  mouse('pointerup', 'm11');
+  // A message without text leaves no gap.
+  expect(copied()).toBe(`${code}\n\n${TEXTS.m13}`);
+});
+
+test('a selection the keyboard changes is the browser’s again', async () => {
+  const drag = async () => {
+    mouse('pointerdown', 'm11');
+    getSelection()!.setBaseAndExtent(
+      rowOf('m11').firstChild!,
+      0,
+      rowOf('m13').firstChild!,
+      4,
+    );
+    mouse('pointermove', 'm13', 'end');
+    mouse('pointerup', 'm13', 'end');
+    await frame();
+    expect(copied()).not.toBeNull();
+  };
+  const press = async (key: string, more: KeyboardEventInit = {}) => {
+    document.body.dispatchEvent(
+      new KeyboardEvent('keydown', { key, bubbles: true, ...more }),
+    );
+    await frame();
+  };
+  await drag();
+  // The keys of a copy, and a move that changes nothing.
+  await press('Control', { ctrlKey: true });
+  await press('c', { ctrlKey: true });
+  await press('ArrowUp');
+  expect(copied()).not.toBeNull();
+
+  getSelection()!.removeAllRanges();
+  await press('ArrowRight', { shiftKey: true });
+  // What was painted is the browser's to change.
+  expect(copied()).toBeNull();
+  expect(hidden()).toBe(false);
+  expect(getSelection()!.toString()).toContain(TEXTS.m12);
+  expect(rowOf('m13').contains(getSelection()!.focusNode)).toBe(true);
+
+  await drag();
+  await press('ArrowRight');
+  getSelection()!.collapseToEnd();
+  await vi.waitFor(() => expect(copied()).toBeNull());
+  expect(CSS.highlights.get('hatch-chat')!.size).toBe(0);
+});
+
+test('the browser’s own selections are seen while the chat is not', async () => {
+  mouse('pointerdown', 'm11');
+  expect(selectAll()).toBe(true);
+  await frame();
+  expect(hidden()).toBe(true);
+  list.style.visibility = 'hidden';
+  await vi.waitFor(() => expect(hidden()).toBe(false));
+  list.style.visibility = '';
+  await vi.waitFor(() => expect(hidden()).toBe(true));
+  field.focus();
+  await vi.waitFor(() => expect(hidden()).toBe(false));
+  field.blur();
+  await vi.waitFor(() => expect(hidden()).toBe(true));
+  view.destroy?.();
+  expect(hidden()).toBe(false);
 });
 
 test('a press on something over the messages starts no selection', async () => {
