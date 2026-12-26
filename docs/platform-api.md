@@ -159,11 +159,15 @@ must match live Run/session/Runner bindings, running/blocked status, lease and
 expiry. They are not Better Auth account sessions or fleet credentials.
 Internal fleet HTTP/WS remains separate.
 
-Browser requests are same-origin only at canonical `APP_URL`. Foreign Origins
-and Cookie-only `Sec-Fetch-Site: cross-site` requests are denied. No permissive
-CORS headers/preflight are added. Interactive methods preserve the existing
-session origin policy: canonical `APP_URL` or the current trusted Tailscale
-origin, and no `Sec-Fetch-Site: cross-site` request even with an explicit token.
+Browser requests are accepted from the instance's own origins, the ones its
+sign-in trusts: canonical `APP_URL` and the HTTPS origin of the currently
+connected Tailscale node. Both come from the server's configuration, never from
+the request's `Host` or forwarding headers. A request with any other `Origin` is
+denied, whatever its credential, and so is a Cookie-only
+`Sec-Fetch-Site: cross-site` request, also between the two own origins. No
+permissive CORS headers/preflight are added. Interactive methods also deny
+`Sec-Fetch-Site: cross-site` with an explicit token. Clients that are not
+browsers send no `Origin` and are unaffected.
 Ordinary request messages are capped at 16 KiB;
 build package uploads at 256 MiB (the package itself at 200 MiB). In Protobuf
 JSON the package is base64, a third larger, so a JSON client can upload
