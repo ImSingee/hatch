@@ -47,7 +47,8 @@ if (await native.supports('alarm')) {
   characters. An iPhone shows about 45 with the App's name, so begin with
   what matters. It shows on the lock screen, so put nothing private in it.
 - At most 20 alarms per App. For a longer schedule set the next few, and more
-  when the App opens.
+  when the App opens. One that still rings counts, though `alarms.list()` no
+  longer has it.
 - Alarms belong to one phone. To have one on each, the App sets it on each.
 
 ## Asking the user
