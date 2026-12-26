@@ -33,6 +33,12 @@ const definitions: readonly CliCommandDefinition[] = [
       'Show the source revision the connected platform server was built from (the full commit SHA and its commit time, or null for each when the build recorded none) and its dedicated Builders: builder.configured says whether the platform accepts Builder builds, and builder.builders lists each Builder heard from in the last day (id, concurrency, running builds, lastSeenAt, online). Without a configured, online Builder, deploy with hatch app deploy --local. Unlike version, this asks the server, so it needs a credential.',
   },
   {
+    path: ['server', 'agent-runner'],
+    usage: 'server agent-runner',
+    description:
+      "Read-only. Show the Agent Runners connected to the platform and the Agent runs in progress, as Settings → Agent runner does. state is offline without a connected Runner (chats then wait), attention when a run's lease is expired or missing (the platform interrupts that run), else connected. runners lists each Runner (id, protocolVersion, activeRuns, connectedAt, lastSeenAt); activeRuns lists the runs newest first (runId, sessionId, sessionTitle, status running or blocked, runnerId or null while it waits for a Runner, runnerConnected, lease live|expired|missing, startedAt); blockedRuns and staleLeases count them. heartbeatIntervalMs and leaseTtlMs are the limits in force.",
+  },
+  {
     path: ['server', 'platform-ui'],
     usage: 'server platform-ui [--out <path|-> [--force]] [--json]',
     description:
@@ -52,6 +58,49 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['auth', 'logout'],
     usage: 'auth logout [--local-only]',
     description: 'Revoke and remove the selected local login credential.',
+  },
+  {
+    path: ['account', 'avatar', 'get'],
+    usage: 'account avatar get',
+    description:
+      "Show the caller's avatar: key, authenticated image path and sizes (append &size=<n> to the path); key and path are null while initials are shown. With a Run credential, the avatar of the user who sent the run's prompt; the same holds for every account command.",
+  },
+  {
+    path: ['account', 'avatar', 'set'],
+    usage: 'account avatar set --file <path|->',
+    description:
+      "Replace the caller's avatar with a PNG, JPEG or WebP image of at most 4 MB (- reads stdin). The platform crops it to a centred square, re-encodes it and deletes the previous one. Prints the new avatar.",
+  },
+  {
+    path: ['account', 'avatar', 'clear'],
+    usage: 'account avatar clear',
+    description:
+      "Delete the caller's avatar, so initials are shown. Succeeds when there is none.",
+  },
+  {
+    path: ['account', 'session', 'list'],
+    usage: 'account session list [--limit <1-100>] [--cursor <cursor>]',
+    description:
+      'List the active login sessions of the caller (browsers, Hatch apps and CLIs that signed in), newest first: id, createdAt, updatedAt, expiresAt, ipAddress, userAgent and current. Session tokens are never printed. current marks the session this command signs in with; none is current with an API key or a Run credential. API keys are not sessions and are not listed. Without --limit every session is printed; with it, pass the printed nextCursor as --cursor (null on the last page). These are not Agent chats: see agent session list.',
+  },
+  {
+    path: ['account', 'session', 'revoke'],
+    usage: 'account session revoke <session-id> --yes',
+    description:
+      "Sign out one of the caller's login sessions: that browser, app or CLI must sign in again. Prints {id, revoked}; revoked is false when the caller has no active session with that id, so repeating it is harmless. The session this command signs in with is refused with LOGIN_SESSION_CURRENT (exit 6): use auth logout. With an API key or a Run credential any session of the user can be signed out, also the browser they are using.",
+  },
+  {
+    path: ['homepage', 'get'],
+    usage: 'homepage get',
+    description:
+      "Show the page the platform opens on for the caller: target ({kind: page, page}, {kind: dashboard, dashboardId} or {kind: app, appId, entryHash}), available (false when that dashboard or App page no longer exists; the platform then opens the default dashboard and keeps the choice), path (the platform path it opens now) and apps (the Apps with a page, which can be a homepage). With a Run credential, the homepage of the user who sent the run's prompt.",
+  },
+  {
+    path: ['homepage', 'set'],
+    usage:
+      'homepage set (--page dashboard|agent|apps|dashboards|executions|settings | --dashboard <id> | --app <id-or-slug> [--entry <hash-route>])',
+    description:
+      'Replace the page the platform opens on for the caller; exactly one of --page, --dashboard and --app is required. --page dashboard is the default dashboard, the choice a new user has. --entry opens a page inside the App (its hash route, for example /inbox); without it the App opens on its first page, also when an entry was set before. Prints the saved homepage. An unknown App is NOT_FOUND (exit 5); an unknown dashboard, or an App whose live deployment has no page, HOMEPAGE_UNAVAILABLE (exit 6).',
   },
   {
     path: ['app', 'list'],
@@ -152,6 +201,12 @@ const definitions: readonly CliCommandDefinition[] = [
       'app deployments logs <id-or-slug> <deployment-id> [--after <seq>] [--follow] [--timeout <seconds>] [--json]',
     description:
       'Print the build and release log after line --after (default 0). --follow streams new lines to stderr until the deployment finishes, reconnecting as needed, then prints the deployment; --timeout (default 1800s with --follow) expiring exits 7 with deployment_in_progress, or with deployment_log_incomplete when the deployment finished but the rest of its log did not arrive (or could no longer be read). Both carry afterSeq (the --after to resume from) in the error details; deployment_log_incomplete also carries the finished deployment (and, when reading failed, the failing error code as cause), and deployment_in_progress the deployment only when one was read (otherwise deployment is null). Without --follow, --json prints {deployment, lines:[{seq,stream,text,at}]} (stream is build or platform). With --follow the lines go to stderr as text and --json prints only the final deployment object, the same DTO as deployments get.',
+  },
+  {
+    path: ['app', 'deployments', 'build-log'],
+    usage: 'app deployments build-log <id-or-slug> <deployment-id> [--json]',
+    description:
+      'Print the build log stored with a version in the history app get --json lists (deployments[].id), with its version, status and error; log is null when none was stored. It is the only log of a version released before deployments had a record of their own, which app deployments logs answers with NOT_FOUND; for newer ones logs has more (release steps, line numbers, --follow). Deployments that never became a version have no build-log.',
   },
   {
     path: ['app', 'deployments', 'cancel'],
@@ -272,9 +327,9 @@ const definitions: readonly CliCommandDefinition[] = [
   {
     path: ['app', 'task', 'runs'],
     usage:
-      'app task runs <id-or-slug> [--task <name>] [--status <queued|running|succeeded|failed|canceled>] [--limit <1-200>] [--cursor <run-id>] [--json]',
+      'app task runs (<id-or-slug> [--task <name>] | --all) [--status <queued|running|succeeded|failed|canceled>] [--limit <1-200>] [--cursor <run-id>] [--json]',
     description:
-      'List task runs newest first, 50 per page by default; pass the printed nextCursor as --cursor for the next page (null on the last). Each run carries id, task, trigger (manual, cron, webhook or app), cron name, status, version, error, timestamps, duration and step count.',
+      'List task runs of one App, or with --all of every App (each run then also carries appId, appSlug and appName), newest first, 50 per page by default; pass the printed nextCursor as --cursor for the next page (null on the last). Each run carries id, task, trigger (manual, cron, webhook or app), cron name, status, version, error, timestamps, duration and step count.',
   },
   {
     path: ['app', 'task', 'get-run'],
@@ -1130,6 +1185,10 @@ export const commandDefinitions = definitions.map((definition) => ({
 export const commandGroups: Readonly<Record<string, string>> = {
   auth: 'Sign in, inspect the current credential and sign out.',
   server: 'Inspect the connected platform server.',
+  account: 'Manage your avatar and your login sessions.',
+  'account avatar': 'Show, set or clear your avatar.',
+  'account session': 'List your login sessions and sign one out.',
+  homepage: 'Show or change the page the platform opens on.',
   app: 'Create, sync, deploy and operate Apps.',
   'app invoke': 'Call a deployed App backend or webhook.',
   'app backend': 'Inspect and control App backend processes.',

@@ -129,6 +129,16 @@ const definitions = {
     409,
     "The App's home-screen page is off.",
   ],
+  HOMEPAGE_UNAVAILABLE: [
+    Code.FailedPrecondition,
+    409,
+    'This homepage is no longer available. Choose another page.',
+  ],
+  LOGIN_SESSION_CURRENT: [
+    Code.FailedPrecondition,
+    409,
+    'The current session cannot be signed out here.',
+  ],
   DEVICE_NOT_REGISTERED: [
     Code.FailedPrecondition,
     409,
@@ -165,6 +175,8 @@ const DOMAIN_CODES = {
   'nativeGrants.notDeclared': 'NATIVE_CAPABILITY_NOT_DECLARED',
   'nativeGrants.paramsNotDeclared': 'NATIVE_CAPABILITY_PARAMS_NOT_DECLARED',
   'appShortcut.off': 'APP_SHORTCUT_OFF',
+  'homepage.unavailable': 'HOMEPAGE_UNAVAILABLE',
+  'account.currentSessionRevoke': 'LOGIN_SESSION_CURRENT',
   DEVICE_NOT_REGISTERED: 'DEVICE_NOT_REGISTERED',
   GLANCE_ACTIVITY_ENDED: 'LIVE_ACTIVITY_ENDED',
 } as const satisfies Record<string, PublicErrorCode>;

@@ -142,6 +142,7 @@ hatch app deploy --directory ./notes-copy --local --json
 hatch app deployments list <id-or-slug> --json
 hatch app deployments queue --json
 hatch app deployments logs <id-or-slug> <deployment-id> --follow
+hatch app deployments build-log <id-or-slug> <deployment-id>
 hatch app deployments cancel <id-or-slug> <deployment-id> --yes --json
 hatch app rollback <id-or-slug> --version 1 --json
 hatch app rename <id-or-slug> --slug <new-slug> --json
@@ -262,6 +263,13 @@ is rejected with `workspace_instance_mismatch`.
   `--yes` because it cannot be undone. A newer deployment supersedes older ones still waiting for their
   build, and an older build that finishes after a newer release is never
   released.
+  `app deployments build-log <id> <deployment-id>` prints the build log stored
+  with a version of the history `app get --json` lists (`deployments[].id`):
+  `{deploymentId, version, status, error, log}`, `log` being `null` when none
+  was stored. Versions released before deployments had a record of their own
+  have only this log (`logs` answers `NOT_FOUND` for them); for newer ones
+  `logs` also has the release steps. An id that is no version of the App
+  exits 5 with `NOT_FOUND`.
 - **Rollback:** synchronous API call with a real release version; display the
   returned compatibility object and App `dataSchemaMismatch`. Data schema and
   contents are forward-only; rollback does not undo a destructive migration.
@@ -608,6 +616,7 @@ hatch app task list <id-or-slug> --json
 hatch app task run <id-or-slug> <task> --input '{"repo":"a/b"}' --wait --json
 hatch app task run <id-or-slug> <task> --file ./input.json --json
 hatch app task runs <id-or-slug> --task <task> --status failed --limit 50 --cursor '<nextCursor>' --json
+hatch app task runs --all --status running --json
 hatch app task get-run <id-or-slug> <run-id> --json
 hatch app task cancel <id-or-slug> <run-id> --json
 hatch app task rotate-webhook-secret <id-or-slug> --json
@@ -628,7 +637,10 @@ A run that did not succeed exits 6 with `task_run_failed` or
 carries the full run in `error.details.run`.
 `--timeout` defaults to 600 seconds with `--wait` (60 otherwise); when it
 expires the command exits 7 with `timeout` and the run keeps going. A full
-queue answers `TOO_MANY_REQUESTS` (exit 2). `get-run` prints steps, log,
+queue answers `TOO_MANY_REQUESTS` (exit 2). `runs --all` lists the runs of
+every App, as the Web Executions page does: each run also has `appId`,
+`appSlug` and `appName`. It takes `--status`, `--limit` and `--cursor`, but no
+App and no `--task`. `get-run` prints steps, log,
 input, output and the queue position of a queued run. `cancel` is idempotent
 and prints `canceled: false` with the final status for a finished run.
 `rotate-webhook-secret` replaces the App's shared webhook secret, which the
@@ -1392,6 +1404,73 @@ it back with `hatch preferences get`. Platform errors: `CONFLICT` (6) for a Run 
 whose run has no recorded user (created before preferences, or the user was
 deleted).
 
+## Homepage
+
+```sh
+hatch homepage get --json
+hatch homepage set --page agent
+hatch homepage set --dashboard <dashboard-id>
+hatch homepage set --app my-app --entry /inbox
+```
+
+`homepage` reads and replaces the page the platform opens on for the caller
+(Web Settings → Homepage; with a Run credential, for the user who sent the
+prompt the run answers). Both print `target`, `available` and `path`:
+
+- `target` is `{kind: "page", page}`, `{kind: "dashboard", dashboardId}` or
+  `{kind: "app", appId, entryHash}`. Until something is saved it is the page
+  `dashboard`, the default dashboard.
+- `available` is false when that dashboard is gone or the App's live
+  deployment has no page. The platform then opens the default dashboard and
+  keeps the choice.
+- `path` is the platform path it opens now.
+
+`get` also prints `apps`, the Apps that can be a homepage. `set` takes exactly
+one of `--page` (`dashboard`, `agent`, `apps`, `dashboards`, `executions`,
+`settings`), `--dashboard` and `--app` (an id or a current slug), and replaces
+the whole choice: `--app` without `--entry` opens the App's first page, also
+when an entry was set before.
+
+Local rejections exit 2 with `invalid_arguments` (none or several targets, an
+unknown page, `--entry` without `--app` or longer than 512 characters, a
+positional argument). Platform errors: `NOT_FOUND` (5) for an unknown App,
+`HOMEPAGE_UNAVAILABLE` (6) for an unknown dashboard or an App without a page,
+and `CONFLICT` (6) for a Run credential whose run has no recorded user.
+
+## Account
+
+```sh
+hatch account avatar get --json
+hatch account avatar set --file me.png
+hatch account avatar clear
+hatch account session list --limit 20 --json
+hatch account session revoke <session-id> --yes
+```
+
+These act on the caller's own account (with a Run credential, on the account
+of the user who sent the prompt the run answers).
+
+`avatar` prints `key`, the authenticated image `path` and its `sizes`; `key`
+and `path` are `null` while initials are shown. `avatar set` takes a PNG, JPEG
+or WebP file of at most 4 MB, sides 64 to 4096 px (`-` reads stdin); the
+platform crops to a centred square, re-encodes and deletes the previous one.
+
+`session list` prints the active login sessions: every browser, Hatch app and
+CLI the user signed in with. Each has `id`, `createdAt`, `updatedAt`,
+`expiresAt`, `ipAddress`, `userAgent` and `current`; tokens are never printed.
+API keys are not sessions. Agent chats are listed by `agent session list`.
+`session revoke` signs one out and prints `{id, revoked}`; `revoked` is false
+when the caller has no active session with that id. The session the command
+itself signs in with is refused (`LOGIN_SESSION_CURRENT`, 6): use
+`hatch auth logout`. An API key or a Run is no session, so with one of those
+`current` is false everywhere and every session can be signed out.
+
+Local rejections exit 2: `invalid_arguments` (a missing `--file`, `--yes` or
+session id, a bad `--limit` or `--cursor`), `invalid_input` (not an image) and
+`input_too_large`. Platform errors: `BAD_REQUEST` (2) for an image that cannot
+be decoded or has unusable sides, and `CONFLICT` (6) for a Run credential
+whose run has no recorded user.
+
 ## Server info
 
 ```sh
@@ -1415,6 +1494,23 @@ deploy with `--local`.
 
 Local rejections exit 2: `invalid_arguments` (a missing or unknown operation,
 an unknown flag or a positional argument).
+
+### Agent Runner status
+
+```sh
+hatch server agent-runner --json
+```
+
+`server agent-runner` prints what Web Settings → Agent runner shows. `state`
+is `offline` without a connected Runner, `attention` when an active run's
+lease is expired or missing (the platform interrupts that run), and
+`connected` otherwise. `runners` lists the connected Runners (`id`,
+`protocolVersion`, `activeRuns`, `connectedAt`, `lastSeenAt`), and
+`activeRuns` the Agent runs in progress, newest first: `runId`, `sessionId`,
+`sessionTitle`, `status` (`running` or `blocked`), `runnerId` (`null` while the
+run waits for a Runner), `runnerConnected`, `lease` (`live`, `expired` or
+`missing`) and `startedAt`. `blockedRuns` and `staleLeases` count them;
+`heartbeatIntervalMs` and `leaseTtlMs` are the limits in force.
 
 ### Platform UI package
 

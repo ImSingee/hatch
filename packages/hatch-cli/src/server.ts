@@ -16,6 +16,7 @@ import { exists, writeWhole } from './native-package';
 
 export type ServerCommand =
   | { kind: 'info' }
+  | { kind: 'agent-runner' }
   /** `out`: where to write the package (`-` for stdout); without it only
    * the description is fetched. */
   | { kind: 'platform-ui'; out: string | undefined; force: boolean };
@@ -26,11 +27,11 @@ export function parseServerCommand(
   offset: number,
 ): { command: ServerCommand; flags: Flags } {
   const operation = args[offset + 1];
-  if (operation === 'info') {
+  if (operation === 'info' || operation === 'agent-runner') {
     const { flags, positionals } = parseCommandArgs(args, offset, 2, {});
     if (positionals.length)
       throw invalid('This command takes no positional arguments.');
-    return { command: { kind: 'info' }, flags };
+    return { command: { kind: operation }, flags };
   }
   if (operation === 'platform-ui') {
     const { flags, positionals } = parseCommandArgs(args, offset, 2, {
@@ -58,7 +59,9 @@ export function parseServerCommand(
       flags,
     };
   }
-  throw invalid('Use hatch server info or hatch server platform-ui.');
+  throw invalid(
+    'Use hatch server info, hatch server agent-runner or hatch server platform-ui.',
+  );
 }
 
 export function platformUiText(view: PlatformUiPackageView): string {
@@ -81,6 +84,11 @@ export async function runServer(
   if (command.kind === 'info') {
     const client = await openClient(flags, signal);
     printResult(await client.server.info(), flags);
+    return;
+  }
+  if (command.kind === 'agent-runner') {
+    const client = await openClient(flags, signal);
+    printResult(await client.server.agentRunner(), flags);
     return;
   }
   const target =

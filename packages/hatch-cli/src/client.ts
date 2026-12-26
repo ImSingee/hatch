@@ -48,6 +48,10 @@ import {
   AgentService,
   type AgentSessionSummary,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/agent_pb';
+import {
+  AccountService,
+  type Avatar,
+} from '../../hatch-platform-api/gen/hatch/platform/v1/account_pb';
 import { AuthService } from '../../hatch-platform-api/gen/hatch/platform/v1/auth_pb';
 import {
   ImageService,
@@ -91,7 +95,10 @@ import {
   type WidgetLayout,
   type WidgetSize,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/dashboard_pb';
-import { PreferenceService } from '../../hatch-platform-api/gen/hatch/platform/v1/preference_pb';
+import {
+  PreferenceService,
+  type Homepage,
+} from '../../hatch-platform-api/gen/hatch/platform/v1/preference_pb';
 import {
   type AppDeployment,
   type AppIcon,
@@ -107,6 +114,7 @@ import {
 import { type File } from '../../hatch-platform-api/gen/hatch/platform/v1/file_pb';
 import type { AuthStatus } from '../../hatch-platform-api/auth';
 import type { Profile } from './config';
+import type { HomepageTargetInput } from './homepage';
 import { CliError, fetchFailure } from './error';
 
 export function credentialHeaders(credential: Profile): Record<string, string> {
@@ -652,6 +660,38 @@ function taskRunSummaryView(run: AppTaskRunSummary) {
 }
 export type AppTaskRunSummaryView = ReturnType<typeof taskRunSummaryView>;
 
+/** The saved homepage and where it leads now. */
+function homepageView(value: Homepage | undefined) {
+  const { target: message, available, path } = required(value);
+  const target = required(message).target;
+  return {
+    target:
+      target.case === 'page'
+        ? { kind: 'page' as const, page: target.value }
+        : target.case === 'dashboardId'
+          ? { kind: 'dashboard' as const, dashboardId: target.value }
+          : target.case === 'app'
+            ? {
+                kind: 'app' as const,
+                appId: target.value.appId,
+                entryHash: target.value.entryHash ?? null,
+              }
+            : // A kind a newer platform added.
+              { kind: 'unknown' as const },
+    available,
+    path,
+  };
+}
+
+const avatarView = (value: Avatar | undefined) => {
+  const avatar = required(value);
+  return {
+    key: avatar.key ?? null,
+    path: avatar.path ?? null,
+    sizes: avatar.sizes,
+  };
+};
+
 function taskRunStepView(step: AppTaskRunStep) {
   return {
     seq: step.seq,
@@ -1077,6 +1117,7 @@ export function cliClient(transport: Transport) {
     };
   }
   const auth = createClient(AuthService, transport);
+  const account = createClient(AccountService, transport);
   const sdk = createClient(SdkService, transport);
   const images = createClient(ImageService, transport);
   const themes = createClient(ThemeService, transport);
@@ -1393,6 +1434,35 @@ export function cliClient(transport: Transport) {
         const result = await servers.getServerInfo({});
         return serverInfo(result.server, result.builder);
       },
+      /** The connected Agent Runners and the Agent runs in progress. */
+      agentRunner: async () => {
+        const status = await servers.getAgentRunnerStatus({});
+        return {
+          generatedAt: status.generatedAt,
+          state: status.state,
+          blockedRuns: status.blockedRuns,
+          staleLeases: status.staleLeases,
+          heartbeatIntervalMs: status.heartbeatIntervalMs,
+          leaseTtlMs: status.leaseTtlMs,
+          runners: status.runners.map((runner) => ({
+            id: runner.id,
+            protocolVersion: runner.protocolVersion,
+            activeRuns: runner.activeRuns,
+            connectedAt: runner.connectedAt,
+            lastSeenAt: runner.lastSeenAt,
+          })),
+          activeRuns: status.activeRuns.map((run) => ({
+            runId: run.runId,
+            sessionId: run.sessionId,
+            sessionTitle: run.sessionTitle,
+            status: run.status,
+            runnerId: run.runnerId ?? null,
+            runnerConnected: run.runnerConnected,
+            lease: run.lease,
+            startedAt: run.startedAt,
+          })),
+        };
+      },
       /**
        * The platform UI package the instance serves: its description and,
        * unless `descriptionOnly`, its bytes.
@@ -1522,6 +1592,59 @@ export function cliClient(transport: Transport) {
         });
         return { dashboardId: result.id, pinned: result.pinned };
       },
+    },
+    account: {
+      avatar: {
+        get: async () => avatarView((await account.getAvatar({})).avatar),
+        set: async (input: { image: Uint8Array }) =>
+          avatarView((await account.setAvatar(input)).avatar),
+        clear: async () => avatarView((await account.clearAvatar({})).avatar),
+      },
+      sessions: {
+        list: async (page: { limit: number; cursor?: string }) => {
+          const result = await account.listLoginSessions(page);
+          return {
+            sessions: result.sessions.map((session) => ({
+              id: session.id,
+              createdAt: session.createdAt,
+              updatedAt: session.updatedAt,
+              expiresAt: session.expiresAt,
+              ipAddress: session.ipAddress ?? null,
+              userAgent: session.userAgent ?? null,
+              current: session.current,
+            })),
+            nextCursor: result.nextCursor ?? null,
+          };
+        },
+        revoke: async (input: { sessionId: string }) => ({
+          id: input.sessionId,
+          revoked: (await account.revokeLoginSession(input)).revoked,
+        }),
+      },
+    },
+    homepage: {
+      get: async () => {
+        const result = await preferences.getHomepage({});
+        return {
+          ...homepageView(result.homepage),
+          apps: result.apps.map(({ id, name }) => ({ id, name })),
+        };
+      },
+      set: async (input: HomepageTargetInput) =>
+        homepageView(
+          (
+            await preferences.setHomepage({
+              target: {
+                target:
+                  'page' in input
+                    ? { case: 'page', value: input.page }
+                    : 'dashboardId' in input
+                      ? { case: 'dashboardId', value: input.dashboardId }
+                      : { case: 'app', value: input },
+              },
+            })
+          ).homepage,
+        ),
     },
     preferences: {
       // One DTO for all of the caller's preferences, from every service.
@@ -1835,6 +1958,17 @@ export function cliClient(transport: Transport) {
         rollback: apps.rollbackApp,
       }),
       deployments: {
+        /** The log stored with a released version; null when none was. */
+        buildLog: async (input: { id: string; deploymentId: string }) => {
+          const result = await apps.getAppReleaseBuildLog(input);
+          return {
+            deploymentId: result.deploymentId,
+            version: result.version,
+            status: result.status,
+            error: result.error ?? null,
+            log: result.log ?? null,
+          };
+        },
         create: async (input: {
           id: string;
           message: string;
@@ -1992,6 +2126,22 @@ export function cliClient(transport: Transport) {
           const result = await apps.listAppTaskRuns(input);
           return {
             runs: result.runs.map(taskRunSummaryView),
+            nextCursor: result.nextCursor ?? null,
+          };
+        },
+        allRuns: async (input: {
+          status?: string;
+          limit?: number;
+          cursor?: string;
+        }) => {
+          const result = await apps.listTaskRuns(input);
+          return {
+            runs: result.runs.map((entry) => ({
+              appId: entry.appId,
+              appSlug: entry.appSlug,
+              appName: entry.appName,
+              ...taskRunSummaryView(required(entry.run)),
+            })),
             nextCursor: result.nextCursor ?? null,
           };
         },

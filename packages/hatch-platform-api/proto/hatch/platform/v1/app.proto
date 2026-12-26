@@ -25,6 +25,10 @@ service AppService {
   // Every unfinished deployment of every App, oldest first: the Builder
   // queue, builds in progress, local builds awaiting their package and
   // releases. Cancel one with CancelAppDeployment.
+  // The build log stored with a released version. Unlike
+  // WatchAppDeploymentLogs it also answers for versions released before
+  // deployments were requests of their own.
+  rpc GetAppReleaseBuildLog(GetAppReleaseBuildLogRequest) returns (GetAppReleaseBuildLogResponse);
   rpc ListDeploymentQueue(ListDeploymentQueueRequest) returns (ListDeploymentQueueResponse);
   // Cancel a deployment that has not started verifying its build package.
   rpc CancelAppDeployment(CancelAppDeploymentRequest) returns (CancelAppDeploymentResponse);
@@ -95,6 +99,8 @@ service AppService {
   // failed run and returned with status "failed".
   rpc RunAppTask(RunAppTaskRequest) returns (RunAppTaskResponse);
   rpc ListAppTaskRuns(ListAppTaskRunsRequest) returns (ListAppTaskRunsResponse);
+  // The runs of every App, newest first.
+  rpc ListTaskRuns(ListTaskRunsRequest) returns (ListTaskRunsResponse);
   rpc GetAppTaskRun(GetAppTaskRunRequest) returns (GetAppTaskRunResponse);
   // Cancel a queued or running run; a running one has its instance killed.
   rpc CancelAppTaskRun(CancelAppTaskRunRequest) returns (CancelAppTaskRunResponse);
@@ -342,6 +348,29 @@ message ListAppDeploymentsRequest {
 message ListAppDeploymentsResponse {
   repeated AppDeployment deployments = 1;
   optional uint32 next_cursor = 2;
+}
+
+message GetAppReleaseBuildLogRequest {
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+  // The `id` of an entry of the App's version history (`GetApp`).
+  string deployment_id = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+message GetAppReleaseBuildLogResponse {
+  string deployment_id = 1;
+  uint32 version = 2;
+  // building | deployed | failed
+  string status = 3;
+  // Absent when no log was stored.
+  optional string log = 4;
+  // Why the version failed.
+  optional string error = 5;
 }
 
 message ListDeploymentQueueRequest {
@@ -1016,6 +1045,43 @@ message ListAppTaskRunsRequest {
 message ListAppTaskRunsResponse {
   // Newest first.
   repeated AppTaskRunSummary runs = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2;
+}
+
+message ListTaskRunsRequest {
+  optional string status = 1 [(buf.validate.field).string = {
+    in: [
+      "queued",
+      "running",
+      "succeeded",
+      "failed",
+      "canceled"
+    ]
+  }];
+  // Page size; defaults to 50.
+  optional uint32 limit = 2 [(buf.validate.field).uint32 = {
+    gte: 1
+    lte: 200
+  }];
+  // next_cursor of the previous page.
+  optional string cursor = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 191
+  }];
+}
+
+// A run with the App it belongs to.
+message TaskRunEntry {
+  string app_id = 1;
+  string app_slug = 2;
+  string app_name = 3;
+  AppTaskRunSummary run = 4;
+}
+
+message ListTaskRunsResponse {
+  // Newest first.
+  repeated TaskRunEntry runs = 1;
   // Absent on the last page.
   optional string next_cursor = 2;
 }

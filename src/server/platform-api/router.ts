@@ -1,8 +1,10 @@
 import { listPage } from '~server/list-page';
 import {
+  type AppTaskRunListItem,
   MAX_TASK_INPUT_BYTES,
   cancelTaskRun,
   getTaskRun,
+  listAllTaskRuns,
   listAppTasks,
   listTaskRuns,
   rotateAppWebhookSecret,
@@ -42,13 +44,22 @@ import {
   renameAgentSession,
 } from '~server/agent-session-actions';
 import { sessionOriginError } from '~server/session-http-auth';
+import { getAgentRunnerStatusSnapshot } from '~server/agent-runner/status';
+import {
+  homepageState,
+  listHomepageApps,
+  saveHomepage,
+} from '~server/homepage-store';
 import { sdkPayload } from './sdk';
 import {
   ConnectError,
   type HandlerContext,
   type ConnectRouter,
 } from '@connectrpc/connect';
+import { registerAccountApi } from './account';
+import { actingUserId, preferenceUserId } from './acting-user';
 import { publicApiContext } from './context';
+import { homepageMessage, homepageTarget } from './homepage';
 import { registerNotificationApi } from './notifications';
 import { AppService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/app_pb';
 import { AuthService } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/auth_pb';
@@ -330,42 +341,6 @@ function interfacePreferencesMessage({ language }: InterfacePreferences) {
   return { preferences: { language: language ?? undefined } };
 }
 
-/**
- * The user a call acts for: the user behind a session or API key, or for a
- * Run credential the user who sent the prompt the run answers. Null for a Run
- * no user prompted; shared resources still work for it, seen by nobody.
- */
-async function actingUserId(context: HandlerContext): Promise<string | null> {
-  const { status, run } = context.values.get(publicApiContext);
-  if (
-    status?.credentialType === 'session' ||
-    status?.credentialType === 'api-key'
-  ) {
-    return status.user.id;
-  }
-  const row = run
-    ? await db.query.agentRuns.findFirst({
-        where: { id: run.runId },
-        columns: { userId: true },
-      })
-    : null;
-  return row?.userId ?? null;
-}
-
-/**
- * Whose personal settings a call reads and writes (preferences, theme,
- * pins): the acting user, or a 409 for a Run no user prompted.
- */
-async function preferenceUserId(context: HandlerContext): Promise<string> {
-  const userId = await actingUserId(context);
-  if (!userId) {
-    throw publicApiError(
-      'CONFLICT',
-      'This Run has no user whose preferences it can use.',
-    );
-  }
-  return userId;
-}
 async function associate(id: string, context: HandlerContext) {
   const run = context.values.get(publicApiContext).run;
   if (!run) return { appId: id, association: 'not-applicable' };
@@ -992,6 +967,27 @@ export function registerPlatformApi(
       throw publicError(error);
     }
   });
+  router.rpc(AppService.method.listTaskRuns, async (input) => {
+    try {
+      const page = await listAllTaskRuns({
+        // Protovalidate has already limited this to the run statuses.
+        status: input.status as AppTaskRunListItem['status'] | undefined,
+        limit: input.limit,
+        cursor: input.cursor,
+      });
+      return {
+        runs: page.runs.map((run) => ({
+          appId: run.appId,
+          appSlug: run.appSlug,
+          appName: run.appName,
+          run: runSummaryMessage(run),
+        })),
+        nextCursor: page.nextCursor ?? undefined,
+      };
+    } catch (error) {
+      throw publicError(error);
+    }
+  });
   router.rpc(AppService.method.getAppTaskRun, async (input) => {
     try {
       const { id } = await find(input.id);
@@ -1143,6 +1139,24 @@ export function registerPlatformApi(
           : { backgroundAppMinutes: input.backgroundAppMinutes },
       ),
     }),
+    getHomepage: async (_input, context) => {
+      const [state, apps] = await Promise.all([
+        homepageState(await preferenceUserId(context)),
+        listHomepageApps(),
+      ]);
+      return {
+        homepage: homepageMessage(state),
+        apps: apps.map(({ id, name }) => ({ id, name })),
+      };
+    },
+    setHomepage: async (input, context) => {
+      const userId = await preferenceUserId(context);
+      const target = await homepageTarget(
+        input.target,
+        async (idOrSlug) => (await find(idOrSlug)).id,
+      );
+      return { homepage: homepageMessage(await saveHomepage(userId, target)) };
+    },
   });
   router.service(ImageService, {
     listImageModels: async (input) => {
@@ -1268,8 +1282,37 @@ export function registerPlatformApi(
       },
       builder: await builderStatus(),
     }),
+    getAgentRunnerStatus: async () => {
+      const status = await getAgentRunnerStatusSnapshot();
+      return {
+        generatedAt: status.generatedAt,
+        state: status.state,
+        blockedRuns: status.summary.blockedRuns,
+        staleLeases: status.summary.staleLeases,
+        heartbeatIntervalMs: status.summary.heartbeatIntervalMs,
+        leaseTtlMs: status.summary.leaseTtlMs,
+        runners: status.runners.map((runner) => ({
+          id: runner.runnerId,
+          protocolVersion: runner.protocolVersion,
+          activeRuns: runner.activeRunCount,
+          connectedAt: runner.connectedAt,
+          lastSeenAt: runner.lastSeenAt,
+        })),
+        activeRuns: status.activeRuns.map((run) => ({
+          runId: run.runId,
+          sessionId: run.sessionId,
+          sessionTitle: run.sessionTitle,
+          status: run.status,
+          runnerId: run.runnerId ?? undefined,
+          runnerConnected: run.runnerConnected,
+          lease: run.lease,
+          startedAt: run.startedAt,
+        })),
+      };
+    },
     getPlatformUiPackage,
   });
+  registerAccountApi(router, ORDINARY_FRAMING_BYTES);
   router.service(PinService, {
     listPins: async (input, context) => {
       const pins = await listPins(await preferenceUserId(context));

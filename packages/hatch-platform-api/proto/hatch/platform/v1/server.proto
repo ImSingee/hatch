@@ -5,6 +5,9 @@ package hatch.platform.v1;
 // The platform server that answers these RPCs.
 service ServerService {
   rpc GetServerInfo(GetServerInfoRequest) returns (GetServerInfoResponse);
+  // The Agent Runners connected to the platform and the Agent runs in
+  // progress.
+  rpc GetAgentRunnerStatus(GetAgentRunnerStatusRequest) returns (GetAgentRunnerStatusResponse);
   // The signed platform UI package this instance serves to the native
   // hosts, built with the instance and matching its version: a description,
   // then its bytes in chunks (none with `description_only`). It is signed by
@@ -50,6 +53,50 @@ message GetServerInfoRequest {}
 message GetServerInfoResponse {
   ServerInfo server = 1;
   BuilderStatus builder = 2;
+}
+
+message AgentRunner {
+  string id = 1;
+  // The Platform/Runner protocol it speaks.
+  uint32 protocol_version = 2;
+  // Runs it carries now.
+  uint32 active_runs = 3;
+  string connected_at = 4;
+  string last_seen_at = 5;
+}
+
+// An Agent run that has not ended.
+message RunnerAgentRun {
+  string run_id = 1;
+  string session_id = 2;
+  string session_title = 3;
+  // running | blocked (waiting for an answer).
+  string status = 4;
+  // Unset while the run waits for a Runner.
+  optional string runner_id = 5;
+  // Whether that Runner is connected now.
+  bool runner_connected = 6;
+  // live | expired | missing. The platform interrupts a run whose lease is
+  // not live.
+  string lease = 7;
+  string started_at = 8;
+}
+
+message GetAgentRunnerStatusRequest {}
+
+message GetAgentRunnerStatusResponse {
+  string generated_at = 1;
+  // `offline` without a connected Runner, `attention` when a run's lease is
+  // not live, else `connected`.
+  string state = 2;
+  uint32 blocked_runs = 3;
+  // Active runs whose lease is expired or missing.
+  uint32 stale_leases = 4;
+  uint32 heartbeat_interval_ms = 5;
+  uint32 lease_ttl_ms = 6;
+  repeated AgentRunner runners = 7;
+  // Newest first.
+  repeated RunnerAgentRun active_runs = 8;
 }
 
 message GetPlatformUiPackageRequest {

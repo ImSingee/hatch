@@ -1,0 +1,95 @@
+syntax = "proto3";
+
+package hatch.platform.v1;
+
+import "buf/validate/validate.proto";
+
+// The calling user's own account. A Run credential acts for the user who
+// sent the prompt its run answers.
+service AccountService {
+  rpc GetAvatar(GetAvatarRequest) returns (GetAvatarResponse);
+  rpc SetAvatar(SetAvatarRequest) returns (SetAvatarResponse);
+  rpc ClearAvatar(ClearAvatarRequest) returns (ClearAvatarResponse);
+  // The user's signed-in browsers, apps and CLIs. These are login sessions;
+  // Agent chats are AgentService sessions.
+  rpc ListLoginSessions(ListLoginSessionsRequest) returns (ListLoginSessionsResponse);
+  // Signs one of them out. An ID the user has no active session for changes
+  // nothing. The session that authenticates the call is refused.
+  rpc RevokeLoginSession(RevokeLoginSessionRequest) returns (RevokeLoginSessionResponse);
+}
+
+// The user's stored avatar; every field is unset while initials are shown.
+message Avatar {
+  // Changes whenever the avatar is replaced.
+  optional string key = 1;
+  // Authenticated platform path of the PNG; append `&size=<n>` for one of
+  // sizes.
+  optional string path = 2;
+  repeated uint32 sizes = 3;
+}
+
+message GetAvatarRequest {}
+
+message GetAvatarResponse {
+  Avatar avatar = 1;
+}
+
+message SetAvatarRequest {
+  // PNG, JPEG or WebP bytes; validated and re-encoded by the platform.
+  bytes image = 1 [(buf.validate.field).bytes = {
+    min_len: 1
+    max_len: 4194304
+  }];
+}
+
+message SetAvatarResponse {
+  Avatar avatar = 1;
+}
+
+message ClearAvatarRequest {}
+
+message ClearAvatarResponse {
+  Avatar avatar = 1;
+}
+
+// An active login session. Its token is never sent.
+message LoginSession {
+  string id = 1;
+  string created_at = 2;
+  string updated_at = 3;
+  string expires_at = 4;
+  optional string ip_address = 5;
+  optional string user_agent = 6;
+  // The session that authenticates this call. No session is current for an
+  // API key or a Run credential.
+  bool current = 7;
+}
+
+message ListLoginSessionsRequest {
+  // 0 returns every entry from the cursor on.
+  int32 limit = 1 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100
+  }];
+  // The next_cursor of the previous page.
+  optional string cursor = 2 [(buf.validate.field).string.pattern = "^[0-9]{1,9}$"];
+}
+
+message ListLoginSessionsResponse {
+  // Newest first.
+  repeated LoginSession sessions = 1;
+  // Absent on the last page.
+  optional string next_cursor = 2;
+}
+
+message RevokeLoginSessionRequest {
+  string session_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 255
+  }];
+}
+
+message RevokeLoginSessionResponse {
+  // Whether an active session of the user was signed out.
+  bool revoked = 1;
+}

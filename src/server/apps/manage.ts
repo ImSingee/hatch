@@ -221,20 +221,43 @@ export async function listDeployments(
   );
 }
 
+export type ReleaseBuildLog = {
+  deploymentId: string;
+  version: number;
+  status: schema.DeploymentStatus;
+  log: string | null;
+  error: string | null;
+};
+
 /**
- * Fetch a single deployment's build log on demand. Kept out of the
- * {@link listDeployments} payload so opening the management page doesn't ship
- * every (potentially large) build log up front — the UI fetches this only when
- * a row's log is expanded.
+ * Fetch the build log stored with one version, or null when the App has no
+ * such version. Kept out of the {@link listDeployments} payload so opening
+ * the management page doesn't ship every (potentially large) build log up
+ * front — the UI fetches this only when a row's log is expanded.
  */
-export async function deploymentBuildLog(
+export async function releaseBuildLog(
   appId: string,
   deploymentId: string,
-): Promise<string | null> {
-  const d = await db.query.deployments.findFirst({
+): Promise<ReleaseBuildLog | null> {
+  const row = await db.query.deployments.findFirst({
     where: { appId, id: deploymentId },
+    columns: {
+      id: true,
+      version: true,
+      status: true,
+      buildLog: true,
+      error: true,
+    },
   });
-  return d?.buildLog ?? null;
+  return row
+    ? {
+        deploymentId: row.id,
+        version: row.version,
+        status: row.status,
+        log: row.buildLog,
+        error: row.error,
+      }
+    : null;
 }
 
 /** The App's status after an archive change; `changed` is whether it moved. */
