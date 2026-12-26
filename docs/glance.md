@@ -105,7 +105,9 @@ unknown fields, and use the default for an unknown value.
 - **Defaults.** Text: `body`, `regular`, `foreground`, 2 lines, `start`.
   Stack: spacing `sm`, no padding, `start` (`center` for `z`). Image: `md`,
   `foreground`. Progress, gauge and button: `primary`.
-- **Colors** come from the device's current Hatch theme, light or dark:
+- **Colors** come from the user's current Hatch theme, or the one they gave
+  the App (`docs/app-native-runtime.md`, "Themes in the native hosts"), light
+  or dark:
   `foreground` and `muted` are its text colors, `destructive` its error
   text, and `primary` and the hues the first of the ramp's text shades
   (7, then 8 and 9) that reads at 4.5:1 or better on its background, card
