@@ -61,8 +61,9 @@ named by its content or `nsh package` writes another page than expected.
   cannot lead back to the App by itself: the browser keeps the session cookie
   (`SameSite=Lax`) from a frame another site navigates, and the App's page
   answers 401, which stays in the frame until the App is closed.
-- The page has no script or style of its own inline. Its first script
-  (`clients/web/src/boot.ts`) draws the theme this browser showed last.
+- The page is drawn before anything it loads is there: its first script
+  (`clients/web/src/boot.ts`), which draws the theme this browser showed last,
+  and its styles lie in the page, allowed by their hashes.
 - "Open the classic version" (`?web-ui=react`) appears when the page's files or
   the engine have not loaded after ten seconds, or at once when they fail to.
   The UI's own "Could not start" screen, for a failure after that, does not

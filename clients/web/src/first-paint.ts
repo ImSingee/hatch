@@ -3,9 +3,11 @@
  * colour scheme of the theme this browser drew last. The host keeps them
  * (`theme.ts`), and the page's first script (`boot.ts`) draws them.
  */
-import { THEME_STORAGE_KEY } from '../../../src/ui/theme/theme-cache';
+import {
+  FIRST_PAINT_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+} from '../../../src/ui/theme/theme-cache';
 
-const STORAGE_KEY = 'hatch.web.first-paint';
 const COLOR = /^#[0-9a-f]{6}$/i;
 
 export type FirstPaint = {
@@ -47,20 +49,10 @@ function readReact(): FirstPaint | null {
   return parse({ ...theme?.colors, appearance: theme?.appearance });
 }
 
-/** What either UI drew last: the React UI's, once it is another than when
- * this page kept its own. Settings, where the theme is picked, are its. */
-export function readFirstPaint(): FirstPaint | null {
-  const kept = read(STORAGE_KEY) as {
-    paint?: unknown;
-    react?: unknown;
-  } | null;
-  const react = readReact();
-  const own = parse(kept?.paint);
-  if (!own) return react;
-  return react && JSON.stringify(react) !== JSON.stringify(kept?.react)
-    ? react
-    : own;
-}
+/** What either UI drew last: the React UI forgets this page's own when it
+ * draws a theme. Settings, where the theme is picked, are its. */
+export const readFirstPaint = (): FirstPaint | null =>
+  parse(read(FIRST_PAINT_STORAGE_KEY)) ?? readReact();
 
 /** Through the page's style object, which its policy allows; a `style`
  * element or attribute it would refuse. */
@@ -76,10 +68,7 @@ export function keepFirstPaint(value: FirstPaint): void {
   if (!paint) return;
   drawFirstPaint(paint);
   try {
-    localStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ paint, react: readReact() }),
-    );
+    localStorage.setItem(FIRST_PAINT_STORAGE_KEY, JSON.stringify(paint));
   } catch {
     // Storage is blocked: the next page starts in the built-in theme.
   }

@@ -7,11 +7,9 @@
  * `<out>/files/` is what it loads, from `/api/platform-ui/`
  * (`src/server/web-ui.ts`), each file named by its content.
  */
-import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { buildWebHost } from '../clients/web/scripts/build.ts';
 import {
@@ -41,17 +39,6 @@ function replaceOnce(text: string, from: string, to: string): string {
   return text.replace(from, () => to);
 }
 
-/** Writes `text` under a name of its content, with its compressed copies. */
-function writeHashed(dir: string, name: string, text: string): string {
-  const { name: stem, ext } = path.parse(name);
-  const hash = createHash('sha256').update(text).digest('hex').slice(0, 10);
-  const file = `${stem}.${hash}${ext}`;
-  fs.writeFileSync(path.join(dir, file), text);
-  fs.writeFileSync(path.join(dir, `${file}.br`), brotliCompressSync(text));
-  fs.writeFileSync(path.join(dir, `${file}.gz`), gzipSync(text));
-  return FILES_URL + file;
-}
-
 async function bundle(entry: string): Promise<string> {
   const result = await build({
     entryPoints: [path.join(repo, 'clients/web/src', entry)],
@@ -66,8 +53,19 @@ async function bundle(entry: string): Promise<string> {
   return result.outputFiles[0].text;
 }
 
-function pageOf(packaged: string, boot: string, css: string): string {
-  let page = packaged.replaceAll(PLACEHOLDER, FILES_URL);
+/** `text` as a tag of the page itself: the server's policy names its hash
+ * (`src/server/web-ui.ts`). */
+function inline(tag: 'script' | 'style', text: string): string {
+  if (text.includes(`</${tag}`)) throw new Error(`A ${tag} ends itself.`);
+  return `<${tag}>${text}</${tag}>`;
+}
+
+/** The page is drawn before anything it loads is there, so that a request
+ * that never ends does not keep the way back to React from showing. */
+function pageOf(files: string, boot: string, css: string): string {
+  let page = fs
+    .readFileSync(path.join(files, 'index.html'), 'utf8')
+    .replaceAll(PLACEHOLDER, FILES_URL);
   const viewport = /<meta name="viewport" content="[^"]*">/.exec(page)?.[0];
   if (!viewport) throw new Error('nsh packaged a page without a viewport.');
   // Text can be enlarged, as in the React UI.
@@ -83,13 +81,21 @@ function pageOf(packaged: string, boot: string, css: string): string {
     manifest,
     `<link rel="icon" type="image/x-icon" sizes="16x16 24x24 32x32 48x48 64x64" href="/favicon.ico?v=20260828">
 <link rel="manifest" href="/manifest.json">
-<script src="${boot}"></script>`,
+${inline('script', boot)}`,
   );
+  const styles = /<link rel="stylesheet" href="([^"]*)">/.exec(page);
+  if (!styles) throw new Error('nsh packaged a page without its styles.');
+  const nshCss = path.join(files, styles[1].slice(FILES_URL.length));
   page = replaceOnce(
     page,
-    '</head>',
-    `<link rel="stylesheet" href="${css}">\n</head>`,
+    styles[0],
+    `${inline('style', fs.readFileSync(nshCss, 'utf8'))}\n${inline('style', css)}`,
   );
+  for (const copy of ['', '.br', '.gz'])
+    fs.rmSync(nshCss + copy, { force: true });
+  const prefetch = /<script (?=src="[^"]*\/nsh-prefetch\.)/.exec(page)?.[0];
+  if (!prefetch) throw new Error('nsh packaged a page without a prefetch.');
+  page = replaceOnce(page, `${prefetch}src=`, `${prefetch}defer src=`);
   return replaceOnce(
     page,
     '<noscript>',
@@ -138,19 +144,14 @@ export async function buildPlatformUiWeb(
       path.join(work, 'cache'),
     );
     const files = path.join(work, 'site', PLATFORM_UI_NAME);
-    const packaged = fs.readFileSync(path.join(files, 'index.html'), 'utf8');
+    const page = pageOf(
+      files,
+      await bundle('boot.ts'),
+      fs.readFileSync(path.join(repo, 'clients/web/src/page.css'), 'utf8'),
+    );
     for (const name of fs.readdirSync(files))
       if (/^(?:index\.html|manifest\.webmanifest)(?:\.|$)/.test(name))
         fs.rmSync(path.join(files, name));
-    const page = pageOf(
-      packaged,
-      writeHashed(files, 'boot.js', await bundle('boot.ts')),
-      writeHashed(
-        files,
-        'page.css',
-        fs.readFileSync(path.join(repo, 'clients/web/src/page.css'), 'utf8'),
-      ),
-    );
 
     const names = fs
       .readdirSync(files, { recursive: true, withFileTypes: true })

@@ -12,6 +12,7 @@
  * 5. `HATCH_WEB_UI`.
  */
 import { promises as fs } from 'node:fs';
+import { createHash } from 'node:crypto';
 import path from 'node:path';
 import { getPlatformEnv } from '~/env';
 import { isPlatformPage, nshShows } from '~/web-ui';
@@ -29,27 +30,37 @@ export const PAGE_HEADERS = {
   vary: 'cookie, accept-encoding',
 };
 
+/** The build's own script and styles in the page, which need no request. */
+const ownHashes = (page: string, tag: 'script' | 'style') =>
+  [...page.matchAll(new RegExp(`<${tag}>([^]*?)</${tag}>`, 'g'))]
+    .map(
+      ([, text]) =>
+        ` 'sha256-${createHash('sha256').update(text).digest('base64')}'`,
+    )
+    .join('');
+
 /**
  * The page itself loads nothing from anywhere but the instance, so a picture
  * an answer links to on another site does not show. `'wasm-unsafe-eval'` is
  * NSH's engine. Apps start as frames of the instance's own origin, but may go
  * wherever a link in one leads: the React UI has no policy that stops them.
  */
-const CONTENT_SECURITY_POLICY = [
-  "default-src 'none'",
-  "script-src 'self' 'wasm-unsafe-eval'",
-  "style-src 'self'",
-  "img-src 'self' blob: data:",
-  "font-src 'self' data:",
-  "media-src 'self' blob:",
-  "connect-src 'self'",
-  "frame-src 'self' http: https: blob: data: mailto: tel:",
-  "manifest-src 'self'",
-  "base-uri 'none'",
-  "form-action 'none'",
-  "object-src 'none'",
-  "frame-ancestors 'none'",
-].join('; ');
+const contentSecurityPolicy = (page: string) =>
+  [
+    "default-src 'none'",
+    `script-src 'self' 'wasm-unsafe-eval'${ownHashes(page, 'script')}`,
+    `style-src 'self'${ownHashes(page, 'style')}`,
+    "img-src 'self' blob: data:",
+    "font-src 'self' data:",
+    "media-src 'self' blob:",
+    "connect-src 'self'",
+    "frame-src 'self' http: https: blob: data: mailto: tel:",
+    "manifest-src 'self'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    "object-src 'none'",
+    "frame-ancestors 'none'",
+  ].join('; ');
 
 /** `Set-Cookie` for the browser's choice; `null` forgets it. */
 export function webUiCookie(ui: WebUi | null): string {
@@ -141,7 +152,7 @@ export async function answerWebUi(request: Request): Promise<Response | null> {
     headers: {
       ...PAGE_HEADERS,
       'content-type': 'text/html; charset=utf-8',
-      'content-security-policy': CONTENT_SECURITY_POLICY,
+      'content-security-policy': contentSecurityPolicy(page),
       'referrer-policy': 'strict-origin',
       'x-content-type-options': 'nosniff',
     },

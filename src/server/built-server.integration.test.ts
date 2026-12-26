@@ -5,6 +5,7 @@
  *   HATCH_BUILT_SERVER_TEST=1 pnpm exec vitest run --project unit src/server/built-server.integration.test.ts
  */
 import { spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { readdir, readFile } from 'node:fs/promises';
 import { request, type IncomingHttpHeaders } from 'node:http';
@@ -215,10 +216,26 @@ describe.runIf(Boolean(process.env.HATCH_BUILT_SERVER_TEST))(
           expect.stringContaining("default-src 'none'"),
       });
       const page = brotliDecompressSync(nsh.body).toString();
-      // Its policy refuses a script or a style in the page itself.
-      expect(page).not.toMatch(/<style|\sstyle=|\son\w+=/);
-      for (const [tag] of page.matchAll(/<script[^>]*>/g))
-        expect(tag).toMatch(/ src=| type="application\/json"/);
+      // Its policy refuses what lies in the page itself, but by its hash.
+      expect(page).not.toMatch(/\sstyle=|\son\w+=/);
+      const own = [...page.matchAll(/<(script|style)>([^]*?)<\/\1>/g)];
+      expect(own.map(([, tag]) => tag).sort()).toEqual([
+        'script',
+        'style',
+        'style',
+      ]);
+      const policy = String(nsh.headers['content-security-policy']).split('; ');
+      for (const [, tag, text] of own)
+        expect(
+          policy.find((directive) => directive.startsWith(`${tag}-src `)),
+        ).toContain(
+          `'sha256-${createHash('sha256').update(text).digest('base64')}'`,
+        );
+      // A request that never ends must not keep the way back to React from
+      // showing: the page is drawn before any is answered.
+      expect(page).not.toContain('rel="stylesheet"');
+      for (const [tag] of page.matchAll(/<script [^>]*>/g))
+        expect(tag).toMatch(/ defer| type="(?:module|application\/json)"/);
       const files = new Set(
         [...page.matchAll(/"(\/api\/platform-ui\/[^"]+)"/g)].map(
           ([, file]) => file,

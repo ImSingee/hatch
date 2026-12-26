@@ -1,4 +1,6 @@
 import { beforeEach, expect, test } from 'vitest';
+import { BUILT_IN_THEME } from '../../../packages/hatch-design-tokens/src';
+import { applyThemeState } from '../../../src/ui/theme/theme-store';
 import { keepFirstPaint, readFirstPaint } from '../src/first-paint';
 
 const light = {
@@ -12,12 +14,15 @@ const dark = {
   foreground: '#eeeeee',
 } as const;
 
-/** As the React UI keeps the theme (`theme-store.ts`). */
 function drawnByReact({ appearance, ...colors }: typeof light | typeof dark) {
-  localStorage.setItem(
-    'hatch.theme.v2',
-    JSON.stringify({ accent: null, theme: { appearance, colors } }),
-  );
+  applyThemeState({
+    accent: null,
+    theme: {
+      ...BUILT_IN_THEME,
+      appearance,
+      colors: { ...BUILT_IN_THEME.colors, ...colors },
+    },
+  });
 }
 
 beforeEach(() => localStorage.clear());
@@ -33,4 +38,11 @@ test('the page starts in the theme either UI drew last', () => {
   // Picked in Settings, which is a page of the React UI.
   drawnByReact(dark);
   expect(readFirstPaint()).toEqual(dark);
+});
+
+test('the theme React had before is new when it is picked again', () => {
+  drawnByReact(light);
+  keepFirstPaint(dark);
+  drawnByReact(light);
+  expect(readFirstPaint()).toEqual(light);
 });
