@@ -23,8 +23,9 @@ that `nsh package --target web` reads.
   `session.get` answers `token: null`: the UI sends its requests to its own
   origin without an `Authorization` header. Only the instance ends a session.
   After a refused request, on coming back to the tab (at most every 30
-  seconds) and when another tab signed out, the host asks who is signed in;
-  without a clear answer the page stays. Nobody: `/login`, which leads back
+  seconds) and when another tab signed out, the host asks
+  `AuthService/GetStatus` who is signed in. Only a 401 with `unauthenticated`
+  means nobody; any other failure leaves the page as it is. Nobody: `/login`, which leads back
   here. Somebody else: the page loads again.
 - **Apps** run in same-origin frames, which lie inside the UI's own view, so
   menus and dialogs lie above them. A press inside a frame is repeated on the

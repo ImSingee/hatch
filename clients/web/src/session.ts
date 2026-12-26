@@ -4,9 +4,12 @@
  * to its own origin without one.
  *
  * Only the instance ends a session: a refused request, coming back to the
- * tab and a sign-out in another one all make the host ask who is signed in,
- * and the page leaves only on a clear answer.
+ * tab and a sign-out in another one all make the host ask who is signed in
+ * (`GetStatus`), and the page leaves only on a clear answer. The question is
+ * always about the cookie the browser has now, so a refusal of an earlier
+ * session, replaced in another tab, ends nothing by itself.
  */
+import { readAccountUser } from '../../../packages/hatch-platform-ui/app/core/account';
 import type {
   HostUser,
   SessionSignOutResponse,
@@ -18,6 +21,7 @@ export type WebSession = { origin: string; token: null; user: HostUser };
 const FOREGROUND_CHECK_MS = 30_000;
 /** The UI stops waiting for a sign-out after 30 seconds. */
 const SIGN_OUT_MS = 20_000;
+const STATUS = '/api/rpc/hatch.platform.v1.AuthService/GetStatus';
 const CHANNEL = 'hatch.session';
 
 export type Sessions = {
@@ -30,14 +34,26 @@ export type Sessions = {
   dispose(): void;
 };
 
+/** Who is signed in now; `null` only when the instance itself says nobody
+ * is. Throws for every other answer: a proxy's refusal, a failure. */
 async function readUser(): Promise<HostUser | null> {
-  const response = await fetch('/api/auth/get-session', { cache: 'no-store' });
-  if (!response.ok)
-    throw new Error(`The session did not arrive (HTTP ${response.status}).`);
-  const body = (await response.json()) as { user?: HostUser } | null;
-  if (!body?.user) return null;
-  const { id, name, email } = body.user;
-  return { id, name, email: email ?? null };
+  const response = await fetch(STATUS, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'connect-protocol-version': '1',
+    },
+    body: '{}',
+    cache: 'no-store',
+  });
+  const answer: unknown = await response.json().catch(() => null);
+  if (response.ok) return readAccountUser(answer);
+  if (
+    response.status === 401 &&
+    (answer as { code?: unknown } | null)?.code === 'unauthenticated'
+  )
+    return null;
+  throw new Error(`The session did not arrive (HTTP ${response.status}).`);
 }
 
 export function createSessions(options: {

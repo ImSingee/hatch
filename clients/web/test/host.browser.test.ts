@@ -21,6 +21,7 @@ import type { NativeComponentView } from '../src/player';
 type Sent = { name: string; payload: unknown };
 
 const OWNER = { id: 'u1', name: 'Owner', email: 'owner@example.test' };
+const STATUS = '/api/rpc/hatch.platform.v1.AuthService/GetStatus';
 const THEME = {
   appearance: 'dark',
   key: 'k1',
@@ -90,7 +91,7 @@ beforeEach(() => {
   sent = [];
   left = [];
   answers = {
-    '/api/auth/get-session': json({ user: OWNER }),
+    [STATUS]: json({ session: { user: OWNER } }),
     '/api/auth/sign-out': json({ success: true }),
     '/api/theme/native': json(THEME),
   };
@@ -512,15 +513,24 @@ test('only the instance ends a session', async () => {
   });
   const sessionId = await open(app('plain'));
 
-  // Refused once, or out of reach, while the instance still knows the user.
-  host.call(HOST_CALLS.sessionExpired, {});
-  await new Promise((resolve) => setTimeout(resolve, 20));
-  delete answers['/api/auth/get-session'];
-  host.call(HOST_CALLS.sessionExpired, {});
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  // An old refusal while the user is signed in, a proxy's refusal, a failure,
+  // no answer.
+  for (const answer of [
+    answers[STATUS],
+    json('Sign in to the proxy', 401),
+    json({ code: 'unavailable' }, 503),
+    json({ code: 'unauthenticated' }, 500),
+    json({}),
+    undefined,
+  ]) {
+    if (answer) answers[STATUS] = answer;
+    else delete answers[STATUS];
+    host.call(HOST_CALLS.sessionExpired, {});
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
   expect(left).toEqual([]);
 
-  answers['/api/auth/get-session'] = json(null);
+  answers[STATUS] = json({ code: 'unauthenticated' }, 401);
   host.call(HOST_CALLS.sessionExpired, {});
   await vi.waitFor(() => expect(left).toHaveLength(1));
   const { pathname, search, hash } = location;
@@ -535,7 +545,7 @@ test('only the instance ends a session', async () => {
 
 test('another user in this browser loads the page again', async () => {
   await host.call(HOST_CALLS.sessionGet, {});
-  answers['/api/auth/get-session'] = json({ user: { ...OWNER, id: 'u2' } });
+  answers[STATUS] = json({ session: { user: { ...OWNER, id: 'u2' } } });
   host.call(HOST_CALLS.sessionExpired, {});
   await vi.waitFor(() => expect(left).toEqual([null]));
 });
