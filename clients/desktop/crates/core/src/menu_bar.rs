@@ -165,14 +165,42 @@ fn bar(node: &Value, data: &Value) -> (Option<&'static str>, String) {
                 found.0 = part["icon"].as_str().and_then(icon);
             }
             Some("text") if found.1.is_empty() => {
-                let bound = part["bind"].as_str().and_then(|key| data[key].as_str());
-                let text = bound.or(part["text"].as_str()).unwrap_or_default();
-                found.1 = cut(&line(text), BAR_TEXT);
+                let bound = part["bind"].as_str().and_then(|key| shown(&data[key]));
+                let text = bound.or_else(|| shown(&part["text"])).unwrap_or_default();
+                found.1 = cut(&line(&text), BAR_TEXT);
             }
             _ => {}
         }
     }
     found
+}
+
+/// A value of a document's `data` as text; `None` for one that has none.
+fn shown(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => Some(text.clone()),
+        Value::Bool(value) => Some(value.to_string()),
+        Value::Number(value) => value.as_f64().map(number),
+        _ => None,
+    }
+}
+
+/// `value` as JavaScript's `String(value)` writes it, like every glance host:
+/// the shortest digits that read back as the same number, in plain decimal
+/// from 1e-6 up to 1e21 and with an exponent (`1e-7`, `1e+21`) outside.
+fn number(value: f64) -> String {
+    let size = value.abs();
+    if size == 0.0 {
+        return "0".into();
+    }
+    if (1e-6..1e21).contains(&size) {
+        return value.to_string();
+    }
+    let text = format!("{value:e}");
+    match size < 1.0 {
+        true => text,
+        false => text.replace('e', "e+"),
+    }
 }
 
 fn rows(children: &Value, room: &mut usize, submenus: bool) -> Vec<Row> {
@@ -475,6 +503,24 @@ mod tests {
         assert!(icon("droplet").is_some() && icon("plus").is_some());
     }
 
+    /// The fixture says what each number is as text; every glance host reads it.
+    #[test]
+    fn a_bound_value_shows_as_every_glance_host_shows_it() {
+        let shown = |text: &Value, data: &Value| bar(text, data).1;
+        let numbers: Value = serde_json::from_str(include_str!(
+            "../../../../../mobile/native/fixtures/glance/widget-number-text.json"
+        ))
+        .unwrap();
+        let texts = numbers["layouts"]["small"]["children"].as_array().unwrap();
+        assert!(!texts.is_empty());
+        for text in texts {
+            let bound = json!({ "type": "text", "bind": text["bind"], "text": "no value" });
+            assert_eq!(shown(&bound, &numbers["data"]), text["text"], "{text}");
+        }
+        let bound = json!({ "type": "text", "bind": "on", "text": "no value" });
+        assert_eq!(shown(&bound, &json!({ "on": false })), "false");
+    }
+
     #[test]
     fn what_this_host_does_not_know_is_left_out() {
         let bar = |bar: Value| {
@@ -501,7 +547,7 @@ mod tests {
         assert_eq!(spoken("Water", ""), "Water");
         assert_eq!(spoken("Water", "5"), "Water, 5");
 
-        // A bound value the data does not have, or of another type.
+        // A bound value the data does not have, or that is null.
         let bound = |data: Value| {
             let bar = json!({ "type": "text", "text": "0", "bind": "n" });
             one(json!({ "v": 1, "layouts": { "bar": bar }, "data": data }))[0]
@@ -509,7 +555,7 @@ mod tests {
                 .clone()
         };
         assert_eq!(bound(Value::Null), "0");
-        assert_eq!(bound(json!({ "n": 5 })), "0");
+        assert_eq!(bound(json!({ "n": null })), "0");
         assert_eq!(bound(json!({ "n": "5" })), "5");
 
         let menu = |children: Value| {
