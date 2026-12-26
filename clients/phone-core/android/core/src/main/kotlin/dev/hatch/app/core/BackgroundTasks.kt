@@ -196,7 +196,7 @@ data class BackgroundTaskRecord(
 
 /**
  * When tasks run, the same on every phone: the cases both shells are tested
- * with are `mobile/native/fixtures/background-tasks/schedule.json`. Times
+ * with are `clients/phone-core/fixtures/background-tasks/schedule.json`. Times
  * are milliseconds.
  */
 object BackgroundSchedule {

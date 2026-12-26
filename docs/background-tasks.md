@@ -13,7 +13,7 @@ neither: the system decides when it runs, and whether.
 | Part                                      | What it does                                                            |
 | ----------------------------------------- | ----------------------------------------------------------------------- |
 | `backgroundTasks`, `backgroundTaskStatus` | The App's side, in `sdk-internal/app/src/native.ts`                     |
-| `mobile/native/fixtures/background-tasks` | The rule for when tasks run, as cases every shell's core is tested with |
+| `clients/phone-core/fixtures/background-tasks` | The rule for when tasks run, as cases every shell's core is tested with |
 | `BackgroundTasks.swift` (`HatchAppCore`)  | That rule in Swift, the records and what `set` accepts                  |
 | `BackgroundTaskCenter` (`HatchShellCore`) | The iOS client: keeps the lists, runs what is due, clears               |
 | `App/Sources/BackgroundRefresh.swift`     | `BGAppRefreshTask` behind it                                            |
@@ -93,7 +93,7 @@ meet in those, so an App keeps one `Storage` entry per item instead of a list.
 ## When tasks run
 
 The rule is the same on every shell, and pure:
-`mobile/native/fixtures/background-tasks/schedule.json` holds its cases.
+`clients/phone-core/fixtures/background-tasks/schedule.json` holds its cases.
 
 - A task is due an interval after its last run began, or after it was
   registered. `set` keeps the times of a name that stays.

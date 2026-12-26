@@ -11,7 +11,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-/** The device's consent as an App meets it: through its host calls, by the shared cases (`mobile/native/fixtures/native-consent`). */
+/** The device's consent as an App meets it: through its host calls, by the shared cases (`clients/phone-core/fixtures/native-consent`). */
 class NativeConsentGateTest {
     private class Handler : NativeCapabilityHandler {
         var calls = 0

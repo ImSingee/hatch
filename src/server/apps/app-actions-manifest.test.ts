@@ -1,13 +1,13 @@
 /**
  * `app.actions`: what a manifest may declare, and the rules every client
  * follows with it (`docs/app-actions.md`). The clients run the shared cases
- * in `mobile/native/fixtures/app-actions` in their own languages; the two
+ * in `clients/phone-core/fixtures/app-actions` in their own languages; the two
  * functions here are those rules in TypeScript, so that a case cannot say
  * something the rules do not.
  */
 import { describe, expect, it } from 'vitest';
-import answers from '../../../mobile/native/fixtures/app-actions/answers.json' with { type: 'json' };
-import filled from '../../../mobile/native/fixtures/app-actions/values.json' with { type: 'json' };
+import answers from '../../../clients/phone-core/fixtures/app-actions/answers.json' with { type: 'json' };
+import filled from '../../../clients/phone-core/fixtures/app-actions/values.json' with { type: 'json' };
 import {
   appActionsSchema,
   listAppActions,

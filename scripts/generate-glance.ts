@@ -4,11 +4,11 @@
  * icon list) and the glance colors of the built-in themes (`desk` light,
  * `desk-dark` dark):
  *
- * - `mobile/native/ios/HatchGlance/Sources/HatchGlance/GlanceIcons.swift`
- * - `mobile/native/android/core/src/main/kotlin/dev/hatch/app/core/glance/GlanceIcons.kt`
+ * - `clients/phone-core/ios/HatchGlance/Sources/HatchGlance/GlanceIcons.swift`
+ * - `clients/phone-core/android/core/src/main/kotlin/dev/hatch/app/core/glance/GlanceIcons.kt`
  * - `clients/desktop/crates/core/src/glance-icons.json` (icons only: the menu
  *   bar has the system's colors)
- * - `mobile/native/fixtures/glance-themes/resolved-themes.json`: resolved themes with
+ * - `clients/phone-core/fixtures/glance-themes/resolved-themes.json`: resolved themes with
  *   the colors `glanceThemeColors` takes from them, for the shells that do it
  *
  * `--check` fails when a written file differs instead of writing it.
@@ -128,16 +128,16 @@ export function glanceIconFiles(): Record<string, string> {
     '',
   ].join('\n');
   return {
-    'mobile/native/ios/HatchGlance/Sources/HatchGlance/GlanceIcons.swift':
+    'clients/phone-core/ios/HatchGlance/Sources/HatchGlance/GlanceIcons.swift':
       swift,
-    'mobile/native/android/core/src/main/kotlin/dev/hatch/app/core/glance/GlanceIcons.kt':
+    'clients/phone-core/android/core/src/main/kotlin/dev/hatch/app/core/glance/GlanceIcons.kt':
       kotlin,
     'clients/desktop/crates/core/src/glance-icons.json': `${JSON.stringify(
       Object.fromEntries(icons),
       null,
       2,
     )}\n`,
-    'mobile/native/fixtures/glance-themes/resolved-themes.json': `${JSON.stringify(resolved, null, 2)}\n`,
+    'clients/phone-core/fixtures/glance-themes/resolved-themes.json': `${JSON.stringify(resolved, null, 2)}\n`,
   };
 }
 

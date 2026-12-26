@@ -40,7 +40,7 @@ acceptance build never replaces the Release app on an emulator or device.
 | `scripts/test-device.sh` | Builds the engine tests' signed fixtures and runs the tests on the connected device or emulator.                                                                                                                                  |
 
 The App runtime it will embed (`hatch-app-core`, then the runtime and
-glance renderer) still lives in `mobile/native/android` and is referenced
+glance renderer) still lives in `clients/phone-core/android` and is referenced
 from there.
 
 ## Building
@@ -54,7 +54,7 @@ clients/android/scripts/build.sh prepare
 ```
 
 writes the built-in platform UI into `build/assets/platform-ui` (built with
-the NSH release the app links, `mobile/native/nsh-sdk.json`, so its bytecode
+the NSH release the app links, `clients/phone-core/nsh-sdk.json`, so its bytecode
 matches the engine) and NSH's notice into `build/assets/notices`. The
 build adds the notice of every library the APK bundles: it lists the
 modules of the Release runtime classpath with the license their POM names,

@@ -28,7 +28,7 @@ Expo app on a Simulator or device.
 | `.eas/`, `eas.json`, …   | The TestFlight build on EAS (`docs/mobile-release.md`): its workflow, the Expo project it belongs to (`app.json`) and where it is submitted.                                                                                                     |
 
 The App runtime it embeds (`HatchAppCore`, `HatchAppRuntime`) still lives
-in `mobile/native/ios` and is referenced from there.
+in `clients/phone-core/ios` and is referenced from there.
 
 ## Building
 
@@ -40,7 +40,7 @@ clients/ios/scripts/build.sh prepare
 ```
 
 writes the built-in platform UI into `build/PlatformUI` (built with the
-NSH release the app links, `mobile/native/nsh-sdk.json`, so its bytecode
+NSH release the app links, `clients/phone-core/nsh-sdk.json`, so its bytecode
 matches the engine) and generates `Hatch.xcodeproj`. Open it in Xcode, or
 run `clients/ios/scripts/build.sh` to build for the Simulator
 (`HATCH_IOS_SIMULATOR` names one). Run `prepare` again after changing the

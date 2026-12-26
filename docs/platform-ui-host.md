@@ -2513,7 +2513,7 @@ this order:
 After it starts, the UI checks the contract once more at `hello`. A UI that
 refuses the host there ("Update the app") counts as a failed check.
 
-The phone cores in `mobile/native` implement steps 1, 3, 4 and 5, in Swift
+The phone cores in `clients/phone-core` implement steps 1, 3, 4 and 5, in Swift
 (`HatchAppCore`) and Kotlin (`dev.hatch.app.core`).
 `PlatformClient.describePlatformUi` and `downloadPlatformUi` fetch the
 package and check its bytes. `downloadPlatformUi` returns the description

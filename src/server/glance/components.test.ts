@@ -28,7 +28,7 @@ const shared = (file: string) =>
   JSON.parse(
     readFileSync(path.resolve(import.meta.dirname, '../../..', file), 'utf8'),
   );
-const fixture = shared('mobile/native/fixtures/glance/widget-every-node.json');
+const fixture = shared('clients/phone-core/fixtures/glance/widget-every-node.json');
 
 describe('@hatch/app/glance components', () => {
   it('render the shared every-node fixture', () => {

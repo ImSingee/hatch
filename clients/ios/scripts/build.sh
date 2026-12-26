@@ -15,13 +15,13 @@
 #
 # Needs Xcode, xcodegen, Node and the repository's dependencies
 # (`pnpm install`). The built-in platform UI is built with the NSH release
-# the app links (mobile/native/nsh-sdk.json), so its bytecode matches the
+# the app links (clients/phone-core/nsh-sdk.json), so its bytecode matches the
 # engine. Writes only under clients/ios (build/, Hatch.xcodeproj) and the
-# SDK folders of mobile/native.
+# SDK folders of clients/phone-core.
 set -eu
 ios="$(cd "$(dirname "$0")/.." && pwd)"
 repo="$(cd "$ios/../.." && pwd)"
-native="$repo/mobile/native"
+native="$repo/clients/phone-core"
 case "${1:-}" in "" | prepare | build | test) ;; *) echo "usage: $0 [prepare|build|test]" >&2; exit 2 ;; esac
 # Read from where the caller stands, before anything changes the folder.
 app_config="${HATCH_APP_CONFIG:-}"
@@ -62,7 +62,7 @@ if [ "${1:-}" = "" ] || [ "$1" = prepare ]; then
     cat "$native/cli/nsh/LICENSE-APACHE"
   } > "$ios/build/Notices/nativeshell.txt"
 
-  # The tests' App packages (mobile/native/fixtures), signed under a root
+  # The tests' App packages (clients/phone-core/fixtures), signed under a root
   # of their own that nothing but the tests trusts.
   fixtures="$ios/build/TestFixtures"
   work="$ios/build/test-fixtures-work"

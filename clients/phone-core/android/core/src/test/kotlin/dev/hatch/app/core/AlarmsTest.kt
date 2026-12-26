@@ -7,7 +7,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
-/** The shared cases (`mobile/native/fixtures/alarms`), which every shell's core runs. */
+/** The shared cases (`clients/phone-core/fixtures/alarms`), which every shell's core runs. */
 class AlarmsTest {
     private val fixture = Json.parse(File("../../fixtures/alarms/schedule.json").readText()) as Map<*, *>
 

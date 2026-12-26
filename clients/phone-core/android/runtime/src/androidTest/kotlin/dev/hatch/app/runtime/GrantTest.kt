@@ -22,8 +22,8 @@ import org.junit.runner.RunWith
 class EngineTestActivity : Activity()
 
 /**
- * The grant on a real engine. The fixture (`mobile/native/fixtures/grant-probe`,
- * built into the test assets by `mobile/native/scripts/test-android.sh`)
+ * The grant on a real engine. The fixture (`clients/phone-core/fixtures/grant-probe`,
+ * built into the test assets by `clients/phone-core/scripts/test-android.sh`)
  * declares every capability and reports what it reached.
  */
 @RunWith(AndroidJUnit4::class)
@@ -56,7 +56,7 @@ class GrantTest {
                     reply.resolve(mapOf("ok" to true))
                     reported.countDown()
                 }
-                assertTrue(view.loadAssetBundle("grant-probe"), "run mobile/native/scripts/test-android.sh, which builds the fixture")
+                assertTrue(view.loadAssetBundle("grant-probe"), "run clients/phone-core/scripts/test-android.sh, which builds the fixture")
             }
             try {
                 assertTrue(reported.await(30, TimeUnit.SECONDS), "the probe reports")

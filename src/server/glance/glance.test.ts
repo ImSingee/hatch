@@ -53,7 +53,7 @@ const APP = 'glance-app';
 const SECRET = 'glance-signing-secret';
 const FIXTURES = path.resolve(
   import.meta.dirname,
-  '../../../mobile/native/fixtures/glance',
+  '../../../clients/phone-core/fixtures/glance',
 );
 const fixture = (name: string) =>
   JSON.parse(readFileSync(path.join(FIXTURES, name), 'utf8'));

@@ -424,7 +424,7 @@ mod tests {
     #[test]
     fn an_app_enters_only_just_after_a_touch() {
         let cases: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../../../mobile/native/fixtures/fullscreen/enter.json"
+            "../../../../../../clients/phone-core/fixtures/fullscreen/enter.json"
         ))
         .unwrap();
         for case in cases["cases"].as_array().unwrap() {

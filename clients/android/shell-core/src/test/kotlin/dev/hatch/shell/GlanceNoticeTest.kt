@@ -10,7 +10,7 @@ import kotlin.test.assertNull
 
 class GlanceNoticeTest {
     private fun fixture(name: String) =
-        Json.parse(File(System.getProperty("hatch.repo"), "mobile/native/fixtures/glance/$name.json").readText()) as Map<*, *>
+        Json.parse(File(System.getProperty("hatch.repo"), "clients/phone-core/fixtures/glance/$name.json").readText()) as Map<*, *>
 
     @Test
     fun `an activity's lock layout becomes the notification`() {

@@ -3,7 +3,7 @@ import XCTest
 
 @testable import HatchGlance
 
-/// The shared fixtures (`mobile/native/fixtures/glance`), read in place.
+/// The shared fixtures (`clients/phone-core/fixtures/glance`), read in place.
 enum Fixtures {
     static let directory = URL(fileURLWithPath: #filePath)
         .deletingLastPathComponent()  // HatchGlanceTests

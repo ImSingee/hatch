@@ -9,13 +9,13 @@
 #
 # Needs a JDK (17 or newer; CI uses 21), the Android SDK (platform 37), Node
 # and the repository's dependencies (`pnpm install`). The built-in platform
-# UI is built with the NSH release the app links (mobile/native/nsh-sdk.json),
+# UI is built with the NSH release the app links (clients/phone-core/nsh-sdk.json),
 # so its bytecode matches the engine. Writes only under clients/android
-# (build/ and the Gradle outputs) and the SDK folders of mobile/native.
+# (build/ and the Gradle outputs) and the SDK folders of clients/phone-core.
 set -eu
 android="$(cd "$(dirname "$0")/.." && pwd)"
 repo="$(cd "$android/../.." && pwd)"
-native="$repo/mobile/native"
+native="$repo/clients/phone-core"
 case "${1:-}" in "" | prepare | build) ;; *) echo "usage: $0 [prepare|build]" >&2; exit 2 ;; esac
 case "${HATCH_ANDROID_VARIANT:-debug}" in debug) task=assembleDebug ;; release) task=assembleRelease ;; *)
   echo "HATCH_ANDROID_VARIANT must be debug or release" >&2; exit 2 ;;

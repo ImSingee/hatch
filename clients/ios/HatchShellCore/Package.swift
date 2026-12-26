@@ -17,8 +17,8 @@ let package = Package(
         .library(name: "HatchGlanceStore", targets: ["HatchGlanceStore"]),
     ],
     dependencies: [
-        .package(path: "../../../mobile/native/ios/HatchAppCore"),
-        .package(path: "../../../mobile/native/ios/HatchGlance"),
+        .package(path: "../../phone-core/ios/HatchAppCore"),
+        .package(path: "../../phone-core/ios/HatchGlance"),
     ],
     targets: [
         .target(

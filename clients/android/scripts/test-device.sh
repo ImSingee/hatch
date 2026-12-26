@@ -7,7 +7,7 @@
 #   clients/android/scripts/test-device.sh
 #
 # Builds the fixtures (app/src/androidTest/fixtures, and the probes of
-# mobile/native/fixtures) as signed packages with
+# clients/phone-core/fixtures) as signed packages with
 # the SDK's own nsh (Android's engine refuses bytecode another NSH release
 # compiled) and a throwaway root key made here, into the test's assets. The
 # grant probe declares what the built-in platform UI declares, so it needs
@@ -15,7 +15,7 @@
 # is missing). Needs what scripts/build.sh needs, and adb.
 set -eu
 android="$(cd "$(dirname "$0")/.." && pwd)"
-native="$(cd "$android/../../mobile/native" && pwd)"
+native="$(cd "$android/../../clients/phone-core" && pwd)"
 nsh="$native/cli/nsh/bin/nsh"
 builtin="$android/build/assets/platform-ui/capabilities.json"
 [ -f "$builtin" ] && [ -x "$nsh" ] || "$android/scripts/build.sh" prepare

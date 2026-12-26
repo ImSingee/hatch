@@ -184,7 +184,7 @@ public struct BackgroundTaskRecord: Codable, Equatable, Sendable {
 }
 
 /// When tasks run, the same on every phone: the cases both shells are
-/// tested with are `mobile/native/fixtures/background-tasks/schedule.json`.
+/// tested with are `clients/phone-core/fixtures/background-tasks/schedule.json`.
 public enum BackgroundSchedule {
     /// The longest one run takes, and the least time worth starting one in.
     public static let runLimit = 25_000

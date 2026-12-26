@@ -16,7 +16,7 @@ own. Sentences below about a client say what it has to do.
 | `src/server/apps/native/actions.ts`                 | Lists what Apps offer now                                             |
 | `AppService/ListAppActions`, `hatch app actions`    | That list for clients, people and Agents                              |
 | `onAppAction`, `ActionError` in `@hatch/app/native` | The App's side                                                        |
-| `mobile/native/fixtures/app-actions`                | Filling inputs and reading answers, as cases every client's core runs |
+| `clients/phone-core/fixtures/app-actions`                | Filling inputs and reading answers, as cases every client's core runs |
 
 ## The declaration
 
