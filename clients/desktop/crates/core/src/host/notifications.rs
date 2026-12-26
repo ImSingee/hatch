@@ -1,14 +1,16 @@
 //! The signed-in instance's notifications as the system's
 //! (`docs/platform-ui-host.md`, "Notifications on the desktop"): follows the
 //! platform events while its engine runs, and opens what the user presses.
-//! The same events say when the user's theme changed.
+//! The same events say when the user's theme changed, and the Apps' items in
+//! the menu bar.
 
-use super::{Checks, EngineId, FIRST_RETRY, Host, LONGEST_RETRY, Role, Shell, State};
+use super::{Checks, EngineId, FIRST_RETRY, Host, LONGEST_RETRY, Role, Shell, State, menu_bar};
 use crate::contract::{MAX_URL, OPENABLE_SCHEMES};
 use crate::instance::StatusError;
 use crate::links::{self, Link};
 use crate::notices::{
-    Changes, EventLines, Followed, LISTED, Reader, Tag, Withdraw, changes_theme, read_position,
+    Changes, EventLines, Followed, LISTED, Reader, Tag, Withdraw, changes_menu_bar, changes_theme,
+    read_position,
 };
 use crate::store::Session;
 use std::sync::Arc;
@@ -32,15 +34,15 @@ impl State {
 }
 
 impl<S: Shell> Host<S> {
-    /// Follows `origin`'s notifications while `engine` runs, in place of
-    /// what followed them before.
-    pub(super) fn follow_notifications(
+    /// Follows `origin`'s events while `engine` runs, in place of what
+    /// followed them before.
+    pub(super) fn follow_events(
         self: &Arc<Self>,
         state: &mut State,
         engine: EngineId,
         origin: &str,
     ) {
-        if !self.info.notifications {
+        if !self.info.notifications && self.menu_bar.get().is_none() {
             return;
         }
         let checks = Arc::new(Checks::default());
@@ -94,7 +96,7 @@ impl<S: Shell> Host<S> {
                         return;
                     }
                 }
-                Err(_) => {}
+                Err(_) => self.menu_bar_offline(),
                 // It worked until it ended.
                 Ok(()) => delay = FIRST_RETRY,
             }
@@ -113,22 +115,57 @@ impl<S: Shell> Host<S> {
         session: &Session,
         changes: &mut Changes,
     ) -> Result<(), StatusError> {
-        let settle = self.state().settle;
+        let (settle, bar_settle) = {
+            let state = self.state();
+            let bar = state.bar.settle.unwrap_or(menu_bar::SETTLE);
+            (state.settle, bar)
+        };
         let mut events = self.instances.events(session).await?;
         let mut lines = EventLines::default();
         let mut heard = Instant::now();
         let mut due: Option<Instant> = None;
+        // The menu bar's items are read beside this loop: one that fails or
+        // takes long keeps nothing from the notifications.
+        let mut bar_due: Option<Instant> = None;
+        let mut bar_read = None;
+        let mut bar_retry = FIRST_RETRY;
         let mut dealt = false;
         loop {
-            let wait = due.unwrap_or(heard + IDLE).min(heard + IDLE);
+            if bar_read.is_none() && bar_due.take_if(|due| *due <= Instant::now()).is_some() {
+                bar_read = Some(Box::pin(self.read_menu_bar(engine, session)));
+            }
+            // One read at a time: what is due meanwhile follows it.
+            let bar_wait = bar_due.filter(|_| bar_read.is_none());
+            let wait = [due, bar_wait].into_iter().flatten();
+            let wait = wait.fold(heard + IDLE, Instant::min);
             tokio::select! {
+                answered = async { bar_read.as_mut().expect("it is read").await },
+                    if bar_read.is_some() =>
+                {
+                    bar_read = None;
+                    if answered? {
+                        bar_retry = FIRST_RETRY;
+                        dealt = true;
+                    } else {
+                        let again = Instant::now() + bar_retry;
+                        bar_due = Some(bar_due.map_or(again, |due| due.min(again)));
+                        bar_retry = (bar_retry * 2).min(LONGEST_RETRY);
+                    }
+                }
                 chunk = events.chunk() => {
                     let Some(new) = chunk.ok().flatten().and_then(|chunk| lines.push(&chunk)) else {
                         break;
                     };
                     heard = Instant::now();
-                    for event in &new {
-                        changes.take(event, &session.user.id);
+                    if self.info.notifications {
+                        for event in &new {
+                            changes.take(event, &session.user.id);
+                        }
+                    }
+                    if self.menu_bar.get().is_some() && new.iter().any(changes_menu_bar) {
+                        // Also in place of a later try.
+                        let soon = heard + bar_settle;
+                        bar_due = Some(bar_due.map_or(soon, |due| due.min(soon)));
                     }
                     if new.iter().any(|event| changes_theme(event, &session.user.id)) {
                         self.refresh_theme();
@@ -138,15 +175,17 @@ impl<S: Shell> Host<S> {
                     }
                 }
                 _ = tokio::time::sleep_until(wait) => {
-                    if due.take_if(|due| *due <= Instant::now()).is_none() {
+                    let now = Instant::now();
+                    if due.take_if(|due| *due <= now).is_some() {
+                        self.deal(engine, session, changes).await?;
+                        *changes = Changes::default();
+                        dealt = true;
+                        // The stream waited meanwhile.
+                        heard = Instant::now();
+                    } else if bar_wait.is_none_or(|due| due > now) {
                         // Silent for too long.
                         break;
                     }
-                    self.deal(engine, session, changes).await?;
-                    *changes = Changes::default();
-                    dealt = true;
-                    // The stream waited meanwhile.
-                    heard = Instant::now();
                 }
             }
         }

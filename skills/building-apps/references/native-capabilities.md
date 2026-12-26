@@ -49,13 +49,11 @@ app: {
   asks: the declaration does nothing until the capability is granted.
 - Hatch's native iOS app offers `background-task`, and `widget` and
   `live-activity` on iOS 17 and later. Its Android app offers
-  `background-task`, `widget`, `live-activity` and `alarm`. No shell offers
-  any other capability yet. Declare one only when the user asks for it, and
-  build the App so it works without it (below).
+  `background-task`, `widget`, `live-activity` and `alarm`, and Hatch for Mac
+  offers `menu-bar`. No shell offers any other capability yet. Declare one only
+  when the user asks for it, and build the App so it works without it (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
-  [Home-screen widgets, Live Activities and the menu bar](glance.md). The
-  platform side of `menu-bar` works today; Macs draw the item once Hatch for
-  Mac ships its part.
+  [Home-screen widgets, Live Activities and the menu bar](glance.md).
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
 - `actions` goes with a list of them, `app.actions`: a deploy with that list
   but without the capability is refused. No client offers actions yet:

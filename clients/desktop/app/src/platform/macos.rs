@@ -3,6 +3,7 @@
 //! the session check on activation.
 
 use crate::builtin;
+use crate::paths::Paths;
 use crate::shell::DesktopHost;
 use block2::RcBlock;
 use hatch_desktop_core::ground::Ground;
@@ -21,9 +22,10 @@ use nsh_platform_macos::objc2_app_kit::{
     NSAlert, NSAlertFirstButtonReturn, NSAppearance, NSAppearanceCustomization,
     NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSApplication, NSApplicationActivationPolicy,
     NSApplicationDelegate, NSApplicationDidBecomeActiveNotification,
-    NSApplicationWillTerminateNotification, NSBackingStoreType, NSColor, NSEvent,
-    NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem, NSModalResponse, NSWindow,
-    NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
+    NSApplicationWillTerminateNotification, NSBackingStoreType, NSColor, NSControlStateValueOff,
+    NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem,
+    NSModalResponse, NSWindow, NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask,
+    NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint,
@@ -181,6 +183,16 @@ pub fn start_again(executable: &Path) -> std::io::Result<()> {
         .map(drop)
 }
 
+/// The bundle of this app where it stays, and is the copy `paths` names:
+/// `None` for one the system runs from a place of its own (App
+/// Translocation), or with another profile's data. What the system keeps for
+/// a bundle id is this one's alone.
+pub(super) fn own_bundle(paths: &Paths) -> Option<PathBuf> {
+    bundle_id().filter(|id| *id == paths.id())?;
+    let place = NSBundle::mainBundle().bundlePath().to_string();
+    (!place.contains("/AppTranslocation/")).then(|| place.into())
+}
+
 /// The id of the app bundle the binary runs from; `None` for a bare binary
 /// (`cargo run`).
 pub fn bundle_id() -> Option<String> {
@@ -270,6 +282,8 @@ fn in_view(window: &NSWindow) -> bool {
 
 struct AppIvars {
     host: Arc<DesktopHost>,
+    /// The App this is the application of.
+    app: Option<String>,
 }
 
 define_class!(
@@ -310,6 +324,15 @@ define_class!(
             self.ivars().host.update_pressed();
         }
 
+        /// In the application of one App: its item in the system's menu bar.
+        #[unsafe(method(hatchMenuBar:))]
+        fn menu_bar(&self, _item: &NSMenuItem) {
+            let AppIvars { host, app } = self.ivars();
+            if let (Some(app), Some(shown)) = (app, host.own_menu_bar_item()) {
+                host.set_menu_bar_item(app, !shown);
+            }
+        }
+
         /// The menu's own items need an instance, but for the one about
         /// updates, which says how far they are.
         #[unsafe(method(validateMenuItem:))]
@@ -320,6 +343,13 @@ define_class!(
                     item.setTitle(&NSString::from_str(&update.title));
                 }
                 update.is_some_and(|update| update.enabled)
+            } else if item.action() == Some(sel!(hatchMenuBar:)) {
+                let shown = self.ivars().host.own_menu_bar_item();
+                item.setState(match shown {
+                    Some(true) => NSControlStateValueOn,
+                    _ => NSControlStateValueOff,
+                });
+                shown.is_some()
             } else {
                 let ours = item.action() == Some(sel!(hatchMenu:));
                 let command = COMMANDS.get(item.tag() as usize).filter(|_| ours);
@@ -384,8 +414,8 @@ define_class!(
 );
 
 impl AppDelegate {
-    fn new(mtm: MainThreadMarker, host: Arc<DesktopHost>) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(AppIvars { host });
+    fn new(mtm: MainThreadMarker, host: Arc<DesktopHost>, app: Option<String>) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(AppIvars { host, app });
         // SAFETY: `NSObject`'s `init`.
         unsafe { msg_send![super(this), init] }
     }
@@ -584,6 +614,12 @@ fn menu_bar(
                 "",
             ),
         ]);
+    } else {
+        let title = "Show in Menu Bar";
+        app.extend([
+            item(mtm, title, Some(sel!(hatchMenuBar:)), ""),
+            NSMenuItem::separatorItem(mtm),
+        ]);
     }
     app.extend([
         command(mtm, "Sign Out\u{2026}", MenuCommand::SignOut, ""),
@@ -741,6 +777,7 @@ pub fn host_profile() -> nsh_package::HostProfile {
 fn end(ended: &RefCell<Option<Box<dyn FnOnce()>>>) {
     let Some(ended) = ended.take() else { return };
     super::macos_links::leave();
+    super::macos_menu_bar::leave();
     super::macos_apps::stop_all();
     let engine = WINDOW.with_borrow_mut(|shown| shown.as_mut().and_then(|s| s.engine.take()));
     if let Some(engine) = engine {
@@ -761,7 +798,7 @@ pub fn run(
     app.setMainMenu(Some(&bar));
     app.setWindowsMenu(Some(&windows));
     // The app does not keep its delegate: this does, until `run` returns.
-    let delegate = AppDelegate::new(mtm, host.clone());
+    let delegate = AppDelegate::new(mtm, host.clone(), of.as_ref().map(|app| app.id.clone()));
     app.setDelegate(Some(ProtocolObject::from_ref(&*delegate)));
 
     let window = main_window(mtm, of.as_ref());
@@ -781,6 +818,9 @@ pub fn run(
     }
     // Before the app finishes launching: a press may be what started it.
     super::macos_notices::listen(host.clone());
+    if of.is_none() {
+        super::macos_menu_bar::listen(&host);
+    }
 
     let center = NSNotificationCenter::defaultCenter();
     // Back in the foreground: check the session ("The session").

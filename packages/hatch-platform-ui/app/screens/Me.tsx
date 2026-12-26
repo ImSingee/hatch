@@ -48,6 +48,7 @@ import type { HostConsents } from '../host/api';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import type { LanguageState } from './language-state';
+import { MenuBarSettings } from './MenuBarSettings';
 import {
   ServerVersionItem,
   SignOutButton,
@@ -61,6 +62,7 @@ import { Permissions } from './Permissions';
 type Route =
   | { name: 'me' }
   | { name: 'notifications' }
+  | { name: 'menuBar' }
   | { name: 'appearance' }
   | { name: 'permissions' };
 
@@ -162,6 +164,8 @@ export function Me(props: { ctx: Ctx; language: LanguageState }) {
         switch (route.name) {
           case 'notifications':
             return <NotificationSettings ctx={props.ctx} />;
+          case 'menuBar':
+            return <MenuBarSettings ctx={props.ctx} />;
           case 'appearance':
             return <Appearance ctx={props.ctx} theme={theme} />;
           case 'permissions':
@@ -191,7 +195,9 @@ function Overview(props: {
   ctx: Ctx;
   language: LanguageState;
   theme: ThemeStore;
-  open: (name: 'notifications' | 'appearance' | 'permissions') => void;
+  open: (
+    name: 'notifications' | 'menuBar' | 'appearance' | 'permissions',
+  ) => void;
 }) {
   const { ctx, language } = props;
   const { host, instance } = ctx;
@@ -405,7 +411,7 @@ function Overview(props: {
           </If>
         </Section>
 
-        <ThisApp host={host} />
+        <ThisApp host={host} onMenuBar={() => props.open('menuBar')} />
 
         {signOut ? (
           <SignOutButton
