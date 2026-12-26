@@ -19,6 +19,8 @@ import type {
   InstancesSelectResponse,
   CommandEvent,
   LinkOpenEvent,
+  MenuBarOpenAtLoginResponse,
+  MenuBarState,
   PushOpenedEvent,
   PushSetResponse,
   PushState,
@@ -149,6 +151,17 @@ export interface HostStandalone {
   remove(appId: string): Promise<StandaloneRemoveResponse>;
 }
 
+/** The Apps' items in this computer's menu bar (capability `menuBar`). */
+export interface HostMenuBar {
+  get(): Promise<MenuBarState>;
+  /** Shows or hides the App's item. */
+  set(appId: string, shown: boolean): Promise<MenuBarState>;
+  /** Whether the system opens the app when the user logs in. */
+  setOpenAtLogin(open: boolean): Promise<MenuBarOpenAtLoginResponse>;
+  /** What `get` answers may have changed. */
+  onChanged(listener: () => void): () => void;
+}
+
 /** The display's folds (capability `window`). */
 export interface HostWindow {
   /** The folds across the surface: the host sends them once after `hello`
@@ -221,6 +234,9 @@ export interface HostApi {
   /** Applications of one App; `null` where the host makes none (no
    * `standalone`). */
   readonly standalone: HostStandalone | null;
+  /** The Apps' items in the menu bar; `null` where the host shows none (no
+   * `menuBar`). */
+  readonly menuBar: HostMenuBar | null;
   /** The display's folds; `null` where the host reports none (no
    * `window`): the UI then lays out as on a display that does not fold. */
   readonly window: HostWindow | null;

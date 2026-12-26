@@ -17,10 +17,14 @@ import "google/protobuf/struct.proto";
 // draw the user's theme whatever their device prefers. An optional accent
 // replaces the active theme's primary. See DESIGN.md "Themes".
 //
-// GetTheme, SetTheme and ResetTheme act for the caller: the user behind a
-// session or API key, or for a Run the user who sent the prompt it answers;
-// a Run no user prompted is rejected as a conflict (aborted). The library
-// calls work for every credential.
+// A user can also give a native App (`app.runtime: "native"`) a theme or an
+// accent of its own; see AppTheme. `web` Apps draw their own pages and take
+// none.
+//
+// GetTheme, SetTheme, ResetTheme and the App theme calls act for the caller:
+// the user behind a session or API key, or for a Run the user who sent the
+// prompt it answers; a Run no user prompted is rejected as a conflict
+// (aborted). The library calls work for every credential.
 service ThemeService {
   rpc GetTheme(GetThemeRequest) returns (GetThemeResponse);
   // Changes the caller's accent, dock labels or active theme.
@@ -34,11 +38,24 @@ service ThemeService {
   rpc CreateTheme(CreateThemeRequest) returns (CreateThemeResponse);
   // Replaces a custom theme's document whole, for everyone who uses it.
   rpc UpdateTheme(UpdateThemeRequest) returns (UpdateThemeResponse);
-  // Deletes a custom theme. The caller's own active theme cannot be deleted;
-  // other users who have it active fall back to `desk`.
+  // Deletes a custom theme. One the caller has active, or gave to an App,
+  // cannot be deleted; other users who have it active fall back to `desk`,
+  // and Apps they gave it to follow their platform theme again.
   rpc DeleteTheme(DeleteThemeRequest) returns (DeleteThemeResponse);
   // Checks a theme document without saving anything.
   rpc ValidateTheme(ValidateThemeRequest) returns (ValidateThemeResponse);
+  // The theme of one App for the caller: what they chose and what it draws.
+  // An App with a `web` interface, or with none deployed, is a conflict
+  // (aborted).
+  rpc GetAppTheme(GetAppThemeRequest) returns (GetAppThemeResponse);
+  // Changes the theme or the accent the caller gave one App; refused like
+  // GetAppTheme.
+  rpc SetAppTheme(SetAppThemeRequest) returns (SetAppThemeResponse);
+  // The App follows the caller's platform theme again. Works for every App,
+  // also one that takes no theme any more.
+  rpc ResetAppTheme(ResetAppThemeRequest) returns (ResetAppThemeResponse);
+  // The Apps the caller gave a theme or an accent of their own.
+  rpc ListAppThemes(ListAppThemesRequest) returns (ListAppThemesResponse);
 }
 
 // One accent that can be chosen.
@@ -241,4 +258,118 @@ message ValidateThemeResponse {
   repeated ThemeProblem problems = 2;
   // The resolved theme when the document is valid.
   ResolvedTheme resolved = 3;
+}
+
+// The theme of one native App for the caller. The App draws the theme chosen
+// for it with the accent chosen for it, or with that theme's own primary
+// when it has no accent. With only an accent it draws the caller's active
+// theme in that accent; with neither, the caller's platform theme.
+message AppTheme {
+  string app_id = 1;
+  string app_slug = 2;
+  string app_name = 3;
+  // The theme chosen for the App; unset while it follows the caller's. One
+  // that is not `valid` any more is kept but not drawn until it is fixed.
+  optional ThemeEntry chosen_theme = 4;
+  // The accent chosen for the App; empty while it has none of its own.
+  string chosen_accent = 5;
+  // The theme the App draws.
+  ThemeEntry theme = 6;
+  // The accent the App draws; empty when it shows the theme's own primary,
+  // also because the chosen accent does not read on the theme.
+  string accent = 7;
+  // Whether the drawn accent hides the drawn theme's own primary.
+  bool accent_overrides_primary = 8;
+}
+
+message GetAppThemeRequest {
+  // App id or slug.
+  string app = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+  // Also return every token the App draws.
+  bool resolve = 2;
+}
+
+message GetAppThemeResponse {
+  AppTheme theme = 1;
+  // The drawn tokens, when `resolve` was set.
+  ResolvedTheme resolved = 2;
+}
+
+// Changes the fields it sets and keeps the others; set at least one. With
+// neither a theme nor an accent left, the App follows the platform again.
+message SetAppThemeRequest {
+  // App id or slug.
+  string app = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+  // The App's theme: a preset name or a custom theme's id.
+  optional string theme = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 64
+    pattern: "^[a-z0-9][a-z0-9-]*$"
+  }];
+  // The App follows the caller's active theme again.
+  bool clear_theme = 3;
+  // The App's accent: one of the names in ThemeState.accents.
+  optional string accent = 4 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 32
+    pattern: "^[a-z][a-z0-9-]*$"
+  }];
+  // The App has no accent of its own any more.
+  bool clear_accent = 5;
+
+  option (buf.validate.message).cel = {
+    id: "set_app_theme.field"
+    message: "set theme, clear_theme, accent or clear_accent"
+    expression: "has(this.theme) || this.clear_theme || has(this.accent) || this.clear_accent"
+  };
+  option (buf.validate.message).cel = {
+    id: "set_app_theme.theme_conflict"
+    message: "set theme or clear_theme, not both"
+    expression: "!(has(this.theme) && this.clear_theme)"
+  };
+  option (buf.validate.message).cel = {
+    id: "set_app_theme.accent_conflict"
+    message: "set accent or clear_accent, not both"
+    expression: "!(has(this.accent) && this.clear_accent)"
+  };
+}
+
+message SetAppThemeResponse {
+  AppTheme theme = 1;
+}
+
+message ResetAppThemeRequest {
+  // App id or slug.
+  string app = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+}
+
+message ResetAppThemeResponse {
+  // What the App draws now; unset for an App that takes no theme.
+  optional AppTheme theme = 1;
+}
+
+message ListAppThemesRequest {
+  // At most this many Apps; 0 returns every one from the cursor on.
+  uint32 limit = 1 [(buf.validate.field).uint32.lte = 200];
+  // A next_cursor from an earlier call.
+  optional string cursor = 2 [(buf.validate.field).string = {
+    max_len: 16
+    pattern: "^[0-9]+$"
+  }];
+}
+
+message ListAppThemesResponse {
+  // By App name.
+  repeated AppTheme themes = 1;
+  // Present while more Apps follow; pass it as `cursor`.
+  optional string next_cursor = 2;
 }

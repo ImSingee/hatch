@@ -15,6 +15,7 @@ import {
   type DataTransport,
 } from './data.js';
 import {
+  APP_ACTION,
   BACKGROUND_TASK,
   callHost,
   GLANCE_ACTION,
@@ -285,6 +286,147 @@ export function onGlanceAction(
     host.on('hatch.glance-action', (payload) => {
       const action = readGlanceAction(payload);
       if (action) void run(action);
+    });
+  return false;
+}
+
+/** Where the user ran an action: a shortcut or Siri, or the client's icon. */
+export type AppActionRun = {
+  name: string;
+  source: 'shortcuts' | 'launcher';
+};
+
+/** What an action answers. */
+export type AppActionAnswer = {
+  /** Shown and spoken: one or two sentences, cut after 300 characters. */
+  say?: string;
+  /**
+   * What the next step of the shortcut receives, as text: a string as it
+   * is, anything else as JSON, at most 64 KiB. Without it that is `say`.
+   */
+  value?: unknown;
+};
+
+/**
+ * `values` holds every input the action declares (`app.actions`), by name:
+ * a number for `number`, a string for the others. A `date` is RFC 3339, such
+ * as `2026-12-26T09:30:00+08:00`, with the offset it was given in, which need
+ * not be the user's: read it as an instant (`new Date(value)`).
+ */
+export type AppActionHandler = (
+  // Each action has its own inputs, which only its handler can name.
+  // oxlint-disable-next-line typescript/no-explicit-any
+  values: any,
+  run: AppActionRun,
+) => AppActionAnswer | void | Promise<AppActionAnswer | void>;
+
+/**
+ * An error whose message the user reads. Any other error an action throws
+ * tells them only that the App could not do it.
+ */
+export class ActionError extends Error {
+  override name = 'ActionError';
+}
+
+const ACTION_SAY_MAX_LENGTH = 300;
+const ACTION_VALUE_MAX_BYTES = 64 * 1024;
+
+type AppActionRequest = AppActionRun & {
+  requestId: string;
+  values: Record<string, string | number>;
+};
+
+function readAppAction(value: unknown): AppActionRequest | null {
+  const request = value as Record<string, unknown> | null | undefined;
+  if (
+    typeof request?.requestId !== 'string' ||
+    typeof request.name !== 'string'
+  )
+    return null;
+  const { requestId, name, values, source } = request;
+  return {
+    requestId,
+    name,
+    values: (values ?? {}) as AppActionRequest['values'],
+    source: source === 'launcher' ? 'launcher' : 'shortcuts',
+  };
+}
+
+/** The first `max` characters, never half of one. */
+function cut(text: string, max: number): string {
+  const characters = [...text];
+  return characters.length > max ? characters.slice(0, max).join('') : text;
+}
+
+/** The answer as the shell takes it (`docs/app-actions.md`). */
+function appActionDone(answer: AppActionAnswer | void): object {
+  const { say, value } = answer ?? {};
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  if (
+    text !== undefined &&
+    new TextEncoder().encode(text).length > ACTION_VALUE_MAX_BYTES
+  )
+    return { ok: false, error: { code: 'value_too_large' } };
+  return {
+    ok: true,
+    ...(say ? { say: cut(String(say), ACTION_SAY_MAX_LENGTH) } : {}),
+    ...(text === undefined ? {} : { value: text }),
+  };
+}
+
+/**
+ * Runs the App's actions (`app.actions` in the manifest) when the user
+ * starts one from a shortcut, with Siri or from the client's icon: `handlers`
+ * by action name. Call it once, first thing in the App's entry, and skip
+ * rendering when it returns `true`: this engine was then started, without a
+ * window, for one action and stops after it.
+ *
+ * While the App is open the action comes to its own engine instead: this
+ * returns `false`, the App renders, and the handler runs beside the screen.
+ *
+ * A handler has 25 seconds. One that is slower may still finish what it
+ * does, although the user reads that it took too long, and the user may
+ * then run it again: make it safe to repeat.
+ */
+export function onAppAction(
+  handlers: Record<string, AppActionHandler>,
+): boolean {
+  const run = async ({ requestId, values, name, source }: AppActionRequest) => {
+    let done: object;
+    try {
+      // Not before this module has run: it may define what a handler uses.
+      await Promise.resolve();
+      done = Object.hasOwn(handlers, name)
+        ? appActionDone(await handlers[name](values, { name, source }))
+        : { ok: false, error: { code: 'unknown_action' } };
+    } catch (error) {
+      console.error(`Action ${name} failed:`, error);
+      done = {
+        ok: false,
+        error: {
+          code: 'failed',
+          ...(error instanceof ActionError && error.message
+            ? { message: cut(error.message, ACTION_SAY_MAX_LENGTH) }
+            : {}),
+        },
+      };
+    }
+    await callHost('hatch.native.actions.actionDone', {
+      requestId,
+      ...done,
+    }).catch(() => undefined);
+  };
+  const { surface } = host.params;
+  if (surface === APP_ACTION) {
+    const started = readAppAction(host.params.appAction);
+    if (started) void run(started);
+    return true;
+  }
+  // The App itself names no surface, or `app`.
+  if (surface === undefined || surface === 'app')
+    host.on('hatch.app-action', (payload) => {
+      const request = readAppAction(payload);
+      if (request) void run(request);
     });
   return false;
 }

@@ -9,7 +9,7 @@
  *   while the App is on screen.
  */
 import { host, nativeComponent, signal } from 'nsh';
-import { BACKGROUND_TASK, GLANCE_ACTION } from './native-bridge.js';
+import { APP_ACTION, BACKGROUND_TASK, GLANCE_ACTION } from './native-bridge.js';
 import { native, nativeSupport } from './native.js';
 
 /**
@@ -127,11 +127,16 @@ export const media = {
 
   /**
    * Whether `Sound` and `ClipPlayer` may play here. Never on the web, nor in
-   * a background task or a glance action, which have no window.
+   * a background task, a glance action or an App action: they have no window.
    */
   async supportsClips(): Promise<boolean> {
     const { surface } = host.params;
-    if (surface === BACKGROUND_TASK || surface === GLANCE_ACTION) return false;
+    if (
+      surface === BACKGROUND_TASK ||
+      surface === GLANCE_ACTION ||
+      surface === APP_ACTION
+    )
+      return false;
     return (await nativeSupport()).granted.includes(MEDIA);
   },
 

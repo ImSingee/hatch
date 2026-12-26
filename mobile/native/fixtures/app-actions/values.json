@@ -1,0 +1,241 @@
+{
+  "about": "How a client fills an action's inputs from its four typed fields (docs/app-actions.md, \"Filling the inputs\"). `actions` are declarations as AppService/ListAppActions gives them (its defaultValue is `default` here). `given` is what the user or an earlier step put into the fields; `now` is the device's time when the run starts. `values` is what the App receives once `ask` is empty; `ask` names the inputs to ask the user for, in order; `unused` are the given fields the action does not take.",
+  "now": "2026-12-26T09:30:00+08:00",
+  "actions": {
+    "log-water": [
+      {
+        "name": "amount",
+        "type": "number",
+        "title": "Amount",
+        "ask": "How many millilitres?",
+        "default": 250
+      },
+      {
+        "name": "drink",
+        "type": "choice",
+        "title": "Drink",
+        "options": ["Water", "Tea"],
+        "default": "Water"
+      }
+    ],
+    "add-note": [
+      {
+        "name": "note",
+        "type": "text",
+        "title": "Note",
+        "ask": "What should the note say?"
+      },
+      {
+        "name": "at",
+        "type": "date",
+        "title": "Time",
+        "default": "now"
+      },
+      {
+        "name": "list",
+        "type": "choice",
+        "title": "List",
+        "options": ["Home", "Work"]
+      }
+    ],
+    "set-goal": [
+      {
+        "name": "goal",
+        "type": "number",
+        "title": "Goal"
+      }
+    ],
+    "next-watering": []
+  },
+  "cases": [
+    {
+      "name": "defaults",
+      "action": "log-water",
+      "given": {},
+      "expected": {
+        "values": {
+          "amount": 250,
+          "drink": "Water"
+        },
+        "ask": [],
+        "unused": []
+      }
+    },
+    {
+      "name": "given values win over defaults",
+      "action": "log-water",
+      "given": {
+        "number": 330.5,
+        "choice": "Tea"
+      },
+      "expected": {
+        "values": {
+          "amount": 330.5,
+          "drink": "Tea"
+        },
+        "ask": [],
+        "unused": []
+      }
+    },
+    {
+      "name": "zero is a value",
+      "action": "log-water",
+      "given": {
+        "number": 0
+      },
+      "expected": {
+        "values": {
+          "amount": 0,
+          "drink": "Water"
+        },
+        "ask": [],
+        "unused": []
+      }
+    },
+    {
+      "name": "missing without a default",
+      "action": "add-note",
+      "given": {},
+      "expected": {
+        "values": {
+          "at": "2026-12-26T09:30:00+08:00"
+        },
+        "ask": ["note", "list"],
+        "unused": []
+      }
+    },
+    {
+      "name": "one of two asked for",
+      "action": "add-note",
+      "given": {
+        "text": "Milk"
+      },
+      "expected": {
+        "values": {
+          "note": "Milk",
+          "at": "2026-12-26T09:30:00+08:00"
+        },
+        "ask": ["list"],
+        "unused": []
+      }
+    },
+    {
+      "name": "an empty text is no value",
+      "action": "add-note",
+      "given": {
+        "text": "",
+        "choice": "Home"
+      },
+      "expected": {
+        "values": {
+          "at": "2026-12-26T09:30:00+08:00",
+          "list": "Home"
+        },
+        "ask": ["note"],
+        "unused": []
+      }
+    },
+    {
+      "name": "blanks and line breaks are kept",
+      "action": "add-note",
+      "given": {
+        "text": " a\nb ",
+        "choice": "Home"
+      },
+      "expected": {
+        "values": {
+          "note": " a\nb ",
+          "at": "2026-12-26T09:30:00+08:00",
+          "list": "Home"
+        },
+        "ask": [],
+        "unused": []
+      }
+    },
+    {
+      "name": "a date keeps its time zone",
+      "action": "add-note",
+      "given": {
+        "text": "Milk",
+        "choice": "Work",
+        "date": "2027-01-02T00:00:00-05:00"
+      },
+      "expected": {
+        "values": {
+          "note": "Milk",
+          "at": "2027-01-02T00:00:00-05:00",
+          "list": "Work"
+        },
+        "ask": [],
+        "unused": []
+      }
+    },
+    {
+      "name": "a choice that is no option is asked for, also with a default",
+      "action": "log-water",
+      "given": {
+        "choice": "Coffee"
+      },
+      "expected": {
+        "values": {
+          "amount": 250
+        },
+        "ask": ["drink"],
+        "unused": []
+      }
+    },
+    {
+      "name": "options match exactly",
+      "action": "log-water",
+      "given": {
+        "choice": "tea"
+      },
+      "expected": {
+        "values": {
+          "amount": 250
+        },
+        "ask": ["drink"],
+        "unused": []
+      }
+    },
+    {
+      "name": "no ask text",
+      "action": "set-goal",
+      "given": {},
+      "expected": {
+        "values": {},
+        "ask": ["goal"],
+        "unused": []
+      }
+    },
+    {
+      "name": "fields the action does not take",
+      "action": "log-water",
+      "given": {
+        "text": "x",
+        "date": "2026-12-26T09:30:00+08:00",
+        "number": 1
+      },
+      "expected": {
+        "values": {
+          "amount": 1,
+          "drink": "Water"
+        },
+        "ask": [],
+        "unused": ["text", "date"]
+      }
+    },
+    {
+      "name": "no inputs",
+      "action": "next-watering",
+      "given": {
+        "text": "x"
+      },
+      "expected": {
+        "values": {},
+        "ask": [],
+        "unused": ["text"]
+      }
+    }
+  ]
+}

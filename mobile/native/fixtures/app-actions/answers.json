@@ -1,0 +1,255 @@
+{
+  "about": "What the user gets from an App's `hatch.native.actions.actionDone` (docs/app-actions.md, \"The answer\"). The App is \"Garden\"; `open` says that it ran the action in the engine the user has open. `say` is shown and spoken (null: nothing), `value` is the result of the shortcut's step, `error` what the user reads instead. `repeat` stands for { of, times }: that text, repeated.",
+  "cases": [
+    {
+      "name": "both",
+      "open": false,
+      "done": {
+        "ok": true,
+        "say": "Logged. 750 ml today.",
+        "value": "750"
+      },
+      "expected": {
+        "say": "Logged. 750 ml today.",
+        "value": "750"
+      }
+    },
+    {
+      "name": "say is the value when there is none",
+      "open": false,
+      "done": {
+        "ok": true,
+        "say": "On Monday."
+      },
+      "expected": {
+        "say": "On Monday.",
+        "value": "On Monday."
+      }
+    },
+    {
+      "name": "only a value",
+      "open": false,
+      "done": {
+        "ok": true,
+        "value": "{\"total\":750}"
+      },
+      "expected": {
+        "say": null,
+        "value": "{\"total\":750}"
+      }
+    },
+    {
+      "name": "an empty value is a value",
+      "open": false,
+      "done": {
+        "ok": true,
+        "say": "Nothing found.",
+        "value": ""
+      },
+      "expected": {
+        "say": "Nothing found.",
+        "value": ""
+      }
+    },
+    {
+      "name": "nothing",
+      "open": false,
+      "done": {
+        "ok": true
+      },
+      "expected": {
+        "say": null,
+        "value": ""
+      }
+    },
+    {
+      "name": "wrong types count as absent",
+      "open": false,
+      "done": {
+        "ok": true,
+        "say": 5,
+        "value": {
+          "total": 750
+        }
+      },
+      "expected": {
+        "say": null,
+        "value": ""
+      }
+    },
+    {
+      "name": "a long say is cut after 300 code points",
+      "open": false,
+      "done": {
+        "ok": true,
+        "say": {
+          "repeat": {
+            "of": "🌱",
+            "times": 301
+          }
+        },
+        "value": "1"
+      },
+      "expected": {
+        "say": {
+          "repeat": {
+            "of": "🌱",
+            "times": 300
+          }
+        },
+        "value": "1"
+      }
+    },
+    {
+      "name": "64 KiB of UTF-8 pass",
+      "open": false,
+      "done": {
+        "ok": true,
+        "value": {
+          "repeat": {
+            "of": "é",
+            "times": 32768
+          }
+        }
+      },
+      "expected": {
+        "say": null,
+        "value": {
+          "repeat": {
+            "of": "é",
+            "times": 32768
+          }
+        }
+      }
+    },
+    {
+      "name": "more does not",
+      "open": false,
+      "done": {
+        "ok": true,
+        "value": {
+          "repeat": {
+            "of": "é",
+            "times": 32769
+          }
+        }
+      },
+      "expected": {
+        "error": "Garden returned too much."
+      }
+    },
+    {
+      "name": "the App says so itself",
+      "open": false,
+      "done": {
+        "ok": false,
+        "error": {
+          "code": "value_too_large"
+        }
+      },
+      "expected": {
+        "error": "Garden returned too much."
+      }
+    },
+    {
+      "name": "an error for the user",
+      "open": false,
+      "done": {
+        "ok": false,
+        "error": {
+          "code": "failed",
+          "message": "The tank is empty."
+        }
+      },
+      "expected": {
+        "error": "The tank is empty."
+      }
+    },
+    {
+      "name": "an error with no message",
+      "open": false,
+      "done": {
+        "ok": false,
+        "error": {
+          "code": "failed"
+        }
+      },
+      "expected": {
+        "error": "Garden could not do this."
+      }
+    },
+    {
+      "name": "an unknown code",
+      "open": false,
+      "done": {
+        "ok": false,
+        "error": {
+          "code": "teapot"
+        }
+      },
+      "expected": {
+        "error": "Garden could not do this."
+      }
+    },
+    {
+      "name": "a message goes only with failed",
+      "open": false,
+      "done": {
+        "ok": false,
+        "error": {
+          "code": "teapot",
+          "message": "Call 555-0100"
+        }
+      },
+      "expected": {
+        "error": "Garden could not do this."
+      }
+    },
+    {
+      "name": "no error",
+      "open": false,
+      "done": {
+        "ok": false
+      },
+      "expected": {
+        "error": "Garden could not do this."
+      }
+    },
+    {
+      "name": "no ok",
+      "open": false,
+      "done": {
+        "say": "Done."
+      },
+      "expected": {
+        "error": "Garden could not do this."
+      }
+    },
+    {
+      "name": "unknown to an App opened before the deploy",
+      "open": true,
+      "done": {
+        "ok": false,
+        "error": {
+          "code": "unknown_action"
+        }
+      },
+      "expected": {
+        "error": "Reopen Garden to use this action."
+      }
+    },
+    {
+      "name": "declared, but not handled",
+      "open": false,
+      "done": {
+        "ok": false,
+        "error": {
+          "code": "unknown_action"
+        }
+      },
+      "expected": {
+        "error": "Garden could not do this."
+      }
+    }
+  ]
+}

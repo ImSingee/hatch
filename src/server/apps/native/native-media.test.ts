@@ -169,6 +169,7 @@ describe('media', () => {
     for (const [surface, plays] of [
       ['background-task', false],
       ['glance-action', false],
+      ['app-action', false],
       ['widget:now', true],
     ] as const) {
       const { media } = await start(held, undefined, { surface });

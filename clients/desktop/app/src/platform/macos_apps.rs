@@ -1301,7 +1301,7 @@ fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use hatch_desktop_core::apps::web::WebHandoff;
     use std::cell::Cell;
@@ -1417,7 +1417,7 @@ mod tests {
     /// redirect's target before it asks whether to go: only the decision
     /// answers for those. An App's screen opens once, and the page behind
     /// it stays where it was.
-    fn a_page_leaves_for_a_screen(mtm: MainThreadMarker) {
+    pub fn a_page_leaves_for_a_screen(mtm: MainThreadMarker) {
         let origin = instance();
         let shown = web(
             mtm,
@@ -1494,7 +1494,7 @@ mod tests {
     /// What the UI hears of an App whose page cannot come, and that no
     /// session ended with it. A page that is there and only asks to go
     /// elsewhere stays, and its App opens.
-    fn an_app_led_elsewhere_does_not_open(mtm: MainThreadMarker) {
+    pub(in super::super) fn an_app_led_elsewhere_does_not_open(mtm: MainThreadMarker) {
         let origin = instance();
         for (page, ticket, told) in [
             ("leaves?/apps", "t", "page_refused"),
@@ -1530,38 +1530,15 @@ mod tests {
         }
     }
 
-    /// WebKit runs on the main thread, which the test harness gives to no
-    /// test: this program runs again, and with `ALONE` set it runs the checks
-    /// before `main`.
     #[test]
-    fn a_view_shows_its_pages_and_no_other() {
-        let run = std::process::Command::new(std::env::current_exe().unwrap())
-            .env(ALONE, "1")
-            .output()
-            .unwrap();
-        let said = String::from_utf8_lossy(&run.stderr);
-        assert!(run.status.success(), "{said}");
-        assert_eq!(String::from_utf8_lossy(&run.stdout), "checked\n");
+    fn a_page_leaves_for_a_screen_once() {
+        super::super::macos_main_thread::run("a page leaves for a screen");
     }
 
-    const ALONE: &str = "HATCH_TEST_ON_MAIN_THREAD";
-
-    #[used]
-    #[unsafe(link_section = "__DATA,__mod_init_func")]
-    static BEFORE_MAIN: extern "C" fn() = {
-        extern "C" fn before_main() {
-            if std::env::var_os(ALONE).is_some() {
-                let mtm = MainThreadMarker::new().unwrap();
-                let run = std::panic::catch_unwind(|| {
-                    a_page_leaves_for_a_screen(mtm);
-                    an_app_led_elsewhere_does_not_open(mtm);
-                });
-                println!("checked");
-                std::process::exit(run.is_err().into());
-            }
-        }
-        before_main
-    };
+    #[test]
+    fn an_app_led_elsewhere_says_so() {
+        super::super::macos_main_thread::run("an App led elsewhere does not open");
+    }
 
     /// Leaving the process drops a thread's values newest first: the
     /// window (and the surfaces in it) after the Apps' views. A surface

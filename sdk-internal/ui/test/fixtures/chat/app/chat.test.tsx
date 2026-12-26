@@ -89,6 +89,45 @@ test('an uploading attachment holds the message until removed', async () => {
   expect(log(app)).toBe('log:upload:With a file');
 });
 
+const HELD =
+  'text:An attachment is still uploading. Send again once it is ready.';
+
+for (const [by, platform] of [
+  ['Return', 'macos'],
+  ['the send button', 'ios'],
+] as const) {
+  test(`${by} during an upload says so until it is ready, then sends only when asked again`, async () => {
+    const app = await open('./main.tsx', { platform });
+    // The uploading composer's Send comes after Message's and Queued's.
+    const send = () =>
+      by === 'Return'
+        ? app.submit('label:Upload message')
+        : app.press('label:Send >> nth=2');
+    await app.type('label:Upload message', 'With a file');
+    expect(app.shows(HELD)).toBe(false);
+    await send();
+    expect(app.shows(HELD)).toBe(true);
+    expect(log(app)).toBe('log:');
+    await app.press('label:Finish upload');
+    await app.wait(50);
+    expect(app.shows(HELD)).toBe(false);
+    expect(log(app)).toBe('log:');
+    expect(app.value('label:Upload message')).toBe('With a file');
+    await send();
+    expect(log(app)).toBe('log:upload:With a file');
+  });
+}
+
+test('the word that an attachment uploads goes when it is removed', async () => {
+  const app = await open('./main.tsx', { platform: 'macos' });
+  // The attachment alone is a message too.
+  await app.submit('label:Upload message');
+  expect(app.shows(HELD)).toBe(true);
+  await app.press('label:Remove plan.pdf');
+  await app.wait(50);
+  expect(app.shows(HELD)).toBe(false);
+});
+
 test('a send the App refuses keeps the draft', async () => {
   const app = await open('./main.tsx', { platform: 'macos' });
   await app.type('label:Kept message', 'Try again');

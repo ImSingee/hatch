@@ -126,11 +126,11 @@ class NativeCapabilitiesTest {
     @Test
     fun supportsAnswersOfferedAndGrantedInCatalogOrder() {
         val answer =
-            bridge(NativeGrants(listOf(health, widget, NativeGrant("media"))), offered = setOf("widget", "health", "siri", "teleport"))
+            bridge(NativeGrants(listOf(health, widget, NativeGrant("media"))), offered = setOf("widget", "health", "actions", "teleport"))
                 .call("hatch.native.supports", null)
         assertEquals(true, answer["ok"])
         assertEquals(listOf("widget", "health"), answer["capabilities"])
-        assertEquals(listOf("widget", "siri", "health"), answer["offered"])
+        assertEquals(listOf("widget", "actions", "health"), answer["offered"])
         assertEquals(listOf("media", "widget", "health"), answer["granted"])
         assertEquals(1, answer["catalogVersion"])
 
