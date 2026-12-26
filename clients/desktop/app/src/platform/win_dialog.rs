@@ -20,12 +20,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{IsWindowEnabled, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     BS_DEFPUSHBUTTON, CallNextHookEx, DLGITEMTEMPLATE, DLGTEMPLATE, DS_MODALFRAME, DS_SETFONT,
     DialogBoxIndirectParamW, ES_AUTOHSCROLL, ES_MULTILINE, ES_READONLY, EndDialog, GWLP_USERDATA,
-    GetDlgItem, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW, GetWindowTextW, HHOOK,
-    IDCANCEL, IDOK, IsIconic, IsWindowVisible, MSG, MSGF_DIALOGBOX, MapDialogRect, SW_HIDE,
-    SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW, SetWindowPos, SetWindowTextW,
-    SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx, WH_MSGFILTER, WM_COMMAND, WM_GETFONT,
-    WM_INITDIALOG, WM_KEYDOWN, WM_SYSKEYDOWN, WS_BORDER, WS_CAPTION, WS_CHILD, WS_POPUP,
-    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    GetDlgItem, GetMessageExtraInfo, GetWindowLongPtrW, GetWindowRect, GetWindowTextLengthW,
+    GetWindowTextW, HHOOK, IDCANCEL, IDOK, IsIconic, IsWindowVisible, MSG, MSGF_DIALOGBOX,
+    MapDialogRect, SW_HIDE, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowLongPtrW,
+    SetWindowPos, SetWindowTextW, SetWindowsHookExW, ShowWindow, UnhookWindowsHookEx, WH_MSGFILTER,
+    WM_COMMAND, WM_GETFONT, WM_INITDIALOG, WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN,
+    WM_SYSKEYDOWN, WS_BORDER, WS_CAPTION, WS_CHILD, WS_POPUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    WS_VSCROLL,
 };
 use windows::core::HSTRING;
 
@@ -39,8 +40,9 @@ pub struct Dialog {
     /// Whether it offers Cancel beside that.
     pub cancels: bool,
     /// The page picks its moment, and agreeing gives the page something: no
-    /// key that was meant for the page may agree. Cancel has the keyboard, and
-    /// what is typed as the dialog comes ([`IgnoresTyping`]) goes nowhere.
+    /// key or press that was meant for the page may agree. Cancel has the
+    /// keyboard, and what is typed or pressed as the dialog comes
+    /// ([`IgnoresHaste`]) goes nowhere.
     pub guards: bool,
     /// Not called once the dialog was taken down.
     pub done: Box<dyn FnOnce(Answer)>,
@@ -116,12 +118,12 @@ fn run() {
     }
     let mut answer = Answer::Unseen;
     let guards = open.dialog.borrow().as_ref().is_some_and(|d| d.guards);
-    let typing = guards.then(IgnoresTyping::new).transpose();
-    if let Err(error) = &typing {
+    let haste = guards.then(IgnoresHaste::new).transpose();
+    if let Err(error) = &haste {
         log::error!("hatch: a page's question does not show, as typing could answer it: {error}");
     }
     // It may have been minimized since.
-    if !open.taken_down.get() && takes_one() && typing.is_ok() {
+    if !open.taken_down.get() && takes_one() && haste.is_ok() {
         let template = {
             let dialog = open.dialog.borrow();
             let Some(dialog) = &*dialog else { return };
@@ -148,7 +150,7 @@ fn run() {
         }
         open.window.set(None);
     }
-    drop(typing);
+    drop(haste);
     // The window is free before the page goes on to its next dialog.
     OPEN.set(None);
     let dialog = open.dialog.take();
@@ -157,46 +159,65 @@ fn run() {
     }
 }
 
-/// While it lives, the dialogs of this thread hear no key at first: Tab or an
-/// arrow would go to the other button and the next key press it. After that
-/// they hear a key's own press, not what holding it repeats.
-struct IgnoresTyping(HHOOK);
+/// While it lives, the dialogs of this thread hear no key and no press at
+/// first: Tab or an arrow would go to the other button and the next key press
+/// it, and the second press of a double click may be where a button comes up.
+/// After that they hear a key's own press, not what holding it repeats.
+struct IgnoresHaste(HHOOK);
 
-/// Long enough for the keys that were on their way.
+/// Long enough for what was on its way.
 const AT_FIRST: Duration = Duration::from_millis(500);
 
+/// A finger or a pen presses only as it lifts, and one held for longer than
+/// this makes a right click.
+const LONGEST_TAP: Duration = Duration::from_millis(500);
+
 thread_local! {
-    /// When the dialog that ignores typing came.
+    /// When the dialog that ignores haste came.
     static CAME: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
-impl IgnoresTyping {
+impl IgnoresHaste {
     fn new() -> windows::core::Result<Self> {
         CAME.set(None);
         // SAFETY: a hook of this thread, with a procedure of this program,
         // taken away again as this goes.
-        unsafe { SetWindowsHookExW(WH_MSGFILTER, Some(typed_key), None, GetCurrentThreadId()) }
+        unsafe { SetWindowsHookExW(WH_MSGFILTER, Some(hasty), None, GetCurrentThreadId()) }
             .map(Self)
     }
 }
 
-impl Drop for IgnoresTyping {
+impl Drop for IgnoresHaste {
     fn drop(&mut self) {
         // SAFETY: undoes `new`.
         let _ = unsafe { UnhookWindowsHookEx(self.0) };
     }
 }
 
-unsafe extern "system" fn typed_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+/// Whether the mouse message being handled is one Windows made of a finger's
+/// or a pen's.
+fn taps() -> bool {
+    // SAFETY: a plain query.
+    let from = unsafe { GetMessageExtraInfo() }.0 as u32;
+    from & 0xffff_ff00 == 0xff51_5700
+}
+
+unsafe extern "system" fn hasty(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     // SAFETY: a dialog's message loop gives the message it is about to handle.
     if code == MSGF_DIALOGBOX as i32
         && let Some(msg) = unsafe { (lparam.0 as *const MSG).as_ref() }
-        && matches!(msg.message, WM_KEYDOWN | WM_SYSKEYDOWN)
-        // The key was down before, or it is too soon.
-        && (msg.lParam.0 & (1 << 30) != 0
-            || CAME.get().is_none_or(|came| came.elapsed() < AT_FIRST))
     {
-        return LRESULT(1);
+        let within = |first| CAME.get().is_none_or(|came| came.elapsed() < first);
+        let ignored = match msg.message {
+            // The key may have been down before.
+            WM_KEYDOWN | WM_SYSKEYDOWN => within(AT_FIRST) || msg.lParam.0 & (1 << 30) != 0,
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK if taps() => within(AT_FIRST + LONGEST_TAP),
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => within(AT_FIRST),
+            _ => false,
+        };
+        if ignored {
+            return LRESULT(1);
+        }
     }
     // SAFETY: the hook chain's own contract.
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
