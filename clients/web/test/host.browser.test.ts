@@ -254,7 +254,20 @@ test('an attach waits for its view, and says when the session is gone', async ()
   ).toEqual({ attached: false });
 });
 
-test('an App that fails says so once, before or after it opened', async () => {
+/** Opens `request` with a player that says it started. */
+async function openStarted(request: { slug: string }): Promise<string> {
+  const opening = open(request);
+  await vi.waitFor(() =>
+    expect(playerOf(request.slug)?.surfacePort).toBeTruthy(),
+  );
+  playerOf(request.slug)!.surfacePort.postMessage({ type: 'started' });
+  return opening;
+}
+
+/** Long enough for a message to arrive that should not. */
+const settled = () => new Promise((resolve) => setTimeout(resolve, 100));
+
+test('an App ends when it cannot start or its engine stops, and on no other error', async () => {
   const failing = host.call(HOST_CALLS.appsOpen, app('native-b'));
   await vi.waitFor(() =>
     expect(playerOf('native-b')?.surfacePort).toBeTruthy(),
@@ -267,19 +280,119 @@ test('an App that fails says so once, before or after it opened', async () => {
   expect(frameOf('native-b')).toBeNull();
   expect(events(HOST_EVENTS.appsClosed)).toEqual([]);
 
-  const again = host.call(HOST_CALLS.appsOpen, app('native-b'));
-  await vi.waitFor(() =>
-    expect(playerOf('native-b')?.surfacePort).toBeTruthy(),
-  );
+  const sessionId = await openStarted(app('native-b'));
   const port = playerOf('native-b')!.surfacePort;
-  port.postMessage({ type: 'started' });
-  const { sessionId } = (await again) as { sessionId: string };
-  port.postMessage({ type: 'failed', message: 'later' });
+  // An App built with an earlier player says this of any error.
+  port.postMessage({ type: 'failed', message: 'a handler threw' });
+  await settled();
+  expect(frameOf('native-b')).not.toBeNull();
+  expect(events(HOST_EVENTS.appsClosed)).toEqual([]);
+  port.postMessage({ type: 'stopped', message: 'the engine panicked' });
   await vi.waitFor(() =>
     expect(events(HOST_EVENTS.appsClosed)).toEqual([
       { sessionId, reason: 'crashed' },
     ]),
   );
+});
+
+test.each(['app', 'widget:clock'])(
+  'only a surface the user sees opens another App (%s)',
+  async (surface) => {
+    const widget = surface !== 'app';
+    const request = app('native-n', {
+      surface,
+      ...(widget
+        ? { widget: { instanceId: 'i1', units: { w: 2, h: 1 } } }
+        : {}),
+    });
+    const sessionId = await openStarted(request);
+    const player = playerOf('native-n')!;
+    const ask = (slug: string) =>
+      player.surfacePort.postMessage({ type: 'open', slug, route: '' });
+    const opened = () =>
+      events(HOST_EVENTS.appsNavigate).map(
+        (payload) => (payload as { slug: string }).slug,
+      );
+    const mayOpen = () =>
+      player.received.filter(({ type }) => type === 'may-open').at(-1)?.allowed;
+
+    // Before it was ever shown: an App may move on as it opens.
+    ask('first');
+    await settled();
+    expect(opened()).toEqual(widget ? [] : ['first']);
+    expect(mayOpen()).toBe(!widget);
+
+    const { element } = mount('n1');
+    await host.call(HOST_CALLS.appsAttach, { sessionId, viewId: 'n1' });
+    await vi.waitFor(() => expect(mayOpen()).toBe(true));
+    ask('seen');
+    await vi.waitFor(() => expect(opened()).toContain('seen'));
+
+    // Its section hides; it goes on running.
+    Object.assign(element.style, { width: '0', height: '0' });
+    await vi.waitFor(() => expect(mayOpen()).toBe(false));
+    ask('unseen');
+    await settled();
+    expect(opened()).not.toContain('unseen');
+  },
+);
+
+test('a widget runs in the sandbox it has on the React Desk', async () => {
+  await openStarted(
+    app('native-w', {
+      surface: 'widget:clock',
+      widget: { instanceId: 'i1', units: { w: 2, h: 1 } },
+    }),
+  );
+  expect(frameOf('native-w')?.getAttribute('sandbox')).toBe(
+    'allow-scripts allow-same-origin',
+  );
+  await openStarted(app('native-a'));
+  expect(frameOf('native-a')?.hasAttribute('sandbox')).toBe(false);
+});
+
+test('a web App whose page went to another site at once stays open', async () => {
+  const opening = open(app('plain'));
+  frameOf('plain')!.src = 'data:text/html,elsewhere';
+  await opening;
+  expect(document.querySelectorAll('iframe')).toHaveLength(1);
+
+  // A native App's page never does: it did not arrive.
+  const native = open(app('native-a'));
+  frameOf('native-a')!.src = 'data:text/html,elsewhere';
+  await expect(native).rejects.toThrow('package_unavailable');
+});
+
+test('only the first answer for an App says that it cannot open', async () => {
+  const refused = open(app('plain'));
+  frameOf('plain')!.src = '/app/plain/embed/404';
+  await expect(refused).rejects.toThrow('not_deployed');
+
+  await open(app('plain'));
+  const frame = frameOf('plain')!;
+  for (const status of [404, 500, 401]) {
+    const loaded = new Promise((resolve) => {
+      frame.addEventListener('load', resolve, { once: true });
+    });
+    frame.contentWindow!.location.href = `/app/plain/embed/${status}`;
+    await loaded;
+    await settled();
+    expect(frame.isConnected).toBe(true);
+  }
+  expect(events(HOST_EVENTS.appsClosed)).toEqual([]);
+});
+
+test('an App on its way to another site can still be opened at a route', async () => {
+  const sessionId = await open(app('plain'));
+  const frame = frameOf('plain')!;
+  // The other page is there, but has not loaded.
+  frame.addEventListener('load', (event) => event.stopImmediatePropagation(), {
+    capture: true,
+    once: true,
+  });
+  frame.contentWindow!.location.href = 'data:text/html,elsewhere';
+  await vi.waitFor(() => expect(frame.contentDocument).toBeNull());
+  expect(await open(app('plain', { route: 'notes/1' }))).toBe(sessionId);
 });
 
 /** Apps in a browser that loads a frame again when it moves. */
@@ -466,13 +579,21 @@ test('a web widget runs in the page of its placement', async () => {
   const page = document.querySelector<HTMLIFrameElement>(
     'iframe[src="/mobile/widget/d1/i1#w=2&h=1"]',
   )!.contentWindow as Window & typeof globalThis;
+  const units: unknown[] = [];
+  page.addEventListener('hatch:widget-units', (event) => {
+    units.push((event as CustomEvent).detail);
+  });
   const say = (refreshing: boolean) =>
     page.dispatchEvent(
       new page.CustomEvent('hatch:widget-state', {
         detail: { status: 'ready', refreshable: true, refreshing },
       }),
     );
+  // The page takes no units before it is ready, and the UI sends them once.
+  host.call(HOST_CALLS.widgetsUnits, { sessionId, units: { w: 4, h: 2 } });
+  units.length = 0;
   say(false);
+  expect(units).toEqual([{ w: 4, h: 2 }]);
   await vi.waitFor(() => {
     expect(events(HOST_EVENTS.widgetsStarted)).toEqual([{ sessionId }]);
     expect(events(HOST_EVENTS.widgetsRefreshable)).toEqual([
@@ -594,10 +715,24 @@ test('another user in this browser loads the page again', async () => {
   await vi.waitFor(() => expect(left).toEqual([null]));
 });
 
-test('signs out once the instance has, and tells the other tabs', async () => {
+/** Another tab of this browser: its own page over the same storage. */
+async function otherTab(): Promise<Window & typeof globalThis> {
+  const frame = document.createElement('iframe');
+  frame.src = '/app/plain/embed/';
+  const loaded = new Promise((resolve) => {
+    frame.addEventListener('load', resolve);
+  });
+  document.body.append(frame);
+  await loaded;
+  return frame.contentWindow as Window & typeof globalThis;
+}
+
+test('signs out once the instance has, and tells the other tabs of both UIs', async () => {
+  // How the React UI hears of it: Better Auth's own message.
   const told: unknown[] = [];
-  const other = new BroadcastChannel('hatch.session');
-  other.onmessage = ({ data }) => void told.push(data);
+  (await otherTab()).addEventListener('storage', ({ key, newValue }) => {
+    if (key === 'better-auth.message') told.push(JSON.parse(newValue!));
+  });
   answers['/api/auth/sign-out'] = json({}, 500);
   expect(await host.call(HOST_CALLS.sessionSignOut, {})).toEqual({
     signedOut: false,
@@ -608,8 +743,21 @@ test('signs out once the instance has, and tells the other tabs', async () => {
     signedOut: true,
   });
   expect(left).toEqual(['/login']);
-  await vi.waitFor(() => expect(told).toHaveLength(1));
-  other.close();
+  await vi.waitFor(() =>
+    expect(told).toMatchObject([
+      { event: 'session', data: { trigger: 'signout' } },
+    ]),
+  );
+});
+
+test('follows a sign-in the React UI announces', async () => {
+  await host.call(HOST_CALLS.sessionGet, {});
+  answers[STATUS] = json({ session: { user: { ...OWNER, id: 'u2' } } });
+  (await otherTab()).localStorage.setItem(
+    'better-auth.message',
+    JSON.stringify({ event: 'session', data: { trigger: 'getSession' } }),
+  );
+  await vi.waitFor(() => expect(left).toEqual([null]));
 });
 
 test('running Apps read the theme again when it changed', async () => {

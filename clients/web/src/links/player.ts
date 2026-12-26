@@ -23,11 +23,13 @@ export function linkPlayer(
     route: string;
     theme: SurfaceTheme;
     visible: boolean;
+    mayOpen: boolean;
     units?: WidgetUnits;
   },
   reports: AppReports,
 ): AppLink {
   const { port1, port2 } = new MessageChannel();
+  let started = false;
   const send = (message: SurfaceMessage) => port1.postMessage(message);
   port1.onmessage = ({ data }) => {
     const message = parsePlayerMessage(data);
@@ -39,9 +41,14 @@ export function linkPlayer(
       case 'open':
         return reports.open(message.slug, message.route);
       case 'started':
+        started = true;
         return reports.started();
       case 'failed':
-        return reports.failed(message.message);
+        // Apps built with an earlier player say this of any error they did
+        // not catch: a running one goes on.
+        return started ? undefined : reports.ended(message.message);
+      case 'stopped':
+        return reports.ended(message.message);
       case 'widget-refreshable':
         return reports.refreshable(message.supported);
       case 'widget-refreshed':
@@ -53,12 +60,14 @@ export function linkPlayer(
     location.origin,
     [port2],
   );
-  const { theme, ...rest } = start;
+  const { theme, mayOpen, ...rest } = start;
   send({ type: 'init', ...rest, ...theme });
+  send({ type: 'may-open', allowed: mayOpen });
   return {
     navigate: (route) => send({ type: 'navigate', route }),
     theme: (next) => send({ type: 'theme', ...next }),
     visible: (visible) => send({ type: 'visibility', visible }),
+    mayOpen: (allowed) => send({ type: 'may-open', allowed }),
     units: (units) => send({ type: 'widget-units', ...units }),
     refresh: (requestId) => send({ type: 'widget-refresh', requestId }),
     close: () => port1.close(),

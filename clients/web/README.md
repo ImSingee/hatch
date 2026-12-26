@@ -26,7 +26,8 @@ and `src/page.css` for its first paint.
   `session.get` answers `token: null`: the UI sends its requests to its own
   origin without an `Authorization` header. Only the instance ends a session.
   After a refused request, on coming back to the tab (at most every 30
-  seconds) and when another tab signed out, the host asks
+  seconds) and when another tab, with either web UI, signed in or out (Better
+  Auth's `better-auth.message` entry of the local storage), the host asks
   `AuthService/GetStatus` who is signed in. Only a 401 with `unauthenticated`
   means nobody; any other failure leaves the page as it is. Nobody: `/login`, which leads back
   here. Somebody else: the page loads again.
@@ -34,7 +35,9 @@ and `src/page.css` for its first paint.
   menus and dialogs lie above them. A press inside a frame is repeated on the
   page, or an open menu would not close. A native App talks over the port of
   `sdk-internal/app/src/native-surface.ts`; a web App's route and title are
-  read from its page.
+  read from its page. A web App may lead its frame anywhere, as in the React
+  UI: only what the instance answers when the host loads it can end it, and
+  when it does not load at all, the frame shows what the browser says.
 - **Moving a frame** loads it again, except in browsers with `moveBefore`
   (Chrome 133, Firefox 144). There, an App that no view shows goes on unseen.
   Elsewhere (Safari) an App starts in the first view that shows it, and starts

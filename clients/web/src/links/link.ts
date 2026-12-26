@@ -19,6 +19,8 @@ export type AppLink = {
   navigate?(route: string): void;
   theme?(theme: SurfaceTheme): void;
   visible?(visible: boolean): void;
+  /** Whether the App may ask to open another App (`AppReports.open`). */
+  mayOpen?(allowed: boolean): void;
   units?(units: WidgetUnits): void;
   refresh?(requestId: string): void;
   close(): void;
@@ -31,7 +33,8 @@ export type AppReports = {
   /** The App asked to open the App `slug`. */
   open(slug: string, route: string): void;
   started(): void;
-  failed(message: string): void;
+  /** It could not start, or runs no more. */
+  ended(message: string): void;
   refreshable(supported: boolean): void;
   refreshed(requestId: string, ok: boolean): void;
 };
