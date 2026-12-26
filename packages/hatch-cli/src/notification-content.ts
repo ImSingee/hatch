@@ -217,6 +217,7 @@ export function contentPlan(
   const summary =
     summaryText === undefined ? undefined : parseSummary(summaryText, mode);
 
+  const workdir = str(values, 'workdir') ?? '.';
   const request: Record<string, unknown> = {
     summary,
     ...(update ? { clearSummary: clearSummary || undefined } : {}),
@@ -259,7 +260,12 @@ export function contentPlan(
           ? undefined
           : async (signal) => ({
               markdown: check(
-                await readTextInput(path, signal, CONTENT_INPUT_MAX_BYTES),
+                await readTextInput(
+                  path,
+                  workdir,
+                  signal,
+                  CONTENT_INPUT_MAX_BYTES,
+                ),
               ),
             }),
     };
@@ -289,7 +295,12 @@ export function contentPlan(
           : async (signal) =>
               apply(
                 readCardFlag(
-                  await readTextInput(path, signal, CONTENT_INPUT_MAX_BYTES),
+                  await readTextInput(
+                    path,
+                    workdir,
+                    signal,
+                    CONTENT_INPUT_MAX_BYTES,
+                  ),
                   'card-file',
                 ),
               ),

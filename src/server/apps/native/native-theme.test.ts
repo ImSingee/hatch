@@ -37,16 +37,16 @@ describe('the native player theme', () => {
       expect(parseSurfaceMessage(bad)).toBeNull();
   });
 
-  it('reads the active theme from the platform', async () => {
+  it('reads the theme of its App from the platform', async () => {
     const fetcher = vi.fn<(url: string) => Promise<Response>>(
       async () => new Response(JSON.stringify({ key: 'k1', theme })),
     );
-    expect(await fetchInstanceTheme(fetcher as never)).toEqual({
+    expect(await fetchInstanceTheme('app-1', fetcher as never)).toEqual({
       key: 'k1',
       theme,
     });
     expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
-      '/api/theme/native',
+      '/api/theme/native?app=app-1',
     ]);
   });
 
@@ -61,7 +61,7 @@ describe('the native player theme', () => {
       },
     ])
       expect(
-        await fetchInstanceTheme((async () => response()) as never),
+        await fetchInstanceTheme('app-1', (async () => response()) as never),
       ).toBeNull();
   });
 

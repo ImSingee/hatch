@@ -1,26 +1,15 @@
 import { Alert, Stack, Text } from '@mantine/core';
-import { IconCheck, IconInfoCircle } from '@tabler/icons-react';
+import { IconInfoCircle } from '@tabler/icons-react';
 import {
   useMutation,
   useQueryClient,
   useSuspenseQuery,
 } from '@tanstack/react-query';
-import { type PlainTranslationKey, useI18n } from '~i18n';
+import { useI18n } from '~i18n';
 import { themeQueryOptions } from '~queries/theme';
 import { setThemeAccentFn } from '~server/theme';
 import type { AccentName } from '~ui/theme';
-import classes from './accent-panel.module.css';
-
-/** Display name of each accent; the stored value stays the token name. */
-const ACCENT_LABELS = {
-  indigo: 'appearance.accent.indigo',
-  teal: 'appearance.accent.teal',
-  clay: 'appearance.accent.clay',
-  violet: 'appearance.accent.violet',
-} as const satisfies Record<AccentName, PlainTranslationKey>;
-
-/** The radio value of "no accent": each theme shows its own primary. */
-const THEME_COLOUR = 'theme';
+import { AccentOptions } from './accent-options';
 
 /** Choose the user's accent; their theme follows once it is saved. */
 export function AccentPanel({ userId }: { userId: string }) {
@@ -40,21 +29,6 @@ export function AccentPanel({ userId }: { userId: string }) {
     theme.accentOverridesPrimary && theme.theme.source === 'custom'
       ? theme.theme
       : null;
-  const options = [
-    ...theme.accents.map((accent) => ({
-      value: accent.name as string,
-      accent: accent.name as AccentName | null,
-      color: accent.color,
-      label: t(ACCENT_LABELS[accent.name]),
-    })),
-    {
-      value: THEME_COLOUR,
-      accent: null,
-      color: ownPrimary,
-      label: t('appearance.accent.theme'),
-    },
-  ];
-
   return (
     <div>
       <Stack gap="sm">
@@ -75,34 +49,15 @@ export function AccentPanel({ userId }: { userId: string }) {
             {t('appearance.accent.overrides', { name: overridden.name })}
           </Alert>
         ) : null}
-        <div
-          role="radiogroup"
-          aria-labelledby="accent-label"
-          className={classes.swatches}
-        >
-          {options.map((option) => (
-            <label key={option.value} className={classes.swatch}>
-              <input
-                type="radio"
-                name="accent"
-                className={classes.input}
-                value={option.value}
-                checked={option.accent === selected}
-                disabled={save.isPending}
-                onChange={() => save.mutate(option.accent)}
-              />
-              <span
-                className={classes.dot}
-                style={{ backgroundColor: option.color }}
-              >
-                {option.accent === selected ? (
-                  <IconCheck size={18} stroke={3} aria-hidden />
-                ) : null}
-              </span>
-              <span className={classes.name}>{option.label}</span>
-            </label>
-          ))}
-        </div>
+        <AccentOptions
+          group="accent"
+          labelledBy="accent-label"
+          accents={theme.accents}
+          none={{ label: t('appearance.accent.theme'), color: ownPrimary }}
+          selected={selected}
+          disabled={save.isPending}
+          onChoose={save.mutate}
+        />
       </Stack>
     </div>
   );

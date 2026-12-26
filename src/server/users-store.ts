@@ -12,17 +12,43 @@ import { db, schema } from '~/db';
 import { AppError } from './errors';
 import { removeUserAvatarFiles } from './user-avatar-store';
 
+export type PlatformUser = {
+  id: string;
+  name: string;
+  email: string;
+  emailVerified: boolean;
+  image: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** Every account, oldest first. */
+export async function listPlatformUsers(): Promise<PlatformUser[]> {
+  const users = await db.query.user.findMany({
+    orderBy: { createdAt: 'asc', id: 'asc' },
+  });
+  return users.map((u) => ({
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    emailVerified: u.emailVerified,
+    image: u.image ?? null,
+    createdAt: u.createdAt.toISOString(),
+    updatedAt: u.updatedAt.toISOString(),
+  }));
+}
+
 /**
  * Delete an account. Rejects deleting the caller's own account — which also
  * guarantees at least one user always remains, since the caller must exist —
- * with an explicit last-user guard as a backstop should self-deletion or
- * non-user callers ever be introduced. Sessions and accounts are removed by
+ * with an explicit last-user guard for a caller without an account: a Run no
+ * user prompted passes null. Sessions and accounts are removed by
  * the FK `on delete cascade` on the Better Auth tables; avatar files are
  * removed once the row is gone.
  */
 export async function removePlatformUser(
   userId: string,
-  currentUserId: string,
+  currentUserId: string | null,
 ): Promise<void> {
   if (userId === currentUserId) {
     throw new AppError(

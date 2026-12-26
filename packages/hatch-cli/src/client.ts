@@ -48,12 +48,17 @@ import {
   AgentService,
   type AgentSessionSummary,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/agent_pb';
+import {
+  AccountService,
+  type Avatar,
+} from '../../hatch-platform-api/gen/hatch/platform/v1/account_pb';
 import { AuthService } from '../../hatch-platform-api/gen/hatch/platform/v1/auth_pb';
 import {
   ImageService,
   type ImageModel,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/image_pb';
 import {
+  type AppTheme,
   ThemeService,
   type ResolvedTheme,
   type ThemeEntry,
@@ -65,6 +70,11 @@ import {
   type BuilderStatus,
   type ServerInfo,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/server_pb';
+import {
+  TailscaleService,
+  type TailscaleStatus,
+} from '../../hatch-platform-api/gen/hatch/platform/v1/tailscale_pb';
+import { UserService } from '../../hatch-platform-api/gen/hatch/platform/v1/user_pb';
 import {
   ModelService,
   type ProviderModel,
@@ -91,7 +101,10 @@ import {
   type WidgetLayout,
   type WidgetSize,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/dashboard_pb';
-import { PreferenceService } from '../../hatch-platform-api/gen/hatch/platform/v1/preference_pb';
+import {
+  PreferenceService,
+  type Homepage,
+} from '../../hatch-platform-api/gen/hatch/platform/v1/preference_pb';
 import {
   type AppDeployment,
   type AppIcon,
@@ -107,6 +120,8 @@ import {
 import { type File } from '../../hatch-platform-api/gen/hatch/platform/v1/file_pb';
 import type { AuthStatus } from '../../hatch-platform-api/auth';
 import type { Profile } from './config';
+import type { HomepageTargetInput } from './homepage';
+import type { DashboardLayoutFile } from './dashboard';
 import { CliError, fetchFailure } from './error';
 
 export function credentialHeaders(credential: Profile): Record<string, string> {
@@ -405,6 +420,20 @@ const theme = (value: ThemeState | undefined) => {
     accentOverridesPrimary: state.accentOverridesPrimary,
   };
 };
+const appTheme = (value: AppTheme | undefined) => {
+  const state = required(value);
+  return {
+    app: { id: state.appId, slug: state.appSlug, name: state.appName },
+    /** What the user chose; null follows their platform theme. */
+    chosenTheme: state.chosenTheme ? themeEntry(state.chosenTheme) : null,
+    chosenAccent: state.chosenAccent || null,
+    followsPlatform: !state.chosenTheme && !state.chosenAccent,
+    /** What the App draws. */
+    theme: themeEntry(state.theme),
+    accent: state.accent || null,
+    accentOverridesPrimary: state.accentOverridesPrimary,
+  };
+};
 const resolvedTheme = (value: ResolvedTheme) => ({
   appearance: value.appearance,
   name: value.name,
@@ -651,6 +680,38 @@ function taskRunSummaryView(run: AppTaskRunSummary) {
   };
 }
 export type AppTaskRunSummaryView = ReturnType<typeof taskRunSummaryView>;
+
+/** The saved homepage and where it leads now. */
+function homepageView(value: Homepage | undefined) {
+  const { target: message, available, path } = required(value);
+  const target = required(message).target;
+  return {
+    target:
+      target.case === 'page'
+        ? { kind: 'page' as const, page: target.value }
+        : target.case === 'dashboardId'
+          ? { kind: 'dashboard' as const, dashboardId: target.value }
+          : target.case === 'app'
+            ? {
+                kind: 'app' as const,
+                appId: target.value.appId,
+                entryHash: target.value.entryHash ?? null,
+              }
+            : // A kind a newer platform added.
+              { kind: 'unknown' as const },
+    available,
+    path,
+  };
+}
+
+const avatarView = (value: Avatar | undefined) => {
+  const avatar = required(value);
+  return {
+    key: avatar.key ?? null,
+    path: avatar.path ?? null,
+    sizes: avatar.sizes,
+  };
+};
 
 function taskRunStepView(step: AppTaskRunStep) {
   return {
@@ -1077,10 +1138,13 @@ export function cliClient(transport: Transport) {
     };
   }
   const auth = createClient(AuthService, transport);
+  const account = createClient(AccountService, transport);
   const sdk = createClient(SdkService, transport);
   const images = createClient(ImageService, transport);
   const themes = createClient(ThemeService, transport);
   const servers = createClient(ServerService, transport);
+  const users = createClient(UserService, transport);
+  const tailscale = createClient(TailscaleService, transport);
   const models = createClient(ModelService, transport);
   const pins = createClient(PinService, transport);
   const agent = createClient(AgentService, transport);
@@ -1199,6 +1263,55 @@ export function cliClient(transport: Transport) {
           placementId: result.placementId,
           ...dashboardDetailView(result.detail),
         };
+      },
+      /**
+       * Save an edited `get`. The placements to remove follow from the state
+       * the file was edited from, so that revision must still be the current
+       * one; the platform checks it again under its lock.
+       */
+      saveLayout: async (input: {
+        dashboardId: string;
+        layout: DashboardLayoutFile;
+        removeMissing: boolean;
+      }) => {
+        const { revision, widgets, layouts } = input.layout;
+        const current = required(
+          (await dashboards.getDashboard({ id: input.dashboardId })).detail,
+        );
+        if (current.revision !== revision)
+          throw new CliError(
+            'DASHBOARD_CHANGED',
+            `The dashboard is at revision ${current.revision}, the file at ${revision}. Read it again and redo the change.`,
+            6,
+            409,
+            { revision: current.revision },
+          );
+        const kept = new Set(widgets.map((widget) => widget.id));
+        const missing = current.widgets.filter(
+          (widget) => !kept.has(widget.id),
+        );
+        if (missing.length && !input.removeMissing)
+          throw new CliError(
+            'invalid_input',
+            `The file leaves out ${missing.map((widget) => `${widget.id} (${widget.name})`).join(', ')}. Pass --remove-missing to take ${missing.length === 1 ? 'it' : 'them'} off the dashboard.`,
+          );
+        return dashboardDetailView(
+          (
+            await dashboards.saveDashboardLayout({
+              dashboardId: input.dashboardId,
+              expectedRevision: revision,
+              widgets: widgets.map(({ id, appId, widgetId }) => ({
+                id,
+                appId,
+                widgetId,
+              })),
+              removedPlacementIds: missing.map((widget) => widget.id),
+              layouts,
+              // The file names numbers: they are saved as written or refused.
+              exact: true,
+            })
+          ).detail,
+        );
       },
       setWidgetLayout: async (input: {
         dashboardId: string;
@@ -1388,10 +1501,78 @@ export function cliClient(transport: Transport) {
         clearSourceUrl?: boolean;
       }) => catalogStatus((await catalog.updateCatalogSettings(input)).status),
     },
+    users: {
+      list: async (page: { limit: number; cursor?: string }) => {
+        const result = await users.listUsers(page);
+        return {
+          users: result.users.map((entry) => ({
+            id: entry.id,
+            name: entry.name,
+            email: entry.email,
+            emailVerified: entry.emailVerified,
+            image: entry.image ?? null,
+            createdAt: entry.createdAt,
+            updatedAt: entry.updatedAt,
+          })),
+          currentUserId: result.currentUserId ?? null,
+          ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
+        };
+      },
+      delete: async (id: string) => {
+        await users.deleteUser({ id });
+        return { id, deleted: true };
+      },
+      signup: async () => ({
+        allowSignup: required((await users.getSignupSettings({})).settings)
+          .allowSignup,
+      }),
+      setSignup: async (allowSignup: boolean) => ({
+        allowSignup: required(
+          (await users.updateSignupSettings({ allowSignup })).settings,
+        ).allowSignup,
+      }),
+    },
+    tailscale: {
+      status: async () =>
+        tailscaleView((await tailscale.getTailscaleStatus({})).status),
+      connect: async (input: { hostname?: string; authKey?: string }) =>
+        tailscaleView((await tailscale.connectTailscale(input)).status),
+      disconnect: async () =>
+        tailscaleView((await tailscale.disconnectTailscale({})).status),
+    },
     server: {
       info: async () => {
         const result = await servers.getServerInfo({});
         return serverInfo(result.server, result.builder);
+      },
+      /** The connected Agent Runners and the Agent runs in progress. */
+      agentRunner: async () => {
+        const status = await servers.getAgentRunnerStatus({});
+        return {
+          generatedAt: status.generatedAt,
+          state: status.state,
+          blockedRuns: status.blockedRuns,
+          staleLeases: status.staleLeases,
+          heartbeatIntervalMs: status.heartbeatIntervalMs,
+          leaseTtlMs: status.leaseTtlMs,
+          runners: status.runners.map((runner) => ({
+            id: runner.id,
+            protocolVersion: runner.protocolVersion,
+            activeRuns: runner.activeRuns,
+            connectedAt: runner.connectedAt,
+            lastSeenAt: runner.lastSeenAt,
+          })),
+          activeRuns: status.activeRuns.map((run) => ({
+            runId: run.runId,
+            sessionId: run.sessionId,
+            sessionTitle: run.sessionTitle,
+            status: run.status,
+            runnerId: run.runnerId ?? null,
+            runnerConnected: run.runnerConnected,
+            lease: run.lease,
+            startedAt: run.startedAt,
+          })),
+        };
       },
       /**
        * The platform UI package the instance serves: its description and,
@@ -1427,6 +1608,39 @@ export function cliClient(transport: Transport) {
         theme?: string;
       }) => theme((await themes.setTheme(input)).theme),
       reset: async () => theme((await themes.resetTheme({})).theme),
+      app: {
+        get: async (app: string, resolve = false) => {
+          const result = await themes.getAppTheme({ app, resolve });
+          return {
+            ...appTheme(result.theme),
+            ...(resolve && result.resolved
+              ? { resolved: resolvedTheme(result.resolved) }
+              : {}),
+          };
+        },
+        set: async (input: {
+          app: string;
+          theme?: string;
+          clearTheme?: boolean;
+          accent?: string;
+          clearAccent?: boolean;
+        }) => appTheme((await themes.setAppTheme(input)).theme),
+        /** `state` is null for an App that takes no theme. */
+        reset: async (app: string) => {
+          const result = await themes.resetAppTheme({ app });
+          return {
+            reset: app,
+            state: result.theme ? appTheme(result.theme) : null,
+          };
+        },
+        list: async (page: { limit: number; cursor?: string }) => {
+          const result = await themes.listAppThemes(page);
+          return {
+            apps: result.themes.map(appTheme),
+            ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}),
+          };
+        },
+      },
       list: async (page: { limit: number; cursor?: string }) => {
         const result = await themes.listThemes(page);
         return {
@@ -1522,6 +1736,65 @@ export function cliClient(transport: Transport) {
         });
         return { dashboardId: result.id, pinned: result.pinned };
       },
+    },
+    account: {
+      name: {
+        get: async () => ({ name: (await account.getName({})).name }),
+        set: async (input: { name: string }) => ({
+          name: (await account.setName(input)).name,
+        }),
+      },
+      avatar: {
+        get: async () => avatarView((await account.getAvatar({})).avatar),
+        set: async (input: { image: Uint8Array }) =>
+          avatarView((await account.setAvatar(input)).avatar),
+        clear: async () => avatarView((await account.clearAvatar({})).avatar),
+      },
+      sessions: {
+        list: async (page: { limit: number; cursor?: string }) => {
+          const result = await account.listLoginSessions(page);
+          return {
+            sessions: result.sessions.map((session) => ({
+              id: session.id,
+              createdAt: session.createdAt,
+              updatedAt: session.updatedAt,
+              expiresAt: session.expiresAt,
+              ipAddress: session.ipAddress ?? null,
+              userAgent: session.userAgent ?? null,
+              current: session.current,
+            })),
+            nextCursor: result.nextCursor ?? null,
+          };
+        },
+        revoke: async (input: { sessionId: string }) => ({
+          id: input.sessionId,
+          revoked: (await account.revokeLoginSession(input)).revoked,
+        }),
+      },
+    },
+    homepage: {
+      get: async () => {
+        const result = await preferences.getHomepage({});
+        return {
+          ...homepageView(result.homepage),
+          apps: result.apps.map(({ id, name }) => ({ id, name })),
+        };
+      },
+      set: async (input: HomepageTargetInput) =>
+        homepageView(
+          (
+            await preferences.setHomepage({
+              target: {
+                target:
+                  'page' in input
+                    ? { case: 'page', value: input.page }
+                    : 'dashboardId' in input
+                      ? { case: 'dashboardId', value: input.dashboardId }
+                      : { case: 'app', value: input },
+              },
+            })
+          ).homepage,
+        ),
     },
     preferences: {
       // One DTO for all of the caller's preferences, from every service.
@@ -1835,6 +2108,17 @@ export function cliClient(transport: Transport) {
         rollback: apps.rollbackApp,
       }),
       deployments: {
+        /** The log stored with a released version; null when none was. */
+        buildLog: async (input: { id: string; deploymentId: string }) => {
+          const result = await apps.getAppReleaseBuildLog(input);
+          return {
+            deploymentId: result.deploymentId,
+            version: result.version,
+            status: result.status,
+            error: result.error ?? null,
+            log: result.log ?? null,
+          };
+        },
         create: async (input: {
           id: string;
           message: string;
@@ -1992,6 +2276,22 @@ export function cliClient(transport: Transport) {
           const result = await apps.listAppTaskRuns(input);
           return {
             runs: result.runs.map(taskRunSummaryView),
+            nextCursor: result.nextCursor ?? null,
+          };
+        },
+        allRuns: async (input: {
+          status?: string;
+          limit?: number;
+          cursor?: string;
+        }) => {
+          const result = await apps.listTaskRuns(input);
+          return {
+            runs: result.runs.map((entry) => ({
+              appId: entry.appId,
+              appSlug: entry.appSlug,
+              appName: entry.appName,
+              ...taskRunSummaryView(required(entry.run)),
+            })),
             nextCursor: result.nextCursor ?? null,
           };
         },
@@ -2328,6 +2628,28 @@ export function cliClient(transport: Transport) {
   };
 }
 export type PlatformClient = ReturnType<typeof cliClient>;
+
+function tailscaleView(value: TailscaleStatus | undefined) {
+  const status = required(value);
+  return {
+    enabled: status.enabled,
+    hostname: status.hostname,
+    available: status.available,
+    state: status.state,
+    loginUrl: status.loginUrl ?? null,
+    origin: status.origin ?? null,
+    message: status.message ?? null,
+    // null: not known.
+    magicDnsEnabled: status.magicDnsEnabled ?? null,
+    httpsCertificatesEnabled: status.httpsCertificatesEnabled ?? null,
+    https: status.https
+      ? {
+          phase: status.https.phase,
+          retryAt: status.https.retryAt ?? null,
+        }
+      : null,
+  };
+}
 
 export function platformClient(
   credential: Profile,

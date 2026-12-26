@@ -16,6 +16,14 @@ const fixture = vi.hoisted(() => ({
   read: vi.fn<() => Promise<DashboardData>>(),
   list: vi.fn<() => Promise<{ id: string; autoRefreshSeconds: number }[]>>(),
 }));
+// Server Functions cannot load in the browser project; no App here has a
+// theme of its own.
+vi.mock('~server/theme', () => ({
+  getAppThemesFn: async () => ({ userId: 'owner', apps: [] }),
+}));
+vi.mock('~auth/client', () => ({
+  authClient: { useSession: () => ({ data: { user: { id: 'owner' } } }) },
+}));
 vi.mock('~queries/dashboards', () => ({
   dashboardQueryOptions: (id: string) => ({
     queryKey: ['dashboard', id],

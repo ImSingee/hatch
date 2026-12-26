@@ -1,7 +1,7 @@
 /** What the native App player passes the App at launch (`host.params`). */
 import { describe, expect, it } from 'vitest';
 import {
-  createStartReport,
+  createLifeReport,
   createUnitsRelay,
   launchParams,
   surfaceGrant,
@@ -189,30 +189,45 @@ describe('the grid units of a widget surface', () => {
   });
 });
 
-describe('what a player page reports about starting', () => {
-  it('never reports started after the page failed', () => {
+describe('what a player page reports about its App', () => {
+  const page = () => {
     const posted: unknown[] = [];
     const shown: string[] = [];
-    const report = createStartReport(
+    const report = createLifeReport(
       (message) => posted.push(message),
       (message) => shown.push(message),
     );
+    return { posted, shown, report };
+  };
+
+  it('never reports started after the page failed', () => {
+    const { posted, shown, report } = page();
     // An engine error while the module runs, then the module finishes.
-    report.failed('Pump gauge cannot draw');
+    report.error('Pump gauge cannot draw', false);
     report.started();
     expect(posted).toEqual([
       { type: 'failed', message: 'Pump gauge cannot draw' },
     ]);
-    expect(shown).toEqual(['Pump gauge cannot draw']);
+    expect(shown).toEqual(['This App could not start: Pump gauge cannot draw']);
   });
 
-  it('reports started when nothing failed', () => {
-    const posted: unknown[] = [];
-    const report = createStartReport(
-      (message) => posted.push(message),
-      () => {},
-    );
+  it('leaves a running App alone when it did not catch an error', () => {
+    const { posted, shown, report } = page();
     report.started();
+    report.error('a handler threw', false);
     expect(posted).toEqual([{ type: 'started' }]);
+    expect(shown).toEqual([]);
+  });
+
+  it('reports once that the engine of a running App stopped', () => {
+    const { posted, shown, report } = page();
+    report.started();
+    report.error('panicked', true);
+    report.error('already borrowed', true);
+    expect(posted).toEqual([
+      { type: 'started' },
+      { type: 'stopped', message: 'panicked' },
+    ]);
+    expect(shown).toEqual(['This App stopped: panicked']);
   });
 });

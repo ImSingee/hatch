@@ -294,6 +294,12 @@ revoked), `app.deployment.activated` and each `resync`.
 
 `hatch app glance menu-bar <app>` prints an App's item.
 
+Hatch for Mac draws them (`docs/platform-ui-host.md`, "The menu bar"): 12 at
+most, of the instance it shows, while it runs, with its window open or closed.
+A menu item is drawn with at most 64 characters, then an ellipsis.
+An App with an application of its own that runs signed in has its item there
+instead. Windows shows none.
+
 ## Taps
 
 A button's tap runs the App on the device without opening it. The shell
@@ -332,9 +338,9 @@ widget's tap came from, where `source` is
   that never ends would block every later tap. Before it sends the event the
   shell reads the App's grant again (an open App keeps the one it started
   with), and it takes `actionDone` only for a request it waits for. The iOS
-  client does so for each tap of an App that is open, on screen or off; the
-  desktop host is to do so for the menu bar. The Android client starts an
-  engine for every tap.
+  client does so for each tap of an App that is open, on screen or off, and
+  the desktop host for the menu bar. The Android client starts an engine for
+  every tap.
 - In the iOS client an open App gets its taps one after the other, each once
   the one before it was answered or ran out of time, on the
   deployment it was opened with, also when a newer one is live. A tap while
@@ -495,8 +501,7 @@ registers none.
 
 `clients/ios` offers `widget` and `live-activity` on iOS 17 and later
 (`hatch.native.supports`), `live-activity` only while the user has Live
-Activities on for the app. iOS can start one by push from 17.2. The Expo app
-in `mobile/` offers neither.
+Activities on for the app. iOS can start one by push from 17.2.
 
 | Part                                     | What it does                                                                                                                       |
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |

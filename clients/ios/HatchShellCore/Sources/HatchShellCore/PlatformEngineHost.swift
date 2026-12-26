@@ -74,6 +74,7 @@ public final class PlatformEngineHost {
     /// its role, and `hello` lists no capability for them.
     public static let notServed: Set<HostContract.Call> = [
         .cameraCapture, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove,
+        .menuBarGet, .menuBarSet, .menuBarOpenAtLogin,
     ]
 
     public let role: HostContract.Role
@@ -309,7 +310,8 @@ public final class PlatformEngineHost {
                 .prefix(Self.mostDeleted) ?? []
             if let origin, !ids.isEmpty { services?.notificationsDeleted(Set(ids), from: origin) }
             return nil
-        case .cameraCapture, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove:
+        case .cameraCapture, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove,
+            .menuBarGet, .menuBarSet, .menuBarOpenAtLogin:
             throw Refusal(message: "\(call.rawValue) is not handled here.")
         }
     }
