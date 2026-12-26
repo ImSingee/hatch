@@ -292,8 +292,26 @@ fn hello_names_what_each_engine_may_ask() {
         Value::Null
     );
 
+    // The language the user picked is the next engine's from its start, and
+    // the picker's; none is the device's.
+    assert_eq!(hello.get("language"), Some(&Value::Null));
     let signed = fixture_with(signed_in("https://a.example.com", "t1"));
-    let caps = signed.call(signed.engine(), HELLO, json!({})).unwrap()["capabilities"].clone();
+    let ask = |engine| signed.call(engine, HELLO, json!({})).unwrap();
+    assert_eq!(ask(signed.engine()).get("language"), Some(&Value::Null));
+    let picked = json!({ "language": "zh-CN" });
+    signed
+        .call(signed.engine(), LANGUAGE_CHANGED, picked)
+        .unwrap();
+    for role in [
+        Role::Picker,
+        Role::SignedIn {
+            origin: "https://a.example.com".into(),
+        },
+    ] {
+        signed.host.start(role);
+        assert_eq!(ask(signed.engine())["language"], "zh-CN");
+    }
+    let caps = ask(signed.engine())["capabilities"].clone();
     assert!(!caps.as_array().unwrap().contains(&json!("instances")));
     assert!(
         caps.as_array()

@@ -190,7 +190,9 @@ either side may be the older one:
   version). No released UI is older than minor 11, so no host holds
   anything back today, and a UI that names an older minor is served as one
   of minor 11. Minor 13 needs no gate: an older UI ignores `hello`'s
-  `language` and shows its general failure for `page_refused`.
+  `language` and shows its general failure for `page_refused`. Minor 15 needs
+  none: only the application of one App is sent `settings`, and that always runs
+  its built-in UI.
 
 The first minor after a release adds its own gate in the same change: the
 host sends the new event only to a UI whose minor knows it (an older UI
@@ -413,16 +415,16 @@ host's side; the UI waits up to two minutes:
   in logs. Errors go in the answer because NSH's `host.call` passes only a
   message, under one fixed code, when a handler throws.
 
-| Code                   | When                                                                                                                                                                                                       |
-| ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `not_found`            | The instance has no such App for the signed-in user.                                                                                                                                                       |
-| `not_deployed`         | The App has no live deployment.                                                                                                                                                                            |
-| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser.                                                                                                     |
-| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                                                                                                                           |
-| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                                                                                                                           |
-| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version), is older than it runs, or is larger than the host takes (Android and desktop: 64 MiB).                                            |
-| `page_refused`         | A `web` App or a page was led to one the host may not show before its own came, such as the sign-in page of a proxy in front of the instance (iOS and Android, since minor 13). The UI offers the browser. |
-| `too_many`             | The host runs as many sessions of the kind asked for as it allows: widgets (12 on iOS and Android). An App past the limit ends another instead (`evicted`).                                                |
+| Code                   | When                                                                                                                                                                                      |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `not_found`            | The instance has no such App for the signed-in user.                                                                                                                                      |
+| `not_deployed`         | The App has no live deployment.                                                                                                                                                           |
+| `unsupported_runtime`  | The host cannot show this runtime (a web App on a host without a web view). The UI offers the browser.                                                                                    |
+| `package_unavailable`  | The signed package did not arrive: the instance failed or the network broke off.                                                                                                          |
+| `untrusted_package`    | The package failed verification: a bad signature, a revoked key.                                                                                                                          |
+| `incompatible_package` | The package needs a newer host (NSH release, App compatibility version), is older than it runs, or is larger than the host takes (Android and desktop: 64 MiB).                           |
+| `page_refused`         | A `web` App or a page was led to one the host may not show before its own came, such as the sign-in page of a proxy in front of the instance (since minor 13). The UI offers the browser. |
+| `too_many`             | The host runs as many sessions of the kind asked for as it allows: widgets (12 on iOS and Android). An App past the limit ends another instead (`evicted`).                               |
 
 There is no "grant needed" error. Native capability grants are not a
 condition of opening: the host grants NSH what the live deployment
@@ -587,7 +589,7 @@ nothing on disk for the next), signed in with a handoff of its own and
 kept on the App's page. A runner that ends before its open finished (a
 page that crashed as it loaded) never becomes a session: the open answers
 `package_unavailable`. The open of a `web` App or a page answers
-`page_refused`, at once, on iOS and Android, when its view is led to a page it may not show before the App's
+`page_refused`, at once, when its view is led to a page it may not show before the App's
 page is there (a proxy's sign-in page on another site, by a redirect or by
 a page of its own), or when the App's page, still loading, goes to one of
 the App's own paths and the instance redirects that to such a page. A page
@@ -823,7 +825,8 @@ Hatch's own dialog. An Allow holds until the App closes; after a Cancel the page
 is refused without a question until the user clicks or taps in it again (or opens
 the App anew), since one that reads whenever it gets the keyboard would ask
 again as the dialog closes. Cancel has the keyboard in that dialog, and what
-is typed or held as it opens answers nothing. A page's other permission requests are
+is typed, held or clicked in its first half second answers nothing (a finger's
+or a pen's press counts as it lifts: in its first second). A page's other permission requests are
 denied, but it may save several files. Its `alert`, `confirm` and `prompt` are
 dialogs on the window under the same rules as macOS's sheets, but for one: the
 window does not close while a dialog shows, so a page that asks without end
@@ -1373,11 +1376,12 @@ while it reloads).
 
 #### The app's menu: `hatch.host.command`
 
-Capability `commands`, for a host whose app has a menu. Most of the menu is
+Capability `commands`, for a host whose app has a menu, which on an iPhone is
+the quick actions of the application of one App's icon. Most of the menu is
 the host's: a section opens with `link.open`, signing out is the host's own.
 What is about the page on screen only the UI knows, so the host sends the
 `command` event with `{ command: string }`, to a signed-in engine that said
-hello:
+hello (`settings` to the sign-in's too):
 
 | `command`       | The UI                                                                                                                                                                                                                     |
 | --------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1385,6 +1389,7 @@ hello:
 | `openInBrowser` | opens the web's page for what shows with `url.open`, mode `browser`: the dashboard, the chat, the App, its management for its details, the notification, else the section's own page. The browser asks for its own sign-in |
 | `toggleSidebar` | hides or shows the sidebar, where the look has one that hides (macOS); nothing under a dialog, or a page over the sections                                                                                                 |
 | `reload`        | closes the App and opens it again, in its newest version. Only in the application of one App, whose UI knows no `back` or `toggleSidebar`                                                                                  |
+| `settings`      | shows Settings over the App, which keeps running. Only in the application of one App on a phone (since minor 15)                                                                                                           |
 
 The UI ignores a command it does not know: a later minor may add one. The
 event has no answer, so the menu cannot tell whether there was a page to go
@@ -1396,8 +1401,9 @@ place of `openInBrowser`, and the page stays open.
 
 #### The application of one App: `hello`'s `app`
 
-The macOS app can run one App as an application of its own
-(`clients/desktop/README.md`, "The application of one App"): `hello` then
+One App can run as an application of its own, on macOS
+(`clients/desktop/README.md`, "The application of one App") and as an iPhone app
+(`docs/standalone-ios.md`): `hello` then
 carries `app`, the App it is made of. `origin` and `id` name it for good;
 `slug` and `name` are those it had when the application was made. The UI
 shows that App in the whole window and nothing else of the instance: no
@@ -1412,18 +1418,37 @@ sections, no list, no Desk.
   `apps.open` for any other App, and lists neither `pages` nor `widgets`.
 - **Links** (`link.open`) and `apps.navigate` name only this App: the host
   hands every other address of the instance to Hatch itself. It learns the
-  App's slug from the first `apps.open` and keeps it for the next start. A
-  link before that has the slug kept, or the one in `app`, which another App
-  may have taken since a rename: the UI opens a
+  App's slug from `apps.open` and keeps it for the next start. A link before
+  the first one has the slug kept, or the one in `app`, which another App may
+  have taken since a rename: the UI opens a
   link's route only when its slug is the one the instance lists for the App,
-  and the host then hands the link to Hatch.
+  and the host then hands the link to Hatch. An App that runs starts again for
+  a link to another page than it was opened at, as in Hatch's Apps section.
+  An App asks to open another one only while the user sees it
+  (`not_in_front`), also when that one is not in this application. The iPhone
+  app also learns the slug when it lists the Apps for its widgets, and keeps it
+  for its next start, as a link may start it. Its own widgets and Live Activities add the App's id
+  to their links (`/app/<slug>?appId=<id>#<route>`), since iOS may still show one
+  drawn before a rename: such a link is the App's under any slug, for the host
+  and for the UI.
 - **Off screen** the App keeps running: the host ends it for no background
   minutes.
 - **A newer version** of the App than the one that runs is offered, not
   forced: the user reloads.
+- **Settings**, on a phone, which has no menu for it: the `settings` command
+  shows a page over the App with its notifications, the user's language, the App
+  in the browser, versions, licences and signing out. Every screen that is not
+  the App itself (the sign-in, a failure, archived, deleted) has a button to it,
+  and once, after the App first ran, a note says where it is.
+- **Notifications**, on a phone, are turned on when the App runs (`push.set`),
+  which the system asks the user about the first time, unless this user turned
+  them off in Settings or the system does not allow them. The device gets that
+  App's and no others (`docs/notifications.md`, "An iOS app made for one App").
+  Pressing one shows the App: its page is in Hatch. The UI follows no list of
+  notifications there, so the host lists no `notifications.deleted`.
 
 The host always runs its built-in UI there, never the instance's package,
-so no older UI meets `app` or `reload` and neither needs a gate.
+so no older UI meets `app`, `reload` or `settings` and none needs a gate.
 
 #### Making one: `hatch.host.standalone.*` (capability `standalone`)
 
@@ -1695,8 +1720,8 @@ signing in, and each time the user picks another in Me. The UI has shown
 itself in that language already (`showLanguage`); the host may show its own
 screens (menus, sign-in) in it. The iOS and Android hosts show their dialogs
 and the title of the notices in it (Android also what it words itself on
-widgets and notifications), keep it on the device, and give it to the
-next engine in `hello`. The system's own prompts (iOS's reason for the
+widgets and notifications). Every host keeps it on the device and gives it to
+the next engine in `hello`. The system's own prompts (iOS's reason for the
 camera) go by the device always. Signing out returns the UI to the
 device's language. It then posts `null` to a host that gives no `language` in
 `hello`, so that host's screens follow the device again; one that gives it
@@ -2597,13 +2622,13 @@ revocation the App's open applied stops the package even when the
 instance does not answer the check that follows; a package it can no
 longer check there (its file was purged) stops too, as in a refresh.
 
-The iOS and Android hosts check the native Apps and widgets that run whenever
+The hosts check the native Apps and widgets that run whenever
 they apply a newer revocation list or drop a root, against the store on the
 device: one whose package is refused, or can no longer be checked, ends with
 `closed`. Opening it again downloads the re-signed package, or says that the
 signature check failed. A newer build does not end the one that runs.
 
-**Calls under way when an App ends.** On iOS and Android, a call an App made
+**Calls under way when an App ends.** A call an App made
 before its session ended still finishes on the instance, though its answer
 reaches no one: the user may have closed the App right after they saved in it.
 The token is gone from the App at once, so it can start no other. A wait for
@@ -2796,9 +2821,9 @@ approved the sign-in (the host then revokes that session). A saved
 instance that becomes too new later, after an upgrade, runs the host's
 built-in copy (the fallback table above) without saying so.
 
-On a host whose `hello` gives no `language` (the desktop's), the UI shows the
-device's language in the picker and until `GetInterfacePreferences` answers
-after sign-in: it keeps no copy of the user's language itself. A user
+On a host whose `hello` gives no `language` (one older than minor 13), the UI
+shows the device's language in the picker and until `GetInterfacePreferences`
+answers after sign-in: it keeps no copy of the user's language itself. A user
 cannot go back to following the device once they picked a language, as
 on the Web: the instance has no call to clear it.
 
@@ -2814,8 +2839,8 @@ Not in this slice:
 - the whole contract in every host: the dev harness's mock host plays
   it but pages, commands, `standalone` and `menuBar`, the iOS host (`clients/ios`) serves it all but camera capture
   and `consents`, the Android host (`clients/android`) all but camera capture
-  and push so far (neither has a menu for `commands`, nor makes
-  applications of one App, `standalone`, nor has a menu bar, `menuBar`), and the desktop host (`clients/desktop`) the
+  and push so far (neither lists `commands`, but for the iPhone app of one
+  App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance,
   the menu and, on macOS, applications of one App and the menu bar (the Expo app will not

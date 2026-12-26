@@ -270,7 +270,6 @@ struct State {
     /// older read that ends later is neither kept nor sent.
     theme_reads: u64,
     theme_kept: u64,
-    language: Option<String>,
     last_check: Option<Instant>,
     /// Tokens refused this run, so a refusal is acted on once.
     refused: Vec<String>,
@@ -420,7 +419,6 @@ impl<S: Shell> Host<S> {
                 theme: None,
                 theme_reads: 0,
                 theme_kept: 0,
-                language: None,
                 last_check: None,
                 refused: Vec::new(),
                 asking: Vec::new(),
@@ -477,9 +475,10 @@ impl<S: Shell> Host<S> {
         self.state().engine.clone()
     }
 
-    /// The language the signed-in user picked, as the UI last posted it.
+    /// The language the user picked, as the UI last posted it: kept while
+    /// anyone is signed in to a saved instance.
     pub fn language(&self) -> Option<String> {
-        self.state().language.clone()
+        self.state().store.language().map(str::to_owned)
     }
 
     /// Starts the first engine: the instance used last when its session
@@ -908,12 +907,8 @@ impl<S: Shell> Host<S> {
             }
             (LANGUAGE_CHANGED, Role::SignedIn { .. }) => {
                 reply(Ok(Value::Null));
-                let language = data
-                    .get("language")
-                    .and_then(Value::as_str)
-                    .filter(|l| l.len() <= 35)
-                    .map(str::to_owned);
-                self.state().language = language;
+                let language = data.get("language").and_then(Value::as_str);
+                self.state().store.set_language(language);
             }
             (SESSION_SIGN_OUT, Role::SignedIn { origin }) => {
                 self.sign_out(engine, origin.clone(), reply)
@@ -1015,6 +1010,7 @@ impl<S: Shell> Host<S> {
                 "platform": self.info.platform,
             },
             "capabilities": capabilities,
+            "language": self.language(),
         });
         if let Some(app) = &self.info.app {
             hello["app"] = json!(app);

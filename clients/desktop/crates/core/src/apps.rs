@@ -183,6 +183,8 @@ impl OpenFailure {
     pub const PACKAGE_UNAVAILABLE: &str = "package_unavailable";
     pub const UNTRUSTED_PACKAGE: &str = "untrusted_package";
     pub const INCOMPATIBLE_PACKAGE: &str = "incompatible_package";
+    /// The App or the page was led to one its view may not show.
+    pub const PAGE_REFUSED: &str = "page_refused";
     pub const TOO_MANY: &str = "too_many";
     /// An action only, none of the contract's: the App runs since before it
     /// was granted the capability, and has to be opened again.
@@ -194,6 +196,15 @@ impl OpenFailure {
             message: message.into(),
             session_refused: false,
         }
+    }
+
+    /// The view's rules refused a load its page could not come without
+    /// ([`web::WebSurface::refusal_ends_open`]).
+    pub fn page_refused() -> Self {
+        Self::new(
+            Self::PAGE_REFUSED,
+            "The instance led to a page the App may not show.",
+        )
     }
 
     /// No App opens once the user signed out or the engine stopped: the

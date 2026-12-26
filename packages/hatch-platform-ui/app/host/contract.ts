@@ -173,7 +173,7 @@ export type HostCapability =
    * `push.get`, `push.set` and `push.openSettings` and sends
    * `push.changed` and `push.opened`. */
   | 'push'
-  /** 1.14: the host takes back the pushes it shows of deleted
+  /** 1.16: the host takes back the pushes it shows of deleted
    * notifications (`notifications.deleted`). */
   | 'notifications.deleted'
   /** The host signs out when the user asks here
@@ -1096,8 +1096,14 @@ export function readLinkOpen(value: unknown): LinkOpenEvent {
 /** What `command` asks: `back`, what the back button of the page on
  * screen does; `openInBrowser`, that page in the browser; `toggleSidebar`,
  * what the sidebar's button does; `reload`, in the application of one App,
- * closes the App and opens it in its newest version. */
-export type HostCommand = 'back' | 'openInBrowser' | 'toggleSidebar' | 'reload';
+ * closes the App and opens it in its newest version; `settings`, there too,
+ * shows its Settings, where the application has no menu for what is in them. */
+export type HostCommand =
+  | 'back'
+  | 'openInBrowser'
+  | 'toggleSidebar'
+  | 'reload'
+  | 'settings';
 
 /** `command`'s payload. */
 export type CommandEvent = { command: HostCommand };
@@ -1107,6 +1113,7 @@ const COMMANDS: readonly HostCommand[] = [
   'openInBrowser',
   'toggleSidebar',
   'reload',
+  'settings',
 ];
 
 /** Reads `command`'s payload; `null`: a command this UI does not

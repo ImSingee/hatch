@@ -278,3 +278,22 @@ fn signing_out_ends_an_action() {
     assert!(it.fx.events.closed.lock().unwrap().is_empty());
     assert!(result(&it.press("water")).is_err());
 }
+
+/// Its engine crashed, or its package was revoked: the UI, which knows of no
+/// such session, hears nothing.
+#[test]
+fn an_engine_that_ends_fails_its_action_alone() {
+    let it = acting();
+    let acted = it.press("water");
+    let start = it.fx.start_native();
+    // One that still starts is stopped unheard whoever it is for.
+    let end = Instant::now() + Duration::from_secs(20);
+    while !it.fx.sessions.state().running[&start.session].started {
+        assert!(Instant::now() < end, "it did not start");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    it.fx.sessions.end(&start.session, Ended::Crashed);
+    assert!(result(&acted).is_err());
+    assert!(it.stopped(&start.session));
+    assert!(it.fx.events.closed.lock().unwrap().is_empty());
+}
