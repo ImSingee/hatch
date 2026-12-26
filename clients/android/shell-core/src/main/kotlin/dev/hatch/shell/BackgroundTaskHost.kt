@@ -129,6 +129,8 @@ class BackgroundTaskHost(
     private val failed: (Exception) -> Unit = {},
     /** What became of a run or a list. */
     private val noted: (String) -> Unit = {},
+    /** Whether this app is for the App at all: the one made for one App may hold what an earlier build, for another, left. */
+    private val own: (origin: String, appId: String) -> Boolean = { _, _ -> true },
 ) {
     private class Run(val account: DeviceAccount, val key: BackgroundSchedule.Key, val work: Deferred<BackgroundTaskResult>) {
         /** Its engine is stopped, and how it ended is written down. */
@@ -146,6 +148,9 @@ class BackgroundTaskHost(
     /** One stretch of the system's time at a time. */
     private val window = Mutex()
     private val scheduling = Mutex()
+
+    /** The accounts that hold no more lists of Apps this app is not for. */
+    private val cleared = mutableSetOf<DeviceAccount>()
 
     /** Apps whose run the user ended in this window by opening them: none of their other tasks takes its place. */
     private val opened = mutableSetOf<Pair<String, String>>()
@@ -210,6 +215,7 @@ class BackgroundTaskHost(
     private suspend fun wake() =
         scheduling.withLock {
             try {
+                dropOthers()
                 // Lists that cannot be read now may hold the next: what was asked for before stands.
                 system.wake(BackgroundSchedule.wake(entries(::load), now()))
             } catch (cancelled: CancellationException) {
@@ -381,7 +387,17 @@ class BackgroundTaskHost(
             read(DeviceAccount(origin, user.id)).flatMap { (appId, app) -> app.tasks.map { BackgroundSchedule.Entry(origin, appId, it) } }
         }
 
-    private suspend fun load(account: DeviceAccount) = withContext(io) { files.read(account) }
+    private suspend fun load(account: DeviceAccount) = withContext(io) { files.read(account) }.ownOf(account)
+
+    private fun Map<String, RegisteredTasks>.ownOf(account: DeviceAccount) = filterKeys { own(account.origin, it) }
+
+    /** Takes the lists of Apps this app is not for off the device, once for each account. */
+    private suspend fun dropOthers() {
+        for (origin in origins()) {
+            val account = DeviceAccount(origin, session(origin)?.second?.id ?: continue)
+            if (account !in cleared && edit(account) { it }) cleared += account
+        }
+    }
 
     /** None where they cannot be read now. */
     private suspend fun read(account: DeviceAccount): Map<String, RegisteredTasks> =
@@ -401,10 +417,10 @@ class BackgroundTaskHost(
         turn.withLock {
             try {
                 // Not what `read` makes of a failure: other Apps' tasks would go.
-                val before = load(account)
+                val kept = withContext(io) { files.read(account) }
                 allowed()
-                val after = change(before)
-                if (after == before) return true
+                val after = change(kept.ownOf(account))
+                if (after == kept) return true
                 withContext(io) { files.write(account, after) }
                 true
             } catch (error: IOException) {

@@ -10,6 +10,7 @@ import dev.hatch.app.core.PlatformException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -64,6 +65,19 @@ class GlanceTapsTest {
         assertEquals(GlanceActionResult.TimedOut, taps.run("o", "u1", tap("a", "late"), 0))
         assertEquals(GlanceActionResult.TimedOut, taps.run("o", "u1", tap("a", "future"), currentTime + 60_000))
         assertEquals(listOf("first", "second"), started)
+    }
+
+    @Test
+    fun `a tap that waited while the app became one for another App runs nothing`() = runTest {
+        val started = mutableListOf<String>()
+        val taps =
+            GlanceTaps({ _, _, request ->
+                started += request.appId
+                GlanceActionResult.Ok
+            }, { currentTime }, own = { _, app -> app == "todo" })
+        assertIs<GlanceActionResult.Failed>(taps.run("o", "u1", tap("notes"), 0))
+        assertEquals(GlanceActionResult.Ok, taps.run("o", "u1", tap("todo"), 0))
+        assertEquals(listOf("todo"), started)
     }
 
     @Test

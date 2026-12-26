@@ -185,6 +185,8 @@ class AlarmHost(
     private val failed: (Exception) -> Unit = {},
     /** The first alarm was kept, or the last one went. */
     private val anyChanged: (Boolean) -> Unit = {},
+    /** Whether this app is for the App at all: the one made for one App may hold what an earlier build, for another, left. */
+    private val own: (origin: String, appId: String) -> Boolean = { _, _ -> true },
 ) {
     private val books = mutableMapOf<DeviceAccount, List<KeptAlarm>>()
 
@@ -199,7 +201,7 @@ class AlarmHost(
             turn.withLock {
                 for (book in withContext(io) { files.readAll(failed) }) books[book.account] = book.alarms
                 // Before any rings: the sign-out ends them, but waits for this.
-                dropNow { signingOut(it.account.origin) || replaced(it.account) }
+                dropNow { signingOut(it.account.origin) || replaced(it.account) || !own(it.account.origin, it.appId) }
                 dropWithoutConsent()
                 settleAll()
                 anyChanged(any)

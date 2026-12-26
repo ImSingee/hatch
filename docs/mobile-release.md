@@ -79,7 +79,8 @@ see "Keys for other iOS apps" in `docs/notifications.md`.
 
 `app.hatch.mobile.next` is signed with the user's own key, which is in neither
 the repository nor CI ("Signing a Release" in `clients/android/README.md`
-creates it and tells the build where it is). For a release, on the machine that
+creates it and tells the build where it is; the `HATCH_ANDROID_KEY…` environment
+variables win over `~/.gradle/gradle.properties`, so set none of another app's). For a release, on the machine that
 has it:
 
 ```sh
@@ -90,7 +91,8 @@ HATCH_ANDROID_VARIANT=release clients/android/scripts/build.sh
 
 The APK is `clients/android/app/build/outputs/apk/release/app-release.apk`. The
 release set its version, and its version code follows from that, so it updates
-the release before it. The code has three digits each for the minor and the
+the release before it. Do not set `HATCH_APP_CONFIG`: that builds another app
+(`docs/standalone-android.md`). The code has three digits each for the minor and the
 patch number, so neither goes above 999. Where a build with a higher
 `HATCH_ANDROID_VERSION_CODE` was handed out, set a higher one again until the
 code of the version passes it. Check who signed it before handing it out:

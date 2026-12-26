@@ -1,8 +1,9 @@
 /**
  * `hatch-app.json`: the one input of an app of its own made for one App. It
  * holds no secret. `hatch app standalone` writes it, `prepare-app.ts` builds
- * from it and the app reads it (`StandaloneApp.swift`). Imports nothing, so
- * Node runs it as it is on a build machine without the repository's CLI.
+ * from it and the app reads it (`StandaloneApp.swift`, `StandaloneApp.kt`).
+ * Imports nothing, so Node runs it as it is on a build machine without the
+ * repository's CLI.
  */
 
 export const APP_CONFIG_FILE = 'hatch-app.json';
@@ -15,25 +16,46 @@ export type AppConfig = {
   name: string;
   /** A square PNG beside this file. */
   icon: string;
-  ios: { bundleId: string };
+  /** Each kind of app the folder is for; at least one. */
+  ios?: { bundleId: string };
+  android?: { applicationId: string };
 };
 
 export class AppConfigError extends Error {}
 
 /** Leaves room for `.dev.NotificationService` in the 155 an App ID may have. */
-const BUNDLE_ID_MAX = 128;
+const ID_MAX = 128;
+
+/** What is wrong with `value` for either system, once its shape is right. */
+const ownIdProblem = (value: string) =>
+  /^app\.hatch(\.|$)/i.test(value)
+    ? 'must be your own: ids under app.hatch belong to Hatch'
+    : null;
 
 /** What is wrong with `value` as the bundle id of such an app, or null. */
 export function bundleIdProblem(value: string): string | null {
   // It is the app's URL scheme too, which starts with a letter.
   if (
-    value.length > BUNDLE_ID_MAX ||
+    value.length > ID_MAX ||
     !/^[A-Za-z][A-Za-z0-9-]*(\.[A-Za-z0-9-]+)+$/.test(value)
   )
-    return `must be a reverse-DNS id of at most ${BUNDLE_ID_MAX} characters, such as com.example.todo (letters, digits, hyphens and dots, starting with a letter)`;
-  if (/^app\.hatch(\.|$)/i.test(value))
-    return 'must be your own: ids under app.hatch belong to Hatch';
-  return null;
+    return `must be a reverse-DNS id of at most ${ID_MAX} characters, such as com.example.todo (letters, digits, hyphens and dots, starting with a letter)`;
+  return ownIdProblem(value);
+}
+
+/**
+ * What is wrong with `value` as the application id of such an app, or null.
+ * Android takes no hyphen and no part that starts with a digit. It is the
+ * URL scheme too, which has no `_`, and which Android compares by case while
+ * browsers write it in lower case. Any such id is a valid bundle id.
+ */
+export function applicationIdProblem(value: string): string | null {
+  if (
+    value.length > ID_MAX ||
+    !/^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$/.test(value)
+  )
+    return `must be a reverse-DNS id of at most ${ID_MAX} characters, such as com.example.todo (lower-case letters, digits and dots, each part starting with a letter)`;
+  return ownIdProblem(value);
 }
 
 /** What is wrong with `value` as the name under the icon, or null. */
@@ -102,7 +124,20 @@ export function parseAppConfig(text: string): AppConfig {
   const file = object(root, 'it');
   if (file.version !== 1) fail('version', 'must be 1');
   const app = object(file.app, 'app');
-  const ios = object(file.ios, 'ios');
+  if (file.ios === undefined && file.android === undefined)
+    fail('it', 'must have ios, android or both');
+  const systemId = <Key extends string>(
+    system: 'ios' | 'android',
+    key: Key,
+    problem: (value: string) => string | null,
+  ) => {
+    const field = `${system}.${key}`;
+    const value = string(object(file[system], system)[key], field);
+    return { [key]: checked(field, value, problem(value)) } as Record<
+      Key,
+      string
+    >;
+  };
   const id = (field: 'id' | 'slug') => {
     const value = string(app[field], `app.${field}`);
     return checked(
@@ -117,7 +152,6 @@ export function parseAppConfig(text: string): AppConfig {
   const name = string(file.name, 'name');
   const icon = string(file.icon, 'icon');
   const appName = string(app.name, 'app.name');
-  const bundleId = string(ios.bundleId, 'ios.bundleId');
   return {
     version: 1,
     app: {
@@ -142,8 +176,13 @@ export function parseAppConfig(text: string): AppConfig {
       icon,
       /^[^/\\]+\.png$/i.test(icon) ? null : 'must name a PNG beside the file',
     ),
-    ios: {
-      bundleId: checked('ios.bundleId', bundleId, bundleIdProblem(bundleId)),
-    },
+    ...(file.ios === undefined
+      ? {}
+      : { ios: systemId('ios', 'bundleId', bundleIdProblem) }),
+    ...(file.android === undefined
+      ? {}
+      : {
+          android: systemId('android', 'applicationId', applicationIdProblem),
+        }),
   };
 }

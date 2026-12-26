@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="notices_title">开源许可声明</string>
-    <string name="could_not_start">Hatch 无法启动，请重新安装。</string>
+    <string name="could_not_start">%1$s 无法启动，请重新安装。</string>
     <string name="could_not_open_title">无法打开 %1$s</string>
     <string name="widget_data_left">无法删除另一账户的网页小组件留在此设备上的数据。</string>
     <string name="could_not_open_message">%1$s\n\n你仍处于登录状态。请选择该实例重试，或更新 App。</string>
@@ -21,22 +21,22 @@
     <string name="download_gone">文件已不在这台设备上，请重新下载。</string>
     <string name="download_no_picker">此设备没有可用来保存文件的应用。</string>
     <string name="not_signed_in_title">未登录 %1$s</string>
-    <string name="not_signed_in_message">请先在 Hatch 中登录该实例，再重新打开链接。</string>
+    <string name="not_signed_in_message">请先在 %1$s 中登录该实例，再重新打开链接。</string>
     <string name="widget_name">App 小组件</string>
-    <string name="widget_description">显示你某个 Hatch App 的小组件。</string>
+    <string name="widget_description">显示你某个 App 的小组件。</string>
     <string name="widget_choose">选择小组件</string>
     <string name="widget_refused">此 App 现在无法显示小组件。点按可另选一个。</string>
     <string name="widget_signed_out">点按以重新登录 %1$s。</string>
     <string name="widget_empty">暂无内容</string>
-    <string name="widget_config_signed_out">请先在 Hatch 中登录实例。</string>
-    <string name="widget_open_hatch">打开 Hatch</string>
+    <string name="widget_config_signed_out">请先打开 %1$s 并登录。</string>
+    <string name="widget_open_app">打开 %1$s</string>
     <string name="widget_config_failed">此实例没有响应。</string>
     <string name="widget_config_none">这里没有提供小组件的 App。App 需要在管理页面的“原生能力”中获得“主屏幕小组件”授权，并在发送过小组件后才会显示在这里。</string>
     <string name="retry">重试</string>
     <string name="live_activities">实时活动</string>
     <string name="activity_stale">%1$s · 内容已过期</string>
     <string name="consent_alarm_title">允许“%1$s”在此手机上设置闹钟？</string>
-    <string name="consent_alarm">闹钟会在它设定的时间响铃，即使 Hatch 已关闭或手机处于静音状态。</string>
+    <string name="consent_alarm">闹钟会在它设定的时间响铃，即使 %1$s 已关闭或手机处于静音状态。</string>
     <string name="consent_instance">“%1$s”是 %2$s 上的 App。</string>
     <string name="consent_yes">允许</string>
     <string name="consent_no">不允许</string>
@@ -46,7 +46,8 @@
     <string name="alarm_open">打开 App</string>
     <string name="alarm_missed">错过的闹钟：%1$s</string>
     <string name="alarms_silent_title">闹钟无法响铃</string>
-    <string name="alarms_silent">有 App 在此手机上设置了闹钟，但系统设置不允许 Hatch 响铃。请为 Hatch 允许通知和闹钟。</string>
+    <string name="alarms_silent">有 App 在此手机上设置了闹钟，但系统设置不允许 %1$s 响铃。请为 %1$s 允许通知和闹钟。</string>
+    <string name="reload">重新加载</string>
     <string name="settings">设置</string>
     <string name="not_now">以后再说</string>
 </resources>

@@ -110,6 +110,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
             signingOut = { it in shell.instances.interruptedSignOuts },
             failed = { Log.e(TAG, "what the device keeps of the alarms is not up to date", it) },
             anyChanged = shell.glances::refreshForAlarms,
+            own = shell.own,
         )
 
     init {
@@ -133,6 +134,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
             shell::sessionRefused,
             setOf(AlarmHost.CAPABILITY),
             failed = { Log.i(TAG, "whether the Apps may still ring was not read: $it") },
+            own = shell.own,
         )
 
     /** The one store of the account: two would lose each other's changes. */
@@ -453,7 +455,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         kept.edit().putBoolean(TOLD, true).apply()
         AlertDialog.Builder(screen)
             .setTitle(HostText.get(screen, R.string.alarms_silent_title))
-            .setMessage(HostText.get(screen, R.string.alarms_silent))
+            .setMessage(HostText.get(screen, R.string.alarms_silent, HostText.appName(screen)))
             .setNegativeButton(HostText.get(screen, R.string.not_now), null)
             .setPositiveButton(HostText.get(screen, R.string.settings)) { _, _ -> openSettings(screen, exact = "exact-alarms-off" in denied.reasons) }
             .show()
@@ -533,7 +535,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
             }.getOrNull()
 
         /** The App's page on its instance. */
-        fun path(shown: Shown): String? = GlanceHost.appPath(shown.alarm.slug, null)
+        fun path(shown: Shown): String? = GlanceHost.appPath(shown.alarm.appId, shown.alarm.slug, null)
     }
 }
 

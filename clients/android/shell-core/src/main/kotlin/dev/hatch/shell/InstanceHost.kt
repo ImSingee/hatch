@@ -230,6 +230,24 @@ class InstanceHost(
     }
 
     /**
+     * The app made for one App has its instance alone, saved before anyone
+     * signs in. Any other, which a build made for another address saved, is
+     * signed out and removed.
+     */
+    fun keepOnly(origin: String) {
+        if (index(origin) == null) instances.add(0, Entry(origin, null, false))
+        current = origin
+        persist()
+        for (other in origins - origin) background {
+            try {
+                remove(other)
+            } catch (_: PlatformEngineHost.Refusal) {
+                // Files of it are left: it stays, signed out, for the next launch.
+            }
+        }
+    }
+
+    /**
      * The instance's signed-in engine could not start: it is no longer the
      * one the host runs, at launch or in the picker's list, and keeps its
      * session for the user to try again.

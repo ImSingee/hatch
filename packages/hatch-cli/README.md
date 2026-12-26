@@ -865,28 +865,32 @@ Errors: a malformed doc id, a missing App or doc id, extra arguments, or a bad
 unknown App or doc exits 5 with `NOT_FOUND`. An archived App, or one that has
 never been deployed, exits 6 with `CONFLICT`.
 
-## An iPhone app of one App
+## A phone app of one App
 
 ```sh
-hatch app standalone <id-or-slug> --ios-bundle-id com.example.todo --out todo-ios --icon todo-1024.png --json
+hatch app standalone <id-or-slug> --ios-bundle-id com.example.todo --android-app-id com.example.todo --out todo-app --icon todo-1024.png --json
 ```
 
-`app standalone` writes the folder an iPhone app of its own for one App is
-built from: `hatch-app.json` (the instance, the App, the name and the bundle
-id; no secret) and `icon.png`. It changes nothing on the platform and builds or
-signs nothing; `docs/standalone-ios.md` has the build. It prints `{ config,
-files, iconSize, warnings, build }`: the file's content, the two paths, the
-icon's size in pixels, what will not look or work well, and in `build.ios` the
-command that prepares the build.
+`app standalone` writes the folder an iPhone app, an Android app or both, each
+of its own for one App, are built from: `hatch-app.json` (the instance, the App,
+the name and the ids; no secret) and `icon.png`. It changes nothing on the
+platform and builds or signs nothing; `docs/standalone-ios.md` and
+`docs/standalone-android.md` have the builds. It prints `{ config, files,
+iconSize, warnings, build }`: the file's content, the two paths, the icon's size
+in pixels, what will not look or work well, and in `build.ios` and
+`build.android`, for the ids given, the command that prepares each build.
 
+- `--ios-bundle-id`, `--android-app-id`: at least one. An Android id has
+  lower-case letters, digits and dots only, and each part starts with a letter;
+  such an id can serve both.
 - `--name` is the name on the Home Screen (default: the App's).
-- `--icon` is a square PNG, best 1024 px. Without it the App's own icon is
-  used, at most 256 px, with a warning.
+- `--icon` is a square PNG, best 1024 px (iOS shows that much, Android 288 px).
+  Without it the App's own icon is used, at most 256 px, with a warning.
 - `--origin` is the address the app opens (default: the one the command itself
   uses). An Agent Run that reaches the platform over `http://` must name it.
-- `--force` replaces the two files.
+- `--force` replaces the two files whole: name both ids again.
 
-Errors: a missing or malformed flag, a bundle id under `app.hatch`, an icon that
+Errors: a missing or malformed flag, an id under `app.hatch`, an icon that
 is not a square PNG, an App without an icon when `--icon` is missing, an address
 a phone cannot open, and an `--out` that cannot be written exit 2 with
 `invalid_arguments`. Existing files exit 6 with `output_exists`, an unknown App

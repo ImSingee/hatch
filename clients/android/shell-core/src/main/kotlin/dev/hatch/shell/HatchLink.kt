@@ -1,6 +1,7 @@
 package dev.hatch.shell
 
 import java.io.ByteArrayOutputStream
+import java.net.URLEncoder
 import java.nio.ByteBuffer
 import java.nio.charset.CharacterCodingException
 import java.nio.charset.CodingErrorAction
@@ -189,6 +190,30 @@ object HatchLinks {
             "more" -> count == 3 && second == "notification-history" && id(third)
             else -> false
         }
+    }
+
+    /**
+     * The slug of the App whose page [path] is (`/app/<slug>`, with a route
+     * perhaps); null for any other page, an App's own pages about it too.
+     */
+    internal fun appSlug(path: String): String? {
+        val segments = pathSegments(path.substringBefore('#').substringBefore('?')) ?: return null
+        val page = segments.size == 2 || (segments.size == 3 && segments[2] == "embed")
+        return if (page && segments[0] == "app") segments[1] else null
+    }
+
+    /** The App id the query of [path] names. */
+    internal fun appId(path: String): String? =
+        path.substringBefore('#').substringAfter('?', "").split('&').firstOrNull { it.substringBefore('=') == "appId" }
+            ?.let { percentDecoded(it.substringAfter('=', "")) }
+
+    /** [link] as text, for the app with [scheme]. */
+    fun write(link: HatchLink, scheme: String = "hatch"): String {
+        val origin = link.instance ?: return "$scheme:/${link.path}"
+        val page = link.path.substringBefore('#')
+        // An origin is ASCII, and has none of the characters form encoding writes in another way.
+        val instance = "${if ('?' in page) '&' else '?'}instance=${URLEncoder.encode(origin, "UTF-8")}"
+        return "$scheme:/$page$instance${link.path.substring(page.length)}"
     }
 
     /**
