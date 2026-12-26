@@ -445,9 +445,10 @@ final class AppSessionsTests: XCTestCase {
     /// a background task gets of its own.
     func testABackgroundTaskRunsInTheOpenSessionAndNeverBesideAnOpen() async {
         func engine() -> String {
-            switch sessions.taskEngine(for: "a1") {
+            switch sessions.engine(for: "a1") {
             case .none: return "none"
-            case .busy: return "busy"
+            case .starting: return "starting"
+            case .ended: return "ended"
             case .open(let runner): return (runner as? Runner)?.appId ?? ""
             }
         }
@@ -459,16 +460,28 @@ final class AppSessionsTests: XCTestCase {
         launcher.gate = gate
         let open = Task { await sessions.open(AppOpenRequest(appId: "a1")) }
         while launcher.launched.count < 2 { await Task.yield() }
-        XCTAssertEqual(engine(), "busy")
+        XCTAssertEqual(engine(), "starting")
+        // Whoever waits for the App may give up before it runs.
+        let impatient = Task { await sessions.started("a1") }
+        impatient.cancel()
+        await impatient.value
+        XCTAssertEqual(engine(), "starting")
+        let waits = Task {
+            await sessions.started("a1")
+            return engine()
+        }
+        await Task.yield()
         gate.open()
         _ = await open.value
         XCTAssertEqual(engine(), "a1")
+        let found = await waits.value
+        XCTAssertEqual(found, "a1")
         // iOS suspended the app, and the timer that ends the session.
         clock = clock.advanced(by: .seconds(120))
         XCTAssertEqual(engine(), "none")
         XCTAssertEqual(closed.map(\.1), ["closed"])
         sessions.endAll(reason: "signed_out")
-        XCTAssertEqual(engine(), "busy")
+        XCTAssertEqual(engine(), "ended")
     }
 
     func testASessionBackOnScreenAfterTheBackgroundMinutesStillEnds() async {

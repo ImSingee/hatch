@@ -108,6 +108,36 @@ final class RuntimePartsTests: XCTestCase {
         }
     }
 
+    /// An App runs its glance taps itself where it can answer them: it held
+    /// the capability when it opened, and it is no Desk widget.
+    func testAnOpenAppAnswersTapsOfTheCapabilitiesItWasOpenedWith() async throws {
+        let (package, directory) = try await package()
+        var app = AppDescription(
+            appId: "parts-probe", slug: "parts-probe", name: "Parts probe", runtime: "native",
+            packageBuild: Int(package.info.build), deploymentId: "d1", rpcMethods: [:], hasData: false)
+        app.nativeGrants = NativeGrants.parse([["capability": "widget", "params": [String: Any]()]])
+        let desk = try XCTUnwrap(WidgetSurface(widgetId: "today", placementId: "p1", width: 4, height: 3))
+        let args: [String: Any] = ["requestId": "r1", "ok": true]
+        for (surface, code) in [(nil, "not_found"), (desk, "ERR_FEATURE_UNAVAILABLE_ON_PLATFORM")]
+            as [(WidgetSurface?, String)]
+        {
+            let runner = try NativeAppRunner(
+                package: package, running: Self.running(package), app: app, route: "", widget: surface,
+                instance: "https://hatch.example.test", origin: XCTUnwrap(URL(string: "https://hatch.example.test")), token: "test",
+                transport: NoNetwork(), accountDirectory: directory, cacheRoot: directory, offered: ["widget", "live-activity"],
+                shell: NativeAppRunner.Shell(
+                    themeJSON: { nil }, unauthorized: {}, describe: { nil }, navigate: { _, _ in .unavailable }))
+            XCTAssertEqual(runner.takesGlanceActions(from: "widget"), surface == nil)
+            XCTAssertFalse(runner.takesGlanceActions(from: "live-activity"))
+            let widget = await runner.bridge.call("hatch.native.widget.actionDone", args)
+            XCTAssertEqual(widget["code"] as? String, code)
+            let activity = await runner.bridge.call("hatch.native.live-activity.actionDone", args)
+            XCTAssertEqual(activity["code"] as? String, "ERR_ACCESS_DENIED")
+            runner.stop()
+            XCTAssertFalse(runner.takesGlanceActions(from: "widget"))
+        }
+    }
+
     /// The signed App package, opened in a trust store of its own.
     private func package() async throws -> (package: NshPackage, directory: URL) {
         let bundle = Bundle(for: Self.self)
