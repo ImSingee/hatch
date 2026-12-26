@@ -313,16 +313,19 @@ a native App; move them to native afterwards only if the user asks (see
    part of the address (`/notes`).
 3. Map what it did with the browser to `device` (see
    [Files, links and the clipboard](references/frontend-native.md#files-links-and-the-clipboard)).
-   Leave none of it out: these work in a native App.
+   Leave none of it out, and tell the user what the last two rows cost them.
 
-   | In the web App                                       | In the native App                       |
-   | ---------------------------------------------------- | --------------------------------------- |
-   | `<input type="file">`, a drop zone                   | `device.pickFiles`, `device.pickPhotos` |
-   | `fetch` or `FormData` that sends a file              | `file.upload('/path')`                  |
-   | `FileReader`, `file.text()`                          | `file.text()`, `file.bytes()`           |
-   | `<a download>`, a `Blob` saved through a link        | `device.saveFile`                       |
-   | `<a href>` to another site, `window.open`, `mailto:` | `device.openLink`                       |
-   | `navigator.clipboard.writeText`                      | `device.copyText`                       |
+   | In the web App                                       | In the native App                                                                                                                                   |
+   | ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+   | `<input type="file">`, a drop zone                   | `device.pickFiles`, `device.pickPhotos`                                                                                                             |
+   | `fetch` or `FormData` that sends a file              | `file.upload('/path')`                                                                                                                              |
+   | `FileReader`, `file.text()`                          | `file.text()`, `file.bytes()`                                                                                                                       |
+   | `<a download>`, a `Blob` saved through a link        | `device.saveFile`                                                                                                                                   |
+   | `<a href>` to another site, `window.open`, `mailto:` | `device.openLink`                                                                                                                                   |
+   | `navigator.clipboard.writeText`                      | `device.copyText`                                                                                                                                   |
+   | `<img>` of a picture the backend keeps               | [Showing a picture the backend keeps](references/frontend-native.md#showing-a-picture-the-backend-keeps)                                            |
+   | `<video>`, `<audio>`                                 | the `media` capability ([Media](references/media.md)): only in Hatch's iOS app, once it is granted. Elsewhere offer the file with `device.saveFile` |
+   | `navigator.share`                                    | nothing: there is no share sheet. Use `device.saveFile`                                                                                             |
 
    The backend changes only here: a webhook that took a multipart form or a
    body it verified as an ordinary one takes the file itself as the body, with
@@ -332,11 +335,13 @@ a native App; move them to native afterwards only if the user asks (see
    `app/main.tsx`), using the clients from `@hatch/app/native` and
    `@hatch/app/native/rpc`. Delete `app/index.html` and the React-only
    frontend code.
+   Move tests out of `app/`: `nsh check` reads every file there, and knows
+   neither `Deno` nor a test runner.
 5. In the manifest, set `app.runtime: 'native'` and remove `app.html`.
 6. Remove packages only the old frontend used from `package.json` (keep
    those the widgets, backend and the Connect client still import:
-   `@connectrpc/connect` and `@bufbuild/protobuf` stay) and refresh the
-   lockfile.
+   `@connectrpc/connect` and `@bufbuild/protobuf` stay, and so does `zod`,
+   which the manifest check needs) and refresh the lockfile.
 7. Add these lines to `.gitignore`: `/nsh.json`, `/app/tsconfig.json` and
    `.nsh/`.
 8. Commit, then run `hatch app update --directory <path> --json`: it

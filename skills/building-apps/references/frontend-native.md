@@ -140,8 +140,11 @@ async function addPhotos() {
   file](backend-integrations.md#giving-the-user-a-file)). Both need
   `"webhook": { "auth": "platform" }`. Give the path alone, never a whole
   address: other servers are the backend's to talk to.
-- Do not send files as base64 in an RPC message, and do not have the user
-  paste a file's content into a field.
+- Do not read a picked file to send it in an RPC message: `upload` takes any
+  size, shows progress and can be cancelled. Files that come otherwise,
+  pasted into a `Composer` (`onPasteFiles`) or dropped (below), have no
+  `upload`: send them in a `bytes` field of an RPC method, in parts of at most
+  512 KiB.
 - An empty list means that the user picked nothing: do nothing then, and show
   no error. `saveFile` answers `'saved'` or `'cancelled'`.
 - `types` only helps in the picker. Check each file yourself, in the App for a
@@ -155,9 +158,47 @@ async function addPhotos() {
 - Hatch for Mac, Hatch for Windows and the web have it; the phone apps do not
   yet. Hide what cannot work: `await device.supports('files')`, also
   `'links'` and `'clipboard'`. Widgets have none of it.
-- `saveFile({ path })` on the web needs an instance served over https.
+- On the web `saveFile({ path })` needs an instance served over https, or
+  `localhost`. Elsewhere it fails with `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`;
+  show the message. Saving needs no press of its own there, so it may follow a
+  call that makes the file.
+- Dropping files works in a browser only, with `onFileDrop` of a `View` in
+  `app/custom/`. Keep a button that opens the picker for everyone else.
 - An App deployed before Hatch had this gets it by being deployed again.
 - For another Hatch App use `openApp`, not a link.
+
+### Showing a picture the backend keeps
+
+An App has no network access, so an address does not work as `src`. Get the
+bytes with an RPC method, and show them as a picked photo is shown:
+
+```tsx
+// rpc GetPhoto(GetPhotoRequest) returns (Photo);
+// message Photo { bytes data = 1; string type = 2; }
+import { signal } from '@hatch/ui';
+
+const src = signal('');
+
+async function showPhoto(id: string) {
+  const { data, type } = await client.getPhoto({ id });
+  const old = src();
+  src.set(URL.createObjectURL(new Blob([data], { type })));
+  if (old) URL.revokeObjectURL(old);
+}
+```
+
+```tsx
+// app/custom/Picture.tsx
+import { Image } from 'nsh';
+
+export const Picture = (props: { src: string; label: string }) => (
+  <Image src={props.src} accessibilityLabel={props.label} class="h-40 w-60" />
+);
+```
+
+Answer with at most 8 MiB, better with a smaller copy the backend made as the
+photo came in, and get only those on screen. The original goes to the user
+with `saveFile`.
 
 ## Addresses, deep links and titles
 
