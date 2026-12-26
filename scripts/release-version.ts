@@ -125,20 +125,6 @@ export const VERSION_FILES: VersionFile[] = [
         version,
       ),
   },
-  jsonVersion('mobile/package.json'),
-  {
-    // Major.minor.patch, as above.
-    path: 'mobile/app.config.ts',
-    rewrite: (source, { core }) =>
-      replaceOnce(
-        'mobile/app.config.ts',
-        source,
-        /(\n {2}version: ')[^']*(',\n)/,
-        core,
-      ),
-  },
-  jsonVersion('mobile/modules/hatch-fold/package.json'),
-  jsonVersion('mobile/modules/hatch-push-keys/package.json'),
 ];
 
 /**

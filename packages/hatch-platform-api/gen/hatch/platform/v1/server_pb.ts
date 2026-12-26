@@ -20,7 +20,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_hatch_platform_v1_server: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch5oYXRjaC9wbGF0Zm9ybS92MS9zZXJ2ZXIucHJvdG8SEWhhdGNoLnBsYXRmb3JtLnYxIlYKClNlcnZlckluZm8SEwoGY29tbWl0GAEgASgJSACIAQESGAoLY29tbWl0X3RpbWUYAiABKAlIAYgBAUIJCgdfY29tbWl0Qg4KDF9jb21taXRfdGltZSJhCgdCdWlsZGVyEgoKAmlkGAEgASgJEhMKC2NvbmN1cnJlbmN5GAIgASgNEg8KB3J1bm5pbmcYAyABKA0SFAoMbGFzdF9zZWVuX2F0GAQgASgJEg4KBm9ubGluZRgFIAEoCCJRCg1CdWlsZGVyU3RhdHVzEhIKCmNvbmZpZ3VyZWQYASABKAgSLAoIYnVpbGRlcnMYAiADKAsyGi5oYXRjaC5wbGF0Zm9ybS52MS5CdWlsZGVyIhYKFEdldFNlcnZlckluZm9SZXF1ZXN0InkKFUdldFNlcnZlckluZm9SZXNwb25zZRItCgZzZXJ2ZXIYASABKAsyHS5oYXRjaC5wbGF0Zm9ybS52MS5TZXJ2ZXJJbmZvEjEKB2J1aWxkZXIYAiABKAsyIC5oYXRjaC5wbGF0Zm9ybS52MS5CdWlsZGVyU3RhdHVzIjcKG0dldFBsYXRmb3JtVWlQYWNrYWdlUmVxdWVzdBIYChBkZXNjcmlwdGlvbl9vbmx5GAEgASgIIjEKEVBsYXRmb3JtVWlIb3N0QXBpEg0KBW1ham9yGAEgASgNEg0KBW1pbm9yGAIgASgNIp4CChFQbGF0Zm9ybVVpUGFja2FnZRISCgpuc2hfYXBwX2lkGAEgASgJEg8KB3ZlcnNpb24YAiABKAkSDQoFYnVpbGQYAyABKA0SNgoIaG9zdF9hcGkYBCABKAsyJC5oYXRjaC5wbGF0Zm9ybS52MS5QbGF0Zm9ybVVpSG9zdEFwaRITCgZjb21taXQYBSABKAlIAIgBARIYCgtjb21taXRfdGltZRgGIAEoCUgBiAEBEhMKC25zaF92ZXJzaW9uGAcgASgJEg4KBnNoYTI1NhgIIAEoCRIMCgRzaXplGAkgASgNEg4KBmtleV9pZBgKIAEoCRIQCghieXRlY29kZRgLIAEoCEIJCgdfY29tbWl0Qg4KDF9jb21taXRfdGltZSJwChxHZXRQbGF0Zm9ybVVpUGFja2FnZVJlc3BvbnNlEjcKB3BhY2thZ2UYASABKAsyJC5oYXRjaC5wbGF0Zm9ybS52MS5QbGF0Zm9ybVVpUGFja2FnZUgAEg8KBWNodW5rGAIgASgMSABCBgoEcGFydDLuAQoNU2VydmVyU2VydmljZRJiCg1HZXRTZXJ2ZXJJbmZvEicuaGF0Y2gucGxhdGZvcm0udjEuR2V0U2VydmVySW5mb1JlcXVlc3QaKC5oYXRjaC5wbGF0Zm9ybS52MS5HZXRTZXJ2ZXJJbmZvUmVzcG9uc2USeQoUR2V0UGxhdGZvcm1VaVBhY2thZ2USLi5oYXRjaC5wbGF0Zm9ybS52MS5HZXRQbGF0Zm9ybVVpUGFja2FnZVJlcXVlc3QaLy5oYXRjaC5wbGF0Zm9ybS52MS5HZXRQbGF0Zm9ybVVpUGFja2FnZVJlc3BvbnNlMAFiBnByb3RvMw',
+    'Ch5oYXRjaC9wbGF0Zm9ybS92MS9zZXJ2ZXIucHJvdG8SEWhhdGNoLnBsYXRmb3JtLnYxIlYKClNlcnZlckluZm8SEwoGY29tbWl0GAEgASgJSACIAQESGAoLY29tbWl0X3RpbWUYAiABKAlIAYgBAUIJCgdfY29tbWl0Qg4KDF9jb21taXRfdGltZSJhCgdCdWlsZGVyEgoKAmlkGAEgASgJEhMKC2NvbmN1cnJlbmN5GAIgASgNEg8KB3J1bm5pbmcYAyABKA0SFAoMbGFzdF9zZWVuX2F0GAQgASgJEg4KBm9ubGluZRgFIAEoCCJRCg1CdWlsZGVyU3RhdHVzEhIKCmNvbmZpZ3VyZWQYASABKAgSLAoIYnVpbGRlcnMYAiADKAsyGi5oYXRjaC5wbGF0Zm9ybS52MS5CdWlsZGVyIhYKFEdldFNlcnZlckluZm9SZXF1ZXN0InkKFUdldFNlcnZlckluZm9SZXNwb25zZRItCgZzZXJ2ZXIYASABKAsyHS5oYXRjaC5wbGF0Zm9ybS52MS5TZXJ2ZXJJbmZvEjEKB2J1aWxkZXIYAiABKAsyIC5oYXRjaC5wbGF0Zm9ybS52MS5CdWlsZGVyU3RhdHVzInQKC0FnZW50UnVubmVyEgoKAmlkGAEgASgJEhgKEHByb3RvY29sX3ZlcnNpb24YAiABKA0SEwoLYWN0aXZlX3J1bnMYAyABKA0SFAoMY29ubmVjdGVkX2F0GAQgASgJEhQKDGxhc3Rfc2Vlbl9hdBgFIAEoCSK+AQoOUnVubmVyQWdlbnRSdW4SDgoGcnVuX2lkGAEgASgJEhIKCnNlc3Npb25faWQYAiABKAkSFQoNc2Vzc2lvbl90aXRsZRgDIAEoCRIOCgZzdGF0dXMYBCABKAkSFgoJcnVubmVyX2lkGAUgASgJSACIAQESGAoQcnVubmVyX2Nvbm5lY3RlZBgGIAEoCBINCgVsZWFzZRgHIAEoCRISCgpzdGFydGVkX2F0GAggASgJQgwKCl9ydW5uZXJfaWQiHQobR2V0QWdlbnRSdW5uZXJTdGF0dXNSZXF1ZXN0Io0CChxHZXRBZ2VudFJ1bm5lclN0YXR1c1Jlc3BvbnNlEhQKDGdlbmVyYXRlZF9hdBgBIAEoCRINCgVzdGF0ZRgCIAEoCRIUCgxibG9ja2VkX3J1bnMYAyABKA0SFAoMc3RhbGVfbGVhc2VzGAQgASgNEh0KFWhlYXJ0YmVhdF9pbnRlcnZhbF9tcxgFIAEoDRIUCgxsZWFzZV90dGxfbXMYBiABKA0SLwoHcnVubmVycxgHIAMoCzIeLmhhdGNoLnBsYXRmb3JtLnYxLkFnZW50UnVubmVyEjYKC2FjdGl2ZV9ydW5zGAggAygLMiEuaGF0Y2gucGxhdGZvcm0udjEuUnVubmVyQWdlbnRSdW4iNwobR2V0UGxhdGZvcm1VaVBhY2thZ2VSZXF1ZXN0EhgKEGRlc2NyaXB0aW9uX29ubHkYASABKAgiMQoRUGxhdGZvcm1VaUhvc3RBcGkSDQoFbWFqb3IYASABKA0SDQoFbWlub3IYAiABKA0ingIKEVBsYXRmb3JtVWlQYWNrYWdlEhIKCm5zaF9hcHBfaWQYASABKAkSDwoHdmVyc2lvbhgCIAEoCRINCgVidWlsZBgDIAEoDRI2Cghob3N0X2FwaRgEIAEoCzIkLmhhdGNoLnBsYXRmb3JtLnYxLlBsYXRmb3JtVWlIb3N0QXBpEhMKBmNvbW1pdBgFIAEoCUgAiAEBEhgKC2NvbW1pdF90aW1lGAYgASgJSAGIAQESEwoLbnNoX3ZlcnNpb24YByABKAkSDgoGc2hhMjU2GAggASgJEgwKBHNpemUYCSABKA0SDgoGa2V5X2lkGAogASgJEhAKCGJ5dGVjb2RlGAsgASgIQgkKB19jb21taXRCDgoMX2NvbW1pdF90aW1lInAKHEdldFBsYXRmb3JtVWlQYWNrYWdlUmVzcG9uc2USNwoHcGFja2FnZRgBIAEoCzIkLmhhdGNoLnBsYXRmb3JtLnYxLlBsYXRmb3JtVWlQYWNrYWdlSAASDwoFY2h1bmsYAiABKAxIAEIGCgRwYXJ0MucCCg1TZXJ2ZXJTZXJ2aWNlEmIKDUdldFNlcnZlckluZm8SJy5oYXRjaC5wbGF0Zm9ybS52MS5HZXRTZXJ2ZXJJbmZvUmVxdWVzdBooLmhhdGNoLnBsYXRmb3JtLnYxLkdldFNlcnZlckluZm9SZXNwb25zZRJ3ChRHZXRBZ2VudFJ1bm5lclN0YXR1cxIuLmhhdGNoLnBsYXRmb3JtLnYxLkdldEFnZW50UnVubmVyU3RhdHVzUmVxdWVzdBovLmhhdGNoLnBsYXRmb3JtLnYxLkdldEFnZW50UnVubmVyU3RhdHVzUmVzcG9uc2USeQoUR2V0UGxhdGZvcm1VaVBhY2thZ2USLi5oYXRjaC5wbGF0Zm9ybS52MS5HZXRQbGF0Zm9ybVVpUGFja2FnZVJlcXVlc3QaLy5oYXRjaC5wbGF0Zm9ybS52MS5HZXRQbGF0Zm9ybVVpUGFja2FnZVJlc3BvbnNlMAFiBnByb3RvMw',
   );
 
 /**
@@ -170,6 +170,187 @@ export const GetServerInfoResponseSchema: GenMessage<GetServerInfoResponse> =
   messageDesc(file_hatch_platform_v1_server, 4);
 
 /**
+ * @generated from message hatch.platform.v1.AgentRunner
+ */
+export type AgentRunner = Message<'hatch.platform.v1.AgentRunner'> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * The Platform/Runner protocol it speaks.
+   *
+   * @generated from field: uint32 protocol_version = 2;
+   */
+  protocolVersion: number;
+
+  /**
+   * Runs it carries now.
+   *
+   * @generated from field: uint32 active_runs = 3;
+   */
+  activeRuns: number;
+
+  /**
+   * @generated from field: string connected_at = 4;
+   */
+  connectedAt: string;
+
+  /**
+   * @generated from field: string last_seen_at = 5;
+   */
+  lastSeenAt: string;
+};
+
+/**
+ * Describes the message hatch.platform.v1.AgentRunner.
+ * Use `create(AgentRunnerSchema)` to create a new message.
+ */
+export const AgentRunnerSchema: GenMessage<AgentRunner> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_server, 5);
+
+/**
+ * An Agent run that has not ended.
+ *
+ * @generated from message hatch.platform.v1.RunnerAgentRun
+ */
+export type RunnerAgentRun = Message<'hatch.platform.v1.RunnerAgentRun'> & {
+  /**
+   * @generated from field: string run_id = 1;
+   */
+  runId: string;
+
+  /**
+   * @generated from field: string session_id = 2;
+   */
+  sessionId: string;
+
+  /**
+   * @generated from field: string session_title = 3;
+   */
+  sessionTitle: string;
+
+  /**
+   * running | blocked (waiting for an answer).
+   *
+   * @generated from field: string status = 4;
+   */
+  status: string;
+
+  /**
+   * Unset while the run waits for a Runner.
+   *
+   * @generated from field: optional string runner_id = 5;
+   */
+  runnerId?: string | undefined;
+
+  /**
+   * Whether that Runner is connected now.
+   *
+   * @generated from field: bool runner_connected = 6;
+   */
+  runnerConnected: boolean;
+
+  /**
+   * live | expired | missing. The platform interrupts a run whose lease is
+   * not live.
+   *
+   * @generated from field: string lease = 7;
+   */
+  lease: string;
+
+  /**
+   * @generated from field: string started_at = 8;
+   */
+  startedAt: string;
+};
+
+/**
+ * Describes the message hatch.platform.v1.RunnerAgentRun.
+ * Use `create(RunnerAgentRunSchema)` to create a new message.
+ */
+export const RunnerAgentRunSchema: GenMessage<RunnerAgentRun> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_server, 6);
+
+/**
+ * @generated from message hatch.platform.v1.GetAgentRunnerStatusRequest
+ */
+export type GetAgentRunnerStatusRequest =
+  Message<'hatch.platform.v1.GetAgentRunnerStatusRequest'> & {};
+
+/**
+ * Describes the message hatch.platform.v1.GetAgentRunnerStatusRequest.
+ * Use `create(GetAgentRunnerStatusRequestSchema)` to create a new message.
+ */
+export const GetAgentRunnerStatusRequestSchema: GenMessage<GetAgentRunnerStatusRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_server, 7);
+
+/**
+ * @generated from message hatch.platform.v1.GetAgentRunnerStatusResponse
+ */
+export type GetAgentRunnerStatusResponse =
+  Message<'hatch.platform.v1.GetAgentRunnerStatusResponse'> & {
+    /**
+     * @generated from field: string generated_at = 1;
+     */
+    generatedAt: string;
+
+    /**
+     * `offline` without a connected Runner, `attention` when a run's lease is
+     * not live, else `connected`.
+     *
+     * @generated from field: string state = 2;
+     */
+    state: string;
+
+    /**
+     * @generated from field: uint32 blocked_runs = 3;
+     */
+    blockedRuns: number;
+
+    /**
+     * Active runs whose lease is expired or missing.
+     *
+     * @generated from field: uint32 stale_leases = 4;
+     */
+    staleLeases: number;
+
+    /**
+     * @generated from field: uint32 heartbeat_interval_ms = 5;
+     */
+    heartbeatIntervalMs: number;
+
+    /**
+     * @generated from field: uint32 lease_ttl_ms = 6;
+     */
+    leaseTtlMs: number;
+
+    /**
+     * @generated from field: repeated hatch.platform.v1.AgentRunner runners = 7;
+     */
+    runners: AgentRunner[];
+
+    /**
+     * Newest first.
+     *
+     * @generated from field: repeated hatch.platform.v1.RunnerAgentRun active_runs = 8;
+     */
+    activeRuns: RunnerAgentRun[];
+  };
+
+/**
+ * Describes the message hatch.platform.v1.GetAgentRunnerStatusResponse.
+ * Use `create(GetAgentRunnerStatusResponseSchema)` to create a new message.
+ */
+export const GetAgentRunnerStatusResponseSchema: GenMessage<GetAgentRunnerStatusResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_server, 8);
+
+/**
  * @generated from message hatch.platform.v1.GetPlatformUiPackageRequest
  */
 export type GetPlatformUiPackageRequest =
@@ -189,7 +370,7 @@ export type GetPlatformUiPackageRequest =
  */
 export const GetPlatformUiPackageRequestSchema: GenMessage<GetPlatformUiPackageRequest> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_server, 5);
+  messageDesc(file_hatch_platform_v1_server, 9);
 
 /**
  * The host contract version a platform UI package is built for. It runs on
@@ -217,7 +398,7 @@ export type PlatformUiHostApi =
  */
 export const PlatformUiHostApiSchema: GenMessage<PlatformUiHostApi> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_server, 6);
+  messageDesc(file_hatch_platform_v1_server, 10);
 
 /**
  * A signed platform UI package.
@@ -309,7 +490,7 @@ export type PlatformUiPackage =
  */
 export const PlatformUiPackageSchema: GenMessage<PlatformUiPackage> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_server, 7);
+  messageDesc(file_hatch_platform_v1_server, 11);
 
 /**
  * The first message carries `package`, the others `chunk`s of its bytes in
@@ -346,7 +527,7 @@ export type GetPlatformUiPackageResponse =
  */
 export const GetPlatformUiPackageResponseSchema: GenMessage<GetPlatformUiPackageResponse> =
   /*@__PURE__*/
-  messageDesc(file_hatch_platform_v1_server, 8);
+  messageDesc(file_hatch_platform_v1_server, 12);
 
 /**
  * The platform server that answers these RPCs.
@@ -361,6 +542,17 @@ export const ServerService: GenService<{
     methodKind: 'unary';
     input: typeof GetServerInfoRequestSchema;
     output: typeof GetServerInfoResponseSchema;
+  };
+  /**
+   * The Agent Runners connected to the platform and the Agent runs in
+   * progress.
+   *
+   * @generated from rpc hatch.platform.v1.ServerService.GetAgentRunnerStatus
+   */
+  getAgentRunnerStatus: {
+    methodKind: 'unary';
+    input: typeof GetAgentRunnerStatusRequestSchema;
+    output: typeof GetAgentRunnerStatusResponseSchema;
   };
   /**
    * The signed platform UI package this instance serves to the native

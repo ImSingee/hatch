@@ -1,7 +1,6 @@
 /** Thin Connect unary JSON client for an App's existing runtime endpoint. */
 import type { JsonValue } from '@bufbuild/protobuf';
 import { parseArgs } from 'node:util';
-import { resolve } from 'node:path';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { errorFromJson } from '@connectrpc/connect/protocol-connect';
 import { configPath, resolveCredential } from './config';
@@ -122,9 +121,8 @@ async function invokeBackend(
     command.file === undefined
       ? '{}'
       : await readTextInput(
-          command.file === '-'
-            ? '-'
-            : resolve(command.workdir ?? '.', command.file),
+          command.file,
+          command.workdir ?? '.',
           deadline,
           1024 * 1024,
           { preserveBOM: true },

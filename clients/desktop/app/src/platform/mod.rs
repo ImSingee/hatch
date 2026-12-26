@@ -68,6 +68,8 @@ mod macos_apps;
 #[cfg(target_os = "macos")]
 mod macos_downloads;
 #[cfg(target_os = "macos")]
+mod macos_fullscreen;
+#[cfg(target_os = "macos")]
 mod macos_icon;
 #[cfg(target_os = "macos")]
 mod macos_links;

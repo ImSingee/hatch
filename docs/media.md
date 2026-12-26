@@ -72,6 +72,10 @@ Desk widget may `pause` and `resume` its own App's queue and read its
 `status`; the engines with no window may read the `status`. Any other command
 from them gets `not_in_front` too.
 
+An App that is open runs its glance buttons and background tasks in its own
+engine. What they start there follows the App's rule: `play` works while the
+App is on screen, and gets `not_in_front` otherwise.
+
 The client sends the event `hatch.native.media.changed` with `{ state }` to
 the App's own engines, and to no other: at each change, and once a second
 while it plays and the App is on screen. When another App takes its place,

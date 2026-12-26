@@ -13,21 +13,16 @@
  */
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
-import { db } from '~/db';
 import { authMiddleware, requireSession } from './auth';
 import { getPlatformConfig, setPlatformConfig } from './platform-config';
 import { idSchema } from './validation';
-import { removePlatformUser } from './users-store';
+import {
+  listPlatformUsers,
+  removePlatformUser,
+  type PlatformUser,
+} from './users-store';
 
-export type PlatformUser = {
-  id: string;
-  name: string;
-  email: string;
-  emailVerified: boolean;
-  image: string | null;
-  createdAt: string;
-  updatedAt: string;
-};
+export type { PlatformUser };
 
 export type UsersPanelData = {
   users: PlatformUser[];
@@ -52,21 +47,11 @@ export const getUsersPanelData = createServerFn({ method: 'GET' })
   .handler(async (): Promise<UsersPanelData> => {
     const session = await requireSession();
     const [users, allowSignup] = await Promise.all([
-      db.query.user.findMany({
-        orderBy: { createdAt: 'asc', id: 'asc' },
-      }),
+      listPlatformUsers(),
       getPlatformConfig('auth.allowSignup'),
     ]);
     return {
-      users: users.map((u) => ({
-        id: u.id,
-        name: u.name,
-        email: u.email,
-        emailVerified: u.emailVerified,
-        image: u.image ?? null,
-        createdAt: u.createdAt.toISOString(),
-        updatedAt: u.updatedAt.toISOString(),
-      })),
+      users,
       currentUserId: session.user.id,
       allowSignup,
     };

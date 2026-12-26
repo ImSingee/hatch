@@ -7,6 +7,7 @@
 pub mod bridge;
 pub mod catalog;
 pub mod data;
+pub mod fullscreen;
 pub mod ledger;
 pub mod packages;
 pub mod sessions;

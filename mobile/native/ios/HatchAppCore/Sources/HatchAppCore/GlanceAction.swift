@@ -27,6 +27,9 @@ public enum GlanceActionSource: Equatable, Sendable {
 /// (`docs/glance.md`, Taps).
 public struct GlanceActionRequest: Equatable, Sendable {
     public static let surface = "glance-action"
+    /// The event that brings an action to an App that is open.
+    public static let event = "hatch.glance-action"
+    public static let doneMethod = "actionDone"
 
     public let appId: String
     public let actionId: String
@@ -45,15 +48,18 @@ public struct GlanceActionRequest: Equatable, Sendable {
     /// The host call the App answers with: `hatch.native.widget.actionDone`
     /// or `hatch.native.live-activity.actionDone`. The engine started for
     /// the tap is granted this one name.
-    public var doneCall: String { "hatch.native.\(source.capability).actionDone" }
+    public var doneCall: String { "hatch.native.\(source.capability).\(Self.doneMethod)" }
 
     /// What the engine's `host.params` add for the tap: the App reads them,
     /// not `lifecycle()`, to know it runs headless.
     public func engineParams(requestId: String) -> [String: Any] {
-        [
-            "surface": Self.surface,
-            "glanceAction": ["requestId": requestId, "actionId": actionId, "source": source.params] as [String: Any],
-        ]
+        ["surface": Self.surface, "glanceAction": payload(requestId: requestId)]
+    }
+
+    /// The action as the App reads it, from its engine's `host.params` or
+    /// from `event`.
+    public func payload(requestId: String) -> [String: Any] {
+        ["requestId": requestId, "actionId": actionId, "source": source.params]
     }
 }
 
@@ -100,14 +106,12 @@ public final class GlanceActionDispatcher: Sendable {
             timeout: timeout)
     }
 
-    /// `waited`: the seconds since the tap that its host already used.
-    public func run(_ request: GlanceActionRequest, waited: TimeInterval = 0) async -> GlanceActionOutcome {
-        let left = timeout - waited
-        guard left > 0 else { return Task.isCancelled ? .failed : .timedOut }
+    /// `untilStopped` as in `HeadlessRuns.run`.
+    public func run(_ request: GlanceActionRequest, untilStopped: Bool = false) async -> GlanceActionOutcome {
         let run = HeadlessRun(
             instance: request.instance, appId: request.appId, capability: request.source.capability,
             doneCall: request.doneCall, params: { request.engineParams(requestId: $0) })
-        switch await runs.run(run, timeout: left) {
+        switch await runs.run(run, timeout: timeout, untilStopped: untilStopped) {
         case .answered(true): return .ok
         case .timedOut: return .timedOut
         case .answered(false), .failed, .refused, .cancelled, .busy: return .failed

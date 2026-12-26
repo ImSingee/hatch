@@ -21,7 +21,7 @@ import type { Message } from '@bufbuild/protobuf';
 export const file_hatch_platform_v1_preference: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'CiJoYXRjaC9wbGF0Zm9ybS92MS9wcmVmZXJlbmNlLnByb3RvEhFoYXRjaC5wbGF0Zm9ybS52MSIoChBBZ2VudFByZWZlcmVuY2VzEhQKDG1lc3NhZ2VfbW9kZRgBIAEoCSIcChpHZXRBZ2VudFByZWZlcmVuY2VzUmVxdWVzdCJXChtHZXRBZ2VudFByZWZlcmVuY2VzUmVzcG9uc2USOAoLcHJlZmVyZW5jZXMYASABKAsyIy5oYXRjaC5wbGF0Zm9ybS52MS5BZ2VudFByZWZlcmVuY2VzImAKHVVwZGF0ZUFnZW50UHJlZmVyZW5jZXNSZXF1ZXN0Ei4KDG1lc3NhZ2VfbW9kZRgBIAEoCUITukgQcg5SBXF1ZXVlUgVzdGVlckgAiAEBQg8KDV9tZXNzYWdlX21vZGUiWgoeVXBkYXRlQWdlbnRQcmVmZXJlbmNlc1Jlc3BvbnNlEjgKC3ByZWZlcmVuY2VzGAEgASgLMiMuaGF0Y2gucGxhdGZvcm0udjEuQWdlbnRQcmVmZXJlbmNlcyI6ChRJbnRlcmZhY2VQcmVmZXJlbmNlcxIVCghsYW5ndWFnZRgBIAEoCUgAiAEBQgsKCV9sYW5ndWFnZSIgCh5HZXRJbnRlcmZhY2VQcmVmZXJlbmNlc1JlcXVlc3QiXwofR2V0SW50ZXJmYWNlUHJlZmVyZW5jZXNSZXNwb25zZRI8CgtwcmVmZXJlbmNlcxgBIAEoCzInLmhhdGNoLnBsYXRmb3JtLnYxLkludGVyZmFjZVByZWZlcmVuY2VzIlkKIVVwZGF0ZUludGVyZmFjZVByZWZlcmVuY2VzUmVxdWVzdBInCghsYW5ndWFnZRgBIAEoCUIQukgNcgtSAmVuUgV6aC1DTkgAiAEBQgsKCV9sYW5ndWFnZSJiCiJVcGRhdGVJbnRlcmZhY2VQcmVmZXJlbmNlc1Jlc3BvbnNlEjwKC3ByZWZlcmVuY2VzGAEgASgLMicuaGF0Y2gucGxhdGZvcm0udjEuSW50ZXJmYWNlUHJlZmVyZW5jZXMiMQoPRGVza1ByZWZlcmVuY2VzEh4KFmJhY2tncm91bmRfYXBwX21pbnV0ZXMYASABKAUiGwoZR2V0RGVza1ByZWZlcmVuY2VzUmVxdWVzdCJVChpHZXREZXNrUHJlZmVyZW5jZXNSZXNwb25zZRI3CgtwcmVmZXJlbmNlcxgBIAEoCzIiLmhhdGNoLnBsYXRmb3JtLnYxLkRlc2tQcmVmZXJlbmNlcyJqChxVcGRhdGVEZXNrUHJlZmVyZW5jZXNSZXF1ZXN0Ei8KFmJhY2tncm91bmRfYXBwX21pbnV0ZXMYASABKAVCCrpIBxoFGKALKAFIAIgBAUIZChdfYmFja2dyb3VuZF9hcHBfbWludXRlcyJYCh1VcGRhdGVEZXNrUHJlZmVyZW5jZXNSZXNwb25zZRI3CgtwcmVmZXJlbmNlcxgBIAEoCzIiLmhhdGNoLnBsYXRmb3JtLnYxLkRlc2tQcmVmZXJlbmNlczKGBgoRUHJlZmVyZW5jZVNlcnZpY2USdAoTR2V0QWdlbnRQcmVmZXJlbmNlcxItLmhhdGNoLnBsYXRmb3JtLnYxLkdldEFnZW50UHJlZmVyZW5jZXNSZXF1ZXN0Gi4uaGF0Y2gucGxhdGZvcm0udjEuR2V0QWdlbnRQcmVmZXJlbmNlc1Jlc3BvbnNlEn0KFlVwZGF0ZUFnZW50UHJlZmVyZW5jZXMSMC5oYXRjaC5wbGF0Zm9ybS52MS5VcGRhdGVBZ2VudFByZWZlcmVuY2VzUmVxdWVzdBoxLmhhdGNoLnBsYXRmb3JtLnYxLlVwZGF0ZUFnZW50UHJlZmVyZW5jZXNSZXNwb25zZRKAAQoXR2V0SW50ZXJmYWNlUHJlZmVyZW5jZXMSMS5oYXRjaC5wbGF0Zm9ybS52MS5HZXRJbnRlcmZhY2VQcmVmZXJlbmNlc1JlcXVlc3QaMi5oYXRjaC5wbGF0Zm9ybS52MS5HZXRJbnRlcmZhY2VQcmVmZXJlbmNlc1Jlc3BvbnNlEokBChpVcGRhdGVJbnRlcmZhY2VQcmVmZXJlbmNlcxI0LmhhdGNoLnBsYXRmb3JtLnYxLlVwZGF0ZUludGVyZmFjZVByZWZlcmVuY2VzUmVxdWVzdBo1LmhhdGNoLnBsYXRmb3JtLnYxLlVwZGF0ZUludGVyZmFjZVByZWZlcmVuY2VzUmVzcG9uc2UScQoSR2V0RGVza1ByZWZlcmVuY2VzEiwuaGF0Y2gucGxhdGZvcm0udjEuR2V0RGVza1ByZWZlcmVuY2VzUmVxdWVzdBotLmhhdGNoLnBsYXRmb3JtLnYxLkdldERlc2tQcmVmZXJlbmNlc1Jlc3BvbnNlEnoKFVVwZGF0ZURlc2tQcmVmZXJlbmNlcxIvLmhhdGNoLnBsYXRmb3JtLnYxLlVwZGF0ZURlc2tQcmVmZXJlbmNlc1JlcXVlc3QaMC5oYXRjaC5wbGF0Zm9ybS52MS5VcGRhdGVEZXNrUHJlZmVyZW5jZXNSZXNwb25zZWIGcHJvdG8z',
+    'CiJoYXRjaC9wbGF0Zm9ybS92MS9wcmVmZXJlbmNlLnByb3RvEhFoYXRjaC5wbGF0Zm9ybS52MSIoChBBZ2VudFByZWZlcmVuY2VzEhQKDG1lc3NhZ2VfbW9kZRgBIAEoCSIcChpHZXRBZ2VudFByZWZlcmVuY2VzUmVxdWVzdCJXChtHZXRBZ2VudFByZWZlcmVuY2VzUmVzcG9uc2USOAoLcHJlZmVyZW5jZXMYASABKAsyIy5oYXRjaC5wbGF0Zm9ybS52MS5BZ2VudFByZWZlcmVuY2VzImAKHVVwZGF0ZUFnZW50UHJlZmVyZW5jZXNSZXF1ZXN0Ei4KDG1lc3NhZ2VfbW9kZRgBIAEoCUITukgQcg5SBXF1ZXVlUgVzdGVlckgAiAEBQg8KDV9tZXNzYWdlX21vZGUiWgoeVXBkYXRlQWdlbnRQcmVmZXJlbmNlc1Jlc3BvbnNlEjgKC3ByZWZlcmVuY2VzGAEgASgLMiMuaGF0Y2gucGxhdGZvcm0udjEuQWdlbnRQcmVmZXJlbmNlcyI6ChRJbnRlcmZhY2VQcmVmZXJlbmNlcxIVCghsYW5ndWFnZRgBIAEoCUgAiAEBQgsKCV9sYW5ndWFnZSIgCh5HZXRJbnRlcmZhY2VQcmVmZXJlbmNlc1JlcXVlc3QiXwofR2V0SW50ZXJmYWNlUHJlZmVyZW5jZXNSZXNwb25zZRI8CgtwcmVmZXJlbmNlcxgBIAEoCzInLmhhdGNoLnBsYXRmb3JtLnYxLkludGVyZmFjZVByZWZlcmVuY2VzIlkKIVVwZGF0ZUludGVyZmFjZVByZWZlcmVuY2VzUmVxdWVzdBInCghsYW5ndWFnZRgBIAEoCUIQukgNcgtSAmVuUgV6aC1DTkgAiAEBQgsKCV9sYW5ndWFnZSJiCiJVcGRhdGVJbnRlcmZhY2VQcmVmZXJlbmNlc1Jlc3BvbnNlEjwKC3ByZWZlcmVuY2VzGAEgASgLMicuaGF0Y2gucGxhdGZvcm0udjEuSW50ZXJmYWNlUHJlZmVyZW5jZXMiMQoPRGVza1ByZWZlcmVuY2VzEh4KFmJhY2tncm91bmRfYXBwX21pbnV0ZXMYASABKAUiGwoZR2V0RGVza1ByZWZlcmVuY2VzUmVxdWVzdCJVChpHZXREZXNrUHJlZmVyZW5jZXNSZXNwb25zZRI3CgtwcmVmZXJlbmNlcxgBIAEoCzIiLmhhdGNoLnBsYXRmb3JtLnYxLkRlc2tQcmVmZXJlbmNlcyJqChxVcGRhdGVEZXNrUHJlZmVyZW5jZXNSZXF1ZXN0Ei8KFmJhY2tncm91bmRfYXBwX21pbnV0ZXMYASABKAVCCrpIBxoFGKALKAFIAIgBAUIZChdfYmFja2dyb3VuZF9hcHBfbWludXRlcyJYCh1VcGRhdGVEZXNrUHJlZmVyZW5jZXNSZXNwb25zZRI3CgtwcmVmZXJlbmNlcxgBIAEoCzIiLmhhdGNoLnBsYXRmb3JtLnYxLkRlc2tQcmVmZXJlbmNlcyJbCgtIb21lcGFnZUFwcBIaCgZhcHBfaWQYASABKAlCCrpIB3IFEAEYyAESIQoKZW50cnlfaGFzaBgCIAEoCUIIukgFcgMYgARIAIgBAUINCgtfZW50cnlfaGFzaCLFAQoOSG9tZXBhZ2VUYXJnZXQSTwoEcGFnZRgBIAEoCUI/ukg8cjpSCWRhc2hib2FyZFIFYWdlbnRSBGFwcHNSCmRhc2hib2FyZHNSCmV4ZWN1dGlvbnNSCHNldHRpbmdzSAASIgoMZGFzaGJvYXJkX2lkGAIgASgJQgq6SAdyBRABGMgBSAASLQoDYXBwGAMgASgLMh4uaGF0Y2gucGxhdGZvcm0udjEuSG9tZXBhZ2VBcHBIAEIPCgZ0YXJnZXQSBbpIAggBIi0KEUhvbWVwYWdlQXBwT3B0aW9uEgoKAmlkGAEgASgJEgwKBG5hbWUYAiABKAkiXgoISG9tZXBhZ2USMQoGdGFyZ2V0GAEgASgLMiEuaGF0Y2gucGxhdGZvcm0udjEuSG9tZXBhZ2VUYXJnZXQSEQoJYXZhaWxhYmxlGAIgASgIEgwKBHBhdGgYAyABKAkiFAoSR2V0SG9tZXBhZ2VSZXF1ZXN0IngKE0dldEhvbWVwYWdlUmVzcG9uc2USLQoIaG9tZXBhZ2UYASABKAsyGy5oYXRjaC5wbGF0Zm9ybS52MS5Ib21lcGFnZRIyCgRhcHBzGAIgAygLMiQuaGF0Y2gucGxhdGZvcm0udjEuSG9tZXBhZ2VBcHBPcHRpb24iTwoSU2V0SG9tZXBhZ2VSZXF1ZXN0EjkKBnRhcmdldBgBIAEoCzIhLmhhdGNoLnBsYXRmb3JtLnYxLkhvbWVwYWdlVGFyZ2V0Qga6SAPIAQEiRAoTU2V0SG9tZXBhZ2VSZXNwb25zZRItCghob21lcGFnZRgBIAEoCzIbLmhhdGNoLnBsYXRmb3JtLnYxLkhvbWVwYWdlMsIHChFQcmVmZXJlbmNlU2VydmljZRJ0ChNHZXRBZ2VudFByZWZlcmVuY2VzEi0uaGF0Y2gucGxhdGZvcm0udjEuR2V0QWdlbnRQcmVmZXJlbmNlc1JlcXVlc3QaLi5oYXRjaC5wbGF0Zm9ybS52MS5HZXRBZ2VudFByZWZlcmVuY2VzUmVzcG9uc2USfQoWVXBkYXRlQWdlbnRQcmVmZXJlbmNlcxIwLmhhdGNoLnBsYXRmb3JtLnYxLlVwZGF0ZUFnZW50UHJlZmVyZW5jZXNSZXF1ZXN0GjEuaGF0Y2gucGxhdGZvcm0udjEuVXBkYXRlQWdlbnRQcmVmZXJlbmNlc1Jlc3BvbnNlEoABChdHZXRJbnRlcmZhY2VQcmVmZXJlbmNlcxIxLmhhdGNoLnBsYXRmb3JtLnYxLkdldEludGVyZmFjZVByZWZlcmVuY2VzUmVxdWVzdBoyLmhhdGNoLnBsYXRmb3JtLnYxLkdldEludGVyZmFjZVByZWZlcmVuY2VzUmVzcG9uc2USiQEKGlVwZGF0ZUludGVyZmFjZVByZWZlcmVuY2VzEjQuaGF0Y2gucGxhdGZvcm0udjEuVXBkYXRlSW50ZXJmYWNlUHJlZmVyZW5jZXNSZXF1ZXN0GjUuaGF0Y2gucGxhdGZvcm0udjEuVXBkYXRlSW50ZXJmYWNlUHJlZmVyZW5jZXNSZXNwb25zZRJxChJHZXREZXNrUHJlZmVyZW5jZXMSLC5oYXRjaC5wbGF0Zm9ybS52MS5HZXREZXNrUHJlZmVyZW5jZXNSZXF1ZXN0Gi0uaGF0Y2gucGxhdGZvcm0udjEuR2V0RGVza1ByZWZlcmVuY2VzUmVzcG9uc2USegoVVXBkYXRlRGVza1ByZWZlcmVuY2VzEi8uaGF0Y2gucGxhdGZvcm0udjEuVXBkYXRlRGVza1ByZWZlcmVuY2VzUmVxdWVzdBowLmhhdGNoLnBsYXRmb3JtLnYxLlVwZGF0ZURlc2tQcmVmZXJlbmNlc1Jlc3BvbnNlElwKC0dldEhvbWVwYWdlEiUuaGF0Y2gucGxhdGZvcm0udjEuR2V0SG9tZXBhZ2VSZXF1ZXN0GiYuaGF0Y2gucGxhdGZvcm0udjEuR2V0SG9tZXBhZ2VSZXNwb25zZRJcCgtTZXRIb21lcGFnZRIlLmhhdGNoLnBsYXRmb3JtLnYxLlNldEhvbWVwYWdlUmVxdWVzdBomLmhhdGNoLnBsYXRmb3JtLnYxLlNldEhvbWVwYWdlUmVzcG9uc2ViBnByb3RvMw',
     [file_buf_validate_validate],
   );
 
@@ -310,6 +310,214 @@ export const UpdateDeskPreferencesResponseSchema: GenMessage<UpdateDeskPreferenc
   messageDesc(file_hatch_platform_v1_preference, 14);
 
 /**
+ * @generated from message hatch.platform.v1.HomepageApp
+ */
+export type HomepageApp = Message<'hatch.platform.v1.HomepageApp'> & {
+  /**
+   * An App ID; SetHomepage also takes a current slug.
+   *
+   * @generated from field: string app_id = 1;
+   */
+  appId: string;
+
+  /**
+   * The page inside the App (its hash route); unset opens its first page.
+   *
+   * @generated from field: optional string entry_hash = 2;
+   */
+  entryHash?: string | undefined;
+};
+
+/**
+ * Describes the message hatch.platform.v1.HomepageApp.
+ * Use `create(HomepageAppSchema)` to create a new message.
+ */
+export const HomepageAppSchema: GenMessage<HomepageApp> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_preference, 15);
+
+/**
+ * @generated from message hatch.platform.v1.HomepageTarget
+ */
+export type HomepageTarget = Message<'hatch.platform.v1.HomepageTarget'> & {
+  /**
+   * @generated from oneof hatch.platform.v1.HomepageTarget.target
+   */
+  target:
+    | {
+        /**
+         * A platform page. `dashboard` is the default dashboard.
+         *
+         * @generated from field: string page = 1;
+         */
+        value: string;
+        case: 'page';
+      }
+    | {
+        /**
+         * @generated from field: string dashboard_id = 2;
+         */
+        value: string;
+        case: 'dashboardId';
+      }
+    | {
+        /**
+         * @generated from field: hatch.platform.v1.HomepageApp app = 3;
+         */
+        value: HomepageApp;
+        case: 'app';
+      }
+    | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message hatch.platform.v1.HomepageTarget.
+ * Use `create(HomepageTargetSchema)` to create a new message.
+ */
+export const HomepageTargetSchema: GenMessage<HomepageTarget> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_preference, 16);
+
+/**
+ * An App that can be a homepage: its live deployment has a page.
+ *
+ * @generated from message hatch.platform.v1.HomepageAppOption
+ */
+export type HomepageAppOption =
+  Message<'hatch.platform.v1.HomepageAppOption'> & {
+    /**
+     * @generated from field: string id = 1;
+     */
+    id: string;
+
+    /**
+     * @generated from field: string name = 2;
+     */
+    name: string;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.HomepageAppOption.
+ * Use `create(HomepageAppOptionSchema)` to create a new message.
+ */
+export const HomepageAppOptionSchema: GenMessage<HomepageAppOption> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_preference, 17);
+
+/**
+ * @generated from message hatch.platform.v1.Homepage
+ */
+export type Homepage = Message<'hatch.platform.v1.Homepage'> & {
+  /**
+   * The saved choice, or the default dashboard when none was saved.
+   *
+   * @generated from field: hatch.platform.v1.HomepageTarget target = 1;
+   */
+  target?: HomepageTarget | undefined;
+
+  /**
+   * Whether the target still exists. Otherwise the platform opens the
+   * default dashboard and keeps the choice.
+   *
+   * @generated from field: bool available = 2;
+   */
+  available: boolean;
+
+  /**
+   * The platform path to open now.
+   *
+   * @generated from field: string path = 3;
+   */
+  path: string;
+};
+
+/**
+ * Describes the message hatch.platform.v1.Homepage.
+ * Use `create(HomepageSchema)` to create a new message.
+ */
+export const HomepageSchema: GenMessage<Homepage> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_preference, 18);
+
+/**
+ * @generated from message hatch.platform.v1.GetHomepageRequest
+ */
+export type GetHomepageRequest =
+  Message<'hatch.platform.v1.GetHomepageRequest'> & {};
+
+/**
+ * Describes the message hatch.platform.v1.GetHomepageRequest.
+ * Use `create(GetHomepageRequestSchema)` to create a new message.
+ */
+export const GetHomepageRequestSchema: GenMessage<GetHomepageRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_preference, 19);
+
+/**
+ * @generated from message hatch.platform.v1.GetHomepageResponse
+ */
+export type GetHomepageResponse =
+  Message<'hatch.platform.v1.GetHomepageResponse'> & {
+    /**
+     * @generated from field: hatch.platform.v1.Homepage homepage = 1;
+     */
+    homepage?: Homepage | undefined;
+
+    /**
+     * By name.
+     *
+     * @generated from field: repeated hatch.platform.v1.HomepageAppOption apps = 2;
+     */
+    apps: HomepageAppOption[];
+  };
+
+/**
+ * Describes the message hatch.platform.v1.GetHomepageResponse.
+ * Use `create(GetHomepageResponseSchema)` to create a new message.
+ */
+export const GetHomepageResponseSchema: GenMessage<GetHomepageResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_preference, 20);
+
+/**
+ * @generated from message hatch.platform.v1.SetHomepageRequest
+ */
+export type SetHomepageRequest =
+  Message<'hatch.platform.v1.SetHomepageRequest'> & {
+    /**
+     * @generated from field: hatch.platform.v1.HomepageTarget target = 1;
+     */
+    target?: HomepageTarget | undefined;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.SetHomepageRequest.
+ * Use `create(SetHomepageRequestSchema)` to create a new message.
+ */
+export const SetHomepageRequestSchema: GenMessage<SetHomepageRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_preference, 21);
+
+/**
+ * @generated from message hatch.platform.v1.SetHomepageResponse
+ */
+export type SetHomepageResponse =
+  Message<'hatch.platform.v1.SetHomepageResponse'> & {
+    /**
+     * @generated from field: hatch.platform.v1.Homepage homepage = 1;
+     */
+    homepage?: Homepage | undefined;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.SetHomepageResponse.
+ * Use `create(SetHomepageResponseSchema)` to create a new message.
+ */
+export const SetHomepageResponseSchema: GenMessage<SetHomepageResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_preference, 22);
+
+/**
  * Personal preferences of the calling user. A Run credential acts for the
  * user who sent the prompt its run answers.
  *
@@ -363,5 +571,25 @@ export const PreferenceService: GenService<{
     methodKind: 'unary';
     input: typeof UpdateDeskPreferencesRequestSchema;
     output: typeof UpdateDeskPreferencesResponseSchema;
+  };
+  /**
+   * The page the platform opens on.
+   *
+   * @generated from rpc hatch.platform.v1.PreferenceService.GetHomepage
+   */
+  getHomepage: {
+    methodKind: 'unary';
+    input: typeof GetHomepageRequestSchema;
+    output: typeof GetHomepageResponseSchema;
+  };
+  /**
+   * Replaces the homepage as a whole.
+   *
+   * @generated from rpc hatch.platform.v1.PreferenceService.SetHomepage
+   */
+  setHomepage: {
+    methodKind: 'unary';
+    input: typeof SetHomepageRequestSchema;
+    output: typeof SetHomepageResponseSchema;
   };
 }> = /*@__PURE__*/ serviceDesc(file_hatch_platform_v1_preference, 0);

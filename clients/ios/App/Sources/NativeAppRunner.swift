@@ -37,6 +37,10 @@ final class NativeAppRunner: ShownRunner {
     /// The background task the open App runs.
     private let task: OpenAppTask
     private let media: MediaCalls?
+    /// The glance actions the open App runs, and the capabilities they may
+    /// come from.
+    private let taps: OpenAppTaps
+    private let tapCapabilities: Set<String>
 
     /// What the App's calls change outside it.
     final class Shell: BridgeShell, @unchecked Sendable {
@@ -125,6 +129,11 @@ final class NativeAppRunner: ShownRunner {
         }
         self.media = calls
         handlers[Media.capability] = calls
+        let taps = OpenAppTaps()
+        self.taps = taps
+        let glance = widget == nil ? offered.intersection([GlanceCenter.widget, GlanceCenter.liveActivity]) : []
+        tapCapabilities = glance.filter(app.nativeGrants.holds)
+        for capability in glance { handlers[capability] = GlanceTapCalls(capability: capability, open: taps) }
         bridge = HostBridge(
             origin: origin, scope: scope, credential: { box.value }, transport: transport, shell: shell,
             offered: offered.union(handlers.keys), capabilityHandlers: handlers)
@@ -227,6 +236,7 @@ final class NativeAppRunner: ShownRunner {
         for wait in waits.values { wait.cancel() }
         task.end()
         media?.end()
+        taps.end()
         engine.onError = nil
         engine.removeFromSuperview()
     }
@@ -255,6 +265,15 @@ final class NativeAppRunner: ShownRunner {
     func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult {
         guard token.value != nil, widget == nil else { return .skipped }
         return await task.run(request) { engine.send(BackgroundTasks.event, $0) }
+    }
+
+    func takesGlanceActions(from capability: String) -> Bool {
+        token.value != nil && tapCapabilities.contains(capability)
+    }
+
+    func glanceAction(_ action: GlanceActionRequest) async -> GlanceActionOutcome {
+        guard takesGlanceActions(from: action.source.capability) else { return .failed }
+        return await taps.run(action) { engine.send(GlanceActionRequest.event, $0) }
     }
 
     var isOnScreen: Bool { engine.isOnScreen }

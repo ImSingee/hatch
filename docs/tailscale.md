@@ -39,6 +39,14 @@ origin used by the Agent and external integrations; connecting Tailscale adds
 an access address without changing that deployment contract. App and Workflow
 links copied from the browser use the address you are currently visiting.
 
+## From the CLI
+
+`hatch server tailscale status`, `connect` and `disconnect` do the same through
+`TailscaleService`. `connect` prints the status at once; repeat `status` until
+it settles. When it says `needs-login`, open its `loginUrl`, or connect with
+`--auth-key-file <path|->`. A command that itself uses the Tailscale address is
+refused unless `--yes` is given, because the address closes first.
+
 ## Passkeys
 
 Passkeys registered at the original address can also be used at the active
@@ -129,7 +137,7 @@ address. Per-App domains and Tailscale Services are not configured.
   arguments or environment variables. Platform credentials and ambient
   Tailscale credentials are not passed to the helper process.
 - Hatch trusts only the exact HTTPS origin reported by its active helper for
-  authentication requests. It never trusts all `*.ts.net` origins or uses
+  authentication and public API requests. It never trusts all `*.ts.net` origins or uses
   Tailscale identity headers to bypass Hatch authentication.
 - A stopped or unresponsive connection loses its trusted origin. Errors remain
   visible in the panel, where the connection can be retried or disconnected.

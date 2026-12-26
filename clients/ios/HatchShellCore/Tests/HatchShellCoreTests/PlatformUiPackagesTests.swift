@@ -626,9 +626,9 @@ final class StartWatchTests: XCTestCase {
     var failed: XCTestExpectation?
 
     /// A watch whose 20-second timer is `timer`.
-    func watch(_ timer: Gate) -> StartWatch {
+    func watch(_ timer: Gate, inFront: Bool = true) -> StartWatch {
         StartWatch(
-            major: 1, sleep: { _ in try await timer.wait() },
+            major: 1, inFront: inFront, sleep: { _ in try await timer.wait() },
             failed: { [unowned self] in
                 failures += 1
                 failed?.fulfill()
@@ -676,6 +676,36 @@ final class StartWatchTests: XCTestCase {
         await fulfillment(of: [third], timeout: 5)
         XCTAssertEqual(failures, 3)
         XCTAssertTrue(silent.settled)
+    }
+
+    /// iOS starts the app in the background for a glance tap and suspends it
+    /// soon after: the UI does not run there, and that time says nothing
+    /// about the package.
+    func testOnlyTimeInFrontCountsAsNoHello() async throws {
+        let timer = Gate()
+        timer.open()
+        let background = watch(timer, inFront: false)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        await drain()
+        XCTAssertEqual(failures, 0)
+        // In front the time starts, and a silent package still fails.
+        let silent = expectFailure()
+        background.setInFront(true)
+        await fulfillment(of: [silent], timeout: 5)
+        XCTAssertEqual(failures, 1)
+        // Leaving before the time is up stops it.
+        let left = Gate()
+        let leaving = watch(left)
+        leaving.setInFront(false)
+        left.open()
+        try await Task.sleep(nanoseconds: 50_000_000)
+        await drain()
+        XCTAssertEqual(failures, 1)
+        leaving.hello(contractMajor: 1)
+        leaving.setInFront(true)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        await drain()
+        XCTAssertEqual(failures, 1)
     }
 
     func testAStoppedEngineDecidesNothing() async {

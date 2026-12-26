@@ -11,9 +11,11 @@
  * capabilities) and keeps its files. Needs the pinned nsh and hatch-nshpkg;
  * the Docker image's build stage and CI have both.
  *
+ * The same command builds the UI for browsers beside it, in
+ * `dist/platform-ui/web/` (`build-platform-ui-web.ts`).
+ *
  *   pnpm build:platform-ui
  */
-import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -30,7 +32,6 @@ import {
   packageCapabilities,
 } from '../packages/hatch-platform-ui/scripts/grant.ts';
 import {
-  PLATFORM_UI_ROOT,
   platformUiCapabilities,
   preparePlatformUi,
 } from '../packages/hatch-platform-ui/scripts/prepare.ts';
@@ -38,51 +39,19 @@ import {
   NATIVE_PACKAGE_INPUT_DIR,
   runNshpkg,
 } from '../src/server/apps/native/nshpkg.ts';
-import {
-  NSH_VERSION,
-  nshBinary,
-  nshEnv,
-} from '../src/server/apps/native/nsh-toolchain.ts';
+import { NSH_VERSION } from '../src/server/apps/native/nsh-toolchain.ts';
 import {
   PLATFORM_UI_DESCRIPTION_FILE,
   type PlatformUiDescription,
 } from '../src/server/platform-ui/description.ts';
 import { resolveBuildInfo } from './build-info.ts';
-
-const repo = fileURLToPath(new URL('..', import.meta.url));
-
-/** The release version every product version is kept at. */
-function productVersion(): string {
-  const file = path.join(repo, 'packages/hatch-cli/package.json');
-  return (JSON.parse(fs.readFileSync(file, 'utf8')) as { version: string })
-    .version;
-}
-
-function nsh(args: string[], cwd: string, cache: string): void {
-  const result = spawnSync(nshBinary(), args, {
-    cwd,
-    encoding: 'utf8',
-    env: { ...process.env, ...nshEnv(), NSH_CACHE: cache },
-    timeout: 600_000,
-  });
-  if (result.status !== 0)
-    throw new Error(
-      `nsh ${args[0]} failed (${result.error?.message ?? `exit ${result.status}`}):\n` +
-        `${result.stdout ?? ''}${result.stderr ?? ''}`,
-    );
-}
-
-/** Copy the committed sources only: no prepared files, no dev sign-in. */
-function copySources(root: string): void {
-  for (const entry of ['app', 'locales', 'package.json'])
-    fs.cpSync(path.join(PLATFORM_UI_ROOT, entry), path.join(root, entry), {
-      recursive: true,
-      filter: (source) =>
-        !/(^|[/\\])(\.nsh|tsconfig\.json|instance\.gen\.ts|push-opened\.gen\.ts|link-open\.gen\.ts)$/.test(
-          source,
-        ),
-    });
-}
+import { buildPlatformUiWeb } from './build-platform-ui-web.ts';
+import {
+  copySources,
+  nsh,
+  productVersion,
+  repo,
+} from './platform-ui-sources.ts';
 
 export async function buildPlatformUi(
   out: string,
@@ -241,5 +210,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const description = await buildPlatformUi(out);
   console.log(
     `platform UI ${description.version} (${description.bytecode ? 'with bytecode' : 'source only'}) -> ${path.relative(repo, out)}`,
+  );
+  const web = path.join(out, 'web');
+  const { files } = await buildPlatformUiWeb(web);
+  console.log(
+    `platform UI for browsers (${files} files) -> ${path.relative(repo, web)}`,
   );
 }

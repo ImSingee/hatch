@@ -152,7 +152,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
             openLink: { [weak self] url in self?.openURL(url) ?? false }, downloads: downloads,
             offered: { [host] in host.glance.offered },
             glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks,
-            media: host.media)
+            media: host.media, taps: host.taps)
     }
 
     @available(*, unavailable)

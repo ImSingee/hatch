@@ -1,9 +1,10 @@
 # EAS archives the monorepo root. Include only what the iOS client's archive
-# (clients/ios, docs/mobile-release.md) is built from, and the Expo app.
+# (clients/ios, docs/mobile-release.md) is built from.
 /*
 !/package.json
 !/pnpm-lock.yaml
 !/pnpm-workspace.yaml
+# The phone runtime the client links.
 !/mobile
 !/packages
 /packages/*
@@ -35,11 +36,6 @@ packages/hatch-platform-ui/app/dev/*.gen.ts
 **/.build/
 **/.swiftpm/
 **/.nsh/
-mobile/ios/
-mobile/android/
-mobile/.expo/
-mobile/dist/
-mobile/expo-env.d.ts
 **/.DS_Store
 **/.env
 **/.env.*

@@ -2,8 +2,8 @@
 
 The native iOS client: a UIKit host that runs the platform UI
 (`packages/hatch-platform-ui`) on NSH and answers its `hatch.host.*` calls
-(`docs/platform-ui-host.md`). It replaces the Expo app in `mobile/`, which
-keeps working until this client covers everything it does.
+(`docs/platform-ui-host.md`). It replaced the Expo app, whose last
+version is 0.1.7.
 
 Release builds use the Expo app's bundle id `app.hatch.mobile` (the shared
 APNs credentials are issued for it), so they install over the Expo app;
@@ -172,7 +172,9 @@ the background minutes off screen, on sign-out and when the engine stops.
   client"). The `Widgets` extension reads what the app shares through the
   same Keychain group as push; a build signed without that group offers
   neither. iOS launches the app without a scene for a button's tap, so
-  `HatchHost`, not a scene, owns the instances and sessions.
+  `HatchHost`, not a scene, owns the instances and sessions. An open App runs
+  its taps itself (`GlanceTaps`), any other gets an engine with no window
+  (`HeadlessApps`).
 - **Background tasks.** A `native` App that holds `background-task` runs its
   due tasks when iOS gives the app a background refresh
   (`docs/background-tasks.md`): `BackgroundTaskCenter` picks them, an open App

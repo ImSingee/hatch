@@ -17,6 +17,7 @@ import {
   type TailscaleConfigureInput,
   type TailscaleStatus,
 } from '../tailscale';
+import { AppError } from './errors';
 import { getPlatformConfig, setPlatformConfig } from './platform-config';
 
 const helperStatusSchema = z.object({
@@ -294,4 +295,24 @@ export function getTailscaleManager() {
     },
   });
   return globalThis.hatchTailscaleManager;
+}
+
+/**
+ * Apply connection settings, for the Web UI and the public RPC.
+ *
+ * What a caller has to recognize is thrown here, not by the manager: the
+ * production build has two copies of this module, and the manager can belong
+ * to the other one, whose `AppError` is not this copy's class.
+ */
+export async function configureTailscaleConnection(
+  input: TailscaleConfigureInput,
+): Promise<TailscaleStatus> {
+  const manager = getTailscaleManager();
+  if (input.enabled && !(await manager.getStatus()).available)
+    throw new AppError(
+      'Tailscale is not included in this installation. See the setup instructions.',
+      409,
+      { code: 'tailscale.unavailable' },
+    );
+  return manager.configure(input);
 }
