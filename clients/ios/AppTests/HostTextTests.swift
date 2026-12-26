@@ -44,6 +44,19 @@ final class HostTextTests: XCTestCase {
         }
     }
 
+    /// The system shows an empty box for an answer without words.
+    func testAnActionAlwaysEndsWithWords() {
+        XCTAssertEqual(AppActionText.answer("Logged.", of: "Log water", unused: []), "Logged.")
+        for say in [nil, "", " \n"] {
+            XCTAssertEqual(
+                AppActionText.answer(say, of: "Log water", unused: []), AppActionText.done("Log water"))
+        }
+        XCTAssertEqual(
+            AppActionText.answer("Logged.", of: "Log water", unused: [.text, .date]),
+            ["Logged.", AppActionText.unused(.text, by: "Log water"), AppActionText.unused(.date, by: "Log water")]
+                .joined(separator: "\n"))
+    }
+
     /// The next launch starts in the language, and by the device again once
     /// the user signed out.
     func testTheLanguageOutlivesTheApp() {

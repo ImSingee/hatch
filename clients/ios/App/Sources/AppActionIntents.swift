@@ -101,10 +101,7 @@ struct RunAppActionIntent: AppIntent {
         ) { input, fields in
             try await ask(input, &fields)
         }
-        let unused = result.unused.map { AppActionText.unused($0, by: result.action.title) }
-        // The system shows an empty box for no words at all.
-        let say = result.say.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
-        let said = ([say ?? AppActionText.done(result.action.title)] + unused).joined(separator: "\n")
+        let said = AppActionText.answer(result.say, of: result.action.title, unused: result.unused)
         return .result(value: result.value, dialog: "\(said)")
     }
 
@@ -223,6 +220,13 @@ extension ShortcutItem {
 enum AppActionText {
     /// This app's name, as under its icon.
     static let hatch = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Hatch"
+
+    /// What a run ends with. The system shows an empty box for no words at
+    /// all, so an App that says nothing gets some.
+    static func answer(_ say: String?, of action: String, unused: [AppAction.Input.Kind]) -> String {
+        let say = say.flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
+        return ([say ?? done(action)] + unused.map { self.unused($0, by: action) }).joined(separator: "\n")
+    }
 
     static func done(_ action: String) -> String {
         String(localized: "actionDone", defaultValue: "Done: \(action)")
