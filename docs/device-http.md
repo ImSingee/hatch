@@ -111,7 +111,8 @@ The state: `{ running, link, addresses, port, reason, inBackground }`.
 - `renewLink` makes another key. Every link and cookie given away before is
   worth nothing from then on.
 - An answer the shell cannot send (a header that is none, a body over 4 MiB)
-  fails `respond` with `invalid_argument`, and the sender gets 500.
+  fails `respond` with `invalid_argument`, and the sender gets 500. One whose
+  sender left, or that came after the 25 seconds, fails it with `not_found`.
 
 ## Limits
 

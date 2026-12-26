@@ -102,8 +102,10 @@ function Share() {
   waits for their answer. After a no it fails with `not_consented`, and this
   run of the App is not asked again.
 - `link` carries the key: show it, let the user copy it, or draw it as a QR
-  code for a phone. It changes with the network, so always show the one
-  `useDeviceServer()` has now, never a kept copy.
+  code for a phone: in a component of `app/custom/`, an `Image` of `nsh` whose
+  `src` is `data:image/svg+xml,` and the encoded SVG of a package such as
+  `uqr` (`renderSVG(link, { border: 2 })`). It changes with the network, so
+  always show the one `useDeviceServer()` has now, never a kept copy.
 - A server ends with the App. Start it again when the App opens, if the user
   had it on: once allowed, that asks nothing. It has to be on screen, or
   `start` fails with `not_in_front`; that also comes when the question went

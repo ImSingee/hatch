@@ -136,6 +136,22 @@ describe('deviceServer', () => {
     expect(log).toHaveBeenCalledTimes(2);
   });
 
+  it('reports an answer the shell refuses, not one whose sender left', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    let code = 'not_found';
+    const { deviceServer, request } = await load({
+      start: started,
+      respond: () => ({ ok: false, code, message: 'No.' }),
+    });
+    await deviceServer.start(() => ({ text: 'a' }));
+    await request();
+    await new Promise((done) => setTimeout(done));
+    expect(log).not.toHaveBeenCalled();
+    code = 'invalid_argument';
+    await request();
+    await vi.waitFor(() => expect(log).toHaveBeenCalledOnce());
+  });
+
   it('keeps the server that runs when a new start fails', async () => {
     let refuse = false;
     const { deviceServer, request } = await load({

@@ -10,6 +10,7 @@
  * from a request on to the backend, and change nothing for a GET.
  */
 import { host, signal } from 'nsh';
+import { HostCallError } from './native-bridge.js';
 import { native } from './native.js';
 
 const DEVICE_HTTP = 'device-http';
@@ -268,8 +269,12 @@ async function answer(sent: SentRequest): Promise<void> {
   try {
     await respond(done);
   } catch (error) {
-    // The shell answered the request itself: with 500 where it refused this
-    // answer, or because the sender left or the time was up.
+    // Browsers leave requests often: no fault of the App's.
+    if (error instanceof HostCallError && error.code === 'not_found')
+      return console.info(
+        'The sender of a request left, or the time for its answer was up.',
+      );
+    // The shell answered 500 instead of this.
     console.error('An answer of the device server was not sent:', error);
   }
 }
