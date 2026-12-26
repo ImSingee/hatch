@@ -29,8 +29,12 @@ public struct HealthDay: Equatable, Sendable {
 
     /// The days that have something; one without is left out, as nobody can
     /// tell none from not known.
-    public static func json(_ days: [HealthDay], _ totals: [HealthTotal?]) -> [[String: Any]] {
-        zip(days, totals).compactMap { day, total in total.map(day.json) }
+    public static func json(_ days: [HealthDay], _ totals: [HealthTotal?], of type: HealthType) -> [[String: Any]] {
+        zip(days, totals).compactMap { day, total in
+            // The system divides a walk over midnight, and with it a step.
+            if type.unit == "count", case .sum(let sum)? = total { return day.json(.sum(sum.rounded())) }
+            return total.map(day.json)
+        }
     }
 
     /// The minutes of each day that `samples` cover, each minute once, however

@@ -1,0 +1,128 @@
+# Health data
+
+Read this reference when the user wants a native App to show or keep steps,
+sleep, weight, heart rate, workouts or other health data of their phone.
+
+The data is in the phone's own health store (Apple Health) and belongs to the
+person who holds the phone. The App reads it on the phone while it is open and
+sends to its backend what it needs there. Only Hatch's iOS app offers this yet,
+so the App must work without it.
+
+## Declaring
+
+Name what the App reads and what it writes, and nothing it does not use. The
+user is asked about every type by name.
+
+```ts
+native: [
+  { id: 'health', params: { read: ['steps', 'sleep', 'weight'], write: ['weight'] } },
+],
+```
+
+Writing does not include reading. The user then grants it on the App's manage
+page ([Native capabilities](native-capabilities.md)).
+
+| What                                 | Types                                                                                                                                                                       |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Activity: the sum of a day           | `steps`, `floors`, `wheelchair-pushes` (count), `distance`, `cycling-distance` (m), `active-energy`, `resting-energy` (kcal), `exercise-minutes` ¹ (min)                    |
+| Eaten and drunk: the sum of a day    | `water` (ml), `energy-eaten` (kcal), `caffeine` (mg)                                                                                                                        |
+| Lowest, highest and average of a day | `heart-rate` (bpm), `blood-oxygen` (%), `respiratory-rate` (/min), `blood-glucose` (mmol/L), `body-temperature` (°C)                                                        |
+| Average of a day                     | `resting-heart-rate`, `walking-heart-rate` ¹ (bpm), `heart-rate-variability` ¹ (ms), `vo2-max` (ml/(kg·min)), `weight`, `lean-body-mass` (kg), `height` (m), `body-fat` (%) |
+| Two numbers                          | `blood-pressure` (mmHg): `systolic`, `diastolic`                                                                                                                            |
+| Periods                              | `workouts` with an `activity`, `sleep` with a `stage`, `mindfulness`, `menstruation` with a `flow` and `cycleStart`                                                         |
+
+¹ Computed by the phone or watch: read only.
+
+Units are fixed. For pounds or miles, convert when showing.
+
+## Reading
+
+```tsx
+import { HostCallError, native } from '@hatch/app/native';
+import { health } from '@hatch/app/native/health';
+
+if (await native.supports('health')) {
+  // The last seven days, the oldest first: [{ day: '2027-03-04', sum: 8412 }, …]
+  const steps = await health.daily('steps', { days: 7 });
+  // [{ day, asleep, light, deep, rem, awake, inBed }, …] in minutes.
+  const nights = await health.daily('sleep', { days: 7 });
+  // The newest record: { value: 71.4, start, end, source, own, id }, or null.
+  const weight = await health.latest('weight');
+}
+```
+
+- For anything that adds up use `daily`, never the sum of `samples`: a phone and
+  a watch both record the same steps, and `daily` counts them once.
+- A day without data is left out. Show it as "no data", not as 0.
+- A night counts for the day the user wakes up.
+- `samples(type, { from, to, limit })` gives single records, to draw a day's
+  heart rate for example. Go on with `cursor: next` until `next` is null.
+- Read again when the App becomes visible. Nothing tells it of new data.
+
+## Asking the user
+
+The first call asks the phone's user whether the App may use its types, then
+the system asks once more. So make it when the user presses something like
+"Connect Apple Health", never at startup, and say before why the App needs the
+data. `health.status()` never asks: use it to choose between that button and
+the data.
+
+```tsx
+const status = await health.status();
+const connected =
+  status.consent &&
+  !Object.values(status.read).includes('not-asked') &&
+  !Object.values(status.write).includes('not-asked');
+```
+
+An iPhone never tells an App that the user refused **reading**. The App just
+gets no data. Where everything is empty, say that there is no data yet and that
+the user can check the Health app, under their profile, Apps, Hatch. Do not say
+that they refused.
+
+```tsx
+try {
+  await health.request();
+  setSteps(await health.daily('steps', { days: 7 }));
+} catch (error) {
+  const code = error instanceof HostCallError ? error.code : '';
+  if (code === 'not_consented') {
+    // They said no. Say what will not work, and leave it at that.
+  } else if (code === 'device_locked') {
+    // Nothing can be read while the phone is locked: try again later.
+  } else {
+    showError('The health data could not be read. Try again.');
+  }
+}
+```
+
+After `not_consented` the same run of the App is refused without a question.
+Tell the user to close the App and open it again if they change their mind.
+
+## Writing
+
+```tsx
+const [id] = await health.write('weight', [{ value: 71.2, at: new Date() }]);
+await health.remove('weight', [id]);
+```
+
+- `at` for a moment; `start` and `end` for `steps` and the other activity
+  types, `workouts`, `sleep`, `mindfulness` and `menstruation`.
+- It goes into the user's health record, which other apps and perhaps their
+  doctor read. Write only what the user entered or did, never an estimate, a
+  test value or something the App read there before.
+- Keep the id where the App keeps the entry, so that deleting the entry can
+  remove the record too. An App removes only what it wrote.
+- `not_allowed`: the user does not let Hatch write this type. They change it in
+  the Health app, under their profile, Apps, Hatch.
+
+## Keeping it on the backend
+
+To show history on other devices, or let the server work with it, send `daily`
+of the last days to the App's backend when the App opens, and overwrite those
+days there: a watch delivers late, so yesterday's numbers may still change.
+
+Health data is private. Send it only to the App's own backend; never to a
+service of someone else, an AI model included, unless the user asked for exactly
+that. Ask before showing it in a widget, a Live Activity or a notification:
+those show on a locked screen.

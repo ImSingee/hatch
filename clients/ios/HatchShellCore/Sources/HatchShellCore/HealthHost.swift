@@ -187,7 +187,7 @@ public final class HealthCalls: NativeCapabilityHandler {
         switch method {
         case "daily":
             let days = try Health.days(args, of: type, now: now, zone: .current)
-            return { ["days": HealthDay.json(days, try await Self.totals(store, type, days))] }
+            return { ["days": HealthDay.json(days, try await Self.totals(store, type, days), of: type)] }
         case "samples":
             let page = try Health.page(args, now: now)
             return {

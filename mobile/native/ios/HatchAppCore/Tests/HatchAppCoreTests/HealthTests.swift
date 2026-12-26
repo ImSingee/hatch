@@ -104,6 +104,13 @@ final class HealthTests: XCTestCase {
         }
     }
 
+    func testADayHasNoPartOfAStep() throws {
+        let days = try Health.days(["days": 2], of: .steps, now: Date(), zone: .current)
+        let totals: [HealthTotal?] = [.sum(11.93), nil]
+        XCTAssertEqual(HealthDay.json(days, totals, of: .steps).map { $0["sum"] as? Double }, [12])
+        XCTAssertEqual(HealthDay.json(days, totals, of: .distance).map { $0["sum"] as? Double }, [11.93])
+    }
+
     func testPagesGiveEveryRecordOnce() throws {
         let from = Date(timeIntervalSince1970: 1_800_000_000)
         // Several start at once, more than a page of them; HealthKit's dates
