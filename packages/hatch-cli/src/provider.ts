@@ -3,7 +3,6 @@
  * generation call. API keys are read only from a file or stdin and never
  * printed.
  */
-import { resolve } from 'node:path';
 import {
   idPositionals,
   invalid,
@@ -311,11 +310,7 @@ async function readApiKey(
     );
   let text: string;
   try {
-    text = await readTextInput(
-      path === '-' ? '-' : resolve(workdir, path),
-      signal,
-      MAX_API_KEY_LENGTH * 4,
-    );
+    text = await readTextInput(path, workdir, signal, MAX_API_KEY_LENGTH * 4);
   } catch (error) {
     if (!(error instanceof CliError)) throw error;
     const reasons: Record<string, string> = {

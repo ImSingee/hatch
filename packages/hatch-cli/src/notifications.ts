@@ -220,11 +220,12 @@ function jsonInput(
     return async () => value;
   }
   const path = str(values, `${flag}-file`);
+  const workdir = str(values, 'workdir') ?? '.';
   if (path === undefined) return undefined;
   if (!path) invalid(`--${flag}-file needs a path or -.`);
   return async (signal) =>
     parse(
-      await readTextInput(path, signal, JSON_INPUT_MAX_BYTES),
+      await readTextInput(path, workdir, signal, JSON_INPUT_MAX_BYTES),
       `--${flag}-file`,
     );
 }
@@ -487,7 +488,7 @@ function apnsEnvironments(values: Values) {
 }
 
 /** Read the .p8 file; its content never reaches a message. */
-async function readApnsKey(path: string, signal: AbortSignal) {
+async function readApnsKey(path: string, values: Values, signal: AbortSignal) {
   if (path === '-' && process.stdin.isTTY)
     throw new CliError(
       'stdin_required',
@@ -495,7 +496,12 @@ async function readApnsKey(path: string, signal: AbortSignal) {
     );
   let privateKey: string;
   try {
-    privateKey = await readTextInput(path, signal, APNS_KEY_MAX_BYTES);
+    privateKey = await readTextInput(
+      path,
+      str(values, 'workdir') ?? '.',
+      signal,
+      APNS_KEY_MAX_BYTES,
+    );
   } catch (error) {
     if (!(error instanceof CliError)) throw error;
     const reasons: Record<string, string> = {
@@ -1331,7 +1337,7 @@ const specs: Record<string, Spec> = {
       return {
         method: 'createApnsCredential',
         request: { topic, teamId, keyId, ...environments },
-        prepare: (signal) => readApnsKey(keyFile, signal),
+        prepare: (signal) => readApnsKey(keyFile, values, signal),
         text: (response) =>
           `APNs key added.\n${apnsCredentialLine(response.credential as Row)}`,
       };
@@ -1352,7 +1358,7 @@ const specs: Record<string, Spec> = {
           teamId: appleId(values, 'team'),
           ...apnsEnvironments(values),
         },
-        prepare: (signal) => readApnsKey(keyFile, signal),
+        prepare: (signal) => readApnsKey(keyFile, values, signal),
         text: (response) =>
           `APNs key replaced.\n${apnsCredentialLine(response.credential as Row)}`,
       };
@@ -1983,6 +1989,7 @@ export function parseNotificationCommand(
         : `Supply ${spec.positionals.map((name) => `<${name}>`).join(' ')}.`,
     );
   const values = parsed.values as Values;
+  if (values.workdir === '') invalid('--workdir must not be empty.');
   return { call: spec.build(positionals, values), values };
 }
 
@@ -2039,6 +2046,7 @@ export function parseNotificationCardCommand(
   if (path !== undefined && positionals.length > 0)
     invalid('Use either <markup> or --file <path|->, not both.');
   if (path === '') invalid('--file needs a path or -.');
+  if (values.workdir === '') invalid('--workdir must not be empty.');
   if (path === undefined && positionals.length === 0)
     invalid('Supply the card: <markup> or --file <path|->.');
   return {
@@ -2047,7 +2055,12 @@ export function parseNotificationCardCommand(
       const check = checkCard(
         path === undefined
           ? positionals[0]
-          : await readTextInput(path, signal, CONTENT_INPUT_MAX_BYTES),
+          : await readTextInput(
+              path,
+              str(values, 'workdir') ?? '.',
+              signal,
+              CONTENT_INPUT_MAX_BYTES,
+            ),
       );
       return { json: check, text: cardCheckText(check) };
     },

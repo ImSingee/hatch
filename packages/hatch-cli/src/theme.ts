@@ -246,10 +246,6 @@ export function accentOverrideNote(
   return `Note: the ${state.accent} accent replaces the primary ${state.theme.primary} of the theme "${state.theme.name}". Run hatch theme set ${app === undefined ? '' : `--app ${app} `}--clear-accent to show it.`;
 }
 
-function readTheme(file: string, signal: AbortSignal): Promise<JsonObject> {
-  return readInput(file, signal, MAX_THEME_BYTES) as Promise<JsonObject>;
-}
-
 export async function runTheme(
   args: readonly string[],
   offset: number,
@@ -258,7 +254,14 @@ export async function runTheme(
   const { command, flags } = parseThemeCommand(args, offset);
   // Read the file before connecting, so an unreadable one sends nothing.
   const document =
-    'file' in command ? await readTheme(command.file, signal) : undefined;
+    'file' in command
+      ? ((await readInput(
+          command.file,
+          textFlag(flags, 'workdir') ?? '.',
+          signal,
+          MAX_THEME_BYTES,
+        )) as JsonObject)
+      : undefined;
   const client = await openClient(flags, signal);
   switch (command.kind) {
     case 'get':
