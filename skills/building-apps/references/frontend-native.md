@@ -155,7 +155,8 @@ async function addPhotos() {
   otherwise). An upload that began goes on while the user looks at something
   else, until Hatch stops the App; on a phone that can be half a minute after
   the user leaves Hatch. Offer to send again when it fails with `unavailable`.
-  There is no upload in a background task.
+  Do not send files from a background task: while the App is closed, a task
+  has no picked files and no `device`.
 - Pass `signal` of an `AbortController` to `upload` and `saveFile` for a Cancel
   button. An answer outside 2xx rejects with `code: 'refused'` and the
   backend's `status` and `body`.
