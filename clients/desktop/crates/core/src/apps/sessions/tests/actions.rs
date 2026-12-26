@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::trust::tests::Keys;
+use tokio::sync::oneshot;
 
 type Acted = mpsc::Receiver<Result<(), OpenFailure>>;
 
@@ -54,6 +55,18 @@ impl Acting {
             let _ = tx.send(sessions.act(&id, "add").await);
         });
         rx
+    }
+
+    /// A press whose time is over once the sender is used.
+    fn press_until(&self, id: &str) -> (Acted, oneshot::Sender<()>) {
+        let (tx, rx) = mpsc::channel();
+        let (late, deadline) = oneshot::channel();
+        let (sessions, id) = (self.fx.sessions.clone(), id.to_owned());
+        self.fx.runtime.spawn(async move {
+            let deadline = async { deadline.await.unwrap() };
+            let _ = tx.send(sessions.act_until(&id, "add", deadline).await);
+        });
+        (rx, late)
     }
 
     fn open(&self, id: &str) -> mpsc::Receiver<Value> {
@@ -235,15 +248,20 @@ fn an_action_that_takes_too_long_gives_way() {
     assert!(answer(&opened)["sessionId"].is_string());
 
     let it = acting();
-    it.fx.sessions.set_action_times(SHORT, SHORT);
-    let acted = it.press("water");
+    let (acted, late) = it.press_until("water");
     let start = it.fx.start_native();
+    late.send(()).unwrap();
     assert!(result(&acted).is_err());
     assert!(it.stopped(&start.session));
     // The App can still open.
     let opened = it.open("water");
     it.fx.start_native();
     assert!(answer(&opened)["sessionId"].is_string());
+
+    // By itself, wherever it is by then.
+    let it = acting();
+    it.fx.sessions.set_action_times(SHORT, SHORT);
+    assert!(result(&it.press("water")).is_err());
 }
 
 #[test]
