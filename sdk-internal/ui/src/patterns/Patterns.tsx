@@ -3,6 +3,7 @@ import type { JSX } from 'nsh';
 import { Each, If } from '../core/control';
 import {
   PaneContext,
+  SectionsContext,
   WIDE_MIN,
   byLook,
   currentPane,
@@ -294,6 +295,8 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
 
   const themeOf = DetailThemeContext();
   const ownTheme = ThemeScopeContext();
+  const sections = SectionsContext();
+  const alone = () => !wide() && sections() !== 'beside';
   // The selected item's page, built again only when the selection moves to
   // another item, not on every change the selection reads.
   const detail = () => (
@@ -304,7 +307,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
       {(item) => (
         <ThemeScopeContext.Provider
           value={() =>
-            themeOf && !wide() ? themeOf(props.getKey(item())) : ownTheme()
+            themeOf && alone() ? themeOf(props.getKey(item())) : ownTheme()
           }
         >
           <Page

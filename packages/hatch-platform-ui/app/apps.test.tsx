@@ -1599,6 +1599,104 @@ test("keeps the title of an App beside the list in Hatch's theme", async () => {
   expect(shownThemes(app)).toEqual([]);
 });
 
+test("leaves the bars in Hatch's theme while its sections are beside or above the App", async () => {
+  const network = themedNetwork(() => ({
+    a1: nativeTheme('#101820', '#F0E0D0'),
+  }));
+  const own = '#F0E0D0';
+  // A tablet upright: the page has the width beside the sidebar.
+  const tablet = await openApps({
+    platform: 'ios',
+    width: 820,
+    height: 1180,
+    host: host(THEMED_HOST, RUNS),
+    network,
+  });
+  await tablet.press('text:Seed swap');
+  await tablet.waitFor('label:Back');
+  expect(ink(tablet, 'text:Seed swap')).not.toBe(own);
+  expect(shownThemes(tablet)).toEqual([]);
+  await tablet.setViewport(390, 844);
+  await tablet.waitUntil(() => ink(tablet, 'text:Seed swap') === own);
+  expect(shownThemes(tablet)).toEqual(['a1']);
+  await tablet.setViewport(820, 1180);
+  await tablet.waitUntil(() => ink(tablet, 'text:Seed swap') !== own);
+  expect(shownThemes(tablet)).toEqual(['a1', null]);
+
+  // A desktop window may do without its sidebar.
+  const desktop = await openApps({
+    width: 820,
+    host: host(THEMED_HOST, RUNS),
+    network,
+  });
+  await desktop.press('text:Seed swap');
+  await desktop.waitFor('label:Back');
+  expect(shownThemes(desktop)).toEqual([]);
+  await desktop.press('label:Hide sidebar');
+  await desktop.waitUntil(() => shownThemes(desktop).length === 1);
+  expect(ink(desktop, 'text:Seed swap')).toBe(own);
+  await desktop.press('label:Show sidebar');
+  await desktop.waitUntil(() => shownThemes(desktop).length === 2);
+  // A narrow one has them in tabs under its title bar.
+  await desktop.setViewport(600, 760);
+  await desktop.waitUntil(() => ink(desktop, 'text:Seed swap') === own);
+  expect(shownThemes(desktop)).toEqual(['a1', null]);
+});
+
+test("draws the bars in the App's theme while the one beside it has no room", async () => {
+  let sessions = 0;
+  const app = await openApps({
+    platform: 'ios',
+    width: 1180,
+    height: 820,
+    host: host(THEMED_HOST, {
+      ...RUNS,
+      'hatch.host.apps.open': () => ({
+        sessionId: `s${++sessions}`,
+        presentation: 'embedded',
+      }),
+    }),
+    network: themedNetwork(() => ({ a1: nativeTheme('#101820', '#F0E0D0') })),
+  });
+  await app.longPress('text:Harvest log');
+  await app.press('label:Open beside');
+  await app.waitUntil(() => attached(app, 's1').length === 1);
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => attached(app, 's2').length === 1);
+  expect(shownThemes(app)).toEqual([]);
+  await app.setViewport(390, 844);
+  await app.waitUntil(() => shownThemes(app).length === 1);
+  expect(shownThemes(app)).toEqual(['a1']);
+  expect(ink(app, 'text:Seed swap')).toBe('#F0E0D0');
+});
+
+test("leaves the bars in Hatch's theme while an announcement is under them", async () => {
+  let opened: unknown = {
+    error: { code: 'not_deployed', message: 'Gone.' },
+  };
+  const app = await openApps({
+    platform: 'ios',
+    width: 390,
+    height: 844,
+    host: host([...THEMED_HOST, 'announcements'], {
+      ...RUNS,
+      'hatch.host.apps.open': () => opened,
+    }),
+    network: themedNetwork(() => ({ a1: nativeTheme('#101820', '#F0E0D0') })),
+  });
+  await announce(app);
+  await app.waitFor(STRIP);
+  await app.press('text:Seed swap');
+  await app.waitFor('text:Could not open Seed swap');
+  expect(app.shows(STRIP)).toBe(true);
+  expect(ink(app, 'text:Could not open Seed swap')).toBe('#F0E0D0');
+  expect(shownThemes(app)).toEqual([]);
+  opened = RUNS['hatch.host.apps.open'];
+  await app.press('text:Try again');
+  await app.waitUntil(() => !app.shows(STRIP));
+  expect(shownThemes(app)).toEqual(['a1']);
+});
+
 test('asks for no themes of Apps where the host draws none', async () => {
   const app = await openApps({
     host: host(['apps.open', 'theme'], RUNS),

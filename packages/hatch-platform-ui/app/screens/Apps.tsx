@@ -43,8 +43,10 @@ import {
 } from '@hatch/ui';
 import {
   DetailThemeContext,
+  SectionsContext,
   ThemeScope,
   ThemeScopeContext,
+  currentPane,
   usePaint,
 } from '@hatch/ui/surfaces';
 import type { BadgeProps, ListItemProps } from '@hatch/ui';
@@ -320,9 +322,10 @@ function Ground(props: { themed: () => boolean; children?: JSX.Element }) {
   );
 }
 
-/** An App in the Apps list: its page has the whole window where the list is
- * not beside it (`narrow` themes that page, `DetailThemeContext`), and then
- * the host draws the window's own bars in the App's theme too. */
+/** An App in the Apps list: its page is in the App's theme where nothing of
+ * Hatch is beside it (`DetailThemeContext`). The host then draws the window's
+ * own bars in that theme too, as long as they lie on the page: not on the
+ * sections' tabs above it, nor on an announcement. */
 function ListedApp(props: {
   app: () => AppSummary;
   actions: AppActions;
@@ -330,9 +333,12 @@ function ListedApp(props: {
 }) {
   const page = ThemeScopeContext();
   const seen = onScreen();
+  const pane = currentPane();
+  const sections = SectionsContext();
+  const top = () => sections() !== 'above' && !pane.belowTop();
   cleanup(
     props.themes.fills(() =>
-      seen() && page() !== null ? props.app().id : null,
+      seen() && page() !== null && top() ? props.app().id : null,
     ),
   );
   return (
@@ -409,6 +415,8 @@ export type BesideControl = {
   clear: () => void;
   /** Whether the window has room for an App beside the sections now. */
   room: () => boolean;
+  /** Whether one is there now: chosen, and with room for it. */
+  shown: () => boolean;
 };
 
 type Route = { name: 'apps' } | { name: 'app'; appId: string };
@@ -705,7 +713,7 @@ function AppList(props: {
   return (
     <DetailThemeContext.Provider
       // With an App beside the sections, no App has the whole window.
-      value={(id) => (beside.appId() === null ? appThemes.of(id) : null)}
+      value={(id) => (beside.shown() ? null : appThemes.of(id))}
     >
       <ListDetailPage
         title={t('apps.title')}

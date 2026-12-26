@@ -18,8 +18,8 @@ import type { ThemeColor } from './tokens.gen';
 export const ThemeScopeContext = context<() => string | null>(() => null);
 
 /** The theme of an item's page in a `ListDetailPage`, by the item's key,
- * while that page has the whole width; beside the list it stays in the
- * list's theme. `null`: the engine's. */
+ * while that page has the whole width; beside the list, or a sidebar, it
+ * stays in the theme of those. `null`: the engine's. */
 export const DetailThemeContext = context<
   ((key: string) => string | null) | null
 >(null);

@@ -15,7 +15,8 @@
  * (`StepRow`),
  * lets a button's label take several lines (`WrapLabelsContext`) and draws a
  * part of its screen in another theme (`defineTheme`, `ThemeScope`,
- * `DetailThemeContext`). Not for App source.
+ * `DetailThemeContext`), for which it asks what `AppShell` has around a page
+ * (`SectionsContext`). Not for App source.
  */
 export {
   applyHostTheme,
@@ -25,7 +26,7 @@ export {
 } from './core/mount';
 export type { WidgetSurfaceHost } from './core/mount';
 export { windowSides } from './core/corner';
-export { currentPane } from './core/env';
+export { SectionsContext, currentPane } from './core/env';
 export { showLanguage } from './core/language';
 export { WrapLabelsContext } from './core/overlay';
 export { holdsHostedView } from './core/hosted-view';

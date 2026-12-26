@@ -372,6 +372,7 @@ function Signed(props: {
     },
     clear: () => besideId.set(null),
     room: () => besideSplit(props.width(), props.fold()) !== null,
+    shown: () => split() !== null,
   };
   const besideApp = () => {
     const id = besideId();
