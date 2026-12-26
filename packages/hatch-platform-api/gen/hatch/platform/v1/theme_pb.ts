@@ -22,7 +22,7 @@ import type { JsonObject, Message } from '@bufbuild/protobuf';
 export const file_hatch_platform_v1_theme: GenFile =
   /*@__PURE__*/
   fileDesc(
-    'Ch1oYXRjaC9wbGF0Zm9ybS92MS90aGVtZS5wcm90bxIRaGF0Y2gucGxhdGZvcm0udjEiJQoGQWNjZW50EgwKBG5hbWUYASABKAkSDQoFY29sb3IYAiABKAkiyAEKClRoZW1lRW50cnkSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZzb3VyY2UYAyABKAkSEgoKYXBwZWFyYW5jZRgEIAEoCRIPCgdwcmltYXJ5GAUgASgJEikKCGRvY3VtZW50GAYgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBINCgV2YWxpZBgHIAEoCBIxCghwcm9ibGVtcxgIIAMoCzIfLmhhdGNoLnBsYXRmb3JtLnYxLlRoZW1lUHJvYmxlbSLFAQoKVGhlbWVTdGF0ZRIOCgZhY2NlbnQYASABKAkSFgoOZGVmYXVsdF9hY2NlbnQYAiABKAkSKgoHYWNjZW50cxgDIAMoCzIZLmhhdGNoLnBsYXRmb3JtLnYxLkFjY2VudBITCgtkb2NrX2xhYmVscxgEIAEoCBIsCgV0aGVtZRgFIAEoCzIdLmhhdGNoLnBsYXRmb3JtLnYxLlRoZW1lRW50cnkSIAoYYWNjZW50X292ZXJyaWRlc19wcmltYXJ5GAYgASgIIhsKCUNvbG9yUmFtcBIOCgZzaGFkZXMYASADKAki/QQKDVJlc29sdmVkVGhlbWUSEgoKYXBwZWFyYW5jZRgBIAEoCRIMCgRuYW1lGAIgASgJEg4KBnNvdXJjZRgDIAEoCRI8CgZjb2xvcnMYBCADKAsyLC5oYXRjaC5wbGF0Zm9ybS52MS5SZXNvbHZlZFRoZW1lLkNvbG9yc0VudHJ5EjoKBXJhbXBzGAUgAygLMisuaGF0Y2gucGxhdGZvcm0udjEuUmVzb2x2ZWRUaGVtZS5SYW1wc0VudHJ5EjwKBnJhZGl1cxgGIAMoCzIsLmhhdGNoLnBsYXRmb3JtLnYxLlJlc29sdmVkVGhlbWUuUmFkaXVzRW50cnkSOgoFZm9udHMYByADKAsyKy5oYXRjaC5wbGF0Zm9ybS52MS5SZXNvbHZlZFRoZW1lLkZvbnRzRW50cnkSPgoHc2hhZG93cxgIIAMoCzItLmhhdGNoLnBsYXRmb3JtLnYxLlJlc29sdmVkVGhlbWUuU2hhZG93c0VudHJ5Gi0KC0NvbG9yc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaSgoKUmFtcHNFbnRyeRILCgNrZXkYASABKAkSKwoFdmFsdWUYAiABKAsyHC5oYXRjaC5wbGF0Zm9ybS52MS5Db2xvclJhbXA6AjgBGi0KC1JhZGl1c0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoBToCOAEaLAoKRm9udHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGi4KDFNoYWRvd3NFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIiIKD0dldFRoZW1lUmVxdWVzdBIPCgdyZXNvbHZlGAEgASgIInQKEEdldFRoZW1lUmVzcG9uc2USLAoFdGhlbWUYASABKAsyHS5oYXRjaC5wbGF0Zm9ybS52MS5UaGVtZVN0YXRlEjIKCHJlc29sdmVkGAIgASgLMiAuaGF0Y2gucGxhdGZvcm0udjEuUmVzb2x2ZWRUaGVtZSLZAwoPU2V0VGhlbWVSZXF1ZXN0EjEKBmFjY2VudBgBIAEoCUIcukgZchcQARggMhFeW2Etel1bYS16MC05LV0qJEgAiAEBEhgKC2RvY2tfbGFiZWxzGAIgASgISAGIAQESFAoMY2xlYXJfYWNjZW50GAMgASgIEjMKBXRoZW1lGAQgASgJQh+6SBxyGhABGEAyFF5bYS16MC05XVthLXowLTktXSokSAKIAQE6iAK6SIQCGpQBCg9zZXRfdGhlbWUuZmllbGQSLnNldCBhY2NlbnQsIGNsZWFyX2FjY2VudCwgZG9ja19sYWJlbHMgb3IgdGhlbWUaUWhhcyh0aGlzLmFjY2VudCkgfHwgdGhpcy5jbGVhcl9hY2NlbnQgfHwgaGFzKHRoaXMuZG9ja19sYWJlbHMpIHx8IGhhcyh0aGlzLnRoZW1lKRprChlzZXRfdGhlbWUuYWNjZW50X2NvbmZsaWN0EiRzZXQgYWNjZW50IG9yIGNsZWFyX2FjY2VudCwgbm90IGJvdGgaKCEoaGFzKHRoaXMuYWNjZW50KSAmJiB0aGlzLmNsZWFyX2FjY2VudClCCQoHX2FjY2VudEIOCgxfZG9ja19sYWJlbHNCCAoGX3RoZW1lIkAKEFNldFRoZW1lUmVzcG9uc2USLAoFdGhlbWUYASABKAsyHS5oYXRjaC5wbGF0Zm9ybS52MS5UaGVtZVN0YXRlIhMKEVJlc2V0VGhlbWVSZXF1ZXN0IkIKElJlc2V0VGhlbWVSZXNwb25zZRIsCgV0aGVtZRgBIAEoCzIdLmhhdGNoLnBsYXRmb3JtLnYxLlRoZW1lU3RhdGUiXwoRTGlzdFRoZW1lc1JlcXVlc3QSFwoFbGltaXQYASABKA1CCLpIBSoDGMgBEiYKBmN1cnNvchgCIAEoCUIRukgOcgwYEDIIXlswLTldKyRIAIgBAUIJCgdfY3Vyc29yIm0KEkxpc3RUaGVtZXNSZXNwb25zZRItCgZ0aGVtZXMYASADKAsyHS5oYXRjaC5wbGF0Zm9ybS52MS5UaGVtZUVudHJ5EhgKC25leHRfY3Vyc29yGAIgASgJSACIAQFCDgoMX25leHRfY3Vyc29yIkcKEkNyZWF0ZVRoZW1lUmVxdWVzdBIxCghkb2N1bWVudBgBIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3RCBrpIA8gBASJDChNDcmVhdGVUaGVtZVJlc3BvbnNlEiwKBXRoZW1lGAEgASgLMh0uaGF0Y2gucGxhdGZvcm0udjEuVGhlbWVFbnRyeSJ0ChJVcGRhdGVUaGVtZVJlcXVlc3QSKwoCaWQYASABKAlCH7pIHHIaEAEYQDIUXlthLXowLTldW2EtejAtOS1dKiQSMQoIZG9jdW1lbnQYAiABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0Qga6SAPIAQEiQwoTVXBkYXRlVGhlbWVSZXNwb25zZRIsCgV0aGVtZRgBIAEoCzIdLmhhdGNoLnBsYXRmb3JtLnYxLlRoZW1lRW50cnkiQQoSRGVsZXRlVGhlbWVSZXF1ZXN0EisKAmlkGAEgASgJQh+6SBxyGhABGEAyFF5bYS16MC05XVthLXowLTktXSokIhUKE0RlbGV0ZVRoZW1lUmVzcG9uc2UiigEKDFRoZW1lUHJvYmxlbRIMCgRjb2RlGAEgASgJEgwKBHBhdGgYAiABKAkSDwoHbWVzc2FnZRgDIAEoCRISCgpmb3JlZ3JvdW5kGAQgASgJEhIKCmJhY2tncm91bmQYBSABKAkSDQoFcmF0aW8YBiABKAESFgoOcmVxdWlyZWRfcmF0aW8YByABKAEiZgoUVmFsaWRhdGVUaGVtZVJlcXVlc3QSMQoIZG9jdW1lbnQYASABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0Qga6SAPIAQESGwoTd2l0aF9jdXJyZW50X2FjY2VudBgCIAEoCCKKAQoVVmFsaWRhdGVUaGVtZVJlc3BvbnNlEgoKAm9rGAEgASgIEjEKCHByb2JsZW1zGAIgAygLMh8uaGF0Y2gucGxhdGZvcm0udjEuVGhlbWVQcm9ibGVtEjIKCHJlc29sdmVkGAMgASgLMiAuaGF0Y2gucGxhdGZvcm0udjEuUmVzb2x2ZWRUaGVtZTLsBQoMVGhlbWVTZXJ2aWNlElMKCEdldFRoZW1lEiIuaGF0Y2gucGxhdGZvcm0udjEuR2V0VGhlbWVSZXF1ZXN0GiMuaGF0Y2gucGxhdGZvcm0udjEuR2V0VGhlbWVSZXNwb25zZRJTCghTZXRUaGVtZRIiLmhhdGNoLnBsYXRmb3JtLnYxLlNldFRoZW1lUmVxdWVzdBojLmhhdGNoLnBsYXRmb3JtLnYxLlNldFRoZW1lUmVzcG9uc2USWQoKUmVzZXRUaGVtZRIkLmhhdGNoLnBsYXRmb3JtLnYxLlJlc2V0VGhlbWVSZXF1ZXN0GiUuaGF0Y2gucGxhdGZvcm0udjEuUmVzZXRUaGVtZVJlc3BvbnNlElkKCkxpc3RUaGVtZXMSJC5oYXRjaC5wbGF0Zm9ybS52MS5MaXN0VGhlbWVzUmVxdWVzdBolLmhhdGNoLnBsYXRmb3JtLnYxLkxpc3RUaGVtZXNSZXNwb25zZRJcCgtDcmVhdGVUaGVtZRIlLmhhdGNoLnBsYXRmb3JtLnYxLkNyZWF0ZVRoZW1lUmVxdWVzdBomLmhhdGNoLnBsYXRmb3JtLnYxLkNyZWF0ZVRoZW1lUmVzcG9uc2USXAoLVXBkYXRlVGhlbWUSJS5oYXRjaC5wbGF0Zm9ybS52MS5VcGRhdGVUaGVtZVJlcXVlc3QaJi5oYXRjaC5wbGF0Zm9ybS52MS5VcGRhdGVUaGVtZVJlc3BvbnNlElwKC0RlbGV0ZVRoZW1lEiUuaGF0Y2gucGxhdGZvcm0udjEuRGVsZXRlVGhlbWVSZXF1ZXN0GiYuaGF0Y2gucGxhdGZvcm0udjEuRGVsZXRlVGhlbWVSZXNwb25zZRJiCg1WYWxpZGF0ZVRoZW1lEicuaGF0Y2gucGxhdGZvcm0udjEuVmFsaWRhdGVUaGVtZVJlcXVlc3QaKC5oYXRjaC5wbGF0Zm9ybS52MS5WYWxpZGF0ZVRoZW1lUmVzcG9uc2ViBnByb3RvMw',
+    'Ch1oYXRjaC9wbGF0Zm9ybS92MS90aGVtZS5wcm90bxIRaGF0Y2gucGxhdGZvcm0udjEiJQoGQWNjZW50EgwKBG5hbWUYASABKAkSDQoFY29sb3IYAiABKAkiyAEKClRoZW1lRW50cnkSCgoCaWQYASABKAkSDAoEbmFtZRgCIAEoCRIOCgZzb3VyY2UYAyABKAkSEgoKYXBwZWFyYW5jZRgEIAEoCRIPCgdwcmltYXJ5GAUgASgJEikKCGRvY3VtZW50GAYgASgLMhcuZ29vZ2xlLnByb3RvYnVmLlN0cnVjdBINCgV2YWxpZBgHIAEoCBIxCghwcm9ibGVtcxgIIAMoCzIfLmhhdGNoLnBsYXRmb3JtLnYxLlRoZW1lUHJvYmxlbSLFAQoKVGhlbWVTdGF0ZRIOCgZhY2NlbnQYASABKAkSFgoOZGVmYXVsdF9hY2NlbnQYAiABKAkSKgoHYWNjZW50cxgDIAMoCzIZLmhhdGNoLnBsYXRmb3JtLnYxLkFjY2VudBITCgtkb2NrX2xhYmVscxgEIAEoCBIsCgV0aGVtZRgFIAEoCzIdLmhhdGNoLnBsYXRmb3JtLnYxLlRoZW1lRW50cnkSIAoYYWNjZW50X292ZXJyaWRlc19wcmltYXJ5GAYgASgIIhsKCUNvbG9yUmFtcBIOCgZzaGFkZXMYASADKAki/QQKDVJlc29sdmVkVGhlbWUSEgoKYXBwZWFyYW5jZRgBIAEoCRIMCgRuYW1lGAIgASgJEg4KBnNvdXJjZRgDIAEoCRI8CgZjb2xvcnMYBCADKAsyLC5oYXRjaC5wbGF0Zm9ybS52MS5SZXNvbHZlZFRoZW1lLkNvbG9yc0VudHJ5EjoKBXJhbXBzGAUgAygLMisuaGF0Y2gucGxhdGZvcm0udjEuUmVzb2x2ZWRUaGVtZS5SYW1wc0VudHJ5EjwKBnJhZGl1cxgGIAMoCzIsLmhhdGNoLnBsYXRmb3JtLnYxLlJlc29sdmVkVGhlbWUuUmFkaXVzRW50cnkSOgoFZm9udHMYByADKAsyKy5oYXRjaC5wbGF0Zm9ybS52MS5SZXNvbHZlZFRoZW1lLkZvbnRzRW50cnkSPgoHc2hhZG93cxgIIAMoCzItLmhhdGNoLnBsYXRmb3JtLnYxLlJlc29sdmVkVGhlbWUuU2hhZG93c0VudHJ5Gi0KC0NvbG9yc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaSgoKUmFtcHNFbnRyeRILCgNrZXkYASABKAkSKwoFdmFsdWUYAiABKAsyHC5oYXRjaC5wbGF0Zm9ybS52MS5Db2xvclJhbXA6AjgBGi0KC1JhZGl1c0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoBToCOAEaLAoKRm9udHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGi4KDFNoYWRvd3NFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIiIKD0dldFRoZW1lUmVxdWVzdBIPCgdyZXNvbHZlGAEgASgIInQKEEdldFRoZW1lUmVzcG9uc2USLAoFdGhlbWUYASABKAsyHS5oYXRjaC5wbGF0Zm9ybS52MS5UaGVtZVN0YXRlEjIKCHJlc29sdmVkGAIgASgLMiAuaGF0Y2gucGxhdGZvcm0udjEuUmVzb2x2ZWRUaGVtZSLZAwoPU2V0VGhlbWVSZXF1ZXN0EjEKBmFjY2VudBgBIAEoCUIcukgZchcQARggMhFeW2Etel1bYS16MC05LV0qJEgAiAEBEhgKC2RvY2tfbGFiZWxzGAIgASgISAGIAQESFAoMY2xlYXJfYWNjZW50GAMgASgIEjMKBXRoZW1lGAQgASgJQh+6SBxyGhABGEAyFF5bYS16MC05XVthLXowLTktXSokSAKIAQE6iAK6SIQCGpQBCg9zZXRfdGhlbWUuZmllbGQSLnNldCBhY2NlbnQsIGNsZWFyX2FjY2VudCwgZG9ja19sYWJlbHMgb3IgdGhlbWUaUWhhcyh0aGlzLmFjY2VudCkgfHwgdGhpcy5jbGVhcl9hY2NlbnQgfHwgaGFzKHRoaXMuZG9ja19sYWJlbHMpIHx8IGhhcyh0aGlzLnRoZW1lKRprChlzZXRfdGhlbWUuYWNjZW50X2NvbmZsaWN0EiRzZXQgYWNjZW50IG9yIGNsZWFyX2FjY2VudCwgbm90IGJvdGgaKCEoaGFzKHRoaXMuYWNjZW50KSAmJiB0aGlzLmNsZWFyX2FjY2VudClCCQoHX2FjY2VudEIOCgxfZG9ja19sYWJlbHNCCAoGX3RoZW1lIkAKEFNldFRoZW1lUmVzcG9uc2USLAoFdGhlbWUYASABKAsyHS5oYXRjaC5wbGF0Zm9ybS52MS5UaGVtZVN0YXRlIhMKEVJlc2V0VGhlbWVSZXF1ZXN0IkIKElJlc2V0VGhlbWVSZXNwb25zZRIsCgV0aGVtZRgBIAEoCzIdLmhhdGNoLnBsYXRmb3JtLnYxLlRoZW1lU3RhdGUiXwoRTGlzdFRoZW1lc1JlcXVlc3QSFwoFbGltaXQYASABKA1CCLpIBSoDGMgBEiYKBmN1cnNvchgCIAEoCUIRukgOcgwYEDIIXlswLTldKyRIAIgBAUIJCgdfY3Vyc29yIm0KEkxpc3RUaGVtZXNSZXNwb25zZRItCgZ0aGVtZXMYASADKAsyHS5oYXRjaC5wbGF0Zm9ybS52MS5UaGVtZUVudHJ5EhgKC25leHRfY3Vyc29yGAIgASgJSACIAQFCDgoMX25leHRfY3Vyc29yIkcKEkNyZWF0ZVRoZW1lUmVxdWVzdBIxCghkb2N1bWVudBgBIAEoCzIXLmdvb2dsZS5wcm90b2J1Zi5TdHJ1Y3RCBrpIA8gBASJDChNDcmVhdGVUaGVtZVJlc3BvbnNlEiwKBXRoZW1lGAEgASgLMh0uaGF0Y2gucGxhdGZvcm0udjEuVGhlbWVFbnRyeSJ0ChJVcGRhdGVUaGVtZVJlcXVlc3QSKwoCaWQYASABKAlCH7pIHHIaEAEYQDIUXlthLXowLTldW2EtejAtOS1dKiQSMQoIZG9jdW1lbnQYAiABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0Qga6SAPIAQEiQwoTVXBkYXRlVGhlbWVSZXNwb25zZRIsCgV0aGVtZRgBIAEoCzIdLmhhdGNoLnBsYXRmb3JtLnYxLlRoZW1lRW50cnkiQQoSRGVsZXRlVGhlbWVSZXF1ZXN0EisKAmlkGAEgASgJQh+6SBxyGhABGEAyFF5bYS16MC05XVthLXowLTktXSokIhUKE0RlbGV0ZVRoZW1lUmVzcG9uc2UiigEKDFRoZW1lUHJvYmxlbRIMCgRjb2RlGAEgASgJEgwKBHBhdGgYAiABKAkSDwoHbWVzc2FnZRgDIAEoCRISCgpmb3JlZ3JvdW5kGAQgASgJEhIKCmJhY2tncm91bmQYBSABKAkSDQoFcmF0aW8YBiABKAESFgoOcmVxdWlyZWRfcmF0aW8YByABKAEiZgoUVmFsaWRhdGVUaGVtZVJlcXVlc3QSMQoIZG9jdW1lbnQYASABKAsyFy5nb29nbGUucHJvdG9idWYuU3RydWN0Qga6SAPIAQESGwoTd2l0aF9jdXJyZW50X2FjY2VudBgCIAEoCCKKAQoVVmFsaWRhdGVUaGVtZVJlc3BvbnNlEgoKAm9rGAEgASgIEjEKCHByb2JsZW1zGAIgAygLMh8uaGF0Y2gucGxhdGZvcm0udjEuVGhlbWVQcm9ibGVtEjIKCHJlc29sdmVkGAMgASgLMiAuaGF0Y2gucGxhdGZvcm0udjEuUmVzb2x2ZWRUaGVtZSKAAgoIQXBwVGhlbWUSDgoGYXBwX2lkGAEgASgJEhAKCGFwcF9zbHVnGAIgASgJEhAKCGFwcF9uYW1lGAMgASgJEjgKDGNob3Nlbl90aGVtZRgEIAEoCzIdLmhhdGNoLnBsYXRmb3JtLnYxLlRoZW1lRW50cnlIAIgBARIVCg1jaG9zZW5fYWNjZW50GAUgASgJEiwKBXRoZW1lGAYgASgLMh0uaGF0Y2gucGxhdGZvcm0udjEuVGhlbWVFbnRyeRIOCgZhY2NlbnQYByABKAkSIAoYYWNjZW50X292ZXJyaWRlc19wcmltYXJ5GAggASgIQg8KDV9jaG9zZW5fdGhlbWUiPgoSR2V0QXBwVGhlbWVSZXF1ZXN0EhcKA2FwcBgBIAEoCUIKukgHcgUQARjIARIPCgdyZXNvbHZlGAIgASgIInUKE0dldEFwcFRoZW1lUmVzcG9uc2USKgoFdGhlbWUYASABKAsyGy5oYXRjaC5wbGF0Zm9ybS52MS5BcHBUaGVtZRIyCghyZXNvbHZlZBgCIAEoCzIgLmhhdGNoLnBsYXRmb3JtLnYxLlJlc29sdmVkVGhlbWUizwQKElNldEFwcFRoZW1lUmVxdWVzdBIXCgNhcHAYASABKAlCCrpIB3IFEAEYyAESMwoFdGhlbWUYAiABKAlCH7pIHHIaEAEYQDIUXlthLXowLTldW2EtejAtOS1dKiRIAIgBARITCgtjbGVhcl90aGVtZRgDIAEoCBIxCgZhY2NlbnQYBCABKAlCHLpIGXIXEAEYIDIRXlthLXpdW2EtejAtOS1dKiRIAYgBARIUCgxjbGVhcl9hY2NlbnQYBSABKAg69wK6SPMCGpMBChNzZXRfYXBwX3RoZW1lLmZpZWxkEi5zZXQgdGhlbWUsIGNsZWFyX3RoZW1lLCBhY2NlbnQgb3IgY2xlYXJfYWNjZW50GkxoYXModGhpcy50aGVtZSkgfHwgdGhpcy5jbGVhcl90aGVtZSB8fCBoYXModGhpcy5hY2NlbnQpIHx8IHRoaXMuY2xlYXJfYWNjZW50GmoKHHNldF9hcHBfdGhlbWUudGhlbWVfY29uZmxpY3QSInNldCB0aGVtZSBvciBjbGVhcl90aGVtZSwgbm90IGJvdGgaJiEoaGFzKHRoaXMudGhlbWUpICYmIHRoaXMuY2xlYXJfdGhlbWUpGm8KHXNldF9hcHBfdGhlbWUuYWNjZW50X2NvbmZsaWN0EiRzZXQgYWNjZW50IG9yIGNsZWFyX2FjY2VudCwgbm90IGJvdGgaKCEoaGFzKHRoaXMuYWNjZW50KSAmJiB0aGlzLmNsZWFyX2FjY2VudClCCAoGX3RoZW1lQgkKB19hY2NlbnQiQQoTU2V0QXBwVGhlbWVSZXNwb25zZRIqCgV0aGVtZRgBIAEoCzIbLmhhdGNoLnBsYXRmb3JtLnYxLkFwcFRoZW1lIi8KFFJlc2V0QXBwVGhlbWVSZXF1ZXN0EhcKA2FwcBgBIAEoCUIKukgHcgUQARjIASJSChVSZXNldEFwcFRoZW1lUmVzcG9uc2USLwoFdGhlbWUYASABKAsyGy5oYXRjaC5wbGF0Zm9ybS52MS5BcHBUaGVtZUgAiAEBQggKBl90aGVtZSJiChRMaXN0QXBwVGhlbWVzUmVxdWVzdBIXCgVsaW1pdBgBIAEoDUIIukgFKgMYyAESJgoGY3Vyc29yGAIgASgJQhG6SA5yDBgQMgheWzAtOV0rJEgAiAEBQgkKB19jdXJzb3IibgoVTGlzdEFwcFRoZW1lc1Jlc3BvbnNlEisKBnRoZW1lcxgBIAMoCzIbLmhhdGNoLnBsYXRmb3JtLnYxLkFwcFRoZW1lEhgKC25leHRfY3Vyc29yGAIgASgJSACIAQFCDgoMX25leHRfY3Vyc29yMvAICgxUaGVtZVNlcnZpY2USUwoIR2V0VGhlbWUSIi5oYXRjaC5wbGF0Zm9ybS52MS5HZXRUaGVtZVJlcXVlc3QaIy5oYXRjaC5wbGF0Zm9ybS52MS5HZXRUaGVtZVJlc3BvbnNlElMKCFNldFRoZW1lEiIuaGF0Y2gucGxhdGZvcm0udjEuU2V0VGhlbWVSZXF1ZXN0GiMuaGF0Y2gucGxhdGZvcm0udjEuU2V0VGhlbWVSZXNwb25zZRJZCgpSZXNldFRoZW1lEiQuaGF0Y2gucGxhdGZvcm0udjEuUmVzZXRUaGVtZVJlcXVlc3QaJS5oYXRjaC5wbGF0Zm9ybS52MS5SZXNldFRoZW1lUmVzcG9uc2USWQoKTGlzdFRoZW1lcxIkLmhhdGNoLnBsYXRmb3JtLnYxLkxpc3RUaGVtZXNSZXF1ZXN0GiUuaGF0Y2gucGxhdGZvcm0udjEuTGlzdFRoZW1lc1Jlc3BvbnNlElwKC0NyZWF0ZVRoZW1lEiUuaGF0Y2gucGxhdGZvcm0udjEuQ3JlYXRlVGhlbWVSZXF1ZXN0GiYuaGF0Y2gucGxhdGZvcm0udjEuQ3JlYXRlVGhlbWVSZXNwb25zZRJcCgtVcGRhdGVUaGVtZRIlLmhhdGNoLnBsYXRmb3JtLnYxLlVwZGF0ZVRoZW1lUmVxdWVzdBomLmhhdGNoLnBsYXRmb3JtLnYxLlVwZGF0ZVRoZW1lUmVzcG9uc2USXAoLRGVsZXRlVGhlbWUSJS5oYXRjaC5wbGF0Zm9ybS52MS5EZWxldGVUaGVtZVJlcXVlc3QaJi5oYXRjaC5wbGF0Zm9ybS52MS5EZWxldGVUaGVtZVJlc3BvbnNlEmIKDVZhbGlkYXRlVGhlbWUSJy5oYXRjaC5wbGF0Zm9ybS52MS5WYWxpZGF0ZVRoZW1lUmVxdWVzdBooLmhhdGNoLnBsYXRmb3JtLnYxLlZhbGlkYXRlVGhlbWVSZXNwb25zZRJcCgtHZXRBcHBUaGVtZRIlLmhhdGNoLnBsYXRmb3JtLnYxLkdldEFwcFRoZW1lUmVxdWVzdBomLmhhdGNoLnBsYXRmb3JtLnYxLkdldEFwcFRoZW1lUmVzcG9uc2USXAoLU2V0QXBwVGhlbWUSJS5oYXRjaC5wbGF0Zm9ybS52MS5TZXRBcHBUaGVtZVJlcXVlc3QaJi5oYXRjaC5wbGF0Zm9ybS52MS5TZXRBcHBUaGVtZVJlc3BvbnNlEmIKDVJlc2V0QXBwVGhlbWUSJy5oYXRjaC5wbGF0Zm9ybS52MS5SZXNldEFwcFRoZW1lUmVxdWVzdBooLmhhdGNoLnBsYXRmb3JtLnYxLlJlc2V0QXBwVGhlbWVSZXNwb25zZRJiCg1MaXN0QXBwVGhlbWVzEicuaGF0Y2gucGxhdGZvcm0udjEuTGlzdEFwcFRoZW1lc1JlcXVlc3QaKC5oYXRjaC5wbGF0Zm9ybS52MS5MaXN0QXBwVGhlbWVzUmVzcG9uc2ViBnByb3RvMw',
     [file_buf_validate_validate, file_google_protobuf_struct],
   );
 
@@ -701,6 +701,299 @@ export const ValidateThemeResponseSchema: GenMessage<ValidateThemeResponse> =
   messageDesc(file_hatch_platform_v1_theme, 21);
 
 /**
+ * The theme of one native App for the caller. The App draws the theme chosen
+ * for it with the accent chosen for it, or with that theme's own primary
+ * when it has no accent. With only an accent it draws the caller's active
+ * theme in that accent; with neither, the caller's platform theme.
+ *
+ * @generated from message hatch.platform.v1.AppTheme
+ */
+export type AppTheme = Message<'hatch.platform.v1.AppTheme'> & {
+  /**
+   * @generated from field: string app_id = 1;
+   */
+  appId: string;
+
+  /**
+   * @generated from field: string app_slug = 2;
+   */
+  appSlug: string;
+
+  /**
+   * @generated from field: string app_name = 3;
+   */
+  appName: string;
+
+  /**
+   * The theme chosen for the App; unset while it follows the caller's. One
+   * that is not `valid` any more is kept but not drawn until it is fixed.
+   *
+   * @generated from field: optional hatch.platform.v1.ThemeEntry chosen_theme = 4;
+   */
+  chosenTheme?: ThemeEntry | undefined;
+
+  /**
+   * The accent chosen for the App; empty while it has none of its own.
+   *
+   * @generated from field: string chosen_accent = 5;
+   */
+  chosenAccent: string;
+
+  /**
+   * The theme the App draws.
+   *
+   * @generated from field: hatch.platform.v1.ThemeEntry theme = 6;
+   */
+  theme?: ThemeEntry | undefined;
+
+  /**
+   * The accent the App draws; empty when it shows the theme's own primary,
+   * also because the chosen accent does not read on the theme.
+   *
+   * @generated from field: string accent = 7;
+   */
+  accent: string;
+
+  /**
+   * Whether the drawn accent hides the drawn theme's own primary.
+   *
+   * @generated from field: bool accent_overrides_primary = 8;
+   */
+  accentOverridesPrimary: boolean;
+};
+
+/**
+ * Describes the message hatch.platform.v1.AppTheme.
+ * Use `create(AppThemeSchema)` to create a new message.
+ */
+export const AppThemeSchema: GenMessage<AppTheme> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_theme, 22);
+
+/**
+ * @generated from message hatch.platform.v1.GetAppThemeRequest
+ */
+export type GetAppThemeRequest =
+  Message<'hatch.platform.v1.GetAppThemeRequest'> & {
+    /**
+     * App id or slug.
+     *
+     * @generated from field: string app = 1;
+     */
+    app: string;
+
+    /**
+     * Also return every token the App draws.
+     *
+     * @generated from field: bool resolve = 2;
+     */
+    resolve: boolean;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.GetAppThemeRequest.
+ * Use `create(GetAppThemeRequestSchema)` to create a new message.
+ */
+export const GetAppThemeRequestSchema: GenMessage<GetAppThemeRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_theme, 23);
+
+/**
+ * @generated from message hatch.platform.v1.GetAppThemeResponse
+ */
+export type GetAppThemeResponse =
+  Message<'hatch.platform.v1.GetAppThemeResponse'> & {
+    /**
+     * @generated from field: hatch.platform.v1.AppTheme theme = 1;
+     */
+    theme?: AppTheme | undefined;
+
+    /**
+     * The drawn tokens, when `resolve` was set.
+     *
+     * @generated from field: hatch.platform.v1.ResolvedTheme resolved = 2;
+     */
+    resolved?: ResolvedTheme | undefined;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.GetAppThemeResponse.
+ * Use `create(GetAppThemeResponseSchema)` to create a new message.
+ */
+export const GetAppThemeResponseSchema: GenMessage<GetAppThemeResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_theme, 24);
+
+/**
+ * Changes the fields it sets and keeps the others; set at least one. With
+ * neither a theme nor an accent left, the App follows the platform again.
+ *
+ * @generated from message hatch.platform.v1.SetAppThemeRequest
+ */
+export type SetAppThemeRequest =
+  Message<'hatch.platform.v1.SetAppThemeRequest'> & {
+    /**
+     * App id or slug.
+     *
+     * @generated from field: string app = 1;
+     */
+    app: string;
+
+    /**
+     * The App's theme: a preset name or a custom theme's id.
+     *
+     * @generated from field: optional string theme = 2;
+     */
+    theme?: string | undefined;
+
+    /**
+     * The App follows the caller's active theme again.
+     *
+     * @generated from field: bool clear_theme = 3;
+     */
+    clearTheme: boolean;
+
+    /**
+     * The App's accent: one of the names in ThemeState.accents.
+     *
+     * @generated from field: optional string accent = 4;
+     */
+    accent?: string | undefined;
+
+    /**
+     * The App has no accent of its own any more.
+     *
+     * @generated from field: bool clear_accent = 5;
+     */
+    clearAccent: boolean;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.SetAppThemeRequest.
+ * Use `create(SetAppThemeRequestSchema)` to create a new message.
+ */
+export const SetAppThemeRequestSchema: GenMessage<SetAppThemeRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_theme, 25);
+
+/**
+ * @generated from message hatch.platform.v1.SetAppThemeResponse
+ */
+export type SetAppThemeResponse =
+  Message<'hatch.platform.v1.SetAppThemeResponse'> & {
+    /**
+     * @generated from field: hatch.platform.v1.AppTheme theme = 1;
+     */
+    theme?: AppTheme | undefined;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.SetAppThemeResponse.
+ * Use `create(SetAppThemeResponseSchema)` to create a new message.
+ */
+export const SetAppThemeResponseSchema: GenMessage<SetAppThemeResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_theme, 26);
+
+/**
+ * @generated from message hatch.platform.v1.ResetAppThemeRequest
+ */
+export type ResetAppThemeRequest =
+  Message<'hatch.platform.v1.ResetAppThemeRequest'> & {
+    /**
+     * App id or slug.
+     *
+     * @generated from field: string app = 1;
+     */
+    app: string;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.ResetAppThemeRequest.
+ * Use `create(ResetAppThemeRequestSchema)` to create a new message.
+ */
+export const ResetAppThemeRequestSchema: GenMessage<ResetAppThemeRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_theme, 27);
+
+/**
+ * @generated from message hatch.platform.v1.ResetAppThemeResponse
+ */
+export type ResetAppThemeResponse =
+  Message<'hatch.platform.v1.ResetAppThemeResponse'> & {
+    /**
+     * What the App draws now; unset for an App that takes no theme.
+     *
+     * @generated from field: optional hatch.platform.v1.AppTheme theme = 1;
+     */
+    theme?: AppTheme | undefined;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.ResetAppThemeResponse.
+ * Use `create(ResetAppThemeResponseSchema)` to create a new message.
+ */
+export const ResetAppThemeResponseSchema: GenMessage<ResetAppThemeResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_theme, 28);
+
+/**
+ * @generated from message hatch.platform.v1.ListAppThemesRequest
+ */
+export type ListAppThemesRequest =
+  Message<'hatch.platform.v1.ListAppThemesRequest'> & {
+    /**
+     * At most this many Apps; 0 returns every one from the cursor on.
+     *
+     * @generated from field: uint32 limit = 1;
+     */
+    limit: number;
+
+    /**
+     * A next_cursor from an earlier call.
+     *
+     * @generated from field: optional string cursor = 2;
+     */
+    cursor?: string | undefined;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.ListAppThemesRequest.
+ * Use `create(ListAppThemesRequestSchema)` to create a new message.
+ */
+export const ListAppThemesRequestSchema: GenMessage<ListAppThemesRequest> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_theme, 29);
+
+/**
+ * @generated from message hatch.platform.v1.ListAppThemesResponse
+ */
+export type ListAppThemesResponse =
+  Message<'hatch.platform.v1.ListAppThemesResponse'> & {
+    /**
+     * By App name.
+     *
+     * @generated from field: repeated hatch.platform.v1.AppTheme themes = 1;
+     */
+    themes: AppTheme[];
+
+    /**
+     * Present while more Apps follow; pass it as `cursor`.
+     *
+     * @generated from field: optional string next_cursor = 2;
+     */
+    nextCursor?: string | undefined;
+  };
+
+/**
+ * Describes the message hatch.platform.v1.ListAppThemesResponse.
+ * Use `create(ListAppThemesResponseSchema)` to create a new message.
+ */
+export const ListAppThemesResponseSchema: GenMessage<ListAppThemesResponse> =
+  /*@__PURE__*/
+  messageDesc(file_hatch_platform_v1_theme, 30);
+
+/**
  * Themes: the caller's own look, which their web, mobile and desktop
  * clients apply, and the shared library it is picked from.
  *
@@ -713,10 +1006,14 @@ export const ValidateThemeResponseSchema: GenMessage<ValidateThemeResponse> =
  * draw the user's theme whatever their device prefers. An optional accent
  * replaces the active theme's primary. See DESIGN.md "Themes".
  *
- * GetTheme, SetTheme and ResetTheme act for the caller: the user behind a
- * session or API key, or for a Run the user who sent the prompt it answers;
- * a Run no user prompted is rejected as a conflict (aborted). The library
- * calls work for every credential.
+ * A user can also give a native App (`app.runtime: "native"`) a theme or an
+ * accent of its own; see AppTheme. `web` Apps draw their own pages and take
+ * none.
+ *
+ * GetTheme, SetTheme, ResetTheme and the App theme calls act for the caller:
+ * the user behind a session or API key, or for a Run the user who sent the
+ * prompt it answers; a Run no user prompted is rejected as a conflict
+ * (aborted). The library calls work for every credential.
  *
  * @generated from service hatch.platform.v1.ThemeService
  */
@@ -781,8 +1078,9 @@ export const ThemeService: GenService<{
     output: typeof UpdateThemeResponseSchema;
   };
   /**
-   * Deletes a custom theme. The caller's own active theme cannot be deleted;
-   * other users who have it active fall back to `desk`.
+   * Deletes a custom theme. One the caller has active, or gave to an App,
+   * cannot be deleted; other users who have it active fall back to `desk`,
+   * and Apps they gave it to follow their platform theme again.
    *
    * @generated from rpc hatch.platform.v1.ThemeService.DeleteTheme
    */
@@ -800,5 +1098,49 @@ export const ThemeService: GenService<{
     methodKind: 'unary';
     input: typeof ValidateThemeRequestSchema;
     output: typeof ValidateThemeResponseSchema;
+  };
+  /**
+   * The theme of one App for the caller: what they chose and what it draws.
+   * An App with a `web` interface, or with none deployed, is a conflict
+   * (aborted).
+   *
+   * @generated from rpc hatch.platform.v1.ThemeService.GetAppTheme
+   */
+  getAppTheme: {
+    methodKind: 'unary';
+    input: typeof GetAppThemeRequestSchema;
+    output: typeof GetAppThemeResponseSchema;
+  };
+  /**
+   * Changes the theme or the accent the caller gave one App; refused like
+   * GetAppTheme.
+   *
+   * @generated from rpc hatch.platform.v1.ThemeService.SetAppTheme
+   */
+  setAppTheme: {
+    methodKind: 'unary';
+    input: typeof SetAppThemeRequestSchema;
+    output: typeof SetAppThemeResponseSchema;
+  };
+  /**
+   * The App follows the caller's platform theme again. Works for every App,
+   * also one that takes no theme any more.
+   *
+   * @generated from rpc hatch.platform.v1.ThemeService.ResetAppTheme
+   */
+  resetAppTheme: {
+    methodKind: 'unary';
+    input: typeof ResetAppThemeRequestSchema;
+    output: typeof ResetAppThemeResponseSchema;
+  };
+  /**
+   * The Apps the caller gave a theme or an accent of their own.
+   *
+   * @generated from rpc hatch.platform.v1.ThemeService.ListAppThemes
+   */
+  listAppThemes: {
+    methodKind: 'unary';
+    input: typeof ListAppThemesRequestSchema;
+    output: typeof ListAppThemesResponseSchema;
   };
 }> = /*@__PURE__*/ serviceDesc(file_hatch_platform_v1_theme, 0);

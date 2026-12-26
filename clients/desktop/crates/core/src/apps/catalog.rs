@@ -21,7 +21,7 @@ pub const IDS: [&str; 10] = [
     "fullscreen",
     "widget",
     "device-http",
-    "siri",
+    "actions",
     "alarm",
     "health",
 ];

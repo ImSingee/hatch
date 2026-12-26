@@ -12,6 +12,10 @@ import {
   type NotificationsConfig,
   type AiConfig,
 } from '../../../packages/hatch-manifest/src/app-schema.js';
+import {
+  listAppActions,
+  type AppAction,
+} from '../../../packages/hatch-manifest/src/app-actions.js';
 import type { NativeCapabilityEntry } from '../../../packages/hatch-manifest/src/native-capabilities.js';
 import type { JsonObject } from '~/db/schema';
 import {
@@ -275,6 +279,8 @@ export type NormalizedManifest = {
      * Absent when it declares none and on historical deployments.
      */
     native?: NativeCapabilityEntry[];
+    /** The App's actions (`app.actions`), in the author's order. */
+    actions?: AppAction[];
   };
   widgets: NormalizedWidget[];
   /** Connect RPC base URL + fully-qualified service name, when a backend is present. */
@@ -495,6 +501,17 @@ function normalizeWidget(
   };
 }
 
+/** What a deployment may do but its author hardly meant: the platform says
+ * it in the deployment's log and goes on. */
+export function manifestWarnings({ app }: NormalizedManifest): string[] {
+  return app?.native?.some(({ id }) => id === 'actions') && !app.actions
+    ? [
+        'the App declares the native capability "actions", but app.actions ' +
+          'declares no action, so there is nothing to offer.',
+      ]
+    : [];
+}
+
 /** Produce the deploy-time manifest with concrete platform URLs. */
 export function normalizeManifest(src: SourceManifest): NormalizedManifest {
   const out: NormalizedManifest = {
@@ -529,6 +546,9 @@ export function normalizeManifest(src: SourceManifest): NormalizedManifest {
       ...(src.app.runtime === 'native' ? { runtime: 'native' as const } : {}),
       ...(src.app.runtime === 'native' && src.app.native?.length
         ? { native: src.app.native }
+        : {}),
+      ...(src.app.actions && Object.keys(src.app.actions).length > 0
+        ? { actions: listAppActions(src.app.actions) }
         : {}),
     };
   }

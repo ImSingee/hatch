@@ -17,5 +17,5 @@ export async function handleAppRequest({
   if (!parsed || !match) {
     return new Response('Not found', { status: 404 });
   }
-  return serveAppAppFile(parsed.id, match[1]);
+  return serveAppAppFile(parsed.id, match[1], session.user.id);
 }
