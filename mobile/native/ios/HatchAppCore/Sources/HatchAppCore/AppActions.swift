@@ -253,6 +253,8 @@ public enum AppActionFailure: Error, Equatable, Sendable {
     /// Its grant was revoked, or the App archived or deleted, or it has no
     /// such action any more.
     case gone
+    /// The App to open is gone, or has nothing to show.
+    case noApp
     /// Nobody is signed in to the action's instance.
     case signedOut
     /// The session there ended.

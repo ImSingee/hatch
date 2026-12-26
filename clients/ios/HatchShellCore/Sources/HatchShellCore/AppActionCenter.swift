@@ -8,6 +8,12 @@ public struct AppActionError: Error, Equatable, Sendable {
     /// The App's name, where this device knows it.
     public let app: String?
     public let host: String
+
+    public init(failure: AppActionFailure, app: String?, host: String) {
+        self.failure = failure
+        self.app = app
+        self.host = host
+    }
 }
 
 /// The actions the signed-in instances' Apps offer the Shortcuts app and Siri
@@ -106,9 +112,17 @@ public final class AppActionCenter {
         choices(origins([id.app])).declared(id)?.inputs.first { $0.kind == .choice }?.options ?? []
     }
 
-    /// The App's address on its instance, for opening it.
-    public func slug(_ id: ShortcutAppID) -> String? {
-        list(id.origin)?.apps.first { $0.id == id.appId }?.slug
+    /// The App's slug, for opening it on its instance. Throws
+    /// `AppActionError` when it does not open.
+    public func address(_ id: ShortcutAppID) async throws -> String {
+        let slug = { [self] in list(id.origin)?.apps.first { $0.id == id.appId }?.slug }
+        guard shell.session(id.origin) != nil else { throw signedOut(id) }
+        if let slug = slug() { return slug }
+        // One this device does not know yet: a shortcut from another.
+        await read(id.origin)
+        guard shell.session(id.origin) != nil else { throw signedOut(id) }
+        guard let slug = slug() else { throw error(.noApp, id) }
+        return slug
     }
 
     /// The signed-in instances, and those `ids` name whose session ended:

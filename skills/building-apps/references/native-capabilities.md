@@ -58,7 +58,7 @@ app: {
   Mac ships its part.
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
 - `actions` goes with a list of them, `app.actions`: a deploy with that list
-  but without the capability is refused. No client offers actions yet:
+  but without the capability is refused. Hatch for iPhone offers them:
   [Actions in Siri and Shortcuts](app-actions.md).
 - `background-task` is for work that lives on the device: sending what was
   saved offline, or fetching ahead. The phone decides when it runs. Work that

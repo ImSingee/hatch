@@ -53,6 +53,29 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     private(set) lazy var glance = GlanceCenter(
         store: KeychainGlanceStore(group: KeychainGlanceStore.sharedGroup()), device: glanceDevice, sessions: self,
         onlyApp: standalone?.app.id, slugListed: { [standalone] in standalone?.links.learned(slug: $0) })
+    /// The Apps' actions for the Shortcuts app and Siri; nil where the system
+    /// cannot offer them.
+    private(set) lazy var actions: AppActionCenter? = {
+        guard #available(iOS 17.2, *) else { return nil }
+        return AppActionCenter(
+            onlyApp: standalone?.app.id,
+            shell: .init(
+                origins: { [instances] in instances.signedInOrigins },
+                session: { [instances] in instances.session(for: $0) },
+                account: { [instances] in instances.account(for: $0) },
+                directory: { [directories] in directories.account($0) }, transport: transport,
+                run: { [unowned self] in await run($0, on: $1, limit: $2) },
+                ended: { [unowned self] origin, token in
+                    guard await instances.confirmsRefusal(origin: origin, token: token) else { return false }
+                    expire(origin, token: token)
+                    return true
+                },
+                changed: { [unowned self] in shortcutsChanged() },
+                failed: { Self.log.error("the Apps' actions: \(String(describing: $0), privacy: .public)") }))
+    }()
+    private var shortcutsUpdate: Task<Void, Never>?
+    /// The native capabilities an App may use on this device now.
+    var offered: Set<String> { actions == nil ? glance.offered : glance.offered.union([AppAction.capability]) }
     private lazy var headless = HeadlessApps(host: self)
     /// The engines with no window, for taps and background tasks alike.
     private lazy var runs = HeadlessRuns(launcher: headless)
@@ -182,12 +205,14 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
         guard !launched else { return enteredForeground() }
         launched = true
         Task { await glance.launch() }
+        Task { await actions?.refresh() }
         checkStanding()
     }
 
     func enteredForeground() {
         guard launched else { return }
         Task { await glance.foreground() }
+        Task { await actions?.refresh() }
         checkStanding()
     }
 
@@ -381,16 +406,51 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
             Self.log.notice("a glance tap is for no App this app may run")
             return
         }
-        // The user goes first: the tap's engine would wait for the task's.
-        let outcome = await taps.run(tap, on: origin) { [self] in
-            if let taskEngine, taskEngine.origin == origin, taskEngine.appId == tap.appId {
-                await tasks.userOpens(origin, appId: tap.appId)
-            }
-        }
+        let outcome = await taps.run(tap, on: origin) { [self] in await userRuns(tap.appId, on: origin) }
         if outcome != .ok {
             Self.log.notice("a glance tap ended: \(String(describing: outcome), privacy: .public)")
         }
         await glance.syncApp(origin, tap.appId)
+    }
+
+    /// The user goes first: the engine of a tap or an action would wait for
+    /// the background task's.
+    private func userRuns(_ appId: String, on origin: String) async {
+        if let taskEngine, taskEngine.origin == origin, taskEngine.appId == appId {
+            await tasks.userOpens(origin, appId: appId)
+        }
+    }
+
+    /// Runs an App's action; what it changed shows in the App's widget
+    /// after its answer.
+    private func run(_ action: AppRequest, on origin: String, limit: TimeInterval) async -> AppRequestOutcome {
+        let outcome = await taps.run(action, on: origin, limit: limit) { [self] in
+            await userRuns(action.appId, on: origin)
+        }
+        // iOS suspends the app once the shortcut has its answer.
+        let app = UIApplication.shared
+        var held = UIBackgroundTaskIdentifier.invalid
+        let release = {
+            app.endBackgroundTask(held)
+            held = .invalid
+        }
+        held = app.beginBackgroundTask(expirationHandler: release)
+        Task {
+            await glance.syncApp(origin, action.appId)
+            release()
+        }
+        return outcome
+    }
+
+    /// Siri takes the choices of the phrases again, once for the changes of
+    /// a moment.
+    private func shortcutsChanged() {
+        guard #available(iOS 17.2, *), shortcutsUpdate == nil else { return }
+        shortcutsUpdate = Task {
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+            shortcutsUpdate = nil
+            HatchShortcuts.updateAppShortcutParameters()
+        }
     }
 
     func appEngine(_ origin: String, appId: String) -> AppSessions.Engine {
@@ -444,6 +504,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
         // A new session: its widgets and activities.
         guard case .signedIn(let origin) = role else { return }
         Task { await glance.sync(origin) }
+        Task { await actions?.read(origin) }
         // Another account's alarms on this instance end with this sign-in.
         if let user = instances.session(for: origin)?.user.id {
             Task { await alarms?.signedOut(origin, except: user) }
@@ -477,6 +538,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
 
     func instanceHost(signedOut origin: String) {
         forgetLanguage()
+        actions?.signedOut(origin)
         let instance = directories.instance(origin)
         let apps = directories.apps(origin)
         Task.detached(priority: .utility) {
@@ -500,6 +562,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
 
     private func ended(_ origin: String) {
         shell?.sessionEnding(origin)
+        shortcutsChanged()
         PushController.shared.removeDelivered(for: origin)
         Task {
             await glanceEnded(origin)
@@ -535,6 +598,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
             await trust.remove()
             if trusts[origin] === trust { trusts[origin] = nil }
         }
+        actions?.signedOut(origin)
         for directory in directories.all(origin) { try? FileManager.default.removeItem(at: directory) }
     }
 

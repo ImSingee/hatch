@@ -37,6 +37,8 @@ final class AppLauncher: AppSessionLauncher {
     private let account: DeviceAccount
     /// The App as the instance described it, as it opens.
     private let described: (AppDescription) async -> Void
+    /// The user opens the App; a Desk widget of it is none.
+    private let opened: (_ appId: String) -> Void
     weak var sessions: AppSessions?
 
     struct Source: AppPackageSource {
@@ -56,7 +58,7 @@ final class AppLauncher: AppSessionLauncher {
         openLink: @escaping (URL) -> Bool, downloads: Downloads, offered: @escaping () -> Set<String>,
         glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, taps: GlanceTaps,
         questions: ConsentQuestions, consents: NativeConsentStore, alarms: AlarmHost?,
-        described: @escaping (AppDescription) async -> Void
+        described: @escaping (AppDescription) async -> Void, opened: @escaping (_ appId: String) -> Void
     ) {
         self.downloads = downloads
         self.taps = taps
@@ -66,6 +68,7 @@ final class AppLauncher: AppSessionLauncher {
         self.alarms = alarms
         account = apps.account
         self.described = described
+        self.opened = opened
         self.offered = offered
         self.glanceActed = glanceActed
         self.openLink = openLink
@@ -144,6 +147,7 @@ final class AppLauncher: AppSessionLauncher {
             else { throw AppOpenFailure(AppOpenFailure.unsupportedRuntime, "The platform UI shows a web App's widget itself.") }
             return try await native(request.appId, app, route: "", widget: surface, events: events)
         }
+        opened(app.appId)
         switch runtime {
         case "native": return try await native(request.appId, app, route: request.route, events: events)
         default: return try await web(app, route: request.route, end: events.end)

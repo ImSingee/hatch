@@ -26,3 +26,26 @@
 "alarmStop" = "停止";
 "reload" = "重新加载";
 "settings" = "设置";
+/* The Apps' actions in the Shortcuts app and Siri. */
+"actionType" = "操作";
+"appType" = "App";
+"runActionTitle" = "运行 App 操作";
+"runActionDescription" = "运行你的某个 App 的操作，并返回它的回答。";
+"openAppTitle" = "打开 App";
+"openAppDescription" = "打开你的某个 App。";
+"inputText" = "文本";
+"inputNumber" = "数字";
+"inputDate" = "日期";
+"inputChoice" = "选项";
+"Run ${action}" = "运行${action}";
+"Open ${target}" = "打开${target}";
+"actionUnused" = "“%1$@”用不到%2$@。";
+"actionCouldNot" = "“%@”未能完成此操作。";
+"actionTooMuch" = "“%@”返回的内容过多。";
+"actionReopen" = "请重新打开“%@”，再使用此操作。";
+"actionTooLong" = "“%@”用时过长。";
+"actionGone" = "“%@”不再提供此操作。";
+"actionNoApp" = "“%@”已无法打开。";
+"actionSignedOut" = "请在 %2$@ 中登录 %1$@。";
+"actionExpired" = "请打开 %@ 重新登录。";
+"actionUnreachable" = "无法连接 %@。";

@@ -145,7 +145,8 @@ final class AppActionCenterTests: XCTestCase {
         XCTAssertEqual(center.actions(matching: "garden next").map(\.id), [id("next")])
         XCTAssertEqual(center.apps(matching: "atl").map(\.title), ["Atlas"])
         XCTAssertEqual(center.options(id()), ["Water", "Tea"])
-        XCTAssertEqual(center.slug(ShortcutAppID(origin: one, appId: "g2")), "garden-2")
+        let address = try? await center.address(ShortcutAppID(origin: one, appId: "g2"))
+        XCTAssertEqual(address, "garden-2")
 
         // Signing out of one takes only its own.
         sessions[one] = nil

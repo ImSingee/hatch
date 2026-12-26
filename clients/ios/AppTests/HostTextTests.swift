@@ -22,6 +22,28 @@ final class HostTextTests: XCTestCase {
         XCTAssertEqual(HostText.openOnTitle.text("hatch.example"), "在 hatch.example 上打开？")
     }
 
+    /// The words of the intents too, which the system looks up itself.
+    func testBothLanguagesHaveTheSameTexts() throws {
+        for table in ["Localizable", "AppShortcuts"] {
+            func texts(_ language: String) throws -> [String: String] {
+                let file = try XCTUnwrap(
+                    Bundle.main.path(forResource: table, ofType: "strings", inDirectory: nil, forLocalization: language))
+                return try XCTUnwrap(NSDictionary(contentsOfFile: file) as? [String: String])
+            }
+            /// In any order: a language may name them in another.
+            func names(_ text: String) -> [String] {
+                let found = try! NSRegularExpression(pattern: #"\$\{\w+\}|%(\d\$)?[@d]"#)
+                    .matches(in: text, range: NSRange(text.startIndex..., in: text))
+                return found.map { String(text[Range($0.range, in: text)!]) }.sorted()
+            }
+            let english = try texts("en")
+            let chinese = try texts("zh-Hans")
+            XCTAssertGreaterThan(english.count, 2)
+            XCTAssertEqual(Set(english.keys), Set(chinese.keys))
+            for (key, text) in english { XCTAssertEqual(names(text), chinese[key].map(names), key) }
+        }
+    }
+
     /// The next launch starts in the language, and by the device again once
     /// the user signed out.
     func testTheLanguageOutlivesTheApp() {

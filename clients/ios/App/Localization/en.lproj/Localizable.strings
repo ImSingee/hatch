@@ -26,3 +26,26 @@
 "alarmStop" = "Stop";
 "reload" = "Reload";
 "settings" = "Settings";
+/* The Apps' actions in the Shortcuts app and Siri. */
+"actionType" = "Action";
+"appType" = "App";
+"runActionTitle" = "Run App Action";
+"runActionDescription" = "Runs an action of one of your Apps and returns its answer.";
+"openAppTitle" = "Open App";
+"openAppDescription" = "Opens one of your Apps.";
+"inputText" = "Text";
+"inputNumber" = "Number";
+"inputDate" = "Date";
+"inputChoice" = "Choice";
+"Run ${action}" = "Run ${action}";
+"Open ${target}" = "Open ${target}";
+"actionUnused" = "%1$@ does not use %2$@.";
+"actionCouldNot" = "%@ could not do this.";
+"actionTooMuch" = "%@ returned too much.";
+"actionReopen" = "Reopen %@ to use this action.";
+"actionTooLong" = "%@ took too long.";
+"actionGone" = "%@ no longer offers this action.";
+"actionNoApp" = "%@ cannot be opened any more.";
+"actionSignedOut" = "Sign in to %1$@ in %2$@.";
+"actionExpired" = "Open %@ and sign in again.";
+"actionUnreachable" = "%@ cannot be reached.";

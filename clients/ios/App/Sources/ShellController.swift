@@ -155,10 +155,11 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
             apps: apps, transport: transport,
             unauthorized: { [host] in host.refused(origin, token: apps.token) },
             openLink: { [weak self] url in self?.openURL(url) ?? false }, downloads: downloads,
-            offered: { [host] in host.glance.offered },
+            offered: { [host] in host.offered },
             glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks,
             taps: host.taps, questions: questions, consents: host.consents(apps.account), alarms: host.alarms,
-            described: { [host] in await host.standing.learned(apps.account, $0) })
+            described: { [host] in await host.standing.learned(apps.account, $0) },
+            opened: { [host] in host.actions?.opened($0, on: origin) })
     }
 
     /// The questions of `origin`'s Apps go unanswered.

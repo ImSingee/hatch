@@ -175,6 +175,12 @@ the background minutes off screen, on sign-out and when the engine stops.
   `HatchHost`, not a scene, owns the instances and sessions. An open App runs
   its taps itself (`GlanceTaps`), any other gets an engine with no window
   (`HeadlessApps`).
+- **Actions in Siri and Shortcuts** (`docs/app-actions.md`, "The iOS client").
+  `AppActionIntents` has the intents and Siri's phrases, `AppActionCenter` the
+  lists they offer and the runs, which take their turn among the taps
+  (`GlanceTaps`). `Localization/*/AppShortcuts.strings` holds the phrases, whose
+  keys are the ones in the source. After a new build the Shortcuts app shows
+  changed intents only once it was closed and opened again.
 - **Background tasks.** A `native` App that holds `background-task` runs its
   due tasks when iOS gives the app a background refresh
   (`docs/background-tasks.md`): `BackgroundTaskCenter` picks them, an open App
