@@ -1,0 +1,230 @@
+package dev.hatch.client
+
+import android.app.Activity
+import android.content.ClipboardManager
+import android.content.ContentProvider
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.content.pm.ProviderInfo
+import android.database.MatrixCursor
+import android.net.Uri
+import android.os.ParcelFileDescriptor
+import android.view.View
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.hatch.app.core.DevicePick
+import dev.hatch.app.core.DeviceRefusal
+import dev.hatch.app.core.HttpCancellation
+import dev.hatch.shell.AppDevice
+import dev.hatch.shell.PickedFile
+import dev.hatch.shell.SavedFile
+import java.io.File
+import java.io.FileNotFoundException
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.Future
+import java.util.concurrent.TimeUnit
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.asExecutor
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** The files the user picks in a native App, as other apps serve them, and those the App saves. */
+@RunWith(AndroidJUnit4::class)
+class NativeDeviceTest {
+    /** Another app's files: `/a.csv` with its size, `/made` one made as it is read, and none else. */
+    private class Files(private val directory: File) : ContentProvider() {
+        fun context(base: Context): Context {
+            attachInfo(base, ProviderInfo().apply { authority = "dev.hatch.test.files" })
+            val resolver = ContentResolver.wrap(this)
+            return object : ContextWrapper(base) {
+                override fun getContentResolver() = resolver
+
+                override fun getCacheDir() = directory
+            }
+        }
+
+        override fun onCreate() = true
+
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
+            when (uri.path) {
+                "/a.csv" -> ParcelFileDescriptor.open(File(directory, "a.csv").apply { writeText("a,b") }, ParcelFileDescriptor.MODE_READ_ONLY)
+                "/made" -> openPipeHelper(uri, "text/plain", null, "made") { out, _, _, _, text ->
+                    ParcelFileDescriptor.AutoCloseOutputStream(out).use { it.write(text!!.toByteArray()) }
+                }
+                else -> throw FileNotFoundException()
+            }
+
+        override fun getType(uri: Uri) = if (uri.path == "/made") "text/plain" else null
+
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, arguments: Array<String>?, order: String?) =
+            MatrixCursor(arrayOf("_display_name")).apply { addRow(arrayOf(if (uri.path == "/a.csv") "../b c.csv" else null)) }
+
+        override fun insert(uri: Uri, values: ContentValues?) = null
+
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, arguments: Array<String>?) = 0
+
+        override fun delete(uri: Uri, selection: String?, arguments: Array<String>?) = 0
+    }
+
+    private val app = InstrumentationRegistry.getInstrumentation().targetContext
+    private val directory = File(app.cacheDir, "device-test-${UUID.randomUUID()}").apply { mkdirs() }
+    private val context = Files(directory).context(app)
+    private val background = Executors.newCachedThreadPool()
+    private lateinit var scenario: ActivityScenario<EngineTestActivity>
+    private lateinit var device: NativeDevice
+
+    /** The system's pickers under way. */
+    private val picks = CopyOnWriteArrayList<Pair<Intent, (List<Uri>?) -> Unit>>()
+    private val offered = CopyOnWriteArrayList<String>()
+    private val told = CopyOnWriteArrayList<String?>()
+    private val document = OneDocument(File(directory, "document"))
+    private val downloads by lazy {
+        val screen =
+            object : Downloads.Screen {
+                override val activity: Activity
+                    get() = error("nothing shows over the screen here")
+
+                override val canShow = true
+
+                override fun saveFile(name: String, type: String) = offered.add(name)
+            }
+        Downloads(document.context(app), File(directory, "staging"), MainScope(), Dispatchers.IO.asExecutor(), { screen }) { name, _ -> told += name }
+    }
+
+    @Before
+    fun open() {
+        scenario = ActivityScenario.launch(EngineTestActivity::class.java)
+        scenario.onActivity { activity ->
+            val view = View(activity)
+            activity.setContentView(view)
+            device =
+                NativeDevice(context, view, "https://hatch.example", downloads, { intent, answer -> picks.isEmpty().also { if (it) picks += intent to answer } }, { _, _ -> }, {})
+        }
+        until { device.isOnScreen }
+    }
+
+    @After
+    fun close() {
+        scenario.close()
+        background.shutdownNow()
+        directory.deleteRecursively()
+    }
+
+    private fun until(done: () -> Boolean) {
+        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+        while (!done()) check(System.nanoTime() < end) { "it did not happen" }.also { Thread.sleep(20) }
+    }
+
+    private fun onMain(body: () -> Unit) = InstrumentationRegistry.getInstrumentation().runOnMainSync(body)
+
+    private fun pick(pick: DevicePick, session: HttpCancellation = HttpCancellation()): Future<List<PickedFile>> =
+        background.submit<List<PickedFile>> { device.pick(pick, session) }.also { until { picks.size == 1 } }
+
+    private fun answer(vararg paths: String) = onMain { picks.removeAt(0).second(paths.map { Uri.parse("content://dev.hatch.test.files/$it") }.ifEmpty { null }) }
+
+    @Test
+    fun pickedFilesAreReadWhereTheyAre() {
+        val any = DevicePick(false, listOf(".csv", "application/pdf"), true)
+        val picking = pick(any)
+        val intent = picks.single().first
+        assertTrue(intent.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE, false))
+        assertTrue("application/pdf" in intent.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)!!)
+        assertTrue(device.isPicking, "the session counts as shown")
+        assertEquals("busy", assertFailsWith<DeviceRefusal> { device.pick(any, HttpCancellation()) }.code)
+        assertTrue(device.isPicking)
+        answer("a.csv", "made")
+        val (file, made) = picking.get(10, TimeUnit.SECONDS)
+        assertFalse(device.isPicking)
+        assertEquals(listOf("b c.csv", 3L, "a,b"), listOf(file.name, file.size, file.open().use { String(it.readBytes()) }))
+        assertTrue(file.type.startsWith("text/"), file.type)
+        // One whose size nobody knows is copied, until the App lets it go.
+        val copies = NativeDevice.copies(context)
+        assertEquals(1, copies.list()?.size)
+        assertEquals(listOf("made", 4L, "text/plain", "made"), listOf(made.name, made.size, made.type, made.open().use { String(it.readBytes()) }))
+        made.release()
+        assertEquals(0, copies.list()?.size)
+
+        val none = pick(any)
+        answer()
+        assertEquals(0, none.get(10, TimeUnit.SECONDS).size)
+        val lost = pick(any)
+        answer("made", "gone")
+        assertEquals("failed", (assertFailsWith<java.util.concurrent.ExecutionException> { lost.get(10, TimeUnit.SECONDS) }.cause as DeviceRefusal).code)
+        assertEquals(0, copies.list()?.size)
+        // The system's picker outlives an App that ends.
+        val session = HttpCancellation()
+        val late = pick(DevicePick(true, listOf("image/*"), false), session)
+        session.cancel()
+        assertEquals(0, late.get(10, TimeUnit.SECONDS).size)
+        answer("a.csv")
+    }
+
+    @Test
+    fun anAppHearsWhatCameOfItsFileInsteadOfTheUser() {
+        val given = HttpCancellation()
+        fun save(given: HttpCancellation = HttpCancellation(), fetch: (File, HttpCancellation) -> File? = { into, _ -> File(into, "a.txt").apply { writeText("new") } }) =
+            background.submit<SavedFile> { device.save(given, fetch) }
+        val place = File(directory, "document")
+        var saves = save()
+        until { offered.size == 1 }
+        onMain { downloads.picked(document.uri) }
+        assertEquals(SavedFile.Saved, saves.get(10, TimeUnit.SECONDS))
+        assertEquals("new", place.readText())
+
+        saves = save()
+        until { offered.size == 2 }
+        assertTrue(device.isPicking)
+        onMain { downloads.picked(null) }
+        assertEquals(SavedFile.Cancelled, saves.get(10, TimeUnit.SECONDS))
+        assertFalse(device.isPicking)
+
+        document.full = true
+        saves = save()
+        until { offered.size == 3 }
+        onMain { downloads.picked(document.uri) }
+        assertTrue(saves.get(10, TimeUnit.SECONDS) is SavedFile.Failed)
+
+        assertEquals(SavedFile.Nothing, save { _, _ -> null }.get(10, TimeUnit.SECONDS))
+        // The App takes back what is still on its way.
+        val asked = CountDownLatch(1)
+        saves = save(given) { _, by ->
+            val ended = CompletableFuture<File?>()
+            by.onCancel { ended.complete(null) }
+            asked.countDown()
+            ended.get()
+        }
+        assertTrue(asked.await(10, TimeUnit.SECONDS))
+        given.cancel()
+        assertEquals(SavedFile.Cancelled, saves.get(10, TimeUnit.SECONDS))
+        assertEquals(3, offered.size)
+        assertEquals(emptyList(), told)
+    }
+
+    @Test
+    fun theLongestTextFitsOnTheClipboard() {
+        val clipboard = app.getSystemService(ClipboardManager::class.java)
+        val text = "é".repeat(262_144)
+        device.copy(text)
+        var read = ""
+        until {
+            onMain { read = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty() }
+            read == text
+        }
+        onMain { clipboard.clearPrimaryClip() }
+    }
+}

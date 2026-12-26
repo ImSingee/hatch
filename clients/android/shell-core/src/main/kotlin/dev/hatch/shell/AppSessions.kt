@@ -205,9 +205,9 @@ interface AppSessionRunner {
     val isOnScreen: Boolean
 
     /**
-     * Its page waits for the files of the system's picker, an app of its own
-     * that sends this one to the background: the session counts as shown
-     * until the user is done there.
+     * The App waits for the system's picker, an app of its own that sends
+     * this one to the background: the session counts as shown until the user
+     * is done there.
      */
     val isPicking: Boolean
         get() = false

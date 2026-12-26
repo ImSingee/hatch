@@ -1,6 +1,8 @@
 package dev.hatch.client
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -15,6 +17,7 @@ import dev.hatch.app.core.BridgeShell
 import dev.hatch.app.core.EngineSetup
 import dev.hatch.app.core.HandOff
 import dev.hatch.app.core.HostBridge
+import dev.hatch.app.core.HostCalls
 import dev.hatch.app.core.HostEvents
 import dev.hatch.app.core.HttpCancellation
 import dev.hatch.app.core.HttpRequest
@@ -26,6 +29,7 @@ import dev.hatch.app.core.NativeConsentStore
 import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.WidgetSurface
 import dev.hatch.app.core.cancelledBy
+import dev.hatch.shell.AppDevice
 import dev.hatch.shell.BackgroundTaskRequest
 import dev.hatch.shell.BackgroundTaskResult
 import dev.hatch.shell.HostContract
@@ -70,6 +74,10 @@ class NativeAppRunner(
     accountDirectory: File,
     cacheRoot: File,
     private val shell: Shell,
+    /** Takes the files the App saves. */
+    downloads: Downloads,
+    /** Asks the user for files with the system's picker ([ShellActivity.pickFiles]). */
+    pickFiles: (Intent, (List<Uri>?) -> Unit) -> Boolean,
 ) : ShownRunner {
     /** What the App's calls change outside it; called off the main thread. */
     class Shell(
@@ -113,12 +121,30 @@ class NativeAppRunner(
 
     /** Capability calls, apart too: one may wait for the user's answer. */
     private val capabilities = hostCallExecutor(threads = 4, queued = 64)
+
+    /** Calls of `device`, apart too: they wait for the user, or for a file on its way. */
+    private val files = hostCallExecutor(threads = 8, queued = 64)
     private val build = pkg.build.toInt()
 
     /** The credential the bridge sends; emptied when the session ends, so a late call sends none. */
     @Volatile private var token: String? = token
 
     private val bridge: HostBridge
+
+    /** Files, links and the clipboard; a Desk widget has none. */
+    private val screen =
+        if (widget != null) null
+        else
+            NativeDevice(
+                activity,
+                engine,
+                origin,
+                downloads,
+                pickFiles,
+                send = { event, data -> main.post { if (this.token != null) engine.send(event, data) } },
+                unauthorized = ::unauthorized,
+            )
+    private val device = screen?.let { AppDevice(origin, app.appId, token, it) }
 
     /** What it asks the user; a Desk widget's engine asks nothing. */
     private val questions = if (widget == null) shell.device.questions(::asksOnScreen) else null
@@ -156,10 +182,13 @@ class NativeAppRunner(
                     shell.device.handlers(::asksOnScreen) +
                         if (widget == null) mapOf(BackgroundTasks.CAPABILITY to shell.device.tasks(task)) else emptyMap(),
                 consent = NativeConsentGate(shell.device.consents, questions ?: NativeConsentPrompt.NEVER),
+                device = device,
             )
         val glances = shown.any(app.nativeGrants::holds)
         try {
-            engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget))
+            engine.apply(
+                EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget, device != null)
+            )
             val appId = app.appId
             // An error the App did not catch: the engine goes on.
             engine.setErrorListener { message -> Log.e(TAG, "App $appId: $message") }
@@ -171,6 +200,7 @@ class NativeAppRunner(
                 val pool =
                     when {
                         name == "hatch.data.events" -> polls
+                        name in HostCalls.deviceNames -> files
                         name.startsWith(HostBridge.NATIVE_PREFIX) && name != "hatch.native.supports" -> capabilities
                         else -> calls
                     }
@@ -188,7 +218,9 @@ class NativeAppRunner(
                             val answer = if (this.token == null) HostBridge.refuse("unavailable", "The App stopped.") else bridge.call(name, data)
                             reply.resolve(answer)
                             // A call its session is refused for changed nothing, and in a task must not end the session by a read of the glances.
-                            if (glances && name == "hatch.rpc" && this.token != null && answer["code"] != "unauthenticated") shell.glancesChanged()
+                            val acts = name == "hatch.rpc" || name == "hatch.files.upload"
+                            val refused = answer["code"] == "unauthenticated" || answer["status"] == 401
+                            if (glances && acts && this.token != null && !refused) shell.glancesChanged()
                         }
                     } catch (_: RejectedExecutionException) {
                         reply.resolve(HostBridge.refuse("resource_exhausted", "Too many requests are waiting."))
@@ -249,11 +281,7 @@ class NativeAppRunner(
             return result
         }
 
-        override fun unauthorized() {
-            // Nobody may be there to sign in again; the next call outside a task says it too.
-            if (inTask.get() == true) return
-            main.post { if (token != null) shell.unauthorized() }
-        }
+        override fun unauthorized() = this@NativeAppRunner.unauthorized()
 
         /** The deployment is no longer live: the App hears of a newer build. */
         override fun deploymentStale() {
@@ -262,10 +290,16 @@ class NativeAppRunner(
         }
     }
 
+    private fun unauthorized() {
+        // Nobody may be there to sign in again; the next call outside a task says it too.
+        if (inTask.get() == true) return
+        main.post { if (token != null) shell.unauthorized() }
+    }
+
     /**
      * A call under way finishes, though its answer reaches no one: the user
      * may have closed the App right after they saved in it. Waits for changes
-     * end.
+     * end, and files on their way.
      */
     override fun stop() {
         if (token == null) return
@@ -273,6 +307,7 @@ class NativeAppRunner(
         questions?.end()
         task.end()
         waits.cancel()
+        device?.end()
         release(engine)
         // The engine closes the package it runs.
         engine.destroy()
@@ -280,6 +315,7 @@ class NativeAppRunner(
         calls.shutdown()
         polls.shutdown()
         capabilities.shutdown()
+        files.shutdown()
     }
 
     override fun theme(theme: Any) {
@@ -293,6 +329,9 @@ class NativeAppRunner(
 
     override val isOnScreen: Boolean
         get() = engine.isOnScreen
+
+    override val isPicking: Boolean
+        get() = screen?.isPicking ?: false
 
     override suspend fun backgroundTask(request: BackgroundTaskRequest): BackgroundTaskResult =
         if (token == null || widget != null) BackgroundTaskResult.SKIPPED else task.run(request) { engine.send(BackgroundTasks.EVENT, it) }

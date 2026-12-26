@@ -189,8 +189,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
             }
         if (ids != null) return picked.zip(ids) { file, id -> mapOf("id" to id, "name" to file.name, "size" to file.size, "type" to file.type) }
         picked.forEach(PickedFile::release)
-        throw if (session.isCancelled) over()
-        else DeviceRefusal("too_many", "At most $MAX_PICKED files at once and $MAX_HELD held: release() those that are done.")
+        throw if (session.isCancelled) over() else tooMany()
     }
 
     private fun read(file: PickedFile): String {
@@ -390,6 +389,9 @@ class AppDevice(private val origin: String, private val appId: String, private v
         const val MAX_PICKED = 50
         const val MAX_HELD = 100
         const val MAX_TRANSFERS = 4
+
+        fun tooMany() = DeviceRefusal("too_many", "At most $MAX_PICKED files at once and $MAX_HELD held: release() those that are done.")
+
         private const val MAX_ANSWER = 1024 * 1024
         private const val PROGRESS_NANOS = 250_000_000L
         private const val CONNECT_MILLIS = 30_000

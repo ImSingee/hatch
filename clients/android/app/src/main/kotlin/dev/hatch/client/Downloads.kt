@@ -7,8 +7,10 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import android.util.Log
 import android.webkit.MimeTypeMap
+import dev.hatch.app.core.HttpCancellation
 import dev.hatch.shell.DownloadFile
 import dev.hatch.shell.FileFetch
+import dev.hatch.shell.SavedFile
 import dev.hatch.shell.blockingToEnd
 import java.io.File
 import java.io.IOException
@@ -25,7 +27,8 @@ import kotlinx.coroutines.withContext
 
 /**
  * The files the user downloads (`docs/platform-ui-host.md`, "Downloads"):
- * the instance's, and those a web App or a page starts. Each is written to a
+ * the instance's, those a web App or a page starts, and those a native App
+ * saves. Each is written to a
  * directory of the app's own first; once it is whole, the system asks the
  * user where it goes, one file after another. A download that takes longer
  * shows that it runs, and one that failed says why. Runs on the main thread;
@@ -67,6 +70,15 @@ class Downloads(
     private class Item(val origin: String, val page: Page?, val directory: File, var hidden: Boolean) {
         lateinit var file: File
         var job: Job? = null
+
+        /** Hears once what came of it, instead of the user ([hand]). */
+        var outcome: ((SavedFile) -> Unit)? = null
+
+        fun ended(with: SavedFile) {
+            val hears = outcome
+            outcome = null
+            hears?.invoke(with)
+        }
     }
 
     private val running = mutableListOf<Item>()
@@ -133,6 +145,7 @@ class Downloads(
                 } finally {
                     running -= item
                     if (file == null) {
+                        if (item.job?.isCancelled != true) item.ended(SavedFile.Nothing)
                         discard(item)
                     } else {
                         item.file = file
@@ -150,6 +163,25 @@ class Downloads(
         }
         lookLater()
         return true
+    }
+
+    /**
+     * Like [start], for a native App ([page]), which tells its user itself:
+     * [outcome] hears once what came of it. [fetch] blocks off the main
+     * thread until its file is there, null when there is none to save.
+     * Answers what ends it, until the user is asked where the file goes; null
+     * when too many are under way already.
+     */
+    fun hand(origin: String, page: Page, outcome: (SavedFile) -> Unit, fetch: (File, HttpCancellation) -> File?): (() -> Unit)? {
+        val started =
+            start(origin, page) { directory -> blockingToEnd(executor, LIMIT_MILLIS) { fetch(directory, it) } }
+        if (!started) return null
+        val item = running.last()
+        item.outcome = outcome
+        return {
+            item.job?.cancel()
+            if (item in ready) drop(listOf(item))
+        }
     }
 
     private fun tell(page: Page?, hidden: Boolean, name: String?, why: String) {
@@ -238,6 +270,7 @@ class Downloads(
     }
 
     private fun discard(item: Item) {
+        item.ended(SavedFile.Cancelled)
         scope.launch(Dispatchers.IO) { item.directory.deleteRecursively() }
     }
 
@@ -271,8 +304,8 @@ class Downloads(
         val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(item.file.extension.lowercase()) ?: "application/octet-stream"
         if (screen.saveFile(item.file.name, type)) return
         saving = null
+        failed(item, text(R.string.download_no_picker))
         discard(item)
-        failed(item.file.name, text(R.string.download_no_picker))
     }
 
     /** The user picked [uri] for the file, or null for none. */
@@ -288,10 +321,14 @@ class Downloads(
         }
         scope.launch {
             val why = withContext(Dispatchers.IO) { save(item?.file, uri) }
-            if (why != null) failed(item?.file?.name, text(why))
+            if (why != null) failed(item, text(why)) else item?.ended(SavedFile.Saved)
             item?.let(::discard)
             settle()
         }
+    }
+
+    private fun failed(item: Item?, why: String) {
+        if (item?.outcome == null) failed(item?.file?.name, why) else item.ended(SavedFile.Failed(why))
     }
 
     /**

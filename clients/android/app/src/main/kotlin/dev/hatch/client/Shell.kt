@@ -129,6 +129,12 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     private var screen: ShellActivity? = null
 
+    init {
+        // What Apps held in a run that stopped goes.
+        val copies = NativeDevice.copies(app)
+        scope.launch(Dispatchers.IO) { copies.listFiles().orEmpty().forEach { it.delete() } }
+    }
+
     /** What the user downloads. */
     val downloads =
         Downloads(app, File(app.cacheDir, "downloads"), scope, network, { screen }) { name, why ->

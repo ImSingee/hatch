@@ -1,0 +1,201 @@
+package dev.hatch.client
+
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.OpenableColumns
+import android.view.View
+import android.webkit.MimeTypeMap
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import dev.hatch.app.core.DevicePick
+import dev.hatch.app.core.DeviceRefusal
+import dev.hatch.app.core.HandOff
+import dev.hatch.app.core.HttpCancellation
+import dev.hatch.shell.AcceptedFiles
+import dev.hatch.shell.AppDevice
+import dev.hatch.shell.DeviceShell
+import dev.hatch.shell.PickedFile
+import dev.hatch.shell.SavedFile
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.util.UUID
+import java.util.concurrent.CompletableFuture
+
+/**
+ * What an App's calls of `device` do on screen: the system's pickers, the
+ * browser, the clipboard, and the files it saves ([Downloads]). Its calls
+ * come off the main thread, and block.
+ */
+class NativeDevice(
+    private val context: Context,
+    /** The App's own view. */
+    private val view: View,
+    private val origin: String,
+    private val downloads: Downloads,
+    /** Shows the system's picker ([ShellActivity.pickFiles]). */
+    private val pickFiles: (Intent, (List<Uri>?) -> Unit) -> Boolean,
+    private val send: (String, Map<String, Any?>) -> Unit,
+    private val unauthorized: () -> Unit,
+) : DeviceShell, Downloads.Page {
+    private val main = Handler(Looper.getMainLooper())
+
+    /** How many of the system's screens the App waits for, each an app of its own that sends this one to the background. Main thread. */
+    private var waiting = 0
+    val isPicking: Boolean
+        get() = waiting > 0
+
+    /** Asked by [Downloads] on the main thread, and by the App's calls on others. */
+    override val isOnScreen: Boolean
+        get() = if (Looper.myLooper() == Looper.getMainLooper()) view.isOnScreen else onMain { view.isOnScreen }
+
+    override fun send(event: String, data: Map<String, Any?>) = send.invoke(event, data)
+
+    override fun unauthorized() = unauthorized.invoke()
+
+    private fun onMain(block: () -> Boolean): Boolean = HandOff.ask(main::post, MAIN_MILLIS, block)
+
+    /** Back from another app's screen, the App shows a moment later: what it does next needs that. */
+    private fun returned() {
+        val end = System.nanoTime() + RETURN_NANOS
+        while (!isOnScreen && System.nanoTime() < end) Thread.sleep(50)
+    }
+
+    override fun open(url: String): Boolean = onMain {
+        try {
+            // Android knows a scheme in small letters only.
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url).normalizeScheme()).addCategory(Intent.CATEGORY_BROWSABLE))
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        }
+    }
+
+    override fun copy(text: String) =
+        context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
+
+    override fun save(given: HttpCancellation, fetch: (File, HttpCancellation) -> File?): SavedFile {
+        val outcome = CompletableFuture<SavedFile>()
+        main.post {
+            if (given.isCancelled) return@post Unit.also { outcome.complete(SavedFile.Cancelled) }
+            waiting += 1
+            val done = { saved: SavedFile ->
+                waiting -= 1
+                outcome.complete(saved)
+                Unit
+            }
+            val drop = downloads.hand(origin, this, done, fetch)
+            if (drop == null) done(SavedFile.Failed("Too many files are on their way.")) else given.onCancel { main.post(drop) }
+        }
+        return outcome.get().also { returned() }
+    }
+
+    override fun pick(pick: DevicePick, session: HttpCancellation): List<PickedFile> {
+        val answer = CompletableFuture<List<Uri>?>()
+        val shown = onMain {
+            waiting += 1
+            pickFiles(if (pick.photos) photos(pick) else documents(pick)) {
+                waiting -= 1
+                answer.complete(it)
+            }.also { if (!it) waiting -= 1 }
+        }
+        if (!shown) throw DeviceRefusal("busy", "Another picker is open, or this device has none.")
+        // The system's picker stays; what the user picks there goes nowhere.
+        val forget = session.onCancel { answer.complete(null) }
+        val picked = answer.get().orEmpty()
+        forget()
+        if (picked.isEmpty()) return emptyList<PickedFile>().also { returned() }
+        if (picked.size > AppDevice.MAX_PICKED) throw AppDevice.tooMany()
+        val files = mutableListOf<PickedFile>()
+        try {
+            for (uri in picked) files += picked(uri, session)
+        } catch (error: Exception) {
+            files.forEach(PickedFile::release)
+            throw DeviceRefusal("failed", "A picked file cannot be read: ${error.message}")
+        }
+        returned()
+        return files
+    }
+
+    private fun documents(pick: DevicePick): Intent {
+        val types = AcceptedFiles.types(pick.types, MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
+        return Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(types.singleOrNull() ?: "*/*")
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, pick.multiple)
+            .apply { if (types.size > 1) putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray()) }
+    }
+
+    /** The photo picker, or the files where a device has none: the app needs no permission for either. */
+    private fun photos(pick: DevicePick): Intent {
+        val request = PickVisualMediaRequest(if ("video/*" in pick.types) PickVisualMedia.ImageAndVideo else PickVisualMedia.ImageOnly)
+        return if (pick.multiple) PickMultipleVisualMedia(AppDevice.MAX_PICKED).createIntent(context, request)
+        else PickVisualMedia().createIntent(context, request)
+    }
+
+    private fun picked(uri: Uri, session: HttpCancellation): PickedFile {
+        val resolver = context.contentResolver
+        val named =
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+                if (it.moveToFirst() && !it.isNull(0)) it.getString(0) else null
+            } ?: uri.lastPathSegment
+        val name = named.orEmpty().substringAfterLast('/').take(MAX_NAME).ifEmpty { "file" }
+        val type =
+            resolver.getType(uri)
+                ?: MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()).orEmpty()
+        val length = resolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: throw IOException("no file")
+        if (length >= 0) return Document(context, uri, name, type, length, null)
+        // One that is made as it is read tells its size to no one before.
+        val copy = File(copies(context), UUID.randomUUID().toString()).apply { parentFile?.mkdirs() }
+        try {
+            (resolver.openInputStream(uri) ?: throw IOException("no file")).use { from ->
+                copy.outputStream().use { to ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        if (session.isCancelled) throw IOException("The App stopped.")
+                        val count = from.read(buffer)
+                        if (count < 0) break
+                        to.write(buffer, 0, count)
+                    }
+                }
+            }
+        } catch (error: Exception) {
+            copy.delete()
+            throw error
+        }
+        return Document(context, uri, name, type, copy.length(), copy)
+    }
+
+    private class Document(
+        private val context: Context,
+        private val uri: Uri,
+        override val name: String,
+        override val type: String,
+        override val size: Long,
+        private val copy: File?,
+    ) : PickedFile {
+        override fun open(): InputStream =
+            copy?.inputStream() ?: context.contentResolver.openInputStream(uri) ?: throw IOException("no file")
+
+        override fun release() {
+            copy?.delete()
+        }
+    }
+
+    companion object {
+        /** How long a call waits for the main thread. */
+        private const val MAIN_MILLIS = 5_000L
+        private const val RETURN_NANOS = 3_000_000_000L
+        private const val MAX_NAME = 1024
+
+        /** Copies of what users picked in Apps. */
+        fun copies(context: Context) = File(context.cacheDir, "picked")
+    }
+}
