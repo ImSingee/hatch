@@ -527,13 +527,13 @@ test('follows a run again when the instance ends its stream with an error of its
   expect(app.shows('label:Send')).toBe(true);
 });
 
-/** A chat that ended its last run: a message and its reply. */
 /** Opens the chat `Seed swap`, once the list of chats has come. */
 async function openChat(app: App) {
   await app.waitFor('text:Seed swap');
   await app.press('text:Seed swap');
 }
 
+/** A chat that ended its last run: a message and its reply. */
 function quietChat(): Chat {
   return {
     id: 'c1',
