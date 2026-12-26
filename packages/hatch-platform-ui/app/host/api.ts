@@ -10,7 +10,9 @@ import type {
   AppsNavigateEvent,
   AppsOpenRequest,
   AppsOpenResponse,
+  ConsentsWithdrawRequest,
   HelloResponse,
+  HostConsent,
   HostSession,
   InstancesAddResponse,
   InstancesListResponse,
@@ -116,6 +118,14 @@ export interface HostPush {
   onOpened(listener: (event: PushOpenedEvent) => void): () => void;
 }
 
+/** What the device's user allowed the Apps (capability `consents`). */
+export interface HostConsents {
+  list(): Promise<HostConsent[]>;
+  /** Takes it back, with what the App kept on the device by it; whether the
+   * App no longer has it. */
+  withdraw(consent: ConsentsWithdrawRequest): Promise<boolean>;
+}
+
 /** `hatch:` links (capability `links`). */
 export interface HostLinks {
   /** The user opened a link to a page of this instance. One the host sent
@@ -200,9 +210,10 @@ export interface HostApi {
   sessionExpired(expired: SessionExpired): void;
   /** Opens a link outside the UI. */
   openUrl(url: string): Promise<void>;
-  /** Saves a file of the instance (its address there) to the user's
-   * Downloads folder. Settles as the download begins: the host itself
-   * says when one fails. `null` without `downloads`. */
+  /** Saves a file of the instance (its address there): to the user's
+   * Downloads folder, or on a phone where the user picks. Settles as the
+   * download begins: the host itself says when one fails. `null` without
+   * `downloads`. */
   readonly download: ((url: string) => Promise<void>) | null;
   /** The sources the attach button offers. */
   sources(): PickSource[];
@@ -240,12 +251,21 @@ export interface HostApi {
   /** Tells the host the user's theme changed on the instance;
    * `null` where the host applies no theme of the user's (no `theme`). */
   readonly themeChanged: (() => void) | null;
+  /** Tells the host of notifications the instance no longer has, whose
+   * pushes it takes off the screen; `null` without
+   * `notifications.deleted`. */
+  readonly notificationsDeleted:
+    | ((notificationIds: readonly string[]) => void)
+    | null;
   /** Hands the host the user's language; `null` without
    * `language`. */
   readonly languageChanged: ((language: string | null) => void) | null;
   /** Shows the host's open source notices; whether they opened.
    * `null` without `licenses`. */
   readonly showLicenses: (() => Promise<boolean>) | null;
+  /** What the device's user allowed the Apps here; `null` without
+   * `consents`. */
+  readonly consents: HostConsents | null;
   /** The instance picker; `null` in any engine the host did not
    * start for it (no `instances`). */
   readonly instances: HostInstances | null;

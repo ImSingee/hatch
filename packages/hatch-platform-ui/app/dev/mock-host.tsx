@@ -18,6 +18,7 @@ import {
 import type {
   AnnouncementsChangedEvent,
   AppsClosedEvent,
+  HostConsent,
   HostSession,
   LinkOpenEvent,
   PushOpenedEvent,
@@ -151,6 +152,11 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
    * device (a seed script may, with the same token), so the settings show
    * what a host whose registration has not reached the instance shows. */
   let push: PushState = { enabled: false, permission: 'prompt' };
+  /** One consent, of an App the instance does not have: the harness runs
+   * none that could ask. */
+  let consents: HostConsent[] = [
+    { appId: 'dev-harness', capability: 'alarm', at: new Date().toISOString() },
+  ];
   const pushListeners = new Set<(state: PushState) => void>();
   /** A push opened before the UI listened waits, as a host keeps an event
    * until the UI listens (`host.on`). */
@@ -267,6 +273,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
             'theme',
             'language',
             'licenses',
+            'consents',
             'instances.choose',
             'links',
             'window',
@@ -470,6 +477,9 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
     themeChanged() {
       void followTheme();
     },
+    notificationsDeleted(ids) {
+      console.info(`platform-ui dev: notifications deleted: ${ids.join(', ')}`);
+    },
     languageChanged(language) {
       console.info(`platform-ui dev: language ${language ?? 'of the device'}`);
     },
@@ -479,6 +489,20 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
       console.info('platform-ui dev: the host shows its open source notices');
       return true;
     },
+    consents: picker
+      ? null
+      : {
+          async list() {
+            return consents;
+          },
+          async withdraw({ appId, capability }) {
+            consents = consents.filter(
+              (entry) =>
+                entry.appId !== appId || entry.capability !== capability,
+            );
+            return true;
+          },
+        },
     async openUrl(url) {
       if (!(await openUrl(url)).opened) throw linkNotOpened();
     },

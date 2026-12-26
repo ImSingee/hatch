@@ -1,0 +1,155 @@
+{
+  "about": "The rule by which every shell asks the device's user before a sensitive capability is used (docs/app-native-runtime.md, \"Device consent\"). Each case starts with no consent and a new run of the App. A step is a call of the capability (default `alarm`) by a method that needs consent (`list` is one that does not), from an engine with a window unless `window` is false; `asks` is what the user answers when asked, absent when they must not be asked. `newRun` starts the App again; `withdraw` takes the consent away.",
+  "cases": [
+    {
+      "name": "a yes is kept, for the next run too",
+      "steps": [
+        {
+          "asks": "yes",
+          "expected": "allowed"
+        },
+        {
+          "expected": "allowed"
+        },
+        {
+          "newRun": true
+        },
+        {
+          "expected": "allowed"
+        }
+      ]
+    },
+    {
+      "name": "a no is not kept, and the same run does not ask again",
+      "steps": [
+        {
+          "asks": "no",
+          "expected": "refused"
+        },
+        {
+          "expected": "refused"
+        },
+        {
+          "newRun": true
+        },
+        {
+          "asks": "yes",
+          "expected": "allowed"
+        }
+      ]
+    },
+    {
+      "name": "an engine with no window never asks",
+      "steps": [
+        {
+          "window": false,
+          "expected": "notInFront"
+        },
+        {
+          "asks": "yes",
+          "expected": "allowed"
+        },
+        {
+          "newRun": true
+        },
+        {
+          "window": false,
+          "expected": "allowed"
+        }
+      ]
+    },
+    {
+      "name": "a question nobody answered may come again in the same run",
+      "steps": [
+        {
+          "asks": "unanswered",
+          "expected": "notInFront"
+        },
+        {
+          "asks": "yes",
+          "expected": "allowed"
+        }
+      ]
+    },
+    {
+      "name": "withdrawn while the App runs, it is asked again",
+      "steps": [
+        {
+          "asks": "yes",
+          "expected": "allowed"
+        },
+        {
+          "withdraw": true
+        },
+        {
+          "asks": "yes",
+          "expected": "allowed"
+        }
+      ]
+    },
+    {
+      "name": "calls that need no consent never ask",
+      "steps": [
+        {
+          "method": "list",
+          "expected": "allowed"
+        },
+        {
+          "method": "list",
+          "window": false,
+          "expected": "allowed"
+        },
+        {
+          "asks": "no",
+          "expected": "refused"
+        },
+        {
+          "method": "list",
+          "expected": "allowed"
+        }
+      ]
+    },
+    {
+      "name": "a capability that is not sensitive never asks",
+      "capability": "widget",
+      "steps": [
+        {
+          "expected": "allowed"
+        },
+        {
+          "window": false,
+          "expected": "allowed"
+        }
+      ]
+    },
+    {
+      "name": "only the sensitive param asks",
+      "capability": "media",
+      "steps": [
+        {
+          "expected": "allowed"
+        },
+        {
+          "params": {
+            "capture": ["camera"]
+          },
+          "asks": "yes",
+          "expected": "allowed"
+        },
+        {
+          "params": {
+            "capture": ["camera"]
+          },
+          "expected": "allowed"
+        },
+        {
+          "params": {
+            "capture": ["camera", "microphone"]
+          },
+          "asks": "yes",
+          "expected": "allowed"
+        }
+      ]
+    }
+  ]
+}

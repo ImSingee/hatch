@@ -51,7 +51,7 @@ final class RuntimePartsTests: XCTestCase {
 
         let probe = Probe()
         let shell = NativeAppRunner.Shell(
-            themeJSON: { probe.ran = true; return nil }, unauthorized: {}, describe: { nil }, navigate: { _, _ in })
+            themeJSON: { probe.ran = true; return nil }, unauthorized: {}, describe: { nil }, navigate: { _, _ in .unavailable })
         let runner = try NativeAppRunner(
             package: package, running: Self.running(package),
             app: AppDescription(
@@ -100,7 +100,7 @@ final class RuntimePartsTests: XCTestCase {
                 origin: XCTUnwrap(URL(string: "https://hatch.example.test")), token: "test", transport: NoNetwork(),
                 accountDirectory: directory, cacheRoot: directory, offered: HatchHost.shared.glance.offered,
                 shell: NativeAppRunner.Shell(
-                    themeJSON: { nil }, unauthorized: {}, describe: { nil }, navigate: { _, _ in }),
+                    themeJSON: { nil }, unauthorized: {}, describe: { nil }, navigate: { _, _ in .unavailable }),
                 tasks: surface == nil ? HatchHost.shared.tasks : nil)
             defer { runner.stop() }
             let answer = await runner.bridge.call("hatch.native.supports", [String: Any]())

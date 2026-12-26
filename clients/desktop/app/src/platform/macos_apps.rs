@@ -251,7 +251,17 @@ fn native(mtm: MainThreadMarker, start: NativeStart) -> Result<Shown, String> {
         channel.handle(name, move |call| {
             let name = call.name().to_owned();
             let data = call.data().clone();
-            bridge.call(&name, &data, Box::new(move |answer| call.resolve(answer)));
+            let reply = Box::new(move |answer| call.resolve(answer));
+            if name != "hatch.nav.open" {
+                return bridge.call(&name, &data, reply);
+            }
+            // Whether the user sees the App now counts, not at the last
+            // check. The surfaces are the main thread's.
+            let bridge = bridge.clone();
+            on_main(move |_| {
+                report_visible();
+                bridge.call(&name, &data, reply);
+            });
         });
     }
     let mut bundle = start
@@ -422,6 +432,19 @@ fn report_visible() {
     if let Some(host) = host.and_then(|host| host.upgrade()) {
         host.apps_visible(&visible);
     }
+}
+
+/// Whether the user can see `session`.
+fn on_screen(session: &str) -> bool {
+    #[cfg(test)]
+    if let Some(seen) = tests::SEEN.get() {
+        return seen;
+    }
+    APPS.with_borrow(|apps| {
+        apps.shows
+            .iter()
+            .any(|(id, shown)| shown == session && apps.surfaces.get(id).is_some_and(|c| seen(c)))
+    })
 }
 
 /// Whether the user can see `container`: on show, in a window that others
@@ -957,11 +980,20 @@ impl WebDelegate {
 
     /// Does what `decision` says beyond loading; whether the view loads.
     fn act(&self, decision: Decision) -> bool {
+        let ivars = self.ivars();
         match decision {
             Decision::Load => true,
             // A download is WebKit's to begin.
             Decision::Block | Decision::Download => false,
+            Decision::External(_) | Decision::Link(_)
+                if !ivars.surface.borrow().leads_away(on_screen(&ivars.session)) =>
+            {
+                false
+            }
             Decision::External(url) => {
+                #[cfg(test)]
+                tests::TOLD.with_borrow_mut(|told| told.push(url.clone()));
+                #[cfg(not(test))]
                 super::open_url(&url);
                 false
             }
@@ -1257,6 +1289,7 @@ fn web(mtm: MainThreadMarker, start: WebStart, started: Started) -> Shown {
 pub(super) mod tests {
     use super::*;
     use hatch_desktop_core::apps::web::WebHandoff;
+    use std::cell::Cell;
     use std::io::{BufRead, BufReader, Read, Write};
     use std::net::TcpListener;
     use std::time::{Duration, Instant};
@@ -1265,6 +1298,9 @@ pub(super) mod tests {
         /// What a view told the host: the page it is at, the links it left
         /// by, and its session's end.
         pub(super) static TOLD: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+        /// Whether the user sees every view, for one that is in no window;
+        /// `None`: what the surfaces say.
+        pub(super) static SEEN: Cell<Option<bool>> = const { Cell::new(None) };
     }
 
     /// An instance: the handoff, its pages, and `/hop`, which it answers
@@ -1312,32 +1348,31 @@ pub(super) mod tests {
         origin
     }
 
+    /// Runs the main thread for `seconds`; what views told meanwhile.
+    fn settle_for(seconds: f64) -> Vec<String> {
+        // SAFETY: Foundation's documented API, on the main thread.
+        unsafe {
+            let date: Retained<AnyObject> = msg_send![
+                class(c"NSDate").unwrap(),
+                dateWithTimeIntervalSinceNow: seconds
+            ];
+            let now: Retained<AnyObject> = msg_send![class(c"NSRunLoop").unwrap(), currentRunLoop];
+            let _: () = msg_send![&now, runUntilDate: &*date];
+        }
+        TOLD.take()
+    }
+
     /// Runs the main thread until `done`, then as long again as a second
     /// report would take.
     fn settle(done: impl Fn(&[String]) -> bool) -> Vec<String> {
-        let run = |seconds: f64| {
-            // SAFETY: Foundation's documented API, on the main thread.
-            unsafe {
-                let date: Retained<AnyObject> = msg_send![
-                    class(c"NSDate").unwrap(),
-                    dateWithTimeIntervalSinceNow: seconds
-                ];
-                let now: Retained<AnyObject> =
-                    msg_send![class(c"NSRunLoop").unwrap(), currentRunLoop];
-                let _: () = msg_send![&now, runUntilDate: &*date];
-            }
-        };
         let start = Instant::now();
-        while !TOLD.with_borrow(|told| done(told)) {
-            assert!(
-                start.elapsed() < Duration::from_secs(20),
-                "{:?}",
-                TOLD.take()
-            );
-            run(0.05);
+        let mut told = Vec::new();
+        while !done(&told) {
+            assert!(start.elapsed() < Duration::from_secs(20), "{told:?}");
+            told.extend(settle_for(0.05));
         }
-        run(0.5);
-        TOLD.take()
+        told.extend(settle_for(0.5));
+        told
     }
 
     /// WebKit names a page as the view's address before it is there, and a
@@ -1386,6 +1421,19 @@ pub(super) mod tests {
             let url = absolute(unsafe { msg_send![&**web, URL] });
             assert_eq!(url, format!("{origin}{page}"), "{leave}");
         };
+        // Off screen it stays where it is, and takes the user nowhere.
+        SEEN.set(Some(false));
+        for leave in [
+            "location.href = '/hop'",
+            "document.querySelector('a').click()",
+            "location.href = 'https://elsewhere.example/a'",
+        ] {
+            run_script(web, leave);
+            let told = settle_for(1.0);
+            assert!(told.iter().all(|one| one.starts_with("at ")), "{told:?}");
+        }
+        SEEN.set(Some(true));
+
         // The page the view opened with has none before it to go back to.
         leaves_from("/settings", "location.href = '/hop'");
 

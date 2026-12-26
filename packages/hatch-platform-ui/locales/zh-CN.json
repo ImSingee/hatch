@@ -118,6 +118,7 @@
     "uploadFailed": "上传失败",
     "tooLarge": "超过 25 MB",
     "attachLimit": "每条合计最多 6 张照片和文件",
+    "photosFull": "这条消息放不下了：照片合计太大",
     "photoUnusable": "无法发送这张照片",
     "folder": "不能添加文件夹",
     "unreadable": "无法读取这个文件",
@@ -279,7 +280,8 @@
       "ask": "询问用户",
       "request_env": "请求环境变量"
     },
-    "problemDismiss": "关闭这条提示"
+    "problemDismiss": "关闭这条提示",
+    "workedOnHere": "这个对话做过的 App"
   },
   "error": {
     "network": "实例没有响应。请检查网络后重试。",
@@ -291,6 +293,7 @@
     "notFound": "内容已不存在，或你无法打开它。",
     "conflict": "内容在此期间有变化，请查看后再试。",
     "outdated": "这个实例的版本太旧，不支持此功能。请先更新实例。",
+    "downloadNotStarted": "设备没有开始下载。等正在进行的下载结束后再试。",
     "linkNotOpened": "这台设备上没有应用能打开这个链接。",
     "linkBlocked": "聊天里的这个链接不能打开。",
     "redirectBlocked": "实例返回了重定向，请求不会跟随。请检查实例地址。",
@@ -351,7 +354,9 @@
       "generic": "出了点问题，请重试。"
     },
     "cancelOpening": "取消",
-    "details": "App 详情"
+    "details": "App 详情",
+    "newApp": "新建 App",
+    "reload": "重新加载"
   },
   "notifications": {
     "title": "通知",
@@ -512,6 +517,8 @@
       "registrationFailed": "实例未能注册这台设备，请重试。",
       "unavailableTitle": "这里无法使用推送",
       "unavailableDescription": "这个 App 在这台设备上无法接收推送通知。新通知仍会显示在「通知」里。",
+      "desktopTitle": "Hatch 运行时会显示通知",
+      "desktopDescription": "只要 Hatch 在运行，无论窗口是否打开，这台电脑都会显示新通知。退出 Hatch 后，新通知只会出现在「通知」里。可以在系统设置中关闭。",
       "stateFailed": "无法读取这台设备的推送设置",
       "deviceFailed": "无法从实例加载这台设备",
       "notRegistered": "此实例尚未注册这台设备。",
@@ -609,6 +616,22 @@
       "dark": "深色",
       "custom": "自定义",
       "invalid": "需要在网页上修复"
+    },
+    "permissions": {
+      "title": "App 权限",
+      "description": "你允许 App 在此设备上使用的功能。其他设备各自单独记录。",
+      "alarm": "闹钟",
+      "allowed": "%{permission} · 允许于 %{date}",
+      "unknownApp": "未知 App",
+      "withdraw": "撤回",
+      "withdrawTitle": "撤回“%{app}”的“%{permission}”权限？",
+      "withdrawAlarm": "它在此设备上设置的闹钟会全部移除，包括正在响的。它可以再次请求你允许。",
+      "withdrawOther": "它凭此权限在此设备上保存的内容会被移除。它可以再次请求你允许。",
+      "withdrawFailed": "无法撤回权限",
+      "readFailed": "无法加载权限",
+      "namesFailed": "无法加载 App 名称",
+      "emptyTitle": "还没有允许任何权限",
+      "emptyDescription": "App 首次使用闹钟等敏感功能前，会先在此设备上询问你。"
     }
   },
   "menuBar": {
@@ -647,7 +670,7 @@
     "manageFailed": "无法打开网页",
     "download": "下载",
     "downloadSource": "源代码",
-    "downloadSourceDescription": "App 的文件，保存到“下载”文件夹",
+    "downloadSourceDescription": "App 当前的文件",
     "downloadRepo": "Git 仓库",
     "downloadRepoDescription": "包含历史记录的文件",
     "downloadFailed": "无法开始下载",

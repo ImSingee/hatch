@@ -11,8 +11,15 @@
     <string name="open_on_confirm">打开</string>
     <string name="ok">确定</string>
     <string name="cancel">取消</string>
-    <string name="download_question">此处无法下载文件。要在浏览器中打开此页面吗？</string>
-    <string name="open_in_browser">在浏览器中打开</string>
+    <string name="downloading">正在下载…</string>
+    <string name="could_not_download">无法下载文件</string>
+    <string name="could_not_download_named">无法下载“%1$s”</string>
+    <string name="download_refused">实例返回了 %1$s。</string>
+    <string name="download_lost">下载中断了，请重试。</string>
+    <string name="download_not_saved">文件无法写入该位置，请换一个位置。</string>
+    <string name="download_too_many">同时下载的文件太多，请先保存或取消前面的文件。</string>
+    <string name="download_gone">文件已不在这台设备上，请重新下载。</string>
+    <string name="download_no_picker">此设备没有可用来保存文件的应用。</string>
     <string name="not_signed_in_title">未登录 %1$s</string>
     <string name="not_signed_in_message">请先在 Hatch 中登录该实例，再重新打开链接。</string>
     <string name="widget_name">App 小组件</string>
@@ -28,4 +35,18 @@
     <string name="retry">重试</string>
     <string name="live_activities">实时活动</string>
     <string name="activity_stale">%1$s · 内容已过期</string>
+    <string name="consent_alarm_title">允许“%1$s”在此手机上设置闹钟？</string>
+    <string name="consent_alarm">闹钟会在它设定的时间响铃，即使 Hatch 已关闭或手机处于静音状态。</string>
+    <string name="consent_instance">“%1$s”是 %2$s 上的 App。</string>
+    <string name="consent_yes">允许</string>
+    <string name="consent_no">不允许</string>
+    <string name="alarms">闹钟</string>
+    <string name="alarms_missed">错过的闹钟</string>
+    <string name="alarm_stop">停止</string>
+    <string name="alarm_open">打开 App</string>
+    <string name="alarm_missed">错过的闹钟：%1$s</string>
+    <string name="alarms_silent_title">闹钟无法响铃</string>
+    <string name="alarms_silent">有 App 在此手机上设置了闹钟，但系统设置不允许 Hatch 响铃。请为 Hatch 允许通知和闹钟。</string>
+    <string name="settings">设置</string>
+    <string name="not_now">以后再说</string>
 </resources>

@@ -45,6 +45,8 @@ export const HOST_CALLS = {
   pushSet: 'hatch.host.push.set',
   /** Shows the system's notification settings for the app. */
   pushOpenSettings: 'hatch.host.push.openSettings',
+  /** A post: notifications the instance no longer has. */
+  notificationsDeleted: 'hatch.host.notifications.deleted',
   /** Signs out: the host ends every App session, forgets the
    * session and sends `session.changed` with `null`. */
   sessionSignOut: 'hatch.host.session.signOut',
@@ -56,6 +58,10 @@ export const HOST_CALLS = {
   languageChanged: 'hatch.host.language.changed',
   /** Shows the notices of the software the app is built with. */
   licensesShow: 'hatch.host.licenses.show',
+  /** What the device's user allowed the Apps of this account here. */
+  consentsList: 'hatch.host.consents.list',
+  /** Takes back one of those. */
+  consentsWithdraw: 'hatch.host.consents.withdraw',
   /** In a signed-in engine: leave for the instance picker. */
   instancesChoose: 'hatch.host.instances.choose',
   /** In the picker only: the saved instances. */
@@ -151,7 +157,7 @@ export const REQUIRED_HOST_CALLS: readonly string[] = [
 /** What a host lists in `capabilities` for each group of optional calls
  * it answers. Some are a call's name after `hatch.host.` (`url.open`);
  * others name a group (`widgets`, `push`, `theme`, `language`,
- * `licenses`), whose calls each one documents. */
+ * `licenses`, `consents`), whose calls each one documents. */
 export type HostCapability =
   | 'url.open'
   | 'apps.open'
@@ -167,6 +173,9 @@ export type HostCapability =
    * `push.get`, `push.set` and `push.openSettings` and sends
    * `push.changed` and `push.opened`. */
   | 'push'
+  /** 1.14: the host takes back the pushes it shows of deleted
+   * notifications (`notifications.deleted`). */
+  | 'notifications.deleted'
   /** The host signs out when the user asks here
    * (`session.signOut`). */
   | 'session.signOut'
@@ -177,6 +186,9 @@ export type HostCapability =
   | 'language'
   /** The host shows its open source notices (`licenses.show`). */
   | 'licenses'
+  /** 1.17: the host keeps what the device's user allowed each App
+   * (`consents.list`), and takes it back (`consents.withdraw`). */
+  | 'consents'
   /** This engine is the instance picker: the host started the
    * built-in copy, signed out, to manage instances and sign in. It answers
    * `instances.list`, `add`, `remove`, `select` and `signIn.*` and sends
@@ -192,7 +204,8 @@ export type HostCapability =
    * surface (`window.changed`). */
   | 'window'
   /** 1.8: `url.open` takes the mode `download`: the host saves a file of
-   * the instance to the user's Downloads folder, with the session. */
+   * the instance with the session: to the user's Downloads folder, or on
+   * a phone where the user picks. */
   | 'downloads'
   /** The host gets announcements from the central server and sends
    * `announcements.changed`. Every engine lists it, the picker too. */
@@ -219,10 +232,12 @@ const CAPABILITIES: readonly HostCapability[] = [
   'widgets',
   'camera.capture',
   'push',
+  'notifications.deleted',
   'session.signOut',
   'theme',
   'language',
   'licenses',
+  'consents',
   'instances',
   'instances.choose',
   'links',
@@ -542,6 +557,12 @@ export type PushSetResponse =
   | PushState
   | { error: { code: PushErrorCode; message: string } };
 
+/** How many notifications one `notifications.deleted` names at most. */
+export const MAX_DELETED_NOTIFICATIONS = 100;
+
+/** `notifications.deleted`'s payload. */
+export type NotificationsDeletedPost = { notificationIds: string[] };
+
 /** `session.signOut`'s answer: whether the host signed out here
  * (whether or not the instance could be told), or why it could not. */
 export type SessionSignOutResponse =
@@ -554,6 +575,24 @@ export type LanguageChangedPost = { language: string | null };
 
 /** `licenses.show`'s answer. */
 export type LicensesShowResponse = { opened: boolean };
+
+/** What the user of this device allowed one App here: a sensitive native
+ * capability. */
+export type HostConsent = {
+  appId: string;
+  /** The capability's id (`alarm`); a later host may name one this UI does
+   * not know. */
+  capability: string;
+  /** When they last allowed it, ISO 8601; `null` when the host cannot
+   * tell. */
+  at: string | null;
+};
+
+/** `consents.withdraw`'s request. */
+export type ConsentsWithdrawRequest = { appId: string; capability: string };
+
+/** `consents.withdraw`'s answer: whether the App no longer has it. */
+export type ConsentsWithdrawResponse = { withdrawn: boolean };
 
 /** A saved instance, as `instances.list` names it. */
 export type SavedInstance = {
@@ -1269,6 +1308,40 @@ export function readLicensesShow(value: unknown): LicensesShowResponse {
   if (!record(value) || typeof value.opened !== 'boolean')
     throw invalid('licenses.show answer');
   return { opened: value.opened };
+}
+
+/** The most consents the UI reads. */
+const MAX_CONSENTS = 2000;
+
+/** Reads `consents.list`'s answer. */
+export function readConsentsList(value: unknown): HostConsent[] {
+  if (
+    !record(value) ||
+    !Array.isArray(value.consents) ||
+    value.consents.length > MAX_CONSENTS
+  )
+    throw invalid('consents.list answer');
+  return value.consents.map((entry: unknown) => {
+    if (
+      !record(entry) ||
+      !text(entry.appId, 200) ||
+      !text(entry.capability, 200)
+    )
+      throw invalid('consents.list answer');
+    const { appId, capability, at } = entry;
+    return {
+      appId,
+      capability,
+      at: text(at, 64) && !Number.isNaN(Date.parse(at)) ? at : null,
+    };
+  });
+}
+
+/** Reads `consents.withdraw`'s answer. */
+export function readConsentsWithdraw(value: unknown): ConsentsWithdrawResponse {
+  if (!record(value) || typeof value.withdrawn !== 'boolean')
+    throw invalid('consents.withdraw answer');
+  return { withdrawn: value.withdrawn };
 }
 
 /** Reads a host's `{ error: { code, message } }`, or `null` when the

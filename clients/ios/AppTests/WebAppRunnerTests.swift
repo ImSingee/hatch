@@ -84,6 +84,59 @@ final class WebAppRunnerTests: XCTestCase {
         }
     }
 
+    /// An App the user left keeps running: no link its script clicks takes
+    /// them out of what they do, until they see it again.
+    func testAnAppOffScreenTakesTheUserNowhere() async throws {
+        let instance = try await LoopbackInstance(answering: Self.page, with: 200, body: "<p>Notes")
+        defer { instance.close() }
+        var left: [String] = []
+        let runner = try runner(
+            on: instance, opening: Self.page, scope: .app(target: Self.page),
+            openOutside: { left.append($0.absoluteString) }, openLink: { left.append($0.absoluteString) })
+        defer { runner.stop() }
+        try await runner.start()
+        let web = try XCTUnwrap(runner.view as? WKWebView)
+        let window = try XCTUnwrap(web.window)
+        let surface = UIView(frame: window.bounds)
+        window.addSubview(surface)
+        defer { surface.removeFromSuperview() }
+        surface.addSubview(web)
+        func click(_ to: String) async throws {
+            try await web.evaluateJavaScript(
+                "{ const a = document.createElement('a'); a.href = '\(to)'; document.body.append(a); a.click() } true")
+        }
+        let links = ["hatch:agent", "/settings", "https://elsewhere.example/a"]
+        surface.isHidden = true
+        for link in links { try await click(link) }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(left, [])
+
+        surface.isHidden = false
+        for link in links {
+            let before = left.count
+            try await click(link)
+            try await waitUntil { left.count > before }
+        }
+        XCTAssertEqual(left, ["hatch:agent", "hatch:/settings", "https://elsewhere.example/a"])
+        XCTAssertEqual(web.url?.path, Self.page.hasSuffix("/") ? String(Self.page.dropLast()) : Self.page)
+    }
+
+    /// A swipe from the edge goes back through the App's own pages, and never
+    /// to the sign-in's.
+    func testGoesBackThroughTheAppsPagesOnly() async throws {
+        let instance = try await LoopbackInstance(answering: Self.page, with: 200, body: "<p>Notes")
+        defer { instance.close() }
+        let runner = try runner(on: instance, opening: Self.page, scope: .app(target: Self.page))
+        defer { runner.stop() }
+        try await runner.start()
+        let web = try XCTUnwrap(runner.view as? WKWebView)
+        XCTAssertTrue(web.allowsBackForwardNavigationGestures)
+        XCTAssertFalse(web.canGoBack)
+        try await web.evaluateJavaScript("history.pushState(null, '', '#two'); true")
+        try await waitUntil { web.canGoBack }
+        XCTAssertEqual(web.backForwardList.backList.map(\.url.absoluteString), [instance.origin + Self.page])
+    }
+
     /// A page that does not come in time ends the open.
     func testAnOpenEndsAtItsLimit() async throws {
         let instance = try await LoopbackInstance(answering: Self.page, with: 200, body: "<p>Late")
@@ -241,10 +294,11 @@ final class WebAppRunnerTests: XCTestCase {
 
     /// A view for the page at `path`, in the app's window. The app's own limit
     /// is too short for CI's Simulator.
-    private func runner(
+    func runner(
         on instance: LoopbackInstance, opening path: String, scope: WebSurface.Scope,
         startLimit: TimeInterval = patience, end: @escaping (String) -> Void = { _ in },
-        openLink: @escaping (URL) -> Void = { _ in }
+        openOutside: @escaping (URL) -> Void = { _ in }, openLink: @escaping (URL) -> Void = { _ in },
+        downloads: Downloads? = nil
     ) throws -> WebAppRunner {
         let origin = instance.origin
         let handoff = try XCTUnwrap(
@@ -254,7 +308,8 @@ final class WebAppRunnerTests: XCTestCase {
                 completionUrl: origin + WebHandoff.completionPath))
         let runner = WebAppRunner(
             origin: origin, handoff: handoff, scope: scope, page: origin + path, end: end,
-            openOutside: { _ in }, openLink: openLink, startLimit: startLimit)
+            openOutside: openOutside, openLink: openLink,
+            downloads: downloads ?? DownloadsTests.downloads(), startLimit: startLimit)
         let window = try XCTUnwrap(
             UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.windows.first }.first)
         runner.view.frame = window.bounds
@@ -266,18 +321,29 @@ final class WebAppRunnerTests: XCTestCase {
 /// An instance on loopback that takes the sign-in and has one more page, and
 /// `/hop`, which leads to an App's screen. A page answered with 303 leads to
 /// the address in its body.
-private final class LoopbackInstance: @unchecked Sendable {
+final class LoopbackInstance: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "loopback-instance")
     private let page: (path: String, status: Int, body: String)
     private var paths: [String] = []
+    private var heads: [String] = []
+    /// More it answers: the head's own lines and the body, by path.
+    private let files: [String: (head: String, body: String)]
+    /// Paths it answers only once `release` runs.
+    private var slow: Set<String> = []
+    private var waiting: [() -> Void] = []
 
     var origin: String { "http://127.0.0.1:\(listener.port!.rawValue)" }
     /// The paths it was asked for.
     var asked: [String] { queue.sync { paths } }
+    /// The heads of those requests.
+    var requests: [String] { queue.sync { heads } }
 
-    init(answering path: String, with status: Int, body: String) async throws {
+    init(
+        answering path: String, with status: Int, body: String, files: [String: (head: String, body: String)] = [:]
+    ) async throws {
         page = (path, status, body)
+        self.files = files
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
         listener = try NWListener(using: parameters)
@@ -296,6 +362,14 @@ private final class LoopbackInstance: @unchecked Sendable {
     }
 
     func close() { listener.cancel() }
+    func hold(_ path: String) { _ = queue.sync { slow.insert(path) } }
+    func release() {
+        queue.sync {
+            slow = []
+            waiting.forEach { $0() }
+            waiting = []
+        }
+    }
 
     private func serve(_ connection: NWConnection) {
         connection.start(queue: queue)
@@ -319,12 +393,23 @@ private final class LoopbackInstance: @unchecked Sendable {
             }
             let path = lines[0].split(separator: " ").dropFirst().first.map(String.init) ?? ""
             self.paths.append(path)
-            connection.send(
-                content: Data(self.answer(path).utf8), completion: .contentProcessed { _ in connection.cancel() })
+            self.heads.append(lines.joined(separator: "\n"))
+            let answer = {
+                connection.send(
+                    content: Data(self.answer(path, lines).utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+            if self.slow.contains(path) { self.waiting.append(answer) } else { answer() }
         }
     }
 
-    private func answer(_ path: String) -> String {
+    private func answer(_ path: String, _ head: [String]) -> String {
+        // As the instance: its cookie counts there only for a request of its own pages.
+        if path.contains("/hook"), !head.contains(where: { $0.lowercased() == "sec-fetch-site: same-origin" }) {
+            return "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        }
+        if let file = files[path] {
+            return "HTTP/1.1 \(file.head)\r\nContent-Length: \(file.body.utf8.count)\r\nConnection: close\r\n\r\n\(file.body)"
+        }
         let (status, location, body): (Int, String, String) =
             switch path {
             case WebHandoff.consumePath: (303, "Location: \(WebHandoff.completionPath)\r\n", "")

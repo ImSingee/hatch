@@ -78,6 +78,17 @@ impl Acting {
         rx.recv_timeout(Duration::from_secs(20)).unwrap()
     }
 
+    /// The answer to its App asking for the App `notes` to open.
+    fn leads(start: &NativeStart) -> Value {
+        let (tx, rx) = mpsc::channel();
+        start.bridge.call(
+            "hatch.nav.open",
+            &json!({ "slug": "notes" }),
+            Box::new(move |answer| tx.send(answer).unwrap()),
+        );
+        rx.recv_timeout(Duration::from_secs(20)).unwrap()
+    }
+
     fn stopped(&self, session: &str) -> bool {
         let stopped = self.fx.runner.stopped.lock().unwrap();
         stopped.iter().any(|one| one == session)
@@ -123,6 +134,8 @@ fn an_app_that_is_not_open_acts_in_an_engine_nobody_sees() {
         assert_eq!(host.len(), catalog::HOST_CALLS.len() + 1);
         assert!(host.contains(&json!(catalog::ACTION_DONE)));
         assert!(start.calls.contains(&catalog::ACTION_DONE));
+        // The user pressed an action, and stays where they are.
+        assert_eq!(Acting::leads(&start)["code"], "not_in_front");
         // It takes no App's place.
         assert!(it.fx.places(&["water".into()]).is_empty());
 

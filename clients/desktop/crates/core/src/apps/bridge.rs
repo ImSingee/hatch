@@ -532,6 +532,16 @@ pub fn parse_events(text: &str) -> Vec<Value> {
     found
 }
 
+/// What `hatch.nav.open` came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Navigated {
+    Opened,
+    /// The user does not see the App that asked.
+    NotInFront,
+    /// Its session ended.
+    Ended,
+}
+
 /// What the bridge asks of the session around it.
 pub trait BridgeShell: Send + Sync {
     /// The signed-in user's theme, `None` when it could not be read.
@@ -540,9 +550,8 @@ pub trait BridgeShell: Send + Sync {
     fn unauthorized(&self);
     /// The Data API says the deployment is no longer live (HTTP 409).
     fn deployment_stale(&self);
-    /// The App asked to open the App `slug` at `route`; `false` when its
-    /// session ended.
-    fn navigate(&self, slug: &str, route: &str) -> bool;
+    /// The App asked to open the App `slug` at `route`.
+    fn navigate(&self, slug: &str, route: &str) -> Navigated;
     /// What the session's widget says of itself.
     fn report(&self, report: WidgetReport);
     /// The App finished the action `request_id` of its menu bar item;
@@ -606,10 +615,14 @@ impl Bridge {
                 }));
             }
             Ok(Planned::Navigate { slug, route }) => {
-                reply(if self.shell.navigate(&slug, &route) {
-                    json!({ "ok": true })
-                } else {
-                    Refusal::new("unavailable", "The App's session ended.").envelope()
+                reply(match self.shell.navigate(&slug, &route) {
+                    Navigated::Opened => json!({ "ok": true }),
+                    Navigated::NotInFront => {
+                        Refusal::new("not_in_front", "The App is not on screen.").envelope()
+                    }
+                    Navigated::Ended => {
+                        Refusal::new("unavailable", "The App's session ended.").envelope()
+                    }
                 });
             }
             Ok(Planned::Report(report)) => {
@@ -872,8 +885,8 @@ mod tests {
             fn theme(&self, _: Box<dyn FnOnce(Option<Value>) + Send>) {}
             fn unauthorized(&self) {}
             fn deployment_stale(&self) {}
-            fn navigate(&self, _: &str, _: &str) -> bool {
-                false
+            fn navigate(&self, _: &str, _: &str) -> Navigated {
+                Navigated::Ended
             }
             fn report(&self, _: WidgetReport) {}
             fn action_done(&self, _: &str, _: bool) -> bool {

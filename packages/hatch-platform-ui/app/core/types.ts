@@ -117,6 +117,8 @@ export type RetryState = {
 export type SessionDetail = {
   id: string;
   title: string;
+  /** The Apps it built or changed. */
+  appIds: string[];
   providerId: string | null;
   modelId: string | null;
   /** The level its last message ran with; `null` before one did, and from an
@@ -383,6 +385,7 @@ export function readSessionDetail(value: unknown): SessionDetail {
   return {
     id: id(session.id, 'chat id'),
     title: typeof session.title === 'string' ? session.title : '',
+    appIds: list(session.appIds, 'chat Apps').map((item) => id(item, 'App id')),
     providerId: optionalText(session.providerId, 'provider'),
     modelId: optionalText(session.modelId, 'model'),
     thinkingLevel: readThinkingLevel(session.thinkingLevel),
