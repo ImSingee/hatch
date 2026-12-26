@@ -102,8 +102,8 @@ if (!headless) mount(() => <App />);
   `value` goes to the next step of the shortcut as text (JSON unless it is a
   string, at most 64 KiB); without it that step gets `say`. A `value` alone is
   not shown or read out, so return `say` for an answer the user waits for.
-- Throw an `ActionError` with a sentence for the user. Any other error only
-  tells them that the App could not do it.
+- Throw an `ActionError` with a sentence for the user, at most 300 characters
+  too. Any other error only tells them that the App could not do it.
 - A handler has 25 seconds and may run while the user has the App open: do not
   navigate or show a dialog or a toast.
 - The user may run an action again after one that took too long, so an action

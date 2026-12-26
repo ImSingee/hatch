@@ -156,7 +156,8 @@ their fields and the ids of what the user picked: none of them may change.
   signs in, and as the user opens the choice, which waits up to 3 s for it.
   What a run reads goes into it. A read that fails changes nothing.
 - **Open App** asks the instance where the App is, as its address may be another
-  App's by now. After 3 s without an answer it goes to the one it knows.
+  App's by now. After 3 s without an answer it goes to the one it knows; for
+  an App it does not know yet it waits 10 s.
 - **An id that is on no list still stands** in its shortcut, and the run says
   what is wrong with it. Signing in to the same instance again makes it work.
 - **The result** of the step is text. `say` is the dialog that is shown and
