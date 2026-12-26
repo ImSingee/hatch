@@ -231,13 +231,17 @@ export function createSelecting(
     if (event.button !== 0 || event.ctrlKey) return;
     const shown = rows.shown();
     const [row] = shown.values();
-    const target = event.target as Element | null;
+    // What was pressed may have left the page since: the UI came first.
+    const path = event.composedPath();
     // A menu or a dialog over the messages is not in their list.
+    const inside = path.slice(0, row ? path.indexOf(listOf(row)) + 1 : 0);
     const at =
-      row &&
-      target &&
-      listOf(row).contains(target) &&
-      !target.closest('button, a, input, textarea, [role="button"]')
+      inside.length &&
+      !inside.some((target) =>
+        (target as Element).matches?.(
+          'button, a, input, textarea, [role="button"]',
+        ),
+      )
         ? endAt(rows, shown, event.clientX, event.clientY)
         : null;
     if (event.shiftKey && anchor && at) focus = at;

@@ -323,6 +323,23 @@ test('a press the UI takes, as on its scroll bar, leaves the selection', async (
   expect(copied()).toContain(TEXTS.m14);
 });
 
+test('a press counts though the UI draws the message anew for it', async () => {
+  // As a reply that streams does.
+  list.addEventListener(
+    'pointerdown',
+    ({ target }) => {
+      const pressed = target as HTMLElement;
+      pressed.replaceWith(pressed.cloneNode(true));
+    },
+    { once: true },
+  );
+  mouse('pointerdown', 'm11');
+  mouse('pointermove', 'm12', 'end');
+  mouse('pointerup', 'm12', 'end');
+  await frame();
+  expect(copied()).toBe(`${TEXTS.m11}\n\n${TEXTS.m12}`);
+});
+
 test('a menu over a field leaves its caret, one over the chat offers Copy', async () => {
   mouse('pointerdown', 'm11');
   mouse('pointermove', 'm13', 'end');
