@@ -4,15 +4,16 @@
 //! The same events say when the user's theme changed, and the Apps' items in
 //! the menu bar.
 
-use super::{Checks, EngineId, FIRST_RETRY, Host, LONGEST_RETRY, Role, Shell, State, menu_bar};
+use super::{Checks, EngineId, FIRST_RETRY, Host, LONGEST_RETRY, Role, Shell, State, Tell, menu_bar};
 use crate::contract::{MAX_URL, OPENABLE_SCHEMES};
 use crate::instance::StatusError;
 use crate::links::{self, Link};
 use crate::notices::{
-    Changes, EventLines, Followed, LISTED, Reader, Tag, Withdraw, changes_menu_bar, changes_theme,
-    read_position,
+    Changes, EventLines, Followed, LISTED, Reader, Tag, ThemeChange, Withdraw, changes_menu_bar,
+    changes_theme, read_position,
 };
 use crate::store::Session;
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::time::Instant;
@@ -167,8 +168,15 @@ impl<S: Shell> Host<S> {
                         let soon = heard + bar_settle;
                         bar_due = Some(bar_due.map_or(soon, |due| due.min(soon)));
                     }
-                    if new.iter().any(|event| changes_theme(event, &session.user.id)) {
-                        self.refresh_theme();
+                    let mut themes: HashSet<_> = new
+                        .iter()
+                        .filter_map(|event| changes_theme(event, &session.user.id))
+                        .collect();
+                    if themes.contains(&ThemeChange::All) {
+                        themes.retain(|change| *change == ThemeChange::All);
+                    }
+                    for change in &themes {
+                        self.refresh_themes(change, Tell::IfChanged);
                     }
                     if due.is_none() && !changes.is_empty() {
                         due = Some(heard + settle);

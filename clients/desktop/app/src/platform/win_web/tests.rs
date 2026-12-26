@@ -677,7 +677,8 @@ fn a_page_is_dark_on_a_dark_ground() {
         let _desk = Desk::new();
         let ground = |color: &str| {
             let theme = json!({ "cssVars": { "light": { "background": color } } });
-            show_ground(Ground::of(&theme));
+            let ground = Ground::of(&theme);
+            show_ground(ground, ground);
         };
         let dark = |app: &WebApp| script(app, "matchMedia('(prefers-color-scheme: dark)').matches");
         ground("#101820");

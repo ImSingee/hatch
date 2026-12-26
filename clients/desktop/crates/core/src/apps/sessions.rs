@@ -31,6 +31,7 @@ use super::{
     AppDescription, OpenFailure, OpenRequest, Runtime, WidgetOpen, WidgetUnits, catalog, data,
     nsh_app_id,
 };
+use crate::ground::Ground;
 use crate::instance::Instances;
 use crate::pages::{self, Place};
 
@@ -103,6 +104,8 @@ pub struct NativeStart {
     pub cache: PathBuf,
     pub heap_bytes: usize,
     pub bridge: Arc<Bridge>,
+    /// What it is drawn on until it draws.
+    pub ground: Ground,
 }
 
 /// A web session to start: a view of its own, signed in with `handoff` and
@@ -137,6 +140,9 @@ pub trait Runner: Send + Sync + 'static {
     fn attach(&self, session: &str, view_id: &str, reply: Box<dyn FnOnce(bool) + Send>);
     /// Sends a native session's engine an event.
     fn send(&self, session: &str, name: &str, data: Value);
+    /// A native session is drawn on another ground: what the system draws in
+    /// it goes dark or light with it.
+    fn set_ground(&self, session: &str, ground: Ground);
     /// Calls `done` once every start and stop asked for before it has
     /// finished: a stopped engine has written back what it saved. A runner
     /// whose stops finish before they return calls it at once.
@@ -149,8 +155,13 @@ pub trait Runner: Send + Sync + 'static {
 pub trait AccountEvents: Send + Sync + 'static {
     /// The host ended `session` (`apps.closed`).
     fn closed(&self, session: &str, reason: Ended);
-    /// The signed-in user's theme.
-    fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>);
+    /// The App `app_id` is about to start, and will ask for its theme.
+    fn theme_ahead(&self, app_id: &str);
+    /// The ground of the App's theme, or of a card in it for a widget, as far
+    /// as it is known.
+    fn ground(&self, app_id: &str, widget: bool) -> Ground;
+    /// The App's theme for the signed-in user.
+    fn theme(&self, app_id: &str, reply: Box<dyn FnOnce(Option<Value>) + Send>);
     /// A call was refused the session: it may have ended.
     fn unauthorized(&self);
     /// `session`'s App asked to open the App `slug` (`apps.navigate`).
@@ -240,6 +251,14 @@ impl Runs {
 
     fn is_widget(&self) -> bool {
         matches!(self, Self::Widget { .. })
+    }
+
+    /// The App it is of; none for a page of the instance.
+    fn app_id(&self) -> Option<&str> {
+        match self {
+            Self::App(app_id) | Self::Widget { app_id, .. } | Self::Action(app_id) => Some(app_id),
+            Self::Page { .. } => None,
+        }
     }
 }
 
@@ -556,6 +575,7 @@ impl AppSessions {
                 "The platform UI shows a web App's widget itself.",
             )),
             Runtime::Native => {
+                self.events.theme_ahead(&app.app_id);
                 let opened = self.package(&app).await?;
                 let purpose = match widget {
                     None => Purpose::App {
@@ -694,6 +714,7 @@ impl AppSessions {
             cache: self.account.cache.clone(),
             heap_bytes,
             bridge,
+            ground: self.events.ground(&live.app_id, widget),
         };
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.runner.start_native(
@@ -1087,16 +1108,27 @@ impl AppSessions {
         self.wake.notify_one();
     }
 
-    /// The user's theme changed: the native sessions hear it.
-    pub fn theme_changed(&self, theme: &Value) {
+    /// The Apps with a native session: each is drawn in a theme.
+    pub fn native_apps(&self) -> HashSet<String> {
+        let state = self.state();
+        let natives = state.running.values();
+        natives
+            .filter(|r| r.runtime == Runtime::Native)
+            .filter_map(|r| r.runs.app_id().map(str::to_owned))
+            .collect()
+    }
+
+    /// The theme of the App `app_id` changed: its native sessions hear it.
+    pub fn theme_changed(&self, app_id: &str, theme: &Value, ground: Ground) {
         let natives: Vec<String> = self
             .state()
             .running
             .iter()
-            .filter(|(_, r)| r.runtime == Runtime::Native)
+            .filter(|(_, r)| r.runtime == Runtime::Native && r.runs.app_id() == Some(app_id))
             .map(|(id, _)| id.clone())
             .collect();
         for session in natives {
+            self.runner.set_ground(&session, ground);
             self.runner
                 .send(&session, THEME_EVENT, json!({ "theme": theme }));
         }
@@ -1224,7 +1256,7 @@ impl SessionShell {
 impl BridgeShell for SessionShell {
     fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
         match self.sessions.upgrade() {
-            Some(sessions) => sessions.events.theme(reply),
+            Some(sessions) => sessions.events.theme(&self.app_id, reply),
             None => reply(None),
         }
     }
@@ -1345,6 +1377,7 @@ mod tests {
         fn attach(&self, _: &str, _: &str, reply: Box<dyn FnOnce(bool) + Send>) {
             reply(true);
         }
+        fn set_ground(&self, _: &str, _: Ground) {}
         fn send(&self, session: &str, name: &str, data: Value) {
             let mut sent = self.sent.lock().unwrap();
             sent.push((session.to_owned(), name.to_owned(), data));
@@ -1363,7 +1396,11 @@ mod tests {
             let mut closed = self.closed.lock().unwrap();
             closed.push((session.to_owned(), reason));
         }
-        fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
+        fn theme_ahead(&self, _: &str) {}
+        fn ground(&self, _: &str, _: bool) -> Ground {
+            Ground::default()
+        }
+        fn theme(&self, _: &str, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
             reply(None);
         }
         fn unauthorized(&self) {
