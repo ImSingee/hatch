@@ -10,6 +10,7 @@ import type {
   AppsNavigateEvent,
   AppsOpenRequest,
   AppsOpenResponse,
+  AppsRouteEvent,
   ConsentsWithdrawRequest,
   HelloResponse,
   HostConsent,
@@ -88,6 +89,9 @@ export interface HostApps {
   onClosed(listener: (event: AppsClosedEvent) => void): () => void;
   /** An App session asked to open an App (1.2; a host may never send it). */
   onNavigate(listener: (event: AppsNavigateEvent) => void): () => void;
+  /** An App session is at another route, and `open` takes one that runs to
+   * the route it names; `null` where the host does neither (`apps.route`). */
+  onRoute: ((listener: (event: AppsRouteEvent) => void) => () => void) | null;
   /** The view a session attaches to (`apps.attach`): the host's
    * `HatchAppSurface` component, or the dev harness's stand-in. */
   Surface: (props: { viewId: string; onLayout: () => void }) => JSX.Element;
@@ -95,6 +99,8 @@ export interface HostApps {
 
 /** Desk widgets the host runs as App sessions (capability `widgets`). */
 export interface HostWidgets {
+  /** Also those of the `web` runtime (capability `widgets.web`). */
+  readonly web: boolean;
   /** The card now spans `units`. */
   units(sessionId: string, units: WidgetUnits): void;
   /** Asks the widget to refresh; `refreshed` answers `requestId`. */

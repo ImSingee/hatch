@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 20** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 21** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -220,7 +220,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 20 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 21 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -256,11 +256,17 @@ The instance and the signed-in user. Request: `null`. Answer:
 {
   origin: string; // https://host[:port], no path (see below)
   // A Better Auth session token, sent as Authorization: Bearer;
-  // printable ASCII, at most 8 KiB.
-  token: string;
+  // printable ASCII, at most 8 KiB. `null` (minor 21) in a page of the
+  // instance, where the browser sends the session's cookie.
+  token: string | null;
   user: { id: string; name: string; email: string | null };
 } | null // null while signed out
 ```
+
+With `token: null` the UI sends its requests without an `Authorization`
+header and with the browser's cookies for its own origin
+(`credentials: 'same-origin'`), so only a host whose page is of the
+instance's origin may answer it.
 
 The UI keeps the token in memory only, never in storage. It sends no
 request while signed out. It writes the origin as the URL standard writes
@@ -278,13 +284,14 @@ development builds, and all refuse `http://` on a LAN address. Any other
 #### `hatch.host.session.expired` (post)
 
 A request of the UI was refused the token (HTTP 401). Payload:
-`{ origin: string; token: string }`, the refused pair, posted once for the
+`{ origin: string; token: string | null }`, the refused pair, posted once for the
 requests that fail together, and again when the token is refused later.
 `origin` is the normalized origin (see `session.get`), which may be
 spelled differently from the one the host sent: a host matches the post by
 `token`, the session's own secret, and compares origins only after
 normalizing its own the same way (for example Rust's `url` crate,
-`Url::origin().ascii_serialization()`).
+`Url::origin().ascii_serialization()`). With `token: null` the pair names no
+session: the host asks who is signed in now.
 
 **Only the instance ends a session.** A 401 alone does not: an App's backend
 may answer Connect's `unauthenticated` for a reason of its own, which the
@@ -575,7 +582,7 @@ The dev harness (`app/dev/mock-host.tsx`) opens an App's page on the
 instance in the browser and answers an `external` session per App, with a
 new id for every session it starts. Its `apps.attach` takes only widget
 sessions, which it draws as stand-ins that start, take units and refresh
-(`widgets`). It sends `apps.closed` only when it signs out (`signed_out`,
+(`widgets`). It lists neither `widgets.web` nor `apps.route`. It sends `apps.closed` only when it signs out (`signed_out`,
 for every App and widget session), and never `apps.navigate`: the NSH tests
 (`app/apps.test.tsx`, `app/desk.test.tsx`) play those.
 
@@ -889,6 +896,12 @@ phone's; up to 100 rows). The UI asks only a host that lists `widgets`
 (and `apps.attach`), and expects `presentation: 'embedded'`: it closes a
 session answered `external` and shows the widget as not shown here.
 
+A host that lists `widgets.web` (minor 21) runs the `web` widgets the same
+way: their `widget` also names the dashboard, `dashboardId`, as the instance's
+page of one widget (`/mobile/widget/<dashboard>/<placement>`) needs both. A
+page host lists it, since a web view inside a page could not be signed in
+apart from it.
+
 The host starts the App's package with `host.params.surface` set to the
 surface and `host.params.units` to the units
 (`docs/app-native-runtime.md`, Widgets), and:
@@ -935,14 +948,24 @@ section at that route. **An App that runs already** is only shown, where it
 is and with what the user typed, when the request names no route or the one
 its session was opened at; one that runs in a window of its own is then
 opened again so the host brings that window to the front, as **Show again**
-does. Another route closes the session and opens the App again there, as the
-contract has no call to move a running session to a route. The same holds
+does. Another route closes the session and opens the App again there, except
+on a host that lists `apps.route` (below), whose `apps.open` takes the running
+session there, with what the user typed in it. The same holds
 for an App that is still opening. If an opening fails, **Try again** opens
 the App at its home. An App that is not in the list, or has nothing live in
 it, is looked for once more in a new one before the UI says so. A pinned
 App and a notification's link to an App open the same way.
 
-`web` widgets need no host support. The UI shows each in an NSH
+**Where an App is** (capability `apps.route`, minor 21). The host sends the
+event `apps.route` `{ sessionId, route }` whenever the session's App goes to
+another route of its own, by a press, a script or the browser's Back: a `web`
+App's `location.hash` without the `#`, a `native` App's address after its `#`.
+`''` is the App's home, or a route longer than a link may be (2,048
+characters). It sends none for a widget's session, nor when `apps.open` took
+the session to a route, which the UI knows. In a page the UI writes the route
+into the address (`docs/web-ui.md`).
+
+Without `widgets.web`, `web` widgets need no host support. The UI shows each in an NSH
 `WebView` of its own in the card, signed in with a handoff
 (`AuthService.CreateHandoff`): the view loads a page on the instance's
 origin that POSTs the ticket in a form (never in an address, with a
@@ -2030,6 +2053,7 @@ per-instance storage to clear on a removal.
 | `hatch.host.session.changed`       | The `session.get` answer: a new token for the same user keeps the screens; another user of the same instance rebuilds them; `null` signs out. Never another instance (see "One instance per engine").          |
 | `hatch.host.apps.closed`           | `{ sessionId: string; reason: string }`: a session ended. `reason` is `closed`, `crashed`, `evicted` (the host stopped it to run another) or `signed_out`; the UI reads a reason it does not know as `closed`. |
 | `hatch.host.apps.navigate`         | `{ sessionId: string; slug: string; route: string }`: an App session asked to open the App `slug` at `route` (`hatch.nav.open`).                                                                               |
+| `hatch.host.apps.route`            | `{ sessionId: string; route: string }`: the session's App is at another route of its own (capability `apps.route`).                                                                                            |
 | `hatch.host.widgets.started`       | `{ sessionId: string }`: the widget's entry module ran.                                                                                                                                                        |
 | `hatch.host.widgets.refreshable`   | `{ sessionId: string; supported: boolean }`: the widget said whether it refreshes.                                                                                                                             |
 | `hatch.host.widgets.refreshed`     | `{ sessionId: string; requestId: string; ok: boolean }`: the widget finished the refresh `requestId`.                                                                                                          |
@@ -2853,9 +2877,9 @@ answers after sign-in: it keeps no copy of the user's language itself. A user
 cannot go back to following the device once they picked a language, as
 on the Web: the instance has no call to clear it.
 
-A link to another page of a running App starts the App again, and what the
-user typed in it is lost. Moving inside the running App instead, as the Expo
-app did, needs a call of its own that every host serves.
+A link to another page of a running App starts the App again on the native
+hosts, and what the user typed in it is lost: only the page host moves inside
+the running App (`apps.route`), as the Expo app did.
 
 Not in this slice:
 

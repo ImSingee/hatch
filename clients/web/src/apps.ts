@@ -19,6 +19,7 @@ import {
   type AppsOpenResponse,
   type PageOpenRequest,
 } from '../../../packages/hatch-platform-ui/app/host/contract';
+import { MAX_DEEP_LINK_FRAGMENT } from '../../../packages/hatch-platform-ui/app/core/shared/deep-link.gen';
 import type { AppLink, AppReports, SurfaceTheme } from './links/link';
 import { linkPage } from './links/page';
 import { isPlayerPage, linkPlayer } from './links/player';
@@ -26,16 +27,11 @@ import { linkWidget, widgetPage } from './links/widget';
 import type { NativeComponentView } from './player';
 import { listenForPresses } from './press';
 
-/** `apps.open` for a `web` widget names its dashboard, whose page runs it. */
-export type OpenRequest = Omit<AppsOpenRequest, 'widget'> & {
-  widget?: { instanceId: string; units: WidgetUnits; dashboardId?: string };
-};
-
 type AppSession = {
   id: string;
   /** What `apps.open` finds a running session by. */
   key: string;
-  request: OpenRequest;
+  request: AppsOpenRequest;
   frame: HTMLIFrameElement;
   /** The document in the frame the link belongs to. */
   document: Document | null;
@@ -64,7 +60,7 @@ export const APP_START_MS = 60_000;
 const SLUG = /^[A-Za-z0-9_-]{1,191}$/;
 
 export type Apps = {
-  open(request: OpenRequest | PageOpenRequest): Promise<AppsOpenResponse>;
+  open(request: AppsOpenRequest | PageOpenRequest): Promise<AppsOpenResponse>;
   attach(sessionId: string, viewId: string): Promise<AppsAttachResponse>;
   close(sessionId: string): void;
   /** Ends every session: the user signed out. */
@@ -226,7 +222,13 @@ export function createApps(options: {
       );
     return {
       route(route) {
+        if (route === session.route) return;
         session.route = route;
+        // The App reopens where it was all the same: only a link has a limit.
+        if (!session.request.widget)
+          say(HOST_EVENTS.appsRoute, {
+            route: route.length > MAX_DEEP_LINK_FRAGMENT ? '' : route,
+          });
       },
       title(title) {
         session.title = title;
@@ -333,7 +335,7 @@ export function createApps(options: {
       session.settle({ sessionId: session.id, presentation: 'embedded' });
   };
 
-  const address = (request: OpenRequest): string | null => {
+  const address = (request: AppsOpenRequest): string | null => {
     const app = `/app/${encodeURIComponent(request.slug)}/embed/`;
     const { widget } = request;
     if (!widget) return app;
@@ -344,7 +346,7 @@ export function createApps(options: {
       : null;
   };
 
-  const start = (key: string, request: OpenRequest, src: string) => {
+  const start = (key: string, request: AppsOpenRequest, src: string) => {
     const id = `web-${run}-${(count += 1)}`;
     const frame = document.createElement('iframe');
     frame.title = request.name;

@@ -49,7 +49,7 @@ const DELETED_ASKS = 2;
 const TOKEN_POLL_MS = 2_000;
 
 /** Where an answer was given, as the instance records it. */
-export type AnswerVia = 'mobile' | 'desktop';
+export type AnswerVia = 'mobile' | 'desktop' | 'web';
 
 /**
  * The stream after a reload, newest first: each notification once, where it

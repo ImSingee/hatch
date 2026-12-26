@@ -58,11 +58,7 @@ import { useLastSelectedModel } from './model-preference';
 import { useModelOptions } from './model-options';
 import { ModelPicker } from './model-picker';
 import { SessionHeader } from './session-header';
-import {
-  resolveEffectiveModel,
-  splitModelValue,
-  type ModelChoice,
-} from './model-value';
+import { resolveEffectiveModel, type ModelChoice } from './model-value';
 import { StreamingBubble } from './streaming-bubble';
 import {
   type ChatMessage,
@@ -84,6 +80,7 @@ import {
 } from './work-process';
 import classes from './chat.module.css';
 import { displaySessionTitle } from './session-title';
+import { splitModelValue } from '../../../packages/hatch-platform-ui/app/core/remembered-model';
 
 /**
  * Collapse choices are kept per run and phase: a reply reopened after it

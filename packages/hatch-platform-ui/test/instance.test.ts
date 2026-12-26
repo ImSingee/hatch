@@ -40,8 +40,8 @@ function stalled(
 function instance(
   answer: (signal: AbortSignal) => Response | Promise<Response>,
   options: {
-    token?: () => string;
-    onUnauthenticated?: (token: string) => void;
+    token?: () => string | null;
+    onUnauthenticated?: (token: string | null) => void;
   } = {},
 ) {
   const seen: {
@@ -197,7 +197,7 @@ describe('instance requests', () => {
 
   it('reports the token the refused request carried', async () => {
     let token = 'old';
-    const refused: string[] = [];
+    const refused: (string | null)[] = [];
     const { client, seen } = instance(
       async () => {
         // The host replaces the token while the request is out.
@@ -215,6 +215,27 @@ describe('instance requests', () => {
     });
     expect(seen[0]?.authorization).toBe('Bearer old');
     expect(refused).toEqual(['old']);
+  });
+
+  it('leaves the session to the browser in a page of the instance', async () => {
+    const refused: (string | null)[] = [];
+    const { client, seen } = instance(
+      () =>
+        new Response(JSON.stringify({ code: 'unauthenticated' }), {
+          status: 401,
+          headers: { 'content-type': 'application/json' },
+        }),
+      { token: () => null, onUnauthenticated: (token) => refused.push(token) },
+    );
+    await expect(client.listSessions({ limit: 30 })).rejects.toMatchObject({
+      code: 'unauthenticated',
+    });
+    expect(seen[0]).toMatchObject({
+      authorization: null,
+      credentials: 'same-origin',
+      redirect: 'error',
+    });
+    expect(refused).toEqual([null]);
   });
 
   it('tells a deleted run from a broken stream', async () => {

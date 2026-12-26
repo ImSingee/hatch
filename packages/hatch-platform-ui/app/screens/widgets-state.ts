@@ -1,5 +1,5 @@
 /**
- * The Desk's native widgets: one App session per placement on a
+ * The Desk's widgets that the host runs: one App session per placement on a
  * `widget:<id>` surface, apart from the Apps screen's
  * sessions. The screen says which placements should run (`sync`): those
  * of the dashboard on show while the Desk is on screen, none otherwise, so
@@ -43,7 +43,12 @@ export const WIDGET_START_TIMEOUT_MS = 30_000;
 export const WIDGET_REFRESH_TIMEOUT_MS = 30_000;
 
 /** A placement the Desk wants running, at its grid units. */
-export type WantedWidget = { widget: DeskWidget; units: WidgetUnits };
+export type WantedWidget = {
+  widget: DeskWidget;
+  units: WidgetUnits;
+  /** The dashboard it is placed on. */
+  dashboardId: string;
+};
 
 /** What a native widget's card shows. */
 export type WidgetView =
@@ -174,7 +179,11 @@ export function createWidgets(host: {
     const attempt = ++attempts;
     sessions.set(opening(untracked(sessions), placement, attempt));
     ended.set(withoutKey(untracked(ended), placement));
-    const request = widgetOpenRequest(want.widget, want.units);
+    const request = widgetOpenRequest(
+      want.widget,
+      want.units,
+      want.dashboardId,
+    );
     const current = () =>
       !disposed && openingUnder(untracked(sessions), placement, attempt);
     /** Closes of sessions the answer named that no one holds: part of
@@ -313,6 +322,11 @@ export function createWidgets(host: {
 
   return {
     supported,
+    /** Whether the widget is the host's to run; another shows in a web view,
+     * or says why it does not. */
+    runs: (widget: DeskWidget) =>
+      widget.runtime === 'native' ||
+      (widget.runtime === 'web' && supported && hostWidgets!.web),
     sessions,
     started,
     refreshable,

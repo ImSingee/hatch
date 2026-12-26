@@ -73,7 +73,10 @@ function wanted(
   ...entries: [DeskWidget, WidgetUnits][]
 ): Map<string, WantedWidget> {
   return new Map(
-    entries.map(([widget, units]) => [widget.id, { widget, units }]),
+    entries.map(([widget, units]) => [
+      widget.id,
+      { widget, units, dashboardId: 'd1' },
+    ]),
   );
 }
 
@@ -121,9 +124,11 @@ function widgetHost() {
       return () => undefined;
     },
     onNavigate: () => () => undefined,
+    onRoute: null,
     Surface: () => null,
   };
   const widgets: HostWidgets = {
+    web: false,
     units(sessionId, units) {
       unitPosts.push([sessionId, units]);
     },

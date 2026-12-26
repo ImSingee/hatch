@@ -59,10 +59,14 @@ export function appStatusText(status: string): string {
   }
 }
 
+/** The App whose details show: by its id, or by its slug from a link, as
+ * `GetApp` takes either. */
+export type DetailsTarget = { appId: string; slug: string };
+
 export function AppDetails(props: {
   ctx: Ctx;
-  /** The App's id, or its slug from a link: `GetApp` takes either. */
   appId: string;
+  slug: string;
   /** Opens the App, where the screen that pushed this page opens Apps. */
   onOpen: (app: AppSummary) => void;
 }) {
@@ -70,10 +74,9 @@ export function AppDetails(props: {
   const controller = new AbortController();
   cleanup(() => controller.abort());
   const app = signal<AppSummary | null>(null);
-  ctx.showsAt(() => {
-    const slug = app()?.slug;
-    return slug ? `/app/${encodeURIComponent(slug)}/manage` : null;
-  });
+  ctx.showsAt(
+    () => `/app/${encodeURIComponent(app()?.slug ?? props.slug)}/manage`,
+  );
   const failed = signal<unknown>(null);
   /** The pinned Apps' ids. The page may be asked for by slug (a link):
    * it compares the id the App answered with. */

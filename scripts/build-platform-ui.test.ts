@@ -4,7 +4,7 @@
  * a grant added there reaches the package input the instance signs, in
  * whatever form `nsh publish` writes it, and makes a new build.
  */
-import { promises as fs } from 'node:fs';
+import { appendFileSync, promises as fs, readdirSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
@@ -46,6 +46,23 @@ vi.mock('../packages/hatch-platform-ui/scripts/prepare.ts', async (load) => {
       ...actual.platformUiCapabilities(),
       ...grant.extra,
     }),
+  };
+});
+
+/** Spoils the styles nsh packages for browsers. */
+const styles = vi.hoisted(() => ({ added: '' }));
+vi.mock('./platform-ui-sources.ts', async (load) => {
+  const actual = await load<typeof import('./platform-ui-sources.ts')>();
+  return {
+    ...actual,
+    nsh(args: string[], cwd: string, cache: string) {
+      actual.nsh(args, cwd, cache);
+      if (args[0] !== 'package' || !styles.added) return;
+      const site = args[args.indexOf('--out') + 1];
+      for (const file of readdirSync(site, { recursive: true }))
+        if (String(file).endsWith('.css'))
+          appendFileSync(path.join(site, String(file)), styles.added);
+    },
   };
 });
 
@@ -108,5 +125,25 @@ describe.skipIf(!packageToolsAvailable())('the platform UI build', () => {
       await expect(fs.stat(path.join(dir, name))).rejects.toThrow('ENOENT');
     }
     grant.declaredExtra = {};
+  }, 600_000);
+
+  it('leaves the package before it when the one for browsers fails', async () => {
+    const dir = path.join(await work, 'kept');
+    const out = path.join(dir, 'platform-ui');
+    await fs.mkdir(path.join(out, 'web'), { recursive: true });
+    await fs.writeFile(path.join(out, 'web/index.html'), 'before');
+    // Relative to the page once its styles lie in it: another file.
+    for (const added of ['a{background:url(b.png)}', '@import "b.css";']) {
+      styles.added = added;
+      await expect(buildPlatformUi(out)).rejects.toThrow(
+        'A style of the page loads something else.',
+      );
+    }
+    styles.added = '';
+    expect(await fs.readdir(dir)).toEqual(['platform-ui']);
+    expect(await fs.readdir(out)).toEqual(['web']);
+    expect(await fs.readFile(path.join(out, 'web/index.html'), 'utf8')).toBe(
+      'before',
+    );
   }, 600_000);
 });

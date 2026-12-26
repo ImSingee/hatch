@@ -12,6 +12,7 @@ import {
   heldApps,
   holderOf,
   hostEnded,
+  movedTo,
   needsOpen,
   openFailed,
   opened,
@@ -199,9 +200,12 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
   void refresh();
   const timer = setInterval(() => void refresh(), REFRESH_MS);
   // Before any open: a session may end as soon as it starts.
-  const unlisten =
-    hostApps?.onClosed((event) => end(event.sessionId, event.reason)) ??
-    (() => undefined);
+  const unlisten = [
+    hostApps?.onClosed((event) => end(event.sessionId, event.reason)),
+    hostApps?.onRoute?.((event) =>
+      sessions.set(movedTo(untracked(sessions), event.sessionId, event.route)),
+    ),
+  ];
 
   return {
     hostApps,
@@ -277,8 +281,12 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
      * host shows it on its own. Nothing is asked, and an answer changes
      * nothing but is closed, once the App no longer runs that session
      * (closed, ended) or the screen went; `null` then, also when signing
-     * out cut the request off. */
-    async showAgain(app: AppSummary): Promise<AppsOpenResponse | null> {
+     * out cut the request off. A host that says where its Apps are
+     * (`onRoute`) also takes it to `route`. */
+    async showAgain(
+      app: AppSummary,
+      route = '',
+    ): Promise<AppsOpenResponse | null> {
       const current = sessionOf(untracked(sessions), app.id);
       if (!hostApps || current?.kind !== 'running' || showing.has(app.id))
         return null;
@@ -296,9 +304,12 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
         try {
           await earlier;
           if (cancelled() || !still()) return null;
-          const request = await requestFor(app);
+          const request = await requestFor(app, route);
           if (cancelled() || !still()) return null;
           if ('error' in request) return request;
+          // Ahead of the host's word: what shows is on its way there.
+          if (route)
+            sessions.set(movedTo(untracked(sessions), sessionId, route));
           const answer = await hostApps.open(request);
           if (disposed) {
             if (!('error' in answer)) cleanup(answer.sessionId);
@@ -315,7 +326,12 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
             answer,
             shown.since,
           );
-          sessions.set(next.state);
+          // Another session in its place opened at `route` as well.
+          sessions.set(
+            'error' in answer || answer.sessionId === sessionId
+              ? next.state
+              : movedTo(next.state, answer.sessionId, route),
+          );
           if (next.close) cleanup(next.close);
           const adopted =
             shown.since === 'replaced' &&
@@ -408,7 +424,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
       disposed = true;
       iconReader.dispose();
       clearInterval(timer);
-      unlisten();
+      for (const stop of unlisten) stop?.();
       for (const sessionId of runningSessions(untracked(sessions)))
         void hostApps?.close(sessionId).catch(() => undefined);
     },

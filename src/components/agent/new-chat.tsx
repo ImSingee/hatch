@@ -21,10 +21,11 @@ import { Composer, type ComposerSubmit } from './composer';
 import { useLastSelectedModel } from './model-preference';
 import { ModelPicker } from './model-picker';
 import { useModelOptions } from './model-options';
-import { resolveEffectiveModel, splitModelValue } from './model-value';
+import { resolveEffectiveModel } from './model-value';
 import { createEmptyAgentSession } from './new-chat-api';
 import { startAgentRunRequest } from './use-agent-stream';
 import classes from './chat.module.css';
+import { splitModelValue } from '../../../packages/hatch-platform-ui/app/core/remembered-model';
 
 const EXAMPLE_PROMPTS: {
   text: PlainTranslationKey;

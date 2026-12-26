@@ -103,6 +103,7 @@ export function Agent(props: {
   const shown = onScreen();
   ctx.showsAt(() => {
     const id = openId();
+    if (seeking() !== null || (id === null && unread())) return undefined;
     return id === null ? null : `/agent/${encodeURIComponent(id)}`;
   });
   let readLoaded = false;
@@ -195,6 +196,8 @@ export function Agent(props: {
    * list, with the chat open before closed; so does a page that fails,
    * once. Any chat the user opens or starts meanwhile ends the search. */
   const seeking = signal<string | null>(null);
+  /** It was not found, but the list could not be read: a reload may. */
+  const unread = signal(false);
   /** Shows a chat, or none. */
   const show = (id: string | null) => {
     // Leaving a chat marks what it showed as read.
@@ -205,6 +208,7 @@ export function Agent(props: {
   /** The user's pick, which wins over a link still looking for its chat. */
   const select = (id: string | null) => {
     seeking.set(null);
+    unread.set(false);
     show(id);
   };
 
@@ -221,6 +225,7 @@ export function Agent(props: {
       askedFrom = null;
       search += 1;
       reread.set('no');
+      unread.set(false);
       seeking.set(request.chatId);
       // The Agent's own page, or a chat to start: the list, with no chat
       // open over it. What is typed would go to that one.
@@ -250,6 +255,7 @@ export function Agent(props: {
         });
       } else {
         // Not on any page: the list, not the chat open before.
+        unread.set(loadFailed() !== null);
         seeking.set(null);
         show(null);
       }

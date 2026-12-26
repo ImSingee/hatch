@@ -5,6 +5,8 @@
     "incompatibleDescription": "This version of the app cannot show this screen. Update the app, then open it again.",
     "hostErrorTitle": "Could not start",
     "hostErrorDescription": "The app did not answer. Close it and open it again.",
+    "hostErrorPageDescription": "This page did not get ready. Check the connection, then try again.",
+    "openClassic": "Open the classic version",
     "signedOutTitle": "Signed out",
     "signedOutDescription": "Sign in to your Hatch instance in the app to see your chats.",
     "retry": "Try again",

@@ -6,6 +6,7 @@ import {
   type AppsOpenResponse,
   readAppsAttach,
   readAppsClosed,
+  readAppsRoute,
   readHello,
   readSession,
   readSessionSignOut,
@@ -155,6 +156,8 @@ test('answers the calls its capabilities promise and refuses the rest', () => {
     downloads: [HOST_CALLS.urlOpen],
     language: [HOST_CALLS.languageChanged],
     links: [],
+    'apps.route': [],
+    'widgets.web': [HOST_CALLS.widgetsUnits],
     theme: ['hatch.theme.get', HOST_CALLS.themeChanged],
     widgets: [HOST_CALLS.widgetsUnits, HOST_CALLS.widgetsRefresh],
   };
@@ -411,6 +414,40 @@ const reloading = () =>
     onRefused: () => undefined,
     keepsFrames: false,
   });
+
+test("says where an App went, also with the browser's Back", async () => {
+  const sessionId = await open(app('plain', { route: 'start' }));
+  const win = frameOf('plain')!.contentWindow!;
+  // WebKit's Navigation API says nothing of Back in a frame.
+  win.navigation?.addEventListener(
+    'currententrychange',
+    (event) => {
+      if ((event as { navigationType?: string }).navigationType === 'traverse')
+        event.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
+  const said = () => events(HOST_EVENTS.appsRoute).map(readAppsRoute);
+  win.history.pushState(null, '', '#notes/1?a=b c');
+  await vi.waitFor(() =>
+    expect(said()).toEqual([{ sessionId, route: 'notes/1?a=b%20c' }]),
+  );
+  win.history.back();
+  await vi.waitFor(() =>
+    expect(said().at(-1)).toEqual({ sessionId, route: 'start' }),
+  );
+  // Longer than a link may be: the App stays there, and no link names it.
+  win.location.hash = 'a'.repeat(3000);
+  await vi.waitFor(() =>
+    expect(said().at(-1)).toEqual({ sessionId, route: '' }),
+  );
+  // Taken to a route by the UI, it says nothing the UI does not know.
+  const before = said().length;
+  expect(await open(app('plain', { route: 'notes/2' }))).toBe(sessionId);
+  await vi.waitFor(() => expect(win.location.hash).toBe('#notes/2'));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(said()).toHaveLength(before);
+});
 
 test('a browser that reloads moved frames goes on at the same route', async () => {
   const apps = reloading();

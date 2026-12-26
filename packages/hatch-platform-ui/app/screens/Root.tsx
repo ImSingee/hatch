@@ -51,10 +51,12 @@ import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
 import type { HostApi } from '../host/api';
+import { browser } from '../host/browser';
 import { HostContractError } from '../host/contract';
 import type { HostAnnouncement, HostFold, HostSession } from '../host/contract';
 import { BelowAnnouncements } from './Announcements';
 import { createAddress } from './address';
+import { pageAddress } from './page-address';
 import { Agent } from './Agent';
 import type { ChatRequest } from './Agent';
 import { Apps, appActions } from './Apps';
@@ -74,7 +76,7 @@ import { createNotifications } from './notifications-state';
 import { createPages } from './pages-state';
 import { WebPage } from './WebPage';
 import { createMentionApps } from './mentions-state';
-import { createModels, pickedModelKey } from './models-state';
+import { browserPick, createModels, devicePick } from './models-state';
 
 type State =
   | { kind: 'connecting' }
@@ -88,11 +90,15 @@ const REPORT_AGAIN_MS = 10_000;
 /** `report`, once for the requests that fail together with one token. A
  * token refused again later is reported again: the host may have kept the
  * session, because the refusal was not the instance's. */
-function reportTogether(report: (token: string) => void) {
-  let reported: { token: string; at: number } | null = null;
-  return (token: string) => {
+function reportTogether(report: (token: string | null) => void) {
+  let reported: { token: string | null; at: number } | null = null;
+  return (token: string | null) => {
     const now = Date.now();
-    if (reported?.token === token && now - reported.at < REPORT_AGAIN_MS)
+    if (
+      reported &&
+      reported.token === token &&
+      now - reported.at < REPORT_AGAIN_MS
+    )
       return;
     reported = { token, at: now };
     report(token);
@@ -136,9 +142,9 @@ const SECTION_PATHS: Record<string, string> = {
 function Signed(props: {
   host: HostApi;
   session: NonNullable<HostSession>;
-  token: () => string;
+  token: () => string | null;
   /** The host's `session.expired`, once per token. */
-  expired: (token: string) => void;
+  expired: (token: string | null) => void;
   /** The window's width, and the fold across it. */
   width: () => number;
   fold: () => PaneFold | null;
@@ -163,6 +169,8 @@ function Signed(props: {
   const pages = createPages(host, instance);
   cleanup(pages.dispose);
   const address = createAddress();
+  /** The page's own address, in a browser. */
+  const page = pageAddress(session.origin);
   const ctx: Ctx = {
     host,
     instance,
@@ -173,7 +181,9 @@ function Signed(props: {
     token: props.token,
     models: createModels(
       instance,
-      pickedModelKey(session.origin, session.user.id),
+      browser
+        ? browserPick(browser)
+        : devicePick(session.origin, session.user.id),
     ),
     mentionApps: createMentionApps(instance),
   };
@@ -181,7 +191,7 @@ function Signed(props: {
   // Answers record where they were given.
   const notifications = createNotifications(
     ctx,
-    platform.desktop ? 'desktop' : 'mobile',
+    page ? 'web' : platform.desktop ? 'desktop' : 'mobile',
     () => void apps.made()?.state.refresh(),
   );
   // The user's language on every client; the device's until it is read.
@@ -201,14 +211,14 @@ function Signed(props: {
   cleanup(
     notifications.follow({
       // Picked on another device, or on a page over the sections: the host
-      // draws what lies around it. The desktop host follows it by itself.
-      onThemeChanged: platform.desktop
-        ? undefined
-        : () => host.themeChanged?.(),
+      // draws what lies around it. The desktop app follows it by itself.
+      onThemeChanged:
+        platform.desktop && !page ? undefined : () => host.themeChanged?.(),
     }),
   );
   cleanup(notifications.dispose);
-  // The Desk first, as on the Web and in the Mobile app.
+  // The Desk first, as on the Web and in the Mobile app, unless the page's
+  // address names something else (`start`, below).
   const section = signal('desk');
   /** Orders every App request and link: a screen that takes two at once
    * (Apps, made after both) knows which came last. */
@@ -247,62 +257,79 @@ function Signed(props: {
     at: number;
   } | null>(null);
   const appDetails = signal<{ appId: string | null; at: number } | null>(null);
-  if (host.links)
-    cleanup(
-      host.links.onOpen((event) => {
-        const target = linkTarget(event.path, session.origin);
-        const at = ++asks.last;
-        // A web page gives way to the screen, or the page, a link names.
-        if (target) pages.leave();
-        switch (target?.kind) {
-          case undefined:
-            console.warn('platform-ui: a link names no page this UI opens');
-            return;
-          case 'desk':
-            dashboardOpening.set({
-              dashboardId: target.dashboardId ?? null,
-              at,
-            });
-            section.set('desk');
-            return;
-          case 'apps':
-            appDetails.set({ appId: null, at });
-            section.set('apps');
-            return;
-          case 'app':
-            openApp({ appId: null, slug: target.slug, route: target.route });
-            return;
-          case 'appDetails':
-            appDetails.set({ appId: target.slug, at });
-            section.set('apps');
-            return;
-          case 'agent':
-            chatOpening.set({ chatId: target.chatId ?? null, at });
-            section.set('agent');
-            return;
-          case 'notifications':
-            pushOpened.set({ notificationId: target.notificationId ?? null });
-            section.set('notifications');
-            return;
-          case 'me':
-            section.set('me');
-            return;
-          case 'url':
-            pages.openUrl(target.url).catch((error: unknown) => {
-              console.warn(
-                `platform-ui: a link did not open: ${String(error)}`,
-              );
-            });
-            return;
-        }
-      }),
-    );
+  const openLink = (path: string) => {
+    const target = linkTarget(path, session.origin);
+    const at = ++asks.last;
+    // A web page gives way to the screen, or the page, a link names.
+    if (target) pages.leave();
+    switch (target?.kind) {
+      case undefined:
+        console.warn('platform-ui: a link names no page this UI opens');
+        return;
+      case 'desk':
+        dashboardOpening.set({
+          dashboardId: target.dashboardId ?? null,
+          at,
+        });
+        section.set('desk');
+        return;
+      case 'apps':
+        appDetails.set({ appId: null, at });
+        section.set('apps');
+        return;
+      case 'app':
+        openApp({ appId: null, slug: target.slug, route: target.route });
+        return;
+      case 'appDetails':
+        appDetails.set({ appId: target.slug, at });
+        section.set('apps');
+        return;
+      case 'agent':
+        chatOpening.set({ chatId: target.chatId ?? null, at });
+        section.set('agent');
+        return;
+      case 'notifications':
+        pushOpened.set({ notificationId: target.notificationId ?? null });
+        section.set('notifications');
+        return;
+      case 'me':
+        section.set('me');
+        return;
+      case 'url':
+        pages.openUrl(target.url).catch((error: unknown) => {
+          console.warn(`platform-ui: a link did not open: ${String(error)}`);
+        });
+        return;
+    }
+  };
+  if (host.links) cleanup(host.links.onOpen((event) => openLink(event.path)));
+  /** The path of the section or of the page in it on screen; `undefined`
+   * while something is still asked to show. */
+  const shown = () => {
+    if (chatOpening() || dashboardOpening() || appDetails() || pushOpened())
+      return undefined;
+    const path = address.shown();
+    return path === null ? SECTION_PATHS[section()] : path;
+  };
   /** The web page of what is on screen. */
   const here = () =>
-    untracked(pages.page) === null
-      ? session.origin +
-        (address.current() ?? SECTION_PATHS[untracked(section)])
-      : pages.address();
+    untracked(() =>
+      pages.page() === null
+        ? session.origin + (shown() ?? SECTION_PATHS[section()])
+        : pages.address(),
+    );
+  if (page) {
+    const show = (path: string) => {
+      // Settings is the React UI's when the page loads; an entry this page
+      // made for it is Me.
+      if (/^\/settings(?:\/|$)/.test(path)) section.set('me');
+      else openLink(path);
+    };
+    // Before the sections are made: only the one the address names starts.
+    show(page.first);
+    page.follow(shown, show);
+  }
+  const start = untracked(section);
   if (host.commands)
     cleanup(
       host.commands.onCommand(({ command }) => {
@@ -423,6 +450,7 @@ function Signed(props: {
           <AppShell
             title={t('app.name')}
             value={section()}
+            defaultValue={page ? start : undefined}
             onChange={(id) => section.set(id)}
             sections={[
               {
@@ -797,9 +825,19 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
                   description={
                     state().kind === 'incompatible'
                       ? t('app.incompatibleDescription')
-                      : t('app.hostErrorDescription')
+                      : browser
+                        ? t('app.hostErrorPageDescription')
+                        : t('app.hostErrorDescription')
                   }
                   action={{ label: t('app.retry'), onPress: connect }}
+                  secondaryAction={
+                    browser
+                      ? {
+                          label: t('app.openClassic'),
+                          onPress: browser.openClassic,
+                        }
+                      : undefined
+                  }
                 />
               </Page>
             </If>

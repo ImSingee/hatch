@@ -87,11 +87,12 @@ import type {
 
 export type InstanceOptions = {
   origin: string;
-  /** The current token: the host may replace it while the UI runs. */
-  token: () => string;
+  /** The current token: the host may replace it while the UI runs. `null`:
+   * the browser sends the session's cookie. */
+  token: () => string | null;
   /** The instance refused `token`, the one the request carried (the host
    * may have replaced it meanwhile). */
-  onUnauthenticated?: (token: string) => void;
+  onUnauthenticated?: (token: string | null) => void;
   /** Defaults to the global `fetch`. */
   fetch?: typeof fetch;
 };
@@ -183,9 +184,9 @@ function pathId(id: string): string {
 
 export class Instance {
   readonly origin: string;
-  private readonly token: () => string;
+  private readonly token: () => string | null;
   private readonly fetcher: typeof fetch;
-  private readonly onUnauthenticated?: (token: string) => void;
+  private readonly onUnauthenticated?: (token: string | null) => void;
 
   constructor(options: InstanceOptions) {
     this.origin = options.origin;
@@ -242,12 +243,12 @@ export class Instance {
           signal: controller.signal,
           headers: {
             ...(init.headers as Record<string, string> | undefined),
-            authorization: `Bearer ${token}`,
+            ...(token === null ? {} : { authorization: `Bearer ${token}` }),
           },
-          // The token goes to the instance only: never through a redirect,
-          // a cookie or a cache.
+          // The session goes to the instance only: never through a redirect
+          // or a cache, and either as the token or as the cookie.
           redirect: 'error',
-          credentials: 'omit',
+          credentials: token === null ? 'same-origin' : 'omit',
           cache: 'no-store',
         });
       } catch (error) {
@@ -1065,7 +1066,11 @@ export class Instance {
    */
   async respondToNotification(
     id: string,
-    answer: { round: number; answers: ReplyAnswers; via: 'mobile' | 'desktop' },
+    answer: {
+      round: number;
+      answers: ReplyAnswers;
+      via: 'mobile' | 'desktop' | 'web';
+    },
     signal?: AbortSignal,
   ): Promise<NotificationAnswer | null> {
     const result = await this.rpc(

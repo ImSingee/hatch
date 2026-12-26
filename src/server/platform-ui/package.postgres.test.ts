@@ -182,7 +182,7 @@ describe.skipIf(!adminUrl || !packageToolsAvailable())(
       for (const [label, out] of Object.entries(builds)) {
         vi.stubEnv('HATCH_BUILD_COMMIT', label.toLowerCase().repeat(40));
         vi.stubEnv('HATCH_BUILD_COMMIT_TIME', '2026-12-08T00:00:00Z');
-        await buildPlatformUi(out);
+        await buildPlatformUi(out, { web: false });
       }
       vi.stubEnv('HATCH_BUILD_COMMIT', '');
       vi.stubEnv('HATCH_BUILD_COMMIT_TIME', '');

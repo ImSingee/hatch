@@ -59,6 +59,8 @@ object HostContract {
             Capability.AppsAttach,
             Capability.AppsClose,
             Capability.Widgets,
+            Capability.WidgetsWeb,
+            Capability.AppsRoute,
             Capability.Push,
             Capability.NotificationsDeleted,
             Capability.Theme,
@@ -87,6 +89,10 @@ enum class Capability(val wire: String) {
     AppsAttach("apps.attach"),
     AppsClose("apps.close"),
     Widgets("widgets"),
+    /** 1.21: `widgets` includes those of the `web` runtime. The UI shows them in web views here. */
+    WidgetsWeb("widgets.web"),
+    /** 1.21: the host says where in an App a session is. This one does not. */
+    AppsRoute("apps.route"),
     CameraCapture("camera.capture"),
     Push("push"),
     /** 1.14: the host takes the pushes of deleted notifications off the screen. This one shows none yet. */

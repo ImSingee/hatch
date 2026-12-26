@@ -57,6 +57,9 @@ async function bundle(entry: string): Promise<string> {
  * (`src/server/web-ui.ts`). */
 function inline(tag: 'script' | 'style', text: string): string {
   if (text.includes(`</${tag}`)) throw new Error(`A ${tag} ends itself.`);
+  // An address in a style's own file is relative to that file, not the page.
+  if (tag === 'style' && /url\(|@import/i.test(text))
+    throw new Error('A style of the page loads something else.');
   return `<${tag}>${text}</${tag}>`;
 }
 

@@ -16,6 +16,7 @@ import type {
   AppsClosedEvent,
   AppsClosedReason,
   AppsOpenResponse,
+  AppsRouteEvent,
 } from '../app/host/contract';
 import { UiError } from '../app/core/errors';
 import { createApps } from '../app/screens/apps-state';
@@ -85,6 +86,8 @@ const settle = () => new Promise((done) => setTimeout(done, 0));
  * test queued a held answer, and an instance that lists `listed()`. */
 function screen(listed: () => AppSummary[] = () => [SEEDS]) {
   const opens: string[] = [];
+  /** The route each open named. */
+  const routes: string[] = [];
   const closes: string[] = [];
   const openAnswers: Promise<AppsOpenResponse>[] = [];
   const closeAnswers: Promise<void>[] = [];
@@ -94,9 +97,11 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
   const readAnswers: Promise<AppSummary>[] = [];
   let sessions = 0;
   let ends: (event: AppsClosedEvent) => void = () => undefined;
+  let moves: (event: AppsRouteEvent) => void = () => undefined;
   const apps: HostApps = {
     open(request) {
       opens.push(request.appId);
+      if ('route' in request) routes.push(request.route);
       return (
         openAnswers.shift() ??
         Promise.resolve({
@@ -116,6 +121,10 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
       return () => undefined;
     },
     onNavigate: () => () => undefined,
+    onRoute(listener) {
+      moves = listener;
+      return () => undefined;
+    },
     Surface: () => null,
   };
   const ctx = {
@@ -142,12 +151,15 @@ function screen(listed: () => AppSummary[] = () => [SEEDS]) {
   return {
     state,
     opens,
+    routes,
     closes,
     reads,
     readAnswers,
     openAnswers,
     closeAnswers,
     end,
+    /** The App went to `route` (`apps.route`). */
+    move: (sessionId: string, route: string) => moves({ sessionId, route }),
   };
 }
 
@@ -183,6 +195,22 @@ describe('the Apps screen and its host', () => {
     await settle();
     expect(opens).toEqual(['a1', 'a1']);
     expect(state.sessions().a1).toMatchObject({ kind: 'running' });
+  });
+
+  it('follows an App from page to page, and takes one that runs to another', async () => {
+    const { state, opens, routes, closes, move } = opened();
+    state.open(SEEDS, 'beds/3');
+    await settle();
+    move('s1', 'beds/4');
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/4' });
+    // At once: the address names it before the App says so.
+    const shown = state.showAgain(SEEDS, 'beds/5');
+    await settle();
+    expect(state.sessions().a1).toMatchObject({ route: 'beds/5' });
+    await shown;
+    expect(opens).toEqual(['a1', 'a1']);
+    expect(routes).toEqual(['beds/3', 'beds/5']);
+    expect(closes).toEqual(['s1']);
   });
 
   it('asks the host to show an App again once at a time', async () => {

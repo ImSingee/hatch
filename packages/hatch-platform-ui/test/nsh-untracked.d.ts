@@ -10,6 +10,17 @@ declare module 'nsh' {
   export function computed<T>(read: () => T): () => T;
   export function effect(run: () => void): void;
   export function batch(run: () => void): void;
+  /** What `screens/page-address.ts` and `host/browser.ts` use. */
+  export function cleanup(run: (() => void) | undefined): void;
+  export const platform: { os: string; desktop: boolean };
+  export const UrlScheme: {
+    url(): string | null;
+    setUrl(url: string, options?: { history: 'push' | 'replace' }): void;
+    on(
+      event: 'change' | 'open',
+      listener: (moved: { url: string }) => void,
+    ): () => void;
+  };
   /** The app's language (`screens/context.ts`). */
   export function locale(): string;
   /** The app's key-value storage (`models-state.ts`; `dev-harness.test.ts`

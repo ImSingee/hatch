@@ -5,6 +5,8 @@
     "incompatibleDescription": "当前版本的应用无法显示此页面。请更新应用后重新打开。",
     "hostErrorTitle": "无法启动",
     "hostErrorDescription": "应用没有响应。请关闭后重新打开。",
+    "hostErrorPageDescription": "页面没有准备好。请检查网络后重试。",
+    "openClassic": "打开经典版",
     "signedOutTitle": "已退出登录",
     "signedOutDescription": "在应用中登录你的 Hatch 实例后即可查看对话。",
     "retry": "重试",

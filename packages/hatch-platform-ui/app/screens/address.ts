@@ -1,37 +1,40 @@
 /**
- * Which page of the instance's web shows what is on screen here, for "Open
- * in Browser" in the app's menu.
+ * Which page of the instance's web shows what is on screen here: for "Open
+ * in Browser" in the app's menu, and in a browser page its own address
+ * (`page-address.ts`).
  */
-import { cleanup, untracked } from 'nsh';
+import { cleanup, signal, untracked } from 'nsh';
 import { onScreen } from '@hatch/ui';
+import type { Ctx, ScreenPath } from './ctx';
 
 export type Address = {
-  /** The calling screen's path on the instance; `null` while it has none of
-   * its own. Call it while the screen is made. */
-  showsAt: (path: () => string | null) => void;
-  /** The path of the screen that shows, `null` for none. */
-  current: () => string | null;
+  /** The calling screen's path on the instance. Call it while the screen is
+   * made. */
+  showsAt: Ctx['showsAt'];
+  /** The path of the screen that shows; a computation that reads it follows
+   * it. */
+  shown: () => ScreenPath;
 };
 
 export function createAddress(): Address {
-  const screens = new Set<{
-    active: () => boolean;
-    path: () => string | null;
-  }>();
+  const screens = signal<
+    readonly { active: () => boolean; path: () => ScreenPath }[]
+  >([]);
   return {
     showsAt(path) {
       const screen = { active: onScreen(), path };
-      screens.add(screen);
-      cleanup(() => void screens.delete(screen));
+      screens.set([...untracked(screens), screen]);
+      cleanup(() =>
+        screens.set(untracked(screens).filter((one) => one !== screen)),
+      );
     },
-    current: () =>
-      untracked(() => {
-        // What is inside a screen comes after it.
-        for (const screen of [...screens].reverse()) {
-          const path = screen.active() ? screen.path() : null;
-          if (path !== null) return path;
-        }
-        return null;
-      }),
+    shown() {
+      // What is inside a screen comes after it.
+      for (const screen of [...screens()].reverse()) {
+        const path = screen.active() ? screen.path() : null;
+        if (path !== null) return path;
+      }
+      return null;
+    },
   };
 }

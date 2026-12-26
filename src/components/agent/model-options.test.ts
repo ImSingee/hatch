@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { splitModelValue } from './model-value';
+import { splitModelValue } from '../../../packages/hatch-platform-ui/app/core/remembered-model';
 
 describe('splitModelValue', () => {
   it('preserves colons inside model ids', () => {

@@ -18,8 +18,9 @@ export type AppSession =
       kind: 'running';
       sessionId: string;
       presentation: 'embedded' | 'external';
-      /** The route it was opened at (`''` its home); the user may have gone
-       * on from there, which the host does not say. */
+      /** Where in the App it is, `''` its home: the route it was opened at,
+       * and on a host that says where its Apps go (`apps.route`) the route
+       * the user went on to. */
       route: string;
     }
   | { kind: 'failed'; code: AppsOpenErrorCode; message: string };
@@ -60,9 +61,15 @@ export function opening(
   return { ...state, [appId]: { kind: 'opening', attempt, route } };
 }
 
-/** Whether the App runs, or opens, at another route than `route`: only
- * opening it again shows that one. No route (`''`) asks for the App
- * wherever it is. */
+/** An App's route as an address carries it, so that equal ones compare
+ * equal however the App wrote them. */
+export const addressRoute = (route: string): string =>
+  route === ''
+    ? ''
+    : new URL(`#${route}`, 'http://route.invalid').hash.slice(1);
+
+/** Whether the App runs, or opens, at another route than `route`. No route
+ * (`''`) asks for the App wherever it is. */
 export function elsewhere(
   state: AppSessions,
   appId: string,
@@ -73,7 +80,7 @@ export function elsewhere(
     route !== '' &&
     session !== null &&
     session.kind !== 'failed' &&
-    session.route !== route
+    addressRoute(session.route) !== addressRoute(route)
   );
 }
 
@@ -161,6 +168,19 @@ export function runningUnder(
 ): boolean {
   const current = sessionOf(state, appId);
   return current?.kind === 'running' && current.sessionId === sessionId;
+}
+
+/** The host said that `sessionId` is at `route` in its App. */
+export function movedTo(
+  state: AppSessions,
+  sessionId: string,
+  route: string,
+): AppSessions {
+  const appId = holderOf(state, sessionId);
+  const session = appId === null ? null : sessionOf(state, appId);
+  if (appId === null || session?.kind !== 'running' || session.route === route)
+    return state;
+  return { ...state, [appId]: { ...session, route } };
 }
 
 /** The App that runs `sessionId`; `null` when none does. */
