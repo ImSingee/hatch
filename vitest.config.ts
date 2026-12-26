@@ -90,7 +90,7 @@ export default defineConfig({
             'mobile/src/**/*.test.ts',
             'mobile/plugins/**/*.test.ts',
             'scripts/**/*.test.ts',
-            'clients/ios/scripts/*.test.ts',
+            'clients/{android,ios}/scripts/*.test.ts',
             'sdk-internal/ui/test/**/*.test.ts',
             'packages/hatch-platform-ui/test/**/*.test.ts',
           ],

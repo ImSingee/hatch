@@ -1,5 +1,5 @@
 {
-  "description": "hatch-app.json as the build (standalone-app.ts) and the app (StandaloneApp.swift) read it. Each vector sets the fields of `set`, by path, in `base`; null removes one. Both must take or refuse the same files.",
+  "description": "hatch-app.json as the builds (standalone-app.ts) and the apps (StandaloneApp.swift, StandaloneApp.kt) read it. Each vector sets the fields of `set`, by path, in `base`; null removes one. All must take or refuse the same files.",
   "base": {
     "version": 1,
     "app": {
@@ -14,7 +14,14 @@
   },
   "vectors": [
     { "set": {}, "valid": true },
-    { "set": { "android": { "applicationId": "com.example" } }, "valid": true },
+    {
+      "set": { "android": { "applicationId": "com.example.todo" } },
+      "valid": true
+    },
+    {
+      "set": { "ios": null, "android": { "applicationId": "com.example" } },
+      "valid": true
+    },
     { "set": { "app.name": "待办 \"$HOME\" & <b>" }, "valid": true },
     { "set": { "app.origin": "https://192.168.1.4:8443" }, "valid": true },
     { "set": { "app.origin": "http://127.0.0.1:3000" }, "valid": true },
