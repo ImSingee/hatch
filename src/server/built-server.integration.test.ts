@@ -156,7 +156,9 @@ describe.runIf(Boolean(process.env.HATCH_BUILT_SERVER_TEST))(
     });
 
     it('compresses the page shell and no API answer', async () => {
-      const plain = await get('/login');
+      const plain = await get('/login', {
+        'accept-encoding': 'identity, br;q=0.5',
+      });
       expect(plain.headers['content-encoding']).toBeUndefined();
       expect(plain.headers.vary).toMatch(/accept-encoding/i);
       for (const [accept, coding] of [

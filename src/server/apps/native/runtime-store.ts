@@ -15,7 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { WORKSPACE_ROOT } from '~agent/paths';
-import { codingWeights } from '~lib/accept-encoding';
+import { acceptedCodings } from '~lib/accept-encoding';
 import { isRuntimeFileName } from './runtime-names';
 
 export { isRuntimeFileName };
@@ -162,8 +162,7 @@ export async function serveNshRuntimeFile(
     return new Response('Not found', { status: 404 });
   }
   const file = path.join(nshRuntimeDir(version), ...relative.split('/'));
-  const weightOf = codingWeights(acceptEncoding);
-  const accepts = (coding: string) => weightOf(coding) > 0;
+  const accepts = acceptedCodings(acceptEncoding);
   const variants: [string, string | null][] = [
     ...(accepts('br') ? [[`${file}.br`, 'br'] as [string, string]] : []),
     ...(accepts('gzip') ? [[`${file}.gz`, 'gzip'] as [string, string]] : []),

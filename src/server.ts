@@ -17,32 +17,29 @@ import {
   defineHandlerCallback,
 } from '@tanstack/react-start/server';
 import { createServerEntry } from '@tanstack/react-start/server-entry';
-import { codingWeights } from '~lib/accept-encoding';
+import { preferredCoding } from '~lib/accept-encoding';
 
 /** The shell is rendered per request, so use a quick level. */
 const BROTLI = { params: { [constants.BROTLI_PARAM_QUALITY]: 5 } };
 
-const ENCODERS = [
-  ['br', (page: Uint8Array) => promisify(brotliCompress)(page, BROTLI)],
-  ['gzip', (page: Uint8Array) => promisify(gzip)(page)],
-] as const;
+const ENCODERS = {
+  br: (page: Uint8Array) => promisify(brotliCompress)(page, BROTLI),
+  gzip: (page: Uint8Array) => promisify(gzip)(page),
+};
 
 const compressedShell = defineHandlerCallback(async (context) => {
   const result = await defaultStreamHandler(context);
   const shell = 'response' in result ? result.response : result;
   shell.headers.append('vary', 'accept-encoding');
 
-  const weightOf = codingWeights(
+  const coding = preferredCoding(
     context.request.headers.get('accept-encoding'),
+    ['br', 'gzip'],
   );
-  // The sort is stable, so Brotli wins a tie.
-  const [best] = ENCODERS.filter(([coding]) => weightOf(coding) > 0).sort(
-    ([a], [b]) => weightOf(b) - weightOf(a),
-  );
-  if (!best) return result;
+  if (!coding) return result;
 
-  const [coding, encode] = best;
-  const page = await encode(new Uint8Array(await shell.arrayBuffer()));
+  const plain = new Uint8Array(await shell.arrayBuffer());
+  const page = await ENCODERS[coding](plain);
   const headers = new Headers(shell.headers);
   headers.set('content-encoding', coding);
   return new Response(new Uint8Array(page), {
