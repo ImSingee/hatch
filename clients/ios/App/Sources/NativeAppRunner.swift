@@ -31,6 +31,7 @@ final class NativeAppRunner: ShownRunner {
     let package: RunningPackage?
     /// `hatch.data.events` waits under way: they end with the session.
     private var waits: [UUID: Task<[String: Any], Never>] = [:]
+    private let questions: ConsentQuestions.Run?
     /// Set for a Desk widget's engine.
     private let widget: WidgetSurface?
     /// The background task the open App runs.
@@ -85,16 +86,19 @@ final class NativeAppRunner: ShownRunner {
 
     /// Starts `package` (`app`'s live deployment) at `route`, or as the
     /// Desk widget `widget`, whose reports go to `report`. `offered` are
-    /// the native capabilities this device has. `acted` runs after each
+    /// the native capabilities this device has, `consents` what the account's
+    /// user allows on it. `acted` runs after each
     /// call to the backend of an App with a glance capability: the call may
     /// have written a widget or a Live Activity. `tasks` keeps the App's
-    /// background tasks; a widget has none.
+    /// background tasks, `questions` ask the user for this App; a widget has
+    /// neither. `alarms` answers for them, where the system has them.
     init(
         package: NshPackage, running: RunningPackage, app: AppDescription, route: String,
         widget: WidgetSurface? = nil, instance: String, origin: URL, token: String, transport: HTTPTransport,
-        accountDirectory: URL, cacheRoot: URL, offered: Set<String>, shell: Shell,
+        accountDirectory: URL, cacheRoot: URL, offered: Set<String>, consents: NativeConsentStore, shell: Shell,
         report: @escaping @MainActor (WidgetReport) -> Void = { _ in },
-        acted: @escaping @MainActor () -> Void = {}, tasks: BackgroundTaskCenter? = nil
+        acted: @escaping @MainActor () -> Void = {}, tasks: BackgroundTaskCenter? = nil,
+        questions: ConsentQuestions.Run? = nil, alarms: AlarmCalls? = nil
     ) throws {
         let box = TokenBox(token)
         let task = OpenAppTask()
@@ -106,12 +110,13 @@ final class NativeAppRunner: ShownRunner {
         guard
             let scope = AppScope(
                 appId: app.appId, deploymentId: app.deploymentId ?? "", rpcMethods: app.rpcMethods,
-                hasData: app.hasData, nativeGrants: app.nativeGrants)
+                hasData: app.hasData, nativeGrants: app.nativeGrants, appName: app.name)
         else { throw AppOpenFailure(AppOpenFailure.notFound, "Not an App id.") }
         // Offered where something answers for it: a Desk widget has no tasks.
         var handlers: [String: any NativeCapabilityHandler] = tasks.map {
             [BackgroundTasks.capability: BackgroundTaskCalls(center: $0, origin: instance, token: token, open: task)]
         } ?? [:]
+        if let alarms { handlers[Alarm.capability] = alarms }
         let taps = OpenAppTaps()
         self.taps = taps
         let glance = widget == nil ? offered.intersection([GlanceCenter.widget, GlanceCenter.liveActivity]) : []
@@ -119,7 +124,9 @@ final class NativeAppRunner: ShownRunner {
         for capability in glance { handlers[capability] = GlanceTapCalls(capability: capability, open: taps) }
         bridge = HostBridge(
             origin: origin, scope: scope, credential: { box.value }, transport: transport, shell: shell,
-            offered: offered.union(handlers.keys), capabilityHandlers: handlers)
+            offered: offered.union(handlers.keys), capabilityHandlers: handlers,
+            consent: NativeConsentGate(store: consents, prompt: questions ?? NeverAsks()))
+        self.questions = questions
         shell.runner = self
         let setup = EngineSetup(
             platform: "ios", route: route, packageBuild: build, appId: app.appId, accountDirectory: accountDirectory,
@@ -166,6 +173,7 @@ final class NativeAppRunner: ShownRunner {
             }
         }
         if widget != nil { Self.handleWidgetPosts(engine, token: box, report: report) }
+        questions?.onScreen = { [weak self] in self.map { $0.token.value != nil && $0.isOnScreen } ?? false }
         engine.run(package)
     }
 
@@ -213,6 +221,7 @@ final class NativeAppRunner: ShownRunner {
     func stop() {
         token.value = nil
         for wait in waits.values { wait.cancel() }
+        questions?.end()
         task.end()
         taps.end()
         engine.onError = nil

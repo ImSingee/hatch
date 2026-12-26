@@ -73,6 +73,9 @@ public final class BackgroundTaskCenter {
 
     private unowned let apps: BackgroundTaskApps
     private let system: BackgroundTaskSystem
+    /// The one App of an app made for it. A build for another App under the
+    /// same bundle id may have left that App's tasks: they do not run.
+    private let onlyApp: String?
     private let now: () -> Int
     private var run: Run?
     /// The last App that ran: its engine may still be stopping once its run
@@ -87,11 +90,12 @@ public final class BackgroundTaskCenter {
     private var tried: Set<BackgroundSchedule.Key> = []
 
     public init(
-        apps: BackgroundTaskApps, system: BackgroundTaskSystem,
+        apps: BackgroundTaskApps, system: BackgroundTaskSystem, onlyApp: String? = nil,
         now: @escaping () -> Int = { Int(Date().timeIntervalSince1970 * 1000) }
     ) {
         self.apps = apps
         self.system = system
+        self.onlyApp = onlyApp
         self.now = now
     }
 
@@ -296,13 +300,14 @@ public final class BackgroundTaskCenter {
 
     private func entries() -> [BackgroundSchedule.Entry] { entries(read) }
 
-    /// Those of the signed-in accounts, whose lists `lists` reads.
+    /// Those of the signed-in accounts that this app may run, whose lists
+    /// `lists` reads.
     private func entries(_ lists: (BackgroundTaskAccount) throws -> [String: App]) rethrows
         -> [BackgroundSchedule.Entry]
     {
         try apps.taskOrigins.flatMap { origin -> [BackgroundSchedule.Entry] in
             guard let account = apps.taskAccount(origin) else { return [] }
-            return try lists(account).flatMap { appId, app in
+            return try lists(account).filter { onlyApp == nil || $0.key == onlyApp }.flatMap { appId, app in
                 app.tasks.map { BackgroundSchedule.Entry(instance: origin, appId: appId, task: $0) }
             }
         }
@@ -339,13 +344,7 @@ public final class BackgroundTaskCenter {
             var all = before
             change(&all)
             guard all != before else { return true }
-            try FileManager.default.createDirectory(at: account.directory, withIntermediateDirectories: true)
-            var options: Data.WritingOptions = .atomic
-            #if os(iOS)
-                // Read on a locked device, once it was unlocked since it started.
-                options.insert(.completeFileProtectionUntilFirstUserAuthentication)
-            #endif
-            try JSONEncoder().encode(all).write(to: file(account), options: options)
+            try AppStorage.writeForThisDevice(JSONEncoder().encode(all), to: file(account))
             return true
         } catch {
             Self.log.error("could not save background tasks: \(String(describing: error), privacy: .public)")
