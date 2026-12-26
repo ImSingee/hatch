@@ -25,6 +25,8 @@ final class WidgetSurfaceTests: XCTestCase {
 
         let app = EngineSetup(
             platform: "ios", route: "", packageBuild: 7, appId: "app1", accountDirectory: account, cacheRoot: cache)
+        XCTAssertEqual(app.params["platform"], "ios")
+        XCTAssertEqual(app.params["packageBuild"], 7)
         XCTAssertNil(app.params["surface"])
         XCTAssertEqual(app.storageDirectory.path, "/tmp/account/storage/app1")
         XCTAssertEqual(app.grant, HostCalls.grant())
