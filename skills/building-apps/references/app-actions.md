@@ -1,0 +1,104 @@
+# Actions in Siri and Shortcuts
+
+Read this reference when the user wants to do something in a native App
+(`app.runtime: 'native'`) without opening it: by voice, from a shortcut or an
+automation, or from the Hatch icon.
+
+No Hatch app offers actions yet: a deploy keeps them and `hatch app actions`
+lists them, but nothing runs them until the Hatch apps for iPhone, Android and
+Mac do. Tell the user so before you build only this. They will need iOS 17 or
+macOS 14 for Siri and Shortcuts. Android has no voice: there the actions
+appear when the user holds the Hatch icon.
+
+## Declaring
+
+```ts
+app: {
+  entry: 'app/main.tsx',
+  runtime: 'native',
+  native: ['actions'],
+  actions: {
+    'log-water': {
+      title: 'Log water',
+      icon: 'droplet',
+      inputs: {
+        amount: {
+          type: 'number',
+          title: 'Amount',
+          ask: 'How many millilitres?',
+          default: 250,
+        },
+        drink: {
+          type: 'choice',
+          title: 'Drink',
+          options: ['Water', 'Tea'],
+          default: 'Water',
+        },
+      },
+    },
+    'next-watering': { title: 'When do I water next?' },
+  },
+},
+```
+
+- Input types: `text`, `number`, `date`, `choice`. An action takes **at most
+  one input of each type**. Two numbers do not fit: make two actions, or let
+  one `text` hold both.
+- `default` makes an input optional; without it the user is asked, with `ask`.
+  For a `date` the only default is `'now'`.
+- At most 20 actions, titles of 60 characters, `ask` of 120, 20 options.
+  Action names have lowercase letters, digits and hyphens; input names letters
+  and digits. `icon` is one of the [glance icons](glance.md).
+- **Names are for good.** A saved shortcut keeps the action's name, so renaming
+  one breaks it. Add actions and change titles instead. An input the user must
+  now give stops an automation that nobody watches: give new inputs a default.
+- Offer the two or three things the user does most, each complete in itself.
+
+After the deploy the user grants the capability, or you do when they ask:
+
+```sh
+hatch app native grant <app> actions --json
+hatch app actions <app> --json
+```
+
+## Running them
+
+```tsx
+// First thing in app/main.tsx
+import { ActionError, onAppAction } from '@hatch/app/native';
+import { mount } from '@hatch/ui';
+import { api } from './custom/api.ts';
+import { App } from './app.tsx';
+
+const headless = onAppAction({
+  'log-water': async ({ amount, drink }: { amount: number; drink: string }) => {
+    if (amount <= 0) throw new ActionError('The amount must be more than 0.');
+    const { total } = await api.log({ amount, drink });
+    return { say: `Logged. ${total} ml today.`, value: total };
+  },
+  'next-watering': async () => ({ say: await api.nextWatering() }),
+});
+if (!headless) mount(() => <App />);
+```
+
+- It returns `true` in an engine started for one action: render nothing then.
+  With the other entry points, call each and render when none returned `true`:
+
+  ```tsx
+  const headless =
+    onAppAction(actions) || onGlanceAction(tapped) || backgroundTasks(tasks);
+  if (!headless) mount(() => <App />);
+  ```
+
+- `values` has every declared input: a number for `number`, a string for the
+  rest, `date` as `2026-12-26T09:30:00+08:00` in the user's time zone.
+- `say` is read aloud: one or two short sentences, at most 300 characters.
+  `value` goes to the next step of the shortcut as text (JSON unless it is a
+  string, at most 64 KiB); without it that step gets `say`.
+- Throw an `ActionError` with a sentence for the user. Any other error only
+  tells them that the App could not do it.
+- A handler has 25 seconds and may run while the user has the App open: do not
+  navigate or show a dialog or a toast.
+- The user may run an action again after one that took too long, so an action
+  must be safe to repeat; where it adds something, let the App undo it.
+- An action runs with the user's session, never on a locked device.

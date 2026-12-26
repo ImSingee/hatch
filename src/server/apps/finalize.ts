@@ -534,6 +534,15 @@ export async function finalizeBuild(
 
   const normalized = normalizeManifest(manifest);
   if (api) normalized.api = api;
+  if (
+    manifest.app?.native?.some((entry) => entry.id === 'actions') &&
+    !normalized.app?.actions
+  ) {
+    logs.push(
+      `warning: ${manifestFile} declares the native capability "actions", ` +
+        'but app.actions declares no action, so there is nothing to offer',
+    );
+  }
   if (normalized.tasks) {
     resolveTaskInputs(normalized, descriptors);
     logs.push(

@@ -559,7 +559,8 @@ so a shell without widgets never refuses a call from an App session.
   `{ w, h }` (the widget's grid footprint changed) and
   `hatch.widget.refresh` `{ requestId }` (the user refreshed it). An App
   that holds `background-task` also gets `hatch.background-task`
-  ([background-tasks.md](background-tasks.md#contract)). NSH keeps an event (up to 256) until the App
+  ([background-tasks.md](background-tasks.md#contract)), and one that holds
+  `actions` gets `hatch.app-action` ([app-actions.md](app-actions.md#a-run)). NSH keeps an event (up to 256) until the App
   registers a listener for it, so one the shell sends while the App starts
   (an update notice, say) is delivered when the App subscribes; a navigation
   that arrives before the App starts becomes its start route instead.
@@ -567,8 +568,9 @@ so a shell without widgets never refuses a call from an App session.
   packageBuild?, surface?, units? }`. `surface` is `app` (or absent) for the App, or
   `widget:<id>` for one of its native widgets, which `@hatch/ui`'s `mount`
   then renders alone; an engine with no window has `glance-action`
-  ([glance.md](glance.md#taps)) or `background-task`
-  ([background-tasks.md](background-tasks.md#contract)); `units` (`{ w, h }`) is a widget's grid footprint.
+  ([glance.md](glance.md#taps)), `background-task`
+  ([background-tasks.md](background-tasks.md#contract)) or `app-action`
+  ([app-actions.md](app-actions.md#a-run)); `units` (`{ w, h }`) is a widget's grid footprint.
   The player takes `surface` from its page's `?surface=` (only `app` or
   `widget:<id>` with a valid id) and `units` from the surface's `init`.
   `packageBuild` is the build of the package the App runs (`packageBuild()`
@@ -603,8 +605,8 @@ using the JSON codec over `hatch.rpc`; its `stream` method fails with
 ## Native capabilities
 
 Device features (background tasks, a menu bar item, Live Activities, native
-media, full screen, widgets, inbound device HTTP, Siri, alarms, health
-data) are native capabilities. Each is built once in the shells as a
+media, full screen, widgets, inbound device HTTP, shortcut actions, alarms,
+health data) are native capabilities. Each is built once in the shells as a
 generic feature; no App ever needs a shell build of its own.
 
 - **Catalog.** `packages/hatch-manifest/src/native-capabilities.ts` defines

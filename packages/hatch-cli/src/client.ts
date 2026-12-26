@@ -2078,6 +2078,37 @@ export function cliClient(transport: Transport) {
         revoke: async (input: { id: string; capability: string }) =>
           nativeGrantsView((await apps.revokeNativeCapability(input)).grants),
       },
+      actions: async (input: {
+        id?: string;
+        limit?: number;
+        cursor?: string;
+      }) => {
+        const page = await apps.listAppActions(input);
+        return {
+          apps: page.apps.map((app) => ({
+            appId: app.appId,
+            slug: app.slug,
+            name: app.name,
+            iconPath: app.iconPath ?? null,
+            actions: app.actions.map((action) => ({
+              name: action.name,
+              title: action.title,
+              icon: action.icon ?? null,
+              inputs: action.inputs.map((given) => ({
+                name: given.name,
+                type: given.type,
+                title: given.title,
+                ask: given.ask ?? null,
+                ...(given.type === 'choice' ? { options: given.options } : {}),
+                default: given.defaultValue
+                  ? toJson(ValueSchema, given.defaultValue)
+                  : null,
+              })),
+            })),
+          })),
+          nextCursor: page.nextCursor ?? null,
+        };
+      },
       glance: {
         widgets: async (input: {
           id: string;
