@@ -123,6 +123,22 @@ final class BackgroundTaskCenterTests: XCTestCase {
         XCTAssertEqual(system.wakes.last, .some(nil), "no task, nothing to wake for")
     }
 
+    /// A build for another App, under the same bundle id, ran here before.
+    func testAnAppMadeForOneAppRunsNoOthersTasks() async {
+        set("a", every: 60)
+        set("b", every: 15)
+        center = BackgroundTaskCenter(
+            apps: apps, system: system, onlyApp: "a", now: { [unowned self] in self.clock })
+        center.schedule()
+        XCTAssertEqual(system.wakes.last, Date(timeIntervalSince1970: Double(clock + 60 * minute) / 1000))
+        passed(60)
+        await runDue()
+        XCTAssertEqual(apps.ran.map(\.appId), ["a"])
+        XCTAssertEqual(system.wakes.last, Date(timeIntervalSince1970: Double(clock + 60 * minute) / 1000))
+        set("a", [])
+        XCTAssertEqual(system.wakes.last, .some(nil), "nothing to wake for")
+    }
+
     /// Opening the App again and again must not put its task off.
     func testRegisteringAgainKeepsWhenATaskIsDue() async {
         set("a")

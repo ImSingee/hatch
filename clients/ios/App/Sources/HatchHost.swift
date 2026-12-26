@@ -106,7 +106,8 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
             failed: {
                 Self.log.error("what Apps may use on this device: \(String(describing: $0), privacy: .public)")
             }))
-    private(set) lazy var tasks = BackgroundTaskCenter(apps: self, system: refresh)
+    private(set) lazy var tasks = BackgroundTaskCenter(
+        apps: self, system: refresh, onlyApp: standalone?.app.id)
     /// The App whose background task runs in an engine of its own.
     private var taskEngine: (id: UUID, origin: String, appId: String)?
     private var launched = false

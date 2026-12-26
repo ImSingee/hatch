@@ -31,6 +31,10 @@ hoc. The platform holds no signing certificate and signs for nobody.
 - [Alarms](alarms.md) the App sets here ring by this app's name. The App needs
   your consent here, and iOS asks for this app too: what you allowed Hatch does
   not count, and each of the two rings what was set in it.
+- A build for another App under the same bundle id takes the place of the one
+  before. What that one's App left on the phone does nothing any more: its
+  background tasks and the taps on its widgets do not run, and its alarms and
+  what you allowed it go when the new app starts.
 - To sign in, the browser asks to approve "Hatch Mobile", not this app's name.
 - It always runs the platform UI it was built with, not the instance's newer one.
 
