@@ -31,6 +31,24 @@ final class WidgetSurfaceTests: XCTestCase {
         XCTAssertEqual(app.heapMegabytes, 96)
     }
 
+    /// The App and its widgets start with the theme the host has: `@hatch/ui`
+    /// draws its first frame before `hatch.theme.get` answers. Without one,
+    /// or one that does not read, the App has its built-in theme.
+    func testAnEngineStartsWithTheThemeItsFirstFrameDrawsIn() {
+        func setup(_ theme: String?, widget: WidgetSurface? = nil) -> EngineSetup {
+            EngineSetup(
+                platform: "ios", route: "", packageBuild: 7, appId: "app1", accountDirectory: account,
+                cacheRoot: cache, widget: widget, themeJSON: theme)
+        }
+        let theme = ##"{"cssVars":{"light":{"background":"#1B2A27"}}}"##
+        for widget in [nil, WidgetSurface(widgetId: "counter", placementId: "p1", width: 4, height: 3)] {
+            XCTAssertEqual(
+                setup(theme, widget: widget).params["theme"],
+                ["cssVars": ["light": ["background": "#1B2A27"]]] as NSDictionary)
+        }
+        for none in [nil, "", "null", "{"] { XCTAssertNil(setup(none).params["theme"], none ?? "nil") }
+    }
+
     /// The placement names a directory: anything but a plain name, or units
     /// off the grid, runs nothing.
     func testRefusesPlacementsThatAreNotPlainNames() {

@@ -170,13 +170,14 @@ class NativeAppRunner(
             )
         val glances = shown.any(app.nativeGrants::holds)
         try {
-            engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget))
+            engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget, shell.themeJson()))
             val appId = app.appId
             // An error the App did not catch: the engine goes on.
             engine.setErrorListener { message -> Log.e(TAG, "App $appId: $message") }
-            // `@hatch/ui` reads the theme before it draws anything, on every
-            // surface: a widget's first read says its module ran (NSH has no
-            // hook for that), and the UI stops waiting for it.
+            // `@hatch/ui` asks for the theme as it starts, on every surface,
+            // also with the one it was started with: a widget's first read
+            // says its module ran (NSH has no hook for that), and the UI
+            // stops waiting for it.
             var started = widget == null
             for (name in bridge.hostCalls) {
                 val pool =

@@ -165,6 +165,9 @@ class HostBridge(
             }
 
     companion object {
+        /** The theme in the JSON text a shell keeps it as; null without one. */
+        internal fun theme(json: String?): Map<*, *>? = json?.let { runCatching { Json.parse(it) as? Map<*, *> }.getOrNull() }
+
         const val NATIVE_PREFIX = "hatch.native."
 
         const val MAX_TITLE_LENGTH = 256
@@ -208,8 +211,7 @@ class HostBridge(
             "hatch.data.mutate" -> data("mutate", input)
             "hatch.data.events" -> events(input)
             "hatch.theme.get" -> {
-                val theme = shell?.themeJson()?.let { runCatching { Json.toJava(JSONObject(it)) }.getOrNull() }
-                mapOf("ok" to true, "theme" to theme)
+                mapOf("ok" to true, "theme" to theme(shell?.themeJson()))
             }
             "hatch.nav.setTitle" -> {
                 val title = input["title"]

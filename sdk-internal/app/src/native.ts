@@ -42,13 +42,15 @@ function themeOf(payload: unknown): ShellTheme | null {
 /**
  * Apply the shell's theme now and whenever it changes (`hatch.theme`), so
  * the instance accent reaches the App without a redeploy. Call it once,
- * before the first render. Returns a function that stops following.
+ * before the first render, which then draws in the theme the shell started
+ * the App with, if it did. Returns a function that stops following.
  */
 export function followShellTheme(): () => void {
   let stopped = false;
   const apply = (theme: ShellTheme | null) => {
     if (!stopped && theme) setTheme(theme);
   };
+  if (host.available()) apply(themeOf(host.params));
   const stop = host.on('hatch.theme', (payload) => apply(themeOf(payload)));
   void callHost<{ theme: ShellTheme }>('hatch.theme.get', {}).then(
     (answer) => apply(themeOf(answer)),

@@ -2863,6 +2863,36 @@ mod apps {
         });
     }
 
+    /// `@hatch/ui` draws its first frame before `hatch.theme.get` answers:
+    /// an App starts with the theme the UI is drawn in. One the instance has
+    /// not answered holds up no App.
+    #[test]
+    fn an_app_starts_with_the_theme_that_was_read() {
+        let stub = instance();
+        crate::trust::tests::Keys::new().serve_app(&stub, "notes", 4);
+        stub.route("GET /api/theme/native", Answer::json(200, theme("#445566")));
+        let w = with_apps(stub, Arc::new(MemoryCredentials::default()));
+        let f = &w.fixture;
+        let engine = f.engine();
+        let params = |session: &Value| {
+            let session = session["sessionId"].as_str().expect("the App opens");
+            w.runner.params.lock().unwrap()[session].clone()
+        };
+        let widget = |placement: &str| {
+            let input = json!({
+                "appId": "notes", "slug": "notes", "runtime": "native",
+                "surface": "widget:todo", "route": "",
+                "widget": { "instanceId": placement, "units": { "w": 4, "h": 2 } },
+            });
+            params(&f.call(engine, APPS_OPEN, input).unwrap())
+        };
+        assert!(!widget("p1").contains_key("theme"));
+        f.call(engine, THEME_GET, Value::Null).unwrap();
+        for started in [widget("p2"), params(&open(f, engine))] {
+            assert_eq!(started["theme"], theme("#445566")["theme"]);
+        }
+    }
+
     /// A Desk widget's posts, reports and navigation pass between the UI and
     /// its engine while its session runs, and only then.
     #[test]

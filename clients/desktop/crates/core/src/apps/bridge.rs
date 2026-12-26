@@ -626,9 +626,9 @@ impl Bridge {
             Err(refusal) => reply(refusal.envelope()),
             Ok(Planned::Answer(answer)) => reply(answer),
             Ok(Planned::Theme) => {
-                // `@hatch/ui` reads the theme before it draws anything, on
-                // every surface: a widget's first read says its module ran
-                // (NSH has no hook for that).
+                // `@hatch/ui` asks for the theme as it starts, on every
+                // surface, also with the one it was started with: a widget's
+                // first read says its module ran (NSH has no hook for that).
                 if self.scope.widget && !self.started.swap(true, Ordering::SeqCst) {
                     self.shell.report(WidgetReport::Started);
                 }
