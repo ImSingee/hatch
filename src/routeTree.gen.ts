@@ -45,6 +45,7 @@ import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiGitSplatRouteImport } from './routes/api/git/$'
 import { Route as ApiImagesAppIconsRouteImport } from './routes/api/images/app-icons'
 import { Route as ApiNotificationsDeviceResponseRouteImport } from './routes/api/notifications/device-response'
+import { Route as ApiPlatformUiSplatRouteImport } from './routes/api/platform-ui/$'
 import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc/$'
 import { Route as ApiThemeNativeRouteImport } from './routes/api/theme/native'
 import { Route as MobileDashboardDashboardIdRouteImport } from './routes/mobile/dashboard/$dashboardId'
@@ -276,6 +277,11 @@ const ApiNotificationsDeviceResponseRoute =
     path: '/api/notifications/device-response',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ApiPlatformUiSplatRoute = ApiPlatformUiSplatRouteImport.update({
+  id: '/api/platform-ui/$',
+  path: '/api/platform-ui/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiRpcSplatRoute = ApiRpcSplatRouteImport.update({
   id: '/api/rpc/$',
   path: '/api/rpc/$',
@@ -575,6 +581,7 @@ export interface FileRoutesByFullPath {
   '/api/git/$': typeof ApiGitSplatRoute
   '/api/images/app-icons': typeof ApiImagesAppIconsRoute
   '/api/notifications/device-response': typeof ApiNotificationsDeviceResponseRoute
+  '/api/platform-ui/$': typeof ApiPlatformUiSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/theme/native': typeof ApiThemeNativeRoute
   '/mobile/dashboard/$dashboardId': typeof MobileDashboardDashboardIdRoute
@@ -657,6 +664,7 @@ export interface FileRoutesByTo {
   '/api/git/$': typeof ApiGitSplatRoute
   '/api/images/app-icons': typeof ApiImagesAppIconsRoute
   '/api/notifications/device-response': typeof ApiNotificationsDeviceResponseRoute
+  '/api/platform-ui/$': typeof ApiPlatformUiSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/theme/native': typeof ApiThemeNativeRoute
   '/mobile/dashboard/$dashboardId': typeof MobileDashboardDashboardIdRoute
@@ -745,6 +753,7 @@ export interface FileRoutesById {
   '/api/git/$': typeof ApiGitSplatRoute
   '/api/images/app-icons': typeof ApiImagesAppIconsRoute
   '/api/notifications/device-response': typeof ApiNotificationsDeviceResponseRoute
+  '/api/platform-ui/$': typeof ApiPlatformUiSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/theme/native': typeof ApiThemeNativeRoute
   '/mobile/dashboard/$dashboardId': typeof MobileDashboardDashboardIdRoute
@@ -833,6 +842,7 @@ export interface FileRouteTypes {
     | '/api/git/$'
     | '/api/images/app-icons'
     | '/api/notifications/device-response'
+    | '/api/platform-ui/$'
     | '/api/rpc/$'
     | '/api/theme/native'
     | '/mobile/dashboard/$dashboardId'
@@ -915,6 +925,7 @@ export interface FileRouteTypes {
     | '/api/git/$'
     | '/api/images/app-icons'
     | '/api/notifications/device-response'
+    | '/api/platform-ui/$'
     | '/api/rpc/$'
     | '/api/theme/native'
     | '/mobile/dashboard/$dashboardId'
@@ -1002,6 +1013,7 @@ export interface FileRouteTypes {
     | '/api/git/$'
     | '/api/images/app-icons'
     | '/api/notifications/device-response'
+    | '/api/platform-ui/$'
     | '/api/rpc/$'
     | '/api/theme/native'
     | '/mobile/dashboard/$dashboardId'
@@ -1072,6 +1084,7 @@ export interface RootRouteChildren {
   ApiGitSplatRoute: typeof ApiGitSplatRoute
   ApiImagesAppIconsRoute: typeof ApiImagesAppIconsRoute
   ApiNotificationsDeviceResponseRoute: typeof ApiNotificationsDeviceResponseRoute
+  ApiPlatformUiSplatRoute: typeof ApiPlatformUiSplatRoute
   ApiRpcSplatRoute: typeof ApiRpcSplatRoute
   ApiThemeNativeRoute: typeof ApiThemeNativeRoute
   MobileDashboardDashboardIdRoute: typeof MobileDashboardDashboardIdRoute
@@ -1358,6 +1371,13 @@ declare module '@tanstack/react-router' {
       path: '/api/notifications/device-response'
       fullPath: '/api/notifications/device-response'
       preLoaderRoute: typeof ApiNotificationsDeviceResponseRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/platform-ui/$': {
+      id: '/api/platform-ui/$'
+      path: '/api/platform-ui/$'
+      fullPath: '/api/platform-ui/$'
+      preLoaderRoute: typeof ApiPlatformUiSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/rpc/$': {
@@ -1909,6 +1929,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiGitSplatRoute: ApiGitSplatRoute,
   ApiImagesAppIconsRoute: ApiImagesAppIconsRoute,
   ApiNotificationsDeviceResponseRoute: ApiNotificationsDeviceResponseRoute,
+  ApiPlatformUiSplatRoute: ApiPlatformUiSplatRoute,
   ApiRpcSplatRoute: ApiRpcSplatRoute,
   ApiThemeNativeRoute: ApiThemeNativeRoute,
   MobileDashboardDashboardIdRoute: MobileDashboardDashboardIdRoute,

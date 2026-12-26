@@ -202,6 +202,9 @@ export interface HostInstances {
 export interface HostApi {
   /** The host's answer to `hello`. */
   readonly hello: HelloResponse;
+  /** Whether an App fills the screen over the UI: nobody sees it then,
+   * though it stays laid out and the app in use. */
+  covered(): boolean;
   /** The instance and the signed-in user; `null` while signed out. */
   session(): Promise<HostSession>;
   /** The host signed in again, switched or signed out. */

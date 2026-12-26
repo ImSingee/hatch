@@ -2,6 +2,7 @@
 //! engine gets one, and the switch to the instance it names.
 
 use super::{Host, Role, Shell, State};
+use crate::apps::sessions::Leaves;
 use crate::contract::LINK_OPEN;
 use crate::links::{self, Link};
 use serde_json::json;
@@ -290,6 +291,7 @@ impl<S: Shell> Host<S> {
             return;
         };
         drop(state);
+        self.uncover(Leaves::Any);
         self.shell.send(engine, LINK_OPEN, json!({ "path": path }));
     }
 

@@ -15,6 +15,10 @@ export type WebThemeState = {
 
 export const THEME_STORAGE_KEY = 'hatch.theme.v2';
 
+/** Where the platform UI's page keeps what it drew after React last did
+ * (`clients/web/src/first-paint.ts`); gone when React draws a theme. */
+export const FIRST_PAINT_STORAGE_KEY = 'hatch.web.first-paint';
+
 /**
  * A script that remembers `state`, so the browser's next page is drawn in it
  * from its first paint. A theme's name is a user's text: nothing in it ends

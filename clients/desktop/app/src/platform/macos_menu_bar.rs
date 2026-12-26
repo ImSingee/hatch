@@ -553,7 +553,7 @@ fn picture(path: &str, side: f64) -> Option<Retained<NSImage>> {
 pub(super) mod tests {
     use super::*;
     use hatch_desktop_core::menu_bar::{RowItem, icon};
-    use nsh_platform_macos::objc2_app_kit::{NSApplication, NSBitmapImageRep};
+    use nsh_platform_macos::objc2_app_kit::NSBitmapImageRep;
     use std::rc::Rc;
 
     #[test]
@@ -564,7 +564,7 @@ pub(super) mod tests {
     /// Without an item in the bar: a test shows nothing there.
     pub fn a_menu_is_pressed(mtm: MainThreadMarker) {
         // What a menu sends its actions through.
-        NSApplication::sharedApplication(mtm);
+        super::super::macos_fullscreen::application(mtm);
         let pressed = Rc::new(RefCell::new(Vec::new()));
         let heard = pressed.clone();
         let target = Target::new(mtm, move |press| heard.borrow_mut().push(press));

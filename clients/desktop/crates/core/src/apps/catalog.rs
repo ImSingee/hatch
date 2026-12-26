@@ -28,9 +28,19 @@ pub const IDS: [&str; 10] = [
 
 /// The App's item in the menu bar ([`crate::menu_bar`]).
 pub const MENU_BAR: &str = "menu-bar";
-/// The capabilities a host that draws the Apps' menu bar items implements.
-/// The ones without a menu bar implement none yet.
-pub const WITH_MENU_BAR: [&str; 1] = [MENU_BAR];
+/// The App alone in the window, full screen ([`super::fullscreen`]).
+pub const FULLSCREEN: &str = "fullscreen";
+
+/// The capabilities of a host that draws the Apps' menu bar items, and of
+/// one that shows an App full screen.
+pub fn implemented(menu_bar: bool, fullscreen: bool) -> &'static [&'static str] {
+    match (menu_bar, fullscreen) {
+        (true, true) => &[MENU_BAR, FULLSCREEN],
+        (true, false) => &[MENU_BAR],
+        (false, true) => &[FULLSCREEN],
+        (false, false) => &[],
+    }
+}
 
 /// Sensitive whatever their params.
 pub const ALWAYS_SENSITIVE: [&str; 3] = ["device-http", "alarm", "health"];
@@ -66,6 +76,10 @@ pub fn host_calls(widget: bool) -> impl Iterator<Item = &'static str> {
 /// How an App answers an action of its menu bar item: the only call of the
 /// capability.
 pub const ACTION_DONE: &str = "hatch.native.menu-bar.actionDone";
+
+/// How an App enters and leaves full screen.
+pub const FULLSCREEN_ENTER: &str = "hatch.native.fullscreen.enter";
+pub const FULLSCREEN_EXIT: &str = "hatch.native.fullscreen.exit";
 
 pub fn is_catalog_id(id: &str) -> bool {
     IDS.contains(&id)
@@ -167,9 +181,18 @@ pub fn grant(grants: &NativeGrants, widget: bool) -> Value {
 }
 
 /// The grant of an engine started for one action of the App's menu bar item:
-/// the base calls and the one that answers it.
-pub fn action_grant() -> Value {
-    let host: Vec<&str> = host_calls(false).chain([ACTION_DONE]).collect();
+/// the base calls, the one that answers it, and those for full screen where
+/// the App holds that, which say that nobody sees this engine.
+pub fn action_grant(grants: &NativeGrants) -> Value {
+    let fullscreen: &[&str] = if grants.holds(FULLSCREEN) {
+        &[FULLSCREEN_ENTER, FULLSCREEN_EXIT]
+    } else {
+        &[]
+    };
+    let host: Vec<&str> = host_calls(false)
+        .chain([ACTION_DONE])
+        .chain(fullscreen.iter().copied())
+        .collect();
     serde_json::json!({ "host": host })
 }
 
@@ -234,6 +257,6 @@ mod tests {
         // Nor NSH's `Tray` for its menu bar item (`application`): the host
         // draws that one.
         assert!(!access.allows_application());
-        assert_eq!(action_grant().as_object().unwrap().len(), 1);
+        assert_eq!(action_grant(&grants).as_object().unwrap().len(), 1);
     }
 }

@@ -1,0 +1,40 @@
+/* Over the styles NSH packages with the page (its loading and error
+   screens): the user's theme, and the way back to the React UI. */
+html,
+body {
+  background: var(--hatch-ground, #ffffff);
+  color: var(--hatch-text, #1c1c1e);
+}
+/* Needs no script: shown when the UI has not come up after ten seconds, or
+   at once when the page says that it failed; gone with the loading screen. */
+#classic {
+  position: fixed;
+  inset: auto 0 max(32px, env(safe-area-inset-bottom));
+  margin: auto;
+  width: fit-content;
+  padding: 8px 12px;
+  color: inherit;
+  font:
+    15px/1.4 system-ui,
+    sans-serif;
+  visibility: hidden;
+  animation: classic 0s 10s forwards;
+}
+#status.failed ~ #classic {
+  visibility: visible;
+}
+#status[hidden] ~ #classic {
+  display: none;
+}
+#classic [lang='zh-CN'],
+:root[lang='zh-CN'] #classic [lang='en'] {
+  display: none;
+}
+:root[lang='zh-CN'] #classic [lang='zh-CN'] {
+  display: inline;
+}
+@keyframes classic {
+  to {
+    visibility: visible;
+  }
+}

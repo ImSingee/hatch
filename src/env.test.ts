@@ -16,6 +16,7 @@ const ENV_KEYS = [
   'HATCH_ALLOW_UNSANDBOXED',
   'HATCH_APP_IDLE_TIMEOUT_SECONDS',
   'HATCH_APP_DRAIN_TIMEOUT_SECONDS',
+  'HATCH_WEB_UI',
   'TAVILY_API_KEY',
   'TSS_PRERENDERING',
 ] as const;
@@ -46,6 +47,27 @@ describe('getPlatformEnv', () => {
     expect(result.secret).toBe(result.betterAuthSecret);
     expect(result.secret.length).toBeGreaterThanOrEqual(32);
     expect(result.agentRunnerToken).toBe('hatch-spa-shell-prerender');
+  });
+
+  it.each([
+    [undefined, 'react'],
+    ['', 'react'],
+    ['react', 'react'],
+    [' nsh ', 'nsh'],
+  ])('HATCH_WEB_UI=%s serves the %s web UI', async (value, webUi) => {
+    vi.stubEnv('SECRET', 'platform-secret');
+    vi.stubEnv('HATCH_WEB_UI', value);
+    const { getPlatformEnv } = await import('./env');
+    expect(getPlatformEnv().webUi).toBe(webUi);
+  });
+
+  it('refuses another HATCH_WEB_UI', async () => {
+    vi.stubEnv('SECRET', 'platform-secret');
+    vi.stubEnv('HATCH_WEB_UI', 'NSH');
+    const { getPlatformEnv } = await import('./env');
+    expect(() => getPlatformEnv()).toThrow(
+      'HATCH_WEB_UI must be react or nsh.',
+    );
   });
 
   it.each([undefined, '   '])(
