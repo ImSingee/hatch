@@ -1039,6 +1039,33 @@ declare it), `APP_NOT_DEPLOYED` and `APP_NOT_NATIVE` exit 6;
 `NATIVE_CAPABILITY_PARAMS_NOT_DECLARED` (params beyond the declared ones) and
 `NATIVE_CAPABILITY_UNKNOWN` exit 2.
 
+## App actions
+
+```sh
+hatch app actions my-app --json
+hatch app actions --limit 20 --json
+```
+
+A native App can offer actions in Siri, Shortcuts and behind the Hatch icon on
+Android (`app.actions` in its manifest, see `docs/app-actions.md`). `app
+actions` lists them, of one App or of every App that offers some, and prints
+`{ apps, nextCursor }`. Each App has `appId`, `slug`, `name`, `iconPath` and
+`actions`; an action has `name`, `title`, `icon` and `inputs`; an input has
+`name`, `type` (`text`, `number`, `date` or `choice`), `title`, `ask`,
+`options` (only a `choice`) and `default`. `default` is `null` where the user
+is asked, and `"now"` for a date that is the time of the run.
+
+An App is listed while its live deployment declares actions, its `actions`
+capability is granted (`hatch app native grant <app> actions`) and it is not
+archived. For one App that offers none, `apps` is empty and the text output
+says what is needed. The list without an App pages: pass `nextCursor` as
+`--cursor` for the next `--limit` Apps (default 50, at most 100). The command
+reads only; a deploy or rollback changes actions, and only a device runs one.
+
+`--limit` or `--cursor` beside an App, a limit out of range or a malformed
+cursor exit 2 with `invalid_arguments` before any request; an unknown App
+exits 5 with `NOT_FOUND`.
+
 ## App widgets, menu bar item and Live Activities
 
 ```sh

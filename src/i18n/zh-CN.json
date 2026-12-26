@@ -1645,7 +1645,7 @@
   "ops.native.capability.fullscreen": "全屏",
   "ops.native.capability.widget": "主屏幕小组件",
   "ops.native.capability.deviceHttp": "设备入站 HTTP",
-  "ops.native.capability.siri": "Siri 与快捷指令",
+  "ops.native.capability.actions": "快捷操作",
   "ops.native.capability.alarm": "闹钟",
   "ops.native.capability.health": "健康数据",
   "ops.tasks.meta": "{{running}} 个运行中 · {{queued}} 个排队中 · 最多同时运行 {{concurrency}} 个",

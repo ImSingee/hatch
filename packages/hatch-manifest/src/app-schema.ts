@@ -19,6 +19,7 @@ import {
   APP_TASK_NAME_RE,
 } from './identifiers.js';
 import { appAccessSchema } from './app-access.js';
+import { appActionsSchema } from './app-actions.js';
 import {
   DROPPED_NATIVE_CAPABILITY_IDS,
   NATIVE_CAPABILITY_IDS,
@@ -728,6 +729,8 @@ export const sourceManifestSchema = z
         routes: appRoutesSchema,
         /** Native capabilities a `native` frontend asks for. */
         native: appNativeCapabilitiesSchema.optional(),
+        /** What the App offers in Siri, Shortcuts and behind the icon. */
+        actions: appActionsSchema.optional(),
       })
       .optional(),
     widgets: z.array(widgetSchema).default([]),
@@ -801,6 +804,17 @@ export const sourceManifestSchema = z
         message:
           'app.native applies only to the native runtime; set app.runtime to "native"',
         path: ['app', 'native'],
+      });
+    }
+    if (
+      Object.keys(manifest.app?.actions ?? {}).length > 0 &&
+      !manifest.app?.native?.some((entry) => entry.id === 'actions')
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'app.actions needs the native capability "actions"; add \'actions\' to app.native',
+        path: ['app', 'actions'],
       });
     }
     if (

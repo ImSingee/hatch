@@ -1647,7 +1647,7 @@ export type TranslationResource = {
   'ops.native.capability.fullscreen': 'Full screen';
   'ops.native.capability.widget': 'Home widgets';
   'ops.native.capability.deviceHttp': 'Inbound device HTTP';
-  'ops.native.capability.siri': 'Siri and Shortcuts';
+  'ops.native.capability.actions': 'Shortcut actions';
   'ops.native.capability.alarm': 'Alarms';
   'ops.native.capability.health': 'Health data';
   'ops.tasks.meta': '{{running}} running · {{queued}} queued · up to {{concurrency}} at once';
