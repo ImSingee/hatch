@@ -63,6 +63,8 @@ public final class AppActionCenter {
     /// The least time between two reads of all lists as the app comes to
     /// the front.
     static let interval: TimeInterval = 30
+    /// The longest the user waits for the lists as they pick from them.
+    public static let patience: TimeInterval = 3
     static let file = "app-actions.json"
     static let icons = "app-icons"
     /// Icons are read for this many Apps, those opened last first.
@@ -77,6 +79,8 @@ public final class AppActionCenter {
     /// is that one.
     private var reading: [String: (token: String, task: Task<Void, Never>)] = [:]
     private var lastRead = Date.distantPast
+    /// The last read of all lists.
+    private var refreshing: Task<Void, Never>?
 
     public init(onlyApp: String? = nil, shell: Shell) {
         self.onlyApp = onlyApp
@@ -154,13 +158,35 @@ public final class AppActionCenter {
         keep(list, for: account)
     }
 
-    /// Reads every signed-in instance, unless that was just done.
-    public func refresh(now: Date = Date()) async {
-        guard now.timeIntervalSince(lastRead) >= Self.interval else { return }
-        lastRead = now
-        await withTaskGroup(of: Void.self) { group in
-            for origin in shell.origins() { group.addTask { await self.read(origin) } }
+    /// Reads the lists the user is about to pick from: what an App offers
+    /// since a moment ago is among them. They pick from the kept ones when
+    /// that takes longer than `limit`.
+    public func renew(within limit: TimeInterval = AppActionCenter.patience) async {
+        let (ended, end) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            await refresh()
+            end.finish()
         }
+        let timer = Task {
+            try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
+            end.finish()
+        }
+        for await _ in ended {}
+        timer.cancel()
+    }
+
+    /// Reads every signed-in instance, unless that was just done or is
+    /// under way: that one is waited for.
+    public func refresh(now: Date = Date()) async {
+        guard now.timeIntervalSince(lastRead) >= Self.interval else { return await refreshing?.value ?? () }
+        lastRead = now
+        let task = Task {
+            await withTaskGroup(of: Void.self) { group in
+                for origin in shell.origins() { group.addTask { await self.read(origin) } }
+            }
+        }
+        refreshing = task
+        await task.value
     }
 
     /// Reads what the instance's Apps offer now. An instance that does not

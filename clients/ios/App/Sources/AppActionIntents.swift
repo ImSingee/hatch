@@ -39,7 +39,9 @@ struct AppActionQuery: EntityStringQuery {
 
     @MainActor
     func suggestedEntities() async throws -> [AppActionEntity] {
-        (HatchHost.ready()?.actions?.actions() ?? []).map(AppActionEntity.init)
+        guard let actions = HatchHost.ready()?.actions else { return [] }
+        await actions.renew()
+        return actions.actions().map(AppActionEntity.init)
     }
 
     @MainActor
@@ -148,7 +150,9 @@ struct RunAppActionIntent: AppIntent {
 
         @MainActor
         func suggestedEntities() async throws -> [HatchAppEntity] {
-            (HatchHost.ready()?.actions?.apps() ?? []).map(HatchAppEntity.init)
+            guard let actions = HatchHost.ready()?.actions else { return [] }
+            await actions.renew()
+            return actions.apps().map(HatchAppEntity.init)
         }
 
         @MainActor
@@ -201,8 +205,11 @@ struct HatchShortcuts: AppShortcutsProvider {
 @available(iOS 17.2, *)
 extension ShortcutItem {
     var representation: DisplayRepresentation {
-        DisplayRepresentation(
-            title: "\(title)", subtitle: subtitle.map { "\($0)" }, image: icon.map { DisplayRepresentation.Image(url: $0) })
+        // Its bytes: the system does not get at a file of this app's.
+        let icon = icon.flatMap { try? Data(contentsOf: $0) }
+        return DisplayRepresentation(
+            title: "\(title)", subtitle: subtitle.map { "\($0)" },
+            image: icon.map { DisplayRepresentation.Image(data: $0) })
     }
 }
 

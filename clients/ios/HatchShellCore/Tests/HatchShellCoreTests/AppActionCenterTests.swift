@@ -37,8 +37,15 @@ final class AppActionCenterTests: XCTestCase {
 
     override func tearDown() async throws { try? FileManager.default.removeItem(at: root) }
 
+    /// Every answer waits for its first signal, off the main thread.
+    nonisolated(unsafe) private var hold: DispatchSemaphore?
+
     nonisolated private func answer(_ request: HTTPRequest) -> HTTPResponse? {
-        DispatchQueue.main.sync {
+        if let hold {
+            hold.wait()
+            hold.signal()
+        }
+        return DispatchQueue.main.sync {
             MainActor.assumeIsolated {
                 let url = request.url
                 let origin = "\(url.scheme!)://\(url.host!)\(url.port.map { ":\($0)" } ?? "")"
@@ -154,6 +161,26 @@ final class AppActionCenterTests: XCTestCase {
         XCTAssertEqual(center.actions().map { "\($0.title)|\($0.subtitle ?? "-")" }, ["Log water|Garden"])
         // What a saved shortcut holds is still there, to say so when it runs.
         XCTAssertEqual(center.actions([id("next")]).map { "\($0.title)|\($0.subtitle ?? "-")" }, ["next|one.example"])
+    }
+
+    /// Hatch reads the lists as it starts, which is when the picker asks for
+    /// them. A slow instance costs the user a moment, not the picker.
+    func testThePickerWaitsForTheReadUnderWayButNotForLong() async {
+        garden(one)
+        sessions[two] = nil
+        let gate = DispatchSemaphore(value: 0)
+        hold = gate
+        let center = center()
+        let start = Task { await center.refresh() }
+        let asked = Date()
+        await center.renew(within: 0.1)
+        XCTAssertGreaterThanOrEqual(Date().timeIntervalSince(asked), 0.1)
+        XCTAssertEqual(center.actions(), [])
+        gate.signal()
+        await center.renew(within: 20)
+        XCTAssertEqual(center.actions().map(\.id), [id()])
+        await start.value
+        XCTAssertEqual(transport.requests.count, 2)
     }
 
     func testTheAppOfOneAppOffersItsOwnUnderItsName() async {
