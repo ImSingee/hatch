@@ -80,6 +80,34 @@ final class ConsentQuestionsTests: XCTestCase {
         XCTAssertNil(answer)
     }
 
+    /// UIKit takes the dialog away first, and says which button it was after.
+    private func press(_ action: UIAlertAction) throws {
+        typealias Handler = @convention(block) (UIAlertAction) -> Void
+        let handler = unsafeBitCast(try XCTUnwrap(action.value(forKey: "handler") as AnyObject), to: Handler.self)
+        alert?.dismiss(animated: true) { handler(action) }
+    }
+
+    func testAPressedButtonIsTheAnswerWhileTheDialogGoes() async throws {
+        try await ask()
+        try press(XCTUnwrap(alert?.actions.first))
+        try await waitUntil { answer != nil }
+        XCTAssertEqual(answer, .no)
+        try await waitUntil { alert == nil }
+        answer = nil
+        try await ask()
+        try await waitUntil { allowed }
+        try press(XCTUnwrap(alert?.actions.last))
+        try await waitUntil { answer != nil }
+        XCTAssertEqual(answer, .yes)
+        // Taken away by something else.
+        try await waitUntil { alert == nil }
+        answer = nil
+        try await ask()
+        alert?.dismiss(animated: true)
+        try await waitUntil { answer != nil }
+        XCTAssertEqual(answer, .unanswered)
+    }
+
     func testTheQuestionClosesUnansweredWhenItsAppLeavesTheScreen() async throws {
         try await ask()
         onScreen = false

@@ -52,6 +52,8 @@ final class ConsentQuestions {
     private var open: Question?
     private var looks: Timer?
     private var sight = NativeConsentSight()
+    /// The last look found the dialog gone, and no answer.
+    private var gone = false
 
     init(presenter: @escaping () -> UIViewController?, instances: @escaping () -> Int) {
         self.presenter = presenter
@@ -88,6 +90,7 @@ final class ConsentQuestions {
             alert.addAction(allow)
             open = Question(run: run, alert: alert, allow: allow, answer: answer)
             sight = NativeConsentSight()
+            gone = false
             // Also while the user scrolls or holds something.
             let looks = Timer(timeInterval: NativeConsentSight.every, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.look() }
@@ -105,10 +108,16 @@ final class ConsentQuestions {
     private func look() {
         guard let open else { return }
         let alert = open.alert
-        // The user left the App, or something took the dialog away.
-        guard open.run.onScreen(), UIApplication.shared.applicationState != .background,
-            alert.presentingViewController != nil, !alert.isBeingDismissed
-        else { return close(open.run) }
+        // The user left the App.
+        guard open.run.onScreen(), UIApplication.shared.applicationState != .background else { return close(open.run) }
+        // UIKit says which button was pressed once the dialog went away. Where
+        // none was, something else took it.
+        guard !alert.isBeingDismissed else { return }
+        guard alert.presentingViewController != nil else {
+            if gone { close(open.run) }
+            gone = true
+            return
+        }
         open.allow.isEnabled = sight.look(inFront: Self.isInFront(alert), now: ProcessInfo.processInfo.systemUptime)
     }
 
