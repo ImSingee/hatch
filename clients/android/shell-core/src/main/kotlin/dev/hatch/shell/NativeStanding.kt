@@ -8,6 +8,7 @@ import java.io.IOException
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
 /**
@@ -38,20 +39,25 @@ class NativeStanding(
     /** What the account's user allows the Apps on this device now. Throws [IOException] when that cannot be read: it is not nothing. */
     suspend fun consents(account: DeviceAccount): List<NativeConsentEntry> = withContext(io) { store(account).entries() }
 
-    /** The user took the consent back, or it ended; false when that could not be written, so the App may still use it. */
-    suspend fun withdraw(account: DeviceAccount, appId: String, capability: String): Boolean {
-        val written =
-            try {
-                withContext(io) { store(account).revoke(appId, capability) }
-                true
-            } catch (error: IOException) {
-                // The App is asked for again only once this is written; what it kept goes all the same.
-                failed(error)
-                false
-            }
-        withdrawn(account, appId, capability)
-        return written
-    }
+    /**
+     * The user took the consent back, or it ended; false when that could not
+     * be written, so the App may still use it. Goes on to its end when the
+     * caller is cancelled: an App that closes says what it learned as it opened.
+     */
+    suspend fun withdraw(account: DeviceAccount, appId: String, capability: String): Boolean =
+        withContext(NonCancellable) {
+            val written =
+                try {
+                    withContext(io) { store(account).revoke(appId, capability) }
+                    true
+                } catch (error: IOException) {
+                    // The App is asked for again only once this is written; what it kept goes all the same.
+                    failed(error)
+                    false
+                }
+            withdrawn(account, appId, capability)
+            written
+        }
 
     /** Learned of the App, as it opened say. */
     suspend fun learned(account: DeviceAccount, app: AppDescription) {

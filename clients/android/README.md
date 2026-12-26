@@ -160,7 +160,7 @@ it clears it) and `app` shows them.
 | `Glances.kt`             | When they are read: in front, after an App's call or a tap, and every 15 minutes at best |
 | `HatchWidget.kt`         | The widget, the screen that chooses what it shows, and opening an App from it            |
 | `GlanceNotifications.kt` | A Live Activity as an ongoing notification, which Android 16 and later may promote       |
-| `HeadlessApps.kt`        | The work a tapped button starts, and the App's engine with no window                     |
+| `HeadlessApps.kt`        | The work a tapped button starts, and the engine with no window for a tap or a task       |
 
 What the Apps sent is in `files/glances/<instance>/glances.json`. In a Debug
 build,
@@ -169,6 +169,17 @@ this prints it:
 ```sh
 adb shell "run-as app.hatch.mobile.next.dev sh -c 'cat files/glances/*/glances.json'"
 ```
+
+## Background tasks
+
+The Apps' tasks that run while they are not open
+(`docs/background-tasks.md`, "The Android client").
+
+| File                                | What it is                                                                                            |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `BackgroundTaskHost` (`shell-core`) | What the Apps registered, which task runs next, what a run came to and when it is all cleared         |
+| `BackgroundTaskRuns` (`shell-core`) | A run in an engine with no window, and one in the App that is open                                    |
+| `BackgroundApps.kt`                 | WorkManager's one periodic work, moved to when a task is due; picks the engine; what holds Hatch back |
 
 ## Alarms
 

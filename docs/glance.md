@@ -377,7 +377,8 @@ widget's tap came from, where `source` is
   that task and for its turn within its 25 s; one that times out or is given
   up while it waits, also for another load of its App's package, starts
   nothing and gives its turn back at once. The Android
-  client takes turns the same way (`GlanceTaps` in `shell-core`), and counts
+  client takes turns the same way (`GlanceTaps` in `shell-core`; its background
+  tasks do not count among the two), and counts
   the 25 s from when Glance hands the tap over: it does not say when the
   button was tapped. On the devices where it does so in a worker (vivo below
   API 35, see below) that can be late, so an old tap may still run there.
