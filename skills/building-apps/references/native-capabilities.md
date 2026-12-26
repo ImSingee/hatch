@@ -3,7 +3,8 @@
 Read this reference when a native App (`app.runtime: 'native'`) needs a
 device feature the web cannot give it: work in the background, a menu bar
 item, a Live Activity, audio and video or recording, full screen, home
-widgets, HTTP from other devices, Siri and Shortcuts, alarms, or health data.
+widgets, HTTP from other devices, actions in Siri and Shortcuts, alarms, or
+health data.
 
 Hatch's Mobile and Desktop apps (the shells) implement each capability once,
 for every App. An App asks for a capability by declaring it; it can use the
@@ -37,7 +38,7 @@ app: {
 | `fullscreen`      | The App fills the screen without the shell's chrome             |                                                                                                                                                                                           | no                |
 | `widget`          | Home-screen and desktop widgets                                 |                                                                                                                                                                                           | no                |
 | `device-http`     | HTTP requests other devices make to this device                 |                                                                                                                                                                                           | yes               |
-| `siri`            | Siri and Shortcuts actions                                      |                                                                                                                                                                                           | no                |
+| `actions`         | Actions in Siri, Shortcuts and behind the icon                  |                                                                                                                                                                                           | no                |
 | `alarm`           | Alarms that ring when the device is silenced                    |                                                                                                                                                                                           | yes               |
 | `health`          | Health data of the declared `types`                             | `types`: `steps`, `distance`, `active-energy`, `heart-rate`, `resting-heart-rate`, `blood-oxygen`, `respiratory-rate`, `sleep`, `mindfulness`, `workouts`, `weight`, `height`, `body-fat` | yes               |
 
@@ -47,15 +48,16 @@ app: {
 - Declaring never blocks a deploy and needs no compatibility change. It only
   asks: the declaration does nothing until the capability is granted.
 - Hatch's native iOS app offers `background-task`, and `widget` and
-  `live-activity` on iOS 17 and later. Its Android app offers `widget`,
-  `live-activity` and `alarm`. No shell offers any other capability yet.
-  Declare one only when the user asks for it, and build the App so it works
-  without it (below).
+  `live-activity` on iOS 17 and later. Its Android app offers
+  `background-task`, `widget`, `live-activity` and `alarm`, and Hatch for Mac
+  offers `menu-bar`. No shell offers any other capability yet. Declare one only
+  when the user asks for it, and build the App so it works without it (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
-  [Home-screen widgets, Live Activities and the menu bar](glance.md). The
-  platform side of `menu-bar` works today; Macs draw the item once Hatch for
-  Mac ships its part.
+  [Home-screen widgets, Live Activities and the menu bar](glance.md).
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
+- `actions` goes with a list of them, `app.actions`: a deploy with that list
+  but without the capability is refused. No client offers actions yet:
+  [Actions in Siri and Shortcuts](app-actions.md).
 - `background-task` is for work that lives on the device: sending what was
   saved offline, or fetching ahead. The phone decides when it runs. Work that
   can run on the server belongs in an App task:
@@ -121,6 +123,7 @@ removes it). A refusal makes the call fail with `not_consented`, and that run
 of the App is not asked again: only one that starts anew is, after the user
 closed or reloaded the App, not when they come back to one that still runs.
 The user is asked only while the App is on screen, so make the first call
-when they do something that needs it; a Desk widget fails with
-`not_in_front` until they allowed it in the App. The platform grant and the device consent are separate: neither
+when they do something that needs it; not from a
+background task. A Desk widget fails with `not_in_front` until they allowed it
+in the App. The platform grant and the device consent are separate: neither
 replaces the other, and you cannot grant consent from the CLI.

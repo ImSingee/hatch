@@ -37,6 +37,7 @@ import {
   IconKey,
   IconLayoutDashboard,
   IconListCheck,
+  IconPalette,
   IconPencil,
   IconPin,
   IconPinnedOff,
@@ -73,6 +74,7 @@ import { ApiPanel } from '~components/apps/api-panel';
 import { AppCompatibilityNotice } from '~components/apps/app-compatibility-notice';
 import { AppGlyph } from '~components/apps/app-glyph';
 import { AppIconSettings } from '~components/apps/app-icon-settings';
+import { AppThemeSection } from '~components/apps/app-theme-section';
 import { ShortcutSection } from '~components/apps/shortcut-section';
 import { DeploymentActivity } from '~components/apps/deployment-activity';
 import { DeploymentHistory } from '~components/apps/deployment-history';
@@ -114,10 +116,17 @@ function AppDetailPage() {
     ...appShortcutQueryOptions(app.id),
     enabled: !hasFrontend,
   });
+  const { data: manifest } = useQuery(normalizedManifestQueryOptions(app.id));
   const hasShortcut = hasFrontend || Boolean(shortcut?.enabled);
   const runtimeSupported = app.compatibility?.isSupported ?? false;
 
   const isArchived = app.status === 'archived';
+  // Only an App that Hatch draws takes a theme, and only while it can run.
+  const hasTheme =
+    hasFrontend &&
+    runtimeSupported &&
+    !isArchived &&
+    manifest?.app?.runtime === 'native';
   // Source only lands on `master` once an app has been deployed at least once.
   const hasSource = Boolean(app.currentSourceCommit);
 
@@ -200,6 +209,7 @@ function AppDetailPage() {
   const sections = useManageSections(
     app.id,
     hasShortcut,
+    hasTheme,
     Boolean(capabilities?.backend),
     isArchived,
   );
@@ -430,6 +440,8 @@ function AppDetailPage() {
 
               {hasShortcut ? <ShortcutSection appId={app.id} /> : null}
 
+              {hasTheme ? <AppThemeSection appId={app.id} /> : null}
+
               <OperationsPanel
                 appId={app.id}
                 appName={app.name}
@@ -462,11 +474,12 @@ type ManageSection = {
   color: string;
 };
 
-/** The rail's sections: the overview, the home-screen page, each operation the App has, its API,
+/** The rail's sections: the overview, the home-screen page, its theme, each operation the App has, its API,
  * its published docs and its deployments, in page order. */
 function useManageSections(
   appId: string,
   hasShortcut: boolean,
+  hasTheme: boolean,
   hasApi: boolean,
   isArchived: boolean,
 ): ManageSection[] {
@@ -492,6 +505,12 @@ function useManageSections(
       label: t('appManage.section.homeScreen'),
       icon: icon(IconDeviceMobile),
       color: 'green',
+    },
+    hasTheme && {
+      key: 'theme',
+      label: t('appManage.section.theme'),
+      icon: icon(IconPalette),
+      color: 'violet',
     },
     ops?.backend.capable && {
       key: 'backend',

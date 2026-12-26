@@ -83,10 +83,35 @@ pub struct Opened {
     pub loaded: nsh_engine::LoadedPackage,
     pub app: AppDescription,
     pub in_use: InUse,
+    pub running: RunningPackage,
+    /// [`AppPackages::revocations`] as the package was about to be verified.
+    pub revocations: u64,
+}
+
+/// An App's package as a session runs it, to check it again when the
+/// instance takes something back ([`AppPackages::revoked`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct RunningPackage {
+    app_id: String,
+    build: u64,
+    /// Its identity in revocation lists. The instance may sign a build again,
+    /// which makes it another package.
+    sha256: String,
+}
+
+impl RunningPackage {
+    fn of(app_id: &str, loaded: &nsh_engine::LoadedPackage) -> Self {
+        Self {
+            app_id: app_id.to_owned(),
+            build: loaded.app.build,
+            sha256: loaded.receipt.sha256.clone(),
+        }
+    }
 }
 
 /// The assets of a package an engine runs: no later open of the App deletes
 /// them while this is held.
+#[derive(Clone)]
 pub struct InUse {
     _assets: Arc<PathBuf>,
 }
@@ -168,6 +193,7 @@ impl AppPackages {
             .map_err(unavailable)?;
         let turn = self.turn(app_id);
         let _turn = turn.lock().await;
+        let revocations = *self.revocations().borrow();
         let dir = self.root.join(app_id);
         if app
             .package_build
@@ -188,9 +214,11 @@ impl AppPackages {
                         // for now, with other builds still beside it.
                         let in_use = self.use_only(&dir, &cached, &loaded);
                         return Ok(Opened {
+                            running: RunningPackage::of(app_id, &loaded),
                             loaded,
                             app: app.clone(),
                             in_use,
+                            revocations,
                         });
                     }
                     Err(why) => {
@@ -241,9 +269,11 @@ impl AppPackages {
             Ok(loaded) => {
                 let in_use = self.use_only(&dir, &file, &loaded);
                 Ok(Opened {
+                    running: RunningPackage::of(app_id, &loaded),
                     loaded,
                     app: live,
                     in_use,
+                    revocations,
                 })
             }
             Err(Unverified::Refused(why)) => {
@@ -252,6 +282,36 @@ impl AppPackages {
             }
             Err(why) => Err(unavailable(why)),
         }
+    }
+
+    /// [`PlatformUiPackages::revocations`] of this instance.
+    pub fn revocations(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.ui.revocations(&self.key)
+    }
+
+    /// Whether the trust store, as it stands on this device, refuses the
+    /// package a session runs. The builds accepted since do not count. One
+    /// that cannot be checked counts as revoked, as the platform UI's does:
+    /// its file went with a newer build or was replaced by one signed again,
+    /// or the store failed. Reads and verifies the file at once.
+    pub fn revoked(&self, running: &RunningPackage) -> bool {
+        let RunningPackage {
+            app_id,
+            build,
+            sha256,
+        } = running;
+        let file = self.root.join(app_id).join(format!("{build}.nshpkg"));
+        let checked = match (std::fs::read(file), self.ui.trust(&self.key)) {
+            (Ok(bytes), Some(trust)) => trust.takes_still(&bytes).map_err(|why| why.to_string()),
+            (Err(why), _) => Err(why.to_string()),
+            (_, None) => Err("the instance was removed".into()),
+        };
+        match checked {
+            Ok(package) if package.sha256 == *sha256 => return false,
+            Ok(_) => log::info!("hatch: build {build} of {app_id} was signed again"),
+            Err(why) => log::info!("hatch: build {build} of {app_id} may not run: {why}"),
+        }
+        true
     }
 
     /// Writes the package of `build` beside the App's others.

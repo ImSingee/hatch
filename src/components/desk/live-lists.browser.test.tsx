@@ -8,7 +8,10 @@ import { LiveLists } from './live-lists';
 vi.mock('~auth/client', () => ({
   authClient: { useSession: () => ({ data: { user: { id: 'owner' } } }) },
 }));
-vi.mock('~queries/theme', () => ({ themeQueries: { queryKey: ['theme'] } }));
+vi.mock('~queries/theme', () => ({
+  themeQueries: { queryKey: ['theme'] },
+  appThemeQueries: { queryKey: ['theme', 'apps'] },
+}));
 vi.mock('~queries/apps', () => ({ appsQueryOptions: { queryKey: ['apps'] } }));
 vi.mock('~queries/app-native-grants', () => ({
   appNativeGrantsQueryRoot: ['app-native-grants'],

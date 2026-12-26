@@ -513,6 +513,9 @@ impl BridgeShell for Asked {
         Navigated::Opened
     }
     fn report(&self, _: WidgetReport) {}
+    fn action_done(&self, _: &str, _: bool) -> bool {
+        false
+    }
 }
 
 /// A signed package of the test's App, which opens another App per click.
@@ -576,6 +579,7 @@ fn the_runner_starts_shows_and_stops_both_kinds() {
             Default::default(),
             io.handle().clone(),
             asked.clone(),
+            tokio::sync::watch::channel(()).1,
         );
         let id = "dev.hatch.app.plants";
         let (tell, native) = started();

@@ -119,6 +119,11 @@ jobs:
       - name: Build
         run: pnpm build
 
+      - name: Test the built server
+        run: pnpm exec vitest run --project unit src/server/built-server.integration.test.ts
+        env:
+          HATCH_BUILT_SERVER_TEST: '1'
+
   browser:
     name: Browser tests
     runs-on: ubuntu-latest

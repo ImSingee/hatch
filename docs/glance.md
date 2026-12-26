@@ -294,6 +294,12 @@ revoked), `app.deployment.activated` and each `resync`.
 
 `hatch app glance menu-bar <app>` prints an App's item.
 
+Hatch for Mac draws them (`docs/platform-ui-host.md`, "The menu bar"): 12 at
+most, of the instance it shows, while it runs, with its window open or closed.
+A menu item is drawn with at most 64 characters, then an ellipsis.
+An App with an application of its own that runs signed in has its item there
+instead. Windows shows none.
+
 ## Taps
 
 A button's tap runs the App on the device without opening it. The shell
@@ -330,7 +336,7 @@ widget's tap came from, where `source` is
   reported as failed may still take effect. Before it sends the event the
   shell reads the App's grant again (an open App keeps the one it started
   with), and it takes `actionDone` only for a request it waits for. The desktop
-  host is to do so for the menu bar; the phones start an engine for every
+  host does so for the menu bar; the phones start an engine for every
   tap.
 - In the App, `onGlanceAction(handler)` from `@hatch/app/native` does all of
   this: it runs the handler for the action the engine was started for (and
@@ -365,7 +371,8 @@ widget's tap came from, where `source` is
   that task and for its turn within its 25 s; one that times out or is given
   up while it waits, also for another load of its App's package, starts
   nothing and gives its turn back at once. The Android
-  client takes turns the same way (`GlanceTaps` in `shell-core`), and counts
+  client takes turns the same way (`GlanceTaps` in `shell-core`; its background
+  tasks do not count among the two), and counts
   the 25 s from when Glance hands the tap over: it does not say when the
   button was tapped. On the devices where it does so in a worker (vivo below
   API 35, see below) that can be late, so an old tap may still run there.

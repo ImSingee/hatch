@@ -42,7 +42,7 @@ export type TranslationResource = {
   'appearance.accent.theme': 'Theme colour';
   'appearance.accent.overrides': 'The accent replaces the primary colour of the custom theme “{{name}}”. Choose Theme colour to show it.';
   'appearance.themes.title': 'Theme';
-  'appearance.themes.description': 'The colours, corners and type of Hatch and every App you open, on the web, in the apps and on every device. Choosing a theme changes it only for you; the themes themselves are shared, so everyone can use, edit and delete the custom ones. A dark theme is a theme like any other.';
+  'appearance.themes.description': 'The colours, corners and type of Hatch and every App you open, on the web, in the apps and on every device. Choosing a theme changes it only for you; the themes themselves are shared, so everyone can use, edit and delete the custom ones. An App can have its own on its Manage page. A dark theme is a theme like any other.';
   'appearance.themes.new': 'New theme';
   'appearance.themes.copyName': '{{name}} copy';
   'appearance.themes.copyNameNumbered': '{{name}} copy {{number}}';
@@ -52,7 +52,7 @@ export type TranslationResource = {
   'appearance.themes.delete': 'Delete';
   'appearance.themes.deleteActive': 'Delete (choose another theme for yourself first)';
   'appearance.themes.deleteTitle': 'Delete {{name}}?';
-  'appearance.themes.deleteBody': 'The theme is removed from the library for everyone. People who use it switch to Desk. This cannot be undone.';
+  'appearance.themes.deleteBody': 'The theme is removed from the library for everyone. People who use it switch to Desk, and Apps they gave it to look the same as Hatch again. This cannot be undone.';
   'appearance.themes.light': 'Light';
   'appearance.themes.dark': 'Dark';
   'appearance.themes.custom': 'Custom';
@@ -330,6 +330,15 @@ export type TranslationResource = {
   'apiKeys.expiresSoon': 'Expires soon';
   'appManage.section.overview': 'Overview';
   'appManage.section.homeScreen': 'Home screen';
+  'appManage.section.theme': 'Theme';
+  'appTheme.theme.title': 'Theme of this App';
+  'appTheme.theme.description': 'How this App, its window and its widgets look for you. Other people keep their own choice.';
+  'appTheme.theme.follow': 'Same as Hatch';
+  'appTheme.theme.invalid': '“{{name}}” needs fixing in Settings → Appearance. Until then the App looks the same as Hatch.';
+  'appTheme.accent.description': 'Used for buttons, links and selection in this App, over the theme above.';
+  'appTheme.accent.follow': 'Same as Hatch';
+  'appTheme.accent.notDrawn': '{{accent}} is too faint to read on “{{theme}}”, so the App shows that theme’s own colour.';
+  'appTheme.reset': 'Look the same as Hatch';
   'appManage.section.backend': 'Backend';
   'appManage.section.database': 'Database';
   'appManage.section.storage': 'Storage';
@@ -1647,7 +1656,7 @@ export type TranslationResource = {
   'ops.native.capability.fullscreen': 'Full screen';
   'ops.native.capability.widget': 'Home widgets';
   'ops.native.capability.deviceHttp': 'Inbound device HTTP';
-  'ops.native.capability.siri': 'Siri and Shortcuts';
+  'ops.native.capability.actions': 'Shortcut actions';
   'ops.native.capability.alarm': 'Alarms';
   'ops.native.capability.health': 'Health data';
   'ops.tasks.meta': '{{running}} running · {{queued}} queued · up to {{concurrency}} at once';
@@ -2145,6 +2154,9 @@ export type TranslationResource = {
   'error.generic': 'Something went wrong. Please try again.';
   'error.theme_not_found': 'This theme no longer exists.';
   'error.theme_active': 'This theme is in use. Choose another theme before deleting it.';
+  'error.theme_active_app': 'You gave this theme to {{apps}}. Choose another theme there before deleting it.';
+  'error.app_theme_web': 'This App draws its own web pages, so it cannot have a theme.';
+  'error.app_theme_undeployed': 'This App has no deployed interface yet. Deploy it first.';
   'error.theme_name_taken': 'A theme named “{{name}}” already exists. Choose another name.';
   'error.theme_preset_readonly': 'Built-in themes cannot be changed. Duplicate it instead.';
   'error.theme_library_full': 'An instance keeps at most {{max}} custom themes. Delete one first.';

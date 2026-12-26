@@ -42,6 +42,10 @@ public enum HostContract {
         case standaloneCreate = "hatch.host.standalone.create"
         case standaloneOpen = "hatch.host.standalone.open"
         case standaloneRemove = "hatch.host.standalone.remove"
+        // The Apps' items in the menu bar: the macOS app's alone.
+        case menuBarGet = "hatch.host.menuBar.get"
+        case menuBarSet = "hatch.host.menuBar.set"
+        case menuBarOpenAtLogin = "hatch.host.menuBar.openAtLogin"
         // `@hatch/ui`'s own calls, granted to the UI as to every App.
         case themeGet = "hatch.theme.get"
         case navSetTitle = "hatch.nav.setTitle"
@@ -79,6 +83,7 @@ public enum HostContract {
             case .consentsList, .consentsWithdraw: return .consents
             case .instancesChoose: return .instancesChoose
             case .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove: return .standalone
+            case .menuBarGet, .menuBarSet, .menuBarOpenAtLogin: return .menuBar
             case .instancesList, .instancesAdd, .instancesRemove, .instancesSelect, .signInBegin, .signInCancel:
                 return .instances
             }
@@ -145,6 +150,8 @@ public enum HostContract {
         case commands
         /// The host makes an application of one App. A phone does not.
         case standalone
+        /// The host shows Apps' items in the menu bar. A phone has none.
+        case menuBar
     }
 
     /// What started an engine. Only the host's own record of it decides
@@ -171,7 +178,7 @@ public enum HostContract {
                 (.appsClose, .picker), (.widgets, .picker), (.push, .picker), (.notificationsDeleted, .picker),
                 (.theme, .picker),
                 (.cameraCapture, .picker), (.links, .picker), (.downloads, .picker), (.pages, .picker),
-                (.consents, .picker), (.standalone, .picker):
+                (.consents, .picker), (.standalone, .picker), (.menuBar, .picker):
                 return false
             default: return true
             }

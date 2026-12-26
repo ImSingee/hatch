@@ -408,6 +408,19 @@ the live deployment declares and the App holds, with the params in effect.
 See [Native capabilities](app-native-runtime.md#native-capabilities) and
 `hatch app native` in the [CLI README](../packages/hatch-cli/README.md).
 
+### App actions
+
+`AppService/ListAppActions` lists what Apps offer in Siri, Shortcuts and
+behind the Hatch icon (`app.actions` in the manifest): of every App whose live
+deployment declares actions, whose `actions` native capability is in effect
+and which is not archived, or of the one App `id` names by id or slug. Apps
+come in id order, in pages of `limit` (default 50, at most 100) with
+`next_cursor`; actions and inputs come in the App's own order. Every
+credential type may call it, and it only reads: a deploy or rollback changes
+the actions. An App that offers none has no entry; an unknown `id` answers
+`NOT_FOUND`. See [App actions](app-actions.md) and `hatch app actions` in the
+[CLI README](../packages/hatch-cli/README.md).
+
 ### App home-screen page
 
 `AppService` adds `GetAppShortcut`, `EnableAppShortcut`, `RotateAppShortcut`,

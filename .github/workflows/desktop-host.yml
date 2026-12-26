@@ -23,6 +23,7 @@ on:
       - 'clients/desktop/**'
       - 'packages/hatch-platform-ui/**'
       - 'packages/hatch-platform-api/deep-link-vectors.json'
+      - 'mobile/native/fixtures/glance/widget-number-text.json'
       - 'sdk-internal/ui/**'
       - 'package.json'
       - 'pnpm-lock.yaml'

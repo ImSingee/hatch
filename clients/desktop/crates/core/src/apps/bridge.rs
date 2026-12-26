@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use tokio::sync::watch;
 
 use super::catalog::{self, NativeGrants};
 
@@ -65,6 +66,8 @@ pub struct AppScope {
     pub native_grants: NativeGrants,
     /// Whether the session runs one of the App's Desk widgets.
     pub widget: bool,
+    /// The native capabilities the host implements.
+    pub offered: &'static [&'static str],
 }
 
 /// An answer that never reached the network.
@@ -127,6 +130,8 @@ pub enum Planned {
     Navigate { slug: String, route: String },
     /// What a widget posted.
     Report(WidgetReport),
+    /// The App finished an action of its menu bar item.
+    ActionDone { request_id: String, ok: bool },
     /// A request to the instance.
     Instance(InstanceRequest),
 }
@@ -175,7 +180,13 @@ impl AppScope {
             deployment_id: deployment_id.to_owned(),
             native_grants,
             widget: false,
+            offered: &[],
         })
+    }
+
+    /// The scope on a host that implements the capabilities `offered`.
+    pub fn offering(self, offered: &'static [&'static str]) -> Self {
+        Self { offered, ..self }
     }
 
     /// The scope of an engine that runs one of the App's Desk widgets.
@@ -281,7 +292,26 @@ impl AppScope {
                     )),
                 }
             }
-            "hatch.native.supports" => Ok(Planned::Answer(catalog::supports(&self.native_grants))),
+            "hatch.native.supports" => Ok(Planned::Answer(catalog::supports(
+                &self.native_grants,
+                self.offered,
+            ))),
+            catalog::ACTION_DONE if self.answers_actions() => {
+                let request_id = input
+                    .get("requestId")
+                    .and_then(Value::as_str)
+                    .filter(|id| (1..=MAX_REQUEST_ID).contains(&id.len()));
+                match (request_id, input.get("ok").and_then(Value::as_bool)) {
+                    (Some(request_id), Some(ok)) => Ok(Planned::ActionDone {
+                        request_id: request_id.to_owned(),
+                        ok,
+                    }),
+                    _ => Err(Refusal::new(
+                        "invalid_argument",
+                        format!("{name} needs {{ requestId, ok }}."),
+                    )),
+                }
+            }
             _ if name.starts_with(NATIVE_PREFIX) => Err(self.native(name)),
             _ => Err(Refusal::new(
                 "unimplemented",
@@ -290,8 +320,16 @@ impl AppScope {
         }
     }
 
-    /// A capability's call, `hatch.native.<id>.<method>`: this host offers
-    /// none, so one the App holds is unavailable and any other denied.
+    /// Whether the App may answer actions of its menu bar item.
+    pub fn answers_actions(&self) -> bool {
+        !self.widget
+            && self.offered.contains(&catalog::MENU_BAR)
+            && self.native_grants.holds(catalog::MENU_BAR)
+    }
+
+    /// A capability's call this host has no answer for,
+    /// `hatch.native.<id>.<method>`: one the App holds is unavailable, any
+    /// other denied.
     fn native(&self, name: &str) -> Refusal {
         let rest = &name[NATIVE_PREFIX.len()..];
         let Some((id, _)) = rest.split_once('.').filter(|(_, m)| !m.is_empty()) else {
@@ -517,6 +555,9 @@ pub trait BridgeShell: Send + Sync {
     fn navigate(&self, slug: &str, route: &str) -> Navigated;
     /// What the session's widget says of itself.
     fn report(&self, report: WidgetReport);
+    /// The App finished the action `request_id` of its menu bar item;
+    /// `false` when nobody waits for that one.
+    fn action_done(&self, request_id: &str, ok: bool) -> bool;
 }
 
 /// One native session's bridge: its calls, scoped to its App, on the
@@ -529,8 +570,14 @@ pub struct Bridge {
     runtime: tokio::runtime::Handle,
     /// Holds the session weakly: a bridge outlives nothing.
     shell: Arc<dyn BridgeShell>,
+    /// Closed when the session ends.
+    session: watch::Receiver<()>,
     /// Its widget has reported [`WidgetReport::Started`].
     started: AtomicBool,
+}
+
+fn session_over() -> Value {
+    Refusal::new("unavailable", "The App's session ended.").envelope()
 }
 
 impl Bridge {
@@ -541,6 +588,7 @@ impl Bridge {
         http: reqwest::Client,
         runtime: tokio::runtime::Handle,
         shell: Arc<dyn BridgeShell>,
+        session: watch::Receiver<()>,
     ) -> Arc<Self> {
         Arc::new(Self {
             scope,
@@ -549,6 +597,7 @@ impl Bridge {
             http,
             runtime,
             shell,
+            session,
             started: AtomicBool::new(false),
         })
     }
@@ -580,19 +629,33 @@ impl Bridge {
                     Navigated::NotInFront => {
                         Refusal::new("not_in_front", "The App is not on screen.").envelope()
                     }
-                    Navigated::Ended => {
-                        Refusal::new("unavailable", "The App's session ended.").envelope()
-                    }
+                    Navigated::Ended => session_over(),
                 });
             }
             Ok(Planned::Report(report)) => {
                 self.shell.report(report);
                 reply(json!({}));
             }
+            Ok(Planned::ActionDone { request_id, ok }) => {
+                reply(if self.shell.action_done(&request_id, ok) {
+                    json!({ "ok": true })
+                } else {
+                    let message = format!("No action {request_id} waits for an answer.");
+                    Refusal::new("not_found", message).envelope()
+                });
+            }
             Ok(Planned::Instance(request)) => {
                 let bridge = self.clone();
                 self.runtime.spawn(async move {
-                    let (status, answer) = bridge.send(request).await;
+                    // What the App saves is saved, though it closes at once:
+                    // only a wait for changes ends with the session.
+                    let waits = request.endpoint == Endpoint::DataEvents;
+                    let mut session = bridge.session.clone();
+                    let over = async { while session.changed().await.is_ok() {} };
+                    let (status, answer) = tokio::select! {
+                        answered = bridge.send(request) => answered,
+                        () = over, if waits => (0, session_over()),
+                    };
                     match status {
                         401 => bridge.shell.unauthorized(),
                         409 => bridge.shell.deployment_stale(),
@@ -828,10 +891,11 @@ mod tests {
     }
 
     /// A change stream that breaks off before any event is a failure the
-    /// SDK backs off from, not "nothing changed".
+    /// SDK backs off from, not "nothing changed"; and the session's end ends
+    /// the wait.
     #[test]
     fn a_change_stream_that_breaks_off_is_unavailable() {
-        use crate::test_server::{Reply, StubInstance};
+        use crate::test_server::{Gate, Reply, StubInstance};
         struct Shell;
         impl BridgeShell for Shell {
             fn theme(&self, _: Box<dyn FnOnce(Option<Value>) + Send>) {}
@@ -841,9 +905,13 @@ mod tests {
                 Navigated::Ended
             }
             fn report(&self, _: WidgetReport) {}
+            fn action_done(&self, _: &str, _: bool) -> bool {
+                false
+            }
         }
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let stub = StubInstance::start();
+        let (alive, session) = watch::channel(());
         let bridge = Bridge::new(
             scope(),
             stub.origin(),
@@ -851,8 +919,10 @@ mod tests {
             reqwest::Client::new(),
             runtime.handle().clone(),
             Arc::new(Shell),
+            session,
         );
-        let request = instance("hatch.data.events", json!({ "table": "t", "since": 1 }));
+        let waits = json!({ "table": "t", "since": 1 });
+        let request = instance("hatch.data.events", waits.clone());
         let route = format!("GET {}", request.path.split('?').next().unwrap());
         let quiet = Reply::bytes(200, "text/event-stream", b": hello\n\n".to_vec());
         stub.route(&route, quiet.clone());
@@ -860,10 +930,32 @@ mod tests {
             runtime.block_on(bridge.send(request.clone())).1,
             json!({ "ok": true, "events": [] })
         );
-        stub.route(&route, quiet.cut_short());
+        stub.route(&route, quiet.clone().cut_short());
         assert_eq!(
             runtime.block_on(bridge.send(request)).1["code"],
             "unavailable"
         );
+
+        // A wait ends with the session, and a call an App made goes on.
+        let (held, saves) = (Gate::new(), Gate::new());
+        stub.route(&route, quiet.gated(&held));
+        let call = |name: &str, args: &Value| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            bridge.call(name, args, Box::new(move |answer| tx.send(answer).unwrap()));
+            rx
+        };
+        let wait = call("hatch.data.events", &waits);
+        held.wait_reached();
+        let query = json!({ "body": { "table": "notes" } });
+        let path = instance("hatch.data.query", query.clone()).path;
+        let rows = Reply::json(200, json!({ "rows": [] })).gated(&saves);
+        stub.route(&format!("POST {path}"), rows);
+        let saved = call("hatch.data.query", &query);
+        saves.wait_reached();
+        drop(alive);
+        let limit = Duration::from_secs(10);
+        assert_eq!(wait.recv_timeout(limit).unwrap(), session_over());
+        saves.open();
+        assert_eq!(saved.recv_timeout(limit).unwrap()["ok"], true);
     }
 }

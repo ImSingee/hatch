@@ -1,0 +1,248 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "6a7f022f-823a-4efd-896d-f9ee84efc8b1",
+  "prevIds": [
+    "a85c4873-db19-41ea-a35d-74cd7f3cd66b",
+    "bca94a25-6123-411e-a050-46fe1a3946a4"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": ["table", "public", "user_app_themes"],
+      "writes": [
+        "s|tbl|public.user_app_themes",
+        "n|tbl|public.user_app_themes",
+        "e|tbl|public.user_app_themes",
+        "n|rel|public.user_app_themes",
+        "n|type|public.user_app_themes",
+        "n|rel|public.user_app_themes_pkey"
+      ],
+      "reads": ["n|sch|public"]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "user_app_themes"],
+      "writes": [
+        "s|fk|public.user_app_themes.user_app_themes_user_id_user_id_fkey",
+        "n|fk|public.user_app_themes.user_app_themes_user_id_user_id_fkey",
+        "e|fk|public.user_app_themes.user_app_themes_user_id_user_id_fkey",
+        "n|con|public.user_app_themes.user_app_themes_user_id_user_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.user_app_themes",
+        "n|sch|public",
+        "n|tbl|public.user",
+        "n|sch|public",
+        "n|col|public.user_app_themes.user_id",
+        "n|col|public.user.id",
+        "e|uniqueness|public.user.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "user_app_themes"],
+      "writes": [
+        "s|fk|public.user_app_themes.user_app_themes_app_id_apps_id_fkey",
+        "n|fk|public.user_app_themes.user_app_themes_app_id_apps_id_fkey",
+        "e|fk|public.user_app_themes.user_app_themes_app_id_apps_id_fkey",
+        "n|con|public.user_app_themes.user_app_themes_app_id_apps_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.user_app_themes",
+        "n|sch|public",
+        "n|tbl|public.apps",
+        "n|sch|public",
+        "n|col|public.user_app_themes.app_id",
+        "n|col|public.apps.id",
+        "e|uniqueness|public.apps.id"
+      ]
+    },
+    {
+      "statementType": "create_fk",
+      "statementTarget": ["table", "public", "user_app_themes"],
+      "writes": [
+        "s|fk|public.user_app_themes.user_app_themes_custom_theme_id_themes_id_fkey",
+        "n|fk|public.user_app_themes.user_app_themes_custom_theme_id_themes_id_fkey",
+        "e|fk|public.user_app_themes.user_app_themes_custom_theme_id_themes_id_fkey",
+        "n|con|public.user_app_themes.user_app_themes_custom_theme_id_themes_id_fkey"
+      ],
+      "reads": [
+        "n|tbl|public.user_app_themes",
+        "n|sch|public",
+        "n|tbl|public.themes",
+        "n|sch|public",
+        "n|col|public.user_app_themes.custom_theme_id",
+        "n|col|public.themes.id",
+        "e|uniqueness|public.themes.id"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "name": "user_app_themes",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_app_themes",
+        "name": "user_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_app_themes",
+        "name": "app_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_app_themes",
+        "name": "theme_preset",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_app_themes",
+        "name": "custom_theme_id",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_app_themes",
+        "name": "accent",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_app_themes",
+        "name": "updated_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_app_themes",
+        "name": "user_app_themes_user_id_user_id_fkey",
+        "nameExplicit": false,
+        "columns": ["user_id"],
+        "schemaTo": "public",
+        "tableTo": "user",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_app_themes",
+        "name": "user_app_themes_app_id_apps_id_fkey",
+        "nameExplicit": false,
+        "columns": ["app_id"],
+        "schemaTo": "public",
+        "tableTo": "apps",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "CASCADE",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_app_themes",
+        "name": "user_app_themes_custom_theme_id_themes_id_fkey",
+        "nameExplicit": false,
+        "columns": ["custom_theme_id"],
+        "schemaTo": "public",
+        "tableTo": "themes",
+        "columnsTo": ["id"],
+        "onUpdate": "NO ACTION",
+        "onDelete": "SET NULL",
+        "entityType": "fks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "public",
+        "table": "user_app_themes",
+        "name": "user_app_themes_pkey",
+        "columns": ["user_id", "app_id"],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

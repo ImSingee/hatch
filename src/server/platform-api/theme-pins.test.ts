@@ -2,6 +2,7 @@
  * Theme and pin RPCs: personal to the acting user, open to every credential
  * type, validated at the edge.
  */
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { THEME_PRESETS } from '../../../packages/hatch-design-tokens/src';
 import type { PublicApiContext } from './auth';
@@ -29,6 +30,15 @@ vi.stubEnv('APP_URL', 'https://hatch.example.test');
 const { db, schema } = await import('~/db');
 const { handlePlatformApiRequest } = await import('./http');
 
+const APP_CAPABILITIES = {
+  database: false,
+  frontend: false,
+  widgets: false,
+  backend: false,
+  cron: false,
+  webhook: false,
+  kv: false,
+};
 const user = { id: 'u1', email: 'owner@example.test', name: 'Owner' };
 const other = { id: 'u2', email: 'other@example.test', name: 'Other' };
 const OTHER_SESSION: PublicApiContext = {
@@ -268,6 +278,104 @@ describe('theme and pin RPCs', () => {
     expect((await call('ThemeService/DeleteTheme', { id })).status).toBe(200);
     expect(await active(OTHER_SESSION)).toBe('desk');
     expect(await active(CREDENTIALS.session)).toBe('desk-dark');
+  });
+
+  it('give one App a theme of its own, for the caller only and with every credential', async () => {
+    const frontend = { ...APP_CAPABILITIES, frontend: true };
+    await db.insert(schema.apps).values(
+      ['native', 'web'].map((runtime) => ({
+        id: `app-${runtime}`,
+        slug: runtime,
+        name: runtime,
+        status: 'deployed' as const,
+        capabilities: frontend,
+      })),
+    );
+    for (const runtime of ['native', 'web']) {
+      const id = `${runtime}-1`;
+      await db.insert(schema.deployments).values({
+        id,
+        appId: `app-${runtime}`,
+        version: 1,
+        status: 'deployed',
+        manifestNormalized: {
+          app: { url: `/app/${runtime}`, routes: [], runtime },
+          widgets: [],
+        },
+      });
+      await db
+        .update(schema.apps)
+        .set({ currentDeploymentId: id })
+        .where(eq(schema.apps.id, `app-${runtime}`));
+    }
+    for (const [type, credential] of Object.entries(CREDENTIALS)) {
+      fixture.credential = credential;
+      const set = await call('ThemeService/SetAppTheme', {
+        app: 'native',
+        theme: 'desk-dark',
+      });
+      expect({ type, status: set.status }).toEqual({ type, status: 200 });
+      expect(set.data.theme).toMatchObject({
+        appId: 'app-native',
+        appSlug: 'native',
+        chosenTheme: { id: 'desk-dark' },
+        theme: { id: 'desk-dark' },
+      });
+      // The platform theme is another setting.
+      expect((await call('ThemeService/GetTheme')).data.theme.theme.id).toBe(
+        'desk',
+      );
+      const listed = await call('ThemeService/ListAppThemes');
+      expect(
+        listed.data.themes.map((theme: { appId: string }) => theme.appId),
+      ).toEqual(['app-native']);
+      const drawn = await call('ThemeService/GetAppTheme', {
+        app: 'app-native',
+        resolve: true,
+      });
+      expect(drawn.data.resolved.appearance).toBe('dark');
+
+      fixture.credential = OTHER_SESSION;
+      const theirs = await call('ThemeService/GetAppTheme', { app: 'native' });
+      expect(theirs.data.theme).toMatchObject({ theme: { id: 'desk' } });
+      expect(theirs.data.theme.chosenTheme).toBeUndefined();
+      expect(
+        (await call('ThemeService/ListAppThemes')).data.themes ?? [],
+      ).toEqual([]);
+
+      fixture.credential = credential;
+      const reset = await call('ThemeService/ResetAppTheme', { app: 'native' });
+      expect(reset.data.theme.theme.id).toBe('desk');
+      expect(reset.data.theme.chosenTheme).toBeUndefined();
+    }
+
+    fixture.credential = CREDENTIALS.session;
+    for (const [app, body, status, message] of [
+      ['web', { theme: 'desk-dark' }, 409, 'draws its own web pages'],
+      ['notes', { accent: 'teal' }, 409, 'no deployed interface'],
+      ['missing', { accent: 'teal' }, 404, 'not found'],
+      ['native', {}, 400, 'invalid request'],
+      ['native', { theme: 'desk', clearTheme: true }, 400, 'invalid request'],
+      ['native', { accent: 'teal', clearAccent: true }, 400, 'invalid request'],
+    ] as const) {
+      const { status: got, data } = await call('ThemeService/SetAppTheme', {
+        app,
+        ...body,
+      });
+      expect({ app, body, status: got, message: data.message }).toEqual({
+        app,
+        body,
+        status,
+        message: expect.stringMatching(new RegExp(message, 'i')),
+      });
+    }
+    fixture.credential = USERLESS_RUN;
+    for (const method of ['GetAppTheme', 'ResetAppTheme', 'ListAppThemes'])
+      expect({
+        method,
+        status: (await call(`ThemeService/${method}`, { app: 'native' }))
+          .status,
+      }).toEqual({ method, status: 409 });
   });
 
   it('give a Run no user prompted shared dashboards and themes but no personal settings', async () => {
