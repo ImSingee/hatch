@@ -29,6 +29,9 @@ class GlanceTaps(
     private val turns = mutableMapOf<String, Mutex>()
     private val engines = Semaphore(ENGINES)
 
+    /** The Apps whose task has their turn. */
+    private val tasks = mutableSetOf<String>()
+
     /**
      * Runs [request], made on a glance of [origin] that [account] was shown,
      * which reached the client at [tappedAt] (milliseconds since the epoch).
@@ -38,9 +41,39 @@ class GlanceTaps(
         // Too old to be what the user still wants, or the clock was set back since.
         if (left !in 1..GlanceActionDispatcher.TIMEOUT_MILLIS) return GlanceActionResult.TimedOut
         return withTimeoutOrNull(left) {
-            turns.getOrPut("$origin ${request.appId}") { Mutex() }.withLock { engines.withPermit { act(origin, account, request) } }
+            turn(origin, request.appId).withLock { engines.withPermit { act(origin, account, request) } }
         } ?: GlanceActionResult.TimedOut
     }
+
+    /**
+     * Runs [body], a background task of the App: null while a tap of it runs
+     * or waits. In an engine of its own the task has the App's turn, as a
+     * tap would; it does not count as one of the engines, which are for what
+     * the user asked. An [open] App runs it itself, and keeps no tap waiting.
+     */
+    suspend fun <T : Any> unlessTapped(origin: String, appId: String, open: Boolean, body: suspend () -> T): T? {
+        val turn = turn(origin, appId)
+        if (!turn.tryLock()) return null
+        if (open) {
+            turn.unlock()
+            return body()
+        }
+        val key = key(origin, appId)
+        tasks += key
+        return try {
+            body()
+        } finally {
+            tasks -= key
+            turn.unlock()
+        }
+    }
+
+    /** Whether a tap of the App would wait for its task's engine. */
+    fun waitsForTask(origin: String, appId: String): Boolean = key(origin, appId) in tasks
+
+    private fun key(origin: String, appId: String) = "$origin $appId"
+
+    private fun turn(origin: String, appId: String) = turns.getOrPut(key(origin, appId)) { Mutex() }
 
     companion object {
         const val ENGINES = 2
@@ -74,12 +107,14 @@ class GlanceTaps(
          * for [spec]: an archived App keeps its records but no longer runs,
          * and one without the capability gets no tap.
          */
-        fun check(app: AppDescription, spec: HeadlessEngineSpec) {
-            if (app.appId != spec.appId) throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "The instance described another App.")
+        fun check(app: AppDescription, spec: HeadlessEngineSpec) = check(app, spec.appId, spec.capability)
+
+        fun check(app: AppDescription, appId: String, capability: String) {
+            if (app.appId != appId) throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "The instance described another App.")
             if (app.archived) throw PlatformException("failed_precondition", "APP_ARCHIVED", "This App is archived.")
             if (AppOpenFailure.runtime(app) != "native") throw AppOpenFailure(AppOpenFailure.UNSUPPORTED_RUNTIME, "This is not a native App.")
-            if (!app.nativeGrants.holds(spec.capability)) {
-                throw PlatformException("permission_denied", "ERR_ACCESS_DENIED", "This App does not hold the native capability ${spec.capability}.")
+            if (!app.nativeGrants.holds(capability)) {
+                throw PlatformException("permission_denied", "ERR_ACCESS_DENIED", "This App does not hold the native capability $capability.")
             }
         }
     }

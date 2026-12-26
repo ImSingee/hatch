@@ -22,9 +22,9 @@ import java.util.concurrent.CompletableFuture
  * and could cover it.
  * On the main thread, but for [Run.ask].
  */
-class ConsentQuestions(private val shell: Shell) {
-    private class Question(val run: Run, val dialog: AlertDialog, val answer: CompletableFuture<NativeConsentAnswer>) {
-        val focus = SteadyFocus(SystemClock::uptimeMillis)
+class ConsentQuestions(private val shell: Shell, private val now: () -> Long = SystemClock::uptimeMillis) {
+    private inner class Question(val run: Run, val dialog: AlertDialog, val answer: CompletableFuture<NativeConsentAnswer>) {
+        val focus = SteadyFocus(now)
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -75,8 +75,8 @@ class ConsentQuestions(private val shell: Shell) {
                 .setMessage(HostText.get(screen, message) + from)
                 .setNegativeButton(HostText.get(screen, R.string.consent_no)) { _, _ -> answer.complete(NativeConsentAnswer.NO) }
                 .setPositiveButton(HostText.get(screen, R.string.consent_yes)) { _, _ -> answer.complete(NativeConsentAnswer.YES) }
-                // Back is a no: the App may not ask again at once.
-                .setOnCancelListener { answer.complete(NativeConsentAnswer.NO) }
+                // Back is a no, so that the App may not ask again at once; but none before the user can have seen the question.
+                .setOnCancelListener { answer.complete(if (open?.focus?.steady == true) NativeConsentAnswer.NO else NativeConsentAnswer.UNANSWERED) }
                 .create()
         dialog.setCanceledOnTouchOutside(false)
         dialog.setOnDismissListener {

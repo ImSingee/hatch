@@ -17,10 +17,13 @@ neither: the system decides when it runs, and whether.
 | `BackgroundTasks.swift` (`HatchAppCore`)  | That rule in Swift, the records and what `set` accepts                  |
 | `BackgroundTaskCenter` (`HatchShellCore`) | The iOS client: keeps the lists, runs what is due, clears               |
 | `App/Sources/BackgroundRefresh.swift`     | `BGAppRefreshTask` behind it                                            |
+| `BackgroundTasks.kt` (`hatch-app-core`)   | The same rule, records and `set` in Kotlin                              |
+| `BackgroundTaskHost` (`shell-core`)       | The Android client: keeps the lists, runs what is due, clears           |
+| `BackgroundApps.kt` (`clients/android`)   | WorkManager behind it, and where a run gets its engine                  |
 
 The iOS client offers it, also as the app of one App
-([standalone-ios.md](standalone-ios.md)). The Android client, the desktop app,
-the web player and the Expo app in `mobile/` do not yet.
+([standalone-ios.md](standalone-ios.md)), and so does the Android client. The
+desktop app, the web player and the Expo app in `mobile/` do not yet.
 
 **On iOS it is built, not proven.** iOS never starts a background refresh on
 a Simulator, so that iOS wakes the app at all, how often, on a locked device
@@ -165,3 +168,53 @@ before the client calls the work complete.
 A Simulator never starts one. A Debug build launched there with
 `HATCH_RUN_BACKGROUND_TASKS=1` runs what is due whenever it goes to the
 background; what it runs is what iOS would, and only the launch differs.
+
+## The Android client
+
+One periodic work of WorkManager, whose next run is moved to when the first
+task is due and which waits for a network. WorkManager runs it at most every 15
+minutes, and Android decides when: on a locked, charging emulator it ran 17
+minutes after it was due. By Android's documentation it can be hours. In Doze
+(unplugged, still, screen off) work waits for maintenance windows that grow
+rarer, and an app the user seldom opens gets a total of 10 minutes for its jobs
+in 24 hours.
+
+The work is moved at each `set`, when the client comes to the front, when an
+account signs in, and after each time the system gave; with no task left it is
+cancelled. WorkManager keeps when it last ran: where that lies ahead, because
+the clock did and was set back, the client replaces the work. The network must
+be one Android found to reach the internet: on a local network without it,
+tasks for an instance there wait. The work survives a restart of the phone.
+
+If the client's process ends in the middle of the work, Android starts both
+again at once. On an emulator WorkManager ended that second start within
+moments, and the work waited for the time last asked for, 15 minutes on or
+less. Either way the task that ran is not repeated: the start of each run is
+saved before the App starts.
+
+Each time, tasks run for up to 2 minutes, so several fit where iOS runs one.
+They run whether or not Hatch is in front: an App that is not open gets an
+engine with no window beside what the user looks at. That engine does not
+count among the two for taps ([glance.md](glance.md#taps)). While one of the
+App's glance buttons is worked on, or waits, its task is left out, also in an
+App that is open. A button tapped while the open App runs its task runs beside
+it, and ends no task.
+
+What `status` gives as `reason`:
+
+| Reason        | On Android                                                                                                    |
+| ------------- | ------------------------------------------------------------------------------------------------------------- |
+| `refresh-off` | The user restricted Hatch's use of the battery in the background (Android 9 and later)                        |
+| `low-power`   | Battery Saver is on, and Hatch is not among the apps the user left out of battery optimization                |
+| `restricted`  | Never                                                                                                         |
+| null          | Also where Android gives little: Data Saver on a metered network, or an app the user has not opened for weeks |
+
+In a Debug build, the first command prints the lists kept, the second what
+became of each run and which App lost its list, the third when the system runs
+them next:
+
+```sh
+adb shell "run-as app.hatch.mobile.next.dev sh -c 'cat files/apps/*/accounts/*/background-tasks.json'"
+adb logcat -s HatchTasks
+adb shell dumpsys jobscheduler app.hatch.mobile.next.dev
+```
