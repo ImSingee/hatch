@@ -26,7 +26,7 @@ async function load(answers: Record<string, () => unknown> = {}) {
       call: async (name: string, args: Record<string, unknown>) => {
         if (name.startsWith(CALL))
           calls.push({ name: name.slice(CALL.length), args });
-        return { ok: true, ...(replies[name]?.() as object) };
+        return { ok: true, ...((await replies[name]?.()) as object) };
       },
       on: (name: string, listener: (payload: unknown) => void) => {
         listeners.set(name, listener);
@@ -165,6 +165,36 @@ describe('deviceServer', () => {
     await expect(
       deviceServer.start(() => ({ text: 'second' }), { access: 'open' }),
     ).rejects.toMatchObject({ code: 'not_consented' });
+    expect(await request()).toMatchObject({ body: 'first' });
+  });
+
+  it('leaves requests to the handler that runs until the new one is let in', async () => {
+    const answers: ((reply: unknown) => void)[] = [];
+    const { deviceServer, request } = await load({
+      start: () => new Promise((done) => answers.push(done)),
+    });
+    const reply = async (it: object) => {
+      await vi.waitFor(() => expect(answers).not.toHaveLength(0));
+      answers.shift()!(it);
+    };
+    const refused = { ok: false, code: 'not_consented', message: 'no' };
+    const first = deviceServer.start(() => ({ text: 'first' }));
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    // The shell may hand over a request before it says that the server runs.
+    expect(await request()).toMatchObject({ body: 'first' });
+    await reply(started());
+    await first;
+
+    // The user is being asked, twice at once.
+    const more = ['second', 'third'].map((text) =>
+      deviceServer
+        .start(() => ({ text }), { access: 'open' })
+        .catch((error: { code: string }) => error.code),
+    );
+    expect(await request()).toMatchObject({ body: 'first' });
+    await reply(refused);
+    await reply(refused);
+    expect(await Promise.all(more)).toEqual(['not_consented', 'not_consented']);
     expect(await request()).toMatchObject({ body: 'first' });
   });
 

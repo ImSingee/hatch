@@ -129,7 +129,7 @@ fn a_server_is_offered_only_under_a_ui_that_shows_it() {
         ["consents", "servers"].map(|name| capabilities.contains(&json!(name)))
     };
     let old = garden(SERVERS_MINOR - 1, false);
-    assert!(!offered(&old));
+    assert_eq!((lists(&old), offered(&old)), ([false; 2], false));
     let own = garden(SERVERS_MINOR, true);
     assert_eq!((lists(&own), offered(&own)), ([false; 2], false));
     for name in [CONSENTS_LIST, CONSENTS_WITHDRAW, SERVERS_STOP] {

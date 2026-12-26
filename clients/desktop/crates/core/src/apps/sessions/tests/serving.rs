@@ -4,6 +4,7 @@
 use super::*;
 use crate::apps::consent::Answer as Said;
 use crate::apps::device_http::keys;
+use crate::test_server::Gate;
 use crate::trust::tests::Keys;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -274,6 +275,84 @@ fn what_the_user_or_the_instance_takes_back_ends_at_once() {
     until("the port closes", || !answers_at(port(&still)));
     assert!(consents().is_empty());
     assert!(!kept().contains("garden"));
+}
+
+/// A yes to what is no longer granted is none, also once it is again.
+#[test]
+fn a_question_ends_with_the_grant_it_asks_for() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    let started = begin(&app, START, json!({}));
+    let (_, late) = asked(&fx);
+    serve(&fx, "garden", json!([]));
+    fx.runtime.block_on(fx.sessions.check_grants());
+    assert_eq!(answer(&started)["code"], "permission_denied");
+    assert_eq!(fx.events.unasked.load(Ordering::SeqCst), 1);
+    late(Said::Yes);
+    serve(&fx, "garden", link());
+    fx.runtime.block_on(fx.sessions.check_grants());
+    assert!(fx.sessions.consents().unwrap().is_empty());
+    allowed(&fx, &app, json!({}));
+}
+
+/// The App was described before its grant changed, and starts after.
+#[test]
+fn a_grant_that_changes_while_the_app_opens_is_read_again() {
+    for (then, code) in [(json!([]), Some("permission_denied")), (link(), None)] {
+        let (fx, signs) = (fixture(), Keys::new());
+        signs.serve_app(&fx.stub, "garden", 4);
+        serve(&fx, "garden", link());
+        let trust = "POST /api/rpc/hatch.platform.v1.AppService/GetAppRuntimeTrust";
+        let root = &signs.trust(None).roots[0];
+        let roots = json!([{ "keyId": root.key_id, "publicKey": root.public_key }]);
+        let trusted = json!({ "trust": { "initialized": true, "roots": roots } });
+        let gate = Gate::new();
+        (fx.stub).route(trust, Answer::json(200, trusted).gated(&gate));
+        let opened = fx.ask(json!({ "appId": "garden", "surface": "app" }));
+        gate.wait_reached();
+        serve(&fx, "garden", then);
+        fx.runtime.block_on(fx.sessions.check_grants());
+        gate.open();
+        let app = fx.start_native();
+        answer(&opened);
+        show(&fx, &[&app.session]);
+        match code {
+            Some(code) => assert_eq!(call(&app, START, json!({}))["code"], code),
+            None => drop(allowed(&fx, &app, json!({}))),
+        }
+    }
+}
+
+/// The disk refuses: what was taken back is over all the same, stays in the
+/// list to be taken back again, and the key does not come back.
+#[test]
+fn what_is_taken_back_is_over_though_the_disk_refuses() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    let started = allowed(&fx, &app, json!({}));
+    let file = fx.sessions.account.storage.join(keys::FILE);
+    let withdraw = || fx.sessions.withdraw_consent("garden", catalog::DEVICE_HTTP);
+    let refuse = || {
+        let _ = std::fs::remove_file(&file);
+        std::fs::create_dir(&file).unwrap();
+    };
+    refuse();
+    assert!(!withdraw());
+    until("the port closes", || !answers_at(port(&started)));
+    assert_eq!(fx.sessions.consents().unwrap().len(), 1);
+    let again = begin(&app, START, json!({}));
+    let (_, answers) = asked(&fx);
+    std::fs::remove_dir(&file).unwrap();
+    answers(Said::Yes);
+    let again = answer(&again);
+    assert_eq!(again["running"], true);
+    assert_ne!(again["link"], started["link"]);
+
+    refuse();
+    assert!(!withdraw());
+    std::fs::remove_dir(&file).unwrap();
+    assert!(withdraw());
+    assert!(fx.sessions.consents().unwrap().is_empty());
 }
 
 #[test]

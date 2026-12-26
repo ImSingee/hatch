@@ -13,11 +13,19 @@ pub const FILE: &str = "device-http.json";
 
 pub struct Keys {
     path: PathBuf,
-    /// `{ "<appId>": { "key": "…", "port": 8421 } }`, once read.
-    kept: Mutex<Option<Map<String, Value>>>,
+    /// Once read.
+    kept: Mutex<Option<Kept>>,
     /// The account's sessions ended: a sign-out may be moving its directory
     /// away, and a file written now would be the next account's.
     ended: AtomicBool,
+}
+
+#[derive(Default)]
+struct Kept {
+    /// `{ "<appId>": { "key": "…", "port": 8421 } }`
+    apps: Map<String, Value>,
+    /// The file still has a key that is forgotten.
+    owes: bool,
 }
 
 impl Keys {
@@ -35,13 +43,16 @@ impl Keys {
         self.ended.store(true, Ordering::SeqCst);
     }
 
-    fn read(&self) -> MutexGuard<'_, Option<Map<String, Value>>> {
+    fn read(&self) -> MutexGuard<'_, Option<Kept>> {
         let mut kept = self.kept.lock().unwrap_or_else(|e| e.into_inner());
         kept.get_or_insert_with(|| {
             // One that cannot be read only costs the links given away.
             let read = std::fs::read(&self.path).ok();
-            read.and_then(|bytes| serde_json::from_slice(&bytes).ok())
-                .unwrap_or_default()
+            let apps = read.and_then(|bytes| serde_json::from_slice(&bytes).ok());
+            Kept {
+                apps: apps.unwrap_or_default(),
+                owes: false,
+            }
         });
         kept
     }
@@ -53,23 +64,27 @@ impl Keys {
         if self.ended.load(Ordering::SeqCst) {
             return Err("the account's sessions ended".into());
         }
-        let mut next = kept.clone().unwrap_or_default();
+        let kept = kept.get_or_insert_default();
+        let mut next = kept.apps.clone();
         let mut entry = next.remove(app).unwrap_or_default();
         change(&mut entry);
         if !entry.is_null() {
             next.insert(app.to_owned(), entry);
         }
-        if kept.as_ref() != Some(&next) {
+        if kept.owes || kept.apps != next {
             // The file is the user's alone, as every temporary file is.
             write_whole(&self.path, Value::from(next.clone()).to_string().as_bytes())?;
-            *kept = Some(next);
+            *kept = Kept {
+                apps: next,
+                owes: false,
+            };
         }
         Ok(())
     }
 
     fn entry(&self, app: &str, name: &str) -> Option<Value> {
         let kept = self.read();
-        kept.as_ref()?.get(app)?.get(name).cloned()
+        kept.as_ref()?.apps.get(app)?.get(name).cloned()
     }
 
     /// The key of `app`, if it has one.
@@ -112,7 +127,12 @@ impl Keys {
         }
     }
 
+    /// `app` has no key from now on. After an error the file still has it,
+    /// until the next write.
     pub fn forget(&self, app: &str) -> Result<(), String> {
+        if let Some(kept) = self.read().as_mut() {
+            kept.owes |= kept.apps.remove(app).is_some();
+        }
         self.change(app, |entry| *entry = Value::Null)
     }
 }
@@ -120,6 +140,9 @@ impl Keys {
 #[cfg(test)]
 impl Keys {
     pub fn set(&self, kept: Value) {
-        *self.read() = Some(kept.as_object().unwrap().clone());
+        *self.read() = Some(Kept {
+            apps: kept.as_object().unwrap().clone(),
+            owes: false,
+        });
     }
 }

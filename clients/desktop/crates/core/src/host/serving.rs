@@ -20,7 +20,11 @@ impl<S: Shell> Host<S> {
 
     /// Whether they can now: only under a platform UI that shows them.
     pub(super) fn serves(&self, state: &State) -> bool {
-        let minor = state.ui_minor;
+        self.serves_under(state.ui_minor)
+    }
+
+    /// Whether they can under a platform UI of contract `minor`.
+    pub(super) fn serves_under(&self, minor: Option<u64>) -> bool {
         minor.is_some_and(|minor| minor >= u64::from(SERVERS_MINOR)) && self.has_servers()
     }
 

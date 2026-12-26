@@ -115,7 +115,12 @@ const STOPPED: DeviceServerState = {
 };
 
 const state = signal<DeviceServerState>(STOPPED);
+/** The one of the server that runs. */
 let handler: DeviceRequestHandler | null = null;
+/** The one of a start under way: requests may come before it is answered. */
+let starting: DeviceRequestHandler | null = null;
+/** One start at a time. */
+let turn: Promise<unknown> = Promise.resolve();
 let following = false;
 /** Counts what was heard of the server, and the shell's events among it, so
  * that an answer older than those changes nothing. */
@@ -135,7 +140,9 @@ function readState(value: unknown): DeviceServerState {
 
 function hear(value: unknown): void {
   heard += 1;
-  state.set(readState(value));
+  const said = readState(value);
+  if (!said.running) handler = null;
+  state.set(said);
 }
 
 async function askState(): Promise<void> {
@@ -258,9 +265,8 @@ async function answer(sent: SentRequest): Promise<void> {
     native.call(DEVICE_HTTP, 'respond', { requestId: sent.requestId, ...it });
   let done: Answer;
   try {
-    done = handler
-      ? writeAnswer(await handler(readRequest(sent)))
-      : failed(503);
+    const to = handler ?? starting;
+    done = to ? writeAnswer(await to(readRequest(sent))) : failed(503);
   } catch (error) {
     if (!(error instanceof BadBody))
       console.error('A request to the device server failed:', error);
@@ -312,6 +318,29 @@ function server(): DeviceServer {
   };
 }
 
+async function begin(
+  next: DeviceRequestHandler,
+  options: DeviceServerOptions,
+): Promise<DeviceServer> {
+  const { access = 'link', background = false, port } = options;
+  starting = next;
+  const said = events;
+  try {
+    const started = await native.call(
+      DEVICE_HTTP,
+      'start',
+      { access, background, ...(port === undefined ? {} : { port }) },
+      // No time limit: the user may take a while to answer.
+      0,
+    );
+    if (events === said) hear({ ...started, running: true });
+    if (state().running) handler = next;
+  } finally {
+    starting = null;
+  }
+  return server();
+}
+
 /**
  * Check `native.supports('device-http')` first; no phone and no Windows
  * computer offers it yet.
@@ -329,30 +358,14 @@ export const deviceServer = {
    * not declared or not granted), `too_many` (as many Apps as may go on in the
    * background do) or `invalid_argument`. One that fails changes nothing.
    */
-  async start(
+  start(
     next: DeviceRequestHandler,
     options: DeviceServerOptions = {},
   ): Promise<DeviceServer> {
     follow();
-    const before = handler;
-    // First: a request may come before the answer to the call.
-    handler = next;
-    const { access = 'link', background = false, port } = options;
-    const said = events;
-    try {
-      const started = await native.call(
-        DEVICE_HTTP,
-        'start',
-        { access, background, ...(port === undefined ? {} : { port }) },
-        // No time limit: the user may take a while to answer.
-        0,
-      );
-      if (events === said) hear({ ...started, running: true });
-    } catch (error) {
-      if (handler === next) handler = before;
-      throw error;
-    }
-    return server();
+    const started = turn.then(() => begin(next, options));
+    turn = started.catch(() => undefined);
+    return started;
   },
 };
 

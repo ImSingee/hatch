@@ -154,6 +154,10 @@ impl State {
         }
     }
 
+    fn port_wished(&self) -> Option<u16> {
+        self.wish?.port
+    }
+
     /// Whether what listens is what should.
     fn is_settled(&self) -> bool {
         match (self.standing(), &self.listening) {
@@ -178,6 +182,8 @@ pub struct Servers {
     places: Places,
     keys: Keys,
     connections: Arc<Semaphore>,
+    /// The connections of each sender, to whichever server.
+    senders: serve::Senders,
 }
 
 impl Servers {
@@ -187,6 +193,7 @@ impl Servers {
             places,
             keys,
             connections: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
+            senders: serve::Senders::default(),
         })
     }
 
@@ -432,19 +439,17 @@ impl Server {
     async fn settle(self: &Arc<Self>) {
         let _turn = self.turn.lock().await;
         loop {
-            let (places, ports, closing) = {
+            let (places, wished, ports, closing) = {
                 let mut state = self.state();
                 if state.is_settled() {
                     self.tell(&mut state);
                     return;
                 }
                 self.closed(&mut state);
-                let ports = [
-                    state.wish.and_then(|wish| wish.port),
-                    self.servers.keys.port(&self.app),
-                ];
+                let wished = state.port_wished();
+                let ports = [wished, self.servers.keys.port(&self.app)];
                 let closing = std::mem::take(&mut state.closing);
-                (state.places.clone(), ports, closing)
+                (state.places.clone(), wished, ports, closing)
             };
             // The port they had is free then.
             for socket in closing {
@@ -452,8 +457,12 @@ impl Server {
             }
             let opened = open(&places, ports.into_iter().flatten()).await;
             let mut state = self.state();
-            // It ended or moved meanwhile: these are not the ones.
-            if state.standing() != Standing::Listens || state.places != places {
+            // It ended, moved or was asked for another port meanwhile: these
+            // are not the ones.
+            if state.standing() != Standing::Listens
+                || state.places != places
+                || state.port_wished() != wished
+            {
                 continue;
             }
             let Some((port, sockets)) = opened else {

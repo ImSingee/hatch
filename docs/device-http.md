@@ -102,7 +102,8 @@ The state: `{ running, link, addresses, port, reason, inBackground }`.
   Without it the App gets the port it had last.
 - `start` while a server runs gives it the new options. With other access or
   another port the open connections end first. A `start` that fails changes
-  nothing.
+  nothing. The SDK makes one `start` after another, and leaves requests to the
+  handler of before until the new one is let in.
 - `start` asks the user when they have not allowed that access yet, and so
   has no time limit. It fails with `permission_denied` (`open` without the
   grant for it), `not_consented`, `not_in_front`, `too_many` or
@@ -152,9 +153,11 @@ again: they allowed it in another network.
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | The App closes, crashes or reloads                 | The server ends; requests under way get 503. The App starts it again itself                                 |
 | The user presses "Stop server" in the list of Apps | It ends, and the App hears it                                                                               |
-| Consent withdrawn                                  | It ends; the key is deleted                                                                                 |
+| Consent withdrawn                                  | It ends; the key is deleted. If the disk refuses, `withdrawn` is false: both are over, but still listed     |
 | Grant ended or narrowed, App archived or deleted   | Hatch reads the grant again on the instance's `apps.updated` event. The server ends, consent and key go too |
 | Signed out, or another instance chosen             | It ends with every App session. Signing out deletes the key and the consent with the account's data         |
+
+A question open as the grant ends goes away, and a yes to it is none.
 
 A device that was offline while a grant ended and was given again knows of
 neither.

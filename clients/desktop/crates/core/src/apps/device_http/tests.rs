@@ -367,6 +367,47 @@ async fn it_takes_no_port_from_a_program_that_listens() {
 }
 
 #[tokio::test]
+async fn the_port_asked_for_last_is_the_one() {
+    let fx = fixture();
+    // The first one takes a while: a program that listens has its port.
+    let other = std::net::TcpListener::bind((HERE, 0)).unwrap();
+    let taken = other.local_addr().unwrap().port();
+    let free = std::net::TcpListener::bind((HERE, 0)).unwrap();
+    let wanted = free.local_addr().unwrap().port();
+    drop(free);
+    let on = |port| Wish {
+        port: Some(port),
+        ..LINK
+    };
+    fx.server.begin(on(taken)).unwrap();
+    let server = fx.server.clone();
+    let first = tokio::spawn(async move { server.settled().await });
+    tokio::task::yield_now().await;
+    let state = fx.server.start(on(wanted)).await.unwrap();
+    assert_eq!(port(&state), wanted);
+    assert_eq!(port(&first.await.unwrap().unwrap()), wanted);
+}
+
+/// What was let in without a key is not handed over once one is needed.
+#[tokio::test]
+async fn a_request_under_way_ends_with_the_access_it_came_by() {
+    let mut fx = fixture();
+    let port = port(&fx.server.start(OPEN).await.unwrap());
+    let mut stream = TcpStream::connect((HERE, port)).await.unwrap();
+    let head = format!("POST / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 6\r\n\r\nabc");
+    stream.write_all(head.as_bytes()).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let state = fx.server.start(LINK).await.unwrap();
+    assert_eq!(self::port(&state), port);
+    let heard = fx.answers();
+    let _ = stream.write_all(b"def").await;
+    let mut read = Vec::new();
+    let _ = stream.read_to_end(&mut read).await;
+    assert_ne!(parse(&read).map(|(status, ..)| status), Some(200));
+    assert!(heard.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn it_waits_off_screen_unless_it_may_go_on() {
     let mut fx = fixture();
     let first = port(&fx.server.start(LINK).await.unwrap());
@@ -459,6 +500,11 @@ async fn one_sender_has_only_so_many_connections() {
         open.push(TcpStream::connect((HERE, port)).await.unwrap());
     }
     assert_eq!(parse(&send(port, "").await).unwrap().0, 503);
+    // Not of each App.
+    let (sender, _heard) = mpsc::unbounded_channel();
+    let other = Server::new("app2", fx.servers.clone(), true, Box::new(Hears(sender)));
+    let other = self::port(&other.start(OPEN).await.unwrap());
+    assert_eq!(parse(&send(other, "").await).unwrap().0, 503);
     drop(open);
     tokio::time::sleep(Duration::from_millis(200)).await;
     let mut fx = fx;

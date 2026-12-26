@@ -395,6 +395,11 @@ enum NotKept {
     Unsaved(String),
 }
 
+/// The contract minor the UI says in `hello`.
+fn ui_minor(data: &Value) -> Option<u64> {
+    data.pointer("/contract/minor").and_then(Value::as_u64)
+}
+
 fn origin_of(data: &Value) -> Option<String> {
     data.get("origin")
         .and_then(Value::as_str)
@@ -815,7 +820,7 @@ impl<S: Shell> Host<S> {
     /// does not serve (it refuses the host).
     fn hello_received(self: &Arc<Self>, engine: EngineId, data: &Value) {
         let major = data.pointer("/contract/major").and_then(Value::as_u64);
-        let minor = data.pointer("/contract/minor").and_then(Value::as_u64);
+        let minor = ui_minor(data);
         {
             let mut state = self.state();
             if state.engine.as_ref().map(|(id, _)| *id) != Some(engine) {
@@ -888,7 +893,7 @@ impl<S: Shell> Host<S> {
         }
         match (name, &role) {
             (HELLO, _) => {
-                reply(Ok(self.hello(&role)));
+                reply(Ok(self.hello(&role, ui_minor(&data))));
                 self.hello_received(engine, &data);
             }
             (SESSION_GET, _) => {
@@ -981,7 +986,8 @@ impl<S: Shell> Host<S> {
         }
     }
 
-    fn hello(&self, role: &Role) -> Value {
+    /// The answer to a UI of contract `minor`.
+    fn hello(&self, role: &Role, minor: Option<u64>) -> Value {
         let mut capabilities: Vec<&str> = match role {
             Role::Picker => PICKER_CAPABILITIES.to_vec(),
             Role::SignedIn { .. } => SIGNED_IN_CAPABILITIES.to_vec(),
@@ -1020,7 +1026,7 @@ impl<S: Shell> Host<S> {
         {
             capabilities.push(MENU_BAR_CAPABILITY);
         }
-        if matches!(role, Role::SignedIn { .. }) && self.has_servers() {
+        if matches!(role, Role::SignedIn { .. }) && self.serves_under(minor) {
             capabilities.extend(SERVERS_CAPABILITIES);
         }
         if self.announcements.get().is_some() {

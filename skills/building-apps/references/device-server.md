@@ -39,7 +39,7 @@ on the network may ask the App.
 ## Starting it
 
 ```tsx
-import { HostCallError, native } from '@hatch/app/native';
+import { HostCallError, createAppDataClient, native } from '@hatch/app/native';
 import {
   deviceServer,
   useDeviceServer,
@@ -48,6 +48,9 @@ import {
   type DeviceServer,
 } from '@hatch/app/native/http-server';
 import { Button, Page, Text, Toast, signal } from '@hatch/ui';
+import type schema from '../data/schema.ts';
+
+const data = createAppDataClient<typeof schema>();
 
 const PAGE = `<!doctype html><meta name="viewport" content="width=device-width">
 <title>Drop a note</title>

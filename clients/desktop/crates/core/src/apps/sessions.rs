@@ -258,6 +258,10 @@ enum Runs {
 enum Purpose<'a> {
     App {
         route: &'a str,
+        /// [`Serving::changes`] before the App was described.
+        ///
+        /// [`Serving::changes`]: serving::Serving::changes
+        changes: u64,
     },
     Widget {
         surface: &'a str,
@@ -603,6 +607,7 @@ impl AppSessions {
         runs: &Runs,
     ) -> Result<String, OpenFailure> {
         let (origin, token) = (&self.account.origin, &self.account.token);
+        let changes = self.serving.changes();
         let app = describe(&self.instances, origin, token, &request.app_id).await?;
         if app.app_id != request.app_id {
             return Err(OpenFailure::new(
@@ -628,6 +633,7 @@ impl AppSessions {
                 let purpose = match widget {
                     None => Purpose::App {
                         route: &request.route,
+                        changes,
                     },
                     Some(widget) => Purpose::Widget {
                         surface: &request.surface,
@@ -730,14 +736,27 @@ impl AppSessions {
         let mut heap_bytes = NATIVE_HEAP_BYTES;
         let mut grant = catalog::grant(&live.native_grants, widget);
         match purpose {
-            Purpose::App { route: at } => {
+            Purpose::App { route: at, changes } => {
                 route = at;
-                // What the user allowed before the grant ended is over.
-                self.granted(&live.app_id, server_access(&live.native_grants));
-                if let Some(running) = self.state().running.get_mut(&session) {
-                    running.answers = answers;
-                    running.serves =
-                        access.map(|access| self.serving.serves(&live.app_id, &live.name, access));
+                if self.serving.changes() == changes {
+                    // What the user allowed before the grant ended is over.
+                    self.granted(&live.app_id, server_access(&live.native_grants));
+                }
+                let stands = {
+                    let mut state = self.state();
+                    // A change from here on finds the session.
+                    let stands = self.serving.changes() == changes;
+                    if let Some(running) = state.running.get_mut(&session) {
+                        running.answers = answers;
+                        running.serves = access.map(|access| {
+                            let access = stands.then_some(access);
+                            self.serving.serves(&live.app_id, &live.name, access)
+                        });
+                    }
+                    stands
+                };
+                if !stands {
+                    self.check_grant(&live.app_id).await;
                 }
             }
             Purpose::Widget { surface, widget } => {

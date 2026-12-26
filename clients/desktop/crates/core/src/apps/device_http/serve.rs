@@ -43,6 +43,8 @@ const ANSWER: Duration = Duration::from_secs(120);
 const LAST: Duration = Duration::from_secs(1);
 
 type Answer = Response<Full<Bytes>>;
+/// How many connections each sender has.
+pub(super) type Senders = Arc<Mutex<HashMap<Ipv4Addr, usize>>>;
 
 /// Takes the connections to `place` until the server ends.
 pub(super) async fn accept(
@@ -53,7 +55,6 @@ pub(super) async fn accept(
     mut closing: watch::Receiver<()>,
 ) {
     let at = SocketAddrV4::new(place.address, port);
-    let open: Arc<Mutex<HashMap<Ipv4Addr, usize>>> = Arc::default();
     loop {
         let accepted = tokio::select! {
             // Nothing is ever sent: it ends with the server.
@@ -72,7 +73,7 @@ pub(super) async fn accept(
                 continue;
             }
         };
-        let of_one = Counted::new(&open, from);
+        let of_one = Counted::new(&server.servers.senders, from);
         let place_free = server.servers.connections.clone().try_acquire_owned();
         let (Some(of_one), Ok(permit)) = (of_one, place_free) else {
             const FULL: &[u8] =
@@ -91,12 +92,12 @@ pub(super) async fn accept(
 
 /// One of a sender's connections, as long as it stands.
 struct Counted {
-    open: Arc<Mutex<HashMap<Ipv4Addr, usize>>>,
+    open: Senders,
     from: Ipv4Addr,
 }
 
 impl Counted {
-    fn new(open: &Arc<Mutex<HashMap<Ipv4Addr, usize>>>, from: Ipv4Addr) -> Option<Self> {
+    fn new(open: &Senders, from: Ipv4Addr) -> Option<Self> {
         let mut counts = open.lock().unwrap_or_else(|e| e.into_inner());
         let count = counts.entry(from).or_default();
         if *count >= MAX_OF_ONE {
@@ -135,13 +136,13 @@ pub(super) async fn connection(
         stream,
         pace: pace.clone(),
     };
-    let of_service = pace.clone();
+    let of_service = (pace.clone(), closing.clone());
     let service = service_fn(move |request| {
-        let (server, pace) = (server.clone(), of_service.clone());
+        let (server, (pace, closing)) = (server.clone(), of_service.clone());
         async move {
             let working = pace.work();
             let method = request.method().clone();
-            let answer = server.answer(request, from, at).await;
+            let answer = server.answer(request, from, at, &closing).await;
             drop(working);
             // What was asked, and by which way in, is nobody's here.
             log::info!(
@@ -188,6 +189,7 @@ impl Server {
         request: Request<Incoming>,
         from: Ipv4Addr,
         at: SocketAddrV4,
+        closing: &watch::Receiver<()>,
     ) -> Answer {
         let (parts, body) = request.into_parts();
         let access = self.state().wish.map(|wish| wish.access);
@@ -203,7 +205,7 @@ impl Server {
             Ok(body) => body,
             Err(status) => return refusal(status),
         };
-        self.ask(parts, heard, body, from).await
+        self.ask(parts, heard, body, from, closing).await
     }
 
     /// Hands the App a request that was let in, and waits for its answer.
@@ -213,13 +215,16 @@ impl Server {
         heard: Let,
         body: Bytes,
         from: Ipv4Addr,
+        closing: &watch::Receiver<()>,
     ) -> Answer {
         let id = crate::host::random_id();
         let (sender, answered) = oneshot::channel();
         {
             let mut state = self.state();
-            // It ended while the body came in.
-            if state.listening.is_none() || state.waiting.len() >= MAX_WAITING {
+            // What let it in ended while the body came in, though the server
+            // may listen again by other rules.
+            let ended = closing.has_changed().is_err();
+            if ended || state.waiting.len() >= MAX_WAITING {
                 return refusal(StatusCode::SERVICE_UNAVAILABLE);
             }
             state.waiting.insert(id.clone(), sender);

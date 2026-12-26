@@ -2216,7 +2216,7 @@ mod apps {
         // Without web views the UI opens pages in the browser at once.
         let no_web = &w.runner.no_web;
         no_web.store(true, std::sync::atomic::Ordering::SeqCst);
-        let hello = f.host.hello(&Role::SignedIn { origin: A.into() });
+        let hello = f.host.hello(&Role::SignedIn { origin: A.into() }, None);
         let caps = hello["capabilities"].as_array().unwrap();
         assert!(caps.contains(&json!("apps.open")) && caps.contains(&json!("widgets")));
         assert!(!caps.contains(&json!("pages")));
@@ -3177,14 +3177,16 @@ impl Fixture {
 #[test]
 fn a_link_reaches_the_shown_instance_once_its_engine_listens() {
     let fixture = fixture_with(two_instances);
-    let hello = fixture.host.hello(&Role::SignedIn { origin: A.into() });
+    let hello = fixture
+        .host
+        .hello(&Role::SignedIn { origin: A.into() }, None);
     assert!(
         hello["capabilities"]
             .as_array()
             .unwrap()
             .contains(&json!("links"))
     );
-    let picker = fixture.host.hello(&Role::Picker);
+    let picker = fixture.host.hello(&Role::Picker, None);
     assert!(
         !picker["capabilities"]
             .as_array()
@@ -3362,12 +3364,12 @@ fn the_menu_shows_the_sections_of_the_instance_shown() {
 #[test]
 fn the_menu_asks_the_ui_about_the_page_on_screen() {
     let f = fixture_with(signed_in(A, "t1"));
-    let hello = f.host.hello(&Role::SignedIn { origin: A.into() });
+    let hello = f.host.hello(&Role::SignedIn { origin: A.into() }, None);
     let lists = |hello: &Value| {
         let listed = hello["capabilities"].as_array().unwrap();
         listed.contains(&json!("commands"))
     };
-    assert!(lists(&hello) && !lists(&f.host.hello(&Role::Picker)));
+    assert!(lists(&hello) && !lists(&f.host.hello(&Role::Picker, None)));
     let ours = [
         MenuCommand::Back,
         MenuCommand::OpenInBrowser,

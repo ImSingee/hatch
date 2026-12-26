@@ -52,9 +52,49 @@ pub struct Consent {
 /// consent ended.
 pub struct Consents {
     path: PathBuf,
+    turn: Mutex<Turn>,
+}
+
+#[derive(Default)]
+struct Turn {
     /// The account's sessions ended: a sign-out may be moving its directory
     /// away, and a file written now would be the next account's.
-    ended: Mutex<bool>,
+    ended: bool,
+    /// What ended though the file still has it: it goes with the next write.
+    owed: Vec<Narrowed>,
+}
+
+/// Of the consent of `app` only what `most` allows is left (`None`: nothing).
+#[derive(PartialEq)]
+struct Narrowed {
+    app: String,
+    capability: String,
+    most: Option<Params>,
+}
+
+impl Narrowed {
+    fn apply(&self, document: &mut Document) {
+        let Some(of_app) = document.get_mut(&self.app).and_then(Value::as_object_mut) else {
+            return;
+        };
+        let Some(entry) = of_app.get_mut(&self.capability) else {
+            return;
+        };
+        if let (Some(most), Some(mut allowed)) = (&self.most, params(entry)) {
+            if !covers(most, &allowed) {
+                for (name, values) in &mut allowed {
+                    let most = most.get(name);
+                    values.retain(|value| most.is_some_and(|most| most.contains(value)));
+                }
+                entry["params"] = json!(allowed);
+            }
+        } else {
+            of_app.remove(&self.capability);
+            if of_app.is_empty() {
+                document.remove(&self.app);
+            }
+        }
+    }
 }
 
 /// Why the file does not say.
@@ -69,17 +109,17 @@ impl Consents {
     pub fn new(path: PathBuf) -> Arc<Self> {
         Arc::new(Self {
             path,
-            ended: Mutex::default(),
+            turn: Mutex::default(),
         })
     }
 
     /// Nothing is written from now on.
     pub fn end(&self) {
-        *self.turn() = true;
+        self.turn().ended = true;
     }
 
-    fn turn(&self) -> MutexGuard<'_, bool> {
-        self.ended.lock().unwrap_or_else(|e| e.into_inner())
+    fn turn(&self) -> MutexGuard<'_, Turn> {
+        lock(&self.turn)
     }
 
     fn read(&self) -> Result<Document, Unread> {
@@ -97,19 +137,25 @@ impl Consents {
         })
     }
 
-    fn write(&self, ended: &bool, document: Document) -> Result<(), String> {
-        if *ended {
+    /// Writes `document`, from which what is owed is gone.
+    fn write(&self, turn: &mut Turn, document: Document) -> Result<(), String> {
+        if turn.ended {
             return Err("the account's sessions ended".into());
         }
-        write_whole(&self.path, Value::from(document).to_string().as_bytes())
+        write_whole(&self.path, Value::from(document).to_string().as_bytes())?;
+        turn.owed.clear();
+        Ok(())
     }
 
     /// Whether the user allowed App `app` all of `scope`.
     pub fn allows(&self, app: &str, capability: &str, scope: &Params) -> bool {
-        let _turn = self.turn();
-        let Ok(document) = self.read() else {
+        let turn = self.turn();
+        let Ok(mut document) = self.read() else {
             return false;
         };
+        turn.owed
+            .iter()
+            .for_each(|ended| ended.apply(&mut document));
         let params = document
             .get(app)
             .and_then(|of| of.get(capability))
@@ -120,12 +166,30 @@ impl Consents {
     /// The user allows `app` also what `scope` says. A damaged file starts
     /// anew.
     pub fn record(&self, app: &str, capability: &str, scope: &Params) -> Result<(), String> {
-        let turn = self.turn();
+        self.record_if(app, capability, scope, || true)
+    }
+
+    /// [`Self::record`], if `stands` still holds: what ends a consent finds
+    /// this one, or is seen by `stands`.
+    fn record_if(
+        &self,
+        app: &str,
+        capability: &str,
+        scope: &Params,
+        stands: impl FnOnce() -> bool,
+    ) -> Result<(), String> {
+        let mut turn = self.turn();
+        if !stands() {
+            return Err("what the user was asked for ended".into());
+        }
         let mut document = match self.read() {
             Ok(document) => document,
             Err(Unread::Damaged) => Document::new(),
             Err(Unread::Failed(why)) => return Err(why),
         };
+        turn.owed
+            .iter()
+            .for_each(|ended| ended.apply(&mut document));
         let mut of_app = match document.remove(app) {
             Some(Value::Object(of_app)) => of_app,
             _ => Map::new(),
@@ -140,41 +204,34 @@ impl Consents {
         let entry = json!({ "params": allowed, "at": iso(SystemTime::now()) });
         of_app.insert(capability.to_owned(), entry);
         document.insert(app.to_owned(), of_app.into());
-        self.write(&turn, document)
+        self.write(&mut turn, document)
     }
 
     /// Leaves of the consent of `app` only what `most` allows (`None`:
-    /// nothing). An error when it may still stand.
+    /// nothing). After an error it is over too, but the file still has it.
     pub fn narrow(&self, app: &str, capability: &str, most: Option<&Params>) -> Result<(), String> {
-        let turn = self.turn();
-        let mut document = self.known()?;
-        let Some(of_app) = document.get_mut(app).and_then(Value::as_object_mut) else {
+        let mut turn = self.turn();
+        turn.owe(app, capability, most);
+        let kept = self.known()?;
+        let mut document = kept.clone();
+        turn.owed
+            .iter()
+            .for_each(|ended| ended.apply(&mut document));
+        if document == kept {
+            turn.owed.clear();
             return Ok(());
-        };
-        let Some(entry) = of_app.get_mut(capability) else {
-            return Ok(());
-        };
-        match (most, params(entry)) {
-            (Some(most), Some(allowed)) if covers(most, &allowed) => return Ok(()),
-            (Some(most), Some(mut allowed)) => {
-                for (name, values) in &mut allowed {
-                    let most = most.get(name);
-                    values.retain(|value| most.is_some_and(|most| most.contains(value)));
-                }
-                entry["params"] = json!(allowed);
-            }
-            _ => {
-                of_app.remove(capability);
-                if of_app.is_empty() {
-                    document.remove(app);
-                }
-            }
         }
-        self.write(&turn, document)
+        self.write(&mut turn, document)
     }
 
-    /// Every consent, by App and capability; an error when the file does
-    /// not say, which is not none.
+    /// The consent of `app` is over, though it stays in the list: the user
+    /// has to take it back again.
+    pub fn suspend(&self, app: &str, capability: &str) {
+        self.turn().owe(app, capability, None);
+    }
+
+    /// Every consent the file has, by App and capability; an error when it
+    /// does not say, which is not none.
     pub fn list(&self) -> Result<Vec<Consent>, String> {
         let _turn = self.turn();
         let document = self.known()?;
@@ -190,6 +247,19 @@ impl Consents {
                 .collect::<Vec<_>>()
         };
         Ok(document.iter().flat_map(of_app).collect())
+    }
+}
+
+impl Turn {
+    fn owe(&mut self, app: &str, capability: &str, most: Option<&Params>) {
+        let narrowed = Narrowed {
+            app: app.to_owned(),
+            capability: capability.to_owned(),
+            most: most.cloned(),
+        };
+        if !self.owed.contains(&narrowed) {
+            self.owed.push(narrowed);
+        }
     }
 }
 
@@ -275,12 +345,14 @@ impl Gate {
     }
 
     /// Whether the App may use `capability` with `params` now; `ask` asks the
-    /// user, where it must.
+    /// user, where it must. Their yes counts while `stands` holds: the App
+    /// may still have what they were asked for.
     pub async fn decide(
         &self,
         capability: &str,
         params: &Params,
         ask: impl AsyncFnOnce() -> Answer,
+        stands: impl FnOnce() -> bool,
     ) -> Decision {
         let Some(scope) = scope(capability, params) else {
             return Decision::Allowed;
@@ -303,7 +375,7 @@ impl Gate {
         }
         let decision = {
             let _asking = self.asking.lock().await;
-            self.ask(&question, ask).await
+            self.ask(&question, ask, stands).await
         };
         // First: a call from here on is not one that waited.
         lock(&self.underway).remove(&question);
@@ -311,7 +383,12 @@ impl Gate {
         decision
     }
 
-    async fn ask(&self, question: &Question, ask: impl AsyncFnOnce() -> Answer) -> Decision {
+    async fn ask(
+        &self,
+        question: &Question,
+        ask: impl AsyncFnOnce() -> Answer,
+        stands: impl FnOnce() -> bool,
+    ) -> Decision {
         let (capability, scope) = question;
         if self.consents.allows(&self.app, capability, scope) {
             return Decision::Allowed;
@@ -320,7 +397,7 @@ impl Gate {
             return Decision::Refused;
         }
         match ask().await {
-            Answer::Yes => match self.consents.record(&self.app, capability, scope) {
+            Answer::Yes => match (self.consents).record_if(&self.app, capability, scope, stands) {
                 Ok(()) => Decision::Allowed,
                 Err(why) => {
                     log::warn!("hatch: could not keep a consent: {why}");
@@ -406,7 +483,7 @@ mod tests {
                         _ => Answer::Unanswered,
                     }
                 };
-                let decision = match gate.decide(capability, &step.params, ask).await {
+                let decision = match gate.decide(capability, &step.params, ask, || true).await {
                     Decision::Allowed => "allowed",
                     Decision::Refused => "refused",
                     Decision::NotInFront => "notInFront",
@@ -426,13 +503,23 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let gate = Gate::new("app1", Consents::new(dir.path().join(FILE)));
         let params = alarm();
-        let first = gate.decide("alarm", &params, async || {
-            tokio::time::sleep(Duration::from_millis(50)).await;
-            Answer::Unanswered
-        });
-        let second = gate.decide("alarm", &params, async || panic!("asked twice"));
+        let first = gate.decide(
+            "alarm",
+            &params,
+            async || {
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                Answer::Unanswered
+            },
+            || true,
+        );
+        let second = gate.decide("alarm", &params, async || panic!("asked twice"), || true);
         let decided = tokio::join!(first, second);
         assert_eq!(decided, (Decision::NotInFront, Decision::NotInFront));
+
+        // What they were asked for ended as they said yes.
+        let late = gate.decide("alarm", &params, async || Answer::Yes, || false);
+        assert_eq!(late.await, Decision::NotInFront);
+        assert!(!gate.consents.allows("app1", "alarm", &params));
     }
 
     #[test]
@@ -450,6 +537,36 @@ mod tests {
         // Params that are no lists are no consent to everything.
         std::fs::write(&path, r#"{"app1":{"alarm":{"params":7}}}"#).unwrap();
         assert!(!consents.allows("app1", "alarm", &alarm()));
+    }
+
+    /// What could not be written is over all the same, and written with what
+    /// comes next.
+    #[cfg(unix)]
+    #[test]
+    fn a_consent_that_ended_stays_so_though_the_disk_refuses() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = tempfile::tempdir().unwrap();
+        let may_write = |mode| {
+            let mode = std::fs::Permissions::from_mode(mode);
+            std::fs::set_permissions(dir.path(), mode).unwrap();
+        };
+        let open = Params::from([("access".into(), vec!["open".into()])]);
+        let consents = Consents::new(dir.path().join(FILE));
+        for app in ["app1", "app2"] {
+            consents.record(app, "device-http", &open).unwrap();
+        }
+        may_write(0o500);
+        let link = Params::new();
+        assert!(consents.narrow("app1", "device-http", Some(&link)).is_err());
+        assert!(consents.narrow("app2", "device-http", None).is_err());
+        may_write(0o700);
+        // The grant is back.
+        consents.narrow("app1", "device-http", Some(&open)).unwrap();
+        for consents in [&consents, &Consents::new(dir.path().join(FILE))] {
+            assert!(!consents.allows("app1", "device-http", &open));
+            assert!(consents.allows("app1", "device-http", &link));
+            assert!(!consents.allows("app2", "device-http", &link));
+        }
     }
 
     #[test]

@@ -12,7 +12,7 @@ use crate::apps::device_http::{NONE, Outside, Server, Servers, Wish};
 use crate::apps::packages::describe;
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashSet};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Instant;
 use tokio::sync::{Notify, oneshot};
@@ -68,6 +68,9 @@ pub(super) struct Serving {
     left: Notify,
     checks: tokio::sync::Mutex<()>,
     check_waits: AtomicBool,
+    /// How often some App changed on the instance: a grant read before is
+    /// not known to stand.
+    changes: AtomicU64,
 }
 
 type Reply = Box<dyn FnOnce(Value) + Send>;
@@ -92,15 +95,21 @@ impl Serving {
             left: Notify::new(),
             checks: tokio::sync::Mutex::default(),
             check_waits: AtomicBool::default(),
+            changes: AtomicU64::default(),
         }
     }
 
-    /// For one run of App `app`, which has `access` by its grant.
-    pub fn serves(&self, app: &str, name: &str, access: Access) -> Serves {
+    pub fn changes(&self) -> u64 {
+        self.changes.load(Ordering::SeqCst)
+    }
+
+    /// For one run of App `app`, which has `access` by its grant; `None`
+    /// until that is known.
+    pub fn serves(&self, app: &str, name: &str, access: Option<Access>) -> Serves {
         Serves {
             name: name.to_owned(),
             gate: Arc::new(Gate::new(app, self.consents.clone())),
-            access: Some(access),
+            access,
             server: None,
         }
     }
@@ -346,10 +355,15 @@ impl AppSessions {
             (serves.gate.clone(), serves.name.clone())
         };
         let scope = wish.access.consent();
-        let ask = async || self.ask(session, question(&name, wish.access)).await;
-        match gate.decide(DEVICE_HTTP, &scope, ask).await {
+        let ask = async || {
+            self.ask(session, wish.access, question(&name, wish.access))
+                .await
+        };
+        let granted = || !self.is_denied(session, wish.access);
+        match gate.decide(DEVICE_HTTP, &scope, ask, granted).await {
             Decision::Allowed => {}
             Decision::Refused => return Err(not_consented()),
+            Decision::NotInFront if !granted() => return Err(not_granted()),
             Decision::NotInFront => {
                 return Err(refused(
                     "not_in_front",
@@ -405,15 +419,26 @@ impl AppSessions {
         })
     }
 
-    /// Asks the user, as long as they look at the App.
-    async fn ask(&self, session: &str, question: ConsentQuestion) -> Answer {
+    /// Whether the grant of the App in `session` does not allow `access` now.
+    fn is_denied(&self, session: &str, access: Access) -> bool {
+        let state = self.state();
+        let serves = state.running.get(session).and_then(|r| r.serves.as_ref());
+        serves.is_some_and(|serves| Some(access) > serves.access)
+    }
+
+    /// Asks the user, as long as they look at the App and it is granted
+    /// `access`.
+    async fn ask(&self, session: &str, access: Access, question: ConsentQuestion) -> Answer {
         let (sender, mut answered) = oneshot::channel();
         let mut sender = Some(sender);
         loop {
             let left = self.serving.left.notified();
             tokio::pin!(left);
             left.as_mut().enable();
-            if !self.state().visible.contains(session) || self.is_ended() {
+            if !self.state().visible.contains(session)
+                || self.is_ended()
+                || self.is_denied(session, access)
+            {
                 if sender.is_none() {
                     self.events.unask();
                 }
@@ -506,33 +531,38 @@ impl AppSessions {
         self.serving.consents.list()
     }
 
-    /// The user takes back what they allowed App `app_id`; whether it no
-    /// longer may.
+    /// The user takes back what they allowed App `app_id`; whether that is
+    /// kept. If not it is over for now, and still in the list.
     pub fn withdraw_consent(&self, app_id: &str, capability: &str) -> bool {
-        let withdrawn = {
-            let _turn = lock(&self.serving.turn);
-            let withdrawn = self.serving.consents.narrow(app_id, capability, None);
-            if capability == DEVICE_HTTP {
-                self.forget_server(app_id);
-            }
-            withdrawn
-        };
-        if let Err(why) = &withdrawn {
-            log::warn!("hatch: could not withdraw a consent: {why}");
-        }
-        withdrawn.is_ok()
+        let _turn = lock(&self.serving.turn);
+        self.end_consent(app_id, capability)
     }
 
-    /// Ends the App's server, and the key that let others in.
-    fn forget_server(&self, app_id: &str) {
-        for session in self.sessions_with_server(app_id) {
-            self.stop_server(&session);
+    /// Ends what the user allowed, and with a server the key that let others
+    /// in; whether both are kept.
+    fn end_consent(&self, app_id: &str, capability: &str) -> bool {
+        let consents = &self.serving.consents;
+        let mut forgotten = Ok(());
+        if capability == DEVICE_HTTP {
+            for session in self.sessions_with_server(app_id) {
+                self.stop_server(&session);
+            }
+            if let Some(servers) = &self.serving.servers {
+                forgotten = servers.forget(app_id);
+            }
         }
-        if let Some(servers) = &self.serving.servers
-            && let Err(why) = servers.forget(app_id)
-        {
-            log::warn!("hatch: could not forget the key of an App's server: {why}");
+        let ended = match forgotten {
+            Ok(()) => consents.narrow(app_id, capability, None),
+            // The consent goes with the key, or nobody could try again.
+            Err(why) => {
+                consents.suspend(app_id, capability);
+                Err(why)
+            }
+        };
+        if let Err(why) = &ended {
+            log::warn!("hatch: could not end a consent on the disk: {why}");
         }
+        ended.is_ok()
     }
 
     fn sessions_with_server(&self, app_id: &str) -> Vec<String> {
@@ -555,19 +585,21 @@ impl AppSessions {
                 serves.access = access;
             }
         }
-        let most = access.map(Access::consent);
-        let narrowed = (self.serving.consents).narrow(app_id, DEVICE_HTTP, most.as_ref());
+        // A question for more is none any longer.
+        self.serving.left();
+        let Some(access) = access else {
+            self.end_consent(app_id, DEVICE_HTTP);
+            return;
+        };
+        let most = access.consent();
+        let narrowed = (self.serving.consents).narrow(app_id, DEVICE_HTTP, Some(&most));
         if let Err(why) = narrowed {
-            log::warn!("hatch: could not end a consent: {why}");
+            log::warn!("hatch: could not end a consent on the disk: {why}");
         }
-        if access.is_none() {
-            self.forget_server(app_id);
-        } else {
-            for session in self.sessions_with_server(app_id) {
-                let wish = self.server_of(&session).and_then(|server| server.wish());
-                if wish.is_some_and(|wish| Some(wish.access) > access) {
-                    self.stop_server(&session);
-                }
+        for session in self.sessions_with_server(app_id) {
+            let wish = self.server_of(&session).and_then(|server| server.wish());
+            if wish.is_some_and(|wish| wish.access > access) {
+                self.stop_server(&session);
             }
         }
     }
@@ -575,6 +607,7 @@ impl AppSessions {
     /// Asks the instance what the Apps that have a server, or may have one
     /// by the user's consent, are granted now: some App changed there.
     pub async fn check_grants(&self) {
+        self.serving.changes.fetch_add(1, Ordering::SeqCst);
         if self.serving.servers.is_none() || self.serving.check_waits.swap(true, Ordering::SeqCst) {
             return;
         }
@@ -592,18 +625,28 @@ impl AppSessions {
             if self.is_ended() {
                 return;
             }
-            let (origin, token) = (&self.account.origin, &self.account.token);
-            match describe(&self.instances, origin, token, &app_id).await {
-                Ok(app) if app.app_id == app_id => {
-                    let lives = app.runtime().is_ok();
-                    let access = lives.then(|| server_access(&app.native_grants));
-                    self.granted(&app_id, access.flatten());
-                }
-                Err(why) if why.code == OpenFailure::NOT_FOUND => self.granted(&app_id, None),
-                // Nothing is known: the next event, or the stream's next
-                // connection, asks again.
-                _ => {}
+            self.ask_grant(&app_id).await;
+        }
+    }
+
+    /// Asks for one App, which opened while some App changed.
+    pub(super) async fn check_grant(&self, app_id: &str) {
+        let _checks = self.serving.checks.lock().await;
+        self.ask_grant(app_id).await;
+    }
+
+    async fn ask_grant(&self, app_id: &str) {
+        let (origin, token) = (&self.account.origin, &self.account.token);
+        match describe(&self.instances, origin, token, app_id).await {
+            Ok(app) if app.app_id == app_id => {
+                let lives = app.runtime().is_ok();
+                let access = lives.then(|| server_access(&app.native_grants));
+                self.granted(app_id, access.flatten());
             }
+            Err(why) if why.code == OpenFailure::NOT_FOUND => self.granted(app_id, None),
+            // Nothing is known: the next event, or the stream's next
+            // connection, asks again.
+            _ => {}
         }
     }
 }
