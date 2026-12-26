@@ -20,6 +20,11 @@ const definitions = {
   NOT_FOUND: [Code.NotFound, 404, 'Resource not found.'],
   CONFLICT: [Code.Aborted, 409, 'Resource conflict.'],
   APP_SLUG_TAKEN: [Code.AlreadyExists, 409, 'Another App has this slug.'],
+  DASHBOARD_CHANGED: [
+    Code.Aborted,
+    409,
+    'The dashboard changed since this revision. Read it again and redo the change.',
+  ],
   RESOURCE_GENERATION_CONFLICT: [
     Code.Aborted,
     409,

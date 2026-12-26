@@ -1298,6 +1298,8 @@ hatch dashboard widget add <dashboard-id> --app my-app --widget summary
 hatch dashboard widget layout <dashboard-id> <placement-id> --x 6 --w 6
 hatch dashboard widget layout <dashboard-id> <placement-id> --breakpoint mobile --h 3
 hatch dashboard widget remove <dashboard-id> <placement-id>
+hatch dashboard save <dashboard-id> --file layout.json --json
+hatch dashboard save <dashboard-id> --file - --remove-missing < layout.json
 ```
 
 `dashboard list` and `dashboard widget available` print everything unless
@@ -1321,7 +1323,30 @@ oldest one, whoever created it), and `dashboard create` pins the new
 dashboard last for the caller and for nobody else. Pin, unpin and reorder dashboards with
 `hatch pin`.
 
-Local rejections exit 2 with `invalid_arguments`: no field to change, a blank
+`dashboard save` saves a whole layout as one change, as the editor's Save
+does. Its file is the output of `dashboard get --json`, edited:
+
+- `revision` stays as it was read. When the dashboard changed in the meantime
+  nothing is saved and the command exits 6 with `DASHBOARD_CHANGED`: read it
+  again and redo the change.
+- `widgets` and `layouts` replace the layout. Every widget needs exactly one
+  place in each of `desktop`, `tablet` and `mobile`. Settings and widget names
+  in the file are ignored.
+- To add a widget, give it an `id` of your own with the `appId` and `widgetId`
+  from `dashboard widget available`; the printed result has its placement id.
+- A widget the file leaves out is refused; `--remove-missing` takes it off the
+  dashboard. Placements `get` does not print, because their App is archived,
+  stay.
+- Positions are saved as written. Overlapping widgets and sizes a widget does
+  not support are refused with `BAD_REQUEST`, which names the nearest place
+  that fits.
+
+After `outcome_unknown`, run `dashboard get`: at the file's `revision` nothing
+was saved; at a later one, compare its layouts with the file's.
+
+A file that is not such a layout exits 2 with `invalid_input`, which names the
+place. Other local rejections exit 2 with `invalid_arguments`: no field to
+change, a blank
 `--name` or `--description`, `--description` with `--clear-description`,
 `--auto-refresh` with `--no-auto-refresh`, a number outside the grid of the
 breakpoint, `--breakpoint` without a number, `delete` without `--yes`, a

@@ -316,6 +316,19 @@ or never-deployed App answers `CONFLICT`; an unknown doc answers `NOT_FOUND`.
 Rollback serves the docs of the restored deployment. See `hatch app docs` in
 the [CLI README](../packages/hatch-cli/README.md).
 
+### Dashboard layouts
+
+`SaveDashboardLayout` saves the widgets and all three layouts of a dashboard as
+one change, like the web editor's Save, through the same domain service.
+`expected_revision` is the `revision` of the `GetDashboard` answer the draft
+started from; when the dashboard has moved on, nothing is saved and the call
+fails with `DASHBOARD_CHANGED` (`aborted`, logical HTTP 409). New widgets carry
+an id of the client's choice and come back with a placement id. A placement
+the request neither lists nor removes stays as it is, because it can be one
+`GetDashboard` leaves out. Without `exact` the platform moves and resizes what
+does not fit and returns the result, which is what an editor wants; with
+`exact` it refuses.
+
 ### Native App packages and the platform UI package
 
 `AppService` adds `GetAppPackage`, a server-streaming method whose first

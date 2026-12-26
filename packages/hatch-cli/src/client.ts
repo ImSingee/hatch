@@ -107,6 +107,7 @@ import {
 import { type File } from '../../hatch-platform-api/gen/hatch/platform/v1/file_pb';
 import type { AuthStatus } from '../../hatch-platform-api/auth';
 import type { Profile } from './config';
+import type { DashboardLayoutFile } from './dashboard';
 import { CliError, fetchFailure } from './error';
 
 export function credentialHeaders(credential: Profile): Record<string, string> {
@@ -1199,6 +1200,55 @@ export function cliClient(transport: Transport) {
           placementId: result.placementId,
           ...dashboardDetailView(result.detail),
         };
+      },
+      /**
+       * Save an edited `get`. The placements to remove follow from the state
+       * the file was edited from, so that revision must still be the current
+       * one; the platform checks it again under its lock.
+       */
+      saveLayout: async (input: {
+        dashboardId: string;
+        layout: DashboardLayoutFile;
+        removeMissing: boolean;
+      }) => {
+        const { revision, widgets, layouts } = input.layout;
+        const current = required(
+          (await dashboards.getDashboard({ id: input.dashboardId })).detail,
+        );
+        if (current.revision !== revision)
+          throw new CliError(
+            'DASHBOARD_CHANGED',
+            `The dashboard is at revision ${current.revision}, the file at ${revision}. Read it again and redo the change.`,
+            6,
+            409,
+            { revision: current.revision },
+          );
+        const kept = new Set(widgets.map((widget) => widget.id));
+        const missing = current.widgets.filter(
+          (widget) => !kept.has(widget.id),
+        );
+        if (missing.length && !input.removeMissing)
+          throw new CliError(
+            'invalid_input',
+            `The file leaves out ${missing.map((widget) => `${widget.id} (${widget.name})`).join(', ')}. Pass --remove-missing to take ${missing.length === 1 ? 'it' : 'them'} off the dashboard.`,
+          );
+        return dashboardDetailView(
+          (
+            await dashboards.saveDashboardLayout({
+              dashboardId: input.dashboardId,
+              expectedRevision: revision,
+              widgets: widgets.map(({ id, appId, widgetId }) => ({
+                id,
+                appId,
+                widgetId,
+              })),
+              removedPlacementIds: missing.map((widget) => widget.id),
+              layouts,
+              // The file names numbers: they are saved as written or refused.
+              exact: true,
+            })
+          ).detail,
+        );
       },
       setWidgetLayout: async (input: {
         dashboardId: string;

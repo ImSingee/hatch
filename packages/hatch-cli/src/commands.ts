@@ -812,6 +812,12 @@ const definitions: readonly CliCommandDefinition[] = [
       'Permanently delete a dashboard and its widget placements; cannot be undone, so --yes is required. Apps and their widgets are kept. The last dashboard cannot be deleted.',
   },
   {
+    path: ['dashboard', 'save'],
+    usage: 'dashboard save <dashboard-id> --file <path|-> [--remove-missing]',
+    description:
+      "Save the widgets and the layout of every breakpoint as one change, as the editor's Save does: edit the output of dashboard get --json and pass it back. Reads revision, widgets (id, appId, widgetId) and layouts; settings and widget names in the file are ignored (change them with dashboard update). Replaces the whole layout: every widget needs exactly one place at desktop, tablet and mobile. To add a widget, give it an id of your own, the appId and widgetId of dashboard widget available, and its places; it comes back with its placement id. A widget the file leaves out is refused unless --remove-missing takes it off. Refused with DASHBOARD_CHANGED (exit 6) when the dashboard changed since the file's revision: read it again. Positions are saved as written; one that overlaps another widget or a size the widget does not support is refused with BAD_REQUEST naming the nearest that fits. Prints the saved dashboard.",
+  },
+  {
     path: ['dashboard', 'widget', 'available'],
     usage: 'dashboard widget available [--limit <n>] [--cursor <cursor>]',
     description:

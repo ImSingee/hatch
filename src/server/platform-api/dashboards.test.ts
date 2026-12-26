@@ -292,6 +292,207 @@ describe('dashboard RPCs', () => {
     }
   });
 
+  describe('SaveDashboardLayout', () => {
+    type Detail = {
+      revision?: number;
+      widgets?: { id: string; appId: string; widgetId: string }[];
+      layouts: Record<'desktop' | 'tablet' | 'mobile', Layout[]>;
+    };
+    const read = async (id = 'home') =>
+      (await call('DashboardService/GetDashboard', { id })).data
+        .detail as Detail;
+    const save = (body: Record<string, unknown>) =>
+      call('DashboardService/SaveDashboardLayout', {
+        dashboardId: 'home',
+        ...body,
+      });
+    const everywhere = (items: Layout[]) => ({
+      desktop: items,
+      tablet: items,
+      mobile: items,
+    });
+    const summary = { id: 'new-1', appId: 'app-notes', widgetId: 'summary' };
+    const streak = { id: 'new-2', appId: 'app-notes', widgetId: 'streak' };
+    const both = {
+      expectedRevision: 0,
+      widgets: [summary, streak],
+      layouts: everywhere([
+        { id: 'new-1', x: 0, y: 2, w: 4, h: 3 },
+        { id: 'new-2', x: 0, y: 0, w: 4, h: 2 },
+      ]),
+    };
+    const code = (result: { data: { details: unknown } }) =>
+      JSON.stringify(result.data.details);
+
+    it.each(Object.keys(CREDENTIALS))(
+      'adds, moves and removes in one change with a %s credential',
+      async (type) => {
+        fixture.credential = CREDENTIALS[type];
+        const events: unknown[] = [];
+        const stop = subscribePlatformEvents((event) => events.push(event));
+        const added = await save({ ...both, exact: true });
+        expect(added.status).toBe(200);
+        const detail = added.data.detail as Detail;
+        expect(detail.revision).toBe(1);
+        const [first, second] = detail.widgets!;
+        // In reading order, under placement ids of the platform's own.
+        expect([first.widgetId, second.widgetId]).toEqual([
+          'streak',
+          'summary',
+        ]);
+        expect([first.id, second.id]).not.toContain('new-1');
+        expect(at(detail.layouts.mobile, second.id)).toEqual({
+          x: 0,
+          y: 2,
+          w: 4,
+          h: 3,
+        });
+        expect(await read()).toEqual(detail);
+
+        const next = await save({
+          expectedRevision: 1,
+          widgets: [second],
+          removedPlacementIds: [first.id],
+          layouts: everywhere([{ id: second.id, x: 0, y: 0, w: 4, h: 4 }]),
+        });
+        expect(next.data.detail.widgets).toHaveLength(1);
+        expect(at(next.data.detail.layouts.desktop, second.id)?.h).toBe(4);
+        stop();
+        expect(events).toEqual([
+          { type: 'dashboards.updated', dashboardId: 'home' },
+          { type: 'dashboards.updated', dashboardId: 'home' },
+        ]);
+      },
+    );
+
+    it('saves nothing when the dashboard changed since the draft', async () => {
+      await save(both);
+      const before = await read();
+      const events: unknown[] = [];
+      const stop = subscribePlatformEvents((event) => events.push(event));
+      const stale = await save({
+        expectedRevision: 0,
+        widgets: [],
+        removedPlacementIds: before.widgets!.map((item) => item.id),
+        layouts: everywhere([]),
+      });
+      stop();
+      expect(stale.status).toBe(409);
+      expect(code(stale)).toContain('DASHBOARD_CHANGED');
+      expect(events).toEqual([]);
+      expect(await read()).toEqual(before);
+      // Left out it would read as 0 and pass for a dashboard nobody edited.
+      expect(
+        (await save({ ...both, expectedRevision: undefined })).status,
+      ).toBe(400);
+    });
+
+    it('fits what the dashboard cannot take, or refuses it when exact', async () => {
+      const odd = {
+        ...both,
+        layouts: everywhere([
+          { id: 'new-1', x: 0, y: 0, w: 4, h: 3 },
+          { id: 'new-2', x: 0, y: 0, w: 3, h: 2 },
+        ]),
+      };
+      const refused = await save({ ...odd, exact: true });
+      expect(refused.status).toBe(400);
+      expect(refused.data.message).toMatch(/new-2.*2x2, 4x2/);
+      expect((await read()).widgets ?? []).toEqual([]);
+      const fitted = await save(odd);
+      const placed = fitted.data.detail.layouts.mobile as Layout[];
+      expect(placed.map((item) => item.y ?? 0)).toEqual([0, 3]);
+    });
+
+    it('keeps placements the draft does not mention', async () => {
+      const saved = (await save(both)).data.detail as Detail;
+      await db.insert(schema.dashboards).values({ id: 'other', name: 'Other' });
+      const elsewhere = (await save({ ...both, dashboardId: 'other' })).data
+        .detail as Detail;
+      await db
+        .update(schema.apps)
+        .set({ status: 'archived' })
+        .where(eq(schema.apps.id, 'app-notes'));
+      const hidden = await read();
+      expect(hidden.widgets ?? []).toEqual([]);
+      const empty = await save({
+        expectedRevision: hidden.revision,
+        // A placement of another dashboard is none of this one's.
+        removedPlacementIds: [elsewhere.widgets![0].id],
+        layouts: everywhere([]),
+      });
+      expect(empty.status).toBe(200);
+      await db
+        .update(schema.apps)
+        .set({ status: 'deployed' })
+        .where(eq(schema.apps.id, 'app-notes'));
+      expect((await read()).layouts).toEqual(saved.layouts);
+      expect((await read('other')).widgets).toEqual(elsewhere.widgets);
+    });
+
+    it('refuses a draft that contradicts itself', async () => {
+      const [placed] = ((await save(both)).data.detail as Detail).widgets!;
+      const before = await read();
+      const one = everywhere([{ id: placed.id, x: 0, y: 0, w: 4, h: 2 }]);
+      for (const body of [
+        // Kept and removed at once; without a place on one breakpoint; twice;
+        // another widget under the id of a placement.
+        {
+          widgets: [placed],
+          removedPlacementIds: [placed.id],
+          layouts: one,
+        },
+        { widgets: [placed], layouts: { ...one, mobile: [] } },
+        {
+          widgets: [placed, { ...placed, id: 'again' }],
+          layouts: one,
+        },
+        { widgets: [{ ...summary, id: placed.id }], layouts: one },
+        { widgets: [placed] },
+      ])
+        expect({
+          body,
+          status: (await save({ expectedRevision: 1, ...body })).status,
+        }).toEqual({ body, status: 400 });
+      expect(
+        (
+          await save({
+            expectedRevision: 1,
+            widgets: [{ ...summary, widgetId: 'gone' }],
+            layouts: everywhere([{ id: 'new-1', x: 0, y: 0, w: 4, h: 3 }]),
+          })
+        ).status,
+      ).toBe(409);
+      expect(await read()).toEqual(before);
+    });
+
+    it('takes a draft larger than an ordinary request', async () => {
+      const many = Array.from({ length: 200 }, (_, index) => ({
+        id: `new-${index}`,
+        appId: 'app-notes',
+        widgetId: `w${index}`,
+      }));
+      const [row] = await db.query.deployments.findMany();
+      const manifest = row.manifestNormalized as { widgets: unknown };
+      await db.update(schema.deployments).set({
+        manifestNormalized: {
+          ...manifest,
+          widgets: many.map((item) => widget(item.widgetId)),
+        } as typeof row.manifestNormalized,
+      });
+      const saved = await save({
+        expectedRevision: 0,
+        widgets: many,
+        layouts: everywhere(
+          many.map(({ id }, index) => ({ id, x: 0, y: index * 2, w: 4, h: 2 })),
+        ),
+        exact: true,
+      });
+      expect(saved.status).toBe(200);
+      expect(saved.data.detail.widgets).toHaveLength(200);
+    });
+  });
+
   it('page the dashboard list in order', async () => {
     for (const name of ['Weekend', 'Travel'])
       await call('DashboardService/CreateDashboard', { name });

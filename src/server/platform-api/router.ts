@@ -185,12 +185,14 @@ import {
   listAvailableWidgets,
   listDashboards,
   removeDashboardWidget,
+  saveDashboardDraft,
   setDashboardWidgetLayout,
   updateDashboard,
   type Dashboard,
   type DashboardData,
 } from '~server/dashboard-service';
 import type { DashboardBreakpoint } from '~/lib/dashboard-layout';
+import { dashboardDraftSchema } from '~server/dashboard-draft';
 
 export { publicApiContext };
 const dashboardMessage = (dashboard: Dashboard) => ({
@@ -252,6 +254,8 @@ const columns = {
   updatedAt: true,
 } as const;
 const ORDINARY_FRAMING_BYTES = 16 * 1024;
+// A saved layout names every widget once and places it at three breakpoints.
+const DASHBOARD_BODY_LIMIT = 1024 * 1024;
 
 async function list() {
   const rows = await db.query.apps.findMany({ columns });
@@ -1335,91 +1339,119 @@ export function registerPlatformApi(
         input.pinned,
       ),
   });
-  router.service(DashboardService, {
-    listDashboards: async (input, context) => {
-      const page = listPage(
-        await listDashboards(await actingUserId(context)),
-        input,
-      );
-      return {
-        dashboards: page.items.map(dashboardMessage),
-        nextCursor: page.nextCursor,
-      };
-    },
-    getDashboard: async (input, context) => ({
-      detail: await dashboardDetail(await actingUserId(context), input.id),
-    }),
-    createDashboard: async (input, context) => ({
-      dashboard: dashboardMessage(
-        await createDashboard(await actingUserId(context), input),
-      ),
-    }),
-    updateDashboard: async (input, context) => ({
-      dashboard: dashboardMessage(
-        await updateDashboard(await actingUserId(context), input.id, {
-          name: input.name,
-          description: input.description,
-          autoRefreshSeconds: input.autoRefreshSeconds,
-        }),
-      ),
-    }),
-    deleteDashboard: async (input) => {
-      await deleteDashboard(input.id);
-      return { id: input.id };
-    },
-    listAvailableWidgets: async (input) => {
-      const page = listPage(await listAvailableWidgets(), input);
-      return {
-        widgets: page.items.map((widget) => ({
-          appId: widget.appId,
-          appSlug: widget.appSlug,
-          appName: widget.appName,
-          widgetId: widget.widgetId,
-          name: widget.name,
-          defaultSize: widget.defaultSize,
-          supportedSizes: widget.supportedSizes,
-          runtime: widget.runtime,
-        })),
-        nextCursor: page.nextCursor,
-      };
-    },
-    addDashboardWidget: async (input, context) => {
-      const result = await addDashboardWidget(input.dashboardId, {
-        app: input.app,
-        widgetId: input.widgetId,
-        position: input.position && widgetPosition(input.position),
-      });
-      return {
-        detail: await dashboardDetail(
-          await actingUserId(context),
-          input.dashboardId,
-          result.data,
+  router.service(
+    DashboardService,
+    {
+      listDashboards: async (input, context) => {
+        const page = listPage(
+          await listDashboards(await actingUserId(context)),
+          input,
+        );
+        return {
+          dashboards: page.items.map(dashboardMessage),
+          nextCursor: page.nextCursor,
+        };
+      },
+      getDashboard: async (input, context) => ({
+        detail: await dashboardDetail(await actingUserId(context), input.id),
+      }),
+      createDashboard: async (input, context) => ({
+        dashboard: dashboardMessage(
+          await createDashboard(await actingUserId(context), input),
         ),
-        placementId: result.placementId,
-      };
-    },
-    setDashboardWidgetLayout: async (input, context) => {
-      if (!input.position) throw publicApiError('BAD_REQUEST');
-      return {
-        detail: await dashboardDetail(
-          await actingUserId(context),
-          input.dashboardId,
-          await setDashboardWidgetLayout(
+      }),
+      updateDashboard: async (input, context) => ({
+        dashboard: dashboardMessage(
+          await updateDashboard(await actingUserId(context), input.id, {
+            name: input.name,
+            description: input.description,
+            autoRefreshSeconds: input.autoRefreshSeconds,
+          }),
+        ),
+      }),
+      deleteDashboard: async (input) => {
+        await deleteDashboard(input.id);
+        return { id: input.id };
+      },
+      listAvailableWidgets: async (input) => {
+        const page = listPage(await listAvailableWidgets(), input);
+        return {
+          widgets: page.items.map((widget) => ({
+            appId: widget.appId,
+            appSlug: widget.appSlug,
+            appName: widget.appName,
+            widgetId: widget.widgetId,
+            name: widget.name,
+            defaultSize: widget.defaultSize,
+            supportedSizes: widget.supportedSizes,
+            runtime: widget.runtime,
+          })),
+          nextCursor: page.nextCursor,
+        };
+      },
+      addDashboardWidget: async (input, context) => {
+        const result = await addDashboardWidget(input.dashboardId, {
+          app: input.app,
+          widgetId: input.widgetId,
+          position: input.position && widgetPosition(input.position),
+        });
+        return {
+          detail: await dashboardDetail(
+            await actingUserId(context),
             input.dashboardId,
-            input.placementId,
-            widgetPosition(input.position),
+            result.data,
           ),
+          placementId: result.placementId,
+        };
+      },
+      setDashboardWidgetLayout: async (input, context) => {
+        if (!input.position) throw publicApiError('BAD_REQUEST');
+        return {
+          detail: await dashboardDetail(
+            await actingUserId(context),
+            input.dashboardId,
+            await setDashboardWidgetLayout(
+              input.dashboardId,
+              input.placementId,
+              widgetPosition(input.position),
+            ),
+          ),
+        };
+      },
+      removeDashboardWidget: async (input, context) => ({
+        detail: await dashboardDetail(
+          await actingUserId(context),
+          input.dashboardId,
+          await removeDashboardWidget(input.dashboardId, input.placementId),
         ),
-      };
+      }),
+      saveDashboardLayout: async (input, context) => {
+        const draft = dashboardDraftSchema.safeParse({
+          dashboardId: input.dashboardId,
+          expectedRevision: input.expectedRevision,
+          removedWidgetIds: input.removedPlacementIds,
+          widgets: input.widgets,
+          layouts: input.layouts,
+        });
+        if (!draft.success)
+          throw publicApiError('BAD_REQUEST', draft.error.issues[0]?.message);
+        const saved = await saveDashboardDraft({
+          ...draft.data,
+          exact: input.exact,
+        });
+        if (saved.status === 'conflict')
+          throw publicApiError('DASHBOARD_CHANGED');
+        return {
+          detail: await dashboardDetail(
+            await actingUserId(context),
+            input.dashboardId,
+            saved.data,
+          ),
+        };
+      },
     },
-    removeDashboardWidget: async (input, context) => ({
-      detail: await dashboardDetail(
-        await actingUserId(context),
-        input.dashboardId,
-        await removeDashboardWidget(input.dashboardId, input.placementId),
-      ),
-    }),
-  });
+    { readMaxBytes: DASHBOARD_BODY_LIMIT },
+  );
   router.rpc(AppService.method.listApps, apps.list);
   router.rpc(AppService.method.createApp, apps.create);
   router.rpc(AppService.method.getApp, apps.get);

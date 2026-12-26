@@ -441,6 +441,12 @@ export type DashboardDraftInput = {
   removedWidgetIds: string[];
   widgets: DashboardDraftWidget[];
   layouts: DashboardLayouts;
+  /**
+   * Refuse a layout the dashboard cannot take as it is, instead of moving and
+   * resizing to what fits. The editor drags on a grid that already fits and
+   * leaves this off; a caller that names numbers gets them or an error.
+   */
+  exact?: boolean;
 };
 
 export type DashboardDraftSaveResult =
@@ -461,6 +467,36 @@ function assertCompleteLayouts(
     ) {
       throw new AppError(
         `${breakpoint} layout must contain every dashboard widget exactly once.`,
+        400,
+      );
+    }
+  }
+}
+
+/** Refuse a draft whose normalized layouts are not the ones it asked for. */
+function assertLayoutsKept(
+  requested: DashboardLayouts,
+  normalized: DashboardLayouts,
+  widgetInfo: Map<string, Pick<DashboardItem, 'name' | 'supportedSizes'>>,
+): void {
+  const text = (item: DashboardLayoutItem) =>
+    `x=${item.x} y=${item.y} ${sizeText(item)}`;
+  for (const breakpoint of DASHBOARD_BREAKPOINT_ORDER) {
+    const kept = new Map(normalized[breakpoint].map((item) => [item.id, item]));
+    for (const item of requested[breakpoint]) {
+      const fit = kept.get(item.id);
+      const info = widgetInfo.get(item.id);
+      if (!fit || !info || text(item) === text(fit)) continue;
+      const sizes = supportedSizesForBreakpoint(
+        info.supportedSizes,
+        breakpoint,
+      );
+      throw new AppError(
+        `Widget ${item.id} (${info.name}) cannot be at ${text(item)} on ${breakpoint}; the nearest place that fits is ${text(fit)}.${
+          sizes.length
+            ? ` It supports only these sizes there: ${sizes.map(sizeText).join(', ')}.`
+            : ''
+        }`,
         400,
       );
     }
@@ -541,6 +577,8 @@ async function commitDraft(
     }),
     data.layouts,
   );
+  if (data.exact)
+    assertLayoutsKept(data.layouts, normalizedLayouts, widgetInfo);
 
   const existing = await tx
     .select({
