@@ -275,7 +275,7 @@ final class AppActionCenterTests: XCTestCase {
             // The app of one App keeps nothing of the others.
             XCTAssertEqual(center.apps().isEmpty, onlyApp != nil)
 
-            // An alarm outlives its session: the user signs in to see the App.
+            // An alarm outlives its session: the shell then says to sign in.
             expired = [one]
             address = await slug()
             XCTAssertEqual(address, "todo")

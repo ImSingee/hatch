@@ -153,8 +153,8 @@ public final class AppActionCenter {
     }
 
     /// Where Open on an alarm of the App goes, which had `slug` when it was
-    /// set. Nil: the App opens no more. Where nobody is signed in, the page at
-    /// `slug` asks the user to.
+    /// set. Nil: the App opens no more. Where nobody is signed in, the shell
+    /// says so and opens nothing, whatever the slug.
     public func address(ofAlarmOf id: ShortcutAppID, at slug: String) async -> String? {
         do {
             return try await address(id, known: slug)
