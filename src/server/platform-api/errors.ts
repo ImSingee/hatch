@@ -124,6 +124,11 @@ const definitions = {
     400,
     'The params go beyond what the live deployment declares.',
   ],
+  TAILSCALE_UNAVAILABLE: [
+    Code.FailedPrecondition,
+    409,
+    'Tailscale is not included in this installation.',
+  ],
   APP_SHORTCUT_OFF: [
     Code.FailedPrecondition,
     409,
@@ -165,6 +170,7 @@ const DOMAIN_CODES = {
   'nativeGrants.notDeclared': 'NATIVE_CAPABILITY_NOT_DECLARED',
   'nativeGrants.paramsNotDeclared': 'NATIVE_CAPABILITY_PARAMS_NOT_DECLARED',
   'appShortcut.off': 'APP_SHORTCUT_OFF',
+  'tailscale.unavailable': 'TAILSCALE_UNAVAILABLE',
   DEVICE_NOT_REGISTERED: 'DEVICE_NOT_REGISTERED',
   GLANCE_ACTIVITY_ENDED: 'LIVE_ACTIVITY_ENDED',
 } as const satisfies Record<string, PublicErrorCode>;

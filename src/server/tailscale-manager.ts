@@ -17,6 +17,7 @@ import {
   type TailscaleConfigureInput,
   type TailscaleStatus,
 } from '../tailscale';
+import { AppError } from './errors';
 import { getPlatformConfig, setPlatformConfig } from './platform-config';
 
 const helperStatusSchema = z.object({
@@ -138,8 +139,10 @@ export class TailscaleManager {
     await this.initialize();
     return this.serialize(async () => {
       if (config.enabled && !(await this.isAvailable())) {
-        throw new Error(
+        throw new AppError(
           'Tailscale is not included in this installation. See the setup instructions.',
+          409,
+          { code: 'tailscale.unavailable' },
         );
       }
       // Persist first: a restart after disconnect must never re-enable ingress.

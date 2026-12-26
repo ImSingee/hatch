@@ -38,6 +38,7 @@ import { parseServerCommand, runServer } from './server';
 import { parseModelCommand, runModel } from './model';
 import { parseProviderCommand, runProvider } from './provider';
 import { runDashboard } from './dashboard';
+import { parseUserCommand, runUser } from './user';
 import { runPin } from './pin';
 import { parseAgentCommand, runAgent } from './agent';
 import { publicError } from './client';
@@ -100,6 +101,7 @@ try {
   if (!showHelp && name === 'model') parseModelCommand(args, offset);
   if (!showHelp && name === 'provider') parseProviderCommand(args, offset);
   if (!showHelp && name === 'server') parseServerCommand(args, offset);
+  if (!showHelp && name === 'user') parseUserCommand(args, offset);
   // Reject malformed task arguments locally, before any network request.
   if (!showHelp && name === 'app' && args[offset + 1] === 'task')
     parseTaskCommand(args, offset);
@@ -212,6 +214,7 @@ try {
     await runNotification(args, offset, controller.signal);
   else if (name === 'theme') await runTheme(args, offset, controller.signal);
   else if (name === 'server') await runServer(args, offset, controller.signal);
+  else if (name === 'user') await runUser(args, offset, controller.signal);
   else if (name === 'model') await runModel(args, offset, controller.signal);
   else if (name === 'provider')
     await runProvider(args, offset, controller.signal);

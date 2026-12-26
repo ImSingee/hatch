@@ -1946,6 +1946,7 @@
   "tailscale.authKey.invalid": "请按 Tailscale 显示的内容原样输入密钥，不要包含空格。",
   "tailscale.footer": "Hatch 重启后会恢复此连接。断开连接会关闭私有访问，并保留设备身份供下次使用。你原来的 Hatch 地址仍可正常使用。",
   "error.tailscale.invalidSettings": "Tailscale 连接设置无效。",
+  "error.tailscale.unavailable": "此安装未包含 Tailscale，请查看设置说明。",
   "error.tailscale.status.certificateDelayed": "你的设备已连接到 Tailscale，但 HTTPS 证书的获取时间比预期长。Hatch 仍在自动重试。请检查此安装的网络连接和 Tailscale DNS 设置。",
   "error.tailscale.status.rateLimited": "证书提供方暂时限制了 HTTPS 证书请求。Hatch 会自动重试，重新连接并不能加快进度。",
   "error.tailscale.status.listenerError": "HTTPS 证书已就绪，但 Hatch 无法启动私有 HTTPS 监听器。正在自动重试。",
