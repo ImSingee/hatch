@@ -955,6 +955,45 @@ test('chooses the Apps in the menu bar, and whether Hatch opens at login', async
   await app.waitFor('text:No Apps for the menu bar');
 });
 
+test('keeps the menu bar page on what is newer than the answer to a change', async () => {
+  const { network } = instance();
+  const row = { shown: true, fits: true, elsewhere: false };
+  let items = [{ ...row, appId: 'a1', name: 'Garden desk' }];
+  let openAtLogin = 'off';
+  let answer: (() => void) | undefined;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1200,
+    height: 1100,
+    network,
+    host: host([...ALL, 'menuBar'], {
+      'hatch.host.menuBar.get': () => ({ items, openAtLogin }),
+      // The system takes its time, and the answer has the Apps as they were.
+      'hatch.host.menuBar.openAtLogin': () => {
+        const before = items;
+        return new Promise((resolve) => {
+          answer = () => {
+            openAtLogin = 'on';
+            resolve({ items: before, openAtLogin });
+          };
+        });
+      },
+    }),
+  });
+  await app.press('label:Me');
+  await app.press('text:Menu bar');
+  await app.press('label:Open Hatch at login');
+  await app.waitUntil(() => answer !== undefined);
+  items = [...items, { ...row, appId: 'a2', name: 'Seed swap' }];
+  await app.host.send('hatch.host.menuBar.changed', null);
+  await app.waitFor('text:Seed swap');
+  const reads = calls(app, 'menuBar.get').length;
+  answer?.();
+  // It is read again, for what the change did.
+  await app.waitUntil(() => calls(app, 'menuBar.get').length > reads);
+  await app.waitFor('text:Seed swap');
+});
+
 test('offers no menu bar where the host has none', async () => {
   const { network } = instance();
   const app = await open('./main.tsx', {
