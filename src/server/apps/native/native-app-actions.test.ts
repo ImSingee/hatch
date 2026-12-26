@@ -37,12 +37,11 @@ const request = {
   values: { amount: 250, drink: 'Water' },
   source: 'launcher',
 };
+type Sdk = Awaited<ReturnType<typeof start>>['sdk'];
 const DONE = 'hatch.native.actions.actionDone';
 
 /** Runs `handler` in an engine of its own; what the shell hears. */
-async function answer(
-  handler: (sdk: Awaited<ReturnType<typeof start>>['sdk']) => unknown,
-) {
+async function answer(handler: (sdk: Sdk) => unknown) {
   const { sdk, calls } = await start({
     surface: 'app-action',
     appAction: request,
@@ -106,7 +105,7 @@ describe('onAppAction', () => {
 
   it('tells the user only what an ActionError says', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    const failed = (sdk: { ActionError: typeof Error }, message: string) => {
+    const failed = (sdk: Sdk, message: string) => {
       throw new sdk.ActionError(message);
     };
     expect(await answer((sdk) => failed(sdk, 'The tank is empty.'))).toEqual({
