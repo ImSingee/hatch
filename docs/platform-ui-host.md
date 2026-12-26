@@ -2066,6 +2066,9 @@ its own theme, title and route.
 - `hatch.nav.setRoute`
 - `hatch.nav.open`
 
+In an App it also asks `hatch.native.supports` and opens links outside the App
+with `hatch.links.open`. The platform UI is granted neither.
+
 ## What the UI does with the instance
 
 The UI sends `Authorization: Bearer <token>` to the session's origin. The
