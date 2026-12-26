@@ -13,7 +13,8 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { getPlatformEnv } from '~/env';
-import { isPlatformPage, isWebUi, nshShows, type WebUi } from '~/web-ui';
+import { isPlatformPage, nshShows } from '~/web-ui';
+import { isWebUi, type WebUi } from '~/web-ui-name';
 import { platformUiWebDir } from './platform-ui/build-dir';
 import { serveImmutableFile } from './static-file';
 

@@ -6,13 +6,6 @@
  */
 import { pagePlace } from '../packages/hatch-platform-ui/app/core/pages';
 
-export const WEB_UIS = ['react', 'nsh'] as const;
-export type WebUi = (typeof WEB_UIS)[number];
-
-export function isWebUi(value: unknown): value is WebUi {
-  return WEB_UIS.some((ui) => ui === value);
-}
-
 /** The first word of a path as the routes match it. */
 function firstWord(url: URL): string {
   const [first = ''] = url.pathname.split('/').filter(Boolean);

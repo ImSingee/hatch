@@ -3,7 +3,7 @@ import {
   DEFAULT_INTERNAL_PORT,
   RUNNER_WS_PATH,
 } from './agent/runner-constants';
-import { WEB_UIS, isWebUi, type WebUi } from './web-ui';
+import { WEB_UIS, isWebUi, type WebUi } from './web-ui-name';
 
 const DEFAULT_APP_BACKEND_IDLE_TIMEOUT_SECONDS = 300;
 const DEFAULT_APP_BACKEND_DRAIN_TIMEOUT_SECONDS = 300;

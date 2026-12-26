@@ -29,20 +29,37 @@ function parse(value: unknown): FirstPaint | null {
   };
 }
 
-/** As kept; else from the theme the React UI keeps (`theme-store.ts`). */
-export function readFirstPaint(): FirstPaint | null {
+function read(key: string): unknown {
   try {
-    const own = parse(JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null'));
-    if (own) return own;
-    const theme = (
-      JSON.parse(localStorage.getItem(THEME_STORAGE_KEY) ?? 'null') as {
-        theme?: { appearance?: unknown; colors?: object };
-      } | null
-    )?.theme;
-    return parse({ ...theme?.colors, appearance: theme?.appearance });
+    return JSON.parse(localStorage.getItem(key) ?? 'null');
   } catch {
     return null;
   }
+}
+
+/** From the theme the React UI drew last (`theme-store.ts`). */
+function readReact(): FirstPaint | null {
+  const theme = (
+    read(THEME_STORAGE_KEY) as {
+      theme?: { appearance?: unknown; colors?: object };
+    } | null
+  )?.theme;
+  return parse({ ...theme?.colors, appearance: theme?.appearance });
+}
+
+/** What either UI drew last: the React UI's, once it is another than when
+ * this page kept its own. Settings, where the theme is picked, are its. */
+export function readFirstPaint(): FirstPaint | null {
+  const kept = read(STORAGE_KEY) as {
+    paint?: unknown;
+    react?: unknown;
+  } | null;
+  const react = readReact();
+  const own = parse(kept?.paint);
+  if (!own) return react;
+  return react && JSON.stringify(react) !== JSON.stringify(kept?.react)
+    ? react
+    : own;
 }
 
 /** Through the page's style object, which its policy allows; a `style`
@@ -59,7 +76,10 @@ export function keepFirstPaint(value: FirstPaint): void {
   if (!paint) return;
   drawFirstPaint(paint);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(paint));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ paint, react: readReact() }),
+    );
   } catch {
     // Storage is blocked: the next page starts in the built-in theme.
   }
