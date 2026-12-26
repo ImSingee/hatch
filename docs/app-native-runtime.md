@@ -619,8 +619,8 @@ id of a file the user picked, never a path. It cannot name an address outside
 its own webhook, holds no token, and cannot read the clipboard.
 
 The calls (`NATIVE_DEVICE_CALLS`) are declared by every package and granted to
-an App's own session only. A widget, a background task, a glance action and
-any other engine without a window has none of them:
+an App's own session only. A widget, the engine a background task or a glance
+action starts, and any other engine without a window has none of them:
 `hatch.native.supports` answers `device: []` there, and `['files', 'links',
 'clipboard']` where the calls work. "Screen" in the table: refused with
 `not_in_front` unless the user sees the App at that moment. Calls that wait
@@ -647,8 +647,10 @@ uploading what the user already picked does not: it goes on after the user
 turned to something else, for as long as the App's session lives. An upload
 does not keep a hidden App alive past the user's background minutes. So code
 that runs on while the App is hidden (a timer, a `watch`, a handler of an
-event) can send a picked file, but cannot save one, open a link or copy; and a
-background task, which runs in an engine of its own, can do none of it.
+event) can send a picked file, but cannot save one, open a link or copy. A
+background task that runs in the open App
+([background-tasks.md](background-tasks.md)) is such code; one that runs in an
+engine of its own can do none of it.
 
 **Where a request goes.** `path` is a path of the App's own webhook, as with
 [media](media.md) ("Where the token goes"): checked as it is written and once

@@ -151,7 +151,8 @@ async function addPhotos() {
   helpful message and in the backend for safety.
 - Picking, saving, opening and copying need the App on screen (`not_in_front`
   otherwise). An upload that began goes on while the user looks at something
-  else, until Hatch stops the App; there is no upload in a background task.
+  else, until Hatch stops the App. Do not send files from a background task:
+  while the App is closed, a task has no picked files and no `device`.
 - Pass `signal` of an `AbortController` to `upload` and `saveFile` for a Cancel
   button. An answer outside 2xx rejects with `code: 'refused'` and the
   backend's `status` and `body`.
