@@ -1,0 +1,488 @@
+import Foundation
+import HatchAppCore
+import OSLog
+
+/// What the user picked, copied into a directory of the session's own.
+public struct PickedCopy: Sendable {
+    public let url: URL
+    /// Its media type, empty when nobody knows.
+    public let type: String
+    public init(url: URL, type: String) {
+        self.url = url
+        self.type = type
+    }
+}
+
+/// Why no picker came up, or nothing of it came.
+public enum Unpicked: Error, Sendable {
+    /// Another picker or dialog is up.
+    case busy
+    case failed(String)
+}
+
+/// A file on its way to the user, in a directory that holds it alone.
+public protocol OutgoingFile: AnyObject {
+    var directory: URL { get }
+}
+
+/// What `AppDevice` has the app do on screen.
+@MainActor
+public protocol DeviceShell: AnyObject {
+    /// Whether the user sees the App now.
+    var isOnScreen: Bool { get }
+    /// Has the user pick, and copies that into `directory`; nothing when
+    /// they changed their mind.
+    func pick(_ pick: DevicePick, into directory: URL) async throws -> [PickedCopy]
+    /// Takes a picker down whose App went.
+    func endPick()
+    /// Whether something on the device opened it.
+    func open(_ url: URL) async -> Bool
+    func copy(_ text: String)
+    /// Shows that a file is on its way; `stop` runs when the user stops it.
+    func beginSave(stop: @escaping @MainActor () -> Void) -> (any OutgoingFile)?
+    /// Asks the user where `file` goes, once they see the App; whether they
+    /// saved it.
+    func save(_ outgoing: any OutgoingFile, _ file: URL) async -> Bool
+    /// Nothing comes of it, unless the user is asked already.
+    func endSave(_ outgoing: any OutgoingFile)
+    func send(_ event: String, _ data: [String: Any])
+    /// The instance answered 401.
+    func unauthorized()
+    /// Keeps the app running off screen as long as the system lets it;
+    /// `expired` runs when it no longer does. The answer ends that.
+    func keepRunning(_ expired: @escaping @MainActor () -> Void) -> @MainActor () -> Void
+}
+
+/// The calls of `device` for one App session
+/// (`docs/app-native-runtime.md`, "Files, links and the clipboard").
+///
+/// The App sees no more than it needs: an id for a file the user picked,
+/// never its path; no way to name an address outside its own webhook; and
+/// nothing of what is on the clipboard. What an App holds and moves is its
+/// session's, and goes with it.
+@MainActor
+public final class AppDevice: DeviceCallHandler {
+    nonisolated private static let log = Logger(subsystem: "app.hatch.mobile", category: "device")
+    nonisolated static let maxPicked = 50
+    nonisolated static let maxHeld = 100
+    nonisolated static let maxTransfers = 4
+
+    private struct Held {
+        let copy: PickedCopy
+        let size: Int
+    }
+
+    /// An upload or a save under way.
+    @MainActor private final class Transfer {
+        /// Why it stops, once it does.
+        var stopped: Refused?
+        var task: URLSessionTask?
+        var onStop: () -> Void = {}
+        func stop(_ why: Refused) {
+            guard stopped == nil else { return }
+            stopped = why
+            task?.cancel()
+            onStop()
+        }
+    }
+    private typealias Refused = DeviceCall.Refusal
+
+    private let addresses: MediaAddresses
+    private let token: String
+    private let shell: any DeviceShell
+    private let directory: URL
+    private let requests = DeviceRequests()
+    private var files: [String: Held] = [:]
+    private var transfers: [String: Transfer] = [:]
+    private var ended = false
+
+    /// `directory` is the session's own, for the copies of what the user
+    /// picks. Nil for an id that is not a plain App id.
+    public init?(origin: URL, appId: String, token: String, directory: URL, shell: any DeviceShell) {
+        guard let addresses = MediaAddresses(origin: origin, appId: appId) else { return nil }
+        self.addresses = addresses
+        self.token = token
+        self.directory = directory
+        self.shell = shell
+    }
+
+    public nonisolated func call(_ call: DeviceCall) async -> [String: Any] {
+        do {
+            return try await answer(call)
+        } catch {
+            return (error as? DeviceCall.Refusal)?.envelope ?? Self.failed("\(error)").envelope
+        }
+    }
+
+    /// The session ended: nothing goes on, and no copy stays.
+    public func end() {
+        guard !ended else { return }
+        ended = true
+        shell.endPick()
+        for transfer in transfers.values { transfer.stop(Self.over) }
+        files = [:]
+        requests.end()
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    nonisolated private static var over: Refused { Refused("unavailable", "The App stopped.") }
+    nonisolated private static func failed(_ why: String) -> Refused { Refused("failed", why) }
+    nonisolated private static func gone(_ name: String) -> Refused {
+        Refused("file_gone", "\(name) can no longer be read.")
+    }
+
+    private func answer(_ call: DeviceCall) async throws -> [String: Any] {
+        guard !ended else { throw Self.over }
+        switch call {
+        case .pick(let pick): return ["ok": true, "files": try await self.pick(pick)]
+        case .read(let id): return ["ok": true, "content": try await read(held(id))]
+        case .upload(let id, let file, let path, let method):
+            let url = try webhook(path)
+            let held = try held(file)
+            return try await transferred(id) { try await self.upload(id, held, to: url, method, $0) }
+        case .save(let id, let source, let name):
+            var url: URL?
+            if case .backend(let path) = source { url = try webhook(path) }
+            try shown()
+            return try await transferred(id) { try await self.save(source, from: url, name, $0) }
+        case .cancel(let id): transfers[id]?.stop(Refused("cancelled", "The App cancelled this."))
+        case .release(let ids):
+            for id in ids {
+                guard let held = files.removeValue(forKey: id) else { continue }
+                // One on its way holds the file open.
+                try? FileManager.default.removeItem(at: held.copy.url)
+            }
+        case .open(let url):
+            try shown()
+            guard await shell.open(url) else {
+                throw Refused("no_handler", "Nothing on this device opens this link.")
+            }
+        case .copy(let text):
+            try shown()
+            shell.copy(text)
+        }
+        return ["ok": true]
+    }
+
+    private func shown() throws {
+        guard shell.isOnScreen else { throw Refused("not_in_front", "The App is not on screen.") }
+    }
+
+    private func held(_ id: String) throws -> Held {
+        guard let held = files[id] else { throw Refused("file_gone", "The App does not hold this file.") }
+        return held
+    }
+
+    private func webhook(_ path: String) throws -> URL {
+        guard let request = addresses.request(path, as: .upload) else {
+            throw Refused(
+                "not_allowed",
+                "A file goes to and comes from a path of the App's own webhook only, such as /photos. "
+                    + "Refused: \(path.prefix(200))")
+        }
+        return request.url
+    }
+
+    // MARK: - Files the user picks
+
+    private func pick(_ pick: DevicePick) async throws -> [[String: Any]] {
+        try shown()
+        // Each pick has a directory of its own: two files may share a name.
+        let place = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        var kept = false
+        defer { if !kept { try? FileManager.default.removeItem(at: place) } }
+        let copies: [PickedCopy]
+        do {
+            try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+            copies = try await shell.pick(pick, into: place)
+        } catch Unpicked.busy {
+            throw Refused("busy", "Another picker or dialog is open.")
+        } catch Unpicked.failed(let why) {
+            throw Self.failed(why)
+        }
+        guard !ended else { throw Self.over }
+        guard copies.count <= Self.maxPicked, files.count + copies.count <= Self.maxHeld else {
+            throw Refused(
+                "too_many",
+                "At most \(Self.maxPicked) files at once and \(Self.maxHeld) held: release() those that are done.")
+        }
+        let picked = try copies.map { copy -> Held in
+            let about = try? FileManager.default.attributesOfItem(atPath: copy.url.path)
+            guard let about, let size = about[.size] as? NSNumber else { throw Self.gone(copy.url.lastPathComponent) }
+            // What the system shows as one document may be a folder.
+            guard about[.type] as? FileAttributeType == .typeRegular else {
+                throw Self.failed("\(copy.url.lastPathComponent) is a folder, not a file.")
+            }
+            return Held(copy: copy, size: size.intValue)
+        }
+        kept = !picked.isEmpty
+        return picked.map { held in
+            let id = UUID().uuidString
+            files[id] = held
+            return ["id": id, "name": held.copy.url.lastPathComponent, "size": held.size, "type": held.copy.type]
+        }
+    }
+
+    private func read(_ held: Held) async throws -> String {
+        guard held.size <= DeviceCall.maxContent else {
+            throw Refused(
+                "too_large",
+                "An App reads at most 8 MiB of a file. Larger ones go to its backend with upload().")
+        }
+        let url = held.copy.url
+        let content = await Task.detached { try? Data(contentsOf: url).base64EncodedString() }.value
+        guard let content else { throw Self.gone(url.lastPathComponent) }
+        return content
+    }
+
+    // MARK: - Transfers
+
+    private func transferred(_ id: String, _ work: (Transfer) async throws -> [String: Any]) async throws
+        -> [String: Any]
+    {
+        guard transfers[id] == nil else { throw Refused("invalid_argument", "A transfer needs an id of its own.") }
+        guard transfers.count < Self.maxTransfers else {
+            throw Refused("too_many", "At most \(Self.maxTransfers) files at a time.")
+        }
+        let transfer = Transfer()
+        transfers[id] = transfer
+        let done = shell.keepRunning { transfer.stop(Refused("unavailable", "The system stopped it off screen.")) }
+        defer {
+            transfers[id] = nil
+            done()
+        }
+        do {
+            return try await work(transfer)
+        } catch {
+            throw transfer.stopped ?? error
+        }
+    }
+
+    private func request(_ url: URL, _ method: String) -> URLRequest {
+        var request = URLRequest(url: url)
+        request.httpMethod = method
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        return request
+    }
+
+    private func upload(_ id: String, _ held: Held, to url: URL, _ method: String, _ transfer: Transfer) async throws
+        -> [String: Any]
+    {
+        var request = request(url, method)
+        request.setValue("streamed", forHTTPHeaderField: "x-hatch-body")
+        request.setValue(
+            held.copy.type.isEmpty ? "application/octet-stream" : held.copy.type, forHTTPHeaderField: "Content-Type")
+        let size = held.size
+        let answer = try await requests.upload(request, held.copy.url, begins: { transfer.task = $0 }) { [weak self] sent in
+            guard let self, transfers[id] === transfer, transfer.stopped == nil else { return }
+            shell.send(HostEvents.filesProgress, ["transfer": id, "sent": sent, "total": size])
+        }
+        return try judged(answer)
+    }
+
+    /// What the backend said, for the App to judge.
+    private func judged(_ answer: DeviceRequests.Answer) throws -> [String: Any] {
+        if (300..<400).contains(answer.status) {
+            throw Refused("not_allowed", "The backend answered with a redirect.")
+        }
+        if answer.status == 401 { shell.unauthorized() }
+        guard let body = answer.body else { throw Self.failed("The backend answered with more than 1 MiB.") }
+        return [
+            "ok": true, "status": answer.status, "type": answer.type, "body": String(decoding: body, as: UTF8.self),
+        ]
+    }
+
+    private func save(_ source: DeviceCall.Source, from url: URL?, _ name: String?, _ transfer: Transfer) async throws
+        -> [String: Any]
+    {
+        var byUser = false
+        let stop = {
+            byUser = true
+            transfer.stop(Refused("cancelled", "The user stopped it."))
+        }
+        guard let outgoing = shell.beginSave(stop: stop) else { throw Self.failed("Too many files are on their way.") }
+        var file = outgoing.directory.appendingPathComponent("file")
+        do {
+            var named = name
+            if let url {
+                let answer = try await requests.download(
+                    request(url, "GET"), to: file, begins: { transfer.task = $0 })
+                guard (200..<300).contains(answer.status) else {
+                    let answer = try judged(answer)
+                    shell.endSave(outgoing)
+                    return answer
+                }
+                named = named ?? answer.disposition.flatMap(DownloadFile.suggested)
+                    ?? url.absoluteString.prefix { $0 != "?" }.split(separator: "/").last.map(DownloadFile.percentDecoded)
+            } else if case .content(let content) = source {
+                let place = file
+                try await Task.detached { try content.write(to: place) }.value
+            }
+            if let stopped = transfer.stopped { throw stopped }
+            let whole = outgoing.directory.appendingPathComponent(DownloadFile.name(named ?? ""))
+            if whole != file { try FileManager.default.moveItem(at: file, to: whole) }
+            file = whole
+        } catch {
+            shell.endSave(outgoing)
+            if byUser { return ["ok": true, "result": "cancelled"] }
+            throw error is Refused ? error : Self.failed("The file could not be saved: \(error.localizedDescription)")
+        }
+        // The App may take it back until the user is asked.
+        transfer.onStop = { [shell] in shell.endSave(outgoing) }
+        let saved = await shell.save(outgoing, file)
+        if !saved, !byUser, let stopped = transfer.stopped { throw stopped }
+        return ["ok": true, "result": saved ? "saved" : "cancelled"]
+    }
+}
+
+/// The requests of one session's files. They follow no redirect, so the
+/// token stays with the address it was meant for.
+private final class DeviceRequests: NSObject, URLSessionDataDelegate, URLSessionDownloadDelegate, @unchecked Sendable {
+    struct Answer: Sendable {
+        var status: Int
+        var type: String
+        var disposition: String?
+        /// Nil when it is longer than the App may have.
+        var body: Data?
+    }
+    private static let maxAnswer = 1024 * 1024
+    /// The platform gives up on a silent backend after five minutes.
+    private static let silence: TimeInterval = 6 * 60
+    private static let progressEvery: TimeInterval = 0.25
+
+    private final class Work {
+        /// Where a file of the backend goes.
+        let to: URL?
+        let progress: (@MainActor (Int64) -> Void)?
+        let done: CheckedContinuation<Answer, Error>
+        var body: Data? = Data()
+        var failure: Error?
+        var told: TimeInterval = 0
+        var toldAll = false
+        init(to: URL?, progress: (@MainActor (Int64) -> Void)?, done: CheckedContinuation<Answer, Error>) {
+            self.to = to
+            self.progress = progress
+            self.done = done
+        }
+    }
+
+    private let lock = NSLock()
+    private var works: [Int: Work] = [:]
+    private var session: URLSession!
+
+    override init() {
+        super.init()
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.urlCache = nil
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCredentialStorage = nil
+        configuration.timeoutIntervalForRequest = Self.silence
+        configuration.timeoutIntervalForResource = 24 * 60 * 60
+        session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+    }
+
+    /// The session holds this until it ends.
+    func end() { session.invalidateAndCancel() }
+
+    @MainActor func upload(
+        _ request: URLRequest, _ file: URL, begins: (URLSessionTask) -> Void,
+        progress: @escaping @MainActor (Int64) -> Void
+    ) async throws -> Answer {
+        try await run(session.uploadTask(with: request, fromFile: file), to: nil, begins, progress)
+    }
+
+    /// Writes the backend's file to `file`, a new one; what else it answers
+    /// is the answer's body.
+    @MainActor func download(_ request: URLRequest, to file: URL, begins: (URLSessionTask) -> Void) async throws
+        -> Answer
+    {
+        try await run(session.downloadTask(with: request), to: file, begins, nil)
+    }
+
+    @MainActor private func run(
+        _ task: URLSessionTask, to file: URL?, _ begins: (URLSessionTask) -> Void,
+        _ progress: (@MainActor (Int64) -> Void)?
+    ) async throws -> Answer {
+        begins(task)
+        return try await withCheckedThrowingContinuation { done in
+            lock.withLock { works[task.taskIdentifier] = Work(to: file, progress: progress, done: done) }
+            task.resume()
+        }
+    }
+
+    private func work(_ task: URLSessionTask) -> Work? { lock.withLock { works[task.taskIdentifier] } }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64,
+        totalBytesExpectedToSend: Int64
+    ) {
+        guard let work = work(task), let progress = work.progress, !work.toldAll else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let all = totalBytesSent == totalBytesExpectedToSend
+        guard all || now - work.told >= Self.progressEvery else { return }
+        work.told = now
+        work.toldAll = all
+        Task { @MainActor in progress(totalBytesSent) }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        guard let work = work(dataTask), let body = work.body else { return }
+        work.body = body.count + data.count > Self.maxAnswer ? nil : body + data
+        // What it is does not matter any more.
+        if work.body == nil { dataTask.cancel() }
+    }
+
+    func urlSession(
+        _ session: URLSession, downloadTask task: URLSessionDownloadTask, didFinishDownloadingTo location: URL
+    ) {
+        guard let work = work(task), let to = work.to else { return }
+        let status = (task.response as? HTTPURLResponse)?.statusCode ?? 0
+        // The file is gone once this returns.
+        do {
+            if (200..<300).contains(status) {
+                try FileManager.default.moveItem(at: location, to: to)
+            } else {
+                let handle = try FileHandle(forReadingFrom: location)
+                defer { try? handle.close() }
+                let body = try handle.read(upToCount: Self.maxAnswer + 1) ?? Data()
+                work.body = body.count > Self.maxAnswer ? nil : body
+            }
+        } catch {
+            work.failure = DeviceCall.Refusal("failed", "The file could not be saved: \(error.localizedDescription)")
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard let work = lock.withLock({ works.removeValue(forKey: task.taskIdentifier) }) else { return }
+        if let failure = work.failure { return work.done.resume(throwing: failure) }
+        if let error, work.body != nil { return work.done.resume(throwing: Self.refusal(error)) }
+        guard let http = task.response as? HTTPURLResponse else {
+            return work.done.resume(throwing: DeviceCall.Refusal("unavailable", "No answer from the instance."))
+        }
+        work.done.resume(
+            returning: Answer(
+                status: http.statusCode, type: http.value(forHTTPHeaderField: "Content-Type") ?? "",
+                disposition: http.value(forHTTPHeaderField: "Content-Disposition"), body: work.body))
+    }
+
+    private static func refusal(_ error: Error) -> DeviceCall.Refusal {
+        let own: [URLError.Code] = [
+            .cannotCreateFile, .cannotOpenFile, .cannotWriteToFile, .cannotMoveFile, .cannotCloseFile,
+        ]
+        if let code = (error as? URLError)?.code {
+            if own.contains(code) { return DeviceCall.Refusal("failed", error.localizedDescription) }
+            if [.fileDoesNotExist, .noPermissionsToReadFile].contains(code) {
+                return DeviceCall.Refusal("file_gone", "The file can no longer be read.")
+            }
+        }
+        return DeviceCall.Refusal("unavailable", "No answer from the instance: \(error.localizedDescription)")
+    }
+}

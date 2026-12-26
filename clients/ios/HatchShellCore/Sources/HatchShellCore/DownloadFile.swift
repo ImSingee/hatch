@@ -115,7 +115,7 @@ public enum DownloadFile {
         return parts
     }
 
-    private static func percentDecoded(_ value: Substring) -> String {
+    static func percentDecoded(_ value: Substring) -> String {
         var bytes: [UInt8] = []
         var rest = Array(value.utf8)[...]
         while let first = rest.first {

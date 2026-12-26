@@ -81,6 +81,8 @@ public final class HostBridge: @unchecked Sendable {
     public let offered: Set<String>
     /// The implementation of each offered capability, by id.
     private let capabilityHandlers: [String: NativeCapabilityHandler]
+    /// What does the calls of `device`: in an App's own session only.
+    private let device: DeviceCallHandler?
 
     public var scope: AppScope {
         get { lock.withLock { _scope } }
@@ -91,7 +93,7 @@ public final class HostBridge: @unchecked Sendable {
         origin: URL, scope: AppScope, credential: @escaping @Sendable () -> String?, transport: HTTPTransport,
         shell: BridgeShell?, eventsWait: TimeInterval = HostBridge.eventsWait,
         offered: Set<String> = NativeCapabilities.offered,
-        capabilityHandlers: [String: NativeCapabilityHandler] = [:]
+        capabilityHandlers: [String: NativeCapabilityHandler] = [:], device: DeviceCallHandler? = nil
     ) {
         self.origin = origin
         self._scope = scope
@@ -101,6 +103,7 @@ public final class HostBridge: @unchecked Sendable {
         self.eventsWait = eventsWait
         self.offered = offered.filter(NativeCapabilities.isCatalogId)
         self.capabilityHandlers = capabilityHandlers
+        self.device = device
     }
 
     // MARK: - Envelopes
@@ -201,6 +204,13 @@ public final class HostBridge: @unchecked Sendable {
             return supports()
         default:
             if name.hasPrefix(Self.nativePrefix) { return await native(name, input) }
+            if let device, HostCalls.deviceNames.contains(name) {
+                do {
+                    return await device.call(try DeviceCall.plan(name, input))
+                } catch {
+                    return (error as? DeviceCall.Refusal)?.envelope ?? Self.refuse("failed", "\(error)")
+                }
+            }
             return Self.refuse("unimplemented", "\(name) is not a host function.")
         }
     }
@@ -210,9 +220,10 @@ public final class HostBridge: @unchecked Sendable {
     static let nativePrefix = "hatch.native."
 
     /// The host calls a runtime registers with NSH for this App: the base
-    /// names, then each method of the offered capabilities it implements.
+    /// names, those of `device`, then each method of the offered
+    /// capabilities it implements.
     public var hostCalls: [String] {
-        HostCalls.names
+        HostCalls.names + (device == nil ? [] : HostCalls.deviceNames)
             + NativeCapabilities.ordered(offered).flatMap { id in
                 (capabilityHandlers[id]?.methods.sorted() ?? []).map { "\(Self.nativePrefix)\(id).\($0)" }
             }
@@ -228,6 +239,7 @@ public final class HostBridge: @unchecked Sendable {
             "offered": NativeCapabilities.ordered(offered),
             "granted": NativeCapabilities.ordered(granted),
             "catalogVersion": NativeCapabilities.catalogVersion,
+            "device": device == nil ? [] : HostCalls.deviceFeatures,
         ]
     }
 

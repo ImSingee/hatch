@@ -1,0 +1,289 @@
+import Foundation
+import HatchAppCore
+import XCTest
+
+@testable import HatchShellCore
+
+/// What an App session holds and moves, against a server on this Mac.
+@MainActor
+final class AppDeviceTests: XCTestCase {
+    private final class Outgoing: OutgoingFile {
+        let directory: URL
+        init(_ directory: URL) { self.directory = directory }
+    }
+
+    @MainActor private final class Shell: DeviceShell {
+        var isOnScreen = true
+        /// What the next picks give: names and contents.
+        var picks: [Result<[(String, Data)], Unpicked>] = []
+        var asked: [String] = []
+        var saves = true
+        var saved: [String: Data] = [:]
+        var progress: [Int64] = []
+        var unauthorizedCount = 0
+        var running = 0
+        var expire: (() -> Void)?
+        var stop: (() -> Void)?
+        var ended = 0
+        let staging = FileManager.default.temporaryDirectory.appendingPathComponent("device-\(UUID().uuidString)")
+
+        func pick(_ pick: DevicePick, into directory: URL) async throws -> [PickedCopy] {
+            try picks.removeFirst().get().enumerated().map { index, file in
+                let place = directory.appendingPathComponent("\(index)")
+                try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+                let url = place.appendingPathComponent(file.0)
+                try file.1.write(to: url)
+                return PickedCopy(url: url, type: file.0.hasSuffix(".csv") ? "text/csv" : "")
+            }
+        }
+        func endPick() { asked.append("end") }
+        func open(_ url: URL) async -> Bool {
+            asked.append(url.absoluteString)
+            return url.scheme != "tel"
+        }
+        func copy(_ text: String) { asked.append(text) }
+        func beginSave(stop: @escaping @MainActor () -> Void) -> (any OutgoingFile)? {
+            self.stop = stop
+            let outgoing = Outgoing(staging.appendingPathComponent(UUID().uuidString))
+            try? FileManager.default.createDirectory(at: outgoing.directory, withIntermediateDirectories: true)
+            return outgoing
+        }
+        func save(_ outgoing: any OutgoingFile, _ file: URL) async -> Bool {
+            if saves { saved[file.lastPathComponent] = try? Data(contentsOf: file) }
+            return saves
+        }
+        func endSave(_ outgoing: any OutgoingFile) { ended += 1 }
+        func send(_ event: String, _ data: [String: Any]) {
+            XCTAssertEqual(event, "hatch.files.progress")
+            progress.append(data["sent"] as? Int64 ?? -1)
+        }
+        func unauthorized() { unauthorizedCount += 1 }
+        func keepRunning(_ expired: @escaping @MainActor () -> Void) -> @MainActor () -> Void {
+            running += 1
+            expire = expired
+            return { self.running -= 1 }
+        }
+    }
+
+    private var server: MediaServer!
+    private var shell: Shell!
+    private var device: AppDevice!
+    private var directory: URL!
+    private var origin: URL!
+
+    override func setUp() async throws {
+        server = try MediaServer()
+        let port = await server.start()
+        origin = URL(string: "http://127.0.0.1:\(port)")!
+        shell = Shell()
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("picked-\(UUID().uuidString)")
+        device = AppDevice(origin: origin, appId: "a1", token: "sample", directory: directory, shell: shell)
+    }
+
+    override func tearDown() async throws {
+        device.end()
+        server.stop()
+        try? FileManager.default.removeItem(at: shell.staging)
+    }
+
+    private func pick(_ files: (String, Data)...) async -> [String: Any] {
+        shell.picks.append(.success(files))
+        return await device.call(.pick(DevicePick(photos: false, types: [], multiple: true)))
+    }
+    private func hold(_ name: String, _ content: Data) async throws -> String {
+        let answer = await pick((name, content))
+        return try XCTUnwrap((answer["files"] as? [[String: Any]])?.first?["id"] as? String)
+    }
+    private func upload(_ transfer: String, _ id: String, _ path: String = "/files") async -> [String: Any] {
+        await device.call(.upload(transfer: transfer, id: id, path: path, method: "PUT"))
+    }
+    private func save(_ path: String, _ name: String? = nil) async -> [String: Any] {
+        await device.call(.save(transfer: "s", from: .backend(path), name: name))
+    }
+    private func code(_ answer: [String: Any]) -> String? { answer["code"] as? String }
+
+    func testAPickedFileIsTheSessionsUntilItIsReleased() async throws {
+        let answer = await pick(("a b.csv", Data("é".utf8)), ("a b.csv", Data()))
+        let files = try XCTUnwrap(answer["files"] as? [[String: Any]])
+        XCTAssertEqual(files.map { $0["name"] as? String }, ["a b.csv", "a b.csv"])
+        XCTAssertEqual(files.map { $0["size"] as? Int }, [2, 0])
+        XCTAssertEqual(files[0]["type"] as? String, "text/csv")
+        XCTAssertEqual(files[0].count, 4, "no path")
+        let id = try XCTUnwrap(files[0]["id"] as? String)
+        let content = await device.call(.read(id: id))
+        XCTAssertEqual(content["content"] as? String, "w6k=")
+
+        let other = AppDevice(origin: origin, appId: "a1", token: "sample", directory: directory, shell: shell)!
+        let theirs = await other.call(.read(id: id))
+        XCTAssertEqual(code(theirs), "file_gone")
+        _ = await device.call(.release(ids: [id, "unknown"]))
+        let released = await device.call(.read(id: id))
+        XCTAssertEqual(code(released), "file_gone")
+
+        let large = try await hold("large", Data(count: DeviceCall.maxContent + 1))
+        let read = await device.call(.read(id: large))
+        XCTAssertEqual(code(read), "too_large")
+        device.end()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path))
+        let after = await device.call(.read(id: large))
+        XCTAssertEqual(code(after), "unavailable")
+    }
+
+    func testAPickThatGivesNothing() async {
+        for (pick, expected) in [
+            (.failure(.busy), "busy"), (.failure(.failed("no")), "failed"),
+            (.success(Array(repeating: ("a", Data()), count: AppDevice.maxPicked + 1)), "too_many"),
+        ] as [(Result<[(String, Data)], Unpicked>, String)] {
+            shell.picks = [pick]
+            let answer = await device.call(.pick(DevicePick(photos: false, types: [], multiple: true)))
+            XCTAssertEqual(code(answer), expected)
+        }
+        let none = await pick()
+        XCTAssertEqual((none["files"] as? [[String: Any]])?.count, 0)
+        let left = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+        XCTAssertEqual(left, [])
+    }
+
+    func testAnUploadStreamsTheFileWithTheToken() async throws {
+        server.answer = { _ in .init(status: 201, headers: ["content-type": "application/json"], body: Data("{}".utf8)) }
+        let content = Data((0..<3_000_000).map { UInt8(truncatingIfNeeded: $0) })
+        let id = try await hold("a.csv", content)
+        let answer = await upload("t", id, "/files?name=%C3%A9")
+        XCTAssertEqual(answer["status"] as? Int, 201)
+        XCTAssertEqual(answer["type"] as? String, "application/json")
+        XCTAssertEqual(answer["body"] as? String, "{}")
+        let request = try XCTUnwrap(server.requests.first)
+        XCTAssertEqual(request.method, "PUT")
+        XCTAssertEqual(request.path, "/api/app/a1/hook/files?name=%C3%A9")
+        XCTAssertEqual(request.token, "Bearer sample")
+        XCTAssertEqual(request.headers["x-hatch-body"], "streamed")
+        XCTAssertEqual(request.headers["content-type"], "text/csv")
+        XCTAssertEqual(request.headers["content-length"], "3000000")
+        XCTAssertEqual(request.body, content)
+        XCTAssertEqual(shell.progress.last, 3_000_000)
+        XCTAssertEqual(shell.running, 0)
+
+        let empty = try await hold("empty", Data())
+        let nothing = await upload("t", empty)
+        XCTAssertEqual(nothing["status"] as? Int, 201)
+        XCTAssertEqual(server.requests.last?.headers["content-length"], "0")
+    }
+
+    func testWhatTheBackendRefusesReachesTheApp() async throws {
+        let id = try await hold("a", Data("a".utf8))
+        for status in [413, 401] {
+            server.answer = { _ in .init(status: status, body: Data("why".utf8)) }
+            for answer in [await upload("t", id), await save("/a")] {
+                XCTAssertEqual(answer["status"] as? Int, status)
+                XCTAssertEqual(answer["body"] as? String, "why")
+            }
+        }
+        XCTAssertEqual(shell.unauthorizedCount, 2)
+        server.answer = { _ in .init(status: 500, body: Data(count: 1024 * 1024 + 1)) }
+        for answer in [await upload("t", id), await save("/a")] { XCTAssertEqual(code(answer), "failed") }
+        XCTAssertEqual(shell.ended, 3)
+        XCTAssertEqual(shell.saved, [:])
+    }
+
+    func testTheTokenGoesNowhereElse() async throws {
+        let id = try await hold("a", Data("a".utf8))
+        for path in ["/../../a2/hook/a", "https://evil.example/a", "a", "//evil.example/a"] {
+            for answer in [await upload("t", id, path), await save(path)] {
+                XCTAssertEqual(code(answer), "not_allowed", path)
+            }
+        }
+        XCTAssertEqual(server.requests.count, 0)
+        server.answer = { _ in .init(status: 302, headers: ["location": "/api/app/a1/hook/b"]) }
+        for answer in [await upload("t", id), await save("/a")] { XCTAssertEqual(code(answer), "not_allowed") }
+        XCTAssertEqual(server.requests.count, 2)
+    }
+
+    /// The App, the system off screen or the end of the session stops it, and
+    /// the backend sees that.
+    func testAnUploadThatIsStopped() async throws {
+        let device = try XCTUnwrap(device)
+        // Larger than what the sockets take, so it cannot end by itself.
+        let id = try await hold("large", Data(count: 60_000_000))
+        server.answer = { _ in .init(status: 200, body: Data(count: 100), pace: 20) }
+        for (stop, expected) in [
+            ({ _ = await device.call(.cancel(transfer: "t")) }, "cancelled"),
+            ({ await self.shell.expire?() }, "unavailable"), ({ await device.end() }, "unavailable"),
+        ] as [(() async -> Void, String)] {
+            let sends = Task { await upload("t", id) }
+            for _ in 0..<500 where shell.progress.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
+            XCTAssertFalse(shell.progress.isEmpty)
+            await stop()
+            let answer = await sends.value
+            XCTAssertEqual(code(answer), expected)
+            XCTAssertEqual(shell.running, 0)
+            shell.progress = []
+        }
+    }
+
+    func testOnlySoManyAtOnceAndEachUnderItsOwnName() async throws {
+        server.answer = { _ in .init(body: Data(count: 1000), pace: 200) }
+        let id = try await hold("a", Data("a".utf8))
+        let first = (0..<AppDevice.maxTransfers).map { index in Task { await upload("t\(index)", id) } }
+        for _ in 0..<500 where shell.running < AppDevice.maxTransfers { try await Task.sleep(nanoseconds: 5_000_000) }
+        let more = await upload("t9", id)
+        XCTAssertEqual(code(more), "too_many")
+        let again = await upload("t0", id)
+        XCTAssertEqual(code(again), "invalid_argument")
+        device.end()
+        for one in first { _ = await one.value }
+    }
+
+    func testASavedFileAndItsName() async throws {
+        server.answer = { request in
+            let named = request.path.hasSuffix("/named")
+            return .init(headers: named ? ["content-disposition": "attachment; filename=\"../b.csv\""] : [:], body: Data("a,b".utf8))
+        }
+        for answer in [
+            await save("/named"), await save("/named", "mine.csv"), await save("/x/%E8%8F%9C.csv?a=/c"),
+            await device.call(.save(transfer: "s", from: .content(Data("own".utf8)), name: "own.txt")),
+        ] { XCTAssertEqual(answer["result"] as? String, "saved") }
+        let file = Data("a,b".utf8)
+        XCTAssertEqual(
+            shell.saved, ["b.csv": file, "mine.csv": file, "菜.csv": file, "own.txt": Data("own".utf8)])
+        XCTAssertEqual(server.requests.map(\.token), Array(repeating: "Bearer sample", count: 3))
+        shell.saves = false
+        let declined = await save("/named")
+        XCTAssertEqual(declined["result"] as? String, "cancelled")
+    }
+
+    func testTheUserStopsASave() async throws {
+        server.answer = { _ in .init(body: Data(count: 100_000), pace: 1000) }
+        let saves = Task { await save("/slow") }
+        for _ in 0..<500 where server.requests.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
+        shell.stop?()
+        let answer = await saves.value
+        XCTAssertEqual(answer["result"] as? String, "cancelled")
+        XCTAssertEqual(shell.ended, 1)
+    }
+
+    func testWhatNeedsTheScreen() async throws {
+        let id = try await hold("a", Data("a".utf8))
+        let url = URL(string: "https://example.com/")!
+        let calls: [DeviceCall] = [
+            .pick(DevicePick(photos: true, types: [], multiple: false)), .open(url), .copy("a"),
+            .save(transfer: "s", from: .content(Data()), name: "a"),
+        ]
+        shell.isOnScreen = false
+        for call in calls {
+            let answer = await device.call(call)
+            XCTAssertEqual(code(answer), "not_in_front")
+        }
+        XCTAssertEqual(shell.asked, [])
+        server.answer = { _ in .init() }
+        let sent = await upload("t", id)
+        XCTAssertEqual(sent["status"] as? Int, 200)
+        shell.isOnScreen = true
+        for call in calls[1...] {
+            let answer = await device.call(call)
+            XCTAssertEqual(answer["ok"] as? Bool, true)
+        }
+        let none = await device.call(.open(URL(string: "tel:1")!))
+        XCTAssertEqual(code(none), "no_handler")
+        XCTAssertEqual(shell.asked, ["https://example.com/", "a", "tel:1"])
+    }
+}

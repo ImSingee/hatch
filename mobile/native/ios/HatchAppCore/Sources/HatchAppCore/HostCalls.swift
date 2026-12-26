@@ -7,8 +7,9 @@ import Foundation
 /// (`src/server/apps/native/nsh-config.ts`); a repository test keeps them
 /// equal. The grant is exactly these names, then the prefix
 /// (`hatch.native.<id>.*`) of each native capability the App holds and what
-/// NSH itself guards for it (`nshPermissions`), and nothing else (no network,
-/// clipboard, files or URLs). It must always be set: without a grant NSH lets a package do whatever it declares.
+/// NSH itself guards for it (`nshPermissions`), and nothing else: neither
+/// network, nor NSH's own files, clipboard and URLs. An App's own session
+/// also has the calls of `device` (`deviceNames`), which this app answers. It must always be set: without a grant NSH lets a package do whatever it declares.
 public enum HostCalls {
     public static let names: [String] = [
         "hatch.rpc",
@@ -21,6 +22,22 @@ public enum HostCalls {
         "hatch.nav.open",
         "hatch.native.supports",
     ]
+
+    /// Files, links and the clipboard (`NATIVE_DEVICE_CALLS`): for an App's
+    /// own session, and no widget and no engine without a window.
+    public static let deviceNames: [String] = [
+        "hatch.files.pick",
+        "hatch.files.read",
+        "hatch.files.upload",
+        "hatch.files.save",
+        "hatch.files.cancel",
+        "hatch.files.release",
+        "hatch.links.open",
+        "hatch.clipboard.write",
+    ]
+
+    /// What `hatch.native.supports` says of them.
+    static let deviceFeatures = ["files", "links", "clipboard"]
 
     /// What a widget engine posts to its host (`NATIVE_WIDGET_HOST_CALLS`
     /// in `src/app-native-config.ts`): granted to widget engines only.
@@ -37,9 +54,12 @@ public enum HostCalls {
     ]
 
     /// The capabilities document NSH reads (`grantCapabilities`) for an App
-    /// holding `grants`, with the widget calls when it runs a widget.
-    public static func grant(_ grants: NativeGrants = .none, widget: Bool = false) -> String {
-        var document: [String: Any] = ["host": names + (widget ? widgetNames : []) + grants.hostPatterns]
+    /// holding `grants`, with the widget calls when it runs a widget, and
+    /// those of `device` for the App's own session.
+    public static func grant(_ grants: NativeGrants = .none, widget: Bool = false, device: Bool = false) -> String {
+        var document: [String: Any] = [
+            "host": names + (widget ? widgetNames : []) + (device ? deviceNames : []) + grants.hostPatterns
+        ]
         for (id, permission) in nshPermissions where grants.holds(id) { document[permission] = true }
         // Strings and `true` only: serializing them cannot fail.
         let data = try! JSONSerialization.data(
@@ -53,6 +73,8 @@ public enum HostEvents {
     public static let theme = "hatch.theme"
     public static let nav = "hatch.nav"
     public static let visibility = "hatch.visibility"
+    /// How far an upload is (`{ transfer, sent, total }`).
+    public static let filesProgress = "hatch.files.progress"
     public static let update = "hatch.update"
     /// A widget engine's card spans other grid units (`{ w, h }`).
     public static let widgetUnits = "hatch.widget.units"
