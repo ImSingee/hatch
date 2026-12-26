@@ -192,7 +192,9 @@ class ShellRootTest {
 
         fun enter() = on { root.enterFullscreen(session, "Notes") { heard += it } }
 
-        val calls by lazy { FullscreenCalls(session, { app.isOnScreen }) { heard += it } }
+        /** How often an `enter` looked at the App. */
+        var looks = 0
+        val calls by lazy { FullscreenCalls(session, { looks += 1; app.isOnScreen }) { heard += it } }
 
         /** What the App hears of its call `hatch.native.fullscreen.<method>`. */
         fun call(method: String): Any? {
@@ -420,7 +422,7 @@ class ShellRootTest {
         session.heard = calls::touched
         val dialog = pressInDialog(session.context)
         val entered = CompletableFuture.supplyAsync { call("enter") }
-        Thread.sleep(200)
+        until { looks > 0 }
         assertEquals(true, call("exit"))
         on { dialog.dismiss() }
         assertEquals("failed", entered.get())
