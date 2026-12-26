@@ -123,7 +123,7 @@ final class NativeAppRunner: ShownRunner {
         shell.runner = self
         let setup = EngineSetup(
             platform: "ios", route: route, packageBuild: build, appId: app.appId, accountDirectory: accountDirectory,
-            cacheRoot: cacheRoot, grants: app.nativeGrants, widget: widget)
+            cacheRoot: cacheRoot, grants: app.nativeGrants, widget: widget, themeJSON: shell.themeJSON())
         try engine.apply(setup)
         let appId = app.appId
         engine.onError = { message in
@@ -131,8 +131,9 @@ final class NativeAppRunner: ShownRunner {
             Self.log.error("App \(appId, privacy: .public): \(message, privacy: .public)")
         }
         let bridge = bridge
-        // `@hatch/ui` reads the theme before it draws anything, on every
-        // surface: a widget's first read says its module ran (NSH has no
+        // `@hatch/ui` asks for the theme as it starts, on every surface,
+        // also with the one it was started with: a widget's first read says
+        // its module ran (NSH has no
         // hook for that), and the UI stops waiting for it.
         var started = widget == nil
         let glances = [GlanceCenter.widget, GlanceCenter.liveActivity].contains(where: app.nativeGrants.holds)

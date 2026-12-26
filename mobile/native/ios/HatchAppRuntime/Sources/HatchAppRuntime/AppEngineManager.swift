@@ -425,7 +425,7 @@ public final class AppEngineManager {
             let setup = EngineSetup(
                 platform: "ios", route: ledger.route(of: engine.appId) ?? route, packageBuild: build,
                 appId: engine.appId,
-                accountDirectory: accountDirectory, cacheRoot: cacheRoot, grants: app.nativeGrants)
+                accountDirectory: accountDirectory, cacheRoot: cacheRoot, grants: app.nativeGrants, themeJSON: themeJSON)
             try apply(setup, to: engine)
             engine.build = build
             engine.view.run(package)
