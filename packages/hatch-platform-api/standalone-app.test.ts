@@ -41,6 +41,8 @@ describe('hatch-app.json', () => {
     [{ icon: 'icon.jpg' }, 'icon'],
     [{ 'ios.bundleId': 'todo' }, 'ios.bundleId'],
     [{ ios: null }, 'ios'],
+    [{ native: null }, 'native'],
+    [{ native: [{ id: 'media' }] }, 'native'],
   ])('refuses %j and names the field', (set, field) => {
     expect(() => parseAppConfig(changed(set))).toThrow(
       `hatch-app.json: ${field} `,

@@ -860,8 +860,8 @@ hatch app standalone <id-or-slug> --ios-bundle-id com.example.todo --out todo-io
 ```
 
 `app standalone` writes the folder an iPhone app of its own for one App is
-built from: `hatch-app.json` (the instance, the App, the name and the bundle
-id; no secret) and `icon.png`. It changes nothing on the platform and builds or
+built from: `hatch-app.json` (the instance, the App, the name, the native
+capabilities it declares and the bundle id; no secret) and `icon.png`. It changes nothing on the platform and builds or
 signs nothing; `docs/standalone-ios.md` has the build. It prints `{ config,
 files, iconSize, warnings, build }`: the file's content, the two paths, the
 icon's size in pixels, what will not look or work well, and in `build.ios` the

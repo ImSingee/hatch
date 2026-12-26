@@ -29,10 +29,9 @@ hoc. The platform holds no signing certificate and signs for nobody.
   phone both apps run them, each once the App was opened in it.
 - What the App plays is to go on off screen, with its title in the lock
   screen's controls, as in Hatch ([Sound and video](media.md)). No iPhone has
-  shown it yet. Every such app declares
-  the `audio` background mode, so that an App can begin to play without a new
-  build. Apple's review for the App Store and for outside testers may ask what
-  plays, when nothing does.
+  shown it yet. Only an App that declares `media` when `hatch-app.json` is
+  written gets the `audio` background mode. One that declares it later needs
+  the file and the app made again; until then its sound stops off screen.
 - To sign in, the browser asks to approve "Hatch Mobile", not this app's name.
 - It always runs the platform UI it was built with, not the instance's newer one.
 
@@ -56,12 +55,13 @@ It writes `hatch-app.json` and `icon.png` and changes nothing on the platform:
   },
   "name": "Todo",
   "icon": "icon.png",
+  "native": ["media"],
   "ios": { "bundleId": "com.example.todo" }
 }
 ```
 
-`app` names the App on its instance; `name` is the name on the Home Screen. The
-folder holds no secret, so it can be kept in a repository. Everything else
+`app` names the App on its instance; `name` is the name on the Home Screen;
+`native` lists the native capabilities the App declares now. The folder holds no secret, so it can be kept in a repository. Everything else
 follows from the bundle id:
 
 | What                    | From `com.example.todo`                |
@@ -151,7 +151,8 @@ A new version of the App needs no build.
 ## How the build reads it
 
 `clients/ios/scripts/prepare-app.ts` writes `clients/ios/build/app/`: an XcodeGen
-spec that includes `project.yml` and overrides what names the app, the icon set
+spec that includes `project.yml` and overrides what names the app, its
+`Info.plist` (without the background mode the App does not use), the icon set
 and the checked `hatch-app.json`, which the app has in its bundle.
 
 `packages/hatch-platform-api/standalone-app.ts` holds the file's rules for the

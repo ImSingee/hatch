@@ -22,6 +22,7 @@ const CONFIGURATIONS = ['Release', 'Debug'] as const;
 type Configuration = (typeof CONFIGURATIONS)[number];
 const FOLDER = 'build/app';
 const ICON_SIZE = 1024;
+const INFO = `${FOLDER}/Info.plist`;
 
 const per = <T>(value: (configuration: Configuration) => T) =>
   Object.fromEntries(CONFIGURATIONS.map((name) => [name, value(name)]));
@@ -29,6 +30,16 @@ const per = <T>(value: (configuration: Configuration) => T) =>
 /** YYYYMMDDhhmm in UTC: each build made later has a higher number. */
 export const buildNumber = (now: Date) =>
   now.toISOString().replace(/\D/g, '').slice(0, 12);
+
+/** `App/Info.plist` for an App with these capabilities: only one that plays
+ * may ask iOS to play on off screen. */
+export function appInfo(plist: string, native: readonly string[]): string {
+  if (native.includes('media')) return plist;
+  const [before, after, more] = plist.split(/\s*<string>audio<\/string>/);
+  if (after === undefined || more !== undefined)
+    throw new Error('App/Info.plist must declare the audio mode once.');
+  return before + after;
+}
 
 /** The XcodeGen spec, beside `project.yml` in everything but its ids. */
 export function appProject(config: AppConfig, build: string) {
@@ -75,7 +86,10 @@ export function appProject(config: AppConfig, build: string) {
             }
           : {}),
         settings: {
-          base: { ASSETCATALOG_COMPILER_APPICON_NAME: 'AppMade' },
+          base: {
+            ASSETCATALOG_COMPILER_APPICON_NAME: 'AppMade',
+            INFOPLIST_FILE: INFO,
+          },
           configs: per((c) => named(c)),
         },
       },
@@ -157,6 +171,13 @@ function prepare(ios: string, folder: string) {
     path.join(set, 'AppIcon.png'),
   );
   rmSync(flat);
+  writeFileSync(
+    path.join(ios, INFO),
+    appInfo(
+      readFileSync(path.join(ios, 'App/Info.plist'), 'utf8'),
+      config.native,
+    ),
+  );
   json(path.join(out, APP_CONFIG_FILE), config);
   json(
     path.join(out, 'project.json'),

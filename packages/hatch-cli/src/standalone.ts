@@ -192,15 +192,12 @@ export async function runStandalone(
 
   const { credential, timeoutMs } = await resolveSession(flags);
   const origin = appOrigin(command, credential);
-  const { app, appName, name, icon } = await withDeadline(
+  const { app, appName, name, icon, native } = await withDeadline(
     signal,
     timeoutMs,
     async (deadline) => {
-      const app = await platformClient(
-        credential,
-        timeoutMs,
-        deadline,
-      ).apps.get({ id: command.app });
+      const { apps } = platformClient(credential, timeoutMs, deadline);
+      const app = await apps.get({ id: command.app });
       const appName = typeof app.name === 'string' ? app.name : app.slug;
       const name = command.name ?? appName;
       const nameProblem = appNameProblem(name);
@@ -209,7 +206,10 @@ export async function runStandalone(
           `The App's name cannot be the new app's: it ${nameProblem}. Supply --name.`,
         );
       const icon = chosen || (await storedIcon(credential, app.id, deadline));
-      return { app, appName, name, icon };
+      const native = (await apps.native.list({ id: app.id })).capabilities
+        .filter(({ declared }) => declared)
+        .map(({ capability }) => capability);
+      return { app, appName, name, icon, native };
     },
   );
   if (!icon)
@@ -232,6 +232,7 @@ export async function runStandalone(
       app: { origin, id: app.id, slug: app.slug, name: appName },
       name,
       icon: ICON_FILE,
+      native,
       ios: { bundleId: command.bundleId },
     },
     null,
