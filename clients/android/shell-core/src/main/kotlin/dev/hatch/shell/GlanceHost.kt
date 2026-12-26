@@ -29,7 +29,7 @@ sealed class GlanceWidgetView {
     data object Refused : GlanceWidgetView()
 
     /** Nothing to draw yet: not read, or the App has no layout under this id. */
-    data class Empty(val origin: String, val slug: String, val name: String) : GlanceWidgetView()
+    data class Empty(val origin: String, val appId: String, val slug: String, val name: String) : GlanceWidgetView()
 
     data class Shown(
         val origin: String,
@@ -617,7 +617,7 @@ class GlanceHost(
                     when {
                         user == null -> GlanceWidgetView.SignedOut(state.origin)
                         at.appId in state.refused -> GlanceWidgetView.Refused
-                        app == null || document == null -> GlanceWidgetView.Empty(state.origin, app?.slug ?: "", app?.name ?: "")
+                        app == null || document == null -> GlanceWidgetView.Empty(state.origin, at.appId, app?.slug ?: "", app?.name ?: "")
                         else -> GlanceWidgetView.Shown(state.origin, state.user, at.appId, app.slug, app.name, at.widgetId, document, state.surface)
                     }
             }
@@ -677,10 +677,15 @@ class GlanceHost(
         /** The document of a widget view, null when this app cannot read it. */
         fun document(value: Map<*, *>): GlanceDocument? = runCatching { GlanceDocument.from(value) }.getOrNull()
 
-        /** The page that opens the App on its instance at the document's [route] (`docs/platform-ui-host.md`, "Links"). */
-        fun appPath(slug: String, route: String?): String? {
+        /**
+         * The page that opens the App on its instance at the document's
+         * [route] (`docs/platform-ui-host.md`, "Links"). It names the App by
+         * id too: the app made for one App then opens it whatever the App's
+         * slug is by now ([StandaloneLinks]).
+         */
+        fun appPath(appId: String, slug: String, route: String?): String? {
             if (slug.isEmpty()) return null
-            val path = "/app/$slug"
+            val path = "/app/$slug?appId=$appId"
             // A route a link cannot carry opens the App at its start.
             val fragment = route?.takeIf { it.length <= HatchLinks.MAX_FRAGMENT && !HatchLinks.hasForbidden(it) }?.trimStart('/')
             return if (fragment.isNullOrEmpty()) path else "$path#/$fragment"

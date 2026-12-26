@@ -290,6 +290,10 @@ class AppSessions(
     private val send: (String, Map<String, Any?>) -> Unit,
     /** The clock of the background time, in milliseconds; it keeps counting while the device sleeps. */
     private val now: () -> Long,
+    /** No App ends for its time off screen (the app made for one App). */
+    private val stays: Boolean = false,
+    /** Whether an App that opens another (its slug, the route) leaves this app for it: then the UI hears nothing. */
+    private val leaves: (String, String) -> Boolean = { _, _ -> false },
 ) {
     object Reason {
         const val CLOSED = "closed"
@@ -530,6 +534,7 @@ class AppSessions(
         refreshVisibility()
         if (stopped || (sessionId !in sessions && sessionId !in starting)) return OpenAppResult.Unavailable
         if (sessionId !in visible && (widget || sessions[sessionId]?.wasShown == true)) return OpenAppResult.NotInFront
+        if (leaves(slug, route)) return OpenAppResult.Opened
         send(HostEvent.AppsNavigate.wire, mapOf("sessionId" to sessionId, "slug" to slug, "route" to route))
         return OpenAppResult.Opened
     }
@@ -683,7 +688,7 @@ class AppSessions(
         ledger.setVisible(shown.mapNotNull { id -> sessions[id]?.takeUnless { it.widget }?.key }.toSet(), at)
         if (!returning) endOverdue(at)
         if (stopped) return
-        val nextDue = ledger.stopWaiting(at).second
+        val nextDue = if (stays) null else ledger.stopWaiting(at).second
         timer?.cancel()
         timer = null
         if (sessions.isEmpty()) return
@@ -697,6 +702,7 @@ class AppSessions(
 
     /** Ends every overdue session before the caller reads what is on screen: none is shown on its way out. */
     private fun endOverdue(at: Long) {
+        if (stays) return
         for (key in ledger.stopWaiting(at).first) {
             byKey[key]?.let { stopping(it, Reason.CLOSED) }
         }

@@ -448,7 +448,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
         kept.edit().putBoolean(TOLD, true).apply()
         AlertDialog.Builder(screen)
             .setTitle(HostText.get(screen, R.string.alarms_silent_title))
-            .setMessage(HostText.get(screen, R.string.alarms_silent))
+            .setMessage(HostText.get(screen, R.string.alarms_silent, HostText.appName(screen)))
             .setNegativeButton(HostText.get(screen, R.string.not_now), null)
             .setPositiveButton(HostText.get(screen, R.string.settings)) { _, _ -> openSettings(screen, exact = "exact-alarms-off" in denied.reasons) }
             .show()
@@ -528,7 +528,7 @@ class Alarms(private val app: HatchApplication, private val shell: Shell) : Alar
             }.getOrNull()
 
         /** The App's page on its instance. */
-        fun path(shown: Shown): String? = GlanceHost.appPath(shown.alarm.slug, null)
+        fun path(shown: Shown): String? = GlanceHost.appPath(shown.alarm.appId, shown.alarm.slug, null)
     }
 }
 

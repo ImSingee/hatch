@@ -23,9 +23,8 @@ def madeApp = new File(appFiles, 'build.json').isFile() ? new groovy.json.JsonSl
 // the key password defaults to the keystore's. The environment goes first, and
 // a keystore it names takes nothing from the properties: a machine that keeps
 // Hatch's key there signs another app with that app's key alone. The key is
-// never in the repository. Without them a Release
-// build fails, unless `hatch.android.release.unsigned=true` asks for an
-// unsigned APK (CI).
+// never in the repository. Without them a Release build fails, unless
+// `hatch.android.release.unsigned=true` asks for an unsigned APK (CI).
 def releaseSigning = [
     keystore: ['hatch.android.release.keystore', 'HATCH_ANDROID_KEYSTORE'],
     storePassword: ['hatch.android.release.keystorePassword', 'HATCH_ANDROID_KEYSTORE_PASSWORD'],

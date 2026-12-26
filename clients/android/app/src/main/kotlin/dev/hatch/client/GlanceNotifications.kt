@@ -82,7 +82,7 @@ class GlanceNotifications(private val context: Context) {
                 // Gone when its time is up, also with the app closed.
                 .setTimeoutAfter(left)
                 .setDeleteIntent(GlanceNotificationReceiver.dismissed(context, origin, activity.id))
-        GlanceHost.appPath(notification.slug, notice.route)?.let {
+        GlanceHost.appPath(notification.appId, notification.slug, notice.route)?.let {
             builder.setContentIntent(GlanceOpenActivity.pending(context, origin, it, "activity/${activity.id}"))
         }
         val progress = notice.progress?.let { (it * SCALE).roundToInt() }

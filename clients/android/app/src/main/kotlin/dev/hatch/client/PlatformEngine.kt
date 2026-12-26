@@ -144,7 +144,17 @@ class NshStore(directory: File) : PackageStore {
 class PlatformEngine(private val activity: ShellActivity, role: Role, private val shell: Shell) : EngineEvents {
     val view = NshView(activity)
     val host =
-        PlatformEngineHost(role, shell.instances, shell.client, this, shell, BuildConfig.VERSION_NAME, shell.scope, shell.announcements)
+        PlatformEngineHost(
+            role,
+            shell.instances,
+            shell.client,
+            this,
+            shell,
+            BuildConfig.VERSION_NAME,
+            shell.scope,
+            shell.announcements,
+            shell.standalone?.links,
+        )
 
     val role: Role
         get() = host.role
@@ -183,7 +193,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
         view.setStorageDirectory(storage)
         view.setCacheOptions(NshCacheOptions.builder().location(BuiltInPlatformUi.cache(context, role)).build())
         // Set before the bundle loads: its own capabilities.json never widens it.
-        check(view.setGrantedCapabilities(PlatformGrant.narrowed(grant, role, host.implemented))) { "NSH refused the grant." }
+        check(view.setGrantedCapabilities(PlatformGrant.narrowed(grant, role, host.implemented, shell.standalone != null))) { "NSH refused the grant." }
         for (call in host.handled) {
             view.handle(call.wire) { data, reply ->
                 shell.scope.launch {
@@ -255,6 +265,8 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                 closed = { id, reason -> send(HostEvent.AppsClosed.wire, mapOf("sessionId" to id, "reason" to reason)) },
                 send = ::send,
                 now = SystemClock::elapsedRealtime,
+                stays = shell.standalone != null,
+                leaves = { slug, route -> shell.standalone?.links?.leaves(slug, route) == true },
             )
         launcher.sessions = sessions
         sessions.setAppActive(shell.inForeground)
