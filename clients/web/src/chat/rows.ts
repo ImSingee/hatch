@@ -44,8 +44,9 @@ export function createRows() {
       )) {
         const key = row.dataset.testid?.slice(mark.length) ?? '';
         if (!index.has(key)) continue;
-        // A hidden section keeps its rows.
+        // A hidden section keeps its rows, and so does what a dialog covers.
         if (!row.checkVisibility({ visibilityProperty: true })) continue;
+        if (row.closest('[inert]')) continue;
         const { top, bottom, height } = row.getBoundingClientRect();
         if (height > 0 && bottom > -NEAR && top < innerHeight + NEAR)
           rows.set(key, row);
@@ -88,6 +89,11 @@ export function splitText(
     for (const node of nodes) {
       const cut = Math.min(Math.max(offset - at, 0), node.length);
       at += node.length;
+      // A button's name, say, is in no copy.
+      const { userSelect, webkitUserSelect } = getComputedStyle(
+        node.parentElement!,
+      );
+      if ((userSelect || webkitUserSelect) === 'none') continue;
       const range = document.createRange();
       range.selectNodeContents(node);
       const box = range.getClientRects()[0];
@@ -112,6 +118,13 @@ export function splitText(
   }
   return { before: text.slice(0, at), after: text.slice(at) };
 }
+
+/** All a row says: what is in the page where that is more, as with a step
+ * the user opened. Nothing where the UI gives nothing. */
+export const shownText = (row: HTMLElement | undefined, text: string) =>
+  row && text !== '' && solid(row.textContent ?? '').length > solid(text).length
+    ? splitText(row, 0, text).after
+    : text;
 
 export function rangeBetween(
   row: HTMLElement,

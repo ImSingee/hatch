@@ -47,7 +47,8 @@ export function NativeChatText(
       texts={props.texts}
       live={props.live}
       testID={`${props.rows}/`}
-      class="absolute size-0"
+      // Under the thread. A view of no size cannot be named in a test.
+      class="absolute size-px"
       onReveal={(key) => {
         if (typeof key === 'string') props.onReveal(key);
       }}

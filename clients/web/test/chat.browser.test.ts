@@ -57,6 +57,7 @@ function mouse(
   document.elementFromPoint(x, y)?.dispatchEvent(
     new PointerEvent(type, {
       bubbles: true,
+      cancelable: true,
       pointerType: 'mouse',
       clientX: x,
       clientY: y,
@@ -227,6 +228,7 @@ test('within one message, and with a finger, the browser selects', async () => {
   expect(copied()).toBeNull();
   mouse('pointerdown', 'm11', 'start', { pointerType: 'touch' });
   mouse('pointermove', 'm13', 'end', { pointerType: 'touch' });
+  mouse('pointerup', 'm13', 'end', { pointerType: 'touch' });
   expect(copied()).toBeNull();
 });
 
@@ -300,6 +302,91 @@ test('a selection the keyboard changes is the browser’s again', async () => {
   getSelection()!.collapseToEnd();
   await vi.waitFor(() => expect(copied()).toBeNull());
   expect(CSS.highlights.get('hatch-chat')!.size).toBe(0);
+});
+
+test('a press the UI takes, as on its scroll bar, leaves the selection', async () => {
+  mouse('pointerdown', 'm11');
+  mouse('pointermove', 'm12', 'end');
+  mouse('pointerup', 'm12', 'end');
+  const text = copied();
+  expect(text).not.toBeNull();
+  const take = (event: Event) => event.preventDefault();
+  list.addEventListener('pointerdown', take);
+  mouse('pointerdown', 'm13');
+  mouse('pointermove', 'm14', 'end');
+  mouse('pointerup', 'm14', 'end');
+  await frame();
+  expect(copied()).toBe(text);
+  // The selection's other end can still be set.
+  list.removeEventListener('pointerdown', take);
+  mouse('pointerdown', 'm14', 'end', { shiftKey: true });
+  expect(copied()).toContain(TEXTS.m14);
+});
+
+test('a menu over a field leaves its caret, one over the chat offers Copy', async () => {
+  mouse('pointerdown', 'm11');
+  mouse('pointermove', 'm13', 'end');
+  mouse('pointerup', 'm13', 'end');
+  await frame();
+  getSelection()!.removeAllRanges();
+  field.value = 'typed';
+  field.focus();
+  const menu = (on: Element) =>
+    on.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true }));
+  menu(field);
+  expect(getSelection()!.toString()).not.toContain(TEXTS.m12);
+  document.execCommand('insertText', false, ' more');
+  expect(field.value).toContain(' more');
+  field.blur();
+  menu(document.body);
+  expect(getSelection()!.toString()).not.toContain(TEXTS.m12);
+  menu(rowOf('m12'));
+  expect(getSelection()!.toString()).toContain(TEXTS.m12);
+});
+
+test('select all stands when a saved answer’s row gets another key', async () => {
+  mouse('pointerdown', 'm12');
+  mouse('pointerup', 'm12');
+  expect(selectAll()).toBe(true);
+  view.setProp('keys', [...KEYS.slice(0, -1), 'saved']);
+  view.setProp('texts', { ...TEXTS, saved: 'the saved answer' });
+  await frame();
+  expect(copied()).toBe(
+    [...KEYS.slice(0, -1).map((key) => TEXTS[key]), 'the saved answer'].join(
+      '\n\n',
+    ),
+  );
+});
+
+test('a copy has what the rows show, also what came after the press', async () => {
+  mouse('pointerdown', 'm11');
+  mouse('pointerup', 'm11');
+  rowOf('m11').textContent = 'text of m11 and more';
+  view.setProp('live', { m11: 'text of m11 and more' });
+  // A step the user opened: the UI says its line alone.
+  rowOf('m12').parentElement!.append(
+    Object.assign(document.createElement('div'), { textContent: 'its output' }),
+  );
+  // Of this one nothing is to leave the UI.
+  view.setProp('texts', { ...TEXTS, m13: '' });
+  await frame();
+  mouse('pointerdown', 'm14', 'end', { shiftKey: true });
+  expect(copied()).toBe(
+    `text of m11 and more\n\n${TEXTS.m12}\nits output\n\n${TEXTS.m14}`,
+  );
+});
+
+test('what lies under a dialog is neither found nor copied', async () => {
+  mouse('pointerdown', 'm12');
+  expect(selectAll()).toBe(true);
+  list.inert = true;
+  await vi.waitFor(() =>
+    expect([...copies('above'), ...copies('below')]).toEqual([]),
+  );
+  expect(copied()).toBeNull();
+  list.inert = false;
+  await vi.waitFor(() => expect(copies('above')).toHaveLength(10));
+  expect(copied()).not.toBeNull();
 });
 
 test('a finger or a pen takes over from a selection', async () => {

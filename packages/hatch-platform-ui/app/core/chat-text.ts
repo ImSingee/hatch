@@ -30,7 +30,7 @@ export function rowText(item: ChatItem, words: ChatWords): string {
     case 'ask':
       return item.questions
         .flatMap(({ prompt, options }) => [
-          prompt,
+          words.reply(prompt),
           ...options.map((option) => option.label),
         ])
         .join('\n');
@@ -66,6 +66,10 @@ export function createChatReader(said: ChatWords) {
   const replies = new Map<string, string>();
   /** The rows that grow, as they were last read. */
   let growing = new Map<string, { item: ChatItem; text: string }>();
+  /** What was read of the others, by row: a message made anew says that
+   * until it is read again. */
+  let last = new Map<string, string>();
+  let before: ChatItem[] | null = null;
   let next = 0;
 
   const words: ChatWords = {
@@ -86,7 +90,6 @@ export function createChatReader(said: ChatWords) {
       growing = new Map();
     },
     read(items: ChatItem[]): ChatReading {
-      const texts: Record<string, string> = {};
       // A row that grows is read as often as the chat, not with each part:
       // a long one takes a part's time by itself.
       const due = Date.now() >= next;
@@ -94,39 +97,58 @@ export function createChatReader(said: ChatWords) {
       const grown: typeof growing = new Map();
       for (const item of items) {
         if (!isGrowing(item)) continue;
-        const last = growing.get(item.key);
-        if (last && last.item !== item && !due) behind = true;
+        const read = growing.get(item.key);
+        if (read && read.item !== item && !due) behind = true;
         grown.set(
           item.key,
-          last && (last.item === item || !due)
-            ? last
+          read && (read.item === item || !due)
+            ? read
             : { item, text: rowText(item, said) },
         );
       }
       growing = grown;
       if (due) next = Date.now() + READ_MS;
 
+      const rows = [...items]
+        .reverse()
+        .filter((item) => !growing.has(item.key));
+      const texts = new Map<string, string>();
       const until = Date.now() + PART_MS;
-      let whole = true;
-      for (const item of [...items].reverse()) {
-        if (growing.has(item.key)) continue;
-        let text = known.get(item);
-        if (text === undefined) {
-          if (Date.now() > until) {
-            whole = false;
-            continue;
+      let missing = false;
+      let stale = false;
+      // What was never read goes first.
+      for (const fresh of [true, false])
+        for (const item of rows) {
+          const old = last.get(item.key);
+          if ((old === undefined) !== fresh) continue;
+          let text = known.get(item);
+          if (text === undefined && Date.now() <= until) {
+            text = rowText(item, words);
+            if (item.kind !== 'app') known.set(item, text);
           }
-          text = rowText(item, words);
-          if (item.kind !== 'app') known.set(item, text);
+          if (text === undefined) {
+            if (old === undefined) missing = true;
+            else stale = true;
+          }
+          text ??= old;
+          if (text !== undefined) texts.set(item.key, text);
         }
-        texts[item.key] = text;
-      }
+      last = texts;
+      const changed = items !== before;
+      before = items;
       return {
-        texts,
+        texts: Object.fromEntries(texts),
         live: Object.fromEntries(
           Array.from(growing, ([key, { text }]) => [key, text]),
         ),
-        more: whole ? (behind ? this.due() : null) : 0,
+        // A reply that streams makes all messages anew many times a second:
+        // reading them again waits for the next time.
+        more:
+          missing || (stale && !changed)
+            ? 0
+            : stale || behind
+              ? this.due()
+              : null,
       };
     },
   };

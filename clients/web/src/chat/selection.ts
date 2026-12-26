@@ -5,7 +5,7 @@
  * `copy` the messages' text. Within one message the browser's own stands.
  * With a mouse only: on a touch screen the handles are the browser's.
  */
-import { listOf, rangeBetween, splitText, textNodes } from './rows';
+import { listOf, rangeBetween, shownText, splitText, textNodes } from './rows';
 import type { Rows } from './rows';
 
 export type Selecting = {
@@ -14,8 +14,14 @@ export type Selecting = {
 };
 
 /** `before` and `after` are the message's text on either side: its row may
- * be gone when they are wanted. */
-type End = { key: string; offset: number; before: string; after: string };
+ * be gone when they are wanted. `said` is what they were cut from. */
+type End = {
+  key: string;
+  offset: number;
+  before: string;
+  after: string;
+  said: string;
+};
 
 const NAME = 'hatch-chat';
 const ON = 'hatch-chat-selection';
@@ -26,9 +32,9 @@ const MOVES = /^(?:Arrow(?:Up|Down|Left|Right)|Home|End|PageUp|PageDown)$/;
 const lines = (text: string) =>
   text.replace(/^(?:[^\S\n]*\n)+/, '').replace(/(?:\n[^\S\n]*)+$/, '');
 
-const inField = () =>
-  document.activeElement?.matches('input, textarea, [contenteditable]') ??
-  false;
+const FIELD = 'input, textarea, [contenteditable]';
+
+const inField = () => document.activeElement?.matches(FIELD) ?? false;
 
 function caretAt(x: number, y: number): { node: Node; offset: number } | null {
   if (document.caretPositionFromPoint) {
@@ -82,7 +88,8 @@ function endAt(
     }
     at += node.length;
   }
-  return { key, offset, ...splitText(row, offset, rows.textOf(key)) };
+  const said = rows.textOf(key);
+  return { key, offset, said, ...splitText(row, offset, said) };
 }
 
 export function createSelecting(
@@ -122,19 +129,39 @@ export function createSelecting(
   /** The ends in reading order, once they lie in two messages. */
   function span() {
     if (!anchor || !focus) return null;
+    if (all) {
+      const last = rows.order().length - 1;
+      return last < 0 ? null : { from: anchor, to: focus, first: 0, last };
+    }
     const a = rows.indexOf(anchor.key);
     const b = rows.indexOf(focus.key);
-    if (a === undefined || b === undefined || (a === b && !all)) return null;
+    if (a === undefined || b === undefined || a === b) return null;
     return a <= b
       ? { from: anchor, to: focus, first: a, last: b }
       : { from: focus, to: anchor, first: b, last: a };
   }
 
+  /** Cuts the ends again where their messages say something else by now. */
+  function renew(shown: Map<string, HTMLElement>) {
+    for (const end of all ? [] : [anchor, focus]) {
+      const row = end && shown.get(end.key);
+      if (!row) continue;
+      const said = rows.textOf(end.key);
+      if (said !== end.said)
+        Object.assign(end, { said, ...splitText(row, end.offset, said) });
+    }
+  }
+
   function text(): string | null {
     const now = span();
     if (!now) return null;
+    const shown = rows.shown();
+    renew(shown);
     const between = (from: number, to: number) =>
-      rows.order().slice(from, to).map(rows.textOf);
+      rows
+        .order()
+        .slice(from, to)
+        .map((key) => shownText(shown.get(key), rows.textOf(key)));
     return (
       all
         ? between(0, now.last + 1)
@@ -189,7 +216,9 @@ export function createSelecting(
       signal: listeners.signal,
     });
 
-  on('pointerdown', (event) => {
+  const press = (event: PointerEvent) => {
+    // The UI takes this one itself, as on its scroll bar.
+    if (event.defaultPrevented) return;
     if (event.pointerType !== 'mouse') {
       // What a finger or a pen selects is the browser's.
       if (!span()) return;
@@ -222,7 +251,9 @@ export function createSelecting(
     }
     all = false;
     changed();
-  });
+  };
+  // After the UI's own listeners.
+  addEventListener('pointerdown', press, { signal: listeners.signal });
   on('pointermove', (event) => {
     if (!held) return;
     held = { x: event.clientX, y: event.clientY };
@@ -245,8 +276,9 @@ export function createSelecting(
     if (event.key.toLowerCase() !== 'a' || !anchor || inField()) return;
     if (!order.length || !rows.shown().size) return;
     event.preventDefault();
-    anchor = { key: order[0]!, offset: 0, before: '', after: '' };
-    focus = { key: order.at(-1)!, offset: Infinity, before: '', after: '' };
+    const end = { before: '', after: '', said: '' };
+    anchor = { ...end, key: order[0]!, offset: 0 };
+    focus = { ...end, key: order.at(-1)!, offset: Infinity };
     all = true;
     changed();
   });
@@ -261,8 +293,19 @@ export function createSelecting(
     },
     { signal: listeners.signal },
   );
-  // The browser's menu offers Copy only for a selection of its own.
-  on('contextmenu', () => void handOver());
+  // The browser's menu offers Copy only for a selection of its own, and Paste
+  // for a caret in a field.
+  on('contextmenu', ({ target }) => {
+    const [row] = rows.shown().values();
+    if (
+      row &&
+      target instanceof Element &&
+      listOf(row).contains(target) &&
+      !target.closest(FIELD) &&
+      !inField()
+    )
+      handOver();
+  });
   // A field shows what is selected in it.
   on('focusin', changed);
   on('focusout', changed);
@@ -281,6 +324,7 @@ export function createSelecting(
     clear();
     hide(now !== null && shown.size > 0 && !inField());
     if (!now) return;
+    renew(shown);
     for (const [key, row] of shown) {
       const at = rows.indexOf(key) ?? -1;
       if (at < now.first || at > now.last) continue;

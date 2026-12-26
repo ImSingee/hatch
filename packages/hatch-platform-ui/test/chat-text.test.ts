@@ -27,9 +27,17 @@ it('says what a chat’s rows show, and nothing of a request for secrets', () =>
     say({
       kind: 'ask',
       key: 'q',
-      questions: [{ prompt: 'Which?', options: [{ id: '1', label: 'One' }] }],
+      questions: [
+        {
+          prompt: '**Which**?',
+          options: [
+            { id: '1', label: 'One' },
+            { id: '2', label: 'Two' },
+          ],
+        },
+      ],
     }),
-  ).toBe('Which?\nOne');
+  ).toBe('Which?\nOne\nTwo');
   expect(say({ kind: 'app', key: 'a', appId: 'a1' })).toBe('Notes');
   expect(say({ kind: 'app', key: 'a', appId: 'gone' })).toBe('');
   expect(
@@ -99,4 +107,41 @@ it('reads all of a chat while a long answer comes, and that one now and then', (
     live: { last: 'Long and longer' },
     more: null,
   });
+});
+
+it('keeps what it read while every event makes the messages anew', () => {
+  vi.useFakeTimers();
+  let reads = 0;
+  const reader = createChatReader({
+    ...words,
+    app: (id) => {
+      reads += 1;
+      vi.advanceTimersByTime(5);
+      return `App ${id}`;
+    },
+  });
+  // Rows whose reading is not kept, so that each pass runs out of time.
+  const made = () =>
+    Array.from({ length: 12 }, (_, at) => ({
+      kind: 'app',
+      key: `a${at}`,
+      appId: `${at}`,
+    })) as unknown as ChatItem[];
+  let reading = reader.read(made());
+  let seen = 0;
+  for (let part = 0; part < 12 && reading.more === 0; part += 1) {
+    reading = reader.read(made());
+    const now = Object.keys(reading.texts).length;
+    expect(now).toBeGreaterThan(seen);
+    seen = now;
+  }
+  expect(seen).toBe(12);
+  // Nothing new to say: no hurry, and none of it is lost.
+  reads = 0;
+  reading = reader.read(made());
+  expect(Object.keys(reading.texts)).toHaveLength(12);
+  expect(reads).toBeLessThan(12);
+  expect(reading.more).toBeGreaterThan(100);
+  // A message that is gone is not kept.
+  expect(reader.read(made().slice(1)).texts).not.toHaveProperty('a0');
 });

@@ -40,7 +40,7 @@ export function createChatText({
       subtree: true,
       childList: true,
       attributes: true,
-      attributeFilter: ['data-testid', 'style', 'class'],
+      attributeFilter: ['data-testid', 'style', 'class', 'inert'],
     });
     addEventListener('scroll', soon, true);
   }
