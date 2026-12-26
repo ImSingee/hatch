@@ -5,10 +5,11 @@
 //! UI attaches it to; a component that goes away only takes the view out
 //! of the window, and the session keeps running.
 
-use super::{macos_downloads, macos_fullscreen};
+use super::{macos_downloads, macos_fullscreen, macos_serving};
 use crate::shell::DesktopHost;
 use block2::{Block, RcBlock};
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
+use hatch_desktop_core::apps::device_http::net::{Places, places};
 use hatch_desktop_core::apps::fullscreen::{Entered, PLACE};
 use hatch_desktop_core::apps::sessions::{Ended, Leaves, NativeStart, Runner, Started, WebStart};
 use hatch_desktop_core::apps::web::{
@@ -239,6 +240,14 @@ impl Runner for MacRunner {
     fn send(&self, session: &str, name: &str, data: Value) {
         let (session, name) = (session.to_owned(), name.to_owned());
         on_main(move |_| tell(&session, &name, data));
+    }
+
+    fn networks(&self) -> Option<Places> {
+        Some(Box::new(places))
+    }
+
+    fn serves(&self, serves: bool) {
+        macos_serving::serves(serves);
     }
 
     fn has_fullscreen(&self) -> bool {

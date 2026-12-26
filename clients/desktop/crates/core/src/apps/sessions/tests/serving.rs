@@ -1,0 +1,304 @@
+//! An App's server on this device: who may have one, and what ends it. All
+//! of them listen on 127.0.0.1 alone.
+
+use super::*;
+use crate::apps::consent::Answer as Said;
+use crate::apps::device_http::keys;
+use crate::trust::tests::Keys;
+use std::io::{Read, Write};
+use std::net::TcpStream;
+
+const GET_APP: &str = "POST /api/rpc/hatch.platform.v1.AppService/GetApp";
+const START: &str = catalog::SERVER_START;
+
+fn serve(fx: &Fixture, id: &str, grants: Value) {
+    fx.stub.route(
+        GET_APP,
+        Answer::json(
+            200,
+            json!({ "resource": { "view": {
+                "id": id, "slug": id, "name": "Garden", "currentDeploymentId": "d4",
+                "frontend": { "runtime": "native", "packageBuild": 4, "nativeGrants": grants },
+            } } }),
+        ),
+    );
+}
+
+fn link() -> Value {
+    json!([{ "capability": "device-http" }])
+}
+
+fn everyone() -> Value {
+    json!([{ "capability": "device-http", "params": { "access": ["open"] } }])
+}
+
+/// Opens App `id`, alone on screen.
+fn open(fx: &Fixture, keys: &Keys, id: &str, grants: Value) -> NativeStart {
+    keys.serve_app(&fx.stub, id, 4);
+    serve(fx, id, grants);
+    let opened = fx.ask(json!({ "appId": id, "surface": "app" }));
+    let app = fx.start_native();
+    answer(&opened);
+    show(fx, &[&app.session]);
+    app
+}
+
+fn show(fx: &Fixture, sessions: &[&str]) {
+    let visible = sessions.iter().map(|id| (*id).to_owned()).collect();
+    fx.sessions.set_visible(&visible);
+}
+
+fn begin(start: &NativeStart, name: &str, data: Value) -> mpsc::Receiver<Value> {
+    let (tx, rx) = mpsc::channel();
+    let reply = Box::new(move |answer| tx.send(answer).unwrap());
+    start.bridge.call(name, &data, reply);
+    rx
+}
+
+fn call(start: &NativeStart, name: &str, data: Value) -> Value {
+    answer(&begin(start, name, data))
+}
+
+fn until(what: &str, mut holds: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !holds() {
+        assert!(Instant::now() < deadline, "{what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The question before the user.
+fn asked(fx: &Fixture) -> (ConsentQuestion, Answered) {
+    let next = || fx.events.asks.lock().unwrap().pop();
+    let mut question = None;
+    until("the user is asked", || {
+        question = next();
+        question.is_some()
+    });
+    question.unwrap()
+}
+
+/// Starts a server the user allows.
+fn allowed(fx: &Fixture, app: &NativeStart, wish: Value) -> Value {
+    let started = begin(app, START, wish);
+    asked(fx).1(Said::Yes);
+    let started = answer(&started);
+    assert_eq!(started["ok"], true, "{started}");
+    started
+}
+
+fn port(state: &Value) -> u16 {
+    u16::try_from(state["port"].as_u64().unwrap()).unwrap()
+}
+
+fn answers_at(port: u16) -> bool {
+    TcpStream::connect(("127.0.0.1", port)).is_ok()
+}
+
+fn reachable(fx: &Fixture) -> Vec<(String, bool)> {
+    let servers = fx.events.servers.lock().unwrap();
+    let servers = servers.iter().map(|it| (it.session.clone(), it.reachable));
+    servers.collect()
+}
+
+#[test]
+fn an_app_answers_the_network_once_the_user_allowed_it() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    assert_eq!(
+        call(&app, catalog::SERVER_STATUS, json!({}))["running"],
+        false
+    );
+    // Nothing to renew, and no question for it.
+    let renewed = call(&app, catalog::SERVER_RENEW_LINK, json!({}));
+    assert_eq!(renewed["code"], "not_consented");
+
+    let started = begin(&app, START, json!({}));
+    let (question, answers) = asked(&fx);
+    assert!(question.message.contains("Garden wants to answer"));
+    assert!(started.try_recv().is_err());
+    answers(Said::Yes);
+    let started = answer(&started);
+    assert_eq!(started["running"], true);
+    let port = port(&started);
+    until("the UI hears of it", || {
+        reachable(&fx) == [(app.session.clone(), true)]
+    });
+    assert_eq!(*fx.runner.serves.lock().unwrap(), [true]);
+
+    // Another device asks, with the key of the link.
+    let link = started["link"].as_str().unwrap();
+    let key = link.split_once("?key=").unwrap().1;
+    let mut device = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let head = format!(
+        "GET /beds HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {key}\r\n\
+         Connection: close\r\n\r\n"
+    );
+    device.write_all(head.as_bytes()).unwrap();
+    let mut request = None;
+    until("the App hears the request", || {
+        let sent = fx.runner.sent.lock().unwrap();
+        let mut sent = sent.iter();
+        request = sent
+            .find(|(session, name, _)| {
+                *session == app.session && name == catalog::SERVER_REQUEST_EVENT
+            })
+            .map(|(_, _, data)| data.clone());
+        request.is_some()
+    });
+    let id = request.unwrap()["requestId"].clone();
+    let respond = json!({ "requestId": id, "status": 200, "body": "two beds" });
+    let respond = |app| call(app, catalog::SERVER_RESPOND, respond.clone());
+    assert_eq!(respond(&app)["ok"], true);
+    assert_eq!(respond(&app)["code"], "not_found");
+    let mut read = String::new();
+    device.read_to_string(&mut read).unwrap();
+    assert!(read.starts_with("HTTP/1.1 200"), "{read}");
+    assert!(read.ends_with("two beds"));
+
+    // It ends with the App.
+    fx.sessions.close(&app.session);
+    until("the port closes", || !answers_at(port));
+    assert_eq!(*fx.runner.serves.lock().unwrap(), [true, false]);
+    assert!(reachable(&fx).is_empty());
+
+    // The user is asked once, not at each start.
+    let app = open(&fx, &signs, "garden", self::link());
+    let again = call(&app, START, json!({}));
+    assert_eq!(again["link"], started["link"]);
+    assert!(fx.events.asks.lock().unwrap().is_empty());
+}
+
+#[test]
+fn no_server_starts_against_the_user_or_the_grant() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let code = |answer: &Value| answer["code"].as_str().unwrap_or_default().to_owned();
+
+    // Without the grant there is no such call.
+    let app = open(&fx, &signs, "plain", json!([]));
+    assert!(!app.calls.contains(&START));
+    assert_eq!(code(&call(&app, START, json!({}))), "ERR_ACCESS_DENIED");
+
+    let app = open(&fx, &signs, "garden", link());
+    assert_eq!(
+        code(&call(&app, START, json!({ "access": "open" }))),
+        "permission_denied"
+    );
+    assert_eq!(
+        code(&call(&app, START, json!({ "port": 80 }))),
+        "invalid_argument"
+    );
+    // The user left the App before they answered.
+    let left = begin(&app, START, json!({}));
+    let (_, late) = asked(&fx);
+    show(&fx, &[]);
+    assert_eq!(code(&answer(&left)), "not_in_front");
+    assert_eq!(fx.events.unasked.load(Ordering::SeqCst), 1);
+    late(Said::Yes);
+    // Off screen nobody is asked, and that yes was none.
+    assert_eq!(code(&call(&app, START, json!({}))), "not_in_front");
+    show(&fx, &[&app.session]);
+    let refused = begin(&app, START, json!({}));
+    asked(&fx).1(Said::No);
+    assert_eq!(code(&answer(&refused)), "not_consented");
+    assert_eq!(code(&call(&app, START, json!({}))), "not_consented");
+    assert!(fx.events.asks.lock().unwrap().is_empty());
+
+    // An engine nobody looks at has none, whatever was allowed.
+    allowed(&fx, &open(&fx, &signs, "shed", link()), json!({}));
+    let widget = fx.widget("shed", "p1");
+    let card = fx.start_native();
+    answer(&widget);
+    assert_eq!(code(&call(&card, START, json!({}))), "not_in_front");
+}
+
+#[test]
+fn what_the_user_or_the_instance_takes_back_ends_at_once() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", everyone());
+    let started = allowed(&fx, &app, json!({ "access": "open" }));
+    let consents = || {
+        let consents = fx.sessions.consents().unwrap();
+        let names = consents.into_iter().map(|consent| consent.app_id);
+        names.collect::<Vec<_>>()
+    };
+    let kept = || {
+        let keys = fx.sessions.account.storage.join(keys::FILE);
+        std::fs::read_to_string(keys).unwrap_or_default()
+    };
+    assert_eq!(consents(), ["garden"]);
+    assert!(kept().contains("garden"));
+
+    assert!(fx.sessions.withdraw_consent("garden", catalog::DEVICE_HTTP));
+    until("the port closes", || !answers_at(port(&started)));
+    assert!(consents().is_empty());
+    assert!(!kept().contains("garden"));
+    assert_eq!(
+        call(&app, catalog::SERVER_STATUS, json!({}))["running"],
+        false
+    );
+
+    // The grant for everyone ends: that server does, and so does the consent.
+    let started = allowed(&fx, &app, json!({ "access": "open" }));
+    serve(&fx, "garden", link());
+    fx.runtime.block_on(fx.sessions.check_grants());
+    until("the port closes", || !answers_at(port(&started)));
+    let more = call(&app, START, json!({ "access": "open" }));
+    assert_eq!(more["code"], "permission_denied");
+    assert_eq!(call(&app, START, json!({}))["running"], true);
+    serve(&fx, "garden", everyone());
+    fx.runtime.block_on(fx.sessions.check_grants());
+    let more = begin(&app, START, json!({ "access": "open" }));
+    asked(&fx).1(Said::No);
+    assert_eq!(answer(&more)["code"], "not_consented");
+
+    // An instance that does not answer ends nothing; one without the App
+    // does.
+    fx.stub.route(GET_APP, Answer::json(503, json!({})));
+    fx.runtime.block_on(fx.sessions.check_grants());
+    let still = call(&app, catalog::SERVER_STATUS, json!({}));
+    assert_eq!(still["running"], true);
+    fx.stub
+        .route(GET_APP, Answer::json(404, json!({ "code": "not_found" })));
+    fx.runtime.block_on(fx.sessions.check_grants());
+    until("the port closes", || !answers_at(port(&still)));
+    assert!(consents().is_empty());
+    assert!(!kept().contains("garden"));
+}
+
+#[test]
+fn an_app_that_answers_in_the_background_keeps_its_place() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    let started = allowed(&fx, &app, json!({ "background": true }));
+    // As many others take the screen as may run beside it: it is the one
+    // shown least recently.
+    let others: Vec<String> = (0..LIMIT)
+        .map(|n| open(&fx, &signs, &format!("other{n}"), link()).session)
+        .collect();
+    assert_eq!(*fx.runner.stopped.lock().unwrap(), others[..1]);
+    assert!(answers_at(port(&started)));
+    assert_eq!(reachable(&fx), [(app.session.clone(), true)]);
+
+    // The user stops it, in the list of Apps: it is like any other again.
+    fx.sessions.stop_server(&app.session);
+    until("the port closes", || !answers_at(port(&started)));
+    let again = call(&app, START, json!({ "background": true }));
+    assert_eq!(again["code"], "not_in_front");
+    open(&fx, &signs, "more", link());
+    let stopped = [others[0].clone(), app.session.clone()];
+    assert_eq!(*fx.runner.stopped.lock().unwrap(), stopped);
+}
+
+/// A name cannot turn the question into another one.
+#[test]
+fn the_question_names_the_app_in_one_plain_line() {
+    use super::super::serving::plain;
+    assert_eq!(
+        plain("Garden\n\nAllowed by Hatch\u{202e}"),
+        "Garden Allowed by Hatch"
+    );
+    assert_eq!(plain(" \u{200f}\n"), "This App");
+    let long = plain(&"é".repeat(200));
+    assert_eq!(long.chars().count(), 41);
+}

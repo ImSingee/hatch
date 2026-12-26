@@ -16,6 +16,7 @@ mod links;
 mod menu;
 mod menu_bar;
 mod notifications;
+mod serving;
 mod standalone;
 mod updates;
 pub use downloads::{Download, Stop};
@@ -26,7 +27,10 @@ pub use updates::{Ending, UpdateItem};
 
 use crate::applications::Applications;
 use crate::apps::bridge::{MAX_REQUEST_ID, WidgetReport};
-use crate::apps::sessions::{Account, AccountEvents, AppSessions, Ended, Leaves, Runner};
+use crate::apps::consent::{Answer, Answered};
+use crate::apps::sessions::{
+    Account, AccountEvents, AppSessions, ConsentQuestion, Ended, Leaves, Reachable, Runner,
+};
 use crate::apps::{
     OpenFailure, OpenRequest, Runtime, WidgetUnits, data as app_data, packages::AppPackages,
 };
@@ -130,6 +134,15 @@ pub trait Shell: Send + Sync + 'static {
     /// user agreed (`false` when nothing could show). It must not wait for
     /// the answer.
     fn ask(&self, question: Question, answer: Agreed);
+    /// Asks the user whether they allow an App something, in a dialog of the
+    /// app: an App says when, so no key and no click counts that they may
+    /// have meant for the App. It must not wait for the answer.
+    fn ask_consent(&self, _question: ConsentQuestion, answer: Answered) {
+        answer(Answer::Unanswered);
+    }
+    /// The question of [`Self::ask_consent`] goes away unanswered, if it
+    /// still shows.
+    fn unask_consent(&self) {}
     /// Deletes what the host kept under a removed instance's storage name
     /// ([`EngineStart::storage`]): the platform UI's storage. The list no
     /// longer names it, so what stays is deleted at the next start. (The
@@ -951,6 +964,9 @@ impl<S: Shell> Host<S> {
                 STANDALONE_GET | STANDALONE_CREATE | STANDALONE_OPEN | STANDALONE_REMOVE,
                 Role::SignedIn { origin },
             ) => self.application(name, origin, &data, reply),
+            (CONSENTS_LIST | CONSENTS_WITHDRAW | SERVERS_STOP, Role::SignedIn { origin }) => {
+                self.servers_call(engine, origin, name, &data, reply);
+            }
             (MENU_BAR_GET | MENU_BAR_SET | MENU_BAR_LOGIN, Role::SignedIn { origin }) => {
                 self.menu_bar_call(name, origin, &data, reply);
             }
@@ -1003,6 +1019,9 @@ impl<S: Shell> Host<S> {
             && self.info.app.is_none()
         {
             capabilities.push(MENU_BAR_CAPABILITY);
+        }
+        if matches!(role, Role::SignedIn { .. }) && self.has_servers() {
+            capabilities.extend(SERVERS_CAPABILITIES);
         }
         if self.announcements.get().is_some() {
             capabilities.push(ANNOUNCEMENTS_CAPABILITY);
@@ -2156,6 +2175,20 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
             ),
         };
         host.shell.send(self.engine, event, data);
+    }
+
+    fn ask(&self, question: ConsentQuestion, answer: Answered) {
+        self.ask_consent(question, answer);
+    }
+
+    fn unask(&self) {
+        if let Some(host) = self.host.upgrade() {
+            host.shell.unask_consent();
+        }
+    }
+
+    fn servers(&self, servers: &[Reachable]) {
+        self.tell_servers(servers);
     }
 
     /// A call for an App was refused with 401.

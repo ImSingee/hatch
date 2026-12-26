@@ -17,7 +17,7 @@ use net::{Place, Places};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddrV4};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::{Semaphore, oneshot, watch};
@@ -34,6 +34,18 @@ const MAX_CONNECTIONS: usize = 96;
 /// The ports an App may wish for: those below are the system's.
 const PORTS: std::ops::RangeInclusive<u64> = 1024..=65535;
 
+/// The state of an App that has no server.
+pub static NONE: LazyLock<Value> = LazyLock::new(|| {
+    json!({
+        "running": false,
+        "link": null,
+        "addresses": [],
+        "port": null,
+        "reason": null,
+        "inBackground": false,
+    })
+});
+
 /// What an App hears, and what the device does for a server.
 pub trait Outside: Send + Sync {
     /// A request for the App, with the id it answers it by.
@@ -45,7 +57,7 @@ pub trait Outside: Send + Sync {
 }
 
 /// The App's answer to a request, checked.
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DeviceAnswer {
     status: StatusCode,
     headers: HeaderMap,
@@ -118,6 +130,7 @@ struct State {
     closing: Vec<JoinHandle<()>>,
     /// No port could be had.
     failed: bool,
+    ended: bool,
     waiting: HashMap<String, oneshot::Sender<DeviceAnswer>>,
     /// What the App was told last.
     told: Value,
@@ -182,6 +195,17 @@ impl Servers {
     pub fn forget(&self, app: &str) -> Result<(), String> {
         self.keys.forget(app)
     }
+
+    /// Another key for the App, which has no server now.
+    pub fn renew(&self, app: &str) -> Result<Value, String> {
+        self.keys.renew(app)?;
+        Ok(NONE.clone())
+    }
+
+    /// Nothing is kept from now on: the account's sessions ended.
+    pub fn end(&self) {
+        self.keys.end();
+    }
 }
 
 /// One App's server.
@@ -208,6 +232,9 @@ impl Server {
             turn: tokio::sync::Mutex::default(),
             state: Mutex::new(State {
                 on_screen,
+                // The networks of before are not known to be the same.
+                changed: !on_screen,
+                told: NONE.clone(),
                 ..State::default()
             }),
         })
@@ -217,12 +244,15 @@ impl Server {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Starts it, or gives the running one other options; its state once it
-    /// listens.
-    pub async fn start(self: &Arc<Self>, wish: Wish) -> Result<Value, String> {
+    /// Starts it, or gives the running one other options; [`Self::settled`]
+    /// says what came of it.
+    pub fn begin(&self, wish: Wish) -> Result<(), String> {
         self.servers.keys.key(&self.app)?;
         {
             let mut state = self.state();
+            if state.ended {
+                return Err("The App's session ended.".into());
+            }
             let before = state.wish.replace(wish);
             state.places = (self.servers.places)();
             state.failed = false;
@@ -234,21 +264,39 @@ impl Server {
                 self.closed(&mut state);
             }
         }
+        Ok(())
+    }
+
+    /// Its state once it listens where it can.
+    pub async fn settled(self: &Arc<Self>) -> Result<Value, String> {
         self.settle().await;
         if self.state().failed {
             self.stop();
-            self.outside.changed(self.said());
             return Err("No port of this device is free.".into());
         }
         Ok(self.said())
     }
 
-    /// Ends it at once.
+    /// Ends it at once, and tells the App.
     pub fn stop(&self) {
         let mut state = self.state();
+        if state.wish.take().is_some() {
+            self.closed(&mut state);
+            self.tell(&mut state);
+        }
+    }
+
+    /// The App's session is gone, and with it the server for good.
+    pub fn end(&self) {
+        let mut state = self.state();
+        state.ended = true;
         state.wish = None;
         self.closed(&mut state);
-        state.told = Value::Null;
+    }
+
+    /// Whether others can reach it now.
+    pub fn is_open(&self) -> bool {
+        self.state().listening.is_some()
     }
 
     /// The options it runs with.
@@ -316,7 +364,7 @@ impl Server {
 
     fn tells(&self, state: &State) -> Value {
         let (reason, listening) = match state.standing() {
-            Standing::Ended => return json!({ "running": false, "addresses": [], "link": null }),
+            Standing::Ended => return NONE.clone(),
             Standing::Waits(reason) => (Some(reason), None),
             Standing::Listens if state.failed => (Some("no-port"), None),
             Standing::Listens => (None, state.listening.as_ref()),
@@ -374,7 +422,7 @@ impl Server {
     /// Tells the App its state, unless it knows.
     fn tell(&self, state: &mut State) {
         let said = self.tells(state);
-        if state.wish.is_some() && state.told != said {
+        if !state.ended && state.told != said {
             state.told = said.clone();
             self.outside.changed(said);
         }

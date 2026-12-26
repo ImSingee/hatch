@@ -3,6 +3,7 @@
 //! so that every rule is a function of the request.
 
 use super::{COOKIES, DeviceAnswer};
+use crate::apps::catalog::Params;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hyper::header::{
@@ -37,7 +38,8 @@ const HOP_BY_HOP: [&str; 9] = [
     "upgrade",
 ];
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// Who may reach a server; the later one allows more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Access {
     /// Who has the key.
     Link,
@@ -46,6 +48,17 @@ pub enum Access {
 }
 
 impl Access {
+    /// What the user consents to with it. Who opens a server to everyone
+    /// may also give it a key.
+    pub fn consent(self) -> Params {
+        let values: &[&str] = match self {
+            Self::Link => &["link"],
+            Self::Open => &["link", "open"],
+        };
+        let values = values.iter().map(|value| (*value).to_owned()).collect();
+        Params::from([("access".to_owned(), values)])
+    }
+
     pub fn read(value: &str) -> Option<Self> {
         match value {
             "link" => Some(Self::Link),

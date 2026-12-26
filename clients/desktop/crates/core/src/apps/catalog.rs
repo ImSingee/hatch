@@ -30,15 +30,21 @@ pub const IDS: [&str; 10] = [
 pub const MENU_BAR: &str = "menu-bar";
 /// The App alone in the window, full screen ([`super::fullscreen`]).
 pub const FULLSCREEN: &str = "fullscreen";
+/// The App's HTTP server on this device ([`super::device_http`]).
+pub const DEVICE_HTTP: &str = "device-http";
 
-/// The capabilities of a host that draws the Apps' menu bar items, and of
-/// one that shows an App full screen.
-pub fn implemented(menu_bar: bool, fullscreen: bool) -> &'static [&'static str] {
-    match (menu_bar, fullscreen) {
-        (true, true) => &[MENU_BAR, FULLSCREEN],
-        (true, false) => &[MENU_BAR],
-        (false, true) => &[FULLSCREEN],
-        (false, false) => &[],
+/// The capabilities of a host that draws the Apps' menu bar items, of one
+/// that shows an App full screen, and of one that lets Apps have a server.
+pub fn implemented(menu_bar: bool, fullscreen: bool, device_http: bool) -> &'static [&'static str] {
+    match (menu_bar, fullscreen, device_http) {
+        (true, true, true) => &[MENU_BAR, FULLSCREEN, DEVICE_HTTP],
+        (true, true, false) => &[MENU_BAR, FULLSCREEN],
+        (true, false, true) => &[MENU_BAR, DEVICE_HTTP],
+        (true, false, false) => &[MENU_BAR],
+        (false, true, true) => &[FULLSCREEN, DEVICE_HTTP],
+        (false, true, false) => &[FULLSCREEN],
+        (false, false, true) => &[DEVICE_HTTP],
+        (false, false, false) => &[],
     }
 }
 
@@ -80,6 +86,22 @@ pub const ACTION_DONE: &str = "hatch.native.menu-bar.actionDone";
 /// How an App enters and leaves full screen.
 pub const FULLSCREEN_ENTER: &str = "hatch.native.fullscreen.enter";
 pub const FULLSCREEN_EXIT: &str = "hatch.native.fullscreen.exit";
+
+/// The calls for an App's server on this device, and the events it hears.
+pub const SERVER_START: &str = "hatch.native.device-http.start";
+pub const SERVER_STOP: &str = "hatch.native.device-http.stop";
+pub const SERVER_STATUS: &str = "hatch.native.device-http.status";
+pub const SERVER_RENEW_LINK: &str = "hatch.native.device-http.renewLink";
+pub const SERVER_RESPOND: &str = "hatch.native.device-http.respond";
+pub const SERVER_CALLS: [&str; 5] = [
+    SERVER_START,
+    SERVER_STOP,
+    SERVER_STATUS,
+    SERVER_RENEW_LINK,
+    SERVER_RESPOND,
+];
+pub const SERVER_REQUEST_EVENT: &str = "hatch.native.device-http.request";
+pub const SERVER_CHANGED_EVENT: &str = "hatch.native.device-http.changed";
 
 pub fn is_catalog_id(id: &str) -> bool {
     IDS.contains(&id)
@@ -145,7 +167,13 @@ impl NativeGrants {
     }
 
     pub fn holds(&self, id: &str) -> bool {
-        self.grants.iter().any(|g| g.capability == id)
+        self.params(id).is_some()
+    }
+
+    /// The params `id` is granted with; `None` without a grant.
+    pub fn params(&self, id: &str) -> Option<&Params> {
+        let grant = self.grants.iter().find(|g| g.capability == id);
+        grant.map(|grant| &grant.params)
     }
 }
 

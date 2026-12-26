@@ -10,7 +10,9 @@
 //! the UI closes them or the engine stops.
 
 mod actions;
+mod serving;
 pub use actions::{ACTION_DEADLINE, ACTION_ENGINES, ACTION_EVENT, ACTION_YIELD};
+pub use serving::{ConsentQuestion, Reachable};
 
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
@@ -21,9 +23,12 @@ use std::time::Instant;
 use tokio::sync::{Notify, watch};
 
 use super::bridge::{
-    AppScope, Bridge, BridgeShell, Navigated, THEME_EVENT, UPDATE_EVENT, VISIBILITY_EVENT,
-    WIDGET_REFRESH_EVENT, WIDGET_UNITS_EVENT, WidgetReport,
+    AppScope, Bridge, BridgeShell, Navigated, ServerCall, THEME_EVENT, UPDATE_EVENT,
+    VISIBILITY_EVENT, WIDGET_REFRESH_EVENT, WIDGET_UNITS_EVENT, WidgetReport, server_access,
+    session_over,
 };
+use super::consent::Answered;
+use super::device_http::net::Places;
 use super::fullscreen::{Entered, Refused};
 use super::ledger::{LIMIT, RunLedger};
 use super::packages::{AppPackages, InUse, InstanceAppSource, Opened, RunningPackage, describe};
@@ -170,6 +175,14 @@ pub trait Runner: Send + Sync + 'static {
     }
     /// The App that is full screen leaves it, if `which` means that one.
     fn leave_fullscreen(&self, _which: Leaves<'_>) {}
+    /// Tells this device's networks, where Apps may have a server on it
+    /// ([`super::device_http`]); `None` where they may not.
+    fn networks(&self) -> Option<Places> {
+        None
+    }
+    /// A server listens now, or the last one closed: until then the app may
+    /// not be put to sleep.
+    fn serves(&self, _serves: bool) {}
     /// Calls `done` once every start and stop asked for before it has
     /// finished: a stopped engine has written back what it saved. A runner
     /// whose stops finish before they return calls it at once.
@@ -190,6 +203,14 @@ pub trait AccountEvents: Send + Sync + 'static {
     fn navigate(&self, session: &str, slug: &str, route: &str);
     /// What a widget session says (`widgets.*`).
     fn widget(&self, session: &str, report: WidgetReport);
+    /// Asks the user of this device whether an App may do something; not
+    /// while another question shows.
+    fn ask(&self, question: ConsentQuestion, answer: Answered);
+    /// The question goes away unanswered, if it still shows: the user left
+    /// the App.
+    fn unask(&self);
+    /// The Apps that have a server now (`servers.changed`).
+    fn servers(&self, servers: &[Reachable]);
 }
 
 /// The signed-in account the sessions run for.
@@ -300,6 +321,8 @@ struct Running {
     /// The actions its App was given and has not answered, by request: a
     /// session that ends answers none.
     waits: HashMap<String, tokio::sync::oneshot::Sender<bool>>,
+    /// An open App that may have a server on this device.
+    serves: Option<serving::Serves>,
 }
 
 /// An open's result, once it has one.
@@ -355,6 +378,7 @@ pub struct AppSessions {
     acted: Notify,
     /// The room for such engines.
     engines: Arc<tokio::sync::Semaphore>,
+    serving: serving::Serving,
     /// [`ACTION_DEADLINE`] and [`ACTION_YIELD`], shorter in tests.
     action_deadline: std::sync::atomic::AtomicU64,
     action_yield: std::sync::atomic::AtomicU64,
@@ -426,7 +450,9 @@ impl AppSessions {
         if account.stays {
             ledger.keep_off_screen();
         }
+        let serving = serving::Serving::new(&account, &runtime, runner.networks());
         let sessions = Arc::new(Self {
+            serving,
             state: Mutex::new(State {
                 offered: account.offered,
                 running: HashMap::new(),
@@ -657,6 +683,11 @@ impl AppSessions {
         if scope.fills_screen() {
             calls.extend([catalog::FULLSCREEN_ENTER, catalog::FULLSCREEN_EXIT]);
         }
+        let mut access = None;
+        if scope.has_server() {
+            calls.extend(catalog::SERVER_CALLS);
+            access = server_access(&live.native_grants);
+        }
         let build = opened.loaded.app.build;
         let session = self.reserve(runs, Runtime::Native, Some(&opened))?;
         let _starting = Starting(self);
@@ -690,6 +721,7 @@ impl AppSessions {
             shell,
             ends,
         );
+        let name = name.unwrap_or_else(|| live.name.clone());
         let mut params = Map::new();
         params.insert("platform".into(), json!(self.account.platform));
         params.insert("packageBuild".into(), json!(build));
@@ -700,8 +732,12 @@ impl AppSessions {
         match purpose {
             Purpose::App { route: at } => {
                 route = at;
+                // What the user allowed before the grant ended is over.
+                self.granted(&live.app_id, server_access(&live.native_grants));
                 if let Some(running) = self.state().running.get_mut(&session) {
                     running.answers = answers;
+                    running.serves =
+                        access.map(|access| self.serving.serves(&live.app_id, &live.name, access));
                 }
             }
             Purpose::Widget { surface, widget } => {
@@ -730,7 +766,7 @@ impl AppSessions {
         let start = NativeStart {
             session: session.clone(),
             nsh_app_id: nsh_app_id(&live.app_id),
-            name: name.unwrap_or(live.name),
+            name,
             loaded: opened.loaded,
             grant,
             calls,
@@ -849,6 +885,7 @@ impl AppSessions {
                 at: None,
                 answers: false,
                 waits: HashMap::new(),
+                serves: None,
             },
         );
         Ok(session)
@@ -961,6 +998,7 @@ impl AppSessions {
                     state.running.remove(id);
                 }
                 drop(guard);
+                self.serving.left();
                 for id in evicted {
                     self.tell_ended(&id, Ended::Evicted);
                 }
@@ -969,8 +1007,9 @@ impl AppSessions {
             }
             (result, _) => result,
         };
-        state.running.remove(session);
+        state.remove(session);
         drop(guard);
+        self.serving.left();
         self.runner.stop(session);
         Err(match result {
             Err(failure) => failure,
@@ -1006,6 +1045,8 @@ impl AppSessions {
     pub fn close(&self, session: &str) {
         let removed = self.state().remove(session);
         if removed.is_some() {
+            self.serving.left();
+            self.tell_servers();
             self.runner.stop(session);
         }
     }
@@ -1046,6 +1087,8 @@ impl AppSessions {
             state.remove(session);
             told
         };
+        self.serving.left();
+        self.tell_servers();
         match told {
             Some(true) => self.tell_ended(session, reason),
             Some(false) => self.runner.stop(session),
@@ -1090,6 +1133,7 @@ impl AppSessions {
     /// opened them stopped.
     pub fn end_all(&self, reason: Ended) {
         self.ended.store(true, Ordering::SeqCst);
+        self.serving.end();
         self.wake.notify_one();
         // Starts under way give up now rather than at their deadline.
         self.ending.notify_waiters();
@@ -1133,6 +1177,7 @@ impl AppSessions {
             self.runner
                 .send(&session, VISIBILITY_EVENT, json!({ "visible": visible }));
         }
+        self.serve_visible(sessions);
         self.wake.notify_one();
     }
 
@@ -1326,6 +1371,13 @@ impl BridgeShell for SessionShell {
         }
     }
 
+    fn server(&self, call: ServerCall, reply: Box<dyn FnOnce(Value) + Send>) {
+        match self.sessions.upgrade() {
+            Some(sessions) => sessions.serve(&self.session, &self.app_id, call, reply),
+            None => reply(session_over()),
+        }
+    }
+
     fn report(&self, report: WidgetReport) {
         self.tell(|sessions| sessions.events.widget(&self.session, report));
     }
@@ -1367,9 +1419,13 @@ impl BridgeShell for SessionShell {
 mod tests {
     mod actions;
     mod fullscreen;
+    mod serving;
 
     use super::*;
+    use crate::apps::device_http::net::Place;
     use crate::test_server::{Reply as Answer, StubInstance};
+    use std::net::Ipv4Addr;
+    use std::sync::atomic::AtomicUsize;
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -1387,9 +1443,18 @@ mod tests {
         /// Which session entered full screen or left it, and what was to
         /// leave.
         full: Mutex<Vec<String>>,
+        /// Whether some server listens, at each change.
+        serves: Mutex<Vec<bool>>,
     }
 
     impl Runner for HeldRunner {
+        fn networks(&self) -> Option<Places> {
+            let here = Place::new(Ipv4Addr::LOCALHOST, Ipv4Addr::BROADCAST);
+            Some(Box::new(move || vec![here]))
+        }
+        fn serves(&self, serves: bool) {
+            self.serves.lock().unwrap().push(serves);
+        }
         fn settle(&self, done: Box<dyn FnOnce() + Send>) {
             if !self.drops_settle.load(Ordering::SeqCst) {
                 done();
@@ -1435,6 +1500,9 @@ mod tests {
         closed: Mutex<Vec<(String, Ended)>>,
         unauthorized: AtomicBool,
         reports: Mutex<Vec<(String, WidgetReport)>>,
+        asks: Mutex<Vec<(ConsentQuestion, Answered)>>,
+        unasked: AtomicUsize,
+        servers: Mutex<Vec<Reachable>>,
     }
 
     impl AccountEvents for Events {
@@ -1452,6 +1520,15 @@ mod tests {
         fn widget(&self, session: &str, report: WidgetReport) {
             let mut reports = self.reports.lock().unwrap();
             reports.push((session.to_owned(), report));
+        }
+        fn ask(&self, question: ConsentQuestion, answer: Answered) {
+            self.asks.lock().unwrap().push((question, answer));
+        }
+        fn unask(&self) {
+            self.unasked.fetch_add(1, Ordering::SeqCst);
+        }
+        fn servers(&self, servers: &[Reachable]) {
+            *self.servers.lock().unwrap() = servers.to_vec();
         }
     }
 
@@ -1504,7 +1581,7 @@ mod tests {
                 storage: dir.path().join("data"),
                 cache: dir.path().join("cache"),
                 platform: "macos".into(),
-                offered: catalog::implemented(true, true),
+                offered: catalog::implemented(true, true, true),
                 stays: false,
             },
             Instances::new("HatchDesktopTest/0"),

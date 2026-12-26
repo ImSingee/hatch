@@ -5,6 +5,7 @@ use super::check::new_key;
 use crate::trust::write_whole;
 use serde_json::{Map, Value, json};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 /// Its name in the account's directory. No App has it: an App id has no dot.
@@ -14,6 +15,9 @@ pub struct Keys {
     path: PathBuf,
     /// `{ "<appId>": { "key": "…", "port": 8421 } }`, once read.
     kept: Mutex<Option<Map<String, Value>>>,
+    /// The account's sessions ended: a sign-out may be moving its directory
+    /// away, and a file written now would be the next account's.
+    ended: AtomicBool,
 }
 
 impl Keys {
@@ -21,7 +25,14 @@ impl Keys {
         Self {
             path,
             kept: Mutex::default(),
+            ended: AtomicBool::default(),
         }
+    }
+
+    pub fn end(&self) {
+        // Also waits for a write under way.
+        let _kept = self.read();
+        self.ended.store(true, Ordering::SeqCst);
     }
 
     fn read(&self) -> MutexGuard<'_, Option<Map<String, Value>>> {
@@ -39,6 +50,9 @@ impl Keys {
     /// a key that was not kept is never given away.
     fn change(&self, app: &str, change: impl FnOnce(&mut Value)) -> Result<(), String> {
         let mut kept = self.read();
+        if self.ended.load(Ordering::SeqCst) {
+            return Err("the account's sessions ended".into());
+        }
         let mut next = kept.clone().unwrap_or_default();
         let mut entry = next.remove(app).unwrap_or_default();
         change(&mut entry);

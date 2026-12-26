@@ -21,6 +21,7 @@ impl<S: Shell> Host<S> {
         catalog::implemented(
             self.menu_bar.get().is_some(),
             hears && self.apps.get().is_some_and(shows),
+            self.serves(state),
         )
     }
 

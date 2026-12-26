@@ -76,6 +76,13 @@ const OPEN: Wish = Wish {
     ..LINK
 };
 
+impl Server {
+    async fn start(self: &Arc<Self>, wish: Wish) -> Result<Value, String> {
+        self.begin(wish)?;
+        self.settled().await
+    }
+}
+
 impl Fixture {
     async fn next(&mut self) -> Heard {
         let heard = tokio::time::timeout(Duration::from_secs(10), self.heard.recv());
