@@ -198,6 +198,29 @@ describe('Desk widgets', () => {
     expect(host.state.view('p1')).toEqual({ kind: 'idle' });
   });
 
+  it('opens a widget anew when it is of another runtime now', async () => {
+    const host = widgetHost();
+    const units = { w: 4, h: 2 };
+    host.state.sync(wanted([WEATHER, units]));
+    await settle();
+    host.state.sync(wanted([{ ...WEATHER, runtime: 'web' }, units]));
+    await drain();
+    expect(host.closes).toEqual(['s1']);
+    expect(host.opens.map(({ runtime }) => runtime)).toEqual(['native', 'web']);
+    expect(host.state.view('p1')).toMatchObject({ sessionId: 's2' });
+
+    // While the open is out: its answer is of the old runtime.
+    const answer = held<AppsOpenResponse>();
+    host.answers.push(answer.promise);
+    host.state.sync(wanted([WEATHER, units]));
+    await drain();
+    host.state.sync(wanted([{ ...WEATHER, runtime: 'web' }, units]));
+    answer.resolve({ sessionId: 's9', presentation: 'embedded' });
+    await drain();
+    expect(host.closes).toEqual(['s1', 's2', 's9']);
+    expect(host.state.view('p1')).toMatchObject({ sessionId: 's3' });
+  });
+
   it('closes the session an open the Desk no longer wants answers with', async () => {
     const host = widgetHost();
     const answer = held<AppsOpenResponse>();

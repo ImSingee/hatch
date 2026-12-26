@@ -305,6 +305,27 @@ describe('the Apps screen and its host', () => {
     expect(state.sessions().a1).toMatchObject({ route: 'beds/2' });
   });
 
+  it("leaves another App's route to it when a stale Show again names its session", async () => {
+    const other = { ...SEEDS, id: 'a2', slug: 'harvest-log' };
+    const { state, openAnswers } = opened(() => [SEEDS, other]);
+    state.open(SEEDS, 'beds/1');
+    await settle();
+    const answer = held<AppsOpenResponse>();
+    const session = { sessionId: 's9', presentation: 'external' } as const;
+    openAnswers.push(answer.promise, Promise.resolve(session));
+    const shown = state.showAgain(SEEDS, 'beds/2');
+    await settle();
+    await state.close(SEEDS);
+    state.open(other, 'today');
+    await settle();
+    answer.resolve(session);
+    await shown;
+    expect(state.sessions().a2).toMatchObject({
+      sessionId: 's9',
+      route: 'today',
+    });
+  });
+
   it('asks the host to show an App again once at a time', async () => {
     const { state, opens, openAnswers } = opened();
     state.open(SEEDS);

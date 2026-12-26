@@ -89,14 +89,16 @@ const REPORT_AGAIN_MS = 10_000;
 
 /** `report`, once for the requests that fail together with one token. A
  * token refused again later is reported again: the host may have kept the
- * session, because the refusal was not the instance's. */
+ * session, because the refusal was not the instance's. Without a token
+ * nothing tells one session from the next, so every refusal is reported:
+ * the page host asks the instance once at a time. */
 function reportTogether(report: (token: string | null) => void) {
   let reported: { token: string | null; at: number } | null = null;
   return (token: string | null) => {
     const now = Date.now();
     if (
-      reported &&
-      reported.token === token &&
+      token !== null &&
+      reported?.token === token &&
       now - reported.at < REPORT_AGAIN_MS
     )
       return;
@@ -161,6 +163,7 @@ function Signed(props: {
     origin: session.origin,
     token: props.token,
     onUnauthenticated: props.expired,
+    wholeUploads: browser !== null,
   });
   // Signed out, or another user or instance: what is still in flight here
   // ends, and nothing more is sent.

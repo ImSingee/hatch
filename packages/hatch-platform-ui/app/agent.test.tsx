@@ -2639,6 +2639,42 @@ test('opens the chat a link names, reading on to the page it is on', async () =>
   expect(app.shows('text:Chat 3')).toBe(true);
 });
 
+for (const failing of ['a later page', 'the list'])
+  test(`opens the chat a link names once ${failing} can be read again`, async () => {
+    const { network } = instance(manyChats(120));
+    let down = true;
+    const list = `POST ${ORIGIN}/api/rpc/hatch.platform.v1.AgentService/ListSessions`;
+    const answer = network![`POST ${ORIGIN}/*`] as (
+      request: StubRequest,
+    ) => StubResponse;
+    const app = await open('./main.tsx', {
+      platform: 'macos',
+      width: 1100,
+      height: 760,
+      network: {
+        [list]: (request: StubRequest) =>
+          down &&
+          (failing === 'the list' || (request.body ?? '').includes('"cursor"'))
+            ? { status: 503, body: { code: 'unavailable' } }
+            : answer(request),
+        ...network,
+      },
+      host: linkHost(),
+      clock: {},
+    });
+    await app.waitFor('text:Agent');
+    await app.host.send('hatch.host.link.open', { path: '/agent/c85' });
+    // Read once more before the search ends.
+    await app.waitUntil(
+      () => listReads(app) > (failing === 'the list' ? 1 : 2),
+    );
+    await app.clock?.runFor(10_000);
+    expect(sessionReads(app, 'c85')).toBe(0);
+    down = false;
+    await app.clock?.runFor(10_000);
+    await app.waitUntil(() => sessionReads(app, 'c85') > 0);
+  });
+
 test('leaves the list showing for a link to a chat on no page', async () => {
   const { network } = instance(manyChats(120));
   const app = await open('./main.tsx', {

@@ -95,6 +95,8 @@ export type InstanceOptions = {
   onUnauthenticated?: (token: string | null) => void;
   /** Defaults to the global `fetch`. */
   fetch?: typeof fetch;
+  /** Sends a file as one body: browsers stream none, or only over HTTP/2. */
+  wholeUploads?: boolean;
 };
 
 export type RunCreated = {
@@ -187,12 +189,14 @@ export class Instance {
   private readonly token: () => string | null;
   private readonly fetcher: typeof fetch;
   private readonly onUnauthenticated?: (token: string | null) => void;
+  private readonly wholeUploads: boolean;
 
   constructor(options: InstanceOptions) {
     this.origin = options.origin;
     this.token = options.token;
     this.fetcher = options.fetch ?? ((input, init) => fetch(input, init));
     this.onUnauthenticated = options.onUnauthenticated;
+    this.wholeUploads = options.wholeUploads ?? false;
   }
 
   /** Requests that have not finished, so `dispose` can end them. */
@@ -1002,9 +1006,10 @@ export class Instance {
       `/api/agent/sessions/${pathId(sessionId)}/attachments/${pathId(attachmentId)}`,
       {
         method: 'PUT',
-        body,
-        // A streamed body (NSH and browsers need it said).
-        ...({ duplex: 'half' } as Record<string, unknown>),
+        ...(this.wholeUploads
+          ? { body: await new Response(body).blob() }
+          : // A streamed body (NSH needs it said).
+            ({ body, duplex: 'half' } as RequestInit)),
         headers: {
           'content-type': file.type || 'application/octet-stream',
           'x-attachment-name': encodeURIComponent(file.name),

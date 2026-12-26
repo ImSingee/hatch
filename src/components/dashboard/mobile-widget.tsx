@@ -82,16 +82,22 @@ export function useReportedState(state: MobileWidgetState) {
   }, [status, refreshable, refreshing]);
 }
 
+/** Calls `onChange` when the web view says that the user's theme changed. For
+ * the whole life of the page, which may not run its widget yet. */
+export function useThemeChange(onChange: () => void) {
+  useEffect(() => {
+    window.addEventListener('hatch:widget-theme', onChange);
+    return () => window.removeEventListener('hatch:widget-theme', onChange);
+  }, [onChange]);
+}
+
 /** Runs a web widget in a frame filling the page. */
 export function MobileWidgetFrame({
   item,
   units: initialUnits,
-  onThemeChange,
 }: {
   item: DashboardItem;
   units: WidgetUnits;
-  /** The user's theme is another now. */
-  onThemeChange: () => void;
 }) {
   const { t } = useI18n();
   const frameRef = useRef<HTMLIFrameElement>(null);
@@ -113,16 +119,13 @@ export function MobileWidgetFrame({
       });
     };
     const onRefresh = () => requestRefresh();
-    const onTheme = () => onThemeChange();
     window.addEventListener('hatch:widget-units', onUnits);
     window.addEventListener('hatch:widget-refresh', onRefresh);
-    window.addEventListener('hatch:widget-theme', onTheme);
     return () => {
       window.removeEventListener('hatch:widget-units', onUnits);
       window.removeEventListener('hatch:widget-refresh', onRefresh);
-      window.removeEventListener('hatch:widget-theme', onTheme);
     };
-  }, [requestRefresh, onThemeChange]);
+  }, [requestRefresh]);
 
   useReportedState({
     status: frame.status,

@@ -87,6 +87,8 @@ export function createWidgets(host: {
   /** Running sessions the host could not attach to the card's view. */
   const unattached = signal<ReadonlySet<string>>(new Set());
   let wanted: ReadonlyMap<string, WantedWidget> = new Map();
+  /** The runtime each placement was last opened with. */
+  const openedAs = new Map<string, DeskWidget['runtime']>();
   let unmatched = NO_UNMATCHED_ENDS;
   /** Events about sessions no placement holds yet, while opens are out. */
   const early = new Map<string, Early>();
@@ -177,6 +179,7 @@ export function createWidgets(host: {
   const open = (placement: string, want: WantedWidget) => {
     if (!hostApps || !supported) return;
     const attempt = ++attempts;
+    openedAs.set(placement, want.widget.runtime);
     sessions.set(opening(untracked(sessions), placement, attempt));
     ended.set(withoutKey(untracked(ended), placement));
     const request = widgetOpenRequest(
@@ -253,6 +256,7 @@ export function createWidgets(host: {
   };
 
   const stop = (placement: string) => {
+    openedAs.delete(placement);
     const next = closeApp(untracked(sessions), placement);
     sessions.set(next.state);
     ended.set(withoutKey(untracked(ended), placement));
@@ -369,7 +373,8 @@ export function createWidgets(host: {
     /**
      * The placements that should run now, at their units: the others
      * stop, those without a session start (a failed or ended one waits
-     * for `retry`), and running ones take new units.
+     * for `retry`), and running ones take new units. One whose App now
+     * brings it for another runtime starts anew.
      */
     sync(next: ReadonlyMap<string, WantedWidget>) {
       if (disposed) return;
@@ -381,6 +386,9 @@ export function createWidgets(host: {
         if (!next.has(placement))
           ended.set(withoutKey(untracked(ended), placement));
       for (const [placement, want] of next) {
+        const runtime = openedAs.get(placement);
+        if (runtime !== undefined && runtime !== want.widget.runtime)
+          stop(placement);
         const session = sessionOf(untracked(sessions), placement);
         if (session === null) {
           if (!Object.hasOwn(untracked(ended), placement))

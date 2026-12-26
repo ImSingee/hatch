@@ -285,13 +285,15 @@ development builds, and all refuse `http://` on a LAN address. Any other
 
 A request of the UI was refused the token (HTTP 401). Payload:
 `{ origin: string; token: string | null }`, the refused pair, posted once for the
-requests that fail together, and again when the token is refused later.
+requests that fail together, and again when the token is refused later. With
+`token: null` it is posted for every refusal: nothing tells one session from the
+next.
 `origin` is the normalized origin (see `session.get`), which may be
 spelled differently from the one the host sent: a host matches the post by
 `token`, the session's own secret, and compares origins only after
 normalizing its own the same way (for example Rust's `url` crate,
 `Url::origin().ascii_serialization()`). With `token: null` the pair names no
-session: the host asks who is signed in now.
+session: the host asks who is signed in now, once at a time.
 
 **Only the instance ends a session.** A 401 alone does not: an App's backend
 may answer Connect's `unauthenticated` for a reason of its own, which the

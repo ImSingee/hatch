@@ -8,7 +8,7 @@ import { expect, open, test } from 'nsh/test';
 
 const ORIGIN = 'https://hatch.example.test';
 
-const page = (address: string, contract = { min: 1, max: 1 }) =>
+const page = (address: string, contract = { min: 1, max: 1 }, network = {}) =>
   open('./dev/web-page.tsx', {
     platform: 'web',
     width: 1100,
@@ -28,6 +28,7 @@ const page = (address: string, contract = { min: 1, max: 1 }) =>
         },
       },
       [`POST ${ORIGIN}/*`]: { status: 404, body: { code: 'not_found' } },
+      ...network,
     },
     host: {
       params: { address: ORIGIN + address },
@@ -60,6 +61,21 @@ test('starts with what the address names, and makes no other section', async () 
   // The browser's cookie says who asks.
   for (const { headers } of app.requests())
     expect(headers.authorization).toBe(undefined);
+});
+
+test('says each time that the session was refused, which has no token to tell it by', async () => {
+  const refused = { status: 401, body: { code: 'unauthenticated' } };
+  const app = await page('/notifications', undefined, {
+    [`POST ${ORIGIN}/*`]: refused,
+    [`GET ${ORIGIN}/*`]: refused,
+  });
+  const reports = () =>
+    app.host.posts().filter(({ name }) => name.endsWith('session.expired'));
+  await app.waitUntil(() => reports().length > 0);
+  await app.wait(500);
+  const before = reports().length;
+  await app.press('text:Desk');
+  await app.waitUntil(() => reports().length > before);
 });
 
 test('leads to the same page of the classic UI when it cannot start', async () => {

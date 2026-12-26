@@ -4,7 +4,11 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { render } from 'vitest-browser-react';
 import type { DashboardItem } from '~server/dashboards';
 import type { MobileWidgetState } from './mobile-widget';
-import { MobileWidgetFrame, unitsFromHash } from './mobile-widget';
+import {
+  MobileWidgetFrame,
+  unitsFromHash,
+  useThemeChange,
+} from './mobile-widget';
 import { WIDGET_CHANNEL } from './widget-frame';
 
 // Reports the units it is given and refreshes until told to finish.
@@ -80,7 +84,6 @@ test('runs one web widget for the web view: its units, refreshes and state go th
         }),
     ),
   );
-  const onThemeChange = vi.fn<() => void>();
   const states = reportedStates();
   const messages = widgetMessages();
   const client = new QueryClient({
@@ -89,11 +92,7 @@ test('runs one web widget for the web view: its units, refreshes and state go th
   await render(
     <MantineProvider>
       <QueryClientProvider client={client}>
-        <MobileWidgetFrame
-          item={ITEM}
-          units={{ w: 4, h: 2 }}
-          onThemeChange={onThemeChange}
-        />
+        <MobileWidgetFrame item={ITEM} units={{ w: 4, h: 2 }} />
       </QueryClientProvider>
     </MantineProvider>,
   );
@@ -107,11 +106,6 @@ test('runs one web widget for the web view: its units, refreshes and state go th
     .toEqual({ t: 'units', w: 4, h: 2 });
   // A listener that comes later reads it too.
   expect(window.hatchWidgetState).toEqual(states.last());
-
-  // The page hears none of the platform's events: it is told of a theme.
-  expect(onThemeChange).not.toHaveBeenCalled();
-  window.dispatchEvent(new CustomEvent('hatch:widget-theme'));
-  expect(onThemeChange).toHaveBeenCalledOnce();
 
   // New units reach the running widget; units off the grid do not.
   window.dispatchEvent(
@@ -148,4 +142,15 @@ test('reads the units the web view opened the page with', () => {
   expect(unitsFromHash('#w=12&h=100')).toEqual({ w: 12, h: 100 });
   for (const hash of ['', 'w=13&h=2', 'w=4', 'w=1.5&h=2', 'w=4&h=0'])
     expect(unitsFromHash(hash)).toBeNull();
+});
+
+test('hears of a changed theme before there is a widget to run', async () => {
+  const onChange = vi.fn<() => void>();
+  function Page() {
+    useThemeChange(onChange);
+    return null;
+  }
+  await render(<Page />);
+  window.dispatchEvent(new CustomEvent('hatch:widget-theme'));
+  expect(onChange).toHaveBeenCalledOnce();
 });

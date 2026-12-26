@@ -27,6 +27,25 @@ function addressOf(path: string, origin: string): string {
   return linkTarget(screenPath(href), origin) ? href : withoutRoute(href);
 }
 
+/** Whether `to` is what looking for the page at `from` cannot end in: a page
+ * of another section, or another chat. */
+function leaves(from: string, to: string, origin: string): boolean {
+  const [was, is] = [from, to].map((url) =>
+    linkTarget(screenPath(url), origin),
+  );
+  const section = (target: typeof was) =>
+    target?.kind === 'app' || target?.kind === 'appDetails'
+      ? 'apps'
+      : target?.kind;
+  if (section(was) !== section(is)) return true;
+  return (
+    was?.kind === 'agent' &&
+    is?.kind === 'agent' &&
+    is.chatId !== undefined &&
+    is.chatId !== was.chatId
+  );
+}
+
 export type PageAddress = {
   /** What the page was opened at. */
   readonly first: string;
@@ -45,6 +64,8 @@ export function pageAddress(origin: string): PageAddress | null {
       /** The browser led here, or the page has just loaded: until what that
        * changed is written. */
       let led = true;
+      /** What it led to is still looked for; the user may leave meanwhile. */
+      let looking = false;
       let ledEnds: ReturnType<typeof setTimeout> | undefined;
       let later: ReturnType<typeof setTimeout> | undefined;
       let queued = false;
@@ -52,7 +73,10 @@ export function pageAddress(origin: string): PageAddress | null {
       const write = () => {
         clearTimeout(later);
         const path = untracked(shown);
-        if (path === undefined) return;
+        if (path === undefined) {
+          looking = led;
+          return;
+        }
         clearTimeout(ledEnds);
         ledEnds = setTimeout(() => {
           led = false;
@@ -67,10 +91,12 @@ export function pageAddress(origin: string): PageAddress | null {
             return;
           }
           writtenAt = Date.now();
+          const corrects = led && !(looking && leaves(from, to, origin));
           UrlScheme.setUrl(to, {
-            history: led || sameScreen ? 'replace' : 'push',
+            history: corrects || sameScreen ? 'replace' : 'push',
           });
         }
+        looking = false;
       };
       /** Once everything a step changes has changed, and before NSH adds the
        * entry of a page pushed with it: both then share that one. */
@@ -85,6 +111,7 @@ export function pageAddress(origin: string): PageAddress | null {
       const leads = () => {
         clearTimeout(ledEnds);
         led = true;
+        looking = false;
       };
       effect(() => {
         shown();

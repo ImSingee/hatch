@@ -113,6 +113,18 @@ it('adds no entry where Back led, even when the page there has another address',
   expect(history()).toEqual(['/apps', '/notifications']);
 });
 
+it('keeps the entry of a page the user left while it was still looked for', async () => {
+  await start('/agent/c31', undefined);
+  await show('/settings');
+  expect(history()).toEqual(['/agent/c31', '/settings']);
+  // Back there, the user picks another chat.
+  page.at = 0;
+  page.moved({ url: page.entries[0] });
+  await show(undefined);
+  await show('/agent/c2');
+  expect(history()).toEqual(['/agent/c31', '/agent/c2']);
+});
+
 it('waits for what an entry names before it corrects it', async () => {
   await start('/agent/c1', '/agent/c1');
   await show('/apps');

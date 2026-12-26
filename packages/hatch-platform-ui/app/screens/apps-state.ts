@@ -294,9 +294,12 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
           answer,
           shown.since,
         );
-        // Another session in its place opened at `to` as well.
+        // Another session in its place opened at `to` as well; a stale
+        // answer's is not this App's to move.
         sessions.set(
-          'error' in answer || answer.sessionId === sessionId
+          'error' in answer ||
+            answer.sessionId === sessionId ||
+            next.state === untracked(sessions)
             ? next.state
             : movedTo(next.state, answer.sessionId, to),
         );

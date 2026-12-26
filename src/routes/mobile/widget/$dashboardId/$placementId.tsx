@@ -6,6 +6,7 @@ import {
   MobileWidgetFrame,
   unitsFromHash,
   useReportedState,
+  useThemeChange,
 } from '~components/dashboard/mobile-widget';
 import type { WidgetUnits } from '~components/dashboard/mobile-widget';
 import { useI18n } from '~i18n';
@@ -55,9 +56,11 @@ function MobileWidget({
 }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
-  const onThemeChange = useCallback(
-    () => void queryClient.invalidateQueries(themeQueries),
-    [queryClient],
+  useThemeChange(
+    useCallback(
+      () => void queryClient.invalidateQueries(themeQueries),
+      [queryClient],
+    ),
   );
   const data = useQuery(dashboardQueryOptions(dashboardId));
   const item = data.data?.widgets.find((entry) => entry.id === placementId);
@@ -71,10 +74,6 @@ function MobileWidget({
   });
   if (!runnable) return null;
   return (
-    <MobileWidgetFrame
-      onThemeChange={onThemeChange}
-      item={runnable}
-      units={units ?? runnable.defaultSize}
-    />
+    <MobileWidgetFrame item={runnable} units={units ?? runnable.defaultSize} />
   );
 }

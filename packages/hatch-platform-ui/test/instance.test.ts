@@ -101,6 +101,34 @@ describe('instance requests', () => {
     await expect(sending).rejects.toMatchObject({ code: 'ambiguous_run' });
   });
 
+  it('sends a file whole from a page, where a request cannot stream', async () => {
+    let body: unknown;
+    const client = new Instance({
+      origin: ORIGIN,
+      token: () => null,
+      wholeUploads: true,
+      fetch: async (_input, init) => {
+        body = init?.body;
+        return Response.json({ attachment: { id: 'f1', name: 'notes.txt' } });
+      },
+    });
+    await client.uploadAttachment('c1', 'a1', {
+      name: 'notes.txt',
+      type: 'text/plain',
+      size: 4,
+      stream: () =>
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(new Uint8Array([104, 105]));
+            controller.enqueue(new Uint8Array([33, 10]));
+            controller.close();
+          },
+        }),
+    });
+    expect(body).toBeInstanceOf(Blob);
+    expect(await (body as Blob).text()).toBe('hi!\n');
+  });
+
   it('gives up a stalled upload, as a failure, after the time its size takes', async () => {
     vi.useFakeTimers();
     try {
