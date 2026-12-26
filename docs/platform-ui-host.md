@@ -461,7 +461,10 @@ component (`nsh run`), NSH renders an empty view.
 ignored. `byUser`, since minor 19, says that the user closed the App: what it
 plays then stops too ([Sound and video](media.md)). The UI leaves it out for
 every other close, as when it starts the App again on another page.
-Closing a session that has ended changes nothing. The UI closes a session
+Closing a session that has ended changes nothing, but for one: when the user
+gives up on an App that is about to start again, the UI closes the session it
+ran before once more, with `byUser`, since the App has no other yet. The UI
+closes a session
 when the user closes the App, when an open it no longer waits for
 answers late (the user closed the App meanwhile), and every session it
 opened when the user signs out or the host switches user. (A switch of

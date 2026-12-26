@@ -14,7 +14,12 @@ import {
   type DataSchema,
   type DataTransport,
 } from './data.js';
-import { callHost, HostCallError } from './native-bridge.js';
+import {
+  BACKGROUND_TASK,
+  callHost,
+  GLANCE_ACTION,
+  HostCallError,
+} from './native-bridge.js';
 
 export { HostCallError } from './native-bridge.js';
 
@@ -200,8 +205,6 @@ export type GlanceAction = {
   source: GlanceActionSource;
 };
 
-const GLANCE_ACTION = 'glance-action';
-
 const GLANCE_SOURCE_CAPABILITIES = {
   widget: 'widget',
   activity: 'live-activity',
@@ -361,8 +364,6 @@ export type BackgroundTask = {
    */
   run: (run: BackgroundTaskRun) => void | Promise<void>;
 };
-
-const BACKGROUND_TASK = 'background-task';
 
 function backgroundTaskRequest(
   value: unknown,

@@ -153,6 +153,11 @@ public final class MediaCenter {
         let appId: String
     }
 
+    private struct Question: Hashable {
+        let owner: Owner
+        let token: String
+    }
+
     /// Where an App's last queue stopped (`status().last`).
     struct Last: Codable, Equatable {
         let itemId: String
@@ -198,8 +203,8 @@ public final class MediaCenter {
     private var engines: [WeakCalls] = []
     private var pictures: [WeakPicture] = []
     private var plays: [Owner: [Int]] = [:]
-    /// Whose grant is being asked for.
-    private var asked: Set<Owner> = []
+    /// The sessions of an App whose grant is being asked for.
+    private var asked: Set<Question> = []
     private var artwork: Task<Void, Never>?
     private var clock: Task<Void, Never>?
 
@@ -367,11 +372,14 @@ public final class MediaCenter {
         artwork = nil
         // One question at a time: its answer serves whichever item the queue
         // is at by then, however often the App moved on.
-        guard let owner = queue?.owner, asked.insert(owner).inserted else { return }
+        guard let question = queue.map({ Question(owner: $0.owner, token: $0.token) }),
+            asked.insert(question).inserted
+        else { return }
+        let owner = question.owner
         Task {
             let grant = await apps.mediaGrant(owner.origin, appId: owner.appId)
-            asked.remove(owner)
-            guard let queue, queue.owner == owner, queue.waits else { return }
+            asked.remove(question)
+            guard let queue, queue.owner == owner, queue.token == question.token, queue.waits else { return }
             guard grant != .gone else { return refuse(owner) }
             self.queue!.waits = false
             let playback = queue.playback

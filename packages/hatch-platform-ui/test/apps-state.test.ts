@@ -300,6 +300,49 @@ describe('the Apps screen and its host', () => {
     expect(userCloses).toEqual(['s8']);
   });
 
+  it('closes for the user an App whose restart they cancel', async () => {
+    const { state, opens, userCloses, closeAnswers } = opened();
+    state.open(SEEDS);
+    await settle();
+    // Reload: the close leaves what plays, and the open waits for a read.
+    const close = held<void>();
+    closeAnswers.push(close.promise);
+    const closing = state.close(SEEDS, false);
+    const latest = held<{ app: AppSummary; route: string }>();
+    state.open(SEEDS, '', () => latest.promise);
+    await state.close(SEEDS);
+    expect(userCloses).toEqual([]);
+    close.resolve();
+    await closing;
+    await settle();
+    expect(userCloses).toEqual(['s1']);
+    latest.resolve({ app: SEEDS, route: '' });
+    await settle();
+    expect(opens).toEqual(['a1']);
+
+    // One that runs again is closed as itself.
+    state.open(SEEDS);
+    await settle();
+    await state.close(SEEDS, false);
+    state.open(SEEDS);
+    await settle();
+    await state.close(SEEDS);
+    expect(userCloses).toEqual(['s1', 's3']);
+  });
+
+  it('closes for the user what they closed before the screen went', async () => {
+    const { state, userCloses, openAnswers } = opened();
+    const answer = held<AppsOpenResponse>();
+    openAnswers.push(answer.promise);
+    state.open(SEEDS);
+    await settle();
+    await state.close(SEEDS);
+    state.dispose();
+    answer.resolve({ sessionId: 's8', presentation: 'external' });
+    await settle();
+    expect(userCloses).toEqual(['s8']);
+  });
+
   it('closes a Show again answer once the user closed the App, even if that close failed', async () => {
     const { state, closes, userCloses, openAnswers, closeAnswers } = opened();
     state.open(SEEDS);

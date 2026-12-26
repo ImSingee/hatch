@@ -18,8 +18,9 @@ final class FakeMediaApps: MediaApps {
     func mediaAccount(_ origin: String) -> MediaAccount? { accounts[origin] }
     func mediaGrant(_ origin: String, appId: String) async -> MediaGrant {
         asked.append(appId)
+        let (gate, grant) = (gate, grants[appId] ?? .held)
         try? await gate?.wait()
-        return grants[appId] ?? .held
+        return grant
     }
     func mediaRefused(_ origin: String, token: String) { refused.append("\(origin) \(token)") }
     func mediaLoads(_ loads: Bool) { self.loads = loads }
@@ -235,6 +236,26 @@ final class MediaCenterTests: XCTestCase {
         XCTAssertEqual(apps.asked, ["podcasts", "radio", "radio"])
     }
 
+    /// What an ended session was told says nothing of the next one.
+    func testTheAnswerToAnEndedSessionIsNotTheNextOnes() async {
+        let late = Gate()
+        apps.gate = late
+        apps.grants["podcasts"] = .gone
+        await play(engine().calls)
+        await waitUntil { self.apps.asked.count == 1 }
+        center.ended(one, accounts: [directory(one, "ada")])
+        apps.accounts[one] = MediaAccount(token: "new", directory: directory(one, "ada"))
+        apps.gate = nil
+        apps.grants["podcasts"] = .held
+        let (app, _) = engine()
+        await play(app)
+        XCTAssertEqual(device.loaded?.token, "new")
+        late.open()
+        for _ in 0..<100 { await Task.yield() }
+        let status = await call(app, "status")
+        XCTAssertNotNil(status["playback"] as? [String: Any])
+    }
+
     func testTheAppHearsEachSecondOnScreenOnlyAndWhereItIsIsSaved() async {
         let (app, heard) = engine()
         await play(app)
@@ -417,7 +438,7 @@ final class MediaCenterTests: XCTestCase {
             switch event["kind"] as! String {
             case "offScreen": app.onScreen = { false }
             case "engineEnded": app.end()
-            case "appClosed": engine(appId, on: origin).calls.userClosed()
+            case "appClosed": engine(appId, on: origin).calls.userCloses()
             case "played": await play(engine(appId, on: origin).calls)
             case "signedOut", "sessionEnded":
                 center.ended(origin, accounts: [directory(origin, account)])

@@ -206,5 +206,6 @@ package of an App that declares `media` names it, and a client gives it to an
 App that holds `media`.
 The client gives neither `network` nor `mediaSession`, so they play files of
 the package only. `media.supportsClips()` reads the grant alone, since a client without
-the player (Windows) still plays clips. `Video` of a file in the package
+the player (Windows) still plays clips. It is false in an engine with no
+window, which gets no `audio`. `Video` of a file in the package
 needs no permission.

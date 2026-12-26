@@ -158,6 +158,35 @@ final class AVMediaDeviceTests: XCTestCase {
         XCTAssertTrue(ranges.contains { $0.hasPrefix("bytes=30000-") }, "\(ranges)")
     }
 
+    /// A server may answer less than the range it was asked for.
+    func testAServerThatSendsRangesInPartsIsAskedForTheRest() async {
+        let file = MediaServer.silence(seconds: 4)
+        server.answer = { request in
+            var answer = MediaServer.ranged(file, request)
+            let start = Int(request.headers["range"]!.dropFirst("bytes=".count).split(separator: "-")[0])!
+            answer.body = Data(answer.body.prefix(20_000))
+            answer.headers["content-range"] = "bytes \(start)-\(start + answer.body.count - 1)/\(file.count)"
+            return answer
+        }
+        await play("/a.wav")
+        await waitFor("ended") { abs(($0["seconds"] as? Double ?? 0) - 4) < 0.1 }
+        let ranges = server.requests.compactMap { $0.headers["range"] }
+        XCTAssertTrue(ranges.contains { $0.hasPrefix("bytes=20000-") }, "\(ranges)")
+        XCTAssertEqual(states.compactMap { $0["error"] as? String }, [])
+    }
+
+    /// The system may pause it in its last moment, which is not its end.
+    func testAPauseByTheSystemJustBeforeTheEnd() async {
+        serve(MediaServer.silence(seconds: 3))
+        await play("/a.wav")
+        await call("setRate", ["rate": 0.5])
+        await waitFor("playing") { ($0["seconds"] as? Double ?? 0) > 2.6 }
+        device.player.pause()
+        await waitFor("paused")
+        await call("resume")
+        await waitFor("ended")
+    }
+
     /// Without ranges a retry gets the same beginning again, which is no
     /// reason to try once more.
     func testAServerWithoutRangesThatKeepsBreakingOffIsGivenUp() async {

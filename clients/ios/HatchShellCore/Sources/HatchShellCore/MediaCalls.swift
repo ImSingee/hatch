@@ -44,9 +44,11 @@ public final class MediaCalls: NativeCapabilityHandler {
     /// The engine ended: what it plays goes on.
     public func end() { owner = nil }
 
-    /// The user closed the App.
-    public func userClosed() {
-        if case .app = surface, let owner { center.stop(owner) }
+    /// Ends what the App plays, as the user closes it: also once this engine
+    /// ended.
+    public var userCloses: @MainActor () -> Void {
+        guard case .app = surface, let owner else { return {} }
+        return { [center] in center.stop(owner) }
     }
 
     /// Shows the App's video in `picture`.

@@ -188,13 +188,25 @@ public final class AVMediaDevice: MediaDevice {
         case .paused:
             // At its end, on a failure and before it is ready `AVPlayer`
             // stands still by itself, and says so in another way.
-            guard plays, start == nil, item.status == .readyToPlay, item.error == nil,
-                item.duration.seconds.isNaN || item.currentTime().seconds < item.duration.seconds - 0.5
-            else { return }
-            plays = false
-            report(.paused)
+            guard plays, start == nil, item.status == .readyToPlay, item.error == nil else { return }
+            guard item.currentTime().seconds >= item.duration.seconds - 0.5 else { return paused() }
+            // Its end, or a pause just before it: the end is told at once.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.plays, self.player.currentItem === item,
+                        self.player.timeControlStatus == .paused
+                    else { return }
+                    self.paused()
+                }
+            }
         @unknown default: break
         }
+    }
+
+    /// The system paused it.
+    private func paused() {
+        plays = false
+        report(.paused)
     }
 
     /// A request failed for good. What came before still plays; an item that
@@ -222,8 +234,9 @@ public final class AVMediaDevice: MediaDevice {
         #if os(iOS)
             if (item.error as? AVError)?.code == .mediaServicesWereReset { own = .failed }
         #endif
-        unload()
+        // Told while it has the item: where it stopped is read from it.
         report(.failed(why?.failure ?? own, tokenRefused: why?.tokenRefused ?? false))
+        if item === player.currentItem { unload() }
     }
 
     // MARK: - The audio session

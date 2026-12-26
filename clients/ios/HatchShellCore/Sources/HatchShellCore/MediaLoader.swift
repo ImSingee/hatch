@@ -31,6 +31,17 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         var skip: Int64 = 0
         /// No answer once already since the last byte.
         var retried = false
+        /// Of the answer under way: whether it brought a byte, and how long
+        /// it says the file is.
+        var came = false
+        var length: Int64?
+
+        /// The answer ended before what was asked for: a server may send a
+        /// part of a range.
+        var isShort: Bool {
+            guard let length else { return false }
+            return offset < min(length, end.map { $0 + 1 } ?? length)
+        }
     }
 
     private let first: MediaRequest
@@ -106,6 +117,9 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     }
 
     private func start(_ read: Read) {
+        var read = read
+        read.came = false
+        read.length = nil
         var request = URLRequest(url: read.request.url)
         request.setValue("bytes=\(read.offset)-\(read.end.map(String.init) ?? "")", forHTTPHeaderField: "range")
         // A compressed answer has other bytes than the ranges count.
@@ -163,6 +177,8 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
                     return fail(id, .failed)
                 }
                 length = range.length ?? -1
+                read.length = range.length
+                reads[id] = read
             } else {
                 read.skip = read.offset
                 reads[id] = read
@@ -207,6 +223,7 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         // beginning again, and would be asked for ever.
         if !data.isEmpty {
             read.retried = false
+            read.came = true
             last = nil
         }
         reads[id] = read
@@ -217,13 +234,14 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         let id = task.taskIdentifier
         guard var read = reads[id] else { return }
-        guard error != nil else { return finish(id) }
+        guard error != nil || read.isShort else { return finish(id) }
         guard !read.retried else { return fail(id, .network) }
         // Once more, from the first byte it has not.
-        read.retried = true
         read.request = first
         read.skip = 0
         reads[id] = nil
+        if error == nil, read.came { return start(read) }
+        read.retried = true
         let loading = read.loading
         queue.asyncAfter(deadline: .now() + retryAfter) { [weak self] in
             guard let self, !closed, !loading.isCancelled, !loading.isFinished else { return }

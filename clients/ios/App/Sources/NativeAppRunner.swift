@@ -232,7 +232,7 @@ final class NativeAppRunner: ShownRunner {
     }
 
     /// Whatever else ends the App, its sound goes on.
-    func userCloses() { media?.userClosed() }
+    var userCloses: @MainActor () -> Void { media?.userCloses ?? {} }
 
     func theme(_ theme: Any) {
         engine.send(HostEvents.theme, ["theme": theme])

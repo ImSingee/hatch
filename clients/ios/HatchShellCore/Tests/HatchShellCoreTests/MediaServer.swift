@@ -25,7 +25,11 @@ final class MediaServer: @unchecked Sendable {
     private let queue = DispatchQueue(label: "media-server")
     private var connections: [NWConnection] = []
     private var _requests: [Request] = []
-    var answer: (Request) -> Answer = { _ in Answer(status: 404) }
+    private var _answer: (Request) -> Answer = { _ in Answer(status: 404) }
+    var answer: (Request) -> Answer {
+        get { queue.sync { _answer } }
+        set { queue.sync { _answer = newValue } }
+    }
 
     init() throws {
         let parameters = NWParameters.tcp
@@ -79,7 +83,7 @@ final class MediaServer: @unchecked Sendable {
             }
             let request = Request(path: String(lines[0].split(separator: " ")[1]), headers: headers)
             _requests.append(request)
-            send(answer(request), on: connection)
+            send(_answer(request), on: connection)
         }
     }
 

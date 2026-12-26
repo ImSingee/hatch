@@ -21,6 +21,7 @@ const playing = {
 async function start(
   support: { offered: string[]; granted: string[] },
   answer: (call: Call) => unknown = () => ({ ok: true, state: playing }),
+  params: Record<string, unknown> = {},
 ) {
   const calls: Call[] = [];
   const listeners = new Map<string, (payload: unknown) => void>();
@@ -38,7 +39,7 @@ async function start(
     Sound: class {},
     Video: 'video',
     host: {
-      params: {},
+      params,
       call: async (name: string, args: unknown) => {
         const call = { name, args };
         if (name === 'hatch.native.supports')
@@ -162,5 +163,19 @@ describe('media', () => {
       code: 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM',
     });
     expect(calls).toEqual([]);
+  });
+
+  it('plays no clips in an engine with no window', async () => {
+    for (const [surface, plays] of [
+      ['background-task', false],
+      ['glance-action', false],
+      ['widget:now', true],
+    ] as const) {
+      const { media } = await start(held, undefined, { surface });
+      expect({ surface, plays: await media.supportsClips() }).toEqual({
+        surface,
+        plays,
+      });
+    }
   });
 });
