@@ -42,7 +42,6 @@ describe('Hatch deep links', () => {
       'hatch://app/a%2Fb',
       'hatch://app//sales',
       'hatch://app/sa les',
-      'hatch://expo-development-client/?url=x',
       'hatch://agent?instance=http://localhost:3000',
       'hatch://agent?instance=https://hatch.example/path',
       'hatch://agent?instance=https://u:p@hatch.example',

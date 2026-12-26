@@ -51,14 +51,7 @@ public enum HatchLinks {
     public static func parse(_ value: String, allowLoopbackHTTP: Bool = false) -> HatchLink? {
         guard value.utf16.count <= maxLength, !hasForbidden(value), isLink(value) else { return nil }
         var rest = String(value.dropFirst("hatch:".count))
-        let slashes = rest.hasPrefix("//")
-        if slashes { rest.removeFirst(2) }
-        // The Expo development client opens its own links.
-        let lower = rest.lowercased()
-        if slashes, lower.hasPrefix("expo-development-client") {
-            let after = lower.dropFirst("expo-development-client".count)
-            if after.isEmpty || ["/", "?", "#"].contains(after.first!) { return nil }
-        }
+        if rest.hasPrefix("//") { rest.removeFirst(2) }
         var fragment: String?
         if let hash = rest.firstIndex(of: "#") {
             fragment = String(rest[rest.index(after: hash)...])
