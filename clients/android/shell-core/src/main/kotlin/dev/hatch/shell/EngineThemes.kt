@@ -82,16 +82,16 @@ class EngineThemes(
     private val ownRead: (NativeTheme) -> Unit,
     /** The theme of an App changed. */
     private val appChanged: (appId: String, NativeTheme) -> Unit,
-    /** What the bars lie on, and what shows until something is drawn. */
-    private val groundRead: (ThemeGround) -> Unit,
+    /** What the status bar lies on, and what shows until something is drawn; and what the navigation bar lies on. */
+    private val groundRead: (ThemeGround, below: ThemeGround) -> Unit,
 ) {
     /** What is known of one theme. */
     private class Entry {
         var theme: NativeTheme? = null
 
-        /** The read [theme] came from, and how many began. */
+        /** The read [theme] came from, and the newest one, by their numbers. */
         var kept = 0
-        var reads = 0
+        var newest = 0
 
         /** The newest read, and how many are under way. */
         var read: Job? = null
@@ -100,6 +100,9 @@ class EngineThemes(
 
     /** By App id; null for the user's own. */
     private val entries = mutableMapOf<String?, Entry>()
+
+    /** How many reads began: a higher number is a later one, whatever it reads. */
+    private var reads = 0
 
     /** The App that has the whole screen, as the platform UI says. */
     private var shown: String? = null
@@ -147,10 +150,10 @@ class EngineThemes(
         if (appId != null && current(appId) == null) startsApp(appId)
     }
 
-    /** Reads the platform UI's theme and those of [apps]. The platform UI hears of its own even if it is the same ([always]): it asked. */
+    /** Reads the platform UI's theme, and after it those of [apps] and of the App that shows. The platform UI hears of its own even if it is the same ([always]): it asked. */
     fun refresh(apps: Set<String>, always: Boolean) {
         read(own, always)
-        for (app in apps) if (app != own) read(app)
+        for (app in apps + setOfNotNull(shown)) if (app != own) read(app)
     }
 
     fun stop() {
@@ -169,9 +172,10 @@ class EngineThemes(
         if (stopped) return
         val token = token() ?: return
         val entry = entry(appId)
-        entry.reads += 1
+        reads += 1
+        val read = reads
+        entry.newest = read
         entry.underWay += 1
-        val read = entry.reads
         val previous = entry.read
         entry.read =
             scope.launch(CallScope.none) {
@@ -181,6 +185,7 @@ class EngineThemes(
                     previous?.join()
                 } else if (!stopped && this@EngineThemes.token() == token && read > entry.kept) {
                     entry.kept = read
+                    if (appId == own && entry.theme.let { it != null && it != fetched }) forgetApps(before = read)
                     keep(appId, fetched, always)
                 }
             }
@@ -195,13 +200,34 @@ class EngineThemes(
         if (appId != null && changed) appChanged(appId, theme)
     }
 
-    /** Tells what the bars lie on now, if a theme says. */
+    /**
+     * The user has another theme, and so has each App they gave none: what
+     * was read of the Apps before is not what they start in now. The one that
+     * shows is read again, as is one that is being read.
+     */
+    private fun forgetApps(before: Int) {
+        val old = entries.filter { (appId, entry) -> appId != own && entry.newest < before }
+        val stay = (entries.keys - old.keys + own).mapNotNull(::file)
+        directory?.let { File(it, DIRECTORY).listFiles() }?.forEach { if (it !in stay) it.delete() }
+        for ((appId, entry) in old) {
+            entry.theme = null
+            entry.kept = before
+            if (entry.underWay > 0 || appId == shown) read(appId) else entry.read = null
+        }
+    }
+
+    /**
+     * Tells what the bars lie on now, if a theme says. An App has the screen
+     * only down to the platform UI's bottom bar: wherever that has no such
+     * bar, it has its sections beside the App, and tells of none.
+     */
     internal fun tellGround() {
-        (shown?.let(::current) ?: current(own))?.let { groundRead(it.ground) }
+        val whole = current(own)
+        (shown?.let(::current) ?: whole)?.let { groundRead(it.ground, whole?.ground ?: ThemeGround.BUILT_IN) }
     }
 
     private fun file(appId: String?): File? =
-        if (appId == null || directory == null || !AppScope.isAppId(appId)) null else File(directory, ".themes/$appId.json")
+        if (appId == null || directory == null || !AppScope.isAppId(appId)) null else File(directory, "$DIRECTORY/$appId.json")
 
     private fun save(appId: String?, theme: NativeTheme) {
         val file = file(appId) ?: return
@@ -212,5 +238,9 @@ class EngineThemes(
             next.writeText(theme.answer)
             next.renameTo(file)
         }
+    }
+
+    private companion object {
+        const val DIRECTORY = ".themes"
     }
 }

@@ -65,9 +65,9 @@ public final class EngineThemes {
     /// What is known of one theme.
     private struct Entry {
         var theme: NativeTheme?
-        /// The read `theme` came from, and how many began.
+        /// The read `theme` came from, and the newest one, by their numbers.
         var kept = 0
-        var reads = 0
+        var newest = 0
         /// The newest read, and how many are under way.
         var read: Task<Void, Never>?
         var underWay = 0
@@ -82,6 +82,9 @@ public final class EngineThemes {
     private let directory: URL?
     /// By App id; nil for the user's own.
     private var entries: [String?: Entry] = [:]
+    /// How many reads began: a higher number is a later one, whatever it
+    /// reads.
+    private var reads = 0
     /// The App that has the whole screen, as the platform UI says.
     private var shown: String?
     private var stopped = false
@@ -145,11 +148,12 @@ public final class EngineThemes {
         if let appId, current(appId) == nil { startsApp(appId) }
     }
 
-    /// Reads the platform UI's theme and those of `apps`. The platform UI
-    /// hears of its own even if it is the same (`always`): it asked.
+    /// Reads the platform UI's theme, and after it those of `apps` and of the
+    /// App that shows. The platform UI hears of its own even if it is the
+    /// same (`always`): it asked.
     func refresh(_ apps: Set<String>, always: Bool) {
         read(own, always: always)
-        for app in apps where app != own { read(app) }
+        for app in apps.union([shown].compactMap(\.self)) where app != own { read(app) }
     }
 
     func stop() {
@@ -163,9 +167,10 @@ public final class EngineThemes {
     private func read(_ whose: String?, always: Bool = false) {
         guard !stopped, let token = token() else { return }
         var entry = entries[whose] ?? Entry()
-        entry.reads += 1
+        reads += 1
+        entry.newest = reads
         entry.underWay += 1
-        let (read, previous) = (entry.reads, entry.read)
+        let (read, previous) = (reads, entry.read)
         entry.read = Task { [weak self, client, origin] in
             let fetched = await client.theme(origin, token: token, app: whose)
             self?.ended(whose, read, fetched, token: token, always: always)
@@ -182,9 +187,29 @@ public final class EngineThemes {
         entries[whose]?.theme = fetched
         let changed = had != fetched
         if changed { keep(whose, fetched) }
+        if changed, whose == own, had != nil { forgetApps(before: read) }
         if whose == own || whose == shown { tellGround() }
         if whose == own, changed || always { ownRead(fetched) }
         if changed, let whose { appChanged(whose, fetched) }
+    }
+
+    /// The user has another theme, and so has each App they gave none: what
+    /// was read of the Apps before is not what they start in now. The one
+    /// that shows is read again, as is one that is being read.
+    private func forgetApps(before read: Int) {
+        let old = entries.filter { $0.key != own && $0.value.newest < read }
+        let stay = Set(entries.keys.filter { old[$0] == nil } + [own])
+        if let kept = directory?.appendingPathComponent(Self.folder) {
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: kept.path)) ?? []
+            where !stay.contains((name as NSString).deletingPathExtension) {
+                try? FileManager.default.removeItem(at: kept.appendingPathComponent(name))
+            }
+        }
+        for (whose, entry) in old {
+            entries[whose]?.theme = nil
+            entries[whose]?.kept = read
+            if entry.underWay > 0 || whose == shown { self.read(whose) } else { entries[whose]?.read = nil }
+        }
     }
 
     /// Tells what the status bar lies on now, if a theme says.
@@ -192,9 +217,11 @@ public final class EngineThemes {
         if let theme = shown.flatMap(current) ?? current(own) { groundRead(theme.ground) }
     }
 
+    private static let folder = ".themes"
+
     private func file(_ whose: String?) -> URL? {
         guard let whose, AppScope.isAppId(whose) else { return nil }
-        return directory?.appendingPathComponent(".themes/\(whose).json")
+        return directory?.appendingPathComponent("\(Self.folder)/\(whose).json")
     }
 
     private func keep(_ whose: String?, _ theme: NativeTheme) {

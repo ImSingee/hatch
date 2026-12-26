@@ -16,6 +16,12 @@ final class EngineThemesTests: XCTestCase {
         private var asked: [String] = []
         /// Holds each answer until the test opens it.
         var gate: Gate?
+        /// The App whose next answer is held.
+        private var heldApp: String?
+        private let holding = Gate()
+
+        func hold(_ app: String) { lock.withLock { heldApp = app } }
+        func release() { holding.open() }
 
         subscript(app: String) -> String? {
             get { lock.withLock { backgrounds[app] } }
@@ -27,9 +33,15 @@ final class EngineThemesTests: XCTestCase {
             let address = URLComponents(url: request.url, resolvingAgainstBaseURL: false)
             guard address?.path == "/api/theme/native" else { return json(200, [:]) }
             let app = address?.queryItems?.first { $0.name == "app" }?.value ?? ""
-            lock.withLock { asked.append(app) }
+            let (background, held) = lock.withLock {
+                asked.append(app)
+                let held = app == heldApp ? holding : nil
+                heldApp = app == heldApp ? nil : heldApp
+                return (backgrounds[app], held)
+            }
             try await gate?.wait()
-            guard let background = self[app] else { return json(503, [:]) }
+            try await held?.wait()
+            guard let background else { return json(503, [:]) }
             return json(
                 200,
                 [
@@ -171,6 +183,30 @@ final class EngineThemesTests: XCTestCase {
         try await until { [self] in services.grounds.last == ThemeGround(background: "#101418", isDark: true) }
         _ = try await engine.answer(.themeShown, ["appId": NSNull()])
         XCTAssertEqual(services.grounds.last, .builtIn)
+    }
+
+    /// Most Apps follow the user's theme: what was read of them before is not
+    /// what they start in after it changed.
+    func testAnAppThatDidNotRunStartsInTheUsersNewTheme() async throws {
+        for app in ["", "a1", "a2", "a3"] { served[app] = "#fdf6e3" }
+        let first = engine()
+        _ = await first.themes?.theme(of: "a1")
+        _ = await first.themes?.theme(of: "a2")
+        _ = try await first.answer(.themeShown, ["appId": "a2"])
+        // One that starts meanwhile: its read is of before, and ends after.
+        served.hold("a3")
+        first.themes?.startsApp("a3")
+        try await until { [self] in served.reads.last == "a3" }
+        for app in ["", "a1", "a2", "a3"] { served[app] = "#101418" }
+        _ = try await first.answer(.themeChanged, nil)
+        let dark = ThemeGround(background: "#101418", isDark: true)
+        try await until { [self] in services.grounds.last == dark && first.themes?.current("a2")?.key == "#101418" }
+        served.release()
+        try await until { first.themes?.current("a3")?.key == "#101418" }
+        let started = await first.themes?.theme(of: "a1")
+        XCTAssertEqual(started?.key, "#101418")
+        first.stop()
+        XCTAssertEqual(engine().themes?.current("a1")?.key, "#101418")
     }
 
     /// The next start draws an App in its theme at once. A sign-out takes it,

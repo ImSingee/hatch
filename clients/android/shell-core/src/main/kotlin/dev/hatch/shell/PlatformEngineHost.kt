@@ -43,10 +43,11 @@ interface ShellServices {
     val language: String?
 
     /**
-     * What the system's bars lie on, and what shows until the engine draws:
-     * the theme of the App that has the whole screen, else the user's own.
+     * What the status bar lies on, and what shows until the engine draws: the
+     * theme of the App that has the screen, else the user's own. [below] is
+     * what the navigation bar lies on.
      */
-    fun groundRead(ground: ThemeGround)
+    fun groundRead(ground: ThemeGround, below: ThemeGround)
 
     /**
      * The App sessions of [origin] ended and its account signs out: what its

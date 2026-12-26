@@ -147,8 +147,36 @@ class EngineThemesTest {
         engine.answer(HostCall.ThemeShown, mapOf("appId" to "a1"))
         runCurrent()
         assertEquals(ThemeGround(0x101418, isDark = true), services.grounds.last())
+        // The platform UI's own bar is under the App, and the navigation bar on it.
+        assertEquals(ThemeGround.BUILT_IN, services.below.last())
         engine.answer(HostCall.ThemeShown, mapOf("appId" to null))
         assertEquals(ThemeGround.BUILT_IN, services.grounds.last())
+    }
+
+    /** Most Apps follow the user's theme: what was read of them before is not what they start in after it changed. */
+    @Test
+    fun anAppThatDidNotRunStartsInTheUsersNewTheme() = runTest {
+        for (app in listOf("", "a1", "a2", "a3")) served[app] = "#fdf6e3"
+        val engine = engine()
+        engine.themes?.theme("a1")
+        engine.themes?.theme("a2")
+        engine.answer(HostCall.ThemeShown, mapOf("appId" to "a2"))
+        // One that starts meanwhile: its read is of before, and ends after.
+        val gate = CompletableDeferred<Unit>()
+        http.hold = { if ("app=a3" in it.url && !gate.isCompleted) gate.await() }
+        engine.themes?.startsApp("a3")
+        runCurrent()
+        for (app in listOf("", "a1", "a2", "a3")) served[app] = "#101418"
+        engine.answer(HostCall.ThemeChanged, null)
+        runCurrent()
+        assertEquals(ThemeGround(0x101418, isDark = true), services.grounds.last())
+        assertEquals("#101418", engine.themes?.current("a2")?.key)
+        gate.complete(Unit)
+        runCurrent()
+        assertEquals("#101418", engine.themes?.current("a3")?.key)
+        assertEquals("#101418", engine.themes?.theme("a1")?.key)
+        engine.stop()
+        assertEquals("#101418", engine().themes?.current("a1")?.key)
     }
 
     /** The next start draws an App in its theme at once. A sign-out takes it, and no read that ends later brings it back. */
@@ -193,6 +221,7 @@ class EngineThemesTest {
         val first = engine(links)
         runCurrent()
         assertEquals(listOf(true), services.grounds.map { it.isDark })
+        assertEquals(listOf(true), services.below.map { it.isDark })
         assertEquals(listOf("a1"), reads)
         first.stop()
         // The next launch is dark before anything answered.

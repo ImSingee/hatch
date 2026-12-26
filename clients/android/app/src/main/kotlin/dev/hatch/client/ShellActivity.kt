@@ -203,15 +203,16 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
     }
 
     /**
-     * The system's bars lie on what the app draws, an App's own when it has
-     * the whole screen: they go by its theme, not by the device's
-     * appearance. Its background shows until something is drawn.
+     * The system's bars lie on what the app draws, so they go by its theme,
+     * not by the device's appearance: the status bar on [ground], an App's
+     * own when it has the screen, the navigation bar on [below]. [ground]
+     * shows until something is drawn.
      */
-    fun show(ground: ThemeGround) {
+    fun show(ground: ThemeGround, below: ThemeGround) {
         root.setBackgroundColor(ground.argb)
         WindowCompat.getInsetsController(window, root).apply {
             isAppearanceLightStatusBars = !ground.isDark
-            isAppearanceLightNavigationBars = !ground.isDark
+            isAppearanceLightNavigationBars = !below.isDark
         }
     }
 

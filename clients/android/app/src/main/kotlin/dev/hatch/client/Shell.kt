@@ -540,7 +540,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         engine?.stop(keepSignIn)
         engine = null
         // The next engine lies on the built-in theme until it read one.
-        screen?.show(ThemeGround.BUILT_IN)
+        screen?.show(ThemeGround.BUILT_IN, ThemeGround.BUILT_IN)
     }
 
     private fun run(role: Role, screen: ShellActivity, choice: PlatformUiChoice) {
@@ -757,8 +757,8 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         HostText.language = language
     }
 
-    override fun groundRead(ground: ThemeGround) {
-        screen?.show(ground)
+    override fun groundRead(ground: ThemeGround, below: ThemeGround) {
+        screen?.show(ground, below)
     }
 
     override suspend fun appsSignedOut(origin: String) {

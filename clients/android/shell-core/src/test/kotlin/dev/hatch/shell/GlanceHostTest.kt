@@ -180,6 +180,15 @@ class GlanceHostTest {
         next.loaded()
         assertEquals("#FDF6E3", assertIs<GlanceWidgetView.Shown>(next.views.value[7]).surface?.card)
 
+        // One that cannot be read once keeps the theme of the activity that stays up.
+        instance.appThemes["notes"] = surface("#22242C")
+        host.sync(ORIGIN)
+        assertEquals("#22242C", system.surfaces["01B"]?.card)
+        instance.failures["grants notes"] = PlatformException("internal", message = "broken")
+        assertEquals(GlanceSync.Incomplete, host.sync(ORIGIN))
+        assertEquals("#22242C", system.surfaces["01B"]?.card)
+        instance.failures.clear()
+
         instance.appThemes.clear()
         host.sync(ORIGIN)
         assertEquals("#FFFFFF", card())

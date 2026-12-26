@@ -79,9 +79,11 @@ class PlatformEngineHostTest {
             get() = languages.lastOrNull()
 
         val grounds = mutableListOf<ThemeGround>()
+        val below = mutableListOf<ThemeGround>()
 
-        override fun groundRead(ground: ThemeGround) {
+        override fun groundRead(ground: ThemeGround, below: ThemeGround) {
             grounds.add(ground)
+            this.below.add(below)
         }
 
         override var push: PushProvider? = null

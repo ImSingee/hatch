@@ -432,6 +432,8 @@ class GlanceHost(
             }
             val drawn =
                 line.state?.placements?.values.orEmpty().mapTo(mutableSetOf()) { it.appId } +
+                    // Those of an App that did not answer stay up.
+                    line.state?.notifications?.values.orEmpty().map { it.appId } +
                     found.filterValues { (it as? Found.Known)?.activities?.isNotEmpty() == true }.keys
             if (drawn.isNotEmpty() && !stopped) {
                 try {
