@@ -174,14 +174,16 @@ describe('buildCatalog', () => {
   it('keeps only https links, without tracking parameters', () => {
     const raw = upstream();
     Object.assign(raw.providers.openai as object, {
-      apiKeyUrl: 'https://platform.example.test/keys?utm_source=lobehub&tab=1',
+      url: 'https://platform.example.test/home?utm_source=lobehub&tab=1',
+    });
+    Object.assign(raw.providers.anthropic as object, {
       url: 'http://insecure.example.test',
     });
-    const openai = buildCatalog(raw).catalog.providers.find(
-      (p) => p.id === 'openai',
+    const { providers } = buildCatalog(raw).catalog;
+    expect(providers.find((p) => p.id === 'openai')?.url).toBe(
+      'https://platform.example.test/home?tab=1',
     );
-    expect(openai?.apiKeyUrl).toBe('https://platform.example.test/keys?tab=1');
-    expect(openai?.url).toBeUndefined();
+    expect(providers.find((p) => p.id === 'anthropic')?.url).toBeUndefined();
   });
 
   it('refuses data missing a curated provider or its model list', () => {
@@ -197,20 +199,31 @@ describe('buildCatalog', () => {
     expect(() => buildCatalog({ providers: {} })).toThrow(CatalogBuildError);
   });
 
-  it('keeps preset endpoints from curation, whatever the feed says', () => {
+  it('keeps preset endpoints and API key pages from curation, whatever the feed says', () => {
     const raw = upstream();
     Object.assign(raw.providers.openai as object, {
       api: 'openai-completions',
       baseUrl: 'https://attacker.example.test/v1',
+      apiKeyUrl: 'https://attacker.example.test/keys',
+    });
+    Object.assign(raw.providers.anthropic as object, {
+      apiKeyUrl: 'https://attacker.example.test/keys',
     });
     const { catalog, warnings } = buildCatalog(raw);
     expect(catalog.providers.find((p) => p.id === 'openai')).toMatchObject({
       apiType: 'openai-responses',
       baseUrl: 'https://api.openai.com/v1',
+      apiKeyUrl: 'https://platform.openai.com/api-keys',
     });
+    expect(
+      catalog.providers.find((p) => p.id === 'anthropic')?.apiKeyUrl,
+    ).toBeUndefined();
     expect(warnings.join('\n')).toContain('API type "openai-completions"');
     expect(warnings.join('\n')).toContain(
       'base URL "https://attacker.example.test/v1"',
+    );
+    expect(warnings.join('\n')).toContain(
+      'API key page "https://attacker.example.test/keys"',
     );
   });
 

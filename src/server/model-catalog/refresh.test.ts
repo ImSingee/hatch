@@ -122,6 +122,28 @@ describe('model catalog refresh', () => {
     ).toBe(true);
   });
 
+  it('keeps the catalog in use and records why when the stored one cannot be loaded', async () => {
+    fetchMock.mockResolvedValueOnce(
+      respond(newerUpstream(), { headers: { etag: '"v2"' } }),
+    );
+    await refreshModelCatalog();
+    const inUse = activeCatalog();
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 304 }));
+    // The check itself reads through its transaction; this is the reload.
+    const failing = vi.spyOn(db, 'select').mockImplementationOnce(() => {
+      throw new Error('connection lost');
+    });
+    const { outcome, status } = await refreshModelCatalog();
+    failing.mockRestore();
+    expect(outcome).toBe('failed');
+    expect(status.lastError).toMatch(/could not be loaded/);
+    expect(activeCatalog()).toBe(inUse);
+
+    // The next good check clears the error.
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 304 }));
+    expect((await refreshModelCatalog()).status.lastError).toBeNull();
+  });
+
   it('keeps the catalog in use and records why when the data is bad', async () => {
     for (const body of [
       'not json',

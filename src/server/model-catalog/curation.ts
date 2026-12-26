@@ -15,6 +15,8 @@ export type CuratedProvider = {
    * still point anywhere.
    */
   baseUrl: string;
+  /** Where "Get API key" leads, pinned for the same reason. */
+  apiKeyUrl?: string;
   apiType: CatalogProvider['apiType'];
   featured?: boolean;
   /** Model ids enabled by default, best first. Must exist in the catalog. */
@@ -39,6 +41,7 @@ export const CURATED_PROVIDERS: readonly CuratedProvider[] = [
     nativeWebSearch: true,
     apiType: 'openai-responses',
     baseUrl: 'https://api.openai.com/v1',
+    apiKeyUrl: 'https://platform.openai.com/api-keys',
     featured: true,
     recommended: ['gpt-6.2-sol', 'gpt-6.2-astra'],
     images: true,
@@ -82,6 +85,7 @@ export const CURATED_PROVIDERS: readonly CuratedProvider[] = [
     id: 'vercel-ai-gateway',
     apiType: 'openai-completions',
     baseUrl: 'https://ai-gateway.vercel.sh/v1',
+    apiKeyUrl: 'https://vercel.com/dashboard/ai-gateway',
     recommended: ['anthropic/claude-opus-5.5', 'openai/gpt-6.2-sol'],
   },
   {

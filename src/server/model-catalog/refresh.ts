@@ -259,10 +259,24 @@ export async function refreshModelCatalog(): Promise<{
     statusChange = { lastError: message.slice(0, 500) };
     outcome = 'failed';
   }
+  if (outcome !== 'failed') {
+    // Also when unchanged: the stored copy may be newer than the one in use,
+    // for example when another platform process downloaded it.
+    try {
+      await loadModelCatalog();
+    } catch (error) {
+      console.error(
+        '[model-catalog] could not load the stored catalog:',
+        error,
+      );
+      statusChange = {
+        ...statusChange,
+        lastError: 'The stored catalog could not be loaded.',
+      };
+      outcome = 'failed';
+    }
+  }
   if (statusChange) await recordStatus(statusChange).catch(() => undefined);
-  // Also when unchanged: the stored copy may be newer than the one in use,
-  // for example when another platform process downloaded it.
-  if (outcome !== 'failed') await loadModelCatalog();
   return { outcome, status: await getCatalogStatus() };
 }
 

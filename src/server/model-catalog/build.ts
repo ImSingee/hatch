@@ -239,8 +239,9 @@ export function buildCatalog(raw: unknown): CatalogBuildResult {
         `Provider "${curated.id}" is missing or malformed in the model data.`,
       );
     const upstream = parsed.data;
-    // Endpoint and API type come from curation, never from the feed.
-    const { apiType, baseUrl } = curated;
+    // What decides where a user's key goes comes from curation, never from
+    // the feed: the endpoint, the API type and the page to get a key.
+    const { apiType, baseUrl, apiKeyUrl } = curated;
     if (upstream.api !== apiType)
       warnings.push(
         `Provider "${curated.id}" lists API type "${String(upstream.api)}"; kept "${apiType}".`,
@@ -249,6 +250,11 @@ export function buildCatalog(raw: unknown): CatalogBuildResult {
     if (upstreamUrl && upstreamUrl !== baseUrl.replace(/\/+$/, ''))
       warnings.push(
         `Provider "${curated.id}" lists base URL "${upstreamUrl}"; kept "${baseUrl}".`,
+      );
+    const upstreamKeyUrl = cleanHttpsUrl(upstream.apiKeyUrl);
+    if (upstreamKeyUrl && upstreamKeyUrl !== apiKeyUrl)
+      warnings.push(
+        `Provider "${curated.id}" lists API key page "${upstreamKeyUrl}"; kept ${apiKeyUrl ? `"${apiKeyUrl}"` : 'none'}.`,
       );
 
     // A curated provider's list must be there: losing it is a broken feed,
@@ -304,7 +310,7 @@ export function buildCatalog(raw: unknown): CatalogBuildResult {
       baseUrl: baseUrl.replace(/\/+$/, ''),
       description: clip(upstream.description, 1000),
       url: cleanHttpsUrl(upstream.url),
-      apiKeyUrl: cleanHttpsUrl(upstream.apiKeyUrl),
+      apiKeyUrl,
       featured: curated.featured ?? false,
       recommended,
     });

@@ -39,7 +39,8 @@ output, reasoning, thinking levels, request compat flags and prices.
 - Image models are offered only for providers marked `images` in
   curation, where an image driver is verified.
 - The catalog fills in values but never changes a saved provider's base URL
-  or API type. Data from the network is untrusted: links must be https, and
+  or API type. Data from the network is untrusted: base URLs and the pages
+  to get an API key are pinned in curation, other links must be https, and
   only compat flags pi defines for the API type are kept.
 
 ## Common tasks
