@@ -4,11 +4,16 @@ Read this reference when the user wants to do something in a native App
 (`app.runtime: 'native'`) without opening it: by voice, from a shortcut or an
 automation, or from the Hatch icon.
 
-No Hatch app offers actions yet: a deploy keeps them and `hatch app actions`
-lists them, but nothing runs them until the Hatch apps for iPhone, Android and
-Mac do. Tell the user so before you build only this. They will need iOS 17 or
-macOS 14 for Siri and Shortcuts. Android has no voice: there the actions
-appear when the user holds the Hatch icon.
+Hatch for iPhone and iPad runs them, on iOS 17.2 or later. Hatch for Android and
+Mac do not yet: tell the user so before you build this for one of them. Android
+will have no voice: there the actions appear when the user holds the Hatch icon.
+
+On the iPhone the user finds them in the Shortcuts app under Hatch, as "Run App
+Action": they pick the action, and fill or leave empty the fields Text, Number,
+Date and Choice. The fields always have these names, so an input's `ask` has to
+say what it is about. Siri runs a shortcut by the name the user gave it, and
+without one "Run Log water in Hatch". New actions appear there once the user
+opened Hatch again after the deploy.
 
 ## Declaring
 
@@ -95,7 +100,8 @@ if (!headless) mount(() => <App />);
   user's: read it as an instant (`new Date(value)`), not by its digits.
 - `say` is read aloud: one or two short sentences, at most 300 characters.
   `value` goes to the next step of the shortcut as text (JSON unless it is a
-  string, at most 64 KiB); without it that step gets `say`.
+  string, at most 64 KiB); without it that step gets `say`. A `value` alone is
+  not shown or read out, so return `say` for an answer the user waits for.
 - Throw an `ActionError` with a sentence for the user. Any other error only
   tells them that the App could not do it.
 - A handler has 25 seconds and may run while the user has the App open: do not

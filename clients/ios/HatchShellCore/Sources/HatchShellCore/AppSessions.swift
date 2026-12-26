@@ -203,6 +203,11 @@ public protocol AppSessionRunner: AnyObject {
     func widgetRefresh(requestId: String)
     /// Has the App that is open run one of its background tasks.
     func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult
+    /// Whether the App that is open can run and answer requests of
+    /// `capability`: a widget's or a Live Activity's taps, or its actions.
+    func takesRequests(of capability: String) -> Bool
+    /// Has the App that is open run one; cancelled, it ends.
+    func request(_ request: AppRequest) async -> AppRequestOutcome
 }
 
 extension AppSessionRunner {
@@ -210,6 +215,8 @@ extension AppSessionRunner {
     public func widgetUnits(_ units: WidgetUnits) {}
     public func widgetRefresh(requestId: String) {}
     public func backgroundTask(_ request: BackgroundTaskRequest) async -> BackgroundTaskResult { .skipped }
+    public func takesRequests(of capability: String) -> Bool { false }
+    public func request(_ request: AppRequest) async -> AppRequestOutcome { .failed }
 }
 
 /// A native App's package as a session runs it: its file in the cache
@@ -561,24 +568,42 @@ public final class AppSessions {
 
     // MARK: - Background tasks
 
-    public enum TaskEngine {
-        /// The App does not run: its task needs an engine of its own.
+    /// What runs an App now, for a background task or a glance action.
+    public enum Engine {
+        /// The App does not run: the work needs an engine of its own.
         case none
-        /// The App starts now, or the sessions end: no task runs beside it.
-        case busy
-        /// The App runs, on screen or off: it runs the task itself.
+        /// The App starts now.
+        case starting
+        /// The sessions ended.
+        case ended
+        /// The App runs, on screen or off: it does the work itself.
         case open(AppSessionRunner)
     }
 
-    /// What runs a background task of the App. A session that is past the
+    /// What runs the App now. A session that is past the
     /// background minutes ends first: iOS may have suspended the app, and
     /// the timer with it.
-    public func taskEngine(for appId: String) -> TaskEngine {
-        guard !stopped else { return .busy }
+    public func engine(for appId: String) -> Engine {
+        guard !stopped else { return .ended }
         refreshVisibility(returning: !appActive)
         let key = "\(appId)\napp"
-        if opening[key] != nil { return .busy }
+        if opening[key] != nil { return .starting }
         return byKey[key].flatMap { sessions[$0] }.map { .open($0.runner) } ?? .none
+    }
+
+    /// Returns once the App that starts now runs or failed to, or when the
+    /// task is cancelled.
+    public func started(_ appId: String) async {
+        let key = "\(appId)\napp"
+        guard let start = opening[key] else { return }
+        let (ended, end) = AsyncStream.makeStream(of: Void.self)
+        Task {
+            _ = await start.value
+            // As `open` does, whichever of the two comes first.
+            if opening[key] == start { opening[key] = nil }
+            end.finish()
+        }
+        for await _ in ended {}
     }
 
     // MARK: - Surfaces

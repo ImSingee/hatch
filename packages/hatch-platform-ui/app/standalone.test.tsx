@@ -62,6 +62,8 @@ function start(options: {
   pushFails?: boolean;
   /** The instance does not answer a change of notifications. */
   pushRefused?: boolean;
+  /** What the user allowed the App here; none: a host that asks for none. */
+  consents?: { appId: string; capability: string; at: string | null }[];
   /** What this device kept from before. */
   storage?: Record<string, string>;
 }): Promise<App> {
@@ -86,6 +88,7 @@ function start(options: {
             ? ['url.open', 'instances', ...(options.phone ? ['commands'] : [])]
             : [
                 ...(options.phone ? ['push', 'session.signOut'] : []),
+                ...(options.consents ? ['consents'] : []),
                 'url.open',
                 'apps.open',
                 'apps.attach',
@@ -126,6 +129,11 @@ function start(options: {
           return { ...push };
         },
         'hatch.host.session.signOut': { signedOut: true },
+        'hatch.host.consents.list': () => ({ consents: options.consents }),
+        'hatch.host.consents.withdraw': () => {
+          options.consents = [];
+          return { withdrawn: true };
+        },
       },
     },
   });
@@ -462,6 +470,33 @@ test('brings the App back when Reload is pressed over Settings', async () => {
   await app.press('text:Reload');
   await app.waitUntil(() => calls(app, 'apps.open').length === 2);
   expect(app.shows('text:Signed in as')).toBe(false);
+});
+
+test('takes back in Settings what the user allowed the App', async () => {
+  const older = await start({ phone: { permission: 'denied' } });
+  await older.waitUntil(() => calls(older, 'apps.attach').length === 1);
+  await older.host.send('hatch.host.command', { command: 'settings' });
+  await older.waitFor('text:Signed in as');
+  expect(older.shows('text:App permissions')).toBe(false);
+
+  const app = await start({
+    phone: { permission: 'denied' },
+    consents: [{ appId: 'a1', capability: 'alarm', at: null }],
+  });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.host.send('hatch.host.command', { command: 'settings' });
+  await app.press('text:App permissions');
+  await app.waitFor('text:Seed swap');
+  app.onDialog(() => 'Withdraw');
+  await app.press('label:Withdraw');
+  await app.waitFor('text:Nothing allowed yet');
+  expect(app.dialogs().map((dialog) => dialog.title)).toEqual([
+    'Withdraw “Alarms” from Seed swap?',
+  ]);
+  expect(calls(app, 'consents.withdraw')).toEqual([
+    { appId: 'a1', capability: 'alarm' },
+  ]);
+  expect(calls(app, 'apps.close')).toEqual([]);
 });
 
 test('keeps what the user chose, whether the instance answers or not', async () => {

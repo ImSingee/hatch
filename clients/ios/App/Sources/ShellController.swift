@@ -142,6 +142,11 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         schedule?.recheck()
     }
 
+    /// Asks the user what an App may do on this device.
+    private lazy var questions = ConsentQuestions(
+        presenter: { [weak self] in self.flatMap { $0.view.window == nil ? nil : $0.topmost } },
+        instances: { [host] in host.instances.origins.count }, appName: host.standalone?.iconName ?? "Hatch")
+
     /// What starts the App sessions of `origin`'s engine, with the session
     /// it starts with.
     private func launcher(for role: HostContract.Role) -> AppLauncher? {
@@ -150,9 +155,15 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
             apps: apps, transport: transport,
             unauthorized: { [host] in host.refused(origin, token: apps.token) },
             openLink: { [weak self] url in self?.openURL(url) ?? false }, downloads: downloads,
-            offered: { [host] in host.glance.offered },
-            glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks)
+            offered: { [host] in host.offered },
+            glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks,
+            taps: host.taps, questions: questions, consents: host.consents(apps.account), alarms: host.alarms,
+            described: { [host] in await host.standing.learned(apps.account, $0) },
+            opened: { [host] in host.actions?.opened($0, on: origin) })
     }
+
+    /// The questions of `origin`'s Apps go unanswered.
+    func endQuestions(_ origin: String) { questions.end(origin) }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
@@ -262,7 +273,8 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     private func run(_ role: HostContract.Role, _ choice: PlatformUiChoice) {
         let next = PlatformEngine(
             role: role, instances: instances, client: host.client, services: self, directories: directories,
-            launcher: launcher(for: role), announcements: announcements != nil, standalone: host.standalone?.links)
+            launcher: launcher(for: role), announcements: announcements != nil, consents: !HatchHost.sensitive.isEmpty,
+            standalone: host.standalone?.links)
         next.view.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(next.view, aboveSubview: folds)
         NSLayoutConstraint.activate([
@@ -453,7 +465,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     }
 
     /// The instance as the picker names it: host and port.
-    private static func name(_ origin: String) -> String {
+    static func name(_ origin: String) -> String {
         origin.components(separatedBy: "://").last ?? origin
     }
 
@@ -602,7 +614,13 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         return true
     }
 
-    func appsSignedOut(_ origin: String) { host.appsSignedOut(origin) }
+    func appsSignedOut(_ origin: String) async { await host.appsSignedOut(origin) }
+
+    func consents(_ account: DeviceAccount) throws -> [NativeConsentEntry] { try host.standing.consents(account) }
+
+    func withdraw(_ account: DeviceAccount, appId: String, capability: String) async -> Bool {
+        await host.standing.withdraw(account, appId: appId, capability: capability)
+    }
 
     var language: String? { HostText.language }
 

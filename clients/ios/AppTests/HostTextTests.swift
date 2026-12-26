@@ -1,3 +1,5 @@
+import HatchAppCore
+import HatchShellCore
 import XCTest
 
 @testable import Hatch
@@ -20,6 +22,55 @@ final class HostTextTests: XCTestCase {
                 chinese.components(separatedBy: "%@").count, english.components(separatedBy: "%@").count, text.rawValue)
         }
         XCTAssertEqual(HostText.openOnTitle.text("hatch.example"), "在 hatch.example 上打开？")
+    }
+
+    /// The words of the intents too, which the system looks up itself.
+    func testBothLanguagesHaveTheSameTexts() throws {
+        for table in ["Localizable", "AppShortcuts"] {
+            func texts(_ language: String) throws -> [String: String] {
+                let file = try XCTUnwrap(
+                    Bundle.main.path(forResource: table, ofType: "strings", inDirectory: nil, forLocalization: language))
+                return try XCTUnwrap(NSDictionary(contentsOfFile: file) as? [String: String])
+            }
+            /// In any order: a language may name them in another.
+            func names(_ text: String) -> [String] {
+                let found = try! NSRegularExpression(pattern: #"\$\{\w+\}|%(\d\$)?[@d]"#)
+                    .matches(in: text, range: NSRange(text.startIndex..., in: text))
+                return found.map { String(text[Range($0.range, in: text)!]) }.sorted()
+            }
+            let english = try texts("en")
+            let chinese = try texts("zh-Hans")
+            XCTAssertGreaterThan(english.count, 2)
+            XCTAssertEqual(Set(english.keys), Set(chinese.keys))
+            for (key, text) in english { XCTAssertEqual(names(text), chinese[key].map(names), key) }
+        }
+    }
+
+    /// The system shows an empty box for an answer without words.
+    func testAnActionAlwaysEndsWithWords() {
+        func answer(_ say: String?, _ unused: [AppAction.Input.Kind] = []) -> String {
+            AppActionText.answer(say, of: "Log 100% water", unused: unused)
+        }
+        let done = AppActionText.done("Log 100% water")
+        XCTAssertTrue(done.contains("“Log 100% water”"), done)
+        XCTAssertEqual(answer("Logged 50%."), "Logged 50%.")
+        for say in [nil, "", " \n"] { XCTAssertEqual(answer(say), done) }
+        let unused = [AppAction.Input.Kind.text, .date].map { AppActionText.unused($0, by: "Log 100% water") }
+        XCTAssertEqual(answer("Logged.", [.text, .date]), (["Logged."] + unused).joined(separator: " "))
+    }
+
+    /// The system does not find a text of this app's in the device's
+    /// language: it gets the words, not the name of a text.
+    func testTheSystemGetsAnErrorInWords() {
+        let failures: [AppActionFailure] = [
+            .said("No battery."), .couldNot, .tooMuch, .reopen, .tooLong, .gone, .noApp, .signedOut, .expired,
+            .unreachable,
+        ]
+        for failure in failures {
+            let words = AppActionError(failure: failure, app: "Garden", host: "hatch.example").localizedStringResource
+            XCTAssertEqual(words.key, "%@", "\(failure)")
+            XCTAssertGreaterThan(String(localized: words).count, 5)
+        }
     }
 
     /// The next launch starts in the language, and by the device again once

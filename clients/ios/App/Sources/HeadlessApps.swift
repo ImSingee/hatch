@@ -5,8 +5,8 @@ import NativeShell
 import OSLog
 import UIKit
 
-/// Runs Apps with no window for glance taps (`GlanceActionDispatcher`) and
-/// background tasks (`BackgroundTaskCenter`), on the instance each belongs
+/// Runs Apps with no window for glance taps and their actions
+/// (`GlanceActionDispatcher`) and background tasks (`BackgroundTaskCenter`), on the instance each belongs
 /// to: the same verified package, trust, storage and bridge as a session on
 /// screen.
 @MainActor
@@ -80,7 +80,7 @@ final class HeadlessApps: HeadlessEngineLauncher {
             guard
                 let scope = AppScope(
                     appId: appId, deploymentId: app.deploymentId ?? "", rpcMethods: app.rpcMethods,
-                    hasData: app.hasData, nativeGrants: app.nativeGrants)
+                    hasData: app.hasData, nativeGrants: app.nativeGrants, appName: app.name)
             else { throw AppOpenFailure(AppOpenFailure.notFound, "Not an App id.") }
             // Emptied when the engine ends, so a late call sends nothing.
             let token = TokenBox(apps.token)
@@ -91,9 +91,11 @@ final class HeadlessApps: HeadlessEngineLauncher {
                 shell: HeadlessShell(
                     host: host, origin: origin, token: token,
                     endsSession: !isTask),
-                offered: isTask ? [capability] : host.glance.offered,
+                offered: isTask ? [capability] : host.offered,
                 capabilityHandlers: isTask
-                    ? [capability: BackgroundTaskCalls(center: host.tasks, origin: origin, token: apps.token)] : [:])
+                    ? [capability: BackgroundTaskCalls(center: host.tasks, origin: origin, token: apps.token)] : [:],
+                consent: NativeConsentGate(
+                    store: host.consents(apps.account), prompt: NeverAsks()))
             let setup = EngineSetup(
                 platform: "ios", route: "", packageBuild: Int(package.info.build), appId: appId,
                 accountDirectory: apps.accountDirectory, cacheRoot: apps.cacheRoot, grants: app.nativeGrants)

@@ -172,7 +172,15 @@ the background minutes off screen, on sign-out and when the engine stops.
   client"). The `Widgets` extension reads what the app shares through the
   same Keychain group as push; a build signed without that group offers
   neither. iOS launches the app without a scene for a button's tap, so
-  `HatchHost`, not a scene, owns the instances and sessions.
+  `HatchHost`, not a scene, owns the instances and sessions. An open App runs
+  its taps itself (`GlanceTaps`), any other gets an engine with no window
+  (`HeadlessApps`).
+- **Actions in Siri and Shortcuts** (`docs/app-actions.md`, "The iOS client").
+  `AppActionIntents` has the intents and Siri's phrases, `AppActionCenter` the
+  lists they offer and the runs, which take their turn among the taps
+  (`GlanceTaps`). `Localization/*/AppShortcuts.strings` holds the phrases, whose
+  keys are the ones in the source. After a new build the Shortcuts app shows
+  changed intents only once it was closed and opened again.
 - **Background tasks.** A `native` App that holds `background-task` runs its
   due tasks when iOS gives the app a background refresh
   (`docs/background-tasks.md`): `BackgroundTaskCenter` picks them, an open App
@@ -180,6 +188,14 @@ the background minutes off screen, on sign-out and when the engine stops.
   iOS starts no refresh on a Simulator; a Debug build launched there with
   `HATCH_RUN_BACKGROUND_TASKS=1` runs what is due whenever it goes to the
   background. Not yet seen on an iPhone.
+- **Consent of the device's user.** `ConsentQuestions` asks before an App
+  uses a sensitive capability (`docs/app-native-runtime.md`, "Device
+  consent"), and `NativeStanding` ends what the instance or the user takes
+  back. `HatchHost.sensitive` names the capabilities the app offers that need
+  one: `alarm` on iOS 26 and later. Below that nothing is asked and Me has no
+  "App permissions".
+- **Alarms** (`docs/alarms.md`, "iOS"). `AlarmHost` keeps what the Apps set
+  and says when it ends; `SystemAlarms` hands it to AlarmKit, which rings.
 - **Push.** Push uses APNs and the Mobile app's encrypted payloads: the
   app keeps this device's push record (its key id and key) in its own
   Keychain items and the keys the extension decrypts with in the shared

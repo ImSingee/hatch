@@ -29,6 +29,16 @@ final class AppLauncher: AppSessionLauncher {
     /// An App that holds `widget` or `live-activity` called its backend.
     private let glanceActed: (String) -> Void
     private let tasks: BackgroundTaskCenter
+    private let taps: GlanceTaps
+    private let questions: ConsentQuestions
+    private let consents: NativeConsentStore
+    /// The Apps' alarms, where the system has them.
+    private let alarms: AlarmHost?
+    private let account: DeviceAccount
+    /// The App as the instance described it, as it opens.
+    private let described: (AppDescription) async -> Void
+    /// The user opens the App; a Desk widget of it is none.
+    private let opened: (_ appId: String) -> Void
     weak var sessions: AppSessions?
 
     struct Source: AppPackageSource {
@@ -46,10 +56,19 @@ final class AppLauncher: AppSessionLauncher {
     init(
         apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
         openLink: @escaping (URL) -> Bool, downloads: Downloads, offered: @escaping () -> Set<String>,
-        glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter
+        glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, taps: GlanceTaps,
+        questions: ConsentQuestions, consents: NativeConsentStore, alarms: AlarmHost?,
+        described: @escaping (AppDescription) async -> Void, opened: @escaping (_ appId: String) -> Void
     ) {
         self.downloads = downloads
+        self.taps = taps
         self.tasks = tasks
+        self.questions = questions
+        self.consents = consents
+        self.alarms = alarms
+        account = apps.account
+        self.described = described
+        self.opened = opened
         self.offered = offered
         self.glanceActed = glanceActed
         self.openLink = openLink
@@ -96,8 +115,12 @@ final class AppLauncher: AppSessionLauncher {
     }
 
     private func start(_ request: AppOpenRequest, events: AppSessionEvents) async throws -> AppSessionRunner {
-        // The App runs in one engine: a background task's own ends first.
-        if request.widget == nil { await tasks.userOpens(origin, appId: request.appId) }
+        // The App runs in one engine: a background task's or a glance tap's
+        // own ends first.
+        if request.widget == nil {
+            await tasks.userOpens(origin, appId: request.appId)
+            await taps.userOpens(origin, appId: request.appId)
+        }
         let app: AppDescription
         do {
             app = try await client.describeApp(request.appId)
@@ -112,6 +135,7 @@ final class AppLauncher: AppSessionLauncher {
         guard app.appId == request.appId else {
             throw AppOpenFailure(AppOpenFailure.notFound, "The instance described another App.")
         }
+        await described(app)
         let runtime = try AppOpenFailure.runtime(of: app)
         if let widget = request.widget {
             // The platform UI shows a web App's widgets itself: the host
@@ -123,6 +147,7 @@ final class AppLauncher: AppSessionLauncher {
             else { throw AppOpenFailure(AppOpenFailure.unsupportedRuntime, "The platform UI shows a web App's widget itself.") }
             return try await native(request.appId, app, route: "", widget: surface, events: events)
         }
+        opened(app.appId)
         switch runtime {
         case "native": return try await native(request.appId, app, route: request.route, events: events)
         default: return try await web(app, route: request.route, end: events.end)
@@ -143,12 +168,19 @@ final class AppLauncher: AppSessionLauncher {
             unauthorized: { [weak self] in self?.unauthorized() },
             describe: { try? await client.describeApp(appId) },
             navigate: events.navigate)
+        // A Desk widget sets alarms by what the user allowed before: nobody
+        // is asked for it.
+        let questions = widget == nil ? questions.run(origin) : nil
+        let alarms = alarms.map {
+            AlarmCalls(host: $0, account: account, slug: opened.app.slug) { questions?.onScreen() ?? false }
+        }
         do {
             return try NativeAppRunner(
                 package: package, running: opened.running, app: opened.app, route: route, widget: widget, instance: origin,
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
-                offered: offered(), shell: shell, report: events.widget,
-                acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil)
+                offered: offered(), consents: consents, shell: shell, report: events.widget,
+                acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
+                questions: questions, alarms: alarms)
         } catch let failure as AppOpenFailure {
             throw failure
         } catch {

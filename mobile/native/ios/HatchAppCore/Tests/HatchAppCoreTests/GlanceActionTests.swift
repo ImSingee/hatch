@@ -148,24 +148,24 @@ final class GlanceActionTests: XCTestCase {
     let activityTap = GlanceActionRequest(appId: "app1", actionId: "order.done", source: .activity("act1"))
 
     func testTheEngineParamsCarryTheRequest() throws {
-        let params = activityTap.engineParams(requestId: "r1")
+        let params = activityTap.request.engineParams(requestId: "r1")
         XCTAssertEqual(params["surface"] as? String, "glance-action")
         let action = try XCTUnwrap(params["glanceAction"] as? [String: Any])
         XCTAssertEqual(action["requestId"] as? String, "r1")
         XCTAssertEqual(action["actionId"] as? String, "order.done")
         XCTAssertEqual(action["source"] as? [String: String], ["kind": "activity", "activityId": "act1"])
         XCTAssertEqual(
-            (widgetTap.engineParams(requestId: "r2")["glanceAction"] as? [String: Any])?["source"] as? [String: String],
+            (widgetTap.request.engineParams(requestId: "r2")["glanceAction"] as? [String: Any])?["source"] as? [String: String],
             ["kind": "widget", "widgetId": "build"])
         // Params cross into JS as JSON.
         XCTAssertTrue(JSONSerialization.isValidJSONObject(params))
     }
 
     func testTheDoneCallIsTheSourcesCapabilityAndTheOnlyNameAddedToTheGrant() throws {
-        XCTAssertEqual(widgetTap.doneCall, "hatch.native.widget.actionDone")
-        XCTAssertEqual(activityTap.doneCall, "hatch.native.live-activity.actionDone")
+        XCTAssertEqual(widgetTap.request.doneCall, "hatch.native.widget.actionDone")
+        XCTAssertEqual(activityTap.request.doneCall, "hatch.native.live-activity.actionDone")
         let grant = try JSONSerialization.jsonObject(
-            with: Data(HostCalls.grant(adding: [activityTap.doneCall]).utf8)) as? [String: [String]]
+            with: Data(HostCalls.grant(adding: [activityTap.request.doneCall]).utf8)) as? [String: [String]]
         XCTAssertEqual(grant, ["host": HostCalls.names + ["hatch.native.live-activity.actionDone"]])
     }
 
@@ -266,7 +266,7 @@ final class GlanceActionTests: XCTestCase {
             waiter.runApp {
                 waiter.timeOut()
                 XCTAssertNil(waiter.ready)
-                waiter.finish(.answered(true))
+                waiter.finish(.answered(AppAnswer(ok: true)))
             })
         guard case .timedOut = waiter.ready else {
             return XCTFail("ended as \(String(describing: waiter.ready))")

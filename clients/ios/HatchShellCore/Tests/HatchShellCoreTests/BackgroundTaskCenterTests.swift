@@ -107,6 +107,17 @@ final class BackgroundTaskCenterTests: XCTestCase {
         XCTAssertTrue(condition())
     }
 
+    /// The tasks were set on this device: a new phone starts with none.
+    func testTheTasksAreInNoBackup() throws {
+        let directory = apps.accounts[one]!.directory
+        for name in ["sync", "clean"] {
+            set("notes", [name])
+            let file = directory.appendingPathComponent("background-tasks.json")
+            XCTAssertEqual(try file.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["background-tasks.json"])
+    }
+
     func testADueTaskRunsOnceAndTheSystemIsAskedForTheNext() async {
         set("a")
         XCTAssertEqual(system.wakes.last, Date(timeIntervalSince1970: Double(clock + 60 * minute) / 1000))
@@ -121,6 +132,22 @@ final class BackgroundTaskCenterTests: XCTestCase {
         XCTAssertEqual(system.wakes.last, Date(timeIntervalSince1970: Double(clock + 60 * minute) / 1000))
         set("a", [])
         XCTAssertEqual(system.wakes.last, .some(nil), "no task, nothing to wake for")
+    }
+
+    /// A build for another App, under the same bundle id, ran here before.
+    func testAnAppMadeForOneAppRunsNoOthersTasks() async {
+        set("a", every: 60)
+        set("b", every: 15)
+        center = BackgroundTaskCenter(
+            apps: apps, system: system, onlyApp: "a", now: { [unowned self] in self.clock })
+        center.schedule()
+        XCTAssertEqual(system.wakes.last, Date(timeIntervalSince1970: Double(clock + 60 * minute) / 1000))
+        passed(60)
+        await runDue()
+        XCTAssertEqual(apps.ran.map(\.appId), ["a"])
+        XCTAssertEqual(system.wakes.last, Date(timeIntervalSince1970: Double(clock + 60 * minute) / 1000))
+        set("a", [])
+        XCTAssertEqual(system.wakes.last, .some(nil), "nothing to wake for")
     }
 
     /// Opening the App again and again must not put its task off.
@@ -362,6 +389,47 @@ final class BackgroundTaskCenterTests: XCTestCase {
         XCTAssertEqual(set("b")["ok"] as? Bool, true, "a damaged one never reads again")
     }
 
+    /// One account's lists may hold the first task due: what the system was
+    /// asked for before stands, also for the other accounts.
+    func testTheSystemStillWakesTheAppForListsThatCannotBeReadNow() async throws {
+        signIn(two)
+        set("a")
+        set("b", every: 120, on: two)
+        let asked = system.wakes
+        let file = apps.accounts[one]!.directory.appendingPathComponent("background-tasks.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        center.schedule()
+        set("b", [], on: two)
+        XCTAssertEqual(system.wakes, asked, "nothing new is asked for, and nothing taken back")
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        center.schedule()
+        XCTAssertEqual(system.wakes.last, Date(timeIntervalSince1970: Double(clock + 60 * minute) / 1000))
+        try Data("{".utf8).write(to: file)
+        center.schedule()
+        XCTAssertEqual(system.wakes.last, .some(nil), "a damaged one holds no task")
+    }
+
+    /// iOS used up its request when it gave the time: none is left to stand.
+    func testAWindowInWhichTheListsCannotBeReadIsFollowedByAnother() async throws {
+        set("a")
+        passed(60)
+        let file = apps.accounts[one]!.directory.appendingPathComponent("background-tasks.json")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        await runDue()
+        XCTAssertEqual(apps.ran, [])
+        XCTAssertEqual(system.wakes.last, Date(timeIntervalSince1970: Double(clock + 15 * minute) / 1000))
+
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+        passed(15)
+        await runDue()
+        XCTAssertEqual(apps.ran.map(\.appId), ["a"])
+        XCTAssertEqual(system.wakes.last, Date(timeIntervalSince1970: Double(clock + 60 * minute) / 1000))
+        set("a", [])
+        await runDue()
+        XCTAssertEqual(system.wakes.last, .some(nil), "without tasks no other window follows")
+    }
+
     /// Two engines of one App at once could send its outbox twice.
     func testAnAppTheUserOpensWaitsUntilItsTasksEngineStopped() async {
         set("a")
@@ -434,8 +502,8 @@ final class BackgroundTaskCenterTests: XCTestCase {
 
     func testWhatARunInItsOwnEngineCameTo() {
         func of(_ outcome: HeadlessOutcome, accepted: Bool = true) -> BackgroundTaskResult { .init(outcome, accepted: accepted) }
-        XCTAssertEqual(of(.answered(true)), .done)
-        XCTAssertEqual(of(.answered(false)), .failed)
+        XCTAssertEqual(of(.answered(AppAnswer(ok: true))), .done)
+        XCTAssertEqual(of(.answered(AppAnswer(ok: false))), .failed)
         XCTAssertEqual(of(.failed(code: "app_error")), .failed)
         XCTAssertEqual(of(.failed(code: "unauthenticated")), .skipped)
         XCTAssertEqual(of(.busy), .skipped)
