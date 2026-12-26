@@ -303,8 +303,9 @@ export function createSelecting(
     if (event.shiftKey && anchor && at) {
       focus = at;
       // Within one message the browser selects, from its own caret. That is
-      // elsewhere after select all, and once the row has left the page.
-      const row = at.key === anchor.key && shown.get(at.key);
+      // elsewhere after select all, and once the row has left the page. This
+      // press may still be dragged into that message.
+      const row = shown.get(anchor.key);
       const from = row && caretIn(row, anchor.offset);
       if (from) getSelection()?.collapse(...from);
     } else {
@@ -313,8 +314,8 @@ export function createSelecting(
       if (span()) getSelection()?.removeAllRanges();
       anchor = at;
       focus = null;
-      held = at && { x: event.clientX, y: event.clientY };
     }
+    held = at && { x: event.clientX, y: event.clientY };
     all = false;
     changed();
   };

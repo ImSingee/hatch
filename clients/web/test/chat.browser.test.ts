@@ -493,6 +493,18 @@ test('Shift and a press shorten select all, whose first message is far away', as
   );
 });
 
+test('Shift and a press can be dragged on', async () => {
+  mouse('pointerdown', 'm11');
+  mouse('pointerup', 'm11');
+  mouse('pointerdown', 'm12', 'end', { shiftKey: true });
+  mouse('pointermove', 'm14', 'end', { shiftKey: true });
+  mouse('pointerup', 'm14', 'end', { shiftKey: true });
+  mouse('pointermove', 'm10');
+  expect(copied()!.split('\n\n')).toEqual(
+    KEYS.slice(11, 15).map((key) => TEXTS[key]),
+  );
+});
+
 test('Shift and a press in the message a selection starts in go on from that start', async () => {
   const half = async (key: string) => {
     const { width, height } = rowOf(key).getBoundingClientRect();
