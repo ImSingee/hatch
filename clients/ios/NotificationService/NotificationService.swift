@@ -221,7 +221,8 @@ final class NotificationService: UNNotificationServiceExtension {
 
   static func unverified(_ original: UNNotificationContent) -> UNNotificationContent {
     let content = UNMutableNotificationContent()
-    content.title = "Hatch"
+    // The app made for one App has its name here (`prepare-app.ts`).
+    content.title = Bundle.main.object(forInfoDictionaryKey: "HatchAppName") as? String ?? "Hatch"
     content.body = "Notification from an unverified source"
     content.sound = original.sound
     content.threadIdentifier = "hatch.unverified"

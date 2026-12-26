@@ -28,10 +28,19 @@ enum Glances {
     /// The app's URL scheme: a development build has its own.
     static let scheme = Bundle.main.object(forInfoDictionaryKey: "HatchUrlScheme") as? String ?? "hatch"
 
+    /// The app's name: Hatch, or the one App it is made for.
+    static let appName = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Hatch"
+
+    /// Whether the app is made for one App (`docs/standalone-ios.md`).
+    static let oneApp = Bundle.main.object(forInfoDictionaryKey: "HatchOneApp") as? String == "YES"
+
     /// Opens the App `appId` of `instance` at a route.
     static func route(_ instance: GlanceInstance?, _ appId: String) -> (String) -> URL? {
         guard let instance, let app = instance.apps.first(where: { $0.id == appId }) else { return { _ in nil } }
-        return { GlanceLink.url(scheme: scheme, origin: instance.origin, slug: app.slug, route: $0) }
+        return {
+            GlanceLink.url(
+                scheme: scheme, origin: instance.origin, slug: app.slug, route: $0, appId: oneApp ? appId : nil)
+        }
     }
 
     /// The surface the glance colors were checked on: the user's theme's, or

@@ -1,7 +1,7 @@
 /** Argument parsing and client setup shared by the settings commands. */
 import { parseArgs } from 'node:util';
 import { platformClient, type PlatformClient } from './client';
-import { configPath, resolveCredential } from './config';
+import { configPath, type Profile, resolveCredential } from './config';
 import { argumentsError, CliError } from './error';
 
 export type Flags = Record<string, string | boolean | string[] | undefined>;
@@ -151,11 +151,10 @@ export function timeoutSeconds(flags: Flags): number {
   return seconds;
 }
 
-/** Resolve the credential and open a client honouring the global flags. */
-export async function openClient(
+/** The credential and the time limit the global flags name. */
+export async function resolveSession(
   flags: Flags,
-  signal: AbortSignal,
-): Promise<PlatformClient> {
+): Promise<{ credential: Profile; timeoutMs: number }> {
   const seconds = timeoutSeconds(flags);
   if (
     flags.profile !== undefined &&
@@ -168,7 +167,16 @@ export async function openClient(
     configPath(process.env, flags.config as string | undefined),
     flags.profile as string | undefined,
   );
-  return platformClient(credential, Math.ceil(seconds * 1000), signal);
+  return { credential, timeoutMs: Math.ceil(seconds * 1000) };
+}
+
+/** Resolve the credential and open a client honouring the global flags. */
+export async function openClient(
+  flags: Flags,
+  signal: AbortSignal,
+): Promise<PlatformClient> {
+  const { credential, timeoutMs } = await resolveSession(flags);
+  return platformClient(credential, timeoutMs, signal);
 }
 
 /** One complete DTO on stdout: compact with --json, indented otherwise. */

@@ -320,6 +320,32 @@ final class AppSessionsTests: XCTestCase {
         XCTAssertEqual(sent.count, 4)
     }
 
+    /// The app made for one App: another App opens outside it, by the same
+    /// rule.
+    func testAnAppOffScreenLeavesForNoOther() async {
+        var left: [String] = []
+        let sessions = AppSessions(
+            launcher: launcher, limit: 1, stays: true,
+            leaves: { slug, _ in
+                guard slug != "todo" else { return false }
+                left.append(slug)
+                return true
+            },
+            closed: { _, _ in }, send: { [weak self] event, data in self?.sent.append((event, data)) })
+        let app = id(await sessions.open(AppOpenRequest(appId: "a1")))!
+        let events = launcher.events[0], runner = launcher.runners[0]
+        runner.isOnScreen = true
+        XCTAssertEqual(events.navigate("notes", ""), .opened)
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertEqual(events.navigate("todo", "/1"), .opened)
+        XCTAssertEqual(sent.compactMap { $0.1["sessionId"] as? String }, [app])
+        runner.isOnScreen = false
+        XCTAssertEqual(events.navigate("notes", ""), .notInFront)
+        sessions.close(sessionId: app)
+        XCTAssertEqual(events.navigate("notes", ""), .unavailable)
+        XCTAssertEqual(left, ["notes"])
+    }
+
     /// A widget is on the Desk or nowhere: it never moves on as it starts.
     func testAWidgetOpensAnAppOnlyOnScreen() async {
         launcher.movesOnAsItStarts = true
