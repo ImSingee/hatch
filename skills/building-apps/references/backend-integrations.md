@@ -268,8 +268,8 @@ The platform forwards `Range`, `If-Range`, `If-Match`, `If-None-Match`,
 Implement ranges on the raw file bytes.
 
 - `200` with `Accept-Ranges: bytes` for the whole object.
-- `206` with `Content-Type`, `Content-Range`, and `Content-Length` for a
-  satisfiable range.
+- `206` with `Content-Type`, `Content-Range` with the file's size (never `*`),
+  and `Content-Length` for a satisfiable range.
 - `416` with `Content-Range: bytes */<size>` when the range cannot be
   satisfied.
 - `304` with no body when `ETag` or `Last-Modified` matches.

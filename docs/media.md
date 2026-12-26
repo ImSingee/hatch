@@ -110,7 +110,9 @@ the `Last-Modified` (unless it equals `Date`), and the length from the first
 answer, and sends the first two as `If-Range` with each later request. When an
 answer names another file, the item fails with `failed` once what it had is
 played, and `resume` begins with the new one. An answer may be shorter than the
-range asked for: the client asks for the rest.
+range asked for: the client asks for the rest. The first answer has to say how
+long the file is. `AVPlayer` does not play one that does not (`bytes 0-1/*`),
+and the item fails with `unsupported_source`; later answers may leave it out.
 
 ## Where the token goes
 

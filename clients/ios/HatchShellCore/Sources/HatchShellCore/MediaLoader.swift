@@ -201,7 +201,8 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
                     return fail(id, .failed)
                 }
                 length = range.length ?? -1
-                read.length = range.length
+                // An answer may leave it out (`bytes 0-999/*`).
+                read.length = range.length ?? file.length
                 reads[id] = read
             } else {
                 read.skip = read.offset

@@ -158,20 +158,27 @@ final class AVMediaDeviceTests: XCTestCase {
         XCTAssertTrue(ranges.contains { $0.hasPrefix("bytes=30000-") }, "\(ranges)")
     }
 
-    /// A server may answer less than the range it was asked for.
+    /// A server may answer less than the range it was asked for, and say how
+    /// long the file is only once.
     func testAServerThatSendsRangesInPartsIsAskedForTheRest() async {
         let file = MediaServer.silence(seconds: 4)
-        server.answer = { request in
-            var answer = MediaServer.ranged(file, request)
-            let start = Int(request.headers["range"]!.dropFirst("bytes=".count).split(separator: "-")[0])!
-            answer.body = Data(answer.body.prefix(20_000))
-            answer.headers["content-range"] = "bytes \(start)-\(start + answer.body.count - 1)/\(file.count)"
-            return answer
+        for saysOnce in [false, true] {
+            server.answer = { request in
+                let start = Int(request.headers["range"]!.dropFirst("bytes=".count).split(separator: "-")[0])!
+                guard start < file.count else { return .init(status: 416) }
+                var answer = MediaServer.ranged(file, request)
+                answer.body = Data(answer.body.prefix(20_000))
+                let isFirst = request.headers["range"] == "bytes=0-1"
+                let length = isFirst || !saysOnce ? "\(file.count)" : "*"
+                answer.headers["content-range"] = "bytes \(start)-\(start + answer.body.count - 1)/\(length)"
+                return answer
+            }
+            let before = server.requests.count
+            await play("/a.wav")
+            await waitFor("ended") { abs(($0["seconds"] as? Double ?? 0) - 4) < 0.1 }
+            let ranges = server.requests.dropFirst(before).compactMap { $0.headers["range"] }
+            XCTAssertTrue(ranges.contains { $0.hasPrefix("bytes=20000-") }, "\(saysOnce): \(ranges)")
         }
-        await play("/a.wav")
-        await waitFor("ended") { abs(($0["seconds"] as? Double ?? 0) - 4) < 0.1 }
-        let ranges = server.requests.compactMap { $0.headers["range"] }
-        XCTAssertTrue(ranges.contains { $0.hasPrefix("bytes=20000-") }, "\(ranges)")
         XCTAssertEqual(states.compactMap { $0["error"] as? String }, [])
     }
 
