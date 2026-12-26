@@ -2,8 +2,8 @@
 
 The native iOS client: a UIKit host that runs the platform UI
 (`packages/hatch-platform-ui`) on NSH and answers its `hatch.host.*` calls
-(`docs/platform-ui-host.md`). It replaces the Expo app in `mobile/`, which
-keeps working until this client covers everything it does.
+(`docs/platform-ui-host.md`). It replaced the Expo app, whose last
+version is 0.1.7.
 
 Release builds use the Expo app's bundle id `app.hatch.mobile` (the shared
 APNs credentials are issued for it), so they install over the Expo app;
@@ -21,7 +21,7 @@ Expo app on a Simulator or device.
 | `HatchShellCore/`      | The host logic without UIKit or NSH: saved instances, the native sign-in, which calls each engine may make, the grant it runs under, each instance's package and trust store, App sessions and the `web` App's page rules. `swift test` runs it. |
 | `App/`                 | The app target: scenes, the engine that runs the platform UI, the App engines and web views, the Keychain, open source notices.                                                                                                                  |
 | `Widgets/`             | The widget extension: Home and Lock Screen widgets and Live Activities of `native` Apps (`docs/glance.md`, "The iOS client"). SwiftUI only.                                                                                                      |
-| `NotificationService/` | The Notification Service Extension that decrypts pushes, shared with the Mobile app (its config plugin copies this file).                                                                                                                        |
+| `NotificationService/` | The Notification Service Extension that decrypts pushes.                                                                                                                                                                                         |
 | `project.yml`          | The Xcode project, generated with xcodegen (`Hatch.xcodeproj` is not committed).                                                                                                                                                                 |
 | `scripts/build.sh`     | Fetches the NSH SDK, builds the built-in platform UI, generates the project and builds for the Simulator.                                                                                                                                        |
 | `.eas/`, `eas.json`, … | The TestFlight build on EAS (`docs/mobile-release.md`): its workflow, the Expo project it belongs to (`app.json`) and where it is submitted.                                                                                                     |

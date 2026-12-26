@@ -481,8 +481,7 @@ registers none.
 
 `clients/ios` offers `widget` and `live-activity` on iOS 17 and later
 (`hatch.native.supports`), `live-activity` only while the user has Live
-Activities on for the app. iOS can start one by push from 17.2. The Expo app
-in `mobile/` offers neither.
+Activities on for the app. iOS can start one by push from 17.2.
 
 | Part                                     | What it does                                                                                                                       |
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |

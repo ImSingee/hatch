@@ -87,8 +87,6 @@ export default defineConfig({
             'packages/hatch-cli/src/**/*.{test,spec}.ts',
             'packages/hatch-platform-api/*.test.ts',
             'packages/hatch-design-tokens/test/**/*.test.ts',
-            'mobile/src/**/*.test.ts',
-            'mobile/plugins/**/*.test.ts',
             'scripts/**/*.test.ts',
             'sdk-internal/ui/test/**/*.test.ts',
             'packages/hatch-platform-ui/test/**/*.test.ts',
