@@ -1,0 +1,164 @@
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
+import { answerWebUi, isNshChosen, serveWebUiFile } from './web-ui';
+
+const env = vi.hoisted(() => ({ webUi: 'react' as 'react' | 'nsh' }));
+vi.mock('~/env', async (load) => ({
+  ...(await load<typeof import('~/env')>()),
+  getPlatformEnv: () => env,
+}));
+
+const ORIGIN = 'https://hatch.test';
+let dir: string;
+
+beforeAll(async () => {
+  dir = await fs.mkdtemp(path.join(os.tmpdir(), 'web-ui-'));
+  await fs.mkdir(path.join(dir, 'web/files/facades'), { recursive: true });
+  await fs.writeFile(path.join(dir, 'web/index.html'), '<html>NSH</html>');
+  await fs.writeFile(path.join(dir, 'web/files/facades/a.0123456789.js'), '1');
+  await fs.writeFile(path.join(dir, 'secret.txt'), 'secret');
+  vi.stubEnv('HATCH_PLATFORM_UI_DIR', dir);
+});
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  await fs.rm(dir, { recursive: true, force: true });
+});
+beforeEach(() => {
+  env.webUi = 'react';
+});
+
+function ask(address: string, headers: Record<string, string> = {}) {
+  return answerWebUi(new Request(`${ORIGIN}${address}`, { headers }));
+}
+/** Which UI answers; `null` from `answerWebUi` is React or a route. */
+async function shown(address: string, headers?: Record<string, string>) {
+  const answer = await ask(address, headers);
+  return answer ? await answer.text() : 'as before';
+}
+const NSH = '<html>NSH</html>';
+const chose = (ui: string) => ({ cookie: `a=1; hatch_web_ui=${ui}; b=2` });
+
+describe('which web UI answers a page', () => {
+  it.each([
+    '/',
+    '/dashboard',
+    '/dashboard/default',
+    '/apps',
+    '/app/notes',
+    '/agent',
+    '/agent/0199-ab',
+    '/notifications',
+    '/notifications/log/0199-ab',
+  ])('%s: the browser’s choice, else the instance’s', async (address) => {
+    expect(await shown(address)).toBe('as before');
+    expect(await shown(address, chose('nsh'))).toBe(NSH);
+    expect(await shown(address, chose('other'))).toBe('as before');
+    env.webUi = 'nsh';
+    expect(await shown(address)).toBe(NSH);
+    expect(await shown(address, chose('react'))).toBe('as before');
+  });
+
+  it.each([
+    '/settings',
+    '/settings/appearance',
+    '/app/notes/manage',
+    '/app/notes/tasks',
+    '/executions',
+    '/agent?prompt=hello',
+    '/no-such-page',
+    '/login',
+    '/login?redirect=%2F',
+    '/cli/authorize?user_code=1',
+    '/mobile/widget/a/b',
+    '/s/notes',
+    '/app/notes/embed',
+    '/app/notes/embed/',
+    '/api/theme/native',
+    '/api/platform-ui/none.js',
+    '/.well-known/webauthn',
+  ])('%s: never the NSH UI', async (address) => {
+    env.webUi = 'nsh';
+    expect(await shown(address, chose('nsh'))).toBe('as before');
+  });
+
+  it('answers a frame, a script’s request and a form with React’s side', async () => {
+    env.webUi = 'nsh';
+    expect(await shown('/', { 'sec-fetch-dest': 'document' })).toBe(NSH);
+    for (const destination of ['iframe', 'empty', 'image'])
+      expect(await shown('/', { 'sec-fetch-dest': destination })).toBe(
+        'as before',
+      );
+    expect(
+      await answerWebUi(new Request(`${ORIGIN}/`, { method: 'POST' })),
+    ).toBeNull();
+  });
+
+  it('keeps the choice an address names and leads on without it', async () => {
+    const answers = [
+      ['/?web-ui=nsh', '/', 'hatch_web_ui=nsh;', 'Max-Age=31536000'],
+      [
+        '/agent/1?a=x%20y&web-ui=react&b',
+        '/agent/1?a=x%20y&b',
+        'hatch_web_ui=react;',
+        'Max-Age=31536000',
+      ],
+      ['/settings?web-ui=default', '/settings', 'hatch_web_ui=;', 'Max-Age=0'],
+      ['//evil.test/?web-ui=nsh', '/evil.test/', 'hatch_web_ui=nsh;', 'Path=/'],
+    ];
+    for (const [address, location, cookie, attribute] of answers) {
+      const answer = await ask(address, chose('react'));
+      expect(answer?.status).toBe(302);
+      expect(answer?.headers.get('location')).toBe(location);
+      expect(answer?.headers.get('set-cookie')).toContain(cookie);
+      expect(answer?.headers.get('set-cookie')).toContain(attribute);
+      expect(answer?.headers.get('cache-control')).toBe('no-store');
+    }
+    expect(await ask('/?web-ui=other')).toBeNull();
+    expect(await ask('/api/theme/native?web-ui=nsh')).toBeNull();
+    expect(await ask('/login?web-ui=nsh')).toBeNull();
+  });
+
+  it('is React’s where the NSH UI is not built', async () => {
+    env.webUi = 'nsh';
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.stubEnv('HATCH_PLATFORM_UI_DIR', path.join(dir, 'none'));
+    try {
+      expect(await ask('/')).toBeNull();
+      expect(await isNshChosen(new Request(`${ORIGIN}/settings`))).toBe(false);
+      expect(warn).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.stubEnv('HATCH_PLATFORM_UI_DIR', dir);
+      warn.mockRestore();
+    }
+    expect(await isNshChosen(new Request(`${ORIGIN}/settings`))).toBe(true);
+  });
+});
+
+it('serves only the files of the build', async () => {
+  const file = await serveWebUiFile('facades/a.0123456789.js', null);
+  expect(file.status).toBe(200);
+  expect(file.headers.get('cache-control')).toContain('immutable');
+  for (const name of [
+    '',
+    'none.0123456789.js',
+    'facades',
+    '../index.html',
+    '../../secret.txt',
+    'facades/../../index.html',
+    '/etc/hosts',
+  ]) {
+    const answer = await serveWebUiFile(name, null);
+    expect(answer.status).toBe(404);
+    expect(await answer.text()).toBe('Not found');
+  }
+});

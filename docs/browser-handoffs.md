@@ -77,7 +77,8 @@ One atomic PostgreSQL `DELETE ... RETURNING` claims a ticket across consumers.
 Consumption rechecks the trusted instance origin, exact issuing origin, and live
 original session before signing the existing session token into Better Auth's
 host-only, HttpOnly, SameSite=Lax cookie with `Path=/`. HTTPS responses also set
-Secure. This is ordinary session authority across the instance, not an App- or
+Secure. A second cookie, `hatch_web_ui=react`, keeps the view on the React web
+UI whatever the instance's default is ([`web-ui.md`](web-ui.md)). This is ordinary session authority across the instance, not an App- or
 Dashboard-specific permission grant.
 
 A supplied Origin header must match the request origin; opaque and cross-site

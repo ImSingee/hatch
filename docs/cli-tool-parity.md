@@ -738,3 +738,9 @@ The desk menu bar's "Runner offline" warning reads the same Agent Runner
 status as `/settings/agent-runner`, which has no CLI command either. The
 `runner_id` that the session header shows is returned by
 `AgentService.GetSession`.
+
+## The choice of web UI: browser-bound exception
+
+Which web UI a browser shows (`?web-ui=`, [`web-ui.md`](web-ui.md)) is kept in
+that browser alone, and the default is `HATCH_WEB_UI`, part of the deployment.
+Neither has a CLI command.

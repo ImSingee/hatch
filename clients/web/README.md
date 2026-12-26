@@ -6,7 +6,8 @@ as the iOS, Android and desktop hosts do in their shells. The contract is
 [`docs/platform-ui-host.md`](../../docs/platform-ui-host.md); its types and
 constants are imported from the UI's `app/host/contract.ts`.
 
-Nothing serves it yet: the instance's web UI is the React one in `src/`.
+The instance serves it to browsers that choose it; the others get the React
+UI in `src/` ([`docs/web-ui.md`](../../docs/web-ui.md)).
 
 ## Build
 
@@ -15,7 +16,9 @@ pnpm exec tsx clients/web/scripts/build.ts [out]
 ```
 
 It writes `src/host.ts` as one ES module, the `web.host` of the `nsh.json`
-that `nsh package --target web` reads.
+that `nsh package --target web` reads. `pnpm build:platform-ui` does this and
+builds the whole page (`scripts/build-platform-ui-web.ts`), with `src/boot.ts`
+and `src/page.css` for its first paint.
 
 ## What differs from the native hosts
 

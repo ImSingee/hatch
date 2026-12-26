@@ -4,6 +4,7 @@
  * frames, which read it again when its key changes, and what the browser
  * draws around the page.
  */
+import { keepFirstPaint } from './first-paint';
 import type { SurfaceTheme } from './links/link';
 
 type NativeTheme = {
@@ -37,6 +38,11 @@ function drawAround({ appearance, theme }: NativeTheme): void {
     document.head.append(meta);
   }
   meta.content = background;
+  keepFirstPaint({
+    appearance,
+    background,
+    foreground: theme.cssVars.light.foreground,
+  });
 }
 
 export type HostTheme = {
