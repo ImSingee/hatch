@@ -15,10 +15,12 @@ export {
   THEME_BOOT_SCRIPT,
   applyDocumentTheme,
   applyThemeState,
+  coverPageWithAppTheme,
   useActiveTheme,
   useSurfaceTheme,
   useThemeState,
 } from './theme-store';
+export { AppThemeProvider, useAppThemeScope } from './app-theme';
 export type { WebThemeState } from './theme-cache';
 export type { SurfaceTheme } from './theme-store';
 export { NATIVE_HOST_BOOT_SCRIPT, useNativeHostDocument } from './native-host';

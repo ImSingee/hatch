@@ -17,6 +17,7 @@ import {
   useRef,
 } from 'react';
 import { useI18n } from '~i18n';
+import { useAppThemeScope } from '~ui/theme';
 import { isCompositionKey } from './composition';
 import { useWindowFrame, useWindowMaximize } from './desk-context';
 import { DESK_HOME } from './paths';
@@ -141,6 +142,8 @@ export function DeskWindow({
   // Only the window in front names the tab ('' leaves the title alone).
   useDocumentTitle(front ? documentTitle || title : '');
   const frame = useRef<HTMLElement>(null);
+  // The window of an App with a theme of its own is drawn in that theme.
+  const themeScope = useAppThemeScope();
   const hosted = useWindowFrame() === 'page';
   const maximizable = useWindowMaximize();
   // The shell maximizes every window on screen; the one in front holds the
@@ -210,6 +213,7 @@ export function DeskWindow({
       tabIndex={-1}
       aria-labelledby={titleId}
       className={classes.window}
+      {...themeScope}
       hidden={placement === 'hidden'}
       data-window-placement={placement}
       data-fill={fill || undefined}

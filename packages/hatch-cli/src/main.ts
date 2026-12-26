@@ -10,6 +10,7 @@ import { runBackend } from './backend';
 import { parseTaskCommand, runTask } from './task';
 import { parseAiCommand, runAi } from './ai';
 import { parseNativeGrantsCommand, runNativeGrants } from './native-grants';
+import { parseActionsCommand, runActions } from './actions';
 import { parseGlanceCommand, runGlance } from './glance';
 import { parseDeploymentsCommand, runDeployments } from './deployments';
 import { parseDocsCommand, runDocs } from './docs';
@@ -35,9 +36,12 @@ import { runImage } from './image';
 import { parseShortcutCommand, runShortcut } from './shortcut';
 import { runTheme } from './theme';
 import { parseServerCommand, runServer } from './server';
+import { parseAccountCommand, runAccount } from './account';
+import { parseHomepageCommand, runHomepage } from './homepage';
 import { parseModelCommand, runModel } from './model';
 import { parseProviderCommand, runProvider } from './provider';
 import { runDashboard } from './dashboard';
+import { parseUserCommand, runUser } from './user';
 import { runPin } from './pin';
 import { parseAgentCommand, runAgent } from './agent';
 import { publicError } from './client';
@@ -100,6 +104,9 @@ try {
   if (!showHelp && name === 'model') parseModelCommand(args, offset);
   if (!showHelp && name === 'provider') parseProviderCommand(args, offset);
   if (!showHelp && name === 'server') parseServerCommand(args, offset);
+  if (!showHelp && name === 'account') parseAccountCommand(args, offset);
+  if (!showHelp && name === 'homepage') parseHomepageCommand(args, offset);
+  if (!showHelp && name === 'user') parseUserCommand(args, offset);
   // Reject malformed task arguments locally, before any network request.
   if (!showHelp && name === 'app' && args[offset + 1] === 'task')
     parseTaskCommand(args, offset);
@@ -109,6 +116,8 @@ try {
     parseAiCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'native')
     parseNativeGrantsCommand(args, offset);
+  if (!showHelp && name === 'app' && args[offset + 1] === 'actions')
+    parseActionsCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'glance')
     parseGlanceCommand(args, offset);
   if (!showHelp && name === 'app' && args[offset + 1] === 'shortcut')
@@ -181,6 +190,8 @@ try {
     await runAi(args, offset, controller.signal);
   else if (name === 'app' && operation === 'native')
     await runNativeGrants(args, offset, controller.signal);
+  else if (name === 'app' && operation === 'actions')
+    await runActions(args, offset, controller.signal);
   else if (name === 'app' && operation === 'glance')
     await runGlance(args, offset, controller.signal);
   else if (name === 'app' && operation === 'deployments')
@@ -212,6 +223,11 @@ try {
     await runNotification(args, offset, controller.signal);
   else if (name === 'theme') await runTheme(args, offset, controller.signal);
   else if (name === 'server') await runServer(args, offset, controller.signal);
+  else if (name === 'account')
+    await runAccount(args, offset, controller.signal);
+  else if (name === 'homepage')
+    await runHomepage(args, offset, controller.signal);
+  else if (name === 'user') await runUser(args, offset, controller.signal);
   else if (name === 'model') await runModel(args, offset, controller.signal);
   else if (name === 'provider')
     await runProvider(args, offset, controller.signal);

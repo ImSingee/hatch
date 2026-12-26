@@ -1,5 +1,4 @@
 packages:
-  - mobile
   - packages/hatch-platform-api
 
 allowBuilds:

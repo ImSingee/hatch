@@ -20,6 +20,10 @@ service DashboardService {
   rpc AddDashboardWidget(AddDashboardWidgetRequest) returns (AddDashboardWidgetResponse);
   rpc SetDashboardWidgetLayout(SetDashboardWidgetLayoutRequest) returns (SetDashboardWidgetLayoutResponse);
   rpc RemoveDashboardWidget(RemoveDashboardWidgetRequest) returns (RemoveDashboardWidgetResponse);
+  // Saves the widgets and every breakpoint's layout as one change, the way a
+  // layout editor does. DASHBOARD_CHANGED (409) when the dashboard is no
+  // longer at the expected revision; nothing is saved then.
+  rpc SaveDashboardLayout(SaveDashboardLayoutRequest) returns (SaveDashboardLayoutResponse);
 }
 
 message Dashboard {
@@ -60,7 +64,10 @@ message DashboardWidget {
 // Where one placement sits at one breakpoint, in grid units.
 message WidgetLayout {
   // Placement id.
-  string id = 1;
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
   uint32 x = 2;
   uint32 y = 3;
   uint32 w = 4;
@@ -68,9 +75,9 @@ message WidgetLayout {
 }
 
 message DashboardLayouts {
-  repeated WidgetLayout desktop = 1;
-  repeated WidgetLayout tablet = 2;
-  repeated WidgetLayout mobile = 3;
+  repeated WidgetLayout desktop = 1 [(buf.validate.field).repeated.max_items = 1000];
+  repeated WidgetLayout tablet = 2 [(buf.validate.field).repeated.max_items = 1000];
+  repeated WidgetLayout mobile = 3 [(buf.validate.field).repeated.max_items = 1000];
 }
 
 message DashboardDetail {
@@ -268,5 +275,61 @@ message RemoveDashboardWidgetRequest {
 }
 
 message RemoveDashboardWidgetResponse {
+  DashboardDetail detail = 1;
+}
+
+// A widget of the saved layout.
+message DashboardLayoutWidget {
+  // Placement id, or for a widget to add any id that no other widget of the
+  // request has; the platform gives it a placement id of its own.
+  string id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+  string app_id = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+  string widget_id = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+}
+
+message SaveDashboardLayoutRequest {
+  string dashboard_id = 1 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 200
+  }];
+  // DashboardDetail.revision of the state the layout was edited from.
+  // Required: 0 is the revision of a dashboard nobody edited yet.
+  optional uint32 expected_revision = 2 [(buf.validate.field).required = true];
+  // The widgets to keep and to add. A placement that is neither here nor in
+  // removed_placement_ids stays on the dashboard with the layout it has: it
+  // can be one GetDashboard leaves out because its App is archived.
+  repeated DashboardLayoutWidget widgets = 3 [(buf.validate.field).repeated.max_items = 1000];
+  // Placements to take off the dashboard.
+  repeated string removed_placement_ids = 4 [(buf.validate.field).repeated = {
+    max_items: 1000
+    unique: true
+    items: {
+      string: {
+        min_len: 1
+        max_len: 200
+      }
+    }
+  }];
+  // Every widget exactly once per breakpoint, under its id in widgets.
+  DashboardLayouts layouts = 5 [(buf.validate.field).required = true];
+  // How to treat a position or size the dashboard cannot take: a footprint
+  // the widget does not support, widgets that overlap, a place outside the
+  // grid. False moves and resizes to the nearest one that fits; the response
+  // has the result. True refuses the request and names the widget; it also
+  // refuses one that neither lists nor removes a widget GetDashboard returns.
+  bool exact = 6;
+}
+
+message SaveDashboardLayoutResponse {
+  // The whole dashboard as saved, as GetDashboard returns it.
   DashboardDetail detail = 1;
 }
