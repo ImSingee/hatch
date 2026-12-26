@@ -7,8 +7,11 @@
  * the dock labels are each user's own (`user_preferences`); a new user draws
  * the default preset. A dark theme is a theme like any other; clients draw
  * the user's theme whatever their device prefers.
+ *
+ * A user can also give a native App a theme or an accent of its own
+ * (`user_app_themes`); what they leave open follows their platform theme.
  */
-import { asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import { ulid } from 'ulid';
 import {
   DEFAULT_THEME,
@@ -33,6 +36,7 @@ import {
   type AccentName,
 } from '~/ui/theme/accents';
 import { db, schema, type DB, type TX } from '~/db';
+import { liveAppManifests } from '~server/apps/access';
 import { AppError } from '~server/errors';
 import { DEFAULT_HOMEPAGE } from '~/homepage';
 import { publishPlatformEvent } from '~server/platform-events';
@@ -155,10 +159,15 @@ const DEFAULT_PERSONAL_THEME: PersonalTheme = {
   theme: DEFAULT_THEME,
 };
 
+/** A stored accent; one the tokens no longer define is the default one. */
+function storedAccent(accent: string | null): AccentName | null {
+  if (accent === null) return null;
+  return isAccentName(accent) ? accent : DEFAULT_ACCENT;
+}
+
 /**
  * The user's settings; without a user (a viewer who is not signed in) the
- * defaults. A stored accent the tokens no longer define reads as the
- * default accent, as the instance setting did.
+ * defaults.
  */
 async function readPersonal(
   userId: string | null,
@@ -176,12 +185,7 @@ async function readPersonal(
   });
   if (!row) return DEFAULT_PERSONAL_THEME;
   return {
-    accent:
-      row.accent === null
-        ? null
-        : isAccentName(row.accent)
-          ? row.accent
-          : DEFAULT_ACCENT,
+    accent: storedAccent(row.accent),
     dockLabels: row.dockLabels ?? false,
     theme: row.customThemeId ?? row.themePreset ?? DEFAULT_THEME,
   };
@@ -317,6 +321,29 @@ function badRequest(message: string): AppError {
   return new AppError(message, 400);
 }
 
+/** The accent of a change: a name, null to clear it, undefined to keep it. */
+function checkedAccent(
+  accent: string | null | undefined,
+): AccentName | null | undefined {
+  if (accent === undefined || accent === null) return accent;
+  if (!isAccentName(accent))
+    throw badRequest(`Unknown accent. Use one of: ${ACCENT_NAMES.join(', ')}.`);
+  return accent;
+}
+
+/** The theme a change names; it must exist and pass the current rules. */
+async function usableTheme(id: string, tx: TX): Promise<ThemeEntry> {
+  const entry = await findTheme(id, tx);
+  if (!entry)
+    throw new AppError(
+      'No theme has this id. List them with hatch theme list.',
+      404,
+      { code: 'theme_not_found' },
+    );
+  if (!entry.valid) throw new ThemeValidationError(entry.problems);
+  return entry;
+}
+
 /** Text must stay readable with the accent that will be drawn on a theme. */
 function checkWithAccent(entry: ThemeEntry, accent: AccentName | null): void {
   if (entry.source === 'preset' || !accent) return;
@@ -344,32 +371,17 @@ export async function updateTheme(
     change.theme === undefined
   )
     throw badRequest('Give an accent, the dock labels setting or a theme.');
-  if (
-    change.accent !== undefined &&
-    change.accent !== null &&
-    !isAccentName(change.accent)
-  )
-    throw badRequest(`Unknown accent. Use one of: ${ACCENT_NAMES.join(', ')}.`);
+  const chosenAccent = checkedAccent(change.accent);
   // The theme's checks run under the library lock, so it cannot be deleted
   // or changed between being checked and being activated; fields left out
   // keep their latest stored value.
   const personal = await withThemeLock(async (tx) => {
     const stored = await readPersonal(userId, tx);
-    let next: ThemeEntry | undefined;
-    if (change.theme !== undefined) {
-      next = await findTheme(change.theme, tx);
-      if (!next)
-        throw new AppError(
-          'No theme has this id. List them with hatch theme list.',
-          404,
-          { code: 'theme_not_found' },
-        );
-      if (!next.valid) throw new ThemeValidationError(next.problems);
-    }
-    const accent =
-      change.accent === undefined
-        ? stored.accent
-        : (change.accent as AccentName | null);
+    const next =
+      change.theme === undefined
+        ? undefined
+        : await usableTheme(change.theme, tx);
+    const accent = chosenAccent === undefined ? stored.accent : chosenAccent;
     // Only a change of theme or accent is checked: an accent that stopped
     // reading on a theme someone else edited is drawn as the theme's own
     // primary, and must not hold up changing anything else.
@@ -390,12 +402,20 @@ export async function updateTheme(
   return stateOf(personal, await activeEntry(personal));
 }
 
-function publishThemeUpdated(userId: string, personal: PersonalTheme): void {
-  // `accent` stays in the event for clients that only know accents.
+/** With an App's id, only that App's own theme changed. */
+function publishThemeUpdated(
+  userId: string,
+  personal: PersonalTheme,
+  appId?: string,
+): void {
+  // `accent` stays in the event for clients that only know accents. It is
+  // always the platform's, also when an App's own theme changed: those
+  // clients would otherwise draw everything in the App's accent.
   publishPlatformEvent({
     type: 'theme.updated',
     userId,
     accent: personal.accent ?? DEFAULT_ACCENT,
+    ...(appId === undefined ? {} : { appId }),
   });
 }
 
@@ -417,6 +437,293 @@ export async function resetTheme(userId: string): Promise<ThemeState> {
   });
   publishThemeUpdated(userId, personal);
   return stateOf(personal, await activeEntry(personal));
+}
+
+/** What a user chose for one App; a null part follows their platform theme. */
+type AppThemeChoice = {
+  /** A preset name or a custom theme's id. */
+  theme: string | null;
+  accent: AccentName | null;
+};
+
+/** The App a theme state is about. */
+export type ThemedApp = { id: string; slug: string; name: string };
+
+/** The theme of one App for one user: what they chose, and what is drawn. */
+export type AppThemeState = {
+  /**
+   * The theme chosen for the App; null while it follows the user's theme.
+   * One that is no longer valid is kept but not drawn until it is fixed.
+   */
+  chosenTheme: ThemeEntry | null;
+  /** The accent chosen for the App; null: none of its own. */
+  chosenAccent: AccentName | null;
+  /** The theme the App draws. */
+  theme: ThemeEntry;
+  /** The accent the App draws; null: the theme's own primary. */
+  accent: AccentName | null;
+  /** Whether that accent hides the drawn theme's own primary. */
+  accentOverridesPrimary: boolean;
+};
+
+/**
+ * What an App draws: its own theme with its own accent, or that theme's
+ * primary when it has none; with only an accent, or with a theme that is not
+ * valid any more, the user's active theme.
+ */
+async function appState(
+  choice: AppThemeChoice,
+  personal: PersonalTheme,
+  executor: DB | TX = db,
+): Promise<AppThemeState> {
+  const chosen = choice.theme
+    ? await findTheme(choice.theme, executor)
+    : undefined;
+  const own = chosen?.valid ? chosen : undefined;
+  const theme = own ?? (await activeEntry(personal, executor));
+  const accent = drawnAccent(
+    theme,
+    choice.accent ?? (own ? null : personal.accent),
+  );
+  const color = accentColor(accent);
+  return {
+    chosenTheme: chosen ?? null,
+    chosenAccent: choice.accent,
+    theme,
+    accent,
+    accentOverridesPrimary:
+      color !== null && normalizeColor(color) !== theme.primary,
+  };
+}
+
+const FOLLOWS_PLATFORM: AppThemeChoice = { theme: null, accent: null };
+
+function choiceOf(
+  row:
+    | Pick<
+        typeof schema.userAppThemes.$inferSelect,
+        'themePreset' | 'customThemeId' | 'accent'
+      >
+    | undefined,
+): AppThemeChoice {
+  if (!row) return FOLLOWS_PLATFORM;
+  return {
+    theme: row.customThemeId ?? row.themePreset,
+    accent: storedAccent(row.accent),
+  };
+}
+
+async function readAppChoice(
+  userId: string,
+  appId: string,
+  executor: DB | TX = db,
+): Promise<AppThemeChoice> {
+  return choiceOf(
+    await executor.query.userAppThemes.findFirst({ where: { userId, appId } }),
+  );
+}
+
+/**
+ * Of these Apps, those whose live deployment Hatch draws. Only they take a
+ * theme: a `web` App draws its own pages, and an App that became one keeps
+ * its row unused until it is native again.
+ */
+async function nativeApps(
+  appIds: string[],
+  executor: DB | TX = db,
+): Promise<Set<string>> {
+  const manifests = await liveAppManifests(appIds, 'frontend', executor);
+  return new Set(
+    [...manifests]
+      .filter(([, manifest]) => manifest.app?.runtime === 'native')
+      .map(([appId]) => appId),
+  );
+}
+
+/** Refuse an App that takes no theme, saying why. */
+async function assertTakesTheme(
+  appId: string,
+  executor: DB | TX = db,
+): Promise<void> {
+  if ((await nativeApps([appId], executor)).has(appId)) return;
+  const live = (await liveAppManifests([appId], 'frontend', executor)).has(
+    appId,
+  );
+  throw live
+    ? new AppError(
+        'This App draws its own web pages, so it cannot have a theme of its own. Only Apps with app.runtime "native" can.',
+        409,
+        { code: 'app_theme_web' },
+      )
+    : new AppError(
+        'This App has no deployed interface to theme. Deploy it first.',
+        409,
+        { code: 'app_theme_undeployed' },
+      );
+}
+
+/** The theme a user gave one App, and what the App draws for them. */
+export async function getAppTheme(
+  userId: string,
+  appId: string,
+): Promise<AppThemeState> {
+  await assertTakesTheme(appId);
+  return appState(
+    await readAppChoice(userId, appId),
+    await readPersonal(userId),
+  );
+}
+
+/**
+ * Every App the user gave a theme or an accent of its own, by App name. One
+ * that takes no theme any more is left out.
+ */
+export async function listAppThemes(
+  userId: string,
+): Promise<(AppThemeState & { app: ThemedApp })[]> {
+  const rows = await db.query.userAppThemes.findMany({ where: { userId } });
+  if (!rows.length) return [];
+  const native = await nativeApps(rows.map((row) => row.appId));
+  const [apps, personal] = await Promise.all([
+    db.query.apps.findMany({
+      where: { id: { in: [...native] } },
+      columns: { id: true, slug: true, name: true },
+      orderBy: { name: 'asc', id: 'asc' },
+    }),
+    readPersonal(userId),
+  ]);
+  const choices = new Map(rows.map((row) => [row.appId, choiceOf(row)]));
+  const states = await Promise.all(
+    apps.map(async (app) => ({
+      app,
+      ...(await appState(choices.get(app.id)!, personal)),
+    })),
+  );
+  return states.filter((state) => state.chosenTheme || state.chosenAccent);
+}
+
+/**
+ * Every token a viewer's client draws: of an App when one is given and takes
+ * a theme, else of the user's platform theme; without a user, the defaults.
+ */
+export async function drawnTheme(
+  userId: string | null,
+  appId?: string | null,
+): Promise<{ theme: ThemeEntry; resolved: ResolvedTheme }> {
+  const choice =
+    userId && appId ? await readAppChoice(userId, appId) : FOLLOWS_PLATFORM;
+  const own =
+    appId &&
+    (choice.theme || choice.accent) &&
+    (await nativeApps([appId])).has(appId);
+  const state = await appState(
+    own ? choice : FOLLOWS_PLATFORM,
+    await readPersonal(userId),
+  );
+  return {
+    theme: state.theme,
+    resolved: resolveEntry(state.theme, state.accent),
+  };
+}
+
+export type AppThemeChange = {
+  /** The App's theme, or null to follow the user's. */
+  theme?: string | null;
+  /** The App's accent, or null for none of its own. */
+  accent?: string | null;
+};
+
+/**
+ * Change the theme or the accent one user gave an App. A field left out
+ * keeps its stored value; with neither left the App follows the user's
+ * platform theme again. Only this user's clients are told.
+ */
+export async function setAppTheme(
+  userId: string,
+  appId: string,
+  change: AppThemeChange,
+): Promise<AppThemeState> {
+  if (change.theme === undefined && change.accent === undefined)
+    throw badRequest('Give a theme or an accent for the App.');
+  const accent = checkedAccent(change.accent);
+  const { personal, state } = await withThemeLock(async (tx) => {
+    await assertTakesTheme(appId, tx);
+    const personal = await readPersonal(userId, tx);
+    const stored = await readAppChoice(userId, appId, tx);
+    if (change.theme) await usableTheme(change.theme, tx);
+    const next: AppThemeChoice = {
+      theme: change.theme === undefined ? stored.theme : change.theme,
+      accent: accent === undefined ? stored.accent : accent,
+    };
+    const state = await appState(next, personal, tx);
+    // As for the platform theme: an accent that does not read on the theme
+    // it is chosen for is refused. One that stops reading later is not drawn,
+    // so taking a choice back is never refused.
+    if (change.theme || accent) checkWithAccent(state.theme, next.accent);
+    if (next.theme || next.accent)
+      await writeAppChoice(tx, userId, appId, { theme: change.theme, accent });
+    else await deleteAppChoice(tx, userId, appId);
+    return { personal, state };
+  });
+  publishThemeUpdated(userId, personal, appId);
+  return state;
+}
+
+async function deleteAppChoice(
+  tx: TX,
+  userId: string,
+  appId: string,
+): Promise<void> {
+  const table = schema.userAppThemes;
+  await tx
+    .delete(table)
+    .where(and(eq(table.userId, userId), eq(table.appId, appId)));
+}
+
+/** Writes only what the change names, as `writePersonal` does. */
+async function writeAppChoice(
+  tx: TX,
+  userId: string,
+  appId: string,
+  change: Partial<AppThemeChoice>,
+): Promise<void> {
+  const table = schema.userAppThemes;
+  const preset = Boolean(change.theme && isThemePresetName(change.theme));
+  const set = {
+    ...(change.accent === undefined ? {} : { accent: change.accent }),
+    ...(change.theme === undefined
+      ? {}
+      : {
+          themePreset: preset ? change.theme : null,
+          customThemeId: preset ? null : change.theme,
+        }),
+  };
+  await tx
+    .insert(table)
+    .values({ userId, appId, ...set })
+    .onConflictDoUpdate({
+      target: [table.userId, table.appId],
+      set: { ...set, updatedAt: new Date() },
+    });
+}
+
+/**
+ * The App follows the user's platform theme again. It works for every App,
+ * so a setting kept from when an App was native can be cleared too; null is
+ * returned for one that takes no theme.
+ */
+export async function resetAppTheme(
+  userId: string,
+  appId: string,
+): Promise<AppThemeState | null> {
+  const personal = await withThemeLock(async (tx) => {
+    await deleteAppChoice(tx, userId, appId);
+    return readPersonal(userId, tx);
+  });
+  publishThemeUpdated(userId, personal, appId);
+  return (await nativeApps([appId])).has(appId)
+    ? appState(FOLLOWS_PLATFORM, personal)
+    : null;
 }
 
 /** Choose the user's accent and keep their other theme settings. */
@@ -564,10 +871,34 @@ export async function updateCustomTheme(
   return customEntry(row);
 }
 
+/** The names of the native Apps a user gave this custom theme. */
+async function appsWithTheme(
+  userId: string,
+  themeId: string,
+  tx: TX,
+): Promise<string[]> {
+  const rows = await tx.query.userAppThemes.findMany({
+    where: { userId, customThemeId: themeId },
+    columns: { appId: true },
+  });
+  const native = await nativeApps(
+    rows.map((row) => row.appId),
+    tx,
+  );
+  if (!native.size) return [];
+  const apps = await tx.query.apps.findMany({
+    where: { id: { in: [...native] } },
+    columns: { name: true },
+    orderBy: { name: 'asc' },
+  });
+  return apps.map((app) => app.name);
+}
+
 /**
- * Delete a custom theme of the shared library. The caller's own active theme
- * cannot be deleted; other users who have it active fall back to the default
- * preset (the foreign key clears their choice).
+ * Delete a custom theme of the shared library. One the caller draws, on the
+ * platform or in an App, cannot be deleted. For other users the foreign keys
+ * clear the choice: their platform falls back to the default preset, their
+ * Apps to their platform theme (with the App's accent, if it has one).
  */
 export async function deleteTheme(
   callerId: string | null,
@@ -583,6 +914,18 @@ export async function deleteTheme(
         409,
         { code: 'theme_active' },
       );
+    const apps = callerId ? await appsWithTheme(callerId, id, tx) : [];
+    if (apps.length)
+      throw new AppError(
+        `You chose this theme for ${apps.join(', ')}. Give the App another theme before deleting this one.`,
+        409,
+        { code: 'theme_active_app', params: { apps: apps.join(', ') } },
+      );
+    // A choice of only this theme leaves no row behind.
+    const appThemes = schema.userAppThemes;
+    await tx
+      .delete(appThemes)
+      .where(and(eq(appThemes.customThemeId, id), isNull(appThemes.accent)));
     const deleted = await tx
       .delete(schema.themes)
       .where(eq(schema.themes.id, id))

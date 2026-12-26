@@ -3,6 +3,7 @@ import { runAi } from './ai';
 import { runArchive } from './archive';
 import { runCron } from './cron';
 import { runDeleteDatabase } from './delete-database';
+import { runActions } from './actions';
 import { runGlance } from './glance';
 import { runBackendInvocation } from './invoke';
 import { runNativeGrants } from './native-grants';
@@ -10,6 +11,7 @@ import { runRename } from './rename';
 import { runTask } from './task';
 
 const COMMANDS = [
+  [runActions, 'app actions todo'],
   [runAi, 'app ai show todo'],
   [runArchive, 'app archive todo'],
   [runCron, 'app cron runs todo'],

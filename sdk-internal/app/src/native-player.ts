@@ -56,6 +56,8 @@ export type NativePlayerConfig = {
   data: { url: string } | null;
   /** NSH theme per accent name. */
   themes: Record<string, unknown>;
+  /** The viewer's theme for this App; the platform adds it on every load. */
+  theme?: InstanceNativeTheme;
   defaultAccent: string;
 };
 
@@ -684,6 +686,27 @@ function showStatus(message: string): void {
   status.textContent = message;
 }
 
+/**
+ * Draw the page behind the App, and the message `showStatus` puts there, in a
+ * theme. The page is served in the theme it starts with; this follows a
+ * change. Set from script: the page's policy takes no inline styles.
+ */
+function paintPage(theme: unknown): void {
+  if (
+    !isRecord(theme) ||
+    !isRecord(theme.cssVars) ||
+    !isRecord(theme.cssVars.light)
+  )
+    return;
+  const { background, foreground } = theme.cssVars.light;
+  if (typeof background !== 'string' || typeof foreground !== 'string') return;
+  document.documentElement.style.setProperty(
+    '--hatch-player-background',
+    background,
+  );
+  document.getElementById('status')?.style.setProperty('color', foreground);
+}
+
 /** Wait for the surface's port, or give up (the page was opened directly). */
 function connectSurface(onMessage: (message: SurfaceMessage) => void): {
   ready: Promise<{ port: MessagePort | null; init: SurfaceMessage | null }>;
@@ -742,16 +765,11 @@ function connectSurface(onMessage: (message: SurfaceMessage) => void): {
   return { ready };
 }
 
-/** The platform's answer for the viewing user's theme (`/api/theme/native`). */
+/** The platform's answer for the App's theme for the viewing user. */
 export type InstanceNativeTheme = { key: string; theme: unknown };
 
 const THEME_URL = '/api/theme/native';
 
-/**
- * Read the viewing user's theme. Null when the platform does not answer
- * with a theme (offline): the theme baked into the page
- * stays.
- */
 /** Waits before asking again after a failed theme refresh. */
 export const THEME_RETRY_DELAYS_MS = [1_000, 4_000, 15_000];
 
@@ -802,11 +820,17 @@ export function createThemeRefresher(options: {
   };
 }
 
+/**
+ * Read the App's theme for the viewing user. Null when the platform does not
+ * answer with a theme (offline): the theme the page came with stays.
+ */
 export async function fetchInstanceTheme(
+  appId: string,
   fetcher: typeof fetch = fetch,
 ): Promise<InstanceNativeTheme | null> {
   try {
-    const response = await fetcher(THEME_URL, {
+    const url = `${THEME_URL}?app=${encodeURIComponent(appId)}`;
+    const response = await fetcher(url, {
       credentials: 'same-origin',
       cache: 'no-store',
     });
@@ -847,20 +871,24 @@ export async function startNativePlayer(): Promise<void> {
   const life = createLifeReport(post, showStatus);
   /** What the surface said last (`may-open`). */
   let mayOpen = true;
-  // The user's theme once the platform has answered; until then, and on
-  // a platform that does not, the page's own theme for the accent.
-  let instance: InstanceNativeTheme | null = null;
+  // The App's theme for this user: the page comes with it, and the platform
+  // answers with it later. A page without one has a theme per accent.
+  let instance: InstanceNativeTheme | null = config.theme ?? null;
   let themeKey: string | undefined;
   const theme = () =>
     instance?.theme ??
     config.themes[accent] ??
     config.themes[config.defaultAccent];
+  const drawTheme = () => {
+    paintPage(theme());
+    player?.hostEvent('hatch.theme', { theme: theme() });
+  };
   const themes = createThemeRefresher({
-    fetchTheme: () => fetchInstanceTheme(),
+    fetchTheme: () => fetchInstanceTheme(config.appId),
     current: () => instance?.key,
     apply: (next) => {
       instance = next;
-      player?.hostEvent('hatch.theme', { theme: theme() });
+      drawTheme();
     },
   });
 
@@ -887,8 +915,7 @@ export async function startNativePlayer(): Promise<void> {
         themeKey = message.themeKey;
         accent = message.accent;
         // Without the user's theme the accent alone recolours the App.
-        if (accentChanged && !instance)
-          player.hostEvent('hatch.theme', { theme: theme() });
+        if (accentChanged && !instance) drawTheme();
         if (changed) themes.refresh();
         break;
       }
