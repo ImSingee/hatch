@@ -1400,6 +1400,8 @@ describe('resource-independent session handoff', () => {
     const response = await consume(ticket, { headers: androidNavigation });
     expect(response.status).toBe(303);
     expect(response.headers.get('location')).toBe(completionPath);
+    // An app that opens the web UI gets React's, whatever the instance's is.
+    expect(cookies(response)).toContain('hatch_web_ui=react');
     expect(
       (
         await handleHandoffCompletion(

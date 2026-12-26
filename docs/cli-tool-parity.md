@@ -246,6 +246,13 @@ the App's name and icon, opens it and removes it (`hatch.host.standalone.*`,
 one App"). It is a bundle in that user's `~/Applications`, signed there for
 that Mac alone. No instance knows of it, so there is no RPC and no CLI command.
 
+## An App in full screen: device-bound exception
+
+Whether an App fills the screen (`docs/app-native-runtime.md`, "Full screen")
+is a state of the screen it is on, entered by a touch there and never sent to
+the instance, so there is no command for it. Whether an App may do it at all
+is its `fullscreen` grant: `hatch app native list / grant / revoke`.
+
 ## Notification center: CLI only, no Agent Tool
 
 `hatch notification ...` (history, test/send/update/recall/delete/respond/retry, sources, APNs status and keys,
@@ -774,3 +781,9 @@ The desk menu bar's "Runner offline" warning reads the same Agent Runner
 status as `/settings/agent-runner` and `server agent-runner`. The
 `runner_id` that the session header shows is returned by
 `AgentService.GetSession`.
+
+## The choice of web UI: browser-bound exception
+
+Which web UI a browser shows (`?web-ui=`, [`web-ui.md`](web-ui.md)) is kept in
+that browser alone, and the default is `HATCH_WEB_UI`, part of the deployment.
+Neither has a CLI command.

@@ -11,6 +11,7 @@ import { MantineProvider, mantineHtmlProps } from '@mantine/core';
 import { Toaster } from 'sonner';
 import { NavigationProgress } from '@mantine/nprogress';
 import { ModalsProvider } from '@mantine/modals';
+import type { ParsedLocation } from '@tanstack/react-router';
 import type { QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import appCss from '~styles.css?url';
@@ -18,6 +19,7 @@ import appCss from '~styles.css?url';
 import { useI18n } from '~i18n';
 import { ThemeSync } from '~components/system/theme-sync';
 import { LocaleSync } from '~components/system/locale-sync';
+import { leaveForNsh } from '~/web-ui';
 import {
   NATIVE_HOST_BOOT_SCRIPT,
   THEME_BOOT_SCRIPT,
@@ -37,6 +39,17 @@ import {
  */
 const REFERRER_POLICY = 'strict-origin';
 
+async function handOverToNsh({
+  location,
+  preload,
+}: {
+  location: ParsedLocation;
+  preload: boolean;
+}) {
+  // The page stays as it is until the browser has the other one.
+  if (!preload && leaveForNsh(location.publicHref)) await new Promise(() => {});
+}
+
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient;
 }>()({
@@ -48,6 +61,9 @@ export const Route = createRootRouteWithContext<{
   // policy applies before the first asset request. Server routes (APIs, App
   // runtime) return their own responses and keep their own policies.
   headers: () => ({ 'Referrer-Policy': REFERRER_POLICY }),
+  // Only in the browser: with a `beforeLoad` here, the server's shell would no
+  // longer name the matched pages' files, which browsers then load late.
+  ...(typeof window === 'undefined' ? {} : { beforeLoad: handOverToNsh }),
   head: () => ({
     meta: [
       {

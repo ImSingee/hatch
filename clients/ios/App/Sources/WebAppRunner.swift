@@ -57,6 +57,10 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         configuration.websiteDataStore = .nonPersistent()
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         configuration.allowsInlineMediaPlayback = true
+        // Every frame loads the instance's own addresses only (`WebSurface`), so
+        // there is no site to warn of. WebKit holds a download back until its
+        // check of the address ends, which can take minutes, without a word.
+        configuration.preferences.isFraudulentWebsiteWarningEnabled = false
         if scope == .pages {
             // WebKit's own name for the app, which this property replaces.
             configuration.applicationNameForUserAgent = "Mobile/15E148 \(InstancePages.userAgentToken)"
