@@ -192,7 +192,8 @@ either side may be the older one:
   of minor 11. Minor 13 needs no gate: an older UI ignores `hello`'s
   `language` and shows its general failure for `page_refused`. Minor 15 needs
   none: only the application of one App is sent `settings`, and that always runs
-  its built-in UI.
+  its built-in UI. Minor 19 needs none: from an older UI a close is never the
+  user's, so what the App plays goes on.
 
 The first minor after a release adds its own gate in the same change: the
 host sends the new event only to a UI whose minor knows it (an older UI
@@ -456,8 +457,14 @@ it. Without `apps.attach` every session is
 `viewId` keeps the request until it does. Where no host registered the
 component (`nsh run`), NSH renders an empty view.
 
-`apps.close` ends a session: `{ sessionId: string }`, answer ignored.
-Closing a session that has ended changes nothing. The UI closes a session
+`apps.close` ends a session: `{ sessionId: string; byUser?: true }`, answer
+ignored. `byUser`, since minor 19, says that the user closed the App: what it
+plays then stops too ([Sound and video](media.md)). The UI leaves it out for
+every other close, as when it starts the App again on another page.
+Closing a session that has ended changes nothing, but for one: when the user
+gives up on an App that is about to start again, the UI closes the session it
+ran before once more, with `byUser`, since the App has no other yet. The UI
+closes a session
 when the user closes the App, when an open it no longer waits for
 answers late (the user closed the App meanwhile), and every session it
 opened when the user signs out or the host switches user. (A switch of
@@ -2426,7 +2433,7 @@ signs them on request, as it does an App's live package
   the same build. After a revocation the old key's package stops verifying,
   and the next request is signed with the active key.
 - **Version** `<release>+hostapi.<major>.<minor>.<commit>`, for example
-  `0.1.0+hostapi.1.17.30741956de20` (`dev` for a build without a commit,
+  `0.1.0+hostapi.1.19.30741956de20` (`dev` for a build without a commit,
   such as a plain `docker build`). `<release>` is the product version
   without its build metadata (a release `1.2.3+build.7` gives `1.2.3`), so
   the version has one `+`. `hostapi` is the contract in

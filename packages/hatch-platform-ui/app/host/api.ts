@@ -82,8 +82,8 @@ export interface HostApps {
   /** Shows the session in the `HatchAppSurface` view `viewId`; `null`
    * where the host shows every session itself (no `apps.attach`). */
   attach: ((sessionId: string, viewId: string) => Promise<boolean>) | null;
-  /** Ends the session. */
-  close(sessionId: string): Promise<void>;
+  /** Ends the session; `byUser` when the user closes the App. */
+  close(sessionId: string, byUser?: boolean): Promise<void>;
   /** An App session ended. */
   onClosed(listener: (event: AppsClosedEvent) => void): () => void;
   /** An App session asked to open an App (1.2; a host may never send it). */

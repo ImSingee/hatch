@@ -333,7 +333,7 @@ test('opens an App in the host view, shows it running, and closes it', async () 
   await app.press('text:Close');
   await app.waitFor('text:Seed swap is closed');
   expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
-    { sessionId: 's1' },
+    { sessionId: 's1', byUser: true },
   ]);
   // An App that is not deployed has nothing to open.
   await app.press('text:Compost timer');
@@ -469,7 +469,7 @@ test('asks nothing more of an App closed while Show again reads it', async () =>
   await app.clock?.runFor(5_000);
   expect(calls(app, 'apps.open').length).toBe(1);
   expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
-    { sessionId: 's1' },
+    { sessionId: 's1', byUser: true },
   ]);
 });
 
@@ -556,7 +556,7 @@ test('keeps a running App that left the list, and says when the list could not b
   await app.waitUntil(() => !app.shows('label:Seed swap, Running'));
   expect(app.shows('text:Seed swap')).toBe(false);
   expect(calls(app, 'apps.close').map((call) => call.data)).toEqual([
-    { sessionId: 's1' },
+    { sessionId: 's1', byUser: true },
   ]);
 });
 
@@ -913,7 +913,10 @@ test('runs an App beside the sections with another App, and keeps it while there
   // Close ends it, and only it.
   await app.press('label:Close Harvest log');
   await app.waitUntil(() => calls(app, 'apps.close').length === 1);
-  expect(calls(app, 'apps.close')[0].data).toEqual({ sessionId: 's1' });
+  expect(calls(app, 'apps.close')[0].data).toEqual({
+    sessionId: 's1',
+    byUser: true,
+  });
   expect(app.shows('label:Seed swap, Running')).toBe(true);
   // Shown in Apps, an App beside leaves the side for Apps.
   let views = attached(app, 's2').length;
@@ -973,7 +976,10 @@ test('opens an App beside on either side of a fold, and keeps it until the user 
   await app.longPress('text:Harvest log');
   await app.press('label:Close');
   await app.waitUntil(() => calls(app, 'apps.close').length === 1);
-  expect(calls(app, 'apps.close')[0].data).toEqual({ sessionId: 's2' });
+  expect(calls(app, 'apps.close')[0].data).toEqual({
+    sessionId: 's2',
+    byUser: true,
+  });
   await app.waitUntil(() => !app.shows('label:Hide Harvest log'));
   // A phone's width holds no App beside the sections: no Open beside.
   await app.host.send('hatch.host.window.changed', { folds: [] });

@@ -88,6 +88,8 @@ export const APP_SDK: SdkDefinition = {
     './native/rpc': { source: 'native-rpc.ts', runtime: 'native' },
     // Alarms on the user's phone.
     './native/alarm': { source: 'native-alarm.ts', runtime: 'native' },
+    // Sound and video, played by the device or from the App's own files.
+    './native/media': { source: 'native-media.ts', runtime: 'native' },
     // The whole screen for the App.
     './native/fullscreen': {
       source: 'native-fullscreen.ts',

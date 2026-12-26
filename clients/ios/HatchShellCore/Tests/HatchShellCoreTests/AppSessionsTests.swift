@@ -19,6 +19,8 @@ final class AppSessionsTests: XCTestCase {
         var refreshes: [String] = []
         var package: RunningPackage?
         init(appId: String) { self.appId = appId }
+        var userClosed = false
+        var userCloses: @MainActor () -> Void { { self.userClosed = true } }
         func stop() { stopped = true }
         func theme(_ theme: Any) { themes.append(theme as? String ?? "") }
         func visibilityChanged(_ visible: Bool) { visibility.append(visible) }
@@ -318,6 +320,53 @@ final class AppSessionsTests: XCTestCase {
         sessions.setAppActive(false)
         XCTAssertEqual(events.navigate("notes", ""), .notInFront)
         XCTAssertEqual(sent.count, 4)
+        // Past its background minutes it ends as it asks.
+        sessions.setBackgroundMinutes(1)
+        clock = clock.advanced(by: .seconds(120))
+        XCTAssertEqual(events.navigate("notes", ""), .unavailable)
+        XCTAssertTrue(runner.stopped)
+    }
+
+    /// What an App may start only while the user sees it, by the same rule.
+    func testAnAppIsInFrontWhileTheUserSeesIt() async {
+        _ = await sessions.open(AppOpenRequest(appId: "a1"))
+        _ = await sessions.open(widget("a1", "p1"))
+        let app = launcher.events[0], placed = launcher.events[1]
+        XCTAssertTrue(app.inFront(), "they just opened it")
+        XCTAssertFalse(placed.inFront())
+        launcher.runners[0].isOnScreen = true
+        XCTAssertTrue(app.inFront())
+        sessions.setAppActive(false)
+        XCTAssertFalse(app.inFront())
+        sessions.endAll(reason: AppSessions.Reason.signedOut)
+        XCTAssertFalse(app.inFront())
+    }
+
+    /// Only that ends what the App plays.
+    func testOnlyACloseByTheUserIsTheirs() async {
+        sessions = makeSessions(limit: 1)
+        _ = await sessions.open(AppOpenRequest(appId: "a1"))
+        let restarted = id(await sessions.open(AppOpenRequest(appId: "a2")))!
+        sessions.close(sessionId: restarted)
+        let closed = id(await sessions.open(AppOpenRequest(appId: "a2")))!
+        sessions.close(sessionId: closed, byUser: true)
+        XCTAssertEqual(launcher.runners.map(\.stopped), [true, true, true])
+        XCTAssertEqual(launcher.runners.map(\.userClosed), [false, false, true])
+    }
+
+    /// Closed to start again, an App plays on: until it runs again, the user
+    /// may still close it.
+    func testTheUserClosesAnAppThatIsAboutToStartAgain() async {
+        let first = id(await sessions.open(AppOpenRequest(appId: "a1")))!
+        sessions.close(sessionId: first)
+        sessions.close(sessionId: first, byUser: true)
+        XCTAssertEqual(launcher.runners.map(\.userClosed), [true])
+
+        let second = id(await sessions.open(AppOpenRequest(appId: "a1")))!
+        sessions.close(sessionId: second)
+        _ = await sessions.open(AppOpenRequest(appId: "a1"))
+        sessions.close(sessionId: second, byUser: true)
+        XCTAssertEqual(launcher.runners.map(\.userClosed), [true, false, false], "it runs again")
     }
 
     /// The app made for one App: another App opens outside it, by the same
