@@ -27,6 +27,7 @@ function followTexts(items: () => ChatItem[], said: ChatWords) {
   const texts = signal<Record<string, string>>({});
   const live = signal<Record<string, string>>({});
   const reader = createChatReader(said);
+  const names = new Map<string, string | null>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   function read() {
@@ -50,7 +51,12 @@ function followTexts(items: () => ChatItem[], said: ChatWords) {
   });
   effect(() => {
     // The Apps' names may come later than the chat.
-    for (const item of items()) if (item.kind === 'app') said.app(item.appId);
+    for (const item of items()) {
+      if (item.kind !== 'app') continue;
+      const name = said.app(item.appId);
+      if (names.get(item.appId) !== name) reader.renamed(item.appId);
+      names.set(item.appId, name);
+    }
     locale();
     timer ??= setTimeout(() => untracked(read), reader.due());
   });

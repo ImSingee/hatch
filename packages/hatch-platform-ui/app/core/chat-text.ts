@@ -64,6 +64,8 @@ export function createChatReader(said: ChatWords) {
   /** The replies' by their Markdown: reading the chat again makes new items
    * of the same messages. */
   const replies = new Map<string, string>();
+  /** The Apps' names, until `renamed`. */
+  const apps = new Map<string, string | null>();
   /** The rows that grow, as they were last read. */
   let growing = new Map<string, { item: ChatItem; text: string }>();
   /** What was read of the others, by row: a message made anew says that
@@ -79,6 +81,12 @@ export function createChatReader(said: ChatWords) {
       replies.set(markdown, text);
       return text;
     },
+    app(id) {
+      const kept = apps.get(id);
+      const name = kept === undefined ? said.app(id) : kept;
+      apps.set(id, name);
+      return name;
+    },
   };
 
   return {
@@ -89,6 +97,8 @@ export function createChatReader(said: ChatWords) {
       known = new WeakMap();
       growing = new Map();
     },
+    /** An App has another name, or shows no more. */
+    renamed: (appId: string) => void apps.delete(appId),
     read(items: ChatItem[]): ChatReading {
       // A row that grows is read as often as the chat, not with each part:
       // a long one takes a part's time by itself.

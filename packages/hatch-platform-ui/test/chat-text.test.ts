@@ -114,18 +114,18 @@ it('keeps what it read while every event makes the messages anew', () => {
   let reads = 0;
   const reader = createChatReader({
     ...words,
-    app: (id) => {
+    step: ({ key }) => {
       reads += 1;
       vi.advanceTimersByTime(5);
-      return `App ${id}`;
+      return `step ${key}`;
     },
   });
-  // Rows whose reading is not kept, so that each pass runs out of time.
+  // Rows read again each time they are made, so each pass runs out of time.
   const made = () =>
     Array.from({ length: 12 }, (_, at) => ({
-      kind: 'app',
+      kind: 'steps',
       key: `a${at}`,
-      appId: `${at}`,
+      steps: [{ key: `${at}`, state: 'done' }],
     })) as unknown as ChatItem[];
   let reading = reader.read(made());
   let seen = 0;
@@ -144,4 +144,32 @@ it('keeps what it read while every event makes the messages anew', () => {
   expect(reading.more).toBeGreaterThan(100);
   // A message that is gone is not kept.
   expect(reader.read(made().slice(1)).texts).not.toHaveProperty('a0');
+});
+
+it('comes to an end with many Apps, and reads a new name', () => {
+  vi.useFakeTimers();
+  let name = 'App';
+  const reader = createChatReader({
+    ...words,
+    app: (id) => {
+      vi.advanceTimersByTime(5);
+      return `${name} ${id}`;
+    },
+  });
+  const items = Array.from({ length: 12 }, (_, at) => ({
+    kind: 'app',
+    key: `a${at}`,
+    appId: `${at}`,
+  })) as unknown as ChatItem[];
+  const readAll = () => {
+    let reading = reader.read(items);
+    for (let part = 0; part < 20 && reading.more === 0; part += 1)
+      reading = reader.read(items);
+    expect(reading.more).toBeNull();
+    return reading.texts;
+  };
+  expect(readAll()).toMatchObject({ a0: 'App 0', a11: 'App 11' });
+  name = 'Notes';
+  reader.renamed('0');
+  expect(readAll()).toMatchObject({ a0: 'Notes 0', a11: 'App 11' });
 });
