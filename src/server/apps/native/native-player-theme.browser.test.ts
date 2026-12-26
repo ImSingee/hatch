@@ -12,11 +12,12 @@ const themeOf = (background: string, foreground: string) => ({
 const DARK = { key: 'dark', theme: themeOf('#262933', '#f1f2f6') };
 const LIGHT = { key: 'light', theme: themeOf('#f6f7fb', '#1e2230') };
 
-// Stands in for the packaged NSH runtime: the App runs, and can fail later.
+// Stands in for the packaged NSH runtime: the App runs, and its engine can
+// panic later, which NSH reports with `trapped` set.
 const RUNTIME = `data:text/javascript,${encodeURIComponent(`
 export async function createPlayer(element, options) {
-  globalThis.playerStandIn = { events: [], fail: options.onError };
-  return {
+  const player = {
+    trapped: false,
     runModule: async () => {},
     hostEvent: (event, payload) =>
       globalThis.playerStandIn.events.push({ event, payload }),
@@ -24,6 +25,14 @@ export async function createPlayer(element, options) {
     prefetchSides: () => {},
     preloadSides: () => {},
   };
+  globalThis.playerStandIn = {
+    events: [],
+    panic(message) {
+      player.trapped = true;
+      options.onError(message);
+    },
+  };
+  return player;
 }`)}`;
 
 const standIn = () =>
@@ -31,7 +40,7 @@ const standIn = () =>
     globalThis as unknown as {
       playerStandIn?: {
         events: { event: string; payload: { theme?: unknown } }[];
-        fail: (message: string) => void;
+        panic: (message: string) => void;
       };
     }
   ).playerStandIn;
@@ -112,7 +121,7 @@ test('the page behind the App takes a theme change too', async () => {
     expect(standIn()?.events.at(-1)?.payload.theme).toEqual(LIGHT.theme),
   );
   // An error shown from now on is dark text over the light App.
-  standIn()!.fail('it stopped');
+  standIn()!.panic('it stopped');
   expect(document.getElementById('status')!.textContent).toContain(
     'it stopped',
   );

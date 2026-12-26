@@ -45,6 +45,7 @@ function setup(fetchImpl: (url: string, init?: RequestInit) => Response) {
   const calls: { url: string; init?: RequestInit }[] = [];
   const shell = {
     theme: () => config.themes.indigo,
+    mayOpen: vi.fn<() => boolean>(() => true),
     post: vi.fn<(message: unknown) => boolean>(() => true),
     setTitle: vi.fn<(title: string | null) => void>(),
     setRoute: vi.fn<(route: string) => void>(),
@@ -234,6 +235,15 @@ describe('native App host', () => {
       ok: true,
       theme: config.themes.indigo,
     });
+  });
+
+  it('refuses to open another App while its surface does not allow it', async () => {
+    const { host, shell } = setup(() => Response.json({}));
+    shell.mayOpen.mockReturnValue(false);
+    await expect(
+      host.call('hatch.nav.open', { slug: 'notes' }),
+    ).resolves.toMatchObject({ ok: false, code: 'not_in_front' });
+    expect(shell.post).not.toHaveBeenCalled();
   });
 
   it('passes widget refresh reports to the Desk, validated', async () => {

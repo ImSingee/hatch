@@ -724,11 +724,15 @@ then use only that port (`sdk-internal/app/src/native-surface.ts`):
 - surface to player: `init { route, accent, themeKey, visible, units? }` first,
   then `navigate { route }`, `theme { accent, themeKey }`, `visibility { visible }`,
   `update-available` (when a deployment of the App named in `hello`, other
-  than its `deploymentId`, is activated), and for a widget
+  than its `deploymentId`, is activated), `may-open { allowed }` (whether
+  `hatch.nav.open` is answered or refused with `not_in_front`; only the NSH web
+  UI says it, and without it every call is answered), and for a widget
   `widget-units { w, h }` and `widget-refresh { requestId }`;
 - player to surface: `hello { appId, deploymentId }`, `route { route }`,
   `title { title }`, `open { slug, route }`, `started` (the App's module
-  ran), `failed { message }` (it could not start), and for a widget
+  ran), `failed { message }` (it could not start), `stopped { message }` (its
+  engine panicked later; an error a running App did not catch is not told, as
+  the App goes on), and for a widget
   `widget-refreshable { supported }` and `widget-refreshed { requestId, ok }`.
 
 The Desk's native widget cards use the same channel
@@ -743,8 +747,8 @@ widgets run engines; each return starts a new frame, as does a new player page
 running. Renaming a slug publishes `dashboards.updated`, so an open desk reads
 the new address before its widgets restart at the old one, which no longer
 resolves. A frame that reports neither `started` nor `failed` within 30 s of
-loading shows the card's error and its Try again; after `failed` a frame stays
-failed. Units that change before the App runs become its launch `units`, and a
+loading shows the card's error and its Try again; after `failed` or `stopped` a
+frame stays failed. Units that change before the App runs become its launch `units`, and a
 change while it starts is sent once it has; the units go up to the Desk's 12
 columns and 100 rows. The player grants the widget reports only on a widget
 surface, as the shells do. The player page of a widget surface is transparent
