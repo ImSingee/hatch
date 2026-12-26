@@ -141,6 +141,7 @@ test('answers the calls its capabilities promise and refuses the rest', () => {
       'push.get',
       'push.openSettings',
       'push.set',
+      'servers.stop',
       'signIn.begin',
       'signIn.cancel',
       'standalone.create',

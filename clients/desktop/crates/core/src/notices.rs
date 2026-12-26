@@ -170,6 +170,15 @@ pub fn changes_menu_bar(event: &Value) -> bool {
     )
 }
 
+/// Whether what some App is granted may be another after `event`; one without
+/// a type says that anything may have changed.
+pub fn changes_grants(event: &Value) -> bool {
+    matches!(
+        event["type"].as_str(),
+        Some("apps.updated" | "app.deployment.activated") | None
+    )
+}
+
 /// What the events said since the last time it was dealt with.
 #[derive(Debug, Default)]
 pub struct Changes {

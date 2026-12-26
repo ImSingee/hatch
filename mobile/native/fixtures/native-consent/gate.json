@@ -150,6 +150,51 @@
           "expected": "allowed"
         }
       ]
+    },
+    {
+      "name": "a server for whoever has the link is not one for everyone",
+      "capability": "device-http",
+      "steps": [
+        {
+          "params": {
+            "access": ["link"]
+          },
+          "asks": "yes",
+          "expected": "allowed"
+        },
+        {
+          "params": {
+            "access": ["link", "open"]
+          },
+          "asks": "no",
+          "expected": "refused"
+        },
+        {
+          "params": {
+            "access": ["link"]
+          },
+          "expected": "allowed"
+        }
+      ]
+    },
+    {
+      "name": "a server for everyone may also be one for whoever has the link",
+      "capability": "device-http",
+      "steps": [
+        {
+          "params": {
+            "access": ["link", "open"]
+          },
+          "asks": "yes",
+          "expected": "allowed"
+        },
+        {
+          "params": {
+            "access": ["link"]
+          },
+          "expected": "allowed"
+        }
+      ]
     }
   ]
 }

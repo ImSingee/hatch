@@ -13,6 +13,7 @@ import type {
   ConsentsWithdrawRequest,
   HelloResponse,
   HostConsent,
+  HostServer,
   HostSession,
   InstancesAddResponse,
   InstancesListResponse,
@@ -124,6 +125,14 @@ export interface HostConsents {
   /** Takes it back, with what the App kept on the device by it; whether the
    * App no longer has it. */
   withdraw(consent: ConsentsWithdrawRequest): Promise<boolean>;
+}
+
+/** The servers Apps have on this device (capability `servers`). */
+export interface HostServers {
+  /** The App sessions that have one now. */
+  running(): readonly HostServer[];
+  /** Ends one; the App may start it again. */
+  stop(sessionId: string): Promise<void>;
 }
 
 /** `hatch:` links (capability `links`). */
@@ -269,6 +278,9 @@ export interface HostApi {
   /** What the device's user allowed the Apps here; `null` without
    * `consents`. */
   readonly consents: HostConsents | null;
+  /** The Apps' servers on this device; `null` where they can have none (no
+   * `servers`). */
+  readonly servers: HostServers | null;
   /** The instance picker; `null` in any engine the host did not
    * start for it (no `instances`). */
   readonly instances: HostInstances | null;

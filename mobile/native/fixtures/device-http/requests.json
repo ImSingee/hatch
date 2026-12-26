@@ -1,0 +1,673 @@
+{
+  "about": "What a server on the device does with a request (docs/device-http.md), whatever client it runs in. `head` is the request line and the headers, each ended by CRLF, `repeat` adds `times` headers `X-Pad-<n>` with a value of `length` letters, an empty line ends them and `body` follows. `heard` is what the App hears of the request; without it the App must hear nothing. The App answers every request with 200. Every answer of a client has at least the headers named.",
+  "address": "192.168.1.7",
+  "port": 8421,
+  "key": "Zm9vYmFyMTIzNDU2Nzg5MA",
+  "cases": [
+    {
+      "name": "no key",
+      "head": ["GET / HTTP/1.1", "Host: 192.168.1.7:8421"],
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "a wrong key",
+      "head": [
+        "GET /?key=Zm9vYmFyMTIzNDU2Nzg5MB HTTP/1.1",
+        "Host: 192.168.1.7:8421"
+      ],
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "the start of the key",
+      "head": ["GET /?key=Zm9v HTTP/1.1", "Host: 192.168.1.7:8421"],
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "an empty key",
+      "head": ["GET /?key= HTTP/1.1", "Host: 192.168.1.7:8421"],
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "the key in the address, which the App does not hear",
+      "head": [
+        "GET /notes?a=1&key=Zm9vYmFyMTIzNDU2Nzg5MA&b=%20c HTTP/1.1",
+        "Host: 192.168.1.7:8421"
+      ],
+      "expect": {
+        "status": 200,
+        "heard": {
+          "method": "GET",
+          "path": "/notes",
+          "query": "a=1&b=%20c",
+          "headers": {
+            "host": "192.168.1.7:8421"
+          },
+          "body": "",
+          "encoding": "utf8"
+        }
+      }
+    },
+    {
+      "name": "the key as a bearer token, which the App does not hear",
+      "head": [
+        "GET / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "expect": {
+        "status": 200,
+        "heard": {
+          "method": "GET",
+          "path": "/",
+          "query": "",
+          "headers": {
+            "host": "192.168.1.7:8421"
+          },
+          "body": "",
+          "encoding": "utf8"
+        }
+      }
+    },
+    {
+      "name": "the scheme of a token is written either way",
+      "head": [
+        "GET / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "authorization: bearer Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "expect": {
+        "status": 200,
+        "heard": {
+          "method": "GET",
+          "path": "/",
+          "query": "",
+          "headers": {
+            "host": "192.168.1.7:8421"
+          },
+          "body": "",
+          "encoding": "utf8"
+        }
+      }
+    },
+    {
+      "name": "the key as a cookie, and the App's own cookies",
+      "head": [
+        "GET / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Cookie: theme=dark; hatch-8421=Zm9vYmFyMTIzNDU2Nzg5MA; hatch-9000=other"
+      ],
+      "expect": {
+        "status": 200,
+        "heard": {
+          "method": "GET",
+          "path": "/",
+          "query": "",
+          "headers": {
+            "host": "192.168.1.7:8421",
+            "cookie": "theme=dark"
+          },
+          "body": "",
+          "encoding": "utf8"
+        }
+      }
+    },
+    {
+      "name": "the cookie of another App's server",
+      "head": [
+        "GET / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Cookie: hatch-9000=Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "another token beside the key belongs to the App",
+      "head": [
+        "GET /?key=Zm9vYmFyMTIzNDU2Nzg5MA HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Basic dXNlcjpwYXNz"
+      ],
+      "expect": {
+        "status": 200,
+        "heard": {
+          "method": "GET",
+          "path": "/",
+          "query": "",
+          "headers": {
+            "host": "192.168.1.7:8421",
+            "authorization": "Basic dXNlcjpwYXNz"
+          },
+          "body": "",
+          "encoding": "utf8"
+        }
+      }
+    },
+    {
+      "name": "the page a request came from, with the key in its address",
+      "head": [
+        "GET /?key=Zm9vYmFyMTIzNDU2Nzg5MA HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Referer: http://192.168.1.7:8421/?key=Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "expect": {
+        "status": 200,
+        "heard": {
+          "method": "GET",
+          "path": "/",
+          "query": "",
+          "headers": {
+            "host": "192.168.1.7:8421"
+          },
+          "body": "",
+          "encoding": "utf8"
+        }
+      }
+    },
+    {
+      "name": "a browser with the link: a cookie, and the address without the key",
+      "head": [
+        "GET /notes?a=1&key=Zm9vYmFyMTIzNDU2Nzg5MA HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Accept: text/html,application/xhtml+xml"
+      ],
+      "expect": {
+        "status": 303,
+        "headers": {
+          "location": "http://192.168.1.7:8421/notes?a=1",
+          "set-cookie": "hatch-8421=Zm9vYmFyMTIzNDU2Nzg5MA; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax",
+          "cache-control": "no-store",
+          "referrer-policy": "same-origin"
+        }
+      }
+    },
+    {
+      "name": "an address that would name another host",
+      "head": [
+        "GET //evil.example/?key=Zm9vYmFyMTIzNDU2Nzg5MA HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Accept: text/html"
+      ],
+      "expect": {
+        "status": 303,
+        "headers": {
+          "location": "http://192.168.1.7:8421//evil.example/"
+        }
+      }
+    },
+    {
+      "name": "a browser with a wrong key",
+      "head": [
+        "GET /?key=nope HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Accept: text/html"
+      ],
+      "expect": {
+        "status": 401
+      }
+    },
+    {
+      "name": "a form sent to the link is no address to go on at",
+      "head": [
+        "POST /?key=Zm9vYmFyMTIzNDU2Nzg5MA HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Accept: text/html",
+        "Origin: http://192.168.1.7:8421",
+        "Content-Length: 3"
+      ],
+      "body": "a=1",
+      "expect": {
+        "status": 200,
+        "heard": {
+          "method": "POST",
+          "path": "/",
+          "query": "",
+          "headers": {
+            "host": "192.168.1.7:8421",
+            "accept": "text/html",
+            "origin": "http://192.168.1.7:8421",
+            "content-length": "3"
+          },
+          "body": "a=1",
+          "encoding": "utf8"
+        }
+      }
+    },
+    {
+      "name": "a name that points at the device (DNS rebinding)",
+      "head": [
+        "GET / HTTP/1.1",
+        "Host: evil.example:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "expect": {
+        "status": 421
+      }
+    },
+    {
+      "name": "the same, where everyone may ask",
+      "access": "open",
+      "head": ["GET / HTTP/1.1", "Host: evil.example:8421"],
+      "expect": {
+        "status": 421
+      }
+    },
+    {
+      "name": "another port",
+      "head": [
+        "GET / HTTP/1.1",
+        "Host: 192.168.1.7",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "expect": {
+        "status": 421
+      }
+    },
+    {
+      "name": "another address of the device",
+      "head": [
+        "GET / HTTP/1.1",
+        "Host: 127.0.0.1:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "expect": {
+        "status": 421
+      }
+    },
+    {
+      "name": "no host",
+      "head": [
+        "GET / HTTP/1.1",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "two hosts",
+      "head": [
+        "GET / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Host: evil.example",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "a page of another site",
+      "head": [
+        "POST / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Origin: http://evil.example",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA",
+        "Content-Length: 0"
+      ],
+      "expect": {
+        "status": 403
+      }
+    },
+    {
+      "name": "the same, where everyone may ask",
+      "access": "open",
+      "head": [
+        "GET / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Origin: http://evil.example"
+      ],
+      "expect": {
+        "status": 403
+      }
+    },
+    {
+      "name": "a frame or a file without an origin",
+      "access": "open",
+      "head": ["GET / HTTP/1.1", "Host: 192.168.1.7:8421", "Origin: null"],
+      "expect": {
+        "status": 403
+      }
+    },
+    {
+      "name": "a page of another App's server",
+      "access": "open",
+      "head": [
+        "POST / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Origin: http://192.168.1.7:9000",
+        "Content-Length: 0"
+      ],
+      "expect": {
+        "status": 403
+      }
+    },
+    {
+      "name": "a page of another site asks what it may do",
+      "access": "open",
+      "head": [
+        "OPTIONS / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Origin: http://evil.example",
+        "Access-Control-Request-Method: PUT"
+      ],
+      "expect": {
+        "status": 403
+      }
+    },
+    {
+      "name": "the server's own page",
+      "head": [
+        "PUT /a HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Origin: http://192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA",
+        "Content-Length: 0"
+      ],
+      "expect": {
+        "status": 200,
+        "heard": {
+          "method": "PUT",
+          "path": "/a",
+          "query": "",
+          "headers": {
+            "host": "192.168.1.7:8421",
+            "origin": "http://192.168.1.7:8421",
+            "content-length": "0"
+          },
+          "body": "",
+          "encoding": "utf8"
+        }
+      }
+    },
+    {
+      "name": "everyone may ask",
+      "access": "open",
+      "head": ["GET /a HTTP/1.1", "Host: 192.168.1.7:8421"],
+      "expect": {
+        "status": 200,
+        "heard": {
+          "method": "GET",
+          "path": "/a",
+          "query": "",
+          "headers": {
+            "host": "192.168.1.7:8421"
+          },
+          "body": "",
+          "encoding": "utf8"
+        }
+      }
+    },
+    {
+      "name": "what names a key is Hatch's there too",
+      "access": "open",
+      "head": [
+        "GET /a?key=x&b=1 HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Cookie: hatch-8421=x; a=1"
+      ],
+      "expect": {
+        "status": 200,
+        "heard": {
+          "method": "GET",
+          "path": "/a",
+          "query": "b=1",
+          "headers": {
+            "host": "192.168.1.7:8421",
+            "cookie": "a=1"
+          },
+          "body": "",
+          "encoding": "utf8"
+        }
+      }
+    },
+    {
+      "name": "a body of text",
+      "head": [
+        "POST /n HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA",
+        "Content-Type: application/json",
+        "Content-Length: 9"
+      ],
+      "body": "{\"a\":\"e\"}",
+      "expect": {
+        "status": 200,
+        "heard": {
+          "method": "POST",
+          "path": "/n",
+          "query": "",
+          "headers": {
+            "host": "192.168.1.7:8421",
+            "content-type": "application/json",
+            "content-length": "9"
+          },
+          "body": "{\"a\":\"e\"}",
+          "encoding": "utf8"
+        }
+      }
+    },
+    {
+      "name": "a body that is no text",
+      "head": [
+        "POST /n HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA",
+        "Content-Length: 3"
+      ],
+      "body": {
+        "base64": "/wD+"
+      },
+      "expect": {
+        "status": 200,
+        "heard": {
+          "method": "POST",
+          "path": "/n",
+          "query": "",
+          "headers": {
+            "host": "192.168.1.7:8421",
+            "content-length": "3"
+          },
+          "body": "/wD+",
+          "encoding": "base64"
+        }
+      }
+    },
+    {
+      "name": "a body of 1 MiB and a byte, refused before it is read",
+      "head": [
+        "POST / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA",
+        "Content-Length: 1048577"
+      ],
+      "expect": {
+        "status": 413
+      }
+    },
+    {
+      "name": "a body without a length",
+      "head": [
+        "POST / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA",
+        "Transfer-Encoding: chunked"
+      ],
+      "body": "3\r\nabc\r\n0\r\n\r\n",
+      "expect": {
+        "status": 411
+      }
+    },
+    {
+      "name": "a body with a length and without",
+      "head": [
+        "POST / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA",
+        "Content-Length: 3",
+        "Transfer-Encoding: chunked"
+      ],
+      "body": "3\r\nabc\r\n0\r\n\r\n",
+      "expect": {
+        "status": 411
+      }
+    },
+    {
+      "name": "two lengths that differ",
+      "head": [
+        "POST / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA",
+        "Content-Length: 3",
+        "Content-Length: 4"
+      ],
+      "body": "abcd",
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "a length that is no number",
+      "head": [
+        "POST / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA",
+        "Content-Length: +3"
+      ],
+      "body": "abc",
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "headers of the connection are not the App's",
+      "head": [
+        "GET / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA",
+        "Connection: keep-alive, x-a",
+        "Keep-Alive: 5",
+        "TE: trailers",
+        "Proxy-Authorization: x",
+        "X-B: 1",
+        "X-B: 2"
+      ],
+      "expect": {
+        "status": 200,
+        "heard": {
+          "method": "GET",
+          "path": "/",
+          "query": "",
+          "headers": {
+            "host": "192.168.1.7:8421",
+            "x-b": "1, 2"
+          },
+          "body": "",
+          "encoding": "utf8"
+        }
+      }
+    },
+    {
+      "name": "a hundred headers and one",
+      "head": [
+        "GET / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "repeat": {
+        "times": 101,
+        "length": 1
+      },
+      "expect": {
+        "status": 431
+      }
+    },
+    {
+      "name": "a header block of more than 32 KiB",
+      "head": [
+        "GET / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "repeat": {
+        "times": 9,
+        "length": 4000
+      },
+      "expect": {
+        "status": 431
+      }
+    },
+    {
+      "name": "another host's address in the request line",
+      "head": [
+        "GET http://evil.example/ HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "a tunnel",
+      "head": [
+        "CONNECT evil.example:443 HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "an echo of what was sent, the key included",
+      "head": [
+        "TRACE / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "the whole server",
+      "head": [
+        "OPTIONS * HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "no request line",
+      "head": ["hello"],
+      "expect": {
+        "status": 400
+      }
+    },
+    {
+      "name": "a header with a space before the colon",
+      "head": [
+        "GET / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA",
+        "X-A : 1"
+      ],
+      "expect": {
+        "status": 400
+      }
+    }
+  ]
+}

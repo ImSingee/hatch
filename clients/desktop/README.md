@@ -316,6 +316,17 @@ another app. `HATCH_DESKTOP_SMOKE` shows none.
 Items by the bundle id. Nothing but that switch changes it, and only an app
 bundle that runs with its own data from where it was put offers it.
 
+On macOS an App with the `device-http` capability can answer other devices on
+the network (`docs/device-http.md`; `crates/core/src/apps/device_http.rs`).
+`hyper` reads the requests. What decides who gets in is
+`device_http/check.rs`, which has no socket and runs the shared cases;
+`crates/core/src/apps/sessions/serving.rs` ties a server to the App's session,
+grant and consent. The core asks the shell for the networks
+(`Runner::networks`): without them, as on Windows, no App is offered a server.
+The question is a sheet of ours (`app/src/platform/macos_serving.rs`) whose
+buttons work once it had the focus for a second. Tests listen on 127.0.0.1
+only, never on the network of the machine they run on.
+
 Not yet: the other capabilities of `hatch.native.*`.
 
 The title bar has the colour of the theme's `background` and goes dark or light

@@ -34,7 +34,26 @@ import { RetryNote } from './notification-parts';
 /** A capability in the user's words; one this UI does not know (a newer
  * host's) by its id, so it can be taken back all the same. */
 function capabilityName(capability: string): string {
-  return capability === 'alarm' ? t('me.permissions.alarm') : capability;
+  switch (capability) {
+    case 'alarm':
+      return t('me.permissions.alarm');
+    case 'device-http':
+      return t('me.permissions.deviceHttp');
+    default:
+      return capability;
+  }
+}
+
+/** What goes with it once it is taken back. */
+function withdrawText(capability: string): string {
+  switch (capability) {
+    case 'alarm':
+      return t('me.permissions.withdrawAlarm');
+    case 'device-http':
+      return t('me.permissions.withdrawDeviceHttp');
+    default:
+      return t('me.permissions.withdrawOther');
+  }
 }
 
 const keyOf = (consent: HostConsent) =>
@@ -94,10 +113,7 @@ export function Permissions(props: {
         app,
         permission: capabilityName(consent.capability),
       }),
-      description:
-        consent.capability === 'alarm'
-          ? t('me.permissions.withdrawAlarm')
-          : t('me.permissions.withdrawOther'),
+      description: withdrawText(consent.capability),
       confirmLabel: t('me.permissions.withdraw'),
       destructive: true,
     });

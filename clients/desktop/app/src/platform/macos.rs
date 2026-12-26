@@ -255,6 +255,16 @@ pub fn ask(question: Question, answer: Agreed) {
     }));
 }
 
+/// Whether nothing is on `window`, and the user may see it.
+pub(super) fn is_free(window: &NSWindow) -> bool {
+    window.isVisible() && window.attachedSheet().is_none()
+}
+
+/// The host's question that shows now, for [`asks`].
+pub(super) fn asked(window: Option<Retained<NSWindow>>) {
+    ASKS.set(window);
+}
+
 /// Whether a question of the host is on the window.
 pub(super) fn asks() -> bool {
     let shown = window().and_then(|window| window.attachedSheet());
@@ -902,7 +912,8 @@ pub fn run(
     ExitCode::from(EXIT_CODE.load(Ordering::SeqCst))
 }
 
-/// Nudges the package and trust checks when the network comes back
+/// Tells the host of every change of the network, and has it check the
+/// packages and the trust again when the network comes back
 /// (Network.framework's path monitor). The monitor lives as long as the app.
 fn watch_network(host: Arc<DesktopHost>) {
     #[link(name = "Network", kind = "framework")]
@@ -924,6 +935,10 @@ fn watch_network(host: Arc<DesktopHost>) {
         let up = unsafe { nw_path_get_status(path) } == SATISFIED;
         let before = last.swap(if up { 2 } else { 1 }, Ordering::Relaxed);
         // The first path is the one the app started on.
+        if before == 0 {
+            return;
+        }
+        host.path_changed(!up);
         if up && before == 1 {
             host.network_changed();
         }

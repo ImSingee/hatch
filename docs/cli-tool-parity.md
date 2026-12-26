@@ -253,6 +253,17 @@ is a state of the screen it is on, entered by a touch there and never sent to
 the instance, so there is no command for it. Whether an App may do it at all
 is its `fullscreen` grant: `hatch app native list / grant / revoke`.
 
+## An App's HTTP server on a device: device-bound exception
+
+A native App can answer other devices on the network of the computer it runs
+on (`docs/device-http.md`). The server, its link and the user's consent exist
+on that device alone and are never sent to the instance, so no command lists
+or stops one: the list of Apps and "App permissions" of that device do
+(`hatch.host.servers.*`, `hatch.host.consents.*`). Whether an App may have one
+at all is its `device-http` grant:
+`hatch app native list / grant / revoke`, with `--param access=open` for a
+server that everyone on the network may ask.
+
 ## Notification center: CLI only, no Agent Tool
 
 `hatch notification ...` (history, test/send/update/recall/delete/respond/retry, sources, APNs status and keys,

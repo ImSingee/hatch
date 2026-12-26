@@ -1,0 +1,187 @@
+# An HTTP server on the device
+
+A native App that holds the `device-http` capability answers HTTP requests
+that other devices on the same network send to the device it runs on
+(`@hatch/app/native/http-server`): a phone's browser, a home-automation box,
+a script. Requests from the internet come in by the App's
+[webhook](app-webhooks.md) instead.
+
+Hatch listens, not the App. It judges who asks, hands the App what it let in,
+and sends the App's answer back.
+
+| Piece                                                | Where                                                                                                            |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| App API                                              | `sdk-internal/app/src/native-http-server.ts`; for App authors `skills/building-apps/references/device-server.md` |
+| Shared cases, for every shell's core                 | `mobile/native/fixtures/device-http/requests.json`, `answers.json`                                               |
+| Who gets in, what the App hears and may answer       | `apps/device_http/check.rs` in `clients/desktop/crates/core/src`                                                 |
+| When it listens, connections, limits, keys, networks | `apps/device_http.rs`, `device_http/{serve,keys,net}.rs` there                                                   |
+| Grant, consent, sessions, Apps kept running          | `apps/sessions/serving.rs`, `apps/consent.rs`, `apps/ledger.rs`, `host/serving.rs` there                         |
+| The question, App Nap                                | `platform/macos_serving.rs` in `clients/desktop/app/src`                                                         |
+
+Only Hatch for Mac offers it yet. `device-http` is sensitive: besides the
+platform's grant, the user allows it per App on each device
+([Device consent](app-native-runtime.md)), and takes it back in Me, "App
+permissions".
+
+## Who may reach it
+
+|          | `link` (default)                               | `open`                       |
+| -------- | ---------------------------------------------- | ---------------------------- |
+| Declared | `device-http`                                  | its param `access: ['open']` |
+| Who      | who has the server's link, with a key          | every device on the network  |
+| For      | the user's phone, their family, a script       | devices that can send no key |
+| Consent  | for `link`; the first `open` asks another time | covers `link`, which is less |
+
+`open` needs all three: declared by the App, granted with that value, and
+allowed by the device's user.
+
+Hatch checks each request, in this order, before the App hears of it:
+
+1. **Near only.** It listens on the addresses of the Wi-Fi and Ethernet
+   interfaces, never on `0.0.0.0`, and takes no connection whose sender is
+   outside that interface's own network. VPN interfaces (Tailscale's too) and
+   phone lines get no listener. IPv4 only.
+2. **Host.** The one `Host` header must be the address and port the request
+   came to, else 421. A name that someone points at the device (DNS
+   rebinding) does not get a page of theirs in.
+3. **Origin.** Any `Origin` but the server's own gets 403, with `open` too,
+   and `null` is another. A web page the user visits makes the App do
+   nothing. Hatch sends no CORS headers and drops the App's.
+4. **Key** (`link`). 128 random bits per App, account, instance and device,
+   kept with the account's data (`device-http.json`, readable by the user
+   only) and compared in constant time. It comes as `?key=`, as
+   `Authorization: Bearer`, or as a cookie, else 401. A `GET` with `?key=`
+   whose `Accept` names `text/html`, as a browser opening the link sends it, is
+   answered with the cookie (`HttpOnly`, `SameSite=Lax`, named by port) and a
+   redirect to the address without the key.
+5. **Size.** `Transfer-Encoding` gets 411, a body over 1 MiB 413.
+
+The App never gets the key: not in the query, the headers, a `Referer` or a
+cookie. No cookie whose name begins with `hatch-` reaches it, and it can set
+none: a browser sends a host's cookies to all its ports, so the servers of two
+Apps would hear each other's.
+
+The log has the method, the status and the sender of a request, never its
+path, its body or the key.
+
+**What stays open.** It is plain HTTP: who can listen in on the network reads
+what is sent, the key included, and the question says so. A sender's address
+proves nothing. With `open`, a page of another site can make a browser on the
+network send a plain `GET` without an `Origin`; it cannot read the answer, and
+a `GET` must change nothing.
+
+Hatch adds `Referrer-Policy: same-origin` to every answer (with `no-referrer`
+a browser would send the App's own forms with `Origin: null`) and
+`X-Frame-Options: SAMEORIGIN` unless the App sets that or a
+`Content-Security-Policy`.
+
+## Contract
+
+Host calls `hatch.native.device-http.<method>`; answers are the usual envelope.
+
+| Method      | Arguments                                                            | Answer    | Needs consent |
+| ----------- | -------------------------------------------------------------------- | --------- | ------------- |
+| `start`     | `{ access?: 'link' \| 'open', background?: boolean, port?: number }` | the state | yes           |
+| `stop`      |                                                                      |           | no            |
+| `status`    |                                                                      | the state | no            |
+| `renewLink` |                                                                      | the state | yes           |
+| `respond`   | `{ requestId, status, headers, body, encoding: 'utf8' \| 'base64' }` |           | no            |
+
+The state: `{ running, link, addresses, port, reason, inBackground }`.
+
+| Event                              | Payload                                                             |
+| ---------------------------------- | ------------------------------------------------------------------- |
+| `hatch.native.device-http.request` | `{ requestId, method, path, query, headers, body, encoding, from }` |
+| `hatch.native.device-http.changed` | the state, when it is another one than the App was told last        |
+
+- `running` is true while the App has a server, also one that waits; then
+  `link` is `null`, `addresses` is empty and `reason` says why: `no-network`,
+  `off-screen` (it has no `background`), `network-changed` (below) or
+  `no-port` (none could be had).
+- `port` is a wish, 1024 to 65535. Another one is used when it is taken.
+  Without it the App gets the port it had last.
+- `start` while a server runs gives it the new options. With other access or
+  another port the open connections end first. A `start` that fails changes
+  nothing. The SDK makes one `start` after another, and leaves requests to the
+  handler of before until the new one is let in.
+- `start` asks the user when they have not allowed that access yet, and so
+  has no time limit. It fails with `permission_denied` (`open` without the
+  grant for it), `not_consented`, `not_in_front`, `too_many` or
+  `invalid_argument`. It needs the App on screen, also when nothing is asked:
+  an App whose server the user just stopped does not start it again behind
+  them.
+- `renewLink` makes another key. Every link and cookie given away before is
+  worth nothing from then on.
+- An answer the shell cannot send (a header that is none, a body over 4 MiB)
+  fails `respond` with `invalid_argument`, and the sender gets 500. One whose
+  sender left, or that came after the 25 seconds, fails it with `not_found`.
+
+## Limits
+
+|                                           |                           |
+| ----------------------------------------- | ------------------------- |
+| Body of a request, of an answer           | 1 MiB, 4 MiB              |
+| First line and headers                    | 32 KiB, 100 headers       |
+| Requests an App answers at once           | 8, then 503               |
+| Connections of one sender, of all servers | 32, 96, then 503          |
+| The App's answer                          | 25 s, then 504            |
+| A connection on which nothing moves       | 15 s                      |
+| An answer that is taken too slowly        | 2 minutes in all          |
+| Protocol                                  | HTTP/1.1, read by `hyper` |
+
+There is no limit on wrong keys: 128 random bits need none, and it would lock
+out devices that share an address.
+
+## When it listens
+
+Without `background` the server listens while the App is on screen, and again
+as the App comes back, on the same port if that is free. With it, it goes on
+while Hatch runs, with the window closed too. A Mac that sleeps does not
+answer, and Hatch does not keep it awake; it only asks the system not to slow
+it down (App Nap) while a server listens.
+
+An App with a `background` server is **held**: it is not ended for being off
+screen or to make room for another App. At most 6 Apps are held; the next
+`start` with `background` fails with `too_many`.
+
+After a change of network the server listens on the new addresses, and links
+with the old address no longer lead there. The user is not asked again. An
+`open` server off screen waits (`network-changed`) until they see the App
+again: they allowed it in another network.
+
+| Event                                              | What happens                                                                                                |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| The App closes, crashes or reloads                 | The server ends; requests under way get 503. The App starts it again itself                                 |
+| The user presses "Stop server" in the list of Apps | It ends, and the App hears it                                                                               |
+| Consent withdrawn                                  | It ends; the key is deleted. If the disk refuses, see below                                                 |
+| Grant ended or narrowed, App archived or deleted   | Hatch reads the grant again on the instance's `apps.updated` event. The server ends, consent and key go too |
+| Signed out, or another instance chosen             | It ends with every App session. Signing out deletes the key and the consent with the account's data         |
+
+When the disk refuses what ends a consent, the consent and the key are over
+until Hatch restarts, and gone for good with the next write that works. Until
+then the App stays in "App permissions", which says that it failed.
+
+A question open as the grant ends goes away, and a yes to it is none, also when
+the grant is back by then.
+
+A device that was offline while a grant ended and was given again knows of
+neither.
+
+## Where it is not offered
+
+- Under a platform UI older than contract minor 23, which can neither show
+  which Apps have a server nor take the consent back
+  ([platform-ui-host.md](platform-ui-host.md)).
+- In the application of one App, which on a Mac has no way to that page yet.
+- On Windows, whose firewall asks for an administrator, and on phones: not
+  built yet.
+
+## Firewall
+
+macOS needs no local network permission for a program that only takes
+connections. Its firewall, when on, asks the user whether Hatch may accept
+them; until they allow it others get no answer, and Hatch cannot tell.
+
+HTTPS is not offered: a device on a home network has no name that a public
+authority would certify. A page served this way is no secure context in a
+browser, so it has no service worker, camera or clipboard.

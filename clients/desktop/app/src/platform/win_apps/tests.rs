@@ -2,7 +2,9 @@ use super::*;
 use crate::platform::win_bench::{
     self as bench, Desk, Said, key, mouse, on_ui, pump, settle, until,
 };
-use hatch_desktop_core::apps::bridge::{AppScope, Bridge, BridgeShell, Navigated, WidgetReport};
+use hatch_desktop_core::apps::bridge::{
+    AppScope, Bridge, BridgeShell, Navigated, ServerCall, WidgetReport,
+};
 use hatch_desktop_core::apps::catalog::{self, NativeGrants};
 use hatch_desktop_core::apps::fullscreen::Entered;
 use serde_json::json;
@@ -518,6 +520,7 @@ impl BridgeShell for Asked {
         false
     }
     fn fullscreen(&self, _: bool, _: Box<dyn FnOnce(Entered) + Send>) {}
+    fn server(&self, _: ServerCall, _: Box<dyn FnOnce(Value) + Send>) {}
 }
 
 /// A signed package of the test's App, which opens another App per click.

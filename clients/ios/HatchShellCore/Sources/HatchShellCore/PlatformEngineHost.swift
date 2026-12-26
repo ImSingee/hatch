@@ -65,8 +65,8 @@ public final class PlatformEngineHost {
     /// Calls this host does not serve yet: no engine gets them, whatever
     /// its role, and `hello` lists no capability for them.
     public static let notServed: Set<HostContract.Call> = [
-        .cameraCapture, .consentsList, .consentsWithdraw, .standaloneGet, .standaloneCreate, .standaloneOpen,
-        .standaloneRemove, .menuBarGet, .menuBarSet, .menuBarOpenAtLogin,
+        .cameraCapture, .consentsList, .consentsWithdraw, .serversStop, .standaloneGet, .standaloneCreate,
+        .standaloneOpen, .standaloneRemove, .menuBarGet, .menuBarSet, .menuBarOpenAtLogin,
     ]
 
     public let role: HostContract.Role
@@ -277,8 +277,8 @@ public final class PlatformEngineHost {
                 .prefix(Self.mostDeleted) ?? []
             if let origin, !ids.isEmpty { services?.notificationsDeleted(Set(ids), from: origin) }
             return nil
-        case .cameraCapture, .consentsList, .consentsWithdraw, .standaloneGet, .standaloneCreate, .standaloneOpen,
-            .standaloneRemove, .menuBarGet, .menuBarSet, .menuBarOpenAtLogin:
+        case .cameraCapture, .consentsList, .consentsWithdraw, .serversStop, .standaloneGet, .standaloneCreate,
+            .standaloneOpen, .standaloneRemove, .menuBarGet, .menuBarSet, .menuBarOpenAtLogin:
             throw Refusal(message: "\(call.rawValue) is not handled here.")
         }
     }

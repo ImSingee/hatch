@@ -6,7 +6,9 @@
 
 pub mod bridge;
 pub mod catalog;
+pub mod consent;
 pub mod data;
+pub mod device_http;
 pub mod fullscreen;
 pub mod ledger;
 pub mod packages;

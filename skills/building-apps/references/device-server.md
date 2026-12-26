@@ -1,0 +1,149 @@
+# A server on the device
+
+Read this reference when other devices on the user's network should reach a
+native App directly: a page a phone opens to send a note or a file to the Mac,
+a home-automation box that calls a fixed address, a script. For requests from
+the internet, or from a service that calls the App whether or not a computer is
+on, use a webhook ([Backend integrations](backend-integrations.md)).
+
+**What the handler does, it does as the user, whoever sent the request.** The
+App runs with the user's session, so a request from outside must only ever
+reach the few things you chose for it:
+
+- Answer a fixed list of methods and paths, and 404 for the rest. Never pass a
+  path, a method, an id of a record or a query from a request on to the
+  backend or a Data Table unchecked.
+- Change nothing for a `GET`: a page of another site can make a browser on the
+  network send one. Use `POST` for whatever changes something.
+- Check what comes in (lengths, types, allowed values) as for any stranger's
+  input, and escape it before it goes into HTML.
+- Never answer with more than the page needs, and never with a secret: it is
+  plain HTTP, which others on the network may read.
+- `request.from` proves nothing about who asks.
+
+## Declaring
+
+Declare `device-http` in `app.native`; the user grants it on the App's manage
+page (see [Native capabilities](native-capabilities.md)). Only Hatch for Mac
+offers it yet, so the App must work without it, on a phone and on the web.
+
+```ts
+native: ['device-http']; // only who has the server's link
+native: [{ id: 'device-http', params: { access: ['open'] } }]; // may also let everyone in
+```
+
+Keep to the link. Declare `open` only when the user has a device that can call
+nothing but a fixed address without a key, and tell them that then everyone
+on the network may ask the App.
+
+## Starting it
+
+```tsx
+import { HostCallError, createAppDataClient, native } from '@hatch/app/native';
+import {
+  deviceServer,
+  useDeviceServer,
+  type DeviceRequest,
+  type DeviceResponse,
+  type DeviceServer,
+} from '@hatch/app/native/http-server';
+import { Button, Page, Text, Toast, signal } from '@hatch/ui';
+import type schema from '../data/schema.ts';
+
+const data = createAppDataClient<typeof schema>();
+
+const PAGE = `<!doctype html><meta name="viewport" content="width=device-width">
+<title>Drop a note</title>
+<form method="post" action="/notes">
+  <textarea name="text" maxlength="2000" required></textarea><button>Send</button>
+</form>`;
+
+async function answer(request: DeviceRequest): Promise<DeviceResponse> {
+  if (request.method === 'GET' && request.path === '/') return { html: PAGE };
+  if (request.method === 'POST' && request.path === '/notes') {
+    const text = new URLSearchParams(request.text()).get('text')?.trim() ?? '';
+    if (!text || text.length > 2000) return { status: 400, text: 'No note.' };
+    await data.insert('notes', { text });
+    return { status: 303, headers: { Location: '/' } };
+  }
+  return { status: 404, text: 'Not found' };
+}
+
+const can = signal(false);
+let server: DeviceServer | undefined;
+native.supports('device-http').then((yes) => can.set(yes));
+
+async function share() {
+  try {
+    server = await deviceServer.start(answer, { background: true });
+  } catch (cause) {
+    if (!(cause instanceof HostCallError)) throw cause;
+    // They said no: say what will not work, and leave it at that.
+    if (cause.code === 'not_consented') return;
+    Toast.error('Could not start sharing', cause.message);
+  }
+}
+
+function Share() {
+  const state = useDeviceServer();
+  return (
+    <Page title="Drop a note">
+      {state().link ? <Text>{state().link}</Text> : null}
+      {can() ? (
+        <Button
+          label={state().running ? 'Stop sharing' : 'Share'}
+          onPress={() => (state().running ? server?.stop() : share())}
+        />
+      ) : null}
+    </Page>
+  );
+}
+```
+
+- Start it as the user presses something. The first `start` asks them whether
+  the App may answer others, and the first with `access: 'open'` asks again; it
+  waits for their answer. After a no it fails with `not_consented`, and this
+  run of the App is not asked again.
+- `link` carries the key: show it, let the user copy it, or draw it as a QR
+  code for a phone: in a component of `app/custom/`, an `Image` of `nsh` whose
+  `src` is `data:image/svg+xml,` and the encoded SVG of a package such as
+  `uqr` (`renderSVG(link, { border: 2 })`). It changes with the network, so
+  always show the one `useDeviceServer()` has now, never a kept copy.
+- A server ends with the App. Start it again when the App opens, if the user
+  had it on: once allowed, that asks nothing. It has to be on screen, or
+  `start` fails with `not_in_front`; that also comes when the question went
+  away unanswered.
+- `background: true` keeps the server, and the App, going off screen until the
+  user closes the App or presses "Stop server" in Hatch. Ask for it only when
+  others need the App while the user does something else; without it the server
+  pauses and comes back with the App. At most 6 Apps on a Mac do that, then
+  `start` fails with `too_many`.
+- When `running` is true and `link` is `null`, `reason` says why nobody
+  reaches it: `no-network`, `off-screen`, `network-changed` (an `open` one
+  waits until the App is on screen again), or another. Show that instead of an
+  old link.
+- `renewLink()` makes a new key, for when a link went to the wrong person:
+  every link given away before stops working.
+- `port` is a wish (1024 to 65535) for devices with a fixed address in their
+  settings. Without it the App keeps the port it had. Show the address it got.
+
+## Requests and answers
+
+- `request` has `method`, `path`, `query` (`URLSearchParams`), `headers` (names
+  in small letters), `from`, `text()`, `json()` and `bytes()`. A body that is no
+  JSON answers with 400 by itself.
+- Answer with one of `html`, `text`, `json` or `bytes`, and `status` and
+  `headers` where needed. No streams, WebSockets or server-sent events.
+- A request has at most 1 MiB and an answer 4 MiB. The handler has 25 seconds,
+  and 8 requests run at once. One that throws answers 500 without the reason,
+  which goes to the App's log.
+- Hatch keeps the key to itself and refuses pages of other sites (CORS headers
+  the App sets are dropped), so a page's own scripts can `fetch('/…')` without
+  one. A script elsewhere sends `Authorization: Bearer <key>`, the `key` of the
+  link.
+- A page served this way has no service worker, camera or clipboard: browsers
+  keep those for HTTPS.
+
+Test it with a phone or a second computer on the same Wi-Fi. If nothing
+answers, the Mac's firewall may block Hatch, or the network keeps its devices
+apart, as guest networks do.

@@ -5,6 +5,8 @@
 use crate::builtin;
 use crate::paths::Paths;
 use crate::platform;
+#[cfg(target_os = "macos")]
+use hatch_desktop_core::apps::{consent::Answered, sessions::ConsentQuestion};
 use hatch_desktop_core::contract::{HELLO, INSTANCES_LIST};
 use hatch_desktop_core::ground::Ground;
 use hatch_desktop_core::host::{Agreed, EngineId, EngineStart, Host, Question, Shell};
@@ -187,6 +189,16 @@ impl Shell for DesktopShell {
 
     fn ask(&self, question: Question, answer: Agreed) {
         platform::ask(question, answer);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn ask_consent(&self, question: ConsentQuestion, answer: Answered) {
+        platform::ask_consent(question, answer);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn unask_consent(&self) {
+        platform::unask_consent();
     }
 
     fn forget_instance(&self, storage: &str) {

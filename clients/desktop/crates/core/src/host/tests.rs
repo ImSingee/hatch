@@ -13,6 +13,7 @@ use std::sync::mpsc;
 mod announcements;
 mod fullscreen;
 mod menu_bar;
+mod serving;
 mod updates;
 
 /// What says whether a session lives.
@@ -40,6 +41,8 @@ struct Recorded {
     came_forward: bool,
     /// Dialogs the host asked for, with the answers they wait for.
     asked: Vec<(Question, Option<Agreed>)>,
+    /// And those whether an App may do something.
+    consents: Vec<(ConsentQuestion, Answered)>,
 }
 
 #[derive(Clone, Default)]
@@ -65,6 +68,9 @@ impl Shell for FakeShell {
     }
     fn ask(&self, question: Question, answer: Agreed) {
         self.0.lock().unwrap().asked.push((question, Some(answer)));
+    }
+    fn ask_consent(&self, question: ConsentQuestion, answer: Answered) {
+        self.0.lock().unwrap().consents.push((question, answer));
     }
     fn forget_instance(&self, storage: &str) {
         self.0.lock().unwrap().forgotten.push(storage.to_owned());
@@ -1945,10 +1951,12 @@ mod packages {
 mod apps {
     use super::*;
     use crate::apps::bridge::Bridge;
+    use crate::apps::device_http::net::{Place, Places};
     use crate::apps::sessions::{NativeStart, Started, WebStart};
     use crate::apps::{Runtime, data as app_data};
     use crate::ui_packages::tests::packages;
     use std::collections::HashMap;
+    use std::net::Ipv4Addr;
 
     /// Runs every App at once, and records what the host asks of it.
     #[derive(Default)]
@@ -1968,9 +1976,16 @@ mod apps {
         pub(super) params: Mutex<HashMap<String, serde_json::Map<String, Value>>>,
         /// Which App was to leave full screen.
         pub(super) left: Mutex<Vec<String>>,
+        /// Whether Apps may have a server: on 127.0.0.1.
+        pub(super) serves: std::sync::atomic::AtomicBool,
     }
 
     impl Runner for FakeRunner {
+        fn networks(&self) -> Option<Places> {
+            let here = Place::new(Ipv4Addr::LOCALHOST, Ipv4Addr::BROADCAST);
+            let serves = self.serves.load(std::sync::atomic::Ordering::SeqCst);
+            serves.then(|| -> Places { Box::new(move || vec![here]) })
+        }
         fn runtimes(&self) -> &[Runtime] {
             let web = !self.no_web.load(std::sync::atomic::Ordering::SeqCst);
             &[Runtime::Native, Runtime::Web][..if web { 2 } else { 1 }]
@@ -2106,7 +2121,7 @@ mod apps {
         saved: InstanceStore,
         root: &std::path::Path,
     ) -> (Fixture, Arc<FakeRunner>) {
-        launch_with(app, saved, root, |_| {})
+        launch_with(app, saved, root, |_, _| {})
     }
 
     /// The same once `prepare` gave the host what it runs with.
@@ -2114,7 +2129,7 @@ mod apps {
         app: Option<StandaloneApp>,
         saved: InstanceStore,
         root: &std::path::Path,
-        prepare: impl FnOnce(&Host<FakeShell>),
+        prepare: impl FnOnce(&Host<FakeShell>, &FakeRunner),
     ) -> (Fixture, Arc<FakeRunner>) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -2146,7 +2161,7 @@ mod apps {
             data: root.join("apps/data"),
             packages: root.join("apps/packages"),
         });
-        prepare(&host);
+        prepare(&host, &runner);
         host.launch();
         let fixture = Fixture {
             host,
@@ -2201,7 +2216,7 @@ mod apps {
         // Without web views the UI opens pages in the browser at once.
         let no_web = &w.runner.no_web;
         no_web.store(true, std::sync::atomic::Ordering::SeqCst);
-        let hello = f.host.hello(&Role::SignedIn { origin: A.into() });
+        let hello = f.host.hello(&Role::SignedIn { origin: A.into() }, None);
         let caps = hello["capabilities"].as_array().unwrap();
         assert!(caps.contains(&json!("apps.open")) && caps.contains(&json!("widgets")));
         assert!(!caps.contains(&json!("pages")));
@@ -2304,7 +2319,7 @@ mod apps {
                 slug: made.into(),
                 name: "Notes".into(),
             };
-            let (f, _) = launch_with(Some(app), saved, dir.path(), |host| {
+            let (f, _) = launch_with(Some(app), saved, dir.path(), |host, _| {
                 host.keep_to_the_app(dir.path().join("app.json"));
             });
             f.hello();
@@ -3162,14 +3177,16 @@ impl Fixture {
 #[test]
 fn a_link_reaches_the_shown_instance_once_its_engine_listens() {
     let fixture = fixture_with(two_instances);
-    let hello = fixture.host.hello(&Role::SignedIn { origin: A.into() });
+    let hello = fixture
+        .host
+        .hello(&Role::SignedIn { origin: A.into() }, None);
     assert!(
         hello["capabilities"]
             .as_array()
             .unwrap()
             .contains(&json!("links"))
     );
-    let picker = fixture.host.hello(&Role::Picker);
+    let picker = fixture.host.hello(&Role::Picker, None);
     assert!(
         !picker["capabilities"]
             .as_array()
@@ -3347,12 +3364,12 @@ fn the_menu_shows_the_sections_of_the_instance_shown() {
 #[test]
 fn the_menu_asks_the_ui_about_the_page_on_screen() {
     let f = fixture_with(signed_in(A, "t1"));
-    let hello = f.host.hello(&Role::SignedIn { origin: A.into() });
+    let hello = f.host.hello(&Role::SignedIn { origin: A.into() }, None);
     let lists = |hello: &Value| {
         let listed = hello["capabilities"].as_array().unwrap();
         listed.contains(&json!("commands"))
     };
-    assert!(lists(&hello) && !lists(&f.host.hello(&Role::Picker)));
+    assert!(lists(&hello) && !lists(&f.host.hello(&Role::Picker, None)));
     let ours = [
         MenuCommand::Back,
         MenuCommand::OpenInBrowser,

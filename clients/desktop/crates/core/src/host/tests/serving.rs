@@ -1,0 +1,188 @@
+//! The Apps' servers on this device, as the platform UI has them.
+
+use super::apps::{FakeRunner, launch_with};
+use super::*;
+use crate::apps::consent::Answer as Said;
+use crate::apps::sessions::ConsentQuestion;
+use crate::trust::tests::Keys;
+use std::sync::atomic::Ordering;
+
+const GARDEN: &str = "garden";
+const START: &str = "hatch.native.device-http.start";
+
+/// Signed in to an instance whose App `garden` may have a server.
+struct Garden {
+    f: Fixture,
+    runner: Arc<FakeRunner>,
+    stub: StubInstance,
+    hello: Value,
+    _dir: tempfile::TempDir,
+}
+
+fn grant(stub: &StubInstance, grants: Value) {
+    stub.route(
+        "POST /api/rpc/hatch.platform.v1.AppService/GetApp",
+        Answer::json(
+            200,
+            json!({ "resource": { "view": {
+                "id": GARDEN, "slug": GARDEN, "name": "Garden", "currentDeploymentId": "d4",
+                "frontend": {
+                    "runtime": "native", "packageBuild": 4, "nativeGrants": grants,
+                },
+            } } }),
+        ),
+    );
+}
+
+/// With a UI of contract 1.`minor`, in Hatch or the App's `own` application.
+fn garden(minor: u32, own: bool) -> Garden {
+    let stub = StubInstance::start();
+    Keys::new().serve_app(&stub, GARDEN, 4);
+    grant(&stub, json!([{ "capability": "device-http" }]));
+    let mut saved = InstanceStore::load(None, Arc::new(MemoryCredentials::default()));
+    signed_in(&stub.origin(), "t1")(&mut saved);
+    let app = own.then(|| StandaloneApp {
+        id: GARDEN.into(),
+        ..super::standalone::todo(&stub.origin())
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let serves = |_: &Host<FakeShell>, runner: &FakeRunner| {
+        runner.serves.store(true, Ordering::SeqCst);
+    };
+    let (f, runner) = launch_with(app, saved, dir.path(), serves);
+    let hello = json!({ "contract": { "major": 1, "minor": minor } });
+    let hello = f.call(f.engine(), HELLO, hello).unwrap();
+    Garden {
+        f,
+        runner,
+        stub,
+        hello,
+        _dir: dir,
+    }
+}
+
+impl Garden {
+    fn call(&self, name: &str, data: Value) -> Result<Value, String> {
+        self.f.call(self.f.engine(), name, data)
+    }
+
+    /// Opens the App, on screen: its session.
+    fn open(&self) -> String {
+        let request = json!({ "appId": GARDEN, "surface": "app", "route": "" });
+        let opened = self.call(APPS_OPEN, request).unwrap();
+        let session = opened["sessionId"].as_str().unwrap().to_owned();
+        self.f.host.apps_visible(&HashSet::from([session.clone()]));
+        session
+    }
+
+    fn begin(&self, session: &str, name: &str) -> mpsc::Receiver<Value> {
+        let bridge = self.runner.bridges.lock().unwrap()[session].clone();
+        let (tx, rx) = mpsc::channel();
+        let reply = Box::new(move |answer| tx.send(answer).unwrap());
+        bridge.call(name, &json!({}), reply);
+        rx
+    }
+
+    fn ask(&self, session: &str, name: &str) -> Value {
+        answer(&self.begin(session, name))
+    }
+
+    fn consents(&self) -> Value {
+        self.call(CONSENTS_LIST, Value::Null).unwrap()["consents"].clone()
+    }
+
+    fn question(&self) -> (ConsentQuestion, Answered) {
+        let shown = |f: &Fixture| !f.shell.0.lock().unwrap().consents.is_empty();
+        self.f.wait_until("the question", shown);
+        self.f.shell.0.lock().unwrap().consents.pop().unwrap()
+    }
+
+    /// Lets the App have its server.
+    fn allow(&self, session: &str) {
+        let started = self.begin(session, START);
+        self.question().1(Said::Yes);
+        assert_eq!(answer(&started)["running"], true);
+    }
+
+    /// The servers the UI was told of last.
+    fn told(&self) -> Value {
+        let told = self.f.shell.sent(SERVERS_CHANGED).pop();
+        told.map_or(Value::Null, |(_, data)| data["servers"].clone())
+    }
+}
+
+fn answer(rx: &mpsc::Receiver<Value>) -> Value {
+    rx.recv_timeout(Duration::from_secs(20)).unwrap()
+}
+
+/// Where the user could neither see it nor take it back there is none.
+#[test]
+fn a_server_is_offered_only_under_a_ui_that_shows_it() {
+    let offered = |it: &Garden| {
+        let session = it.open();
+        let supports = it.ask(&session, "hatch.native.supports");
+        let offered = supports["offered"].as_array().unwrap();
+        offered.contains(&json!("device-http"))
+    };
+    let lists = |it: &Garden| {
+        let capabilities = it.hello["capabilities"].as_array().unwrap().clone();
+        ["consents", "servers"].map(|name| capabilities.contains(&json!(name)))
+    };
+    let old = garden(SERVERS_MINOR - 1, false);
+    assert_eq!((lists(&old), offered(&old)), ([false; 2], false));
+    let own = garden(SERVERS_MINOR, true);
+    assert_eq!((lists(&own), offered(&own)), ([false; 2], false));
+    for name in [CONSENTS_LIST, CONSENTS_WITHDRAW, SERVERS_STOP] {
+        assert!(own.call(name, json!({})).is_err());
+    }
+    let new = garden(SERVERS_MINOR, false);
+    assert_eq!((lists(&new), offered(&new)), ([true; 2], true));
+}
+
+#[test]
+fn the_user_sees_the_servers_and_takes_them_back() {
+    let it = garden(SERVERS_MINOR, false);
+    let session = it.open();
+
+    // Not over another dialog, nor after it.
+    it.f.host.tell("Something".into(), "else");
+    let covered = it.ask(&session, START);
+    assert_eq!(covered["code"], "not_in_front");
+    let other = it.f.shell.0.lock().unwrap().asked.pop().unwrap();
+    other.1.unwrap()(true);
+    assert_eq!(it.consents(), json!([]));
+
+    it.allow(&session);
+    let reachable = json!([{ "sessionId": session, "reachable": true }]);
+    it.f.wait_until("the UI to hear", |_| it.told() == reachable);
+    let consents = it.consents();
+    assert_eq!(consents[0]["appId"], GARDEN);
+    assert_eq!(consents[0]["capability"], "device-http");
+    assert!(consents[0]["at"].as_str().unwrap().ends_with('Z'));
+
+    it.call(SERVERS_STOP, json!({ "sessionId": session }))
+        .unwrap();
+    assert_eq!(it.told(), json!([]));
+    // Allowed still: it starts without a question.
+    assert_eq!(it.ask(&session, START)["running"], true);
+
+    let what = json!({ "appId": GARDEN, "capability": "device-http" });
+    let withdrawn = it.call(CONSENTS_WITHDRAW, what).unwrap();
+    assert_eq!(withdrawn, json!({ "withdrawn": true }));
+    assert_eq!((it.told(), it.consents()), (json!([]), json!([])));
+}
+
+/// The instance says that some App changed: what it may have is read again.
+#[test]
+fn a_grant_that_ends_on_the_instance_ends_the_server() {
+    let it = garden(SERVERS_MINOR, false);
+    let session = it.open();
+    it.allow(&session);
+    grant(&it.stub, json!([]));
+    let updated = b"data: {\"type\":\"apps.updated\"}\n\n".to_vec();
+    let events = Answer::bytes(200, "text/event-stream", updated);
+    it.stub.route("GET /api/events", events);
+    it.f.host.network_changed();
+    it.f.wait_until("the server to end", |_| it.told() == json!([]));
+    assert_eq!(it.consents(), json!([]));
+}
