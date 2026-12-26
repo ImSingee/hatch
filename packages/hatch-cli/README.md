@@ -142,6 +142,7 @@ hatch app deploy --directory ./notes-copy --local --json
 hatch app deployments list <id-or-slug> --json
 hatch app deployments queue --json
 hatch app deployments logs <id-or-slug> <deployment-id> --follow
+hatch app deployments build-log <id-or-slug> <deployment-id>
 hatch app deployments cancel <id-or-slug> <deployment-id> --yes --json
 hatch app rollback <id-or-slug> --version 1 --json
 hatch app rename <id-or-slug> --slug <new-slug> --json
@@ -262,6 +263,13 @@ is rejected with `workspace_instance_mismatch`.
   `--yes` because it cannot be undone. A newer deployment supersedes older ones still waiting for their
   build, and an older build that finishes after a newer release is never
   released.
+  `app deployments build-log <id> <deployment-id>` prints the build log stored
+  with a version of the history `app get --json` lists (`deployments[].id`):
+  `{deploymentId, version, status, error, log}`, `log` being `null` when none
+  was stored. Versions released before deployments had a record of their own
+  have only this log (`logs` answers `NOT_FOUND` for them); for newer ones
+  `logs` also has the release steps. An id that is no version of the App
+  exits 5 with `NOT_FOUND`.
 - **Rollback:** synchronous API call with a real release version; display the
   returned compatibility object and App `dataSchemaMismatch`. Data schema and
   contents are forward-only; rollback does not undo a destructive migration.
@@ -608,6 +616,7 @@ hatch app task list <id-or-slug> --json
 hatch app task run <id-or-slug> <task> --input '{"repo":"a/b"}' --wait --json
 hatch app task run <id-or-slug> <task> --file ./input.json --json
 hatch app task runs <id-or-slug> --task <task> --status failed --limit 50 --cursor '<nextCursor>' --json
+hatch app task runs --all --status running --json
 hatch app task get-run <id-or-slug> <run-id> --json
 hatch app task cancel <id-or-slug> <run-id> --json
 hatch app task rotate-webhook-secret <id-or-slug> --json
@@ -628,7 +637,10 @@ A run that did not succeed exits 6 with `task_run_failed` or
 carries the full run in `error.details.run`.
 `--timeout` defaults to 600 seconds with `--wait` (60 otherwise); when it
 expires the command exits 7 with `timeout` and the run keeps going. A full
-queue answers `TOO_MANY_REQUESTS` (exit 2). `get-run` prints steps, log,
+queue answers `TOO_MANY_REQUESTS` (exit 2). `runs --all` lists the runs of
+every App, as the Web Executions page does: each run also has `appId`,
+`appSlug` and `appName`. It takes `--status`, `--limit` and `--cursor`, but no
+App and no `--task`. `get-run` prints steps, log,
 input, output and the queue position of a queued run. `cancel` is idempotent
 and prints `canceled: false` with the final status for a finished run.
 `rotate-webhook-secret` replaces the App's shared webhook secret, which the
@@ -1354,6 +1366,8 @@ hatch dashboard widget add <dashboard-id> --app my-app --widget summary
 hatch dashboard widget layout <dashboard-id> <placement-id> --x 6 --w 6
 hatch dashboard widget layout <dashboard-id> <placement-id> --breakpoint mobile --h 3
 hatch dashboard widget remove <dashboard-id> <placement-id>
+hatch dashboard save <dashboard-id> --file layout.json --json
+hatch dashboard save <dashboard-id> --file - --remove-missing < layout.json
 ```
 
 `dashboard list` and `dashboard widget available` print everything unless
@@ -1377,7 +1391,30 @@ oldest one, whoever created it), and `dashboard create` pins the new
 dashboard last for the caller and for nobody else. Pin, unpin and reorder dashboards with
 `hatch pin`.
 
-Local rejections exit 2 with `invalid_arguments`: no field to change, a blank
+`dashboard save` saves a whole layout as one change, as the editor's Save
+does. Its file is the output of `dashboard get --json`, edited:
+
+- `revision` stays as it was read. When the dashboard changed in the meantime
+  nothing is saved and the command exits 6 with `DASHBOARD_CHANGED`: read it
+  again and redo the change.
+- `widgets` and `layouts` replace the layout. Every widget needs exactly one
+  place in each of `desktop`, `tablet` and `mobile`. Settings and widget names
+  in the file are ignored.
+- To add a widget, give it an `id` of your own with the `appId` and `widgetId`
+  from `dashboard widget available`; the printed result has its placement id.
+- A widget the file leaves out is refused; `--remove-missing` takes it off the
+  dashboard. Placements `get` does not print, because their App is archived,
+  stay.
+- Positions are saved as written. Overlapping widgets and sizes a widget does
+  not support are refused with `BAD_REQUEST`, which names the nearest place
+  that fits.
+
+After `outcome_unknown`, run `dashboard get`: at the file's `revision` nothing
+was saved; at a later one, compare its layouts with the file's.
+
+A file that is not such a layout exits 2 with `invalid_input`, which names the
+place. Other local rejections exit 2 with `invalid_arguments`: no field to
+change, a blank
 `--name` or `--description`, `--description` with `--clear-description`,
 `--auto-refresh` with `--no-auto-refresh`, a number outside the grid of the
 breakpoint, `--breakpoint` without a number, `delete` without `--yes`, a
@@ -1448,6 +1485,79 @@ it back with `hatch preferences get`. Platform errors: `CONFLICT` (6) for a Run 
 whose run has no recorded user (created before preferences, or the user was
 deleted).
 
+## Homepage
+
+```sh
+hatch homepage get --json
+hatch homepage set --page agent
+hatch homepage set --dashboard <dashboard-id>
+hatch homepage set --app my-app --entry /inbox
+```
+
+`homepage` reads and replaces the page the platform opens on for the caller
+(Web Settings → Homepage; with a Run credential, for the user who sent the
+prompt the run answers). Both print `target`, `available` and `path`:
+
+- `target` is `{kind: "page", page}`, `{kind: "dashboard", dashboardId}` or
+  `{kind: "app", appId, entryHash}`. Until something is saved it is the page
+  `dashboard`, the default dashboard.
+- `available` is false when that dashboard is gone or the App's live
+  deployment has no page. The platform then opens the default dashboard and
+  keeps the choice.
+- `path` is the platform path it opens now.
+
+`get` also prints `apps`, the Apps that can be a homepage. `set` takes exactly
+one of `--page` (`dashboard`, `agent`, `apps`, `dashboards`, `executions`,
+`settings`), `--dashboard` and `--app` (an id or a current slug), and replaces
+the whole choice: `--app` without `--entry` opens the App's first page, also
+when an entry was set before.
+
+Local rejections exit 2 with `invalid_arguments` (none or several targets, an
+unknown page, `--entry` without `--app` or longer than 512 characters, a
+positional argument). Platform errors: `NOT_FOUND` (5) for an unknown App,
+`HOMEPAGE_UNAVAILABLE` (6) for an unknown dashboard or an App without a page,
+and `CONFLICT` (6) for a Run credential whose run has no recorded user.
+
+## Account
+
+```sh
+hatch account name get --json
+hatch account name set "Ada Lovelace"
+hatch account avatar get --json
+hatch account avatar set --file me.png
+hatch account avatar clear
+hatch account session list --limit 20 --json
+hatch account session revoke <session-id> --yes
+```
+
+These act on the caller's own account (with a Run credential, on the account
+of the user who sent the prompt the run answers).
+
+`name` prints `name`, the nickname the platform shows for the user. `name set`
+removes surrounding spaces and prints the name as stored; the email used to
+sign in stays the same.
+
+`avatar` prints `key`, the authenticated image `path` and its `sizes`; `key`
+and `path` are `null` while initials are shown. `avatar set` takes a PNG, JPEG
+or WebP file of at most 4 MB, sides 64 to 4096 px (`-` reads stdin); the
+platform crops to a centred square, re-encodes and deletes the previous one.
+
+`session list` prints the active login sessions: every browser, Hatch app and
+CLI the user signed in with. Each has `id`, `createdAt`, `updatedAt`,
+`expiresAt`, `ipAddress`, `userAgent` and `current`; tokens are never printed.
+API keys are not sessions. Agent chats are listed by `agent session list`.
+`session revoke` signs one out and prints `{id, revoked}`; `revoked` is false
+when the caller has no active session with that id. The session the command
+itself signs in with is refused (`LOGIN_SESSION_CURRENT`, 6): use
+`hatch auth logout`. An API key or a Run is no session, so with one of those
+`current` is false everywhere and every session can be signed out.
+
+Local rejections exit 2: `invalid_arguments` (a missing or blank name, a missing `--file`,
+`--yes` or session id, a bad `--limit` or `--cursor`), `invalid_input` (not an image) and
+`input_too_large`. Platform errors: `BAD_REQUEST` (2) for an image that cannot
+be decoded or has unusable sides, and `CONFLICT` (6) for a Run credential
+whose run has no recorded user.
+
 ## Server info
 
 ```sh
@@ -1471,6 +1581,54 @@ deploy with `--local`.
 
 Local rejections exit 2: `invalid_arguments` (a missing or unknown operation,
 an unknown flag or a positional argument).
+
+### Agent Runner status
+
+```sh
+hatch server agent-runner --json
+```
+
+`server agent-runner` prints what Web Settings → Agent runner shows. `state`
+is `offline` without a connected Runner, `attention` when an active run's
+lease is expired or missing (the platform interrupts that run), and
+`connected` otherwise. `runners` lists the connected Runners (`id`,
+`protocolVersion`, `activeRuns`, `connectedAt`, `lastSeenAt`), and
+`activeRuns` the Agent runs in progress, newest first: `runId`, `sessionId`,
+`sessionTitle`, `status` (`running` or `blocked`), `runnerId` (`null` while the
+run waits for a Runner), `runnerConnected`, `lease` (`live`, `expired` or
+`missing`) and `startedAt`. `blockedRuns` and `staleLeases` count them;
+`heartbeatIntervalMs` and `leaseTtlMs` are the limits in force.
+
+### Tailscale
+
+```sh
+hatch server tailscale status --json
+hatch server tailscale connect --hostname hatch
+hatch server tailscale connect --auth-key-file key.txt
+hatch server tailscale disconnect
+```
+
+The instance's own device in a Tailscale network, as in Web Settings →
+Tailscale. `connect` answers at once, usually with `state` `starting`; repeat
+`status` until it settles:
+
+| `state`                       | What to do                                           |
+| ----------------------------- | ---------------------------------------------------- |
+| `starting`, `preparing-https` | Wait a few seconds and read it again                 |
+| `needs-login`                 | A person opens `loginUrl`                            |
+| `needs-approval`              | Approve the device in the Tailscale admin console    |
+| `connected`                   | `origin` is the private HTTPS address                |
+| `error`                       | `message` says why, and whether it retries by itself |
+
+`--auth-key-file <path|->` signs in without a person. The key is never taken
+as an argument, stored or printed; it only matters for a device that is not
+enrolled yet.
+
+`connect` and `disconnect` close the address before they answer. A command
+that itself reaches the platform through that address is refused with
+`tailscale_in_use` (exit 6); `--yes` runs it anyway, and its answer is lost
+(`outcome_unknown`). An instance without the Tailscale program answers
+`TAILSCALE_UNAVAILABLE` (exit 6).
 
 ### Platform UI package
 
@@ -1513,6 +1671,29 @@ serving another build while answering, during a rolling upgrade) exits 6 and
 can be retried as is. A download
 that does not match its announced size and SHA-256 writes nothing and exits 7
 with `package_incomplete`.
+
+## Users
+
+```sh
+hatch user list --json
+hatch user delete <user-id> --yes
+hatch user signup get
+hatch user signup set --open
+hatch user signup set --closed
+```
+
+The accounts of the instance and who may create one, as in Web Settings →
+Users. Every account has the same rights. `list` prints them oldest first with
+`currentUserId`, the account the command acts for.
+
+`user delete` is permanent and needs `--yes`. It removes the account's
+sessions, passkeys, avatar and personal settings, and its API keys stop
+working; Apps, dashboards and Agent chats stay. The account the command acts
+for and the last account are refused with `BAD_REQUEST`.
+
+`user signup set` opens or closes sign-up at once. There is no command that
+creates an account: a new user signs up in the browser and chooses their own
+password there.
 
 ## Notifications
 

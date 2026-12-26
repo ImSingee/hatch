@@ -11,8 +11,8 @@ import {
   cancelTaskRun,
   getTaskRun,
   type AppTaskRunGlobalItem,
+  listAllTaskRuns,
   listAppTasks,
-  listRecentTaskRuns,
   listTaskRuns,
   startTaskRun,
 } from './apps/tasks/service';
@@ -111,5 +111,5 @@ export const cancelAppTaskRunFn = createServerFn({ method: 'POST' })
 export const listRecentTaskRunsFn = createServerFn({ method: 'GET' })
   .middleware([authMiddleware])
   .handler(async (): Promise<AppTaskRunGlobalItem[]> => {
-    return listRecentTaskRuns();
+    return (await listAllTaskRuns({ limit: 100 })).runs;
   });

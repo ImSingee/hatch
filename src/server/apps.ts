@@ -58,7 +58,7 @@ import {
 } from './validation';
 import {
   deleteApp,
-  deploymentBuildLog,
+  releaseBuildLog,
   listDeployments as loadAppDeployments,
   renameAppSlug,
   rollbackApp,
@@ -232,7 +232,7 @@ export const getDeploymentBuildLog = createServerFn({ method: 'GET' })
     idAndDeploymentSchema.parse(input),
   )
   .handler(async ({ data }) => {
-    return deploymentBuildLog(data.id, data.deploymentId);
+    return (await releaseBuildLog(data.id, data.deploymentId))?.log ?? null;
   });
 
 const ACTIVE_DEPLOYMENT_STATUSES: readonly string[] = [
