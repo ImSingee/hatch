@@ -50,9 +50,10 @@ Hatch checks each request, in this order, before the App hears of it:
 4. **Key** (`link`). 128 random bits per App, account, instance and device,
    kept with the account's data (`device-http.json`, readable by the user
    only) and compared in constant time. It comes as `?key=`, as
-   `Authorization: Bearer`, or as a cookie, else 401. A browser's `GET` with
-   `?key=` is answered with the cookie (`HttpOnly`, `SameSite=Lax`, named by
-   port) and a redirect to the address without the key.
+   `Authorization: Bearer`, or as a cookie, else 401. A `GET` with `?key=`
+   whose `Accept` names `text/html`, as a browser opening the link sends it, is
+   answered with the cookie (`HttpOnly`, `SameSite=Lax`, named by port) and a
+   redirect to the address without the key.
 5. **Size.** `Transfer-Encoding` gets 411, a body over 1 MiB 413.
 
 The App never gets the key: not in the query, the headers, a `Referer` or a

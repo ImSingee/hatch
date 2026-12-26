@@ -167,6 +167,16 @@ fn an_app_answers_the_network_once_the_user_allowed_it() {
     let again = call(&app, START, json!({}));
     assert_eq!(again["link"], started["link"]);
     assert!(fx.events.asks.lock().unwrap().is_empty());
+
+    // It ends as the user signs out or goes to another instance, also one
+    // that goes on in the background.
+    let again = call(&app, START, json!({ "background": true }));
+    show(&fx, &[]);
+    assert!(answers_at(self::port(&again)));
+    fx.sessions.end_all(Ended::SignedOut);
+    until("the port closes", || !answers_at(self::port(&again)));
+    show(&fx, &[&app.session]);
+    assert_ne!(call(&app, START, json!({}))["running"], true);
 }
 
 #[test]
