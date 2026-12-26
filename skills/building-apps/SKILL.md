@@ -298,28 +298,48 @@ works.
 ### Migrating a web App to native
 
 Migrate only when the user asks. The backend, proto, schema, widgets and data
-stay as they are; only the frontend is rewritten. Web widgets keep working in
+stay as they are, except for how files arrive (step 3); only the frontend is
+rewritten. Web widgets keep working in
 a native App; move them to native afterwards only if the user asks (see
 [Widgets](references/frontend-widgets.md#migrating-a-web-widget-to-native)):
 
 1. Read the React frontend and list its screens, navigation, and the RPC and
-   Data Table calls each screen makes.
+   Data Table calls each screen makes. List what it does with the browser too:
+   file inputs, dropped files, downloads, links that leave the App, copy
+   buttons, and every `fetch`.
 2. Map each screen to a pattern in the design system, and the navigation to
    `AppShell` sections and `NavStack` routes. Keep the addresses in
    `app.routes` working where you can: an `AppShell` section id is the first
    part of the address (`/notes`).
-3. Replace the files under `app/` with the native frontend (entry
+3. Map what it did with the browser to `device` (see
+   [Files, links and the clipboard](references/frontend-native.md#files-links-and-the-clipboard)).
+   Leave none of it out: these work in a native App.
+
+   | In the web App                                       | In the native App                       |
+   | ---------------------------------------------------- | --------------------------------------- |
+   | `<input type="file">`, a drop zone                   | `device.pickFiles`, `device.pickPhotos` |
+   | `fetch` or `FormData` that sends a file              | `file.upload('/path')`                  |
+   | `FileReader`, `file.text()`                          | `file.text()`, `file.bytes()`           |
+   | `<a download>`, a `Blob` saved through a link        | `device.saveFile`                       |
+   | `<a href>` to another site, `window.open`, `mailto:` | `device.openLink`                       |
+   | `navigator.clipboard.writeText`                      | `device.copyText`                       |
+
+   The backend changes only here: a webhook that took a multipart form or a
+   body it verified as an ordinary one takes the file itself as the body, with
+   `verifyUpload`. The name and other fields go in the query.
+
+4. Replace the files under `app/` with the native frontend (entry
    `app/main.tsx`), using the clients from `@hatch/app/native` and
    `@hatch/app/native/rpc`. Delete `app/index.html` and the React-only
    frontend code.
-4. In the manifest, set `app.runtime: 'native'` and remove `app.html`.
-5. Remove packages only the old frontend used from `package.json` (keep
+5. In the manifest, set `app.runtime: 'native'` and remove `app.html`.
+6. Remove packages only the old frontend used from `package.json` (keep
    those the widgets, backend and the Connect client still import:
    `@connectrpc/connect` and `@bufbuild/protobuf` stay) and refresh the
    lockfile.
-6. Add these lines to `.gitignore`: `/nsh.json`, `/app/tsconfig.json` and
+7. Add these lines to `.gitignore`: `/nsh.json`, `/app/tsconfig.json` and
    `.nsh/`.
-7. Commit, then run `hatch app update --directory <path> --json`: it
+8. Commit, then run `hatch app update --directory <path> --json`: it
    prepares the checkout again and writes `nsh.json` and `app/tsconfig.json`.
    Run the checks in [Native frontend](references/frontend-native.md#checks-before-deploying),
    fix, commit, and deploy.
@@ -715,8 +735,9 @@ existing flag.
 Read only the reference relevant to the requested capability:
 
 - [Native frontend](references/frontend-native.md): the default frontend of
-  new Apps: files, backend and Data Table clients, addresses and titles,
-  deploy rules, and the `nsh` checks. Read it with
+  new Apps: files, backend and Data Table clients, picking, sending and
+  saving files, opening links, copying text, addresses and titles, deploy
+  rules, and the `nsh` checks. Read it with
   [Design system](references/design-system.md): rules, screen patterns and
   every `@hatch/ui` component, including the notification cards of
   `@hatch/ui/card`.

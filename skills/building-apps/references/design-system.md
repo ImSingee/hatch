@@ -296,9 +296,10 @@ import * as Card from '@hatch/ui/card';
   is not an answer; markup has no handlers, so a markup button is always an
   answer or a link.
 - Links (`Link`, `Step href`, `Button href`) to another App
-  (`hatch://app/<slug>#/route`) open it. A native App cannot open other
-  links itself: pass `onLinkPress` to handle them (open a page of the App
-  for its own links, or show the address), or they show as text.
+  (`hatch://app/<slug>#/route`) open it, and web, `mailto:` and `tel:` links
+  open outside the App. Pass `onLinkPress` to handle them yourself (open a
+  page of the App for its own links). A link nothing here opens shows as
+  text.
 - Like every component, a card takes each platform's habits (type,
   buttons, fields, option rows) and keeps the theme's colours.
 

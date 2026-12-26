@@ -505,21 +505,23 @@ reach the platform is `host.call(name, args)`, answered by the shell with its
 own session. On the web this is not an isolation boundary: the NSH grant
 governs NSH-managed requests, but the App runs in a page that is same-origin
 with the platform (see the trust model above), so shells must not rely on
-the bridge to authorize what web App code can reach. The grant is exactly these names, plus the
-prefix `hatch.native.<id>.*` of each native capability the App holds (see
-[Native capabilities](#native-capabilities)):
+the bridge to authorize what web App code can reach. The grant is exactly
+these names, the calls of [Files, links and the
+clipboard](#files-links-and-the-clipboard) for the App itself, and the prefix
+`hatch.native.<id>.*` of each native capability the App holds (see [Native
+capabilities](#native-capabilities)):
 
-| Name                    | Arguments                                                                                                         | Answer (`ok: true`)                                                     |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `hatch.rpc`             | `{ service, method, message }`: a unary method of the App's own proto; `message` is Connect JSON (any JSON value) | `{ message, header }`                                                   |
-| `hatch.data.query`      | `{ body }`: a Data API query                                                                                      | `{ result }`                                                            |
-| `hatch.data.mutate`     | `{ body }`: `{ operations }`                                                                                      | `{ result }`                                                            |
-| `hatch.data.events`     | `{ table, since }`                                                                                                | `{ events: [{ revision?, reset }] }`, possibly empty after a wait       |
-| `hatch.theme.get`       | `{}`                                                                                                              | `{ theme }` (NSH `cssVars`)                                             |
-| `hatch.nav.setTitle`    | `{ title }` (string up to 256, or null)                                                                           | `{}`                                                                    |
-| `hatch.nav.setRoute`    | `{ route }`: raw fragment without `#`                                                                             | `{}`                                                                    |
-| `hatch.nav.open`        | `{ slug, route? }`; Hatch's apps refuse one off screen (`not_in_front`)                                           | `{}`                                                                    |
-| `hatch.native.supports` | `{}`                                                                                                              | `{ capabilities, offered, granted, catalogVersion }` (empty on the web) |
+| Name                    | Arguments                                                                                                         | Answer (`ok: true`)                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `hatch.rpc`             | `{ service, method, message }`: a unary method of the App's own proto; `message` is Connect JSON (any JSON value) | `{ message, header }`                                                                           |
+| `hatch.data.query`      | `{ body }`: a Data API query                                                                                      | `{ result }`                                                                                    |
+| `hatch.data.mutate`     | `{ body }`: `{ operations }`                                                                                      | `{ result }`                                                                                    |
+| `hatch.data.events`     | `{ table, since }`                                                                                                | `{ events: [{ revision?, reset }] }`, possibly empty after a wait                               |
+| `hatch.theme.get`       | `{}`                                                                                                              | `{ theme }` (NSH `cssVars`)                                                                     |
+| `hatch.nav.setTitle`    | `{ title }` (string up to 256, or null)                                                                           | `{}`                                                                                            |
+| `hatch.nav.setRoute`    | `{ route }`: raw fragment without `#`                                                                             | `{}`                                                                                            |
+| `hatch.nav.open`        | `{ slug, route? }`; Hatch's apps refuse one off screen (`not_in_front`)                                           | `{}`                                                                                            |
+| `hatch.native.supports` | `{}`                                                                                                              | `{ capabilities, offered, granted, catalogVersion, device }` (the first three empty on the web) |
 
 An App with native widgets is also granted two widget reports
 (`NATIVE_WIDGET_HOST_CALLS`), sent with `host.post` by `@hatch/app/widget`;
@@ -603,6 +605,112 @@ and `createAppDataClient` (the Data Table client over the bridge).
 `@hatch/app/native/rpc` provides `createAppTransport()`, a Connect transport
 using the JSON codec over `hatch.rpc`; its `stream` method fails with
 `unimplemented`.
+
+## Files, links and the clipboard
+
+Every native App can have the user pick files, give the user a file, open a
+link and copy a text. It is part of the base every App has: no catalog entry,
+no declaration in the manifest, no grant, no consent and no dialog that asks.
+`@hatch/app/native` offers it as `device`; NSH's own file, clipboard and URL
+access stays off.
+
+The shell does the work, and the App gets no more than it needs. It holds an
+id of a file the user picked, never a path. It cannot name an address outside
+its own webhook, holds no token, and cannot read the clipboard.
+
+The calls (`NATIVE_DEVICE_CALLS`) are declared by every package and granted to
+an App's own session only. A widget, a background task, a glance action and
+any other engine without a window has none of them:
+`hatch.native.supports` answers `device: []` there, and `['files', 'links',
+'clipboard']` where the calls work. "Screen" in the table: refused with
+`not_in_front` unless the user sees the App at that moment. Calls that wait
+for the user or the network are sent without a timeout.
+
+| Call                    | Arguments                                                                    | Answer (`ok: true`)                                                             | Screen |
+| ----------------------- | ---------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------ |
+| `hatch.files.pick`      | `{ source: 'files' \| 'photos', types?, videos?, multiple? }`                | `{ files: [{ id, name, size, type }] }`, empty when the user picks none         | yes    |
+| `hatch.files.read`      | `{ id }`                                                                     | `{ content }` (base64)                                                          | no     |
+| `hatch.files.upload`    | `{ transfer, id, path, method: 'POST' \| 'PUT' }`                            | `{ status, type, body }`                                                        | no     |
+| `hatch.files.save`      | `{ transfer, path, name? }` or `{ transfer, name, type?, content }` (base64) | `{ result: 'saved' \| 'cancelled' }`, or the backend's `{ status, type, body }` | yes    |
+| `hatch.files.cancel`    | `{ transfer }`                                                               | `{}`, also for one that ended                                                   | no     |
+| `hatch.files.release`   | `{ ids }`                                                                    | `{}`, also for unknown ids                                                      | no     |
+| `hatch.links.open`      | `{ url }`                                                                    | `{}`                                                                            | yes    |
+| `hatch.clipboard.write` | `{ text }`                                                                   | `{}`                                                                            | yes    |
+
+`transfer` is an id the App makes, so that a cancel can overtake the answer.
+The event `hatch.files.progress` `{ transfer, sent, total }` comes at most four
+times a second for each upload, and once more when all of it is sent.
+
+**On screen, and off it.** Picking, saving, opening a link and copying need
+the App on screen, and one that has not shown yet does not count. Reading and
+uploading what the user already picked does not: it goes on after the user
+turned to something else, for as long as the App's session lives. An upload
+does not keep a hidden App alive past the user's background minutes. So code
+that runs on while the App is hidden (a timer, a `watch`, a handler of an
+event) can send a picked file, but cannot save one, open a link or copy; and a
+background task, which runs in an engine of its own, can do none of it.
+
+**Where a request goes.** `path` is a path of the App's own webhook, as with
+[media](media.md) ("Where the token goes"): checked as it is written and once
+more as the finished URL, which must be under `/api/app/<own id>/hook/`. No
+redirect is followed, wherever it leads (`not_allowed`). An upload carries
+`x-hatch-body: streamed` and the file's type
+([app-webhooks.md](app-webhooks.md)). The backend's status reaches the App,
+and the SDK rejects one outside 2xx with the code `refused`. A 401 ends no
+session by itself: the shell asks `AuthService.GetStatus`. The shells run the
+cases of `mobile/native/fixtures/media/addresses.json`.
+
+**Links** are `http:` and `https:` with a host and without a user name before
+it, `mailto:` and `tel:`, in printable ASCII and at most 8192 bytes; anything
+else is `not_allowed`. The shells run the cases of
+`mobile/native/fixtures/device/links.json`. They open in the system's browser
+or the application for them, also a link to the instance. `openApp` opens
+another App.
+
+| What                                                    | Limit                | Beyond it     |
+| ------------------------------------------------------- | -------------------- | ------------- |
+| A file the App reads, or makes itself                   | 8 MiB                | `too_large`   |
+| Files in one pick, and held by an App                   | 50, 100              | `too_many`    |
+| Uploads and saves under way for an App                  | 4 (the SDK queues)   | `too_many`    |
+| The backend's answer to an upload, or to a refused save | 1 MiB                | `failed`      |
+| Text for the clipboard                                  | 262,144 UTF-16 units | `too_large`   |
+| Silence of the backend                                  | 6 minutes            | `unavailable` |
+
+An uploaded or saved backend file has no limit in the shell: the backend's
+`verifyUpload` has one, and the platform's rules for a webhook apply.
+
+Other codes: `needs_touch` (the web, below), `busy` (a picker or another dialog
+is open), `file_gone` (the file was released, belongs to another session or
+can no longer be read), `no_handler` (nothing opens this link), `cancelled`
+(the SDK rejects with the signal's reason), `invalid_argument` and `failed`.
+
+**Lifetime.** What the user picked belongs to one session of one App, and is
+gone as it closes; its uploads and saves stop then. `release()` lets go of a
+file earlier; an upload of it that runs goes on.
+
+|                          | Hatch for Mac                  | Hatch for Windows      | Web                    |
+| ------------------------ | ------------------------------ | ---------------------- | ---------------------- |
+| Picking files and photos | the system's panel, as a sheet | the system's dialog    | `<input type="file">`  |
+| Saving                   | the Downloads folder           | the Downloads folder   | the browser's download |
+| A link                   | the application for it         | the application for it | a new tab              |
+
+- **Hatch for iOS and Android** do not have it yet: `supports()` is false and
+  the calls answer `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`.
+- **Desktop.** A picker goes away with its App, and when the App leaves the
+  UI's page. A file is saved as a download of the UI is
+  ([platform-ui-host.md](platform-ui-host.md), "Downloads"): under a number
+  when the name is taken, in the folder only once it is whole. The App hears
+  how it ended, not the user.
+- **Web.** Browsers let a page open a picker, open a tab or copy only just
+  after a press. `needs_touch` says that the press was missing or is too long
+  ago, usually because the App loaded something first. `saved` means that the
+  browser took the file; it does not say more. The browser holds the whole
+  file meanwhile. Fetching a file from the backend needs a page served over
+  https (or localhost): elsewhere saving with `path` answers
+  `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` and says why.
+- `types` is a help in the picker, not a promise; the App checks what it got.
+- An App deployed before these calls existed does not declare them. Deploy it
+  again to use them.
 
 ## Native capabilities
 

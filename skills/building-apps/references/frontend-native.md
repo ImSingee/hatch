@@ -54,7 +54,8 @@ const data = createAppDataClient<typeof schema>();
   and `watch(query, onResult, onError)` for live results). See
   [Data storage](data-storage.md).
 - There is no `fetch`, no `__RPC_BASE_URL__`, no DOM (`document`, `window`)
-  and no browser storage. Forms keep their own drafts on the device (see
+  and no browser storage. For files, links and the clipboard use `device`
+  (below). Forms keep their own drafts on the device (see
   Forms in the design system); keep everything else in Data Tables, KV or the
   backend.
 - Import npm packages only for pure logic (dates, parsing, maths) that uses
@@ -86,6 +87,76 @@ function Todos() {
 
 Check each component's props in the design system catalogue before using
 it; `nsh check` rejects a prop that does not exist.
+
+## Files, links and the clipboard
+
+`device` from `@hatch/app/native` works in every native App. Declare nothing
+in the manifest: there is no permission to ask for.
+
+```tsx
+import { device } from '@hatch/app/native';
+import { Button, Toast } from '@hatch/ui';
+
+async function addPhotos() {
+  // The picker first, straight from the press. Anything awaited before it
+  // makes it fail with `needs_touch` in a browser.
+  const photos = await device.pickPhotos({ multiple: true });
+  for (const photo of photos) {
+    const name = encodeURIComponent(photo.name);
+    const answer = await photo.upload(`/photos?name=${name}`, {
+      onProgress: (sent, total) => setProgress(sent / total),
+    });
+    add(answer.json<{ id: string }>().id);
+    photo.release();
+  }
+}
+
+<Button onPress={() => addPhotos().catch((e) => Toast.error(e.message))}>
+  Add photos
+</Button>;
+```
+
+| To                                  | Call                                                      |
+| ----------------------------------- | --------------------------------------------------------- |
+| Have the user pick files            | `device.pickFiles({ types: ['.csv'], multiple: true })`   |
+| Have the user pick photos           | `device.pickPhotos({ videos: true, multiple: true })`     |
+| Read a picked file, up to 8 MiB     | `file.text()`, `file.bytes()`                             |
+| Show a picked photo, up to 8 MiB    | `<Image src={await photo.previewUrl()}>` in `app/custom/` |
+| Send a file of any size             | `file.upload('/photos')`                                  |
+| Give the user a file of the backend | `device.saveFile({ path: '/exports/41.pdf' })`            |
+| Give the user what the App made     | `device.saveFile({ name: 'beds.csv', content: csv })`     |
+| Open a web, mail or phone link      | `device.openLink('https://example.com')`                  |
+| Copy a text                         | `device.copyText(text)`                                   |
+
+- **Call the picker directly in `onPress`, and load data afterwards.** The
+  same holds for `openLink` and `copyText`: a browser allows them only just
+  after the press. When a link or a text has to be loaded first, load it as
+  the screen opens, or show it with a second button.
+- `file.upload('/photos')` reaches `/__webhook/photos` of this App's backend,
+  which accepts it with `verifyUpload` (see [Receiving an
+  upload](backend-integrations.md#receiving-an-upload)); `saveFile({ path })`
+  gets the file from the webhook (see [Giving the user a
+  file](backend-integrations.md#giving-the-user-a-file)). Both need
+  `"webhook": { "auth": "platform" }`. Give the path alone, never a whole
+  address: other servers are the backend's to talk to.
+- Do not send files as base64 in an RPC message, and do not have the user
+  paste a file's content into a field.
+- An empty list means that the user picked nothing: do nothing then, and show
+  no error. `saveFile` answers `'saved'` or `'cancelled'`.
+- `types` only helps in the picker. Check each file yourself, in the App for a
+  helpful message and in the backend for safety.
+- Picking, saving, opening and copying need the App on screen (`not_in_front`
+  otherwise). An upload that began goes on while the user looks at something
+  else, until Hatch stops the App; there is no upload in a background task.
+- Pass `signal` of an `AbortController` to `upload` and `saveFile` for a Cancel
+  button. An answer outside 2xx rejects with `code: 'refused'` and the
+  backend's `status` and `body`.
+- Hatch for Mac, Hatch for Windows and the web have it; the phone apps do not
+  yet. Hide what cannot work: `await device.supports('files')`, also
+  `'links'` and `'clipboard'`. Widgets have none of it.
+- `saveFile({ path })` on the web needs an instance served over https.
+- An App deployed before Hatch had this gets it by being deployed again.
+- For another Hatch App use `openApp`, not a link.
 
 ## Addresses, deep links and titles
 
