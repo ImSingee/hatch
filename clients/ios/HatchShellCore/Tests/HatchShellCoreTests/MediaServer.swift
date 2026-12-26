@@ -13,7 +13,9 @@ final class MediaServer: @unchecked Sendable {
         var status = 200
         var headers: [String: String] = [:]
         var body = Data()
-        /// Ends the connection once this many bytes of the body are sent.
+        /// Ends the connection once this many bytes of the body are sent, and
+        /// the client had the time to take them: a reset throws away what it
+        /// has not read yet.
         var dropsAfter: Int?
         /// Bytes a second; as fast as it goes when nil.
         var pace: Int?
@@ -86,10 +88,11 @@ final class MediaServer: @unchecked Sendable {
         for (name, value) in answer.headers { head += "\(name): \(value)\r\n" }
         connection.send(content: Data((head + "\r\n").utf8), completion: .contentProcessed { _ in })
         let body = answer.dropsAfter.map { answer.body.prefix($0) } ?? answer.body
-        stream(Data(body), pace: answer.pace, on: connection)
+        let lingers = (answer.dropsAfter ?? 0) > 0 ? 0.5 : 0
+        stream(Data(body), pace: answer.pace, lingers: lingers, on: connection)
     }
 
-    private func stream(_ body: Data, pace: Int?, on connection: NWConnection) {
+    private func stream(_ body: Data, pace: Int?, lingers: TimeInterval, on connection: NWConnection) {
         let size = pace.map { max(1, $0 / 20) } ?? body.count
         let part = body.prefix(size)
         let rest = Data(body.dropFirst(size))
@@ -97,8 +100,11 @@ final class MediaServer: @unchecked Sendable {
             content: part, contentContext: .defaultMessage, isComplete: rest.isEmpty,
             completion: .contentProcessed { [weak self] error in
                 guard let self, error == nil else { return }
-                guard !rest.isEmpty else { return connection.cancel() }
-                queue.asyncAfter(deadline: .now() + 0.05) { self.stream(rest, pace: pace, on: connection) }
+                guard !rest.isEmpty else {
+                    guard lingers > 0 else { return connection.cancel() }
+                    return queue.asyncAfter(deadline: .now() + lingers) { connection.cancel() }
+                }
+                queue.asyncAfter(deadline: .now() + 0.05) { self.stream(rest, pace: pace, lingers: lingers, on: connection) }
             })
     }
 

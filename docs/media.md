@@ -25,9 +25,10 @@ The iOS client offers it, also as the app of one App
 this page is the contract to build to. Recording (`capture`) is not part of it
 so far.
 
-**On iOS it is built, not proven**: that it plays on with the app in the
-background and the device locked, and what the lock screen shows, has not been
-seen yet.
+**No iPhone has shown it yet.** In the Simulator the queue goes on with the app
+in the background and the device locked, and the lock screen's controls work.
+That says nothing of an iPhone in the background: the Simulator plays on there
+even for an app without the `audio` background mode.
 
 `media` without `capture` is not sensitive: the platform's grant is enough,
 and the device's user is not asked.

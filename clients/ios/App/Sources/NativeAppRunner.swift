@@ -120,6 +120,9 @@ final class NativeAppRunner: ShownRunner {
                 surface: widget == nil ? .app(inFront: inFront) : .widget,
                 send: { engine?.send(Media.event, $0) })
         }
+        calls?.onScreen = { [weak engine] in
+            engine?.isOnScreen == true && UIApplication.shared.applicationState != .background
+        }
         self.media = calls
         handlers[Media.capability] = calls
         bridge = HostBridge(
@@ -236,7 +239,6 @@ final class NativeAppRunner: ShownRunner {
     }
 
     func visibilityChanged(_ visible: Bool) {
-        media?.visible = visible
         engine.send(HostEvents.visibility, ["visible": visible])
     }
 

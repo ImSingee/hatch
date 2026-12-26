@@ -458,7 +458,7 @@ public final class MediaCenter {
 
     private func tell(_ owner: Owner, _ state: [String: Any]?, onScreen: Bool = false) {
         for engine in engines {
-            guard let calls = engine.calls, calls.owner == owner, calls.visible || !onScreen else { continue }
+            guard let calls = engine.calls, calls.owner == owner, !onScreen || calls.onScreen() else { continue }
             calls.send(["state": state ?? NSNull()])
         }
     }

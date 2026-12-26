@@ -183,8 +183,9 @@ the background minutes off screen, on sign-out and when the engine stops.
 - **Sound and video.** A `native` App that holds `media` has the app play its
   queue (`docs/media.md`): `HatchHost` owns the one player (`AppMedia`), so
   what plays outlives the App's engine, and ends with the session, the grant
-  or when the user closes the App. Playing with the app in the background or
-  the device locked has not been seen yet.
+  or when the user closes the App. Not yet seen on an iPhone: a Simulator
+  plays on in the background even without the `audio` mode, so it cannot
+  show that the mode works.
 - **Push.** Push uses APNs and the Mobile app's encrypted payloads: the
   app keeps this device's push record (its key id and key) in its own
   Keychain items and the keys the extension decrypts with in the shared

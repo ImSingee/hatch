@@ -154,7 +154,8 @@ final class AVMediaDeviceTests: XCTestCase {
         }
         await play("/a.wav")
         await waitFor("ended")
-        XCTAssertTrue(server.requests.contains { $0.headers["range"]?.hasPrefix("bytes=30000-") == true })
+        let ranges = server.requests.compactMap { $0.headers["range"] }
+        XCTAssertTrue(ranges.contains { $0.hasPrefix("bytes=30000-") }, "\(ranges)")
     }
 
     func testAServerThatStaysAwayFailsWhenNothingIsLeftToPlay() async {

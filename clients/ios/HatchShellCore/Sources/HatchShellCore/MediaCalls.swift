@@ -15,8 +15,9 @@ public final class MediaCalls: NativeCapabilityHandler {
         case headless
     }
 
-    /// The engine's App is on screen: it hears of each second.
-    public var visible = false
+    /// The engine is on screen: it hears of each second. Asked each time, as
+    /// a section the user goes back to inside the platform UI tells no one.
+    public var onScreen: () -> Bool = { false }
     let send: ([String: Any]) -> Void
     private let center: MediaCenter
     private let origin: String

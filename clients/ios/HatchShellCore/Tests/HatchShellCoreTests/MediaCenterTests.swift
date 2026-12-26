@@ -218,7 +218,7 @@ final class MediaCenterTests: XCTestCase {
         await passSecond()
         await waitUntil { !self.seconds.isEmpty }
         XCTAssertEqual(heard.states.count, changes, "off screen it hears of changes only")
-        app.visible = true
+        app.onScreen = { true }
         for second in 2...10 {
             device.position = (Double(second), 1800)
             await passSecond()
@@ -380,7 +380,7 @@ final class MediaCenterTests: XCTestCase {
             device.report(.moves(true))
             let before = heard.states.count
             switch event["kind"] as! String {
-            case "offScreen": app.visible = false
+            case "offScreen": app.onScreen = { false }
             case "engineEnded": app.end()
             case "appClosed": engine(appId, on: origin).calls.userClosed()
             case "played": await play(engine(appId, on: origin).calls)

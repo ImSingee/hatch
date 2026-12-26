@@ -145,6 +145,8 @@ follows no list of notifications, and pressing it still shows the App.
 
 - The name, icon, bundle id or the instance's address change.
 - The instance or the App needs a newer iOS client than the one built in.
+- The App declares `media` and did not when `hatch-app.json` was written: write
+  the file again too.
 
 A new version of the App needs no build.
 

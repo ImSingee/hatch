@@ -28,6 +28,7 @@ final class NowPlaying: MediaControls {
     private var artwork: (data: Data, shown: MPMediaItemArtwork)?
 
     func show(_ shown: MediaShown?) {
+        let system = MPNowPlayingInfoCenter.default()
         guard let shown else {
             for target in targets {
                 target.command.removeTarget(target.token)
@@ -35,7 +36,8 @@ final class NowPlaying: MediaControls {
             }
             targets = []
             artwork = nil
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            system.nowPlayingInfo = nil
+            system.playbackState = .stopped
             return
         }
         if targets.isEmpty { listen() }
@@ -44,7 +46,10 @@ final class NowPlaying: MediaControls {
         remote.previousTrackCommand.isEnabled = shown.queue
         remote.skipForwardCommand.isEnabled = !shown.queue
         remote.skipBackwardCommand.isEnabled = !shown.queue
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info(shown)
+        system.nowPlayingInfo = info(shown)
+        // iOS reads it from the audio session, a Simulator only from here:
+        // its lock screen shows no controls without it.
+        system.playbackState = shown.plays ? .playing : .paused
     }
 
     private func info(_ shown: MediaShown) -> [String: Any] {
