@@ -305,8 +305,9 @@ export type AppActionAnswer = {
 
 /**
  * `values` holds every input the action declares (`app.actions`), by name:
- * a number for `number`, a string for the others. A `date` is RFC 3339 in
- * the device's time zone, such as `2026-12-26T09:30:00+08:00`.
+ * a number for `number`, a string for the others. A `date` is RFC 3339, such
+ * as `2026-12-26T09:30:00+08:00`, with the offset it was given in, which need
+ * not be the user's: read it as an instant (`new Date(value)`).
  */
 export type AppActionHandler = (
   // Each action has its own inputs, which only its handler can name.

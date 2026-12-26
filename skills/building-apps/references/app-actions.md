@@ -91,7 +91,8 @@ if (!headless) mount(() => <App />);
   ```
 
 - `values` has every declared input: a number for `number`, a string for the
-  rest, `date` as `2026-12-26T09:30:00+08:00` in the user's time zone.
+  rest, `date` as `2026-12-26T09:30:00+08:00`. Its offset need not be the
+  user's: read it as an instant (`new Date(value)`), not by its digits.
 - `say` is read aloud: one or two short sentences, at most 300 characters.
   `value` goes to the next step of the shortcut as text (JSON unless it is a
   string, at most 64 KiB); without it that step gets `say`.

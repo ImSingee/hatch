@@ -596,8 +596,8 @@ Apps do not call these names directly. `@hatch/app/native` wraps them:
 `followShellTheme`, `initialRoute`, `setRoute`, `onNavigate`, `setTitle`,
 `onVisibilityChange`, `onUpdateAvailable`, `openApp`, `native`
 (`supports`, `call`), `nativeSupport`, `nativeSupports`,
-`onGlanceAction`, `backgroundTasks`, `backgroundTaskStatus` and
-`createAppDataClient` (the Data Table client over the bridge).
+`onGlanceAction`, `onAppAction`, `backgroundTasks`, `backgroundTaskStatus`
+and `createAppDataClient` (the Data Table client over the bridge).
 `@hatch/app/native/rpc` provides `createAppTransport()`, a Connect transport
 using the JSON codec over `hatch.rpc`; its `stream` method fails with
 `unimplemented`.
