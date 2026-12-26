@@ -58,6 +58,8 @@ function start(options: {
   delay?: () => number;
   /** As an iPhone app, with what the system says about notifications. */
   phone?: { permission: string; enabled?: boolean };
+  /** As an Android app: no push, and what the user allowed the App. */
+  android?: boolean;
   /** The system does not say what it allows. */
   pushFails?: boolean;
   /** The instance does not answer a change of notifications. */
@@ -67,10 +69,11 @@ function start(options: {
 }): Promise<App> {
   let sessions = 0;
   const push = { enabled: false, ...options.phone };
+  const phone = Boolean(options.phone ?? options.android);
   return open('./main.tsx', {
-    platform: options.phone ? 'ios' : 'macos',
-    width: options.phone ? 390 : 1000,
-    height: options.phone ? 844 : 720,
+    platform: options.android ? 'android' : options.phone ? 'ios' : 'macos',
+    width: phone ? 390 : 1000,
+    height: phone ? 844 : 720,
     ...(options.still ? { clock: {} } : {}),
     ...(options.storage ? { storage: options.storage } : {}),
     network: network(
@@ -86,6 +89,7 @@ function start(options: {
             ? ['url.open', 'instances', ...(options.phone ? ['commands'] : [])]
             : [
                 ...(options.phone ? ['push', 'session.signOut'] : []),
+                ...(options.android ? ['consents', 'session.signOut'] : []),
                 'url.open',
                 'apps.open',
                 'apps.attach',
@@ -126,6 +130,9 @@ function start(options: {
           return { ...push };
         },
         'hatch.host.session.signOut': { signedOut: true },
+        'hatch.host.consents.list': {
+          consents: [{ appId: 'a1', capability: 'alarm', at: null }],
+        },
       },
     },
   });
@@ -365,6 +372,24 @@ test('shows Settings over the App on a phone, which keeps running', async () => 
   await app.host.send('hatch.host.command', { command: 'reload' });
   await app.waitUntil(() => calls(app, 'apps.open').length === 2);
   expect(app.shows('text:Signed in as')).toBe(false);
+});
+
+test('shows what the App was allowed, and no notifications, on Android', async () => {
+  const app = await start({ android: true });
+  await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
+  await app.waitFor(
+    'text:Settings are behind a long press on this app’s icon.',
+  );
+  await app.host.send('hatch.host.command', { command: 'settings' });
+  await app.waitFor('text:Signed in as');
+  // Nothing notifies on this host.
+  expect(app.shows('text:Notifications')).toBe(false);
+  expect(calls(app, 'push.get')).toEqual([]);
+  await app.press('text:App permissions');
+  await app.waitFor('text:Seed swap');
+  expect(calls(app, 'consents.list')).toHaveLength(1);
+  await app.press('label:Back');
+  await app.waitFor('text:Signed in as');
 });
 
 test('asks nothing of a user who does not allow notifications', async () => {

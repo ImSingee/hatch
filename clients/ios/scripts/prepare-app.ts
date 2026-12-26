@@ -7,15 +7,16 @@
  *   node clients/ios/scripts/prepare-app.ts <folder with hatch-app.json>
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
+  readAppFolder,
+  requireSection,
+} from '../../../packages/hatch-platform-api/standalone-app-folder.ts';
+import {
   APP_CONFIG_FILE,
-  AppConfigError,
   type AppConfig,
   isDevelopmentOrigin,
-  parseAppConfig,
-  pngSize,
 } from '../../../packages/hatch-platform-api/standalone-app.ts';
 
 const CONFIGURATIONS = ['Release', 'Debug'] as const;
@@ -32,8 +33,9 @@ export const buildNumber = (now: Date) =>
 
 /** The XcodeGen spec, beside `project.yml` in everything but its ids. */
 export function appProject(config: AppConfig, build: string) {
+  const { bundleId } = requireSection(config.ios, '--ios-bundle-id');
   const id = (configuration: Configuration) =>
-    config.ios.bundleId + (configuration === 'Debug' ? '.dev' : '');
+    bundleId + (configuration === 'Debug' ? '.dev' : '');
   // Xcode reads `$(…)` in a setting, so a `$` of the name comes from one.
   const name = (configuration: Configuration) =>
     config.name.replaceAll('$', '$(HATCH_DOLLAR)') +
@@ -98,16 +100,11 @@ export function appProject(config: AppConfig, build: string) {
 }
 
 function prepare(ios: string, folder: string) {
-  const config = parseAppConfig(
-    readFileSync(path.join(folder, APP_CONFIG_FILE), 'utf8'),
-  );
-  const icon = path.join(folder, config.icon);
-  const size = pngSize(readFileSync(icon));
-  if (!size || size.width !== size.height)
-    throw new AppConfigError(`${icon} must be a square PNG.`);
-  if (size.width < ICON_SIZE)
+  const { config, icon, iconSize } = readAppFolder(folder);
+  const project = appProject(config, buildNumber(new Date()));
+  if (iconSize < ICON_SIZE)
     console.warn(
-      `warning: ${icon} is ${size.width} px and is enlarged to ${ICON_SIZE} px, so the icon looks soft.`,
+      `warning: ${icon} is ${iconSize} px and is enlarged to ${ICON_SIZE} px, so the icon looks soft.`,
     );
 
   const out = path.join(ios, FOLDER);
@@ -158,12 +155,9 @@ function prepare(ios: string, folder: string) {
   );
   rmSync(flat);
   json(path.join(out, APP_CONFIG_FILE), config);
-  json(
-    path.join(out, 'project.json'),
-    appProject(config, buildNumber(new Date())),
-  );
+  json(path.join(out, 'project.json'), project);
   console.log(
-    `Prepared ${config.name} (${config.ios.bundleId}) for ${config.app.origin}`,
+    `Prepared ${config.name} (${config.ios?.bundleId}) for ${config.app.origin}`,
   );
 }
 

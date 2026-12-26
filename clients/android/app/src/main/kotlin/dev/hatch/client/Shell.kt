@@ -86,6 +86,12 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             allowLoopbackHttp = BuildConfig.DEBUG,
         )
 
+    /** What is different in the app made for one App; null in Hatch itself. */
+    val standalone = StandaloneShell.of(app)
+
+    /** Whether this app is for the App: any in Hatch itself. What an earlier build, for another App, left on the device goes. */
+    val own: (origin: String, appId: String) -> Boolean = { origin, appId -> standalone?.links?.app?.isOwn(origin, appId) != false }
+
     /** The central server's announcements, for every engine; null in a build without one. */
     val announcements: AnnouncementFeed? =
         CentralServer.of(
@@ -164,9 +170,15 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     val inForeground: Boolean
         get() = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
 
-    /** The instances' own platform UI packages; null when the built-in grant is unreadable (then only the built-in copy runs). */
+    /**
+     * The instances' own platform UI packages; null when only the built-in
+     * copy runs: the built-in grant is unreadable, or this is the app made
+     * for one App, where an instance's copy may be one that shows the Desk
+     * whatever `hello` says.
+     */
     private val packages: PlatformUiPackages? =
-        runCatching { PlatformUiGrant.read(StrictJson.read(BuiltInPlatformUi.grant(app)!!)) }
+        if (standalone != null) null
+        else runCatching { PlatformUiGrant.read(StrictJson.read(BuiltInPlatformUi.grant(app)!!)) }
             .onFailure { Log.e(TAG, "the built-in grant is unreadable: instances' packages are not used", it) }
             .getOrNull()
             ?.let { grant ->
@@ -193,6 +205,10 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     init {
         instances.delegate = this
+        standalone?.let { standalone ->
+            instances.keepOnly(standalone.links.app.origin)
+            scope.launch { HostText.languages.collect { standalone.offerShortcuts() } }
+        }
         announcements?.onChange = { engine?.host?.announcementsChanged(it) }
         announcements?.onFailure = { Log.w(TAG, "announcements: $it") }
         connectivity?.registerDefaultNetworkCallback(
@@ -318,9 +334,11 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     /**
      * Sends [open] to the engine of the instance it names (null: the one
      * shown), once that engine listens ([OpenPlan]): after the user agreed
-     * to leave the instance shown, unless [trusted].
+     * to leave the instance shown, unless [trusted]. The app made for one
+     * App hands what is not that App's to Hatch.
      */
     fun open(open: HostOpen, instance: String?, trusted: Boolean) {
+        if (standalone?.takes(open, instance) == false) return
         when (val plan = OpenPlan.of(instance, trusted, shownInstance) { instances.session(it) != null }) {
             is OpenPlan.Deliver -> {
                 opens.put(open, plan.origin)
@@ -346,7 +364,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 alert { screen ->
                     AlertDialog.Builder(screen)
                         .setTitle(HostText.get(screen, R.string.not_signed_in_title, name))
-                        .setMessage(HostText.get(screen, R.string.not_signed_in_message))
+                        .setMessage(HostText.get(screen, R.string.not_signed_in_message, HostText.appName(screen)))
                         .setPositiveButton(HostText.get(screen, R.string.ok), null)
                 }
             }
@@ -374,7 +392,14 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     /** An engine said `hello`: the open waiting for its instance goes to it. */
     fun listening(engine: PlatformEngine) {
-        if (this.engine === engine) deliverOpen()
+        if (this.engine !== engine) return
+        deliverOpen()
+        if (pending == null) standalone?.listening(engine)
+    }
+
+    /** The user chose a shortcut of the icon ([StandaloneShell]). An engine about to be replaced does not get it. */
+    fun shortcut(command: String?) {
+        standalone?.perform(command, engine?.takeIf { it.listening && pending == null })
     }
 
     /** Hands the waiting open to the running engine if it is the one it waits for and it listens. */
@@ -539,7 +564,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 start(Role.Picker)
                 return couldNotOpen(role.origin, error)
             }
-            screen.showFailure(HostText.get(screen, R.string.could_not_start))
+            screen.showFailure(HostText.get(screen, R.string.could_not_start, HostText.appName(screen)))
             return
         }
         if (role is Role.SignedIn) watch(role, next)
