@@ -946,6 +946,11 @@ test('running Apps read the theme again when it changed', async () => {
   const before = told();
   await host.call(HOST_CALLS.themeChanged, {});
   await vi.waitFor(() => expect(told()).not.toBe(before));
+  // Also while the user's own does not read.
+  const known = told();
+  answers['/api/theme/native'] = () => new Response(null, { status: 503 });
+  await expect(host.call(HOST_CALLS.themeChanged, {})).rejects.toThrow('503');
+  await vi.waitFor(() => expect(told()).not.toBe(known));
   playerOf('native-t')?.surfacePort.postMessage({ type: 'started' });
   await opening;
 });

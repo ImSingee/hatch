@@ -75,6 +75,14 @@ export function createTheme(options: {
     accent: storedAccent(),
     ...(latest ? { themeKey: `${latest.key}-${changes}` } : {}),
   });
+  let told: string | undefined;
+  /** Has the open Apps read their themes again, once for each change. */
+  const tell = () => {
+    const now = surface();
+    if (now.themeKey === told) return;
+    told = now.themeKey;
+    options.onSurface(now);
+  };
   const ask = async (appId?: string) => {
     const query = appId ? `?app=${encodeURIComponent(appId)}` : '';
     const response = await fetch(`/api/theme/native${query}`, {
@@ -108,10 +116,9 @@ export function createTheme(options: {
     const theme = await ask();
     const newest = at === reads;
     if (newest) {
-      const changed = latest?.key !== theme.key;
       latest = theme;
       redraw();
-      if (changed) options.onSurface(surface());
+      tell();
     }
     return { theme: newest ? theme : (latest ?? theme), newest };
   };
@@ -119,9 +126,13 @@ export function createTheme(options: {
     get: async () => (await read()).theme,
     async changed() {
       changes += 1;
-      options.onSurface(surface());
-      const [{ theme, newest }] = await Promise.all([read(), readFront()]);
-      if (newest) options.send(theme);
+      try {
+        const [{ theme, newest }] = await Promise.all([read(), readFront()]);
+        if (newest) options.send(theme);
+      } finally {
+        // The theme that changed may be an App's, whatever became of this read.
+        tell();
+      }
     },
     async shown(appId) {
       front = appId;
