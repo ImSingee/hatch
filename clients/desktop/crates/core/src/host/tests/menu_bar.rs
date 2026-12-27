@@ -139,7 +139,7 @@ impl Bars {
         let (others, login) = (Arc::new(Others::default()), Arc::new(Login::default()));
         let (f, runner) = {
             let alone = app.is_some();
-            launch_with(app, saved, dir.path(), |host| {
+            launch_with(app, saved, dir.path(), |host, _| {
                 let _ = others.shell.set(host.shell.clone());
                 host.serve_applications(others.clone());
                 host.serve_menu_bar(MenuBar {

@@ -20,11 +20,13 @@ import { publishPlatformEvent } from '~server/platform-events';
 import {
   NATIVE_CAPABILITY_CATALOG_VERSION,
   NATIVE_CAPABILITY_IDS,
+  NATIVE_CAPABILITIES,
   intersectNativeParams,
   isNativeCapabilityId,
   isNativeCapabilitySensitive,
   nativeParamsWithin,
   normalizeNativeCapabilityParams,
+  type NativeCapabilityDefinition,
   type NativeCapabilityEntry,
   type NativeCapabilityId,
   type NativeCapabilityParams,
@@ -155,15 +157,21 @@ export function nativeDeclaration(manifest: unknown): {
  * The params of a grant in effect under a declaration: those both name.
  * Null when the grant names param values and none of them are declared:
  * it is then not in effect, so a shell never gets the capability with
- * fewer params than the grant meant (health with no data types).
+ * fewer params than the grant meant (health with no data types). Where no
+ * value means a lesser access, that is covered and goes on.
  */
 export function grantParamsInEffect(
+  id: NativeCapabilityId,
   granted: NativeCapabilityParams,
   declared: NativeCapabilityParams,
 ): NativeCapabilityParams | null {
   const params = intersectNativeParams(granted, declared);
+  const { lessWithoutValues }: NativeCapabilityDefinition =
+    NATIVE_CAPABILITIES[id];
   const named = Object.values(granted).some((values) => values.length > 0);
-  return named && Object.keys(params).length === 0 ? null : params;
+  return named && !lessWithoutValues && Object.keys(params).length === 0
+    ? null
+    : params;
 }
 
 /** The grants in effect for a manifest's declaration. */
@@ -174,7 +182,8 @@ export function effectiveGrants(
   const granted = new Map(rows.map((row) => [row.capability, row.params]));
   return declared.flatMap((entry) => {
     const stored = granted.get(entry.id);
-    const params = stored && grantParamsInEffect(stored, entry.params);
+    const params =
+      stored && grantParamsInEffect(entry.id, stored, entry.params);
     return params ? [{ capability: entry.id, params }] : [];
   });
 }
@@ -225,7 +234,7 @@ export async function listNativeGrants(
     const declaredParams = declaredEntry?.params ?? {};
     const inEffect =
       row && declaredEntry
-        ? grantParamsInEffect(row.params, declaredParams)
+        ? grantParamsInEffect(capability, row.params, declaredParams)
         : null;
     return {
       capability,

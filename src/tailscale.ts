@@ -39,6 +39,29 @@ export const tailscaleHttpsStatusSchema = z.object({
   retryAt: z.iso.datetime({ offset: true }).nullable(),
 });
 
+/**
+ * Problems that neither `dns` nor `https` of a status identifies. The Web UI
+ * translates `error.<code>`; `message` keeps the English sentence.
+ */
+export const tailscaleStatusCodeSchema = z.enum([
+  // Reported by the helper (packages/tailscale/main.go).
+  'tailscale.status.authKeyUnreadable',
+  'tailscale.status.authKeyRejected',
+  'tailscale.status.signedOut',
+  'tailscale.status.startFailed',
+  'tailscale.status.statusUnreadable',
+  'tailscale.status.listenerStopped',
+  // Found by the manager that runs the helper.
+  'tailscale.unavailable',
+  'tailscale.status.settingsNotSent',
+  'tailscale.status.invalidStatus',
+  'tailscale.status.helperNotStarted',
+  'tailscale.status.stopped',
+  'tailscale.status.notResponding',
+]);
+
+export type TailscaleStatusCode = z.infer<typeof tailscaleStatusCodeSchema>;
+
 export type TailscaleStatus = TailscaleConfig & {
   available: boolean;
   state:
@@ -52,6 +75,7 @@ export type TailscaleStatus = TailscaleConfig & {
   loginUrl: string | null;
   origin: string | null;
   message: string | null;
+  code?: TailscaleStatusCode | null;
   dns?: z.infer<typeof tailscaleDnsStatusSchema> | null;
   https?: z.infer<typeof tailscaleHttpsStatusSchema> | null;
 };
