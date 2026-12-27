@@ -554,6 +554,8 @@ fn a_share_sheet_shows_words_and_files_under_one_name() {
         (json!({ "content": "" }), "invalid_argument"),
         (json!({ "id": "f" }), "file_gone"),
         (json!({ "path": "/../a" }), "not_allowed"),
+        (json!({ "url": "" }), "not_allowed"),
+        (json!({ "text": "a", "url": 1 }), "invalid_argument"),
         (json!({ "url": "mailto:a@a.example" }), "not_allowed"),
         (json!({ "url": "file:///etc/hosts" }), "not_allowed"),
         (json!({ "text": "a".repeat(MAX_TEXT + 1) }), "too_large"),
