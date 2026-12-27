@@ -210,6 +210,11 @@
     "message": "Message",
     "placeholder": "Ask the Agent",
     "send": "Send",
+    "sendWhileBusy": {
+      "unknown": "Send while the Agent works",
+      "queue": "Queue as the next message. Press %{shortcut} to steer the current reply instead.",
+      "steer": "Steer the current reply. Press %{shortcut} to queue as the next message instead."
+    },
     "stop": "Stop",
     "attach": "Attach",
     "photos": "Photos",
@@ -289,6 +294,9 @@
     "modelWithLevel": "%{model} · %{level}",
     "thinkingLevel": "Thinking",
     "levelDefault": "Default",
+    "searchModels": "Search models",
+    "noModelMatches": "No matching models",
+    "manageModels": "Manage models",
     "level": {
       "off": "Off",
       "minimal": "Minimal",
@@ -749,6 +757,8 @@
     "time": "Time",
     "restored": "Restored your unsent changes.",
     "fieldTime": "{field} time",
+    "showValue": "Show {field}",
+    "hideValue": "Hide {field}",
     "choose": "Choose",
     "pickDate": "Pick a date",
     "empty": "Nothing here yet.",

@@ -545,7 +545,7 @@ private final class WindowedWebView: WKWebView {
 
 extension UIWindow {
     /// What the user sees on top in this window.
-    fileprivate var topmost: UIViewController? {
+    var topmost: UIViewController? {
         var top = rootViewController
         while let presented = top?.presentedViewController { top = presented }
         return top

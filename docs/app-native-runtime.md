@@ -647,6 +647,10 @@ for the user or the network are sent without a timeout.
 | `hatch.share.open`      | `{ text?, url? }`, `{ transfer, id }`, or `transfer` and a file as for `save` | `{}` once the sheet shows, or the backend's `{ status, type, body }`            | yes    |
 
 `transfer` is an id the App makes, so that a cancel can overtake the answer.
+A cancel ends its transfer however soon it comes after the call, until a
+phone's system picker asks the user where a saved file goes: that file is theirs
+to place. The call then answers `saved` if they saved it, and `cancelled` as an
+error (the SDK rejects with the signal's reason) if they did not.
 The event `hatch.files.progress` `{ transfer, sent, total }` comes at most four
 times a second for each upload, and once more when all of it is sent.
 
@@ -696,7 +700,8 @@ client next starts: whoever gets the file reads it when it likes.
 | Uploads, saves and shared files under way for an App | 4 (the SDK queues)   | `too_many`    |
 | The backend's answer to an upload, or its refusal    | 1 MiB                | `failed`      |
 | Text for the clipboard, or to share                  | 262,144 UTF-16 units | `too_large`   |
-| Silence of the backend                               | 6 minutes            | `unavailable` |
+| Text and link to share on Android                    | 100,000 UTF-16 units | `too_large`   |
+| Silence of the backend, or an upload standing still  | 6 minutes            | `unavailable` |
 
 A file sent to the backend, or fetched from it to be saved or shared, has no
 limit in the shell: the backend's
@@ -713,15 +718,25 @@ gone as it closes; its uploads, saves and files on their way to a share sheet
 stop then. `release()` lets go of a
 file earlier; an upload of it that runs goes on.
 
-|                          | Hatch for Mac                  | Hatch for Windows         | Web                                         |
-| ------------------------ | ------------------------------ | ------------------------- | ------------------------------------------- |
-| Picking files and photos | the system's panel, as a sheet | the system's dialog       | `<input type="file">`                       |
-| Saving                   | the Downloads folder           | the Downloads folder      | the browser's download                      |
-| A link                   | the application for it         | the application for it    | a new tab                                   |
-| Sharing                  | the system's share menu        | the system's share window | `navigator.share`, where the browser has it |
+|                | iOS                     | Android                 | Mac and Windows                   | Web                                         |
+| -------------- | ----------------------- | ----------------------- | --------------------------------- | ------------------------------------------- |
+| Picking files  | the Files picker        | the system's documents  | the system's panel                | `<input type="file">`                       |
+| Picking photos | the photo picker        | the photo picker        | the same, for pictures and videos | the same                                    |
+| Saving         | the user picks a folder | the user picks a folder | the Downloads folder              | the browser's download                      |
+| A link         | the app for it          | the app for it          | the application for it            | a new tab                                   |
+| Sharing        | the share sheet         | the share sheet         | the system's share menu or window | `navigator.share`, where the browser has it |
 
-- **Hatch for iOS and Android** do not have it yet: `supports()` is false and
-  the calls answer `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`.
+- **Phones.** Neither picker needs a permission: the App sees only what the user
+  picked. iOS gives a copy, and a photo that the camera keeps as HEIC comes as
+  JPEG where the system can make one. Android reads the file where it is,
+  copies only one whose size nobody knows, and gives a photo as it is kept,
+  but its photo picker names it by a number (`21.png`). While a system picker
+  is open the App counts as shown. An upload in the background goes on for as
+  long as the system lets Hatch run: iOS stops it after about half a minute,
+  Android may stop it with the app. It then ends with `unavailable`, or never
+  answers because the App is gone. The same holds for a file on its way from
+  the backend; one to save that is there waits for the user to come back. When Android ends Hatch while a picker is
+  open, what the user picks there reaches nobody.
 - **Desktop.** A picker goes away with its App, and when the App leaves the
   UI's page. A file is saved as a download of the UI is
   ([platform-ui-host.md](platform-ui-host.md), "Downloads"): under a number
@@ -734,19 +749,29 @@ file earlier; an upload of it that runs goes on.
   file meanwhile. Fetching a file from the backend needs a page served over
   https (or localhost): elsewhere saving with `path` answers
   `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` and says why.
-- **Sharing.** On the Mac the menu hangs where the pointer is, and goes away
-  with its App as a picker does. On Windows the window is the system's, and it
-  can outlast the App: Hatch does not close it. In a
-  browser `supports('share')` is true only where the page has
-  `navigator.share`: Safari, Chrome and Edge on most systems,
-  over https (or on localhost), not Firefox on a computer. Some browsers share
-  no files, or only some kinds (`ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`): Chrome
-  and Edge share common images, audio and video, PDF, CSV, plain text, HTML and
-  CSS, and no archive, office document or JSON file. They go by both the ending
-  of the name and the type; the player fills in a type that is missing. When
+- **Sharing.** On a phone a file goes to the share sheet as a copy, which
+  signing out of its instance deletes too. A name without an ending gets that
+  of the file's type, as for saving, where the system knows one for it: the `type` the App gave a file it made, or
+  the `Content-Type` of the backend's answer. So `report` of `application/pdf`
+  goes out as `report.pdf`. On Android the copy is readable for the app the
+  user picks and for no other. Android's share sheet takes less text than the
+  others, since the system hands it on in one message; a longer one goes as a
+  file. On the Mac the menu hangs where
+  the pointer is, and goes away with its App as a picker does. On Windows the
+  window is the system's, and it can outlast the App: Hatch does not close it.
+  In a browser `supports('share')` is true only where the page has
+  `navigator.share`: Safari, Chrome and Edge on most systems, over https (or
+  on localhost), not Firefox on a computer. Some browsers share no files, or
+  only some kinds (`ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`): Chrome and Edge
+  share common images, audio and video, PDF, CSV, plain text, HTML and CSS,
+  and no archive, office document or JSON file. They go by both the ending of
+  the name and the type; the player fills in a type that is missing. When
   fetching a file took longer than the press lasts, `needs_touch` says so: the
   App loads it first, and shares it at the next press.
 - `types` is a help in the picker, not a promise; the App checks what it got.
+  One type or ending that the device does not know makes it offer any file.
+  `type` is what the system says, and systems differ: Android calls a CSV
+  `text/comma-separated-values`.
 - An App deployed before these calls existed does not declare them. Deploy it
   again to use them.
 
