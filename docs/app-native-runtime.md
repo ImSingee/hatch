@@ -729,9 +729,10 @@ file earlier; an upload of it that runs goes on.
   https (or localhost): elsewhere saving with `path` answers
   `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM` and says why.
 - **Sharing.** On the Mac the menu hangs where the pointer is, and goes away
-  with its App as a picker does. On Windows the window is the
-  system's, and it can outlast the App: Hatch does not close it. In a browser `supports('share')` is true only where
-  the page has `navigator.share`: Safari, Chrome and Edge on most systems,
+  with its App as a picker does. On Windows the window is the system's, and it
+  can outlast the App: Hatch does not close it. In a
+  browser `supports('share')` is true only where the page has
+  `navigator.share`: Safari, Chrome and Edge on most systems,
   over https (or on localhost), not Firefox on a computer. Some browsers share
   no files, or only some types (`ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`). When
   fetching a file took longer than the press lasts, `needs_touch` says so: the
