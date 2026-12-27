@@ -3,7 +3,7 @@
  * composer. An idea fills the message, for the user to change and send; the
  * chat is made when it is sent (`new-chat-state.ts`).
  */
-import { Scroll, View, untracked } from 'nsh';
+import { Scroll, View, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Each,
@@ -43,6 +43,8 @@ export function NewChat(props: {
   const { ctx, chat } = props;
   const { models } = ctx;
   void models.load().catch(() => undefined);
+  /** Counts the ideas picked: the user goes on in the message then too. */
+  const picked = signal(0);
   /** The instance answered that it has no model. */
   const noModels = () => models.catalog()?.models.length === 0;
   return (
@@ -71,7 +73,10 @@ export function NewChat(props: {
                         icon={idea().icon}
                         title={idea().text()}
                         disabled={chat.sending()}
-                        onPress={() => chat.write(untracked(idea).text())}
+                        onPress={() => {
+                          chat.write(untracked(idea).text());
+                          picked.set(picked() + 1);
+                        }}
                       />
                     )}
                   </Each>
@@ -101,15 +106,15 @@ export function NewChat(props: {
         </View>
       </View>
       <If when={!noModels()}>
-        {/* Made again when the user asks again, to take the focus. */}
-        <Each of={[props.asked()]} key={(asked) => asked}>
-          {(asked) => (
+        {/* Made again each time it is to take the focus. */}
+        <Each of={[props.asked() + picked()]} key={(times) => times}>
+          {(times) => (
             <ChatComposer
               ctx={ctx}
               chat={chat}
               placeholder={t('newChat.placeholder')}
               // oxlint-disable-next-line jsx-a11y/no-autofocus -- the user asked for a page to write in
-              autoFocus={untracked(asked) > 0}
+              autoFocus={untracked(times) > 0}
               disabled={chat.seeding()}
             />
           )}
