@@ -130,6 +130,30 @@ class AppSessionsTest {
     private fun code(answer: Map<String, Any?>) = (answer["error"] as? Map<*, *>)?.get("code") as? String
 
     /**
+     * An App that others reach is held: it neither gives its place to another
+     * App nor ends after the background minutes, which begin as it is let go.
+     */
+    @Test
+    fun aHeldAppStaysOffScreenUntilItIsLetGo() = runTest {
+        val sessions = sessions(limit = 1)
+        val served = id(sessions.open(AppOpenRequest("served")))!!
+        val hold = launcher.events.single().hold
+        assertEquals(served, launcher.events.single().session)
+        assertTrue(hold.may() && hold.hold(true))
+        clock += 24 * 60 * 60_000L
+        advanceTimeBy(24 * 60 * 60_000L)
+        sessions.open(AppOpenRequest("other"))
+        assertFalse(launcher.runners[0].stopped, "it gave its place away, or its minutes ran out")
+        assertTrue(hold.hold(false))
+        sessions.open(AppOpenRequest("third"))
+        assertEquals(served to "evicted", closed.first())
+        assertFalse(hold.hold(true), "it ended")
+        val widget = sessions.open(widget("served", "p1"))
+        assertNotNull(id(widget))
+        assertFalse(launcher.events.last().hold.may(), "a Desk widget has no server")
+    }
+
+    /**
      * A release key revoked while its App runs ends that App, and only it:
      * not the one whose package still passes, nor a web App, which has none.
      */

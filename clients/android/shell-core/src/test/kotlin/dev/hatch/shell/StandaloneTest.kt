@@ -150,10 +150,10 @@ class StandaloneTest {
                 Triple(
                     signedIn,
                     setOf("apps.open", "links", "consents", "commands"),
-                    setOf("instances.choose", "pages", "widgets", "notifications.deleted"),
+                    setOf("instances.choose", "pages", "widgets", "notifications.deleted", "servers"),
                 ),
             )) {
-            val hello = host.answer(HostCall.Hello, mapOf("contract" to mapOf("major" to 1, "minor" to 17))).obj()
+            val hello = host.answer(HostCall.Hello, mapOf("contract" to mapOf("major" to 1, "minor" to HostContract.SERVERS_MINOR))).obj()
             assertEquals(mapOf<String, Any?>("origin" to origin, "id" to "a1", "slug" to "todo", "name" to "To do"), hello["app"])
             val capabilities = (hello["capabilities"] as List<*>).toSet()
             assertTrue(capabilities.containsAll(listed), "$capabilities")

@@ -37,6 +37,11 @@
     <string name="activity_stale">%1$s · 内容已过期</string>
     <string name="consent_alarm_title">允许“%1$s”在此手机上设置闹钟？</string>
     <string name="consent_alarm">闹钟会在它设定的时间响铃，即使 %1$s 已关闭或手机处于静音状态。</string>
+    <string name="consent_server_title">允许“%1$s”回答持有其链接的设备？</string>
+    <string name="consent_server">它会在此设备连接的网络上，回答持有其链接的设备发来的请求，不显示在屏幕上时也可以继续。同一网络中的其他人可能会看到传输的内容。</string>
+    <string name="consent_server_open_title">允许“%1$s”回答网络中的所有人？</string>
+    <string name="consent_server_open">它会回答此设备连接的网络中的任何人，无需密钥，不显示在屏幕上时也可以继续。同一网络中的其他人可能会看到传输的内容。</string>
+    <string name="this_app">此 App</string>
     <string name="consent_health_title">允许“%1$s”使用此设备上你的健康数据？</string>
     <string name="consent_health_read">它可以读取：%1$s。</string>
     <string name="consent_health_write">它可以添加记录：%1$s。</string>
@@ -80,6 +85,17 @@
     <string name="media">声音和视频</string>
     <string name="media_back">后退 15 秒</string>
     <string name="media_forward">前进 15 秒</string>
+    <string name="servers">可被其他设备访问的 App</string>
+    <string name="server_title">“%1$s”可被访问</string>
+    <string name="server_waits_title">“%1$s”暂时无法访问</string>
+    <string name="server_at">%1$s，同一网络中的设备可以访问</string>
+    <string name="server_no_network">现在没有连接 Wi-Fi 或以太网</string>
+    <string name="server_unseen">打开它，即可在此网络中继续</string>
+    <string name="server_paused">已暂停，等待 %1$s 确认它是否仍可继续</string>
+    <plurals name="servers_title">
+        <item quantity="other">%1$d 个 App 在回答其他设备</item>
+    </plurals>
+    <string name="server_stop">停止</string>
     <string name="reload">重新加载</string>
     <string name="fullscreen_note">“%1$s”正在全屏显示。返回即可退出。</string>
     <string name="settings">设置</string>
