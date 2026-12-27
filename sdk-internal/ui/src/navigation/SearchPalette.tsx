@@ -153,10 +153,11 @@ function Search(props: SearchPaletteProps): JSX.Element {
           class={`min-h-13 flex-1 ${WELL_TEXT}`}
           value={query()}
           onChange={(event) => {
+            // While nothing matches there is no list.
+            if (untracked(options).length > 0) list.toTop();
             query.set(event.value);
             byKey.set(false);
             activeId.set(null);
-            list.toTop();
           }}
           onCompositionChange={(event) => {
             gate.update(event.composing);
@@ -169,9 +170,7 @@ function Search(props: SearchPaletteProps): JSX.Element {
           }}
           placeholder={props.label}
           accessibilityLabel={props.label}
-          accessibilityActiveDescendant={
-            active() && !mobileLook ? activeRow() : null
-          }
+          accessibilityActiveDescendant={mobileLook ? null : activeRow()}
           autoComplete="off"
           autoCorrect={false}
           autoCapitalize="none"
@@ -220,7 +219,14 @@ function Search(props: SearchPaletteProps): JSX.Element {
                           byKey.set(false);
                           activeId.set(option().id);
                         }}
-                        onActiveRow={(row) => activeRow.set(row)}
+                        onActiveRow={(row) => {
+                          activeRow.set(row);
+                          return () => {
+                            // Another one may be it already.
+                            if (untracked(activeRow) === row)
+                              activeRow.set(null);
+                          };
+                        }}
                         onPick={() => pick(option())}
                       />
                     )}
@@ -252,14 +258,15 @@ function SearchRow(props: {
   active: boolean;
   follows: () => boolean;
   onActive: () => void;
-  onActiveRow: (row: ViewRef) => void;
+  /** It is the active one; returns what to call once it is not, or gone. */
+  onActiveRow: (row: ViewRef) => () => void;
   onPick: () => void;
 }): JSX.Element {
   const row = signal<ViewRef | null>(null);
   effect(() => {
     const ref = row();
     if (!props.active || !ref) return;
-    props.onActiveRow(ref);
+    cleanup(props.onActiveRow(ref));
     if (props.follows()) ref.reveal({ vertical: 'nearest', animated: false });
   });
   const icon = () => ('icon' in props.option ? props.option.icon : null);

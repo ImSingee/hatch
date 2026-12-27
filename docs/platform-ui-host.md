@@ -163,7 +163,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 27** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 28** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -397,7 +397,7 @@ again after a session ended. Request:
   runtime: 'native' | 'web'; // the live deployment's, from `GetApp`
   surface: 'app' | `widget:${string}`; // `widget:<id>`: the Desk (below)
   route: string; // the App's own route; '' for its home
-  reserved?: string[]; // since minor 27: the chords the App keeps (below)
+  reserved?: string[]; // since minor 28: the chords the App keeps (below)
   home?: true; // with route '', on `apps.route`: home also for an App that runs
   // with a widget; `dashboardId` with a `web` one, on `widgets.web`
   widget?: {
