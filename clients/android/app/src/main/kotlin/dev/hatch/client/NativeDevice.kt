@@ -76,14 +76,31 @@ class NativeDevice(
         while (!isOnScreen && System.nanoTime() < end) Thread.sleep(50)
     }
 
-    override fun open(url: String): Boolean = onMain {
-        try {
-            // Android knows a scheme in small letters only.
-            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url).normalizeScheme()).addCategory(Intent.CATEGORY_BROWSABLE))
+    /**
+     * Has [show] put a screen of the system or another app over the App, unless
+     * the user left the App since its call was checked. It answers why not.
+     */
+    private fun over(show: () -> DeviceRefusal?) {
+        var refusal: DeviceRefusal? = DeviceRefusal("failed", "Nothing came up.")
+        onMain {
+            refusal = if (view.isOnScreen) show() else DeviceRefusal("not_in_front", "The App is not on screen.")
             true
-        } catch (_: ActivityNotFoundException) {
-            false
         }
+        refusal?.let { throw it }
+    }
+
+    override fun open(url: String): Boolean {
+        var opens = true
+        over {
+            try {
+                // Android knows a scheme in small letters only.
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url).normalizeScheme()).addCategory(Intent.CATEGORY_BROWSABLE))
+            } catch (_: ActivityNotFoundException) {
+                opens = false
+            }
+            null
+        }
+        return opens
     }
 
     override fun copy(text: String) =
@@ -117,20 +134,13 @@ class NativeDevice(
                     .clipData = ClipData.newRawUri("", uri)
             }
         }
-        var refusal = DeviceRefusal("failed", "No share sheet came up.")
-        val shown = onMain {
+        over {
             when {
-                waiting > 0 -> refusal = DeviceRefusal("busy", "A picker is open.")
-                !wanted() -> refusal = DeviceRefusal("cancelled", "The App cancelled this.")
-                !view.isOnScreen -> refusal = DeviceRefusal("not_in_front", "The App is not on screen.")
-                else -> {
-                    context.startActivity(Intent.createChooser(send, null))
-                    return@onMain true
-                }
+                waiting > 0 -> DeviceRefusal("busy", "A picker is open.")
+                !wanted() -> DeviceRefusal("cancelled", "The App cancelled this.")
+                else -> null.also { context.startActivity(Intent.createChooser(send, null)) }
             }
-            false
         }
-        if (!shown) throw refusal
         if (share is DeviceShare.Content) main.postDelayed({ thread { share.file.parentFile?.deleteRecursively() } }, sharedMillis)
     }
 
@@ -156,14 +166,18 @@ class NativeDevice(
 
     override fun pick(pick: DevicePick, session: HttpCancellation): List<PickedFile> {
         val answer = CompletableFuture<List<Uri>?>()
-        val shown = onMain {
+        over {
+            if (session.isCancelled) return@over DeviceRefusal("unavailable", "The App stopped.")
             waiting += 1
-            pickFiles(if (pick.photos) photos(pick) else documents(pick)) {
-                waiting -= 1
-                answer.complete(it)
-            }.also { if (!it) waiting -= 1 }
+            val shows =
+                pickFiles(if (pick.photos) photos(pick) else documents(pick)) {
+                    waiting -= 1
+                    answer.complete(it)
+                }
+            if (shows) return@over null
+            waiting -= 1
+            DeviceRefusal("busy", "Another picker is open, or this device has none.")
         }
-        if (!shown) throw DeviceRefusal("busy", "Another picker is open, or this device has none.")
         // The system's picker stays; what the user picks there goes nowhere.
         val forget = session.onCancel { answer.complete(null) }
         val picked = answer.get().orEmpty()

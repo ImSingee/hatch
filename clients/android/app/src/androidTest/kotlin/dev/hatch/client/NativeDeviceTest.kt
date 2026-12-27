@@ -243,6 +243,19 @@ class NativeDeviceTest {
         assertEquals(emptyList(), told)
     }
 
+    /** Between its check that the App shows and the picker lies a turn of the main thread. */
+    @Test
+    fun nothingOpensOverWhatTheUserTurnedTo() {
+        val any = DevicePick(false, emptyList(), false)
+        val session = HttpCancellation().apply { cancel() }
+        assertEquals("unavailable", assertFailsWith<DeviceRefusal> { device.pick(any, session) }.code)
+        onMain { view.visibility = View.GONE }
+        assertEquals("not_in_front", assertFailsWith<DeviceRefusal> { device.pick(any, HttpCancellation()) }.code)
+        assertEquals("not_in_front", assertFailsWith<DeviceRefusal> { device.open("https://example.com/") }.code)
+        assertEquals(0, picks.size + started.size)
+        assertFalse(device.isPicking)
+    }
+
     /** An app that serves a file may stop halfway. */
     @Test
     fun anAppThatEndsWaitsForNoOtherApp() {
