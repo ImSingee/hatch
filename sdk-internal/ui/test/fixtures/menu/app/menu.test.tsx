@@ -36,3 +36,42 @@ for (const show of ['press', 'longPress'] as const) {
     expect(await itemStart(phone, 59, show)).toBeGreaterThanOrEqual(59);
   });
 }
+
+test('a menu with a search field shows what matches, and Down goes to it', async () => {
+  const app = await open('./search.tsx', { platform: 'macos', height: 600 });
+  const search = 'label:Search beds';
+  const said = () => app.texts().find((text) => text.startsWith('chose:'));
+  await app.press('label:Beds');
+  await app.waitFor(search);
+  await app.type(search, '1');
+  // The first that matches cannot be chosen.
+  await app.waitFor('text:Bed 1');
+  expect(app.shows('text:Bed 2')).toBe(false);
+  expect(app.shows('text:Manage beds')).toBe(true);
+  await app.keyboard.press('down');
+  await app.keyboard.press('enter');
+  await app.waitUntil(() => said() === 'chose:Bed 10');
+  // The next time it starts with all of them.
+  await app.press('label:Beds');
+  await app.waitFor('text:Bed 2');
+  expect(app.value(search)).toBe('');
+  // The list follows the keys, over the entry that stays under it.
+  for (let i = 0; i < 20; i += 1) await app.keyboard.press('down');
+  const row = app.layout('text:Bed 21')!;
+  const footer = app.layout('text:Manage beds')!;
+  expect(row.clipped).toBe(false);
+  expect(row.y + row.height).toBeLessThanOrEqual(footer.y);
+});
+
+test("a phone's menu waits for a tap on its search field", async () => {
+  const app = await open('./search.tsx', {
+    platform: 'ios',
+    width: 390,
+    height: 780,
+  });
+  await app.press('label:Beds');
+  await app.waitFor('label:Search beds');
+  // A field that has the keyboard would take the key.
+  await app.keyboard.press('1');
+  expect(app.value('label:Search beds')).toBe('');
+});

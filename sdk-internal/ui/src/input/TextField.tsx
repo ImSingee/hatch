@@ -1,10 +1,12 @@
-import { Text, View } from 'nsh';
-import type { JSX } from 'nsh';
+import { Text, View, signal } from 'nsh';
+import type { InputRef, JSX } from 'nsh';
 import { Input, NumberInput } from 'nsh/base';
 import type { IconData } from '../core/types';
 import { Glyph } from '../icons/Icon';
-import { IconMinus, IconPlus } from '../icons/icons.gen';
+import { IconEye, IconEyeOff, IconMinus, IconPlus } from '../icons/icons.gen';
+import { If } from '../core/control';
 import { look, touch } from '../core/env';
+import { fieldLabel } from '../core/labels';
 import {
   Field,
   SEARCH_WELL,
@@ -15,6 +17,7 @@ import {
   wellState,
 } from './Field';
 import type { FieldProps } from './Field';
+import { IconButton } from './Button';
 import { FormContext, bindField } from './form-context';
 
 /** What a text field holds, which sets its keyboard and autofill. */
@@ -104,11 +107,47 @@ export type TextFieldProps = FieldProps & {
    * first field of a `Dialog`, so typing starts there. Not on phones, where
    * a keyboard nobody asked for covers half the screen. */
   autoFocus?: boolean;
+  /** Adds a button that shows what a hidden field (`password`,
+   * `new-password`, `secret`) holds, and hides it again. */
+  revealable?: boolean;
   /** Shows no label above the field; screen readers still read it. Only
    * for `kind="search"` at the top of a list, where the magnifier and the
    * placeholder say what the field does. */
   labelHidden?: boolean;
 };
+
+/** Where the user types in a field, for a button in it to give back: a press
+ * on the button takes the keyboard from the field. */
+function typingPlace() {
+  let input: InputRef | undefined;
+  let focus = false;
+  let selection: { start: number; end: number } | undefined;
+  let held: { start: number; end: number } | 'end' | undefined;
+  return {
+    bind(ref: InputRef) {
+      input = ref;
+    },
+    focused() {
+      focus = true;
+    },
+    blurred() {
+      focus = false;
+    },
+    selected({ start, end }: { start: number; end: number }) {
+      selection = { start, end };
+    },
+    /** As a finger or the pointer goes down on the button. */
+    hold() {
+      held = focus ? (selection ?? 'end') : undefined;
+    },
+    restore() {
+      if (!held) return;
+      input?.focus();
+      if (held !== 'end') input?.setSelection(held.start, held.end);
+      held = undefined;
+    },
+  };
+}
 
 /** A one-line text field with its label. */
 export function TextField(props: TextFieldProps): JSX.Element {
@@ -117,6 +156,8 @@ export function TextField(props: TextFieldProps): JSX.Element {
   // `text` to show or hide what was typed.
   const kind = () => props.kind ?? 'text';
   const behaviour = () => KIND[kind()];
+  const revealed = signal(false);
+  const typing = typingPlace();
   const field = bindField<string>(form, props, '', {
     secret: () =>
       kind() === 'password' || kind() === 'new-password' || kind() === 'secret',
@@ -165,9 +206,30 @@ export function TextField(props: TextFieldProps): JSX.Element {
           autoComplete={behaviour().autoComplete}
           autoCapitalize={behaviour().autoCapitalize ?? 'sentences'}
           autoCorrect={behaviour().autoCorrect ?? true}
-          masked={behaviour().masked ?? false}
+          masked={behaviour().masked === true && !revealed()}
+          ref={(ref) => typing.bind(ref)}
+          onFocus={typing.focused}
+          onBlur={typing.blurred}
+          onSelectionChange={typing.selected}
           returnKeyType={behaviour().returnKeyType ?? 'default'}
         />
+        <If when={props.revealable === true && behaviour().masked === true}>
+          <View onTouchStart={typing.hold}>
+            <IconButton
+              icon={revealed() ? IconEyeOff : IconEye}
+              label={fieldLabel(
+                revealed() ? 'hideValue' : 'showValue',
+                props.label,
+              )}
+              size="sm"
+              disabled={disabled()}
+              onPress={() => {
+                revealed.set(!revealed());
+                typing.restore();
+              }}
+            />
+          </View>
+        </If>
       </View>
     </Field>
   );

@@ -208,6 +208,11 @@
     "message": "消息",
     "placeholder": "向 Agent 提问",
     "send": "发送",
+    "sendWhileBusy": {
+      "unknown": "在 Agent 工作时发送",
+      "queue": "排队作为下一条消息。按 %{shortcut} 改为引导当前回复。",
+      "steer": "引导当前回复。按 %{shortcut} 改为排队作为下一条消息。"
+    },
     "stop": "停止",
     "attach": "添加附件",
     "photos": "照片",
@@ -287,6 +292,9 @@
     "modelWithLevel": "%{model} · %{level}",
     "thinkingLevel": "思考强度",
     "levelDefault": "默认",
+    "searchModels": "搜索模型",
+    "noModelMatches": "没有匹配的模型",
+    "manageModels": "管理模型",
     "level": {
       "off": "关闭",
       "minimal": "极低",
@@ -744,6 +752,8 @@
     "time": "时间",
     "restored": "已恢复你未发送的更改。",
     "fieldTime": "{field}时间",
+    "showValue": "显示 {field}",
+    "hideValue": "隐藏 {field}",
     "choose": "请选择",
     "pickDate": "选择日期",
     "empty": "这里还没有内容。",

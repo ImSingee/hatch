@@ -47,6 +47,17 @@ test('Escape closes the list and keeps the text; Return then sends it', async ()
   expect(line(app, 'log:')).toBe('log:mail @');
 });
 
+test('an @ written again where a closed list was opens it, also after another @', async () => {
+  const app = await open('./mentions.tsx', { platform: 'macos' });
+  await app.type(FIELD, 'mail @ home, @wa');
+  await app.waitFor('text:Watering');
+  await app.keyboard.press('escape');
+  expect(app.shows('text:Watering')).toBe(false);
+  for (const _ of '@wa') await app.keyboard.press('backspace');
+  await app.type(FIELD, '@wa');
+  await app.waitFor('text:Watering');
+});
+
 test('says why there is nothing to pick, and holds the message while they load', async () => {
   const app = await open('./mentions.tsx', { platform: 'macos' });
   const loading = 'label:Loading message';
@@ -132,4 +143,38 @@ test('a message that changes in place shows its new words and mention', async ()
   await app.press('text:Change message');
   expect(said()).toBe(false);
   expect(app.texts().join('')).toContain('Use @Watering later');
+});
+
+test('Command+Return sends the other way only while the Agent works', async () => {
+  const app = await open('./busy.tsx', { platform: 'macos' });
+  await app.type(FIELD, 'one');
+  await app.keyboard.press('mod+enter');
+  await app.waitFor('text:log:own:one');
+  await app.press('text:Work');
+  await app.type(FIELD, 'two');
+  await app.keyboard.press('mod+enter');
+  await app.waitFor('text:log:other:two');
+  expect(app.value(FIELD)).toBe('');
+  await app.type(FIELD, 'three');
+  await app.submit(FIELD);
+  await app.waitFor('text:log:own:three');
+  // While the list is open it picks, as Return does.
+  await app.type(FIELD, '@wa');
+  await app.waitFor('text:Watering');
+  await app.keyboard.press('mod+enter');
+  expect(app.value(FIELD)).toBe('@Watering ');
+});
+
+test('a written message takes mentions, and Return saves it', async () => {
+  const app = await open('./busy.tsx', { platform: 'macos' });
+  const field = 'label:Written message';
+  await app.type(field, ' and @wa');
+  await app.waitFor('text:Watering');
+  await app.submit(field);
+  expect(line(app, 'log:')).toBe('log:');
+  expect(app.value(field)).toBe('Ask @Seed Shelf and @Watering ');
+  expect(line(app, 'kept:')).toBe('kept:a1@4,a2@20');
+  await app.waitFor('text:30 / 40');
+  await app.submit(field);
+  expect(line(app, 'log:')).toBe('log:saved:Ask @Seed Shelf and @Watering ');
 });

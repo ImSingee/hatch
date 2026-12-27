@@ -321,7 +321,7 @@ export function Chat(props: {
       {/* Inset as the thread is, and no wider than the composer. */}
       <View class="self-stretch px-4">
         <View class="w-full max-w-3xl gap-2 self-center">
-          <PendingTray chat={chat} />
+          <PendingTray ctx={props.ctx} chat={chat} />
           <ChatProblem chat={chat} />
         </View>
       </View>

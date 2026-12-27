@@ -961,21 +961,20 @@ export class Instance {
 
   /**
    * Sends a message while the chat's run works: it waits in the chat's
-   * tray and is delivered in the user's queue or steer mode (an idle chat
-   * takes it at once: `startedRunId`). A request whose answer is lost may
+   * tray and is delivered in `mode`, else as the user prefers it (an idle
+   * chat takes it at once: `startedRunId`). A request whose answer is lost may
    * have queued it: that is `ambiguous_run`, as for `createRun`.
    */
   async enqueueMessage(
     sessionId: string,
     message: NewMessage,
-    signal?: AbortSignal,
+    mode?: MessageMode,
   ): Promise<PendingResult> {
     let answer: unknown;
     try {
       answer = await this.post(
         `/api/agent/sessions/${pathId(sessionId)}/pending`,
-        this.messageBody(message),
-        signal,
+        { ...this.messageBody(message), ...(mode ? { mode } : {}) },
       );
     } catch (error) {
       if (

@@ -622,6 +622,8 @@ export function Root(props: {
         nextMonth: t('common.nextMonth'),
         time: t('common.time'),
         fieldTime: t('common.fieldTime'),
+        showValue: t('common.showValue'),
+        hideValue: t('common.hideValue'),
         choose: t('common.choose'),
         pickDate: t('common.pickDate'),
         empty: t('common.empty'),

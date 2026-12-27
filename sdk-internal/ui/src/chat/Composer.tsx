@@ -1,26 +1,18 @@
 import {
+  Image,
   Scroll,
   Text,
   View,
   announce,
-  batch,
   cleanup,
   computed,
   effect,
   keyboardFrame,
-  keymap,
   signal,
   untracked,
 } from 'nsh';
-import type {
-  Bounds,
-  InputRef,
-  JSX,
-  PasteEvent,
-  ScrollRef,
-  ViewRef,
-} from 'nsh';
-import { Button as BaseButton, Input } from 'nsh/base';
+import type { Bounds, JSX, ScrollRef } from 'nsh';
+import { Button as BaseButton } from 'nsh/base';
 import { Each, If } from '../core/control';
 import {
   UNNAMED_LIST,
@@ -31,7 +23,6 @@ import {
   touch,
   webRuntime,
 } from '../core/env';
-import { COMPOSER_MAX_HEIGHT } from '../core/metrics';
 import { rowScroll } from '../core/row-scroll';
 import { SurfaceContext } from '../core/surface';
 import { FOCUS_RING } from '../core/styles';
@@ -48,33 +39,28 @@ import {
   IconPlayerStop,
   IconX,
 } from '../icons/icons.gen';
+import { TooltipBubble } from '../feedback/Tooltip';
 import { IconButton } from '../input/Button';
-import { bindField } from '../input/form-context';
 import {
   attachmentUploading,
   canSend,
-  compositionGate,
   compositionHoldsSend,
-  editAfterComposition,
-  takePaste,
   sendAfterComposition,
   uploadHoldsSend,
 } from './rules';
 import type { Attachment, PastedFiles } from './rules';
-import { MentionList } from './MentionList';
-import {
-  caretAfterEdit,
-  matchMentions,
-  mentionQuery,
-  mentionText,
-  mentionsIn,
-  moveMentions,
-  onlyMentions,
-  trimMentioned,
-} from './mentions';
+import { FIELD_TEXT, after, messageField } from './message-field';
+import type { ComposerMentions } from './message-field';
+import { trimMentioned } from './mentions';
 import type { ComposerMention, MentionOption } from './mentions';
 
-export type { Attachment, ComposerMention, MentionOption, PastedFiles };
+export type {
+  Attachment,
+  ComposerMention,
+  ComposerMentions,
+  MentionOption,
+  PastedFiles,
+};
 
 /** The composer's built-in words, for an App in another language. */
 export type ComposerLabels = {
@@ -89,39 +75,6 @@ export type ComposerLabels = {
   /** What a send says while an attachment uploads; default "An attachment
    * is still uploading. Send again once it is ready." */
   uploading?: string;
-};
-
-/** What `@` offers in a `Composer`, and the mentions its text holds. */
-export type ComposerMentions = {
-  /** What can be mentioned, in the order to show it. The list shows those
-   * whose name or detail holds what follows the `@`. */
-  options: readonly MentionOption[];
-  /** The options are still loading, or could not be read: the list says so.
-   * A message waits while its mention is looked up and they load. */
-  state?: 'ready' | 'loading' | 'failed';
-  /** The mentions of the text, when the App controls it (`value`). */
-  value?: readonly ComposerMention[];
-  onChange?: (mentions: ComposerMention[]) => void;
-  /** The list opened: a time to read the options again. */
-  onOpen?: () => void;
-  /** The most one message can mention: `@` offers nothing after that. */
-  max?: number;
-  /** A message needs words besides its mentions, or an attachment, to be
-   * sent. */
-  needsText?: boolean;
-  /** What the list is of and what it says, in the App's language. */
-  labels?: {
-    /** Default "Mentions". */
-    list?: string;
-    /** Default "Loading…". */
-    loading?: string;
-    /** Default "Could not load". */
-    failed?: string;
-    /** Nothing can be mentioned; default "Nothing to mention". */
-    empty?: string;
-    /** Nothing has that name; default "No matches". */
-    noMatches?: string;
-  };
 };
 
 export type ComposerProps = {
@@ -149,6 +102,16 @@ export type ComposerProps = {
       ) => boolean | void | Promise<boolean | void>);
   /** The Agent is answering: the send button becomes a stop button. */
   running?: boolean;
+  /**
+   * Sends the message the other way while the Agent answers, as `onSend`
+   * does it the usual one: for a chat where a message can wait its turn or
+   * steer the answer. Command+Return (Ctrl+Return) calls it; say so in
+   * `sendHint`. While nothing runs, those keys send with `onSend`.
+   */
+  onSendOther?: ComposerProps['onSend'];
+  /** What the send button does, where its name does not say it: a tooltip on
+   * the desktops. */
+  sendHint?: string;
   /** Stop the answer. Without it, the composer only waits while running. */
   onStop?: () => void;
   /** A message can be sent while the Agent answers (it waits its turn):
@@ -180,18 +143,6 @@ export type ComposerProps = {
   /** The built-in button names, in the App's language. */
   labels?: ComposerLabels;
 };
-
-/** The text of the field, in the look's body size. */
-const FIELD_TEXT = byLook({
-  web: 'text-body text-foreground placeholder:text-muted-foreground pointer-coarse:text-body-lg',
-  ios: 'text-ios-body font-regular text-foreground placeholder:text-muted-foreground',
-  android:
-    'text-m3-body-lg font-regular text-foreground placeholder:text-muted-foreground',
-  macos:
-    'text-mac-body font-regular text-foreground placeholder:text-muted-foreground',
-  windows:
-    'text-win-body font-regular text-foreground placeholder:text-muted-foreground',
-});
 
 /** The frame around the field: on the web and the desktops a bordered box
  * with the field above a row of tools; on iOS a capsule, on Android
@@ -236,211 +187,6 @@ function hasElements(element: JSX.Element): boolean {
     : element !== undefined && element !== null && typeof element !== 'boolean';
 }
 
-/** Runs `run` after `ms` milliseconds; returns what cancels it. */
-function after(ms: number, run: () => void): () => void {
-  const timer = setTimeout(run, ms);
-  return () => clearTimeout(timer);
-}
-
-/** The composer's input, once it is made: what the send button blurs and
- * focuses while it ends a composition. */
-function inputHandle() {
-  let input: InputRef | undefined;
-  return {
-    bind(ref: InputRef) {
-      input = ref;
-    },
-    blur() {
-      input?.blur();
-    },
-    focus() {
-      input?.focus();
-    },
-    /** Ends the composition: what it composed stays in the text. */
-    commit() {
-      input?.commitComposition();
-    },
-    /** Puts `text` in place of the selection, as the user's own edit. */
-    insert(text: string) {
-      input?.insertText(text);
-    },
-    /** Puts `text` in place of `start` to `end`, as the user's own edit. */
-    replace(start: number, end: number, text: string) {
-      input?.setSelection(start, end);
-      input?.insertText(text);
-    },
-  };
-}
-
-/**
- * The mentions of a composer's text, and the one being written at the
- * caret: what the list offers for it, and which option Return takes.
- */
-function mentionState(
-  props: ComposerProps,
-  text: () => string,
-  composing: () => boolean,
-) {
-  const own = signal<readonly ComposerMention[]>([]);
-  const mentions = computed(() =>
-    mentionsIn(text(), props.mentions?.value ?? own()),
-  );
-  const caret = signal<number | null>(null);
-  /** The `@` whose list the user closed: it stays closed. */
-  const closed = signal<number | null>(null);
-  /** The user pressed elsewhere: the list is back as they type on. */
-  const away = signal(false);
-  /** The arrows moved the choice, so the list scrolls to it. */
-  let byKey = false;
-  const activeId = signal<string | null>(null);
-  /** The option being put in the text: its edit makes it a mention. */
-  let picking: { start: number; option: MentionOption } | null = null;
-
-  const written = computed(() => {
-    const at = caret();
-    if (!props.mentions || props.disabled || at === null) return null;
-    if (mentions().length >= (props.mentions.max ?? Infinity)) return null;
-    return mentionQuery(text(), at, mentions());
-  });
-  const matches = computed(() => {
-    const now = written();
-    return now ? matchMentions(props.mentions?.options ?? [], now.query) : [];
-  });
-  const settled = () => (props.mentions?.state ?? 'ready') === 'ready';
-  /** A sentence that only holds an `@` is no search: once nothing matches
-   * and it goes on after a space, the list leaves it alone. */
-  const open = computed(() => {
-    const now = written();
-    if (!now || away() || closed() === now.start) return false;
-    return !settled() || matches().length > 0 || !/\s/.test(now.query);
-  });
-  effect(() => {
-    if (written() === null) closed.set(null);
-  });
-  let wasOpen = false;
-  effect(() => {
-    const now = open();
-    if (now && !wasOpen) untracked(() => props.mentions?.onOpen?.());
-    wasOpen = now;
-  });
-  const active = computed(() =>
-    Math.max(
-      0,
-      matches().findIndex((option) => option.id === activeId()),
-    ),
-  );
-  const move = (by: number) => {
-    const list = untracked(matches);
-    if (list.length === 0) return;
-    const next = (untracked(active) + by + list.length) % list.length;
-    byKey = true;
-    activeId.set(list[next].id);
-  };
-  // Another query, or other options for it, starts at the first match; the
-  // same options read again (a new icon) leave the choice alone.
-  const offered = computed(() => {
-    const now = written();
-    return JSON.stringify([
-      now?.start,
-      now?.query,
-      matches().map((option) => option.id),
-    ]);
-  });
-  effect(() => {
-    void offered();
-    untracked(() => activeId.set(null));
-  });
-
-  const close = () => closed.set(untracked(written)?.start ?? null);
-  // The field keeps the arrows, but for an open list; an input method that
-  // composes needs them for its candidates. On a phone Return starts a line,
-  // so there a tap picks and the keys stay the field's.
-  effect(() => {
-    if (!open() || mobileLook) return;
-    // Tab leaves the field: the list goes, the focus moves on.
-    const tab = untracked(() =>
-      keymap.bind('tab', close, { when: 'always', passThrough: true }),
-    );
-    cleanup(tab);
-    if (composing() || matches().length === 0) return;
-    const arrows = untracked(() =>
-      keymap.bind(
-        { up: () => move(-1), down: () => move(1) },
-        { when: 'always', repeat: true },
-      ),
-    );
-    cleanup(arrows);
-  });
-
-  const note = () => {
-    const { state, labels } = props.mentions ?? {};
-    if (state === 'loading') return labels?.loading ?? 'Loading…';
-    if (state === 'failed') return labels?.failed ?? 'Could not load';
-    if (matches().length > 0) return undefined;
-    return written()?.query.trim()
-      ? (labels?.noMatches ?? 'No matches')
-      : (labels?.empty ?? 'Nothing to mention');
-  };
-
-  return {
-    mentions,
-    open,
-    matches,
-    active,
-    note,
-    close,
-    leave: () => away.set(true),
-    follows: () => byKey,
-    activate(index: number) {
-      byKey = false;
-      activeId.set(untracked(matches)[index]?.id ?? null);
-    },
-    /** A message waits for the options its mention is looked up in, and
-     * for the words it needs besides its mentions. */
-    waiting: () =>
-      (open() && props.mentions?.state === 'loading') ||
-      (props.mentions?.needsText === true &&
-        (props.attachments ?? []).length === 0 &&
-        onlyMentions(text(), mentions())),
-    /** The option Return takes, while the list offers one. */
-    choice: () => (open() ? matches()[active()] : undefined),
-    caretAt: (start: number, end: number) =>
-      caret.set(start === end ? start : null),
-    /** The text goes from `before` to `after`: its mentions follow. */
-    changed(before: string, after: string) {
-      const held = untracked(mentions);
-      const next = moveMentions(before, after, held);
-      if (
-        picking &&
-        after.startsWith(mentionText(picking.option), picking.start)
-      ) {
-        const { start, option } = picking;
-        next.push({ id: option.id, name: option.name, start });
-        next.sort((a, b) => a.start - b.start);
-      }
-      picking = null;
-      byKey = false;
-      away.set(false);
-      caret.set(caretAfterEdit(before, after));
-      if (!props.mentions || (held.length === 0 && next.length === 0)) return;
-      own.set(next);
-      props.mentions.onChange?.(next);
-    },
-    /** The edit that puts `option` in the text, for the field to make. */
-    pick(option: MentionOption) {
-      const now = untracked(written);
-      if (!now) return null;
-      picking = { start: now.start, option };
-      const spaced = /^\s/.test(untracked(text).slice(now.end));
-      return {
-        start: now.start,
-        end: now.end,
-        text: `${mentionText(option)}${spaced ? '' : ' '}`,
-      };
-    },
-  };
-}
-
 /**
  * The field a message is written in, with its send and stop button. It
  * starts one line tall and grows with the text. On the web and the
@@ -453,29 +199,12 @@ function mentionState(
  * desktops it waits for the composition to end (`compositionHoldsSend`).
  */
 export function Composer(props: ComposerProps): JSX.Element {
-  const text = bindField<string>(null, props, '');
-  const gate = compositionGate();
-  const composing = signal(false);
-  const mention = mentionState(props, text.get, composing);
-  const handle = inputHandle();
-  const afterCommit = editAfterComposition({ commit: handle.commit, after });
-  cleanup(() => afterCommit.cancel());
-  const field = {
-    get: text.get,
-    set(next: string) {
-      batch(() => {
-        mention.changed(untracked(text.get), next);
-        afterCommit.changed();
-        text.set(next);
-      });
-    },
-  };
-  /** The composer's frame, which the mentions' list goes above. */
-  const frame = signal<ViewRef | null>(null);
-  const frameWidth = signal(0);
-  const activeRow = signal<ViewRef | null>(null);
+  const field = messageField(props, {
+    onReturn: (other) => send(other),
+    otherKeys: () => props.onSendOther !== undefined,
+  });
+  const { mention, composing } = field;
   const sending = signal(false);
-  const height = signal<number | undefined>(undefined);
   const attachments = () => props.attachments ?? [];
   const running = () => props.running === true;
   const label = (key: 'send' | 'stop' | 'attach', fallback: string) =>
@@ -504,14 +233,16 @@ export function Composer(props: ComposerProps): JSX.Element {
   const showStop = () => running() && props.onStop !== undefined;
   const showSend = () => !running() || props.sendWhileRunning === true;
 
-  const deliver = () => {
+  const deliver = (other = false) => {
     const text = untracked(field.get);
     // A handler may have a second parameter of its own: it gets mentions
     // only when the App asked for them.
     const onSend: (
       text: string,
       ...mentions: ComposerMention[][]
-    ) => ReturnType<ComposerProps['onSend']> = props.onSend;
+    ) => ReturnType<ComposerProps['onSend']> =
+      (other && untracked(running) ? props.onSendOther : undefined) ??
+      props.onSend;
     const written = trimMentioned(text, untracked(mention.mentions));
     const result = props.mentions
       ? onSend(written.text, written.mentions)
@@ -536,8 +267,8 @@ export function Composer(props: ComposerProps): JSX.Element {
   };
 
   const afterComposition = sendAfterComposition({
-    blur: handle.blur,
-    focus: handle.focus,
+    blur: field.blur,
+    focus: field.focus,
     send: () => {
       if (untracked(ready)) deliver();
     },
@@ -547,8 +278,9 @@ export function Composer(props: ComposerProps): JSX.Element {
     refocus: !webRuntime,
   });
   cleanup(() => afterComposition.cancel());
+  field.onCompositionEnd(() => afterComposition.compositionEnded());
 
-  const send = () => {
+  const send = (other = false) => {
     if (untracked(() => uploadHoldsSend(state()))) {
       refused.set(true);
       // iOS reads no live region out.
@@ -557,7 +289,7 @@ export function Composer(props: ComposerProps): JSX.Element {
     }
     if (!untracked(ready)) return;
     if (!untracked(composing)) {
-      deliver();
+      deliver(other);
       return;
     }
     // Only the button sends while composing (a Return waits): end the
@@ -565,101 +297,16 @@ export function Composer(props: ComposerProps): JSX.Element {
     afterComposition.start();
   };
 
-  const compositionChanged = (now: boolean) => {
-    gate.update(now);
-    composing.set(now);
-    if (now) return;
-    afterCommit.ended();
-    afterComposition.compositionEnded();
-  };
-
-  /** Puts the mention in place of what was written for it. */
-  const put = (option: MentionOption) => {
-    const edit = mention.pick(option);
-    if (edit) handle.replace(edit.start, edit.end, edit.text);
-  };
-  const pick = (option: MentionOption) => {
-    // A press on the list may have taken the focus (a browser's does).
-    handle.focus();
-    // Letters being composed are part of what the mention replaces: they
-    // reach the text first.
-    if (untracked(composing)) afterCommit.start(() => put(option));
-    else put(option);
-  };
-
-  const list = (
-    <If when={mention.open() ? frame() : null}>
-      {(anchor) => (
-        <MentionList
-          anchor={anchor()}
-          width={frameWidth()}
-          label={props.mentions?.labels?.list ?? 'Mentions'}
-          options={mention.matches()}
-          note={mention.note()}
-          active={mention.active()}
-          onActive={mention.activate}
-          onPick={pick}
-          onClose={mention.close}
-          onLeave={mention.leave}
-          follows={mention.follows}
-          onActiveRow={(row) => activeRow.set(row)}
-        />
-      )}
-    </If>
-  );
-
   // Beside tools or large buttons a phone's field would hold a few letters:
   // it takes a line of its own, with them below it.
   const tools = computed(() => props.tools);
   const stacked = () => largeText() || hasElements(tools());
 
-  const takesFiles = () => !mobileLook && props.onPasteFiles !== undefined;
-  // The field would write a copied file's name beside the attachment, so it
-  // leaves every paste to this.
-  const pasted = (event: PasteEvent) =>
-    takePaste(event, {
-      attach: (files) => props.onPasteFiles?.(files),
-      insert: handle.insert,
-      composing: () => untracked(composing),
-      afterCommit: afterCommit.start,
-    });
-
   const input = (
     <View
       class={`${!mobileLook ? 'self-stretch' : stacked() ? 'w-full' : 'flex-1'} ${FIELD_PAD}`}
     >
-      <Input
-        class={`self-stretch ${FIELD_TEXT}`}
-        style={{ height: height() }}
-        multiline
-        // Return sends where there is a keyboard with Shift; a touch
-        // keyboard's Return starts a line, as in Messages.
-        submitBehavior={touch ? 'newline' : 'submit'}
-        value={field.get()}
-        onChange={(event) => field.set(event.value)}
-        ref={(ref) => handle.bind(ref)}
-        pasteBehavior={takesFiles() ? 'report' : 'insert'}
-        onPaste={takesFiles() ? pasted : undefined}
-        onCompositionChange={(event) => compositionChanged(event.composing)}
-        onSelectionChange={(event) => mention.caretAt(event.start, event.end)}
-        onSubmit={() => {
-          if (!gate.returnSends()) return;
-          const choice = untracked(mention.choice);
-          if (choice) pick(choice);
-          else send();
-        }}
-        accessibilityActiveDescendant={
-          mention.choice() && !mobileLook ? activeRow() : null
-        }
-        onContentSizeChange={(event) =>
-          height.set(Math.min(event.size.height, COMPOSER_MAX_HEIGHT))
-        }
-        placeholder={props.placeholder}
-        // oxlint-disable-next-line jsx-a11y/no-autofocus -- the App asks for it, on a page to write in
-        autoFocus={props.autoFocus === true && !touch}
-        disabled={props.disabled}
-        accessibilityLabel={props.label}
-      />
+      {field.input(`self-stretch ${FIELD_TEXT}`)}
     </View>
   );
 
@@ -687,7 +334,8 @@ export function Composer(props: ComposerProps): JSX.Element {
           disabled={!ready() && !uploadHoldsSend(state())}
           // As dimmed during an upload, but a press says why.
           dimmed={uploadHoldsSend(state())}
-          onPress={send}
+          hint={props.sendHint}
+          onPress={() => send()}
         />
       </If>
     </>
@@ -739,10 +387,12 @@ export function Composer(props: ComposerProps): JSX.Element {
           <SurfaceContext.Provider value="card">
             <View
               class={`${FRAME} ${stacked() ? 'flex-wrap' : ''}`}
-              ref={(ref) => frame.set(ref)}
-              onLayout={(event) => frameWidth.set(event.bounds.size.width)}
+              ref={(ref) => field.frame.set(ref)}
+              onLayout={(event) =>
+                field.frameWidth.set(event.bounds.size.width)
+              }
             >
-              {list}
+              {field.list}
               {input}
               <View
                 class={`flex-row gap-1 ${stacked() ? 'w-full items-center' : 'min-w-0 shrink items-end'}`}
@@ -768,10 +418,10 @@ export function Composer(props: ComposerProps): JSX.Element {
         <SurfaceContext.Provider value="card">
           <View
             class={FRAME}
-            ref={(ref) => frame.set(ref)}
-            onLayout={(event) => frameWidth.set(event.bounds.size.width)}
+            ref={(ref) => field.frame.set(ref)}
+            onLayout={(event) => field.frameWidth.set(event.bounds.size.width)}
           >
-            {list}
+            {field.list}
             {strip}
             {input}
             <View class="flex-row items-center gap-1">
@@ -796,6 +446,8 @@ function RoundButton(props: {
   disabled?: boolean;
   /** Looks as when disabled, and still takes presses. */
   dimmed?: boolean;
+  /** A tooltip. */
+  hint?: string;
   onPress: () => void;
 }): JSX.Element {
   const color = (): GlyphColor =>
@@ -807,6 +459,10 @@ function RoundButton(props: {
       }}
       disabled={props.disabled === true && props.busy !== true}
       accessibilityLabel={props.busy ? `${props.label}, working` : props.label}
+      accessibilityHint={props.hint}
+      tooltip={
+        touch || !props.hint ? undefined : <TooltipBubble label={props.hint} />
+      }
       // A finger's target stays 44 points around the smaller circle.
       hitSlop={mobileLook ? 6 : undefined}
       class={`${ROUND} items-center justify-center rounded-full transition-opacity disabled:opacity-40 active:opacity-70 ${props.dimmed ? 'opacity-40' : ''} ${props.kind === 'send' ? 'bg-primary' : 'bg-foreground'} ${FOCUS_RING}`}
@@ -943,21 +599,34 @@ function AttachmentChip(props: {
           .filter((part) => part)
           .join(', ')}
       >
-        <View class="size-8 items-center justify-center rounded-(--radius-sm) bg-muted">
+        <View class="size-8 items-center justify-center overflow-hidden rounded-(--radius-sm) bg-muted">
           <If
             when={uploading()}
             else={
-              <Glyph
-                icon={
-                  failed()
-                    ? IconAlertCircle
-                    : props.attachment.kind === 'image'
-                      ? IconPhoto
-                      : IconFile
+              <If
+                when={failed() ? undefined : props.attachment.src}
+                else={
+                  <Glyph
+                    icon={
+                      failed()
+                        ? IconAlertCircle
+                        : props.attachment.kind === 'image'
+                          ? IconPhoto
+                          : IconFile
+                    }
+                    size="md"
+                    color={failed() ? 'danger-strong' : 'muted-foreground'}
+                  />
                 }
-                size="md"
-                color={failed() ? 'danger-strong' : 'muted-foreground'}
-              />
+              >
+                {(src) => (
+                  <Image
+                    class="size-8 object-cover"
+                    src={src()}
+                    accessible={false}
+                  />
+                )}
+              </If>
             }
           >
             <Spinner size="md" color="muted-foreground" />

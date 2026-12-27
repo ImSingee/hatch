@@ -625,6 +625,7 @@ const SHARED_TYPES = [
   'SelectOption',
   'RadioOption',
   'MenuEntry',
+  'MenuSearch',
   'ComposerMentions',
   'MentionOption',
   'ComposerMention',

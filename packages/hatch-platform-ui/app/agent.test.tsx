@@ -2169,7 +2169,12 @@ test('gives the Agent the environment values it asks for, and keeps them nowhere
   });
   await openChat(app);
   await app.waitFor('text:Deploying needs the seed vendor key.');
-  await app.type('label:SEED_API_KEY', KEY);
+  await app.type('label:SEED_API_KEY', KEY.slice(0, -1));
+  await app.press('label:Show SEED_API_KEY');
+  await app.waitFor('label:Hide SEED_API_KEY');
+  // The field has the keyboard again, where the user was typing.
+  await app.keyboard.press(KEY.slice(-1));
+  await app.press('label:Hide SEED_API_KEY');
   await app.type('label:SEED_REGION', REGION);
   // The Agent asked for the region in plain text: it would be shared.
   await app.waitFor(
@@ -3436,10 +3441,10 @@ test('mentions an App in a message, and keeps it while the waiting message is ed
         ];
         tray.messages = [
           {
-            ...waiting('p1', 'Ask @Seed Shelf now.'),
+            ...waiting('p1', 'Ask @Old Shelf now.'),
             content: [
               { type: 'text', text: 'Ask ' },
-              { type: 'app', id: 'app1', name: 'Seed Shelf', slug: 'seeds' },
+              { type: 'app', id: 'app9', name: 'Old Shelf', slug: 'old' },
               { type: 'text', text: ' now.' },
             ],
           },
@@ -3480,19 +3485,25 @@ test('mentions an App in a message, and keeps it while the waiting message is ed
   ]);
   expect(second).toEqual(first);
   await app.waitFor('text:Check @Watering plan today');
-  // The words around a waiting message's mention change, the mention stays.
+  // A waiting message takes more mentions, and keeps the one it has, also of
+  // an App that is not in the list (any more).
   await app.press('label:Message actions');
   await app.press('text:Edit message');
-  expect(app.value('label:Message text')).toBe('Ask @Seed Shelf now.');
-  await app.type('label:Message text', ' Please.');
-  await app.press('text:Save');
+  expect(app.value('label:Message text')).toBe('Ask @Old Shelf now.');
+  await app.type('label:Message text', ' Please @see');
+  await app.waitFor('text:/seeds');
+  await app.submit('label:Message text');
+  await app.type('label:Message text', 'too.');
+  await app.submit('label:Message text');
   const path = '/api/agent/sessions/c1/pending/p1';
   await app.waitUntil(() => requestsTo(app, 'PATCH', path).length === 1);
   expect(requestsTo(app, 'PATCH', path)[0]).toEqual({
     content: [
       { type: 'text', text: 'Ask ' },
+      { type: 'app', id: 'app9', name: 'Old Shelf', slug: 'old' },
+      { type: 'text', text: ' now. Please ' },
       { type: 'app', id: 'app1', name: 'Seed Shelf', slug: 'seeds' },
-      { type: 'text', text: ' now. Please.' },
+      { type: 'text', text: ' too.' },
     ],
   });
 });
@@ -4934,4 +4945,134 @@ test('starts a chat with the Agent from the Apps', async () => {
   await app.waitFor('text:What do you want to build?');
   expect(app.shows('text:Swapped.')).toBe(false);
   expect(server.made).toEqual([]);
+});
+
+for (const [chosen, other] of [
+  ['steer', 'queue'],
+  ['queue', 'steer'],
+] as const)
+  test(`Command+Return sends the other way than "${chosen}" while the Agent works`, async () => {
+    const user = { role: 'user', content: [{ type: 'text', text: 'Sort.' }] };
+    const tray: { messages: ReturnType<typeof waiting>[] } = { messages: [] };
+    const run = {
+      id: 'r1',
+      status: 'running',
+      startedAt: at(5),
+      userTurn: 0,
+    } as const;
+    const chat: Chat & { pending: typeof tray } = {
+      id: 'c1',
+      title: 'Seed swap',
+      updatedAt: at(5),
+      activity: 'working',
+      providerId: 'p1',
+      modelId: 'm1',
+      messages: [user],
+      activeRun: run,
+      runs: [run],
+      pending: tray,
+    };
+    const PENDING = '/api/agent/sessions/c1/pending';
+    let refuse = true;
+    const server = chatServer(
+      chat,
+      {
+        r1: (after) =>
+          sse(
+            after < 1
+              ? [{ seq: 1, event: { type: 'text', delta: 'Sorting.' } }]
+              : [],
+          ),
+      },
+      {
+        'POST /api/rpc/hatch.platform.v1.PreferenceService/GetAgentPreferences':
+          () => ({ body: { preferences: { messageMode: chosen } } }),
+        [`POST ${PENDING}`]: (body) => {
+          if (refuse) {
+            refuse = false;
+            return { status: 400, body: { code: 'invalid_argument' } };
+          }
+          const [{ text }] = body.content as { text: string }[];
+          tray.messages.push(waiting(`p${tray.messages.length}`, text));
+          return { body: { pending: tray, startedRunId: null } };
+        },
+      },
+    );
+    const app = await open('./main.tsx', {
+      platform: 'macos',
+      width: 1100,
+      height: 760,
+      network: server.network,
+      host: host(),
+    });
+    await openChat(app);
+    await app.waitUntil(() =>
+      app.texts().some((text) => text.startsWith('Sorting.')),
+    );
+    const sent = () => requestsTo(app, 'POST', PENDING);
+    await app.type('label:Message', 'Water them.');
+    await app.keyboard.press('mod+enter');
+    await app.waitUntil(() => sent().length === 1);
+    // Refused: the draft stays, and Return sends it the user's own way.
+    await app.waitUntil(() => app.enabled('label:Send'));
+    expect(app.value('label:Message')).toBe('Water them.');
+    await app.submit('label:Message');
+    await app.waitUntil(() => app.value('label:Message') === '');
+    await app.type('label:Message', 'Then rest.');
+    await app.keyboard.press('mod+enter');
+    await app.waitUntil(() => app.value('label:Message') === '');
+    expect(sent().map((body) => body.mode)).toEqual([other, undefined, other]);
+  });
+
+test('finds a model by its name, and leads to the page of the models', async () => {
+  const chat = { ...quietChat(), providerId: 'p1', modelId: 'm1' };
+  const server = chatServer(
+    chat,
+    {},
+    {},
+    {
+      providers: [
+        {
+          id: 'p1',
+          name: 'Open Lab',
+          models: [
+            { modelId: 'm1', name: 'Sprout' },
+            { modelId: 'm2', name: 'Bloom' },
+          ],
+        },
+      ],
+      defaultModel: { providerId: 'p1', modelId: 'm1' },
+    },
+  );
+  const { handlers, params } = host();
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: {
+      handlers: { ...handlers, 'hatch.host.url.open': { opened: true } },
+      params,
+    },
+    network: server.network,
+  });
+  await openChat(app);
+  await app.press('label:Sprout');
+  await app.type('label:Search models', 'blo');
+  await app.waitUntil(() => !app.shows('text:Open Lab · Sprout'));
+  await app.type('label:Search models', 'x');
+  await app.waitFor('text:No matching models');
+  await app.clear('label:Search models');
+  await app.type('label:Search models', 'lab bloom');
+  await app.keyboard.press('down');
+  await app.keyboard.press('enter');
+  await app.waitFor('label:Bloom');
+  await app.press('label:Bloom');
+  await app.press('text:Manage models');
+  await app.waitUntil(() =>
+    app.host
+      .calls()
+      .some(
+        (call) =>
+          call.name === 'hatch.host.url.open' &&
+          JSON.stringify(call.data).includes('/settings/providers'),
+      ),
+  );
 });

@@ -1,7 +1,23 @@
-import { Text, View } from 'nsh';
-import type { JSX } from 'nsh';
-import { Menu as BaseMenu, MenuItem, MenuSeparator, Submenu } from 'nsh/base';
-import { Each } from '../core/control';
+import {
+  Scroll,
+  Text,
+  View,
+  cleanup,
+  computed,
+  effect,
+  keymap,
+  signal,
+  untracked,
+} from 'nsh';
+import type { JSX, ViewRef } from 'nsh';
+import {
+  Menu as BaseMenu,
+  Input,
+  MenuItem,
+  MenuSeparator,
+  Submenu,
+} from 'nsh/base';
+import { Each, If } from '../core/control';
 import { byLook, look, mobileLook, touch } from '../core/env';
 import { label } from '../core/labels';
 import {
@@ -24,6 +40,7 @@ import {
   IconChevronRight,
   IconDots,
 } from '../icons/icons.gen';
+import { SEARCH_FIELD } from '../input/Field';
 import { TooltipBubble } from './Tooltip';
 
 /** One entry of a `Menu`: an action or an option (`onSelect`), or a menu of
@@ -53,10 +70,26 @@ export type MenuEntry =
     }
   | 'separator';
 
+/** The search field of a `Menu` with many entries. */
+export type MenuSearch = {
+  /** What it searches: "Search models". */
+  label: string;
+  /** What the user typed so far, which the App keeps. */
+  value: string;
+  /** The user typed, or the menu closed, which empties the field. */
+  onChange: (value: string) => void;
+};
+
 export type MenuProps = {
   /** What the menu holds, as the trigger's name: "More actions", "Sort". */
   label: string;
   items: readonly MenuEntry[];
+  /** A search field above the entries, for a menu of many: give the entries
+   * that match in `items`, and one that is `disabled` to say that none does.
+   */
+  search?: MenuSearch;
+  /** Entries under the others, which stay in view while those scroll. */
+  footer?: readonly MenuEntry[];
   /** `icon` (default) shows an icon button; `button` a button with the
    * label and a chevron, the label cut short when there is no room. */
   trigger?: 'icon' | 'button';
@@ -112,6 +145,24 @@ const TRIGGER = byLook({
  */
 export function Menu(props: MenuProps): JSX.Element {
   const asButton = () => props.trigger === 'button';
+  const clearSearch = () => {
+    if (props.search?.value) props.search.onChange('');
+  };
+  const searching = signal(false);
+  const rows = entryRows();
+  // Read once for each change: `items={beds.map(…)}` makes other entries
+  // every time it is read.
+  const items = computed(() => props.items);
+  // To the first entry to choose: the field keeps the arrows, as a text's
+  // own.
+  effect(() => {
+    if (!searching()) return;
+    cleanup(
+      keymap.bind('down', () => rows.first(untracked(items))?.focus(), {
+        when: 'always',
+      }),
+    );
+  });
   return (
     <BaseMenu
       // A button trigger gives way in a crowded row: its label is cut short.
@@ -122,6 +173,11 @@ export function Menu(props: MenuProps): JSX.Element {
       popupStartingClass={POPUP_STARTING}
       popupEndingClass={POPUP_ENDING}
       backdropClass={BACKDROP}
+      // Gone, or opened again before it was.
+      onClose={clearSearch}
+      onOpenChange={({ open }) => {
+        if (open) clearSearch();
+      }}
       trigger={
         asButton() ? (
           <View class={TRIGGER.button} accessibilityLabel={props.label}>
@@ -150,9 +206,59 @@ export function Menu(props: MenuProps): JSX.Element {
         )
       }
     >
-      <MenuEntries items={props.items} />
+      <If when={props.search}>
+        {(search) => (
+          <Input
+            class={SEARCH_FIELD}
+            value={search().value}
+            onChange={(event) => search().onChange(event.value)}
+            placeholder={search().label}
+            accessibilityLabel={search().label}
+            autoComplete="off"
+            autoCorrect={false}
+            // oxlint-disable-next-line jsx-a11y/no-autofocus -- a menu opened to choose in; not where a keyboard would cover it
+            autoFocus={!touch}
+            onFocus={() => searching.set(true)}
+            onBlur={() => searching.set(false)}
+          />
+        )}
+      </If>
+      <If
+        when={props.footer !== undefined}
+        else={<MenuEntries items={items()} rows={rows} />}
+      >
+        <Scroll
+          class="max-h-72 shrink grow-0"
+          keyboardShouldPersistTaps="handled"
+        >
+          <MenuEntries items={items()} rows={rows} />
+        </Scroll>
+        <MenuEntries items={props.footer ?? []} />
+      </If>
     </BaseMenu>
   );
+}
+
+/** The rows of a menu's entries, for its keys. */
+function entryRows() {
+  const rows = new WeakMap<object, ViewRef>();
+  return {
+    bind(entry: object, row: ViewRef) {
+      rows.set(entry, row);
+    },
+    /** Shows a row in the scroll view it is in, as the focus comes to it: the
+     * menu does so only for what it scrolls itself. */
+    reveal(entry: object) {
+      rows.get(entry)?.reveal({ vertical: 'nearest', animated: false });
+    },
+    /** The row of the first entry that can be chosen. */
+    first(entries: readonly MenuEntry[]): ViewRef | undefined {
+      const entry = entries.find(
+        (item) => item !== 'separator' && !item.disabled,
+      );
+      return typeof entry === 'object' ? rows.get(entry) : undefined;
+    },
+  };
 }
 
 /**
@@ -161,6 +267,8 @@ export function Menu(props: MenuProps): JSX.Element {
  */
 export function MenuEntries(props: {
   items: readonly MenuEntry[];
+  /** Where to keep the entries' rows, for a menu that goes to them. */
+  rows?: ReturnType<typeof entryRows>;
 }): JSX.Element {
   return (
     <Each of={props.items}>
@@ -169,9 +277,14 @@ export function MenuEntries(props: {
         if (item === 'separator') {
           return <MenuSeparator class="mx-1 my-1 h-px bg-hairline" />;
         }
-        if ('items' in item) return <SubmenuEntry entry={item} />;
+        const bind = (row: ViewRef) => props.rows?.bind(item, row);
+        const reveal = () => props.rows?.reveal(item);
+        if ('items' in item)
+          return <SubmenuEntry entry={item} onRow={bind} onFocusIn={reveal} />;
         return (
           <MenuItem
+            ref={bind}
+            onFocusIn={reveal}
             onSelect={item.onSelect}
             disabled={item.disabled}
             checked={item.checked ?? null}
@@ -224,6 +337,8 @@ function Note(props: { text?: string }): JSX.Element {
 /** An entry that opens a menu of its own. */
 function SubmenuEntry(props: {
   entry: Extract<MenuEntry, { items: readonly MenuEntry[] }>;
+  onRow: (row: ViewRef) => void;
+  onFocusIn: () => void;
 }): JSX.Element {
   const { entry } = props;
   return (
@@ -232,6 +347,8 @@ function SubmenuEntry(props: {
       disabled={entry.disabled}
       trigger={
         <MenuItem
+          ref={(row) => props.onRow(row)}
+          onFocusIn={props.onFocusIn}
           disabled={entry.disabled}
           accessibilityLabel={spoken(entry)}
           class={POPUP_ITEM}
