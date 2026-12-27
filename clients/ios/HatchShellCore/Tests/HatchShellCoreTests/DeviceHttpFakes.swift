@@ -25,6 +25,8 @@ final class ServedApp: DeviceHttpOutside {
     private(set) var listening: [Bool] = []
     /// Answers every request at once, when set.
     var answers: (([String: Any]) -> DeviceHttp.Answer?)?
+    /// Says something once it hears that nobody waits, as an App that runs.
+    var speaks = false
 
     init(
         _ app: String = "app1", beside other: ServedApp? = nil, entries: [String: Any]? = nil,
@@ -49,7 +51,10 @@ final class ServedApp: DeviceHttpOutside {
         requests.append(request)
         if let answer = answers?(request) { _ = server.respond(request["requestId"] as! String, answer) }
     }
-    func left(_ id: String) { gone.append(id) }
+    func left(_ id: String) {
+        gone.append(id)
+        if speaks { Task { server.heard() } }
+    }
     func silent() { silences += 1 }
     func changed(_ state: DeviceHttp.State) { states.append(state) }
     func listens(_ listens: Bool) { listening.append(listens) }
@@ -140,6 +145,15 @@ final class Sender: @unchecked Sendable {
     }
 
     func hangUp() { connection.cancel() }
+
+    /// The next `count` bytes.
+    func read(_ count: Int) async -> Data {
+        await withCheckedContinuation { read in
+            connection.receive(minimumIncompleteLength: count, maximumLength: count) { data, _, _, _ in
+                read.resume(returning: data ?? Data())
+            }
+        }
+    }
 
     /// Everything until the server closes, or refuses the connection.
     func read() async -> Data {

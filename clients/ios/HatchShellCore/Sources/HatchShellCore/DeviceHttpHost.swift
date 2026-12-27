@@ -14,17 +14,23 @@ extension DeviceHttp {
         /// twice as long each time, at most `again`.
         var first = 5.0
         /// Until a server waits because nobody knows whether its grant
-        /// stands.
+        /// stands: since the instance last said so, of the time in which it
+        /// was asked.
         var unconfirmed = 120.0
+        /// That time is counted in steps, each by a sleep that ends: iOS may
+        /// have the app stand still for hours.
+        var step: Double { unconfirmed / 60 }
     }
 
     static let requestEvent = "hatch.native.device-http.request"
     static let leftEvent = "hatch.native.device-http.left"
     static let changedEvent = "hatch.native.device-http.changed"
 
-    /// What an App's grants let its server be; nil without one.
-    static func access(_ grants: NativeGrants) -> Access? {
-        grants.params(capability).map { $0["access"]?.contains(Access.open.rawValue) == true ? .open : .link }
+    /// What an App's grants let its server be; nil without one, and for an
+    /// App that runs no more: the instance goes on naming its grants.
+    static func access(_ app: AppDescription) -> Access? {
+        guard !app.archived, app.runtime == "native" else { return nil }
+        return app.nativeGrants.params(capability).map { $0["access"]?.contains(Access.open.rawValue) == true ? .open : .link }
     }
 }
 
@@ -88,7 +94,7 @@ public final class DeviceHttpHost {
         _ account: DeviceAccount, _ app: AppDescription, session: String, onScreen: @escaping @MainActor () -> Bool,
         send: @escaping @MainActor (_ event: String, _ data: [String: Any]) -> Void
     ) -> DeviceHttpRun? {
-        guard let access = DeviceHttp.access(app.nativeGrants) else { return nil }
+        guard let access = DeviceHttp.access(app) else { return nil }
         let its = self.account(account)
         let run = DeviceHttpRun(
             host: self, account: its, app: app, access: access, session: session, onScreen: onScreen, send: send)
@@ -158,7 +164,7 @@ public final class DeviceHttpHost {
 
     /// The App as the instance describes it now.
     public func described(_ account: DeviceAccount, _ app: AppDescription) {
-        guard let access = DeviceHttp.access(app.nativeGrants) else { return }
+        guard let access = DeviceHttp.access(app) else { return }
         let its = self.account(account)
         for run in its.runs where run.app == app.appId { run.granted(access) }
         its.narrow(app.appId, to: access)
@@ -204,8 +210,13 @@ final class DeviceHttpAccount {
     }
 
     /// Ends what the user allowed beyond `most`, or all of it. Where the
-    /// disk refuses it is over all the same, until this app stops.
+    /// disk refuses it is over all the same, until this app stops: what is
+    /// owed is less than `most` then, and is what gets written.
     func narrow(_ app: String, to most: DeviceHttp.Access?) {
+        var most = most
+        if let owed = owed[app] {
+            if let less = owed, let wished = most { most = min(less, wished) } else { most = nil }
+        }
         do {
             if let most {
                 try store.narrow(appId: app, capability: DeviceHttp.capability, to: most.consent)
@@ -298,10 +309,13 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
     private var wasShown = false
     fileprivate private(set) var ended = false
     private var watching: Task<Void, Never>?
-    /// Since when its grant could not be read, and how long until the next
-    /// try.
-    private var unread: ContinuousClock.Instant?
+    private var isReading = false
+    /// How long until the next try, after one that failed.
     private var wait = 0.0
+    /// For how long the instance was asked for the grant since it last said
+    /// what it is.
+    private var unread = 0.0
+    private var isCounting = false
 
     fileprivate init(
         host: DeviceHttpHost, account: DeviceHttpAccount, app: AppDescription, access: DeviceHttp.Access,
@@ -496,7 +510,7 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
     /// Its grant allows `access` now.
     fileprivate func granted(_ access: DeviceHttp.Access?) {
         self.access = access
-        unread = nil
+        unread = 0
         wait = 0
         if let asked, access.map({ asked.access > $0 }) ?? true { asked.end(Self.notGranted) }
         if let wish = server?.wish, access.map({ wish.access > $0 }) ?? true { stop() }
@@ -518,14 +532,17 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
     private func answered() { isAsking = false }
 
     /// Whether its grant is known to stand, or was not long ago.
-    private var isConfirmed: Bool {
-        guard let unread, let host else { return true }
-        return unread.duration(to: .now) < .seconds(host.patience.unconfirmed)
-    }
+    private var isConfirmed: Bool { unread < host?.patience.unconfirmed ?? 0 }
+
+    /// Whether anything hangs on the grant.
+    private var needsGrant: Bool { !ended && (isAsking || server?.wish != nil) }
 
     /// Asks the instance for the grant, now and again and again, while there
-    /// is a server or a question.
+    /// is a server or a question. A request under way goes on: an App that
+    /// starts its server over and over must not keep it from failing.
     private func watch() {
+        count()
+        guard !isReading else { return }
         watching?.cancel()
         watching = Task { [weak self] in
             while let next = await self?.readGrant() {
@@ -536,23 +553,37 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
 
     /// Reads the grant once; how long until the next time, nil for never.
     private func readGrant() async -> Double? {
-        guard !Task.isCancelled, !ended, isAsking || server?.wish != nil, let host else { return nil }
+        guard !Task.isCancelled, needsGrant, let host else { return nil }
+        isReading = true
         let known = await host.shell.ask(account.account, app)
-        // Another took over, or the App ended meanwhile.
-        guard !Task.isCancelled, !ended else { return nil }
-        let patience = host.patience
-        if known {
-            unread = nil
+        isReading = false
+        guard !ended else { return nil }
+        guard !known else {
+            unread = 0
             wait = 0
-        } else {
-            unread = unread ?? .now
+            server?.set(confirmed: true)
+            return host.patience.again
         }
+        wait = min(wait == 0 ? host.patience.first : wait * 2, host.patience.again)
+        return wait
+    }
+
+    /// Counts the time without an answer, whatever becomes of the requests,
+    /// and has the server wait after too much of it. Every step counts in
+    /// full, also one in which the server ended.
+    private func count() {
+        guard !isCounting, needsGrant, let step = host?.patience.step else { return }
+        isCounting = true
+        Task { [weak self] in
+            repeat { try? await Task.sleep(nanoseconds: UInt64(step * 1_000_000_000)) } while self?.counted(step) == true
+        }
+    }
+
+    private func counted(_ step: Double) -> Bool {
+        unread += step
+        isCounting = needsGrant
         server?.set(confirmed: isConfirmed)
-        guard let unread else { return patience.again }
-        wait = min(wait == 0 ? patience.first : wait * 2, patience.again)
-        // Not later than the server has to wait.
-        let left = ContinuousClock.now.duration(to: unread + .seconds(patience.unconfirmed)) / .seconds(1)
-        return left > 0 ? min(wait, left) : wait
+        return isCounting
     }
 }
 

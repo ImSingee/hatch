@@ -543,6 +543,59 @@
       }
     },
     {
+      "name": "a length after a transfer's encoding",
+      "head": [
+        "POST / HTTP/1.1",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA",
+        "Transfer-Encoding: chunked",
+        "Content-Length: 3"
+      ],
+      "body": "3\r\nabc\r\n0\r\n\r\n",
+      "expect": {
+        "status": 411
+      }
+    },
+    {
+      "name": "spaces after the values, which are no part of them",
+      "head": [
+        "POST / HTTP/1.1",
+        "Host: 192.168.1.7:8421 ",
+        "Origin: http://192.168.1.7:8421\t",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA ",
+        "Content-Type: application/json \t ",
+        "Content-Length: 3 "
+      ],
+      "body": "abc",
+      "expect": {
+        "status": 200,
+        "heard": {
+          "method": "POST",
+          "path": "/",
+          "query": "",
+          "headers": {
+            "host": "192.168.1.7:8421",
+            "origin": "http://192.168.1.7:8421",
+            "content-type": "application/json",
+            "content-length": "3"
+          },
+          "body": "abc",
+          "encoding": "utf8"
+        }
+      }
+    },
+    {
+      "name": "another protocol with a version of HTTP",
+      "head": [
+        "GET / RTSP/1.0",
+        "Host: 192.168.1.7:8421",
+        "Authorization: Bearer Zm9vYmFyMTIzNDU2Nzg5MA"
+      ],
+      "expect": {
+        "status": 400
+      }
+    },
+    {
       "name": "two lengths that differ",
       "head": [
         "POST / HTTP/1.1",

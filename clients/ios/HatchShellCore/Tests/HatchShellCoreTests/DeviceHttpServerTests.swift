@@ -203,16 +203,17 @@ final class DeviceHttpServerTests: XCTestCase {
     /// The App goes on with a request whose sender left: it still counts,
     /// until the App is done with it or a long time has passed.
     func testASenderWhoLeftMakesNoRoomForAnotherRequest() async throws {
-        var times = DeviceHttp.Times()
-        times.work = 3
-        let app = try ServedApp(times: times)
-        let port = try await started(app)
-        for count in 1...DeviceHttp.maxHanded {
-            let sender = ask(port)
-            let id = try await app.id(count)
-            sender.hangUp()
-            try await until("that nobody waits") { app.gone.last == id }
+        func leave(_ port: UInt16, _ app: ServedApp) async throws {
+            for count in 1...DeviceHttp.maxHanded {
+                let sender = ask(port)
+                let id = try await app.id(count)
+                sender.hangUp()
+                try await until("that nobody waits") { app.gone.last == id }
+            }
         }
+        let app = try ServedApp()
+        let port = try await started(app)
+        try await leave(port, app)
         let refused = await Sender.get(port)
         XCTAssertEqual(refused?.status, 503)
 
@@ -224,9 +225,15 @@ final class DeviceHttpServerTests: XCTestCase {
         _ = await next.read()
 
         // Nor for ever after an App that is never done.
-        try await Task.sleep(nanoseconds: 3_000_000_000)
-        for _ in 0..<DeviceHttp.maxHanded { _ = ask(port) }
-        _ = try await app.id(2 * DeviceHttp.maxHanded + 1)
+        var times = DeviceHttp.Times()
+        times.work = 0.3
+        let stuck = try ServedApp("app2", times: times)
+        let its = try await started(stuck)
+        try await leave(its, stuck)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let late = ask(its)
+        _ = try await stuck.id(DeviceHttp.maxHanded + 1)
+        late.hangUp()
     }
 
     /// A slow App says something once nobody waits; one whose engine stopped
@@ -237,12 +244,16 @@ final class DeviceHttpServerTests: XCTestCase {
         times.silent = 0.3
         for speaks in [true, false] {
             let app = try ServedApp(times: times)
+            app.speaks = speaks
             let port = try await started(app)
             let answer = await Sender.get(port)
             XCTAssertEqual(answer?.status, 504)
             XCTAssertEqual(app.gone.count, 1)
-            if speaks { app.server.heard() }
-            try await Task.sleep(nanoseconds: 600_000_000)
+            if speaks {
+                try await Task.sleep(nanoseconds: 600_000_000)
+            } else {
+                try await until("that it is told") { app.silences > 0 }
+            }
             XCTAssertEqual(app.silences, speaks ? 0 : 1)
             XCTAssertFalse(app.server.respond(app.gone[0], yes))
         }
@@ -272,7 +283,6 @@ final class DeviceHttpServerTests: XCTestCase {
     func testNobodyWaitsForASenderForEver() async throws {
         var times = DeviceHttp.Times()
         times.idle = 0.3
-        times.request = 0.6
         let app = try ServedApp(times: times)
         let port = try await started(app)
         for said in ["", "GET / HT", "POST / HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nContent-Length: 9\r\n\r\nabc"] {
@@ -282,20 +292,21 @@ final class DeviceHttpServerTests: XCTestCase {
             XCTAssertEqual(read, Data(), said)
         }
         // One that goes on and on, a byte at a time.
-        let slow = ask(port, "Content-Length: 900\r\n\r\n")
+        times = DeviceHttp.Times()
+        times.request = 0.6
+        let patient = try ServedApp("app2", times: times)
+        let slow = ask(try await started(patient), "Content-Length: 90000\r\n\r\n")
         let drip = Task { while !Task.isCancelled { slow.send("a"); try? await Task.sleep(nanoseconds: 50_000_000) } }
         let answer = Received(await slow.read())
         drip.cancel()
         XCTAssertEqual(answer?.status, 408)
-        XCTAssertTrue(app.requests.isEmpty)
+        XCTAssertTrue(app.requests.isEmpty && patient.requests.isEmpty)
     }
 
     /// The longest answer comes whole, also to one who begins to read late,
     /// and after the server ended; one that is not taken is given up.
     func testALongAnswerGoesOutWhole() async throws {
-        var times = DeviceHttp.Times()
-        times.idle = 1.5
-        let app = try ServedApp(times: times)
+        let app = try ServedApp()
         let long = DeviceHttp.Answer(
             status: 200, headers: [], body: Data(repeating: 7, count: DeviceHttp.maxAnswer))
         app.answers = { _ in long }
@@ -306,9 +317,13 @@ final class DeviceHttpServerTests: XCTestCase {
         let answer = Received(await late.read())
         XCTAssertEqual(answer?.body, long.body)
 
-        let never = ask(port)
-        _ = try await app.id(2)
-        try await until("that it is given up") { app.servers.connections.isEmpty }
+        var times = DeviceHttp.Times()
+        times.idle = 0.5
+        let other = try ServedApp("app2", times: times)
+        other.answers = { _ in long }
+        let never = ask(try await started(other))
+        _ = try await other.id()
+        try await until("that it is given up") { other.servers.connections.isEmpty }
         let part = await never.read()
         XCTAssertLessThan(part.count, long.body.count)
     }
@@ -326,11 +341,13 @@ final class DeviceHttpServerTests: XCTestCase {
         XCTAssertEqual(none?.body, Data())
         // A command line tool asks first whether it may send a long body.
         let sender = ask(port, "Expect: 100-continue\r\nContent-Length: 3\r\n\r\n")
-        try await Task.sleep(nanoseconds: 100_000_000)
+        let may = "HTTP/1.1 100 Continue\r\n\r\n"
+        let first = await sender.read(may.utf8.count)
+        XCTAssertEqual(String(decoding: first, as: UTF8.self), may)
         XCTAssertEqual(app.requests.count, 2)
         sender.send("abc")
-        let read = String(decoding: await sender.read(), as: UTF8.self)
-        XCTAssertTrue(read.hasPrefix("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n"), read)
+        let answer = Received(await sender.read())
+        XCTAssertEqual(answer?.status, 200)
         XCTAssertEqual(app.requests.last?["body"] as? String, "abc")
     }
 

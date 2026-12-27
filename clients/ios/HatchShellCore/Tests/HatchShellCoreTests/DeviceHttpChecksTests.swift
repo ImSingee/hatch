@@ -104,6 +104,8 @@ final class DeviceHttpChecksTests: XCTestCase {
             ("GET / HTTP/1.0\r\n\(head)\r\n", 200), ("GET / HTTP/2.0\r\n\(head)\r\n", 400),
             ("GET / HTTP/0.9\r\n\(head)\r\n", 400), ("GET /é HTTP/1.1\r\n\(head)\r\n", 400),
             ("GET /a\u{0}b HTTP/1.1\r\n\(head)\r\n", 400), ("GET / HTTP/1.1\r\n\(head)X: a\r\n b\r\n\r\n", 400),
+            ("FOO / HTTP/1.1\r\n\(head)\r\n", 400),
+            ("POST / HTTP/1.1\r\n\(head)Content-Length: 3\r\nContent-Length: 3\r\n\r\nabc", 400),
             ("GET / HTTP/1.1\n\(head)\r\n", 400), ("\r\n\r\n", nil), ("G", nil),
             (String(repeating: "\r\n", count: 20_000), 431),
         ] as [(String, Int?)] {

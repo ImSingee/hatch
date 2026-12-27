@@ -46,6 +46,9 @@ final class DeviceHttpHostTests: XCTestCase {
     private var run: DeviceHttpRun!
     /// What the instance grants the App; an error when it does not say.
     private var grants: Result<[String]?, Error> = .success([])
+    private var archived = false
+    /// The instance takes the question and never answers.
+    private var hangs = false
     private var reads = 0
     private var onScreen = true
     private var events: [(name: String, data: [String: Any])] = []
@@ -82,7 +85,8 @@ final class DeviceHttpHostTests: XCTestCase {
                 session: { _ in ("token-1", HostUser(id: "u1", name: "Avery", email: nil)) },
                 describe: { [unowned self] _, _, _ in
                     reads += 1
-                    return Self.app(try grants.get())
+                    while hangs { try await Task.sleep(nanoseconds: 10_000_000) }
+                    return Self.app(try grants.get(), archived: archived)
                 },
                 holders: { [unowned self] in host.apps($0) },
                 ending: { [unowned self] in host.ends($0, $1, granted: $3) },
@@ -93,11 +97,12 @@ final class DeviceHttpHostTests: XCTestCase {
     }
 
     /// `access` nil: no grant for a server.
-    private static func app(_ access: [String]?) -> AppDescription {
+    private static func app(_ access: [String]?, archived: Bool = false) -> AppDescription {
         let grant = access.map { NativeGrant(capability: DeviceHttp.capability, params: ["access": $0]) }
         return AppDescription(
             appId: "garden", slug: "garden", name: "Garden", runtime: "native", packageBuild: 1, deploymentId: "d1",
-            rpcMethods: [:], hasData: false, nativeGrants: NativeGrants(grants: grant.map { [$0] } ?? []))
+            rpcMethods: [:], hasData: false, archived: archived,
+            nativeGrants: NativeGrants(grants: grant.map { [$0] } ?? []))
     }
 
     /// A new run of the App.
@@ -263,6 +268,16 @@ final class DeviceHttpHostTests: XCTestCase {
             let denied = await start()
             XCTAssertEqual(denied["code"] as? String, "permission_denied")
         }
+
+        // The instance goes on naming the grants of an App that is archived.
+        grants = .success([])
+        await standing.check(avery.origin)
+        archived = true
+        await standing.check(avery.origin)
+        let asked = user.asked.count
+        let gone = await start()
+        XCTAssertEqual(user.asked.count, asked)
+        XCTAssertEqual(gone["code"] as? String, "permission_denied")
     }
 
     /// Nothing tells this app that a grant changed: it asks while there is a
@@ -290,6 +305,38 @@ final class DeviceHttpHostTests: XCTestCase {
         let before = reads
         try await Task.sleep(nanoseconds: 200_000_000)
         XCTAssertEqual(reads, before)
+    }
+
+    /// Whatever the App does meanwhile, and though the request goes on.
+    func testAServerWaitsForAnInstanceThatHangs() async throws {
+        try launch(granted: [], patience: .init(again: 0.05, first: 0.02, unconfirmed: 0.3))
+        try allow()
+        hangs = true
+        defer { hangs = false }
+        let end = ContinuousClock.now + .seconds(10)
+        var state = await start()
+        XCTAssertEqual(state["running"] as? Bool, true)
+        while state["reason"] as? String != "unconfirmed", ContinuousClock.now < end {
+            try await Task.sleep(nanoseconds: 20_000_000)
+            state = await start()
+        }
+        XCTAssertEqual(state["reason"] as? String, "unconfirmed")
+        XCTAssertEqual(host.sessions(avery), [])
+    }
+
+    /// Only time in which the grant was asked for says that nobody knows it.
+    func testAnOldFailureKeepsNoServerWaiting() async throws {
+        try launch(granted: [], patience: .init(again: 0.05, first: 0.02, unconfirmed: 2))
+        try allow()
+        grants = .failure(URLError(.notConnectedToInternet))
+        _ = await start()
+        try await until("a look at the grant") { self.reads > 1 }
+        host.stop(avery, session: "s1")
+        try await Task.sleep(nanoseconds: 2_200_000_000)
+        grants = .success([])
+        let state = await start()
+        XCTAssertNotNil(state["link"] as? String)
+        XCTAssertNil(state["reason"] as? String)
     }
 
     func testAQuestionEndsWithWhatItAsksFor() async throws {
@@ -340,11 +387,15 @@ final class DeviceHttpHostTests: XCTestCase {
         XCTAssertEqual(host.sessions(avery), [])
         // It stays in the list, where the user can try again.
         XCTAssertEqual(try standing.consents(avery).map(\.appId), ["garden"])
+        // That the App still has its grant gives nothing back.
+        await standing.check(avery.origin)
         let refused = await start()
         XCTAssertEqual(refused["code"] as? String, "not_consented")
         XCTAssertEqual(user.asked.count, 1)
         // The disk is back: the user is asked, and the old link is none.
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        await standing.check(avery.origin)
+        XCTAssertFalse(allows())
         let second = await start()
         XCTAssertEqual(user.asked.count, 2)
         XCTAssertNotEqual(second["link"] as? String, first["link"] as? String)
@@ -357,6 +408,21 @@ final class DeviceHttpHostTests: XCTestCase {
         let third = await start()
         XCTAssertEqual(third["running"] as? Bool, true)
         XCTAssertNotEqual(third["link"] as? String, second["link"] as? String)
+
+        // Nor does a grant that was narrower for a while.
+        grants = .success(["open"])
+        await standing.check(avery.origin)
+        _ = await start("open")
+        XCTAssertTrue(allows(.open))
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        for access in [[], ["open"]] {
+            grants = .success(access)
+            await standing.check(avery.origin)
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        let asked = user.asked.count
+        _ = await start("open")
+        XCTAssertEqual(user.asked.count, asked + 1)
     }
 
     /// As the kernel describes them on a phone and in its Simulator.
@@ -379,7 +445,11 @@ final class DeviceHttpHostTests: XCTestCase {
 
     func testTheQuestionNamesTheAppInOnePlainLine() {
         XCTAssertEqual(AppName.plain("  Garden\n\u{202E}desk\u{7} "), "Garden desk")
-        XCTAssertEqual(AppName.plain("\u{200F}\u{2066}"), "")
+        for nothing in ["\u{200F}\u{2066}", "\u{200B}", " \u{2060}\u{3164} ", "\u{200D}\u{FE0F}"] {
+            XCTAssertEqual(AppName.plain(nothing), "")
+        }
+        // What joins letters and pictures stays.
+        XCTAssertEqual(AppName.plain("می\u{200C}خواهم 👩\u{200D}🌾❤\u{FE0F}"), "می\u{200C}خواهم 👩\u{200D}🌾❤\u{FE0F}")
         XCTAssertEqual(AppName.plain(String(repeating: "花", count: 41)), String(repeating: "花", count: 40) + "…")
     }
 

@@ -8,8 +8,10 @@ public enum AppName {
     /// Empty when nothing one can read is left.
     public static func plain(_ name: String) -> String {
         let shown = name.unicodeScalars.filter {
-            $0.properties.isWhitespace || !($0.properties.generalCategory == .control || turnsTheText($0))
+            $0.properties.isWhitespace
+                || !($0.properties.generalCategory == .control || isUnseen($0) && !joins($0))
         }
+        guard shown.contains(where: { !$0.properties.isWhitespace && !isUnseen($0) }) else { return "" }
         var plain = String(String.UnicodeScalarView(shown)).split(whereSeparator: \.isWhitespace).joined(separator: " ")
         if plain.count > longest {
             plain = plain.prefix(longest).trimmingCharacters(in: .whitespaces) + "…"
@@ -17,10 +19,14 @@ public enum AppName {
         return plain
     }
 
-    /// Marks that turn the direction of the text around, the question's too.
-    private static func turnsTheText(_ scalar: Unicode.Scalar) -> Bool {
+    /// What nobody sees, the marks that turn the direction of the text
+    /// around among it, the question's too.
+    private static func isUnseen(_ scalar: Unicode.Scalar) -> Bool { scalar.properties.isDefaultIgnorableCodePoint }
+
+    /// What shapes the letters or the pictures beside it.
+    private static func joins(_ scalar: Unicode.Scalar) -> Bool {
         switch scalar.value {
-        case 0x200E, 0x200F, 0x202A...0x202E, 0x2066...0x2069: return true
+        case 0x200C, 0x200D, 0xFE0E, 0xFE0F: return true
         default: return false
         }
     }

@@ -1856,9 +1856,9 @@ the host asks for and keeps on the device
 ([app-native-runtime.md](app-native-runtime.md), "Device consent"). Me then
 has "App permissions", the list where the user takes one back; without the
 capability it has no such row. A host lists it once it offers Apps a
-sensitive capability: the Android host does, the iOS host on iOS 26 and
-later, and the desktop host on macOS, to a UI of minor 23 or later and not in
-the application of one App.
+sensitive capability: the Android host and the iOS host do, and the desktop
+host on macOS, to a UI of minor 23 or later and not in the application of one
+App.
 
 `consents.list` (request `null`) answers what the signed-in user of this
 engine's instance allowed on this device, and nothing of another account or
@@ -1926,7 +1926,9 @@ and be able to end it, so the UI marks them in the list of Apps and offers
   The App hears that its server ended, and may start it again only while it is
   on screen. The consent stays: that is taken back in "App permissions".
 - **A UI older than minor 23** shows neither, so with it the host offers Apps
-  no server and lists neither `servers` nor `consents`.
+  no server and does not list `servers`. The desktop host does not list
+  `consents` either; the iOS host does, also before iOS 26, where there is
+  nothing to allow then.
 - The application of one App has no list of Apps, so its host does not list
   `servers` and refuses the call. On a Mac, where it has no way to "App
   permissions" yet, it offers the App no server either; on iOS it does.

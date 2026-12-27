@@ -18,11 +18,11 @@
 "answerNotSent" = "Answer not sent";
 "answerInApp" = "Open the notification to answer it.";
 "noticesTitle" = "Open Source Notices";
-"consentAlarmTitle" = "Allow %@ to set alarms on this device?";
+"consentAlarmTitle" = "Allow “%@” to set alarms on this device?";
 "consentAlarm" = "They ring aloud at the times it sets, also while %@ is closed or the device is silent.";
-"consentServerTitle" = "Allow %@ to answer devices that have its link?";
+"consentServerTitle" = "Allow “%@” to answer devices that have its link?";
 "consentServer" = "While it is on screen, it answers requests from devices that have its link, on the networks this device is connected to. Others on the network may be able to read what is sent.";
-"consentServerOpenTitle" = "Allow %@ to answer everyone on the network?";
+"consentServerOpenTitle" = "Allow “%@” to answer everyone on the network?";
 "consentServerOpen" = "While it is on screen, it answers anyone on the networks this device is connected to, without a key. Others on the network may be able to read what is sent.";
 "consentInstance" = "%@ is an App on %@.";
 "consentThisApp" = "This App";

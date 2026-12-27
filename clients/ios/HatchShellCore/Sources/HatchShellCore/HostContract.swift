@@ -30,7 +30,7 @@ public enum HostContract {
         case licensesShow = "hatch.host.licenses.show"
         case consentsList = "hatch.host.consents.list"
         case consentsWithdraw = "hatch.host.consents.withdraw"
-        // An App's HTTP server on the device: the macOS app's alone yet.
+        // An App's HTTP server on the device.
         case serversStop = "hatch.host.servers.stop"
         case instancesChoose = "hatch.host.instances.choose"
         case instancesList = "hatch.host.instances.list"

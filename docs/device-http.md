@@ -152,10 +152,15 @@ The state: `{ running, link, addresses, port, reason, inBackground }`.
 | An answer that is taken too slowly        | 2 minutes in all     |
 | Protocol                                  | HTTP/1.1             |
 
-`hyper` reads the requests on the Mac, `llhttp` on iOS. They differ in one
-case: an address with raw UTF-8 bytes, which RFC 3986 does not allow. The Mac
-hands it to the App as it came, iOS answers 400. Browsers encode such an
-address. `curl` encodes only the path, so write `%E4%B8%AD` in a query, not `中`.
+`hyper` reads the requests on the Mac, `llhttp` on iOS, which is stricter. The
+Mac takes these, and iOS answers 400:
+
+- An address with raw UTF-8 bytes, which RFC 3986 does not allow. Browsers
+  encode such an address. `curl` encodes only the path, so write `%E4%B8%AD` in
+  a query, not `中`.
+- Lines that end with a line feed alone. A small device has to send `\r\n`.
+- A method that is not registered for HTTP, such as `FOO`.
+- `Content-Length` twice with the same value.
 
 There is no limit on wrong keys: 128 random bits need none, and it would lock
 out devices that share an address.

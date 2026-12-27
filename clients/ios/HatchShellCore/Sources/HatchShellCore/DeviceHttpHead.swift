@@ -14,6 +14,7 @@ final class DeviceHttpHead {
 
     private let parser = UnsafeMutablePointer<llhttp_t>.allocate(capacity: 1)
     private let settings = UnsafeMutablePointer<llhttp_settings_t>.allocate(capacity: 1)
+    private var scheme: [UInt8] = []
     private var target: [UInt8] = []
     private var name: [UInt8] = []
     private var value: [UInt8] = []
@@ -24,6 +25,7 @@ final class DeviceHttpHead {
 
     init() {
         llhttp_settings_init(settings)
+        settings.pointee.on_protocol = { DeviceHttpHead.of($0).add(\.scheme, $1, $2) }
         settings.pointee.on_url = { DeviceHttpHead.of($0).add(\.target, $1, $2) }
         settings.pointee.on_header_field = { DeviceHttpHead.of($0).add(\.name, $1, $2) }
         settings.pointee.on_header_value = { DeviceHttpHead.of($0).add(\.value, $1, $2) }
@@ -58,15 +60,19 @@ final class DeviceHttpHead {
         size += taken
         if done {
             // As the desktop's: neither what comes before 1.0 nor what is
-            // not read this way.
-            guard parser.pointee.http_major == 1, parser.pointee.http_minor <= 1 else { return refuse(400) }
+            // not read this way, nor RTSP, which llhttp reads too.
+            guard scheme.elementsEqual("HTTP".utf8), parser.pointee.http_major == 1, parser.pointee.http_minor <= 1
+            else { return refuse(400) }
             let method = String(cString: llhttp_method_name(llhttp_method_t(UInt32(parser.pointee.method))))
             return .head(.init(method: method, target: target, headers: headers), body: Data(data.dropFirst(taken)))
         }
         guard error == HPE_OK else {
             // It minds a length beside a transfer's encoding before the
             // headers end.
-            return refuse(status ?? (error == HPE_INVALID_TRANSFER_ENCODING ? 411 : 400))
+            let isEncoded =
+                error == HPE_INVALID_TRANSFER_ENCODING
+                || error == HPE_INVALID_CONTENT_LENGTH && headers.contains { $0.name == "transfer-encoding" }
+            return refuse(status ?? (isEncoded ? 411 : 400))
         }
         return size < DeviceHttp.maxHead ? .more : refuse(431)
     }
@@ -94,6 +100,8 @@ final class DeviceHttpHead {
             status = 431
             return -1
         }
+        // The spaces after a value are no part of it (RFC 9112, 5.1).
+        while value.last == 0x20 || value.last == 0x09 { value.removeLast() }
         headers.append(.init(name: String(decoding: name, as: UTF8.self).lowercased(), value: value))
         name = []
         value = []

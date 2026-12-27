@@ -38,6 +38,10 @@ hoc. The platform holds no signing certificate and signs for nobody.
 - [Alarms](alarms.md) the App sets here ring by this app's name. The App needs
   your consent here, and iOS asks for this app too: what you allowed Hatch does
   not count, and each of the two rings what was set in it.
+- The App can [answer other devices](device-http.md#on-ios) here too, while it
+  is on screen. It asks for your consent here, and has a key and a port of its
+  own: a link shared from Hatch does not open this app's server, nor the other
+  way round. You take the consent back in Settings.
 - A build for another App under the same bundle id takes the place of the one
   before. What that one's App left on the phone does nothing any more: its
   background tasks and the taps on its widgets do not run, and its alarms and
