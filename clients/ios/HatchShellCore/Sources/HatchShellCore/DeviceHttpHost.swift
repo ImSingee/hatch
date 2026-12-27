@@ -697,5 +697,9 @@ extension DeviceHttpRun: DeviceHttpOutside {
         stop()
     }
     func changed(_ state: DeviceHttp.State) { send(DeviceHttp.changedEvent, state.json) }
-    func listens(_ listens: Bool) { host?.listens(account) }
+    func listens(_ listens: Bool) {
+        // Their connections are closed.
+        if !listens { waiting = [] }
+        host?.listens(account)
+    }
 }

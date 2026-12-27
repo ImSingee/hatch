@@ -559,6 +559,27 @@ final class DeviceHttpHostTests: XCTestCase {
         try await until("the end") { self.host.sessions(self.avery) == [] }
     }
 
+    /// Nor does the one that a `start` waited for, for a server whose grant
+    /// nobody knew.
+    func testAnAnswerFromBeforeTheAppStoodStillConfirmsNoServer() async throws {
+        try launch(granted: [], patience: .init(again: 60, first: 60, unconfirmed: 0.2))
+        try allow()
+        grants = .failure(URLError(.notConnectedToInternet))
+        _ = await start()
+        try await until("the wait") { self.events.last?.data["reason"] as? String == "unconfirmed" }
+        grants = .success([])
+        slow = 0.6
+        let before = reads
+        async let started = start()
+        try await until("its look at the grant") { self.reads == before + 1 }
+        slow = 60
+        away += 3600
+        let state = await started
+        XCTAssertEqual(reads, before + 2)
+        XCTAssertEqual(state["reason"] as? String, "unconfirmed")
+        XCTAssertEqual(host.sessions(avery), [])
+    }
+
     /// What the instance said elsewhere, as an App opens or for the check of
     /// all consents, may have been asked for before as well.
     func testOnlyALookOfItsOwnSaysThatTheGrantStillStands() async throws {
