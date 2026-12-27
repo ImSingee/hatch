@@ -162,7 +162,10 @@ screen or to make room for another App. At most 6 Apps are held; the next
 After a change of network the server listens on the new addresses, and links
 with the old address no longer lead there. The user is not asked again. An
 `open` server off screen waits (`network-changed`) until they see the App
-again: they allowed it in another network.
+again: they allowed it in another network. That one may give the device the
+same address: Hatch goes by what macOS tells networks apart by, the address
+and the hardware address of the router. In a network without a router it knows
+only of a change of address, or of a moment without any network.
 
 | Event                                              | What happens                                                                                                |
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |

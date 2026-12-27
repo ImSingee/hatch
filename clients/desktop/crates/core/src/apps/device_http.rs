@@ -193,10 +193,21 @@ impl State {
         self.wish?.port
     }
 
+    /// The device is in `places` now; whether that may be elsewhere, which
+    /// the user did not see if the App is off screen.
+    fn goes_to(&mut self, places: Vec<Place>) -> bool {
+        let elsewhere = net::is_elsewhere(&self.places, &places);
+        self.places = places;
+        self.changed |= elsewhere && !self.on_screen;
+        elsewhere
+    }
+
     /// Whether what listens is what should.
     fn is_settled(&self) -> bool {
         match (self.standing(), &self.listening) {
-            (Standing::Listens, Some(listening)) => listening.places == self.places,
+            (Standing::Listens, Some(listening)) => {
+                net::same_addresses(&listening.places, &self.places)
+            }
             (Standing::Listens, None) => self.failed,
             (_, listening) => listening.is_none(),
         }
@@ -280,7 +291,7 @@ impl Server {
 
     /// Starts it, or gives the running one other options; [`Self::settled`]
     /// says what came of it.
-    pub fn begin(&self, wish: Wish) -> Result<(), String> {
+    pub fn begin(self: &Arc<Self>, wish: Wish) -> Result<(), String> {
         self.servers.keys.key(&self.app)?;
         {
             let mut state = self.state();
@@ -288,14 +299,19 @@ impl Server {
                 return Err("The App's session ended.".into());
             }
             let before = state.wish.replace(wish);
-            state.places = (self.servers.places)();
+            let places = (self.servers.places)();
+            if !state.places.is_empty() {
+                state.goes_to(places);
+            } else {
+                state.places = places;
+            }
             state.failed = false;
             // Other rules, or another port: what is open is not what was
             // asked for.
             let same = |before: Wish| before.access == wish.access;
             let port = state.listening.as_ref().map(|listening| listening.port);
             if !before.is_some_and(same) || wish.port.is_some_and(|wish| port != Some(wish)) {
-                self.closed(&mut state);
+                self.paused(&mut state);
             }
         }
         Ok(())
@@ -385,12 +401,13 @@ impl Server {
     /// This device may be in other networks now, or have been without one
     /// (`lost`): the next one may give it the same address.
     pub fn network_changed(self: &Arc<Self>, lost: bool) {
-        let places = (self.servers.places)();
         let mut state = self.state();
-        if state.places == places && !lost {
+        // Read in turn: this comes from several threads, and the last one
+        // to write has to be the last one that looked.
+        let places = (self.servers.places)();
+        if !state.goes_to(places) && !lost {
             return;
         }
-        state.places = places;
         state.changed = !state.on_screen;
         state.failed = false;
         self.reconsider(state);
@@ -559,7 +576,7 @@ impl Server {
             // It ended, moved or was asked for another port meanwhile: these
             // are not the ones.
             if state.standing() != Standing::Listens
-                || state.places != places
+                || !net::same_addresses(&state.places, &places)
                 || state.port_wished() != wished
             {
                 continue;
