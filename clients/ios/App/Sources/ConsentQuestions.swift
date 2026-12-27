@@ -15,7 +15,9 @@ final class ConsentQuestions {
         let origin: String
         /// Whether the user looks at the App; set once it runs.
         var onScreen: () -> Bool = { false }
-        fileprivate var ended = false
+        private(set) var ended = false
+        /// Whether a question may show now.
+        var mayAsk: Bool { onScreen() && UIApplication.shared.applicationState == .active }
 
         fileprivate init(_ questions: ConsentQuestions, origin: String) {
             self.questions = questions
@@ -78,8 +80,7 @@ final class ConsentQuestions {
     private func ask(
         _ run: Run, appName: String, capability: String, scope: [String: [String]], keep: @escaping @Sendable () -> Void
     ) async -> NativeConsentAnswer {
-        guard open == nil, UIApplication.shared.applicationState == .active, run.onScreen(),
-            let words = words(capability, scope)
+        guard open == nil, run.mayAsk, let words = words(capability, scope)
         else { return .unanswered }
         var message = words.message
         if instances() > 1 {

@@ -28,7 +28,8 @@ public struct HealthAccess: Equatable, Sendable {
 @MainActor
 public protocol HealthStore: AnyObject, Sendable {
     func access(reading: [HealthType], writing: [HealthType]) async throws -> HealthAccess
-    /// The system's sheet, over the App; returns once the user is done.
+    /// The system's sheet, over the App; returns once the user is done, also
+    /// when they put it off.
     func ask(reading: [HealthType], writing: [HealthType]) async throws
     /// What each of `days`, which follow one another, comes to for a type
     /// with numbers; every moment once, however many devices recorded it.
@@ -37,7 +38,8 @@ public protocol HealthStore: AnyObject, Sendable {
     func records(_ type: HealthType, touching from: Date, _ to: Date) async throws -> [HealthSample]
     /// The first `limit` records that start from `from` up to before `to`.
     func records(_ type: HealthType, from: Date, to: Date, limit: Int) async throws -> [HealthSample]
-    func latest(_ type: HealthType) async throws -> HealthSample?
+    /// The newest `limit` records, the newest first.
+    func latest(_ type: HealthType, limit: Int) async throws -> [HealthSample]
     /// All of them or none; answers their ids, in this order.
     func write(_ type: HealthType, _ entries: [HealthEntry], app: String) async throws -> [String]
     /// Removes those of `ids` that `app` wrote and says how many.
@@ -66,6 +68,8 @@ public final class HealthCalls: NativeCapabilityHandler {
     /// Whether the system's sheet may show: the App has a window, and the
     /// user looks at it.
     private let asking: @MainActor @Sendable () -> Bool
+    /// Whether this run of the App goes on.
+    private let isRunning: @MainActor @Sendable () -> Bool
     private let now: @Sendable () -> Date
     @MainActor private var recent: [Date] = []
     /// The system's question, which calls made meanwhile wait for.
@@ -73,11 +77,13 @@ public final class HealthCalls: NativeCapabilityHandler {
 
     public init(
         store: any HealthStore, isConsented: @escaping @Sendable (AppScope) -> Bool,
-        asking: @escaping @MainActor @Sendable () -> Bool, now: @escaping @Sendable () -> Date = { Date() }
+        asking: @escaping @MainActor @Sendable () -> Bool, isRunning: @escaping @MainActor @Sendable () -> Bool,
+        now: @escaping @Sendable () -> Date = { Date() }
     ) {
         self.store = store
         self.isConsented = isConsented
         self.asking = asking
+        self.isRunning = isRunning
         self.now = now
     }
 
@@ -103,10 +109,10 @@ public final class HealthCalls: NativeCapabilityHandler {
                 out = try await status(reading, writing)
                 out["consent"] = isConsented(scope)
             case "request":
-                let access = try await settle(reading, writing)
+                let access = try await settle(reading, writing).access
                 out = json(access, reading, writing).merging(["answered": access.asked]) { $1 }
             default:
-                out = try await use(method, args, scope.appId, reading, writing)
+                out = try await use(method, args, scope, reading, writing)
             }
             out["ok"] = true
             return out
@@ -143,10 +149,13 @@ public final class HealthCalls: NativeCapabilityHandler {
 
     /// Has the system ask the user, when it did not about each type; a
     /// refusal is an answer too. Throws `not_in_front` where it cannot.
+    /// `waited`: for the user, who may have taken any time.
     @MainActor
-    private func settle(_ reading: [HealthType], _ writing: [HealthType]) async throws -> HealthAccess {
+    private func settle(_ reading: [HealthType], _ writing: [HealthType]) async throws
+        -> (access: HealthAccess, waited: Bool)
+    {
         let access = try await store.access(reading: reading, writing: writing)
-        guard !access.asked else { return access }
+        guard !access.asked else { return (access, false) }
         if question == nil {
             guard asking() else {
                 throw PlatformError(
@@ -156,12 +165,21 @@ public final class HealthCalls: NativeCapabilityHandler {
         }
         defer { question = nil }
         try await question?.value
-        return try await store.access(reading: reading, writing: writing)
+        return (try await store.access(reading: reading, writing: writing), true)
+    }
+
+    /// The bridge checked before the call: the user may have withdrawn it
+    /// since.
+    private func checkConsent(_ scope: AppScope) throws {
+        guard isConsented(scope) else {
+            throw PlatformError(
+                code: "not_consented", message: "The user of this device no longer allows health data for this App.")
+        }
     }
 
     @MainActor
     private func use(
-        _ method: String, _ args: [String: Any], _ app: String, _ reading: [HealthType], _ writing: [HealthType]
+        _ method: String, _ args: [String: Any], _ scope: AppScope, _ reading: [HealthType], _ writing: [HealthType]
     ) async throws -> [String: Any] {
         let type = try Health.type(args)
         let writes = method == "write" || method == "remove"
@@ -171,22 +189,28 @@ public final class HealthCalls: NativeCapabilityHandler {
                 message: "This App was not granted to \(writes ? "write" : "read") \(type.rawValue).")
         }
         let now = now()
-        // Before anything is asked: what makes no sense never shows a sheet.
-        let run = try prepare(method, args, type, app, now)
+        // Before the system asks: what makes no sense never shows its sheet.
+        let run = try prepare(method, args, type, scope.appId, now)
         recent.removeAll { now.timeIntervalSince($0) >= 60 }
         guard recent.count < Self.callsPerMinute else {
             throw PlatformError(
                 code: "busy", message: "An App may use health data \(Self.callsPerMinute) times a minute.")
         }
         recent.append(now)
-        let access = try await settle(reading, writing)
+        let (access, waited) = try await settle(reading, writing)
         guard access.asked else {
             throw PlatformError(code: "not_in_front", message: "The user did not answer the system's question.")
         }
         guard !writes || access.writing[type] == .allowed else {
             throw PlatformError(code: "not_allowed", message: "The user does not let Hatch write \(type.rawValue).")
         }
-        return try await run()
+        try checkConsent(scope)
+        // Without a question a call goes on after the App: the user may have
+        // closed it right after they saved in it.
+        guard !waited || isRunning() else { throw PlatformError(code: "unavailable", message: "The App stopped.") }
+        let answer = try await run()
+        if !writes { try checkConsent(scope) }
+        return answer
     }
 
     @MainActor
@@ -207,13 +231,25 @@ public final class HealthCalls: NativeCapabilityHandler {
                 return ["samples": cut.samples.map { $0.json(type, for: app) }, "next": cut.next ?? NSNull()]
             }
         case "latest":
-            return { ["sample": try await store.latest(type)?.json(type, for: app) ?? NSNull()] }
+            return { ["sample": try await Self.latest(store, type)?.json(type, for: app) ?? NSNull()] }
         case "write":
             let entries = try Health.entries(args, of: type, now: now)
             return { ["ids": try await store.write(type, entries, app: app)] }
         default:
             let ids = try Health.ids(args)
             return { ["removed": try await store.remove(type, ids, app: app)] }
+        }
+    }
+
+    /// The newest record with a value, however many without one are newer.
+    @MainActor
+    private static func latest(_ store: any HealthStore, _ type: HealthType) async throws -> HealthSample? {
+        var limit = 1
+        while true {
+            let found = try await store.latest(type, limit: limit)
+            if let sample = found.first(where: { $0.value != nil }) { return sample }
+            guard found.count >= limit else { return nil }
+            limit *= 10
         }
     }
 

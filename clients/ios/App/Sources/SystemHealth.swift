@@ -51,9 +51,21 @@ final class SystemHealth: HealthStore {
     }
 
     func ask(reading: [HealthType], writing: [HealthType]) async throws {
-        try await Self.naming {
+        try await Self.asking {
             try await store.requestAuthorization(
                 toShare: Set(writing.flatMap(Self.parts)), read: Set(reading.flatMap(Self.parts)))
+        }
+    }
+
+    /// A sheet that went without an answer is no failure: `access` says that
+    /// the user was not asked.
+    static func asking(_ sheet: () async throws -> Void) async throws {
+        try await naming {
+            do {
+                try await sheet()
+            } catch let error as HKError
+                where [.errorUserCanceled, .errorAuthorizationNotDetermined].contains(error.code)
+            {}
         }
     }
 
@@ -125,8 +137,8 @@ final class SystemHealth: HealthStore {
         return try await records(type, starts, limit: limit, .forward)
     }
 
-    func latest(_ type: HealthType) async throws -> HealthSample? {
-        try await records(type, nil, limit: 1, .reverse).first
+    func latest(_ type: HealthType, limit: Int) async throws -> [HealthSample] {
+        try await records(type, nil, limit: limit, .reverse)
     }
 
     private static func touching(_ from: Date, _ to: Date) -> NSPredicate {
@@ -142,24 +154,35 @@ final class SystemHealth: HealthStore {
         return try await Self.naming { try await query.result(for: store).map { Self.record($0, type) } }
     }
 
-    private static func record(_ sample: HKSample, _ type: HealthType) -> HealthSample {
+    static func record(_ sample: HKSample, _ type: HealthType) -> HealthSample {
         let source = sample.sourceRevision.source
         let own = source == .default()
         let record = own ? sample.metadata?[recordKey] as? String : nil
         return HealthSample(
             id: record ?? sample.uuid.uuidString, start: sample.startDate, end: sample.endDate,
-            value: value(sample, type), source: source.name, app: own ? sample.metadata?[appKey] as? String : nil)
+            value: value(sample, type), source: source.name, app: own ? sample.metadata?[appKey] as? String : nil,
+            active: (sample as? HKWorkout).map(active))
     }
 
-    private static func value(_ sample: HKSample, _ type: HealthType) -> HealthValue {
+    /// HealthKit takes these two for its `duration`, not `motionPaused`.
+    private static func active(_ workout: HKWorkout) -> [Range<Date>] {
+        let pauses = (workout.workoutEvents ?? []).filter { $0.type == .pause || $0.type == .resume }
+        return HealthDay.active(
+            workout.startDate, workout.endDate, pauses: pauses.map { ($0.dateInterval.start, $0.type == .pause) },
+            lasting: workout.duration)
+    }
+
+    private static func value(_ sample: HKSample, _ type: HealthType) -> HealthValue? {
         switch sample {
         case let sample as HKQuantitySample:
-            return .number(Measure(type)?.number(sample.quantity) ?? 0)
+            return Measure(type).map { .number($0.number(sample.quantity)) }
         case let sample as HKCorrelation:
-            func part(_ type: HKQuantityType) -> Double {
-                (sample.objects(for: type).first as? HKQuantitySample)?.quantity.doubleValue(for: pressure) ?? 0
+            // The user allows the two apart. HealthKit then leaves out the half
+            // Hatch may not read.
+            func part(_ type: HKQuantityType) -> Double? {
+                (sample.objects(for: type).first as? HKQuantitySample)?.quantity.doubleValue(for: pressure)
             }
-            return .pressure(systolic: part(systolic), diastolic: part(diastolic))
+            return .pressure(read: part(systolic), part(diastolic))
         case let sample as HKWorkout:
             return .workout(activities.first { $0.value.contains(sample.workoutActivityType) }?.key ?? .other)
         case let sample as HKCategorySample where type == .sleep:
@@ -327,17 +350,19 @@ final class SystemHealth: HealthStore {
     /// `HKCategoryValueVaginalBleeding`, which iOS 18 names them.
     private static let flows: [MenstrualFlow: Int] = [.unspecified: 1, .light: 2, .medium: 3, .heavy: 4, .none: 5]
 
-    /// The first is what an App's becomes.
+    /// The first is what an App's becomes. 14: what iOS called every dance
+    /// before iOS 14, still there in old records.
     private static let activities: [WorkoutActivity: [HKWorkoutActivityType]] = [
         .walking: [.walking], .running: [.running], .cycling: [.cycling], .hiking: [.hiking], .swimming: [.swimming],
         .rowing: [.rowing], .elliptical: [.elliptical], .stairs: [.stairClimbing, .stairs],
         .strength: [.traditionalStrengthTraining, .functionalStrengthTraining], .yoga: [.yoga],
-        .pilates: [.pilates], .hiit: [.highIntensityIntervalTraining], .dance: [.cardioDance, .socialDance],
+        .pilates: [.pilates], .hiit: [.highIntensityIntervalTraining],
+        .dance: [.cardioDance, .socialDance, HKWorkoutActivityType(rawValue: 14)!],
     ]
 
     // MARK: - Failures
 
-    private static func naming<Value>(_ work: () async throws -> Value) async throws -> Value {
+    static func naming<Value>(_ work: () async throws -> Value) async throws -> Value {
         do {
             return try await work()
         } catch let error as HKError {
@@ -345,7 +370,7 @@ final class SystemHealth: HealthStore {
         }
     }
 
-    private static func code(_ code: HKError.Code) -> String {
+    static func code(_ code: HKError.Code) -> String {
         switch code {
         case .errorDatabaseInaccessible: return "device_locked"
         case .errorHealthDataUnavailable, .errorHealthDataRestricted: return "unavailable"

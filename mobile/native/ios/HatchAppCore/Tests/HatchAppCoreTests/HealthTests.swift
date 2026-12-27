@@ -87,6 +87,27 @@ final class HealthTests: XCTestCase {
         }
     }
 
+    func testTheTimeOfAWorkoutWithoutItsPauses() throws {
+        let day = try XCTUnwrap(
+            Health.days(["from": "2027-03-10", "to": "2027-03-10"], of: .workouts, now: Date(), zone: TimeZone(secondsFromGMT: 0)!).first)
+        for (name, entry) in try cases("workouts") {
+            let start = try date(entry["start"])
+            let end = try date(entry["end"])
+            let minutes = try XCTUnwrap(entry["minutes"] as? Double)
+            let events = try XCTUnwrap(entry["events"] as? [[String]]).map { (at: try date($0[1]), begins: $0[0] == "pause") }
+            let active = HealthDay.active(start, end, pauses: events, lasting: minutes * 60)
+            let expected = try XCTUnwrap(entry["active"] as? [[String]]).map { try date($0[0])..<date($0[1]) }
+            XCTAssertEqual(active, expected, name)
+            let record = sample("a", start, end, .workout(.cycling), active: active)
+            XCTAssertEqual(record.json(.workouts, for: "")["minutes"] as? Double, minutes, name)
+            // Another device recorded the first hour, without a pause.
+            let other = sample("b", start, start.addingTimeInterval(3600), .workout(.cycling))
+            XCTAssertEqual(HealthDay.covered([day], by: [record]), [.sum(minutes)], name)
+            XCTAssertEqual(
+                HealthDay.covered([day], by: [record, other]), [.sum(name.hasPrefix("a pause") ? 105 : max(minutes, 60))], name)
+        }
+    }
+
     func testTheMinutesOfANight() throws {
         for (name, entry) in try cases("sleep") {
             let named = entry["day"] as? String ?? "2027-03-10"
@@ -135,6 +156,30 @@ final class HealthTests: XCTestCase {
         XCTAssertEqual(ids, store.map(\.id))
     }
 
+    /// The user lets Hatch read one half of a blood pressure only.
+    func testARecordReadInPartIsLeftOutAndEndsNoPages() throws {
+        XCTAssertNil(HealthValue.pressure(read: 118, nil))
+        XCTAssertNil(HealthValue.pressure(read: nil, 76))
+        XCTAssertEqual(HealthValue.pressure(read: 118, 76), .pressure(systolic: 118, diastolic: 76))
+        let from = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = (0..<7).map { index in
+            sample(
+                "id\(index)", from.addingTimeInterval(Double(index)), from.addingTimeInterval(Double(index)),
+                [1, 6].contains(index) ? .pressure(systolic: 118, diastolic: 76) : nil)
+        }
+        var args: [String: Any] = ["from": 1_800_000_000_000, "to": 1_800_000_010_000, "limit": 2]
+        var pages: [[String]] = []
+        for _ in 0..<10 {
+            let page = try Health.page(args, now: from.addingTimeInterval(60))
+            let found = store.filter { $0.start >= page.from && $0.start < page.to }.prefix(page.limit + page.seen.count + 1)
+            let cut = page.cut(Array(found))
+            pages.append(cut.samples.map(\.id))
+            guard let next = cut.next else { break }
+            args["cursor"] = next
+        }
+        XCTAssertEqual(pages, [["id1"], [], [], ["id6"]])
+    }
+
     func testAPageIsRefusedWhenItMakesNoSense() {
         let now = Date(timeIntervalSince1970: 1_800_000_100)
         let from = 1_800_000_000_000
@@ -161,8 +206,9 @@ final class HealthTests: XCTestCase {
     }
 
     private func sample(
-        _ id: String, _ start: Date, _ end: Date, _ value: HealthValue, source: String = "Watch", app: String? = nil
+        _ id: String, _ start: Date, _ end: Date, _ value: HealthValue?, source: String = "Watch", app: String? = nil,
+        active: [Range<Date>]? = nil
     ) -> HealthSample {
-        HealthSample(id: id, start: start, end: end, value: value, source: source, app: app)
+        HealthSample(id: id, start: start, end: end, value: value, source: source, app: app, active: active)
     }
 }

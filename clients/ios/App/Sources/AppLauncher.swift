@@ -185,7 +185,9 @@ final class AppLauncher: AppSessionLauncher {
         }
         let health = questions.flatMap { questions in
             health.map { [consents] store in
-                HealthCalls(store: store, isConsented: { Health.isConsented($0, consents) }) { questions.onScreen() }
+                HealthCalls(
+                    store: store, isConsented: { Health.isConsented($0, consents) }, asking: { questions.mayAsk },
+                    isRunning: { !questions.ended })
             }
         }
         do {

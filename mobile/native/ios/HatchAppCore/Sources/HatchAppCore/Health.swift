@@ -146,6 +146,12 @@ public enum HealthValue: Equatable, Sendable {
     /// The period alone.
     case period
 
+    /// Nil unless both halves could be read: nobody measured the other as 0.
+    public static func pressure(read systolic: Double?, _ diastolic: Double?) -> HealthValue? {
+        guard let systolic, let diastolic else { return nil }
+        return .pressure(systolic: systolic, diastolic: diastolic)
+    }
+
     var json: [String: Any] {
         switch self {
         case .number(let value): return ["value": Health.rounded(value)]
@@ -173,24 +179,32 @@ public struct HealthSample: Equatable, Sendable {
     public let id: String
     public let start: Date
     public let end: Date
-    public let value: HealthValue
+    /// Nil where the user lets Hatch read only a part of it. No App gets such
+    /// a record, but a page counts it.
+    public let value: HealthValue?
     /// The app or device it comes from, in words.
     public let source: String
     /// The App that wrote it through this client.
     public let app: String?
+    /// Its time without the pauses of a workout, in order.
+    public let active: [Range<Date>]
 
-    public init(id: String, start: Date, end: Date, value: HealthValue, source: String, app: String? = nil) {
+    public init(
+        id: String, start: Date, end: Date, value: HealthValue?, source: String, app: String? = nil,
+        active: [Range<Date>]? = nil
+    ) {
         self.id = id
         self.start = start
         self.end = end
         self.value = value
         self.source = source
         self.app = app
+        self.active = active ?? (start < end ? [start..<end] : [])
     }
 
     /// As the App `appId` reads it.
     public func json(_ type: HealthType, for appId: String) -> [String: Any] {
-        var out = value.json
+        var out = value?.json ?? [:]
         out["id"] = id
         out["start"] = Health.milliseconds(start)
         out["end"] = Health.milliseconds(end)
@@ -198,6 +212,7 @@ public struct HealthSample: Equatable, Sendable {
         out["own"] = app == appId
         // Phones measure it by formulas whose numbers must not be compared.
         if type == .heartRateVariability { out["measure"] = "sdnn" }
+        if type.kind == .workout { out["minutes"] = Health.rounded(HealthDay.covered(active) / 60) }
         return out
     }
 }
@@ -302,13 +317,15 @@ public enum Health {
 
         /// The page of `found`, which has the first `limit + seen.count + 1`
         /// records from `from` in the order of their start, and where the
-        /// next one begins.
+        /// next one begins. Records without a value count and are left out, so
+        /// that a page may have fewer than `limit`, or none, and yet a next one.
         public func cut(_ found: [HealthSample]) -> (samples: [HealthSample], next: String?) {
             let fresh = found.filter { !seen.contains($0.id) }
             let page = Array(fresh.prefix(limit))
-            guard fresh.count > limit, let last = page.last else { return (page, nil) }
+            let samples = page.filter { $0.value != nil }
+            guard fresh.count > limit, let last = page.last else { return (samples, nil) }
             let same = page.filter { $0.start == last.start }.map(\.id) + (last.start == from ? Array(seen) : [])
-            return (page, "\(last.start.timeIntervalSinceReferenceDate)/" + same.sorted().joined(separator: ","))
+            return (samples, "\(last.start.timeIntervalSinceReferenceDate)/" + same.sorted().joined(separator: ","))
         }
     }
 

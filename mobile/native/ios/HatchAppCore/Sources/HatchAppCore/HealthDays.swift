@@ -38,10 +38,10 @@ public struct HealthDay: Equatable, Sendable {
     }
 
     /// The minutes of each day that `samples` cover, each minute once, however
-    /// many records name it.
+    /// many records name it, and none in which a workout was paused.
     public static func covered(_ days: [HealthDay], by samples: [HealthSample]) -> [HealthTotal?] {
         days.map { day in
-            let seconds = Self.covered(samples.compactMap { day.clip($0.start, $0.end) })
+            let seconds = Self.covered(samples.flatMap(\.active).compactMap { day.clip($0.lowerBound, $0.upperBound) })
             return seconds > 0 ? .sum(seconds / 60) : nil
         }
     }
@@ -54,6 +54,32 @@ public struct HealthDay: Equatable, Sendable {
             reached = span.upperBound
         }
         return seconds
+    }
+
+    /// The time of a workout without its pauses, which `events` begin (true)
+    /// and end. It lasted `seconds`: where the events leave more, as in a
+    /// record that says only how long it was, the end is cut.
+    public static func active(
+        _ start: Date, _ end: Date, pauses events: [(at: Date, begins: Bool)], lasting seconds: TimeInterval
+    ) -> [Range<Date>] {
+        var spans: [Range<Date>] = []
+        var since: Date? = start
+        for event in events.sorted(by: { $0.at < $1.at }) {
+            let at = min(max(event.at, start), end)
+            if event.begins, let from = since {
+                spans.append(from..<at)
+                since = nil
+            } else if !event.begins, since == nil {
+                since = at
+            }
+        }
+        if let since, since < end { spans.append(since..<end) }
+        var left = seconds
+        return spans.compactMap { span in
+            let end = min(span.upperBound, span.lowerBound.addingTimeInterval(max(left, 0)))
+            left -= end.timeIntervalSince(span.lowerBound)
+            return span.lowerBound < end ? span.lowerBound..<end : nil
+        }
     }
 
     /// The part of a period in this day.

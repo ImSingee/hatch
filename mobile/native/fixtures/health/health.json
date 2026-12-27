@@ -480,6 +480,50 @@
     }
   ],
   "entriesNow": 1804683600000,
+  "workouts": [
+    {
+      "name": "no pause",
+      "start": "2027-03-10T10:00:00Z",
+      "end": "2027-03-10T12:00:00Z",
+      "events": [],
+      "minutes": 120,
+      "active": [["2027-03-10T10:00:00Z", "2027-03-10T12:00:00Z"]]
+    },
+    {
+      "name": "a pause of 45 minutes, its events in any order",
+      "start": "2027-03-10T10:00:00Z",
+      "end": "2027-03-10T12:00:00Z",
+      "events": [
+        ["resume", "2027-03-10T11:15:00Z"],
+        ["pause", "2027-03-10T10:30:00Z"]
+      ],
+      "minutes": 75,
+      "active": [
+        ["2027-03-10T10:00:00Z", "2027-03-10T10:30:00Z"],
+        ["2027-03-10T11:15:00Z", "2027-03-10T12:00:00Z"]
+      ]
+    },
+    {
+      "name": "paused to the end, and twice in a row",
+      "start": "2027-03-10T10:00:00Z",
+      "end": "2027-03-10T12:00:00Z",
+      "events": [
+        ["resume", "2027-03-10T10:10:00Z"],
+        ["pause", "2027-03-10T11:00:00Z"],
+        ["pause", "2027-03-10T11:30:00Z"]
+      ],
+      "minutes": 60,
+      "active": [["2027-03-10T10:00:00Z", "2027-03-10T11:00:00Z"]]
+    },
+    {
+      "name": "a record that says how long it was, not when it paused",
+      "start": "2027-03-10T10:00:00Z",
+      "end": "2027-03-10T12:00:00Z",
+      "events": [],
+      "minutes": 75,
+      "active": [["2027-03-10T10:00:00Z", "2027-03-10T11:15:00Z"]]
+    }
+  ],
   "covered": [
     {
       "name": "one after the other",

@@ -10,6 +10,10 @@ private final class FakeHealth: HealthStore {
     var failure: PlatformError?
     /// What the system's sheet waits for.
     var sheet: () async -> Void = {}
+    /// Whether the user answers it.
+    var answers = true
+    /// What happens while a record is read.
+    var reading: () async -> Void = {}
     private(set) var questions: [(reading: [HealthType], writing: [HealthType])] = []
     var records: [HealthSample] = []
     private(set) var written: [(type: HealthType, entries: [HealthEntry], app: String)] = []
@@ -23,7 +27,7 @@ private final class FakeHealth: HealthStore {
     func ask(reading: [HealthType], writing: [HealthType]) async throws {
         questions.append((reading, writing))
         await sheet()
-        asked = true
+        asked = answers
     }
 
     func totals(_ type: HealthType, _ days: [HealthDay]) async throws -> [HealthTotal?] {
@@ -38,7 +42,10 @@ private final class FakeHealth: HealthStore {
         Array(records.filter { $0.start >= from && $0.start < to }.prefix(limit))
     }
 
-    func latest(_ type: HealthType) async throws -> HealthSample? { records.last }
+    func latest(_ type: HealthType, limit: Int) async throws -> [HealthSample] {
+        await reading()
+        return Array(records.reversed().prefix(limit))
+    }
 
     func write(_ type: HealthType, _ entries: [HealthEntry], app: String) async throws -> [String] {
         written.append((type, entries, app))
@@ -55,6 +62,8 @@ final class HealthHostTests: XCTestCase {
     private let now = Date(timeIntervalSince1970: 1_800_000_000)
     private let store = FakeHealth()
     private var inFront = true
+    private var isRunning = true
+    private var isConsented = true
     private var time: Date!
 
     override func setUp() async throws { time = now }
@@ -62,7 +71,8 @@ final class HealthHostTests: XCTestCase {
     private func calls() -> HealthCalls {
         nonisolated(unsafe) let test = self
         return HealthCalls(
-            store: store, isConsented: { $0.appId == "garden" }, asking: { [unowned self] in self.inFront },
+            store: store, isConsented: { scope in MainActor.assumeIsolated { test.isConsented && scope.appId == "garden" } },
+            asking: { [unowned self] in self.inFront }, isRunning: { [unowned self] in self.isRunning },
             now: { MainActor.assumeIsolated { test.time } })
     }
 
@@ -118,6 +128,70 @@ final class HealthHostTests: XCTestCase {
         let codes = await [first.value, second.value]
         XCTAssertEqual(codes, [nil, nil])
         XCTAssertEqual(store.questions.count, 1)
+    }
+
+    /// The user takes as long as they like: meanwhile they withdraw the
+    /// consent on the web, or the App ends.
+    func testWhatEndedWhileTheUserWasAskedIsNotUsed() async {
+        let sample: [String: Any] = ["at": 1_799_999_000_000, "value": 71.5]
+        store.records = [HealthSample(id: "a", start: now, end: now, value: .number(71), source: "Scale")]
+        for (end, expected) in [
+            ({ self.isConsented = false }, "not_consented"), ({ self.isRunning = false }, "unavailable"),
+        ] as [(() -> Void, String)] {
+            for (method, args) in [
+                ("latest", ["type": "steps"]), ("write", ["type": "weight", "samples": [sample]]),
+            ] as [(String, [String: Any])] {
+                (store.asked, isConsented, isRunning) = (false, true, true)
+                store.sheet = { end() }
+                let answer = await calls().call(method, args, scope: scope())
+                XCTAssertEqual(code(answer), expected, method)
+                XCTAssertNil(answer["sample"])
+            }
+        }
+        XCTAssertTrue(store.written.isEmpty)
+    }
+
+    func testAnAnswerIsHeldBackWhenTheConsentEndsWhileItIsRead() async {
+        store.asked = true
+        store.records = [HealthSample(id: "a", start: now, end: now, value: .number(71), source: "Scale")]
+        store.reading = { self.isConsented = false }
+        let answer = await calls().call("latest", ["type": "steps"], scope: scope())
+        XCTAssertEqual(code(answer), "not_consented")
+        XCTAssertNil(answer["sample"])
+    }
+
+    /// The user closed the App right after they saved in it.
+    func testWhatNeededNoQuestionIsWrittenAfterTheAppEnded() async {
+        store.asked = true
+        isRunning = false
+        let sample: [String: Any] = ["at": 1_799_999_000_000, "value": 71.5]
+        let answer = await calls().call("write", ["type": "weight", "samples": [sample]], scope: scope())
+        XCTAssertNil(code(answer))
+        XCTAssertEqual(store.written.count, 1)
+    }
+
+    func testASheetPutOffIsNoAnswer() async {
+        store.answers = false
+        let request = await calls().call("request", [:], scope: scope())
+        XCTAssertEqual(request["ok"] as? Bool, true)
+        XCTAssertEqual(request["answered"] as? Bool, false)
+        let latest = await calls().call("latest", ["type": "steps"], scope: scope())
+        XCTAssertEqual(code(latest), "not_in_front")
+    }
+
+    func testTheNewestWholeRecordIsFoundBehindThoseReadInPart() async throws {
+        let whole = HealthValue.pressure(systolic: 118, diastolic: 76)
+        store.records = (0..<30).map { index in
+            HealthSample(
+                id: "id\(index)", start: now.addingTimeInterval(Double(index)), end: now.addingTimeInterval(Double(index)),
+                value: index == 3 ? whole : nil, source: "Cuff")
+        }
+        let scope = scope(["read": ["blood-pressure"]])
+        let answer = await calls().call("latest", ["type": "blood-pressure"], scope: scope)
+        XCTAssertEqual((answer["sample"] as? [String: Any])?["id"] as? String, "id3")
+        store.records.remove(at: 3)
+        let none = await calls().call("latest", ["type": "blood-pressure"], scope: scope)
+        XCTAssertEqual(none["sample"] as? NSNull, NSNull())
     }
 
     func testNobodyIsAskedAwayFromTheApp() async {
