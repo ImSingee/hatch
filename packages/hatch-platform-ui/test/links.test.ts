@@ -6,6 +6,7 @@ import {
   readLinkOpen,
 } from '../app/host/contract';
 import { linkTarget, notificationLink, openableLink } from '../app/core/links';
+import { hasMoved } from '../app/core/pages';
 import {
   hatchLinkPath,
   MAX_DEEP_LINK_LENGTH,
@@ -192,6 +193,8 @@ describe('a page a hatch: link opens (link.open)', () => {
       ['/agent', { kind: 'agent' }],
       ['/agent/c1', { kind: 'agent', chatId: 'c1' }],
       ['/more', { kind: 'me' }],
+      ['/settings', { kind: 'me' }],
+      ['/settings/backends', { kind: 'me', page: 'backends' }],
       ['/notifications', { kind: 'notifications' }],
       ['/notifications/log', { kind: 'notifications', log: true }],
       [
@@ -303,7 +306,11 @@ describe('a page a hatch: link opens (link.open)', () => {
       expect({
         input,
         screen: target !== null && target.kind !== 'url',
-      }).toEqual({ input, screen: link.screen });
+        // The hosts' rule does not know the pages of the settings yet.
+      }).toEqual({
+        input,
+        screen: link.screen || hasMoved(`${ORIGIN}${link.path}`, ORIGIN),
+      });
     }
   });
 

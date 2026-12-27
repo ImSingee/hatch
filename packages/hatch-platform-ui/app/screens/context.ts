@@ -85,6 +85,33 @@ export function dayTitle(iso: string, now = new Date()): string {
   }
 }
 
+/** A moment in full, in the app's language. */
+export function exactTime(iso: string): string {
+  return new Intl.DateTimeFormat(locale(), {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(new Date(iso));
+}
+
+const AGO: readonly [Intl.RelativeTimeFormatUnit, number][] = [
+  ['day', 86_400_000],
+  ['hour', 3_600_000],
+  ['minute', 60_000],
+  ['second', 1000],
+];
+
+/** How long ago `iso` was: "5 minutes ago". A page that reads again on an
+ * interval counts on with it. */
+export function agoText(iso: string, now = Date.now()): string {
+  const past = Math.max(0, now - Date.parse(iso));
+  if (!Number.isFinite(past)) return '';
+  const [unit, size] = AGO.find(([, ms]) => past >= ms) ?? AGO[3];
+  return new Intl.RelativeTimeFormat(locale(), { numeric: 'always' }).format(
+    -Math.floor(past / size),
+    unit,
+  );
+}
+
 /** A random id for an attachment or a message. */
 export function randomId(): string {
   const bytes = new Uint8Array(16);

@@ -356,10 +356,10 @@ test('shows who is signed in, where, and this app', async () => {
     '2.4.0',
   ])
     await app.waitFor(`text:${text}`);
-  await app.press('text:Account settings');
+  await app.press('text:Account');
   await app.waitUntil(() => calls(app, 'url.open').length === 1);
   expect(calls(app, 'url.open')[0].data).toEqual({
-    url: `${ORIGIN}/settings`,
+    url: `${ORIGIN}/settings/account`,
     mode: 'browser',
   });
   await app.press('text:Open source licenses');
@@ -1238,10 +1238,10 @@ const ANDROID: OpenOptions = { platform: 'android', width: 412, height: 892 };
 test('shows account settings inside the app, and Back leaves them', async () => {
   const { network } = instance();
   const app = await openMe({ ...ANDROID, network, host: pagesHost() });
-  await app.press('text:Account settings');
+  await app.press('text:Account');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   expect(calls(app, 'apps.open').map((call) => call.data)).toEqual([
-    { surface: 'page', path: '/settings' },
+    { surface: 'page', path: '/settings/account' },
   ]);
   expect(calls(app, 'apps.attach')[0].data).toMatchObject({ sessionId: 's1' });
   // The page alone: the sections and their tab bar are out of the way.
@@ -1261,11 +1261,11 @@ test('follows what the user changed on a page: the language, the theme', async (
     network,
     host: pagesHost({}, ['theme']),
   });
-  await app.press('text:Account settings');
+  await app.press('text:Account');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   state.language = 'zh-CN';
   await app.press('label:Back');
-  await app.waitFor('text:账户设置');
+  await app.waitFor('text:账户');
   // The host reads the theme again and draws it.
   expect(posts(app, 'theme.changed')).toHaveLength(1);
 });
@@ -1278,7 +1278,7 @@ test('shows the theme a page changed, though a read was still out', async () => 
     host: pagesHost(),
     clock: {},
   });
-  await app.press('text:Account settings');
+  await app.press('text:Account');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   state.theme = 'night-garden';
   state.themeDelay = 0;
@@ -1396,7 +1396,7 @@ test('says why a page did not open, tries again, and offers the browser', async 
       },
     }),
   });
-  await app.press('text:Account settings');
+  await app.press('text:Account');
   await app.waitFor('text:Could not open the page');
   await app.press('label:Open again');
   await app.waitUntil(() => calls(app, 'apps.open').length === 2);
@@ -1404,10 +1404,10 @@ test('says why a page did not open, tries again, and offers the browser', async 
   await app.press('label:Open in browser');
   await app.waitFor('text:Avery Example');
   expect(calls(app, 'url.open')[0].data).toEqual({
-    url: `${ORIGIN}/settings`,
+    url: `${ORIGIN}/settings/account`,
     mode: 'browser',
   });
-  await app.press('text:Account settings');
+  await app.press('text:Account');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
 });
 
@@ -1422,7 +1422,7 @@ test('opens the browser where this device cannot show pages', async () => {
       },
     }),
   });
-  await app.press('text:Account settings');
+  await app.press('text:Account');
   await app.waitUntil(() => calls(app, 'url.open').length === 1);
   await app.waitFor('text:Avery Example');
   expect(app.shows('text:Could not open the page')).toBe(false);
@@ -1431,7 +1431,7 @@ test('opens the browser where this device cannot show pages', async () => {
 test('opens a page the host closed again', async () => {
   const { network } = instance();
   const app = await openMe({ ...ANDROID, network, host: pagesHost() });
-  await app.press('text:Account settings');
+  await app.press('text:Account');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   await app.host.send('hatch.host.apps.closed', {
     sessionId: 's1',
@@ -1456,7 +1456,7 @@ for (const how of ['closes', 'is left'])
       host: pagesHost(),
       clock: {},
     });
-    await app.press('text:Account settings');
+    await app.press('text:Account');
     await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
     state.signedOut = true;
     if (how === 'closes')
@@ -1476,7 +1476,7 @@ test('a link to a screen takes the place of the page, and one to a page shows it
     network,
     host: pagesHost({}, ['links']),
   });
-  await app.press('text:Account settings');
+  await app.press('text:Account');
   await app.waitUntil(() => calls(app, 'apps.attach').length === 1);
   await app.host.send('hatch.host.link.open', { path: '/apps' });
   await app.waitFor('text:Seed swap');

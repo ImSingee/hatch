@@ -1,24 +1,31 @@
 /**
  * The Me section, as the Mobile app's settings and the Web's account menu
  * show it: who is signed in and where, the user's language, how messages
- * reach a working Agent, their theme, this device's notifications, this
- * app, and signing out (through the host, `hatch.host.session.signOut`
- * 1.4). The account itself (name, picture, password, sign-in methods, API
- * keys) is managed on the web.
+ * reach a working Agent, their theme, this device's notifications, the
+ * instance's settings, this app, and signing out (through the host,
+ * `hatch.host.session.signOut` 1.4). It is the web's Settings: a page of
+ * those this UI does not have yet opens on the web.
  */
-import { cleanup, untracked } from 'nsh';
+import { cleanup, effect, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Avatar,
   Dialog,
   IconBell,
-  IconExternalLink,
+  IconBolt,
+  IconCloud,
+  IconHammer,
+  IconInfoCircle,
   IconMessage,
   IconPalette,
   IconRepeat,
+  IconRobot,
+  IconSend,
   IconServer,
-  IconSettings,
   IconShield,
+  IconSparkles,
+  IconUser,
+  IconUsers,
   If,
   List,
   ListItem,
@@ -34,6 +41,7 @@ import {
   createNavStack,
   signal,
 } from '@hatch/ui';
+import type { SettingsPage } from '../core/links';
 import { oneAtATime } from '../core/promises';
 import type {
   AccountUser,
@@ -55,6 +63,7 @@ import {
 import { NotificationSettings } from './NotificationSettings';
 import { RetryNote } from './RetryNote';
 import { Permissions } from './Permissions';
+import type { SettingsScreens } from './screens';
 import { SwatchList, accentOption, themeOption } from './theme-parts';
 
 type Route =
@@ -62,7 +71,8 @@ type Route =
   | { name: 'notifications' }
   | { name: 'menuBar' }
   | { name: 'appearance' }
-  | { name: 'permissions' };
+  | { name: 'permissions' }
+  | { name: 'settings'; page: SettingsPage };
 
 /** The user's theme, shared by the overview and the appearance page. Its
  * reads and saves belong to the section, not to a page: one the user left
@@ -136,10 +146,51 @@ function createThemeStore(ctx: Ctx): ThemeStore {
   };
 }
 
-export function Me(props: { ctx: Ctx; language: LanguageState }) {
+export function Me(props: {
+  ctx: Ctx;
+  language: LanguageState;
+  screens: SettingsScreens;
+  /** The page a link asked for, until Me shows it; `null`: Me's own. */
+  opening: () => { page: SettingsPage | null } | null;
+  onOpening: () => void;
+  /** Shows what a path of the instance names, in another section too. */
+  openLink: (path: string) => void;
+}) {
   const nav = createNavStack<Route>([{ name: 'me' }]);
   const theme = createThemeStore(props.ctx);
   cleanup(() => theme.dispose());
+  effect(() => {
+    const request = props.opening();
+    if (!request) return;
+    untracked(() => {
+      nav.popToRoot();
+      if (request.page) nav.push({ name: 'settings', page: request.page });
+      props.onOpening();
+    });
+  });
+  const { AboutHatch, AgentRunner, Backends, Builder } = props.screens;
+  const settings = (page: SettingsPage) => {
+    // Here, not in the page: its file may still be on its way, and a browser's
+    // address changes with the step that leads to it.
+    props.ctx.showsAt(() => `/settings/${page}`);
+    switch (page) {
+      case 'about':
+        return <AboutHatch ctx={props.ctx} />;
+      case 'agent-runner':
+        return (
+          <AgentRunner
+            ctx={props.ctx}
+            openChat={(id) =>
+              props.openLink(`/agent/${encodeURIComponent(id)}`)
+            }
+          />
+        );
+      case 'backends':
+        return <Backends ctx={props.ctx} />;
+      case 'builder':
+        return <Builder ctx={props.ctx} />;
+    }
+  };
   return (
     <NavStack stack={nav}>
       {(route) => {
@@ -158,6 +209,8 @@ export function Me(props: { ctx: Ctx; language: LanguageState }) {
                 consents={props.ctx.host.consents as HostConsents}
               />
             );
+          case 'settings':
+            return settings(route.page);
           default:
             return (
               <Overview
@@ -165,6 +218,7 @@ export function Me(props: { ctx: Ctx; language: LanguageState }) {
                 language={props.language}
                 theme={theme}
                 open={(name) => nav.push({ name })}
+                openSettings={(page) => nav.push({ name: 'settings', page })}
               />
             );
         }
@@ -180,6 +234,7 @@ function Overview(props: {
   open: (
     name: 'notifications' | 'menuBar' | 'appearance' | 'permissions',
   ) => void;
+  openSettings: (page: SettingsPage) => void;
 }) {
   const { ctx, language } = props;
   const { host, instance } = ctx;
@@ -320,12 +375,6 @@ function Overview(props: {
               value={address}
             />
             <ServerVersionItem instance={instance} />
-            <ListItem
-              icon={ctx.host.apps?.openPage ? IconSettings : IconExternalLink}
-              title={t('me.openWeb')}
-              description={t('me.openWebDescription')}
-              onPress={() => openWeb('/settings')}
-            />
             {chooseInstance ? (
               <ListItem
                 icon={IconRepeat}
@@ -340,6 +389,12 @@ function Overview(props: {
 
         <Section title={t('me.preferences')}>
           <List>
+            <ListItem
+              icon={IconUser}
+              title={t('me.account')}
+              description={t('me.accountDescription')}
+              onPress={() => openWeb('/settings/account')}
+            />
             {languages.item()}
             <ListItem
               icon={IconMessage}
@@ -393,6 +448,57 @@ function Overview(props: {
           </If>
         </Section>
 
+        <Section title={t('me.space')}>
+          <List>
+            <ListItem
+              icon={IconSparkles}
+              title={t('me.providers')}
+              onPress={() => openWeb('/settings/providers')}
+            />
+            <ListItem
+              icon={IconUsers}
+              title={t('me.users')}
+              onPress={() => openWeb('/settings/users')}
+            />
+            <ListItem
+              icon={IconSend}
+              title={t('me.delivery')}
+              description={t('me.deliveryDescription')}
+              onPress={() => openWeb('/settings/notifications')}
+            />
+            <ListItem
+              icon={IconCloud}
+              title={t('me.tailscale')}
+              onPress={() => openWeb('/settings/tailscale')}
+            />
+          </List>
+        </Section>
+
+        <Section title={t('me.status')}>
+          <List>
+            <ListItem
+              icon={IconBolt}
+              title={t('backends.title')}
+              onPress={() => props.openSettings('backends')}
+            />
+            <ListItem
+              icon={IconHammer}
+              title={t('builder.title')}
+              onPress={() => props.openSettings('builder')}
+            />
+            <ListItem
+              icon={IconRobot}
+              title={t('runner.title')}
+              onPress={() => props.openSettings('agent-runner')}
+            />
+            <ListItem
+              icon={IconInfoCircle}
+              title={t('about.title')}
+              onPress={() => props.openSettings('about')}
+            />
+          </List>
+        </Section>
+
         <ThisApp host={host} onMenuBar={() => props.open('menuBar')} />
 
         {signOut ? (
@@ -405,9 +511,6 @@ function Overview(props: {
             {t('me.signOutInHost')}
           </Text>
         )}
-        <Text size="sm" tone="muted">
-          {t('me.accountOnWeb')}
-        </Text>
       </Stack>
 
       {languages.dialog()}

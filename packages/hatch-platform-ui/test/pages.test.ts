@@ -2,8 +2,14 @@
  * each address is, which every native host reads too. */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { linkTarget } from '../app/core/links';
-import { isPagePath, pagePath, pagePlace, screenPath } from '../app/core/pages';
+import { SETTINGS_PAGES, linkTarget } from '../app/core/links';
+import {
+  hasScreen,
+  isPagePath,
+  pagePath,
+  pagePlace,
+  screenPath,
+} from '../app/core/pages';
 
 const vectors = JSON.parse(
   readFileSync(new URL('../page-vectors.json', import.meta.url), 'utf8'),
@@ -42,6 +48,26 @@ describe('pages of the instance', () => {
       ['/App/Seeds/Manage', '/App/Seeds/Manage'],
     ])
       expect(screenPath(`${vectors.origin}${address}`)).toBe(path);
+  });
+
+  it('has a screen for the pages of the settings that moved here', () => {
+    const moved = ['/settings', ...SETTINGS_PAGES.map((p) => `/settings/${p}`)];
+    for (const path of [...moved, '/Settings/BACKENDS/']) {
+      const address = `${vectors.origin}${path}`;
+      expect({ path, has: hasScreen(address, vectors.origin) }).toEqual({
+        path,
+        has: true,
+      });
+      expect(linkTarget(screenPath(address), vectors.origin)?.kind).toBe('me');
+      // Not as the web's page over the sections.
+      expect(pagePath(address, vectors.origin)).toBeNull();
+    }
+    for (const path of [
+      '/settings/users',
+      '/settings/backends/x',
+      '/executions',
+    ])
+      expect(hasScreen(`${vectors.origin}${path}`, vectors.origin)).toBe(false);
   });
 
   it('opens only the first paths the hosts take', () => {

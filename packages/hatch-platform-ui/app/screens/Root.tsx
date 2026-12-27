@@ -52,6 +52,8 @@ import { appPath } from '../core/apps';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
+import type { SettingsPage } from '../core/links';
+import { hasMoved, screenPath } from '../core/pages';
 import type { HostApi } from '../host/api';
 import { browser } from '../host/browser';
 import { HostContractError } from '../host/contract';
@@ -178,7 +180,11 @@ function Signed(props: {
     host,
     instance,
     user: session.user,
-    openUrl: pages.openUrl,
+    // A link in a chat or a notification may name a page of the settings.
+    async openUrl(url) {
+      if (hasMoved(url, session.origin)) openLink(screenPath(url));
+      else await pages.openUrl(url);
+    },
     onPageLeft: pages.onLeft,
     showsAt: address.showsAt,
     token: props.token,
@@ -272,6 +278,7 @@ function Signed(props: {
     at: number;
   } | null>(null);
   const appDetails = signal<{ appId: string | null; at: number } | null>(null);
+  const settingsOpening = signal<{ page: SettingsPage | null } | null>(null);
   /** Shows what `path` names. An App without a route in it shows where it is,
    * unless `home` is meant. */
   const openLink = (path: string, home = false) => {
@@ -314,6 +321,7 @@ function Signed(props: {
         section.set('notifications');
         return;
       case 'me':
+        settingsOpening.set({ page: target.page ?? null });
         section.set('me');
         return;
       case 'url':
@@ -327,7 +335,13 @@ function Signed(props: {
   /** The path of the section or of the page in it on screen; `undefined`
    * while something is still asked to show. */
   const shown = () => {
-    if (chatOpening() || dashboardOpening() || appDetails() || pushOpened())
+    if (
+      chatOpening() ||
+      dashboardOpening() ||
+      appDetails() ||
+      pushOpened() ||
+      settingsOpening()
+    )
       return undefined;
     const path = address.shown();
     return path === null ? SECTION_PATHS[section()] : path;
@@ -348,9 +362,13 @@ function Signed(props: {
     });
   if (page) {
     const show = (path: string, within = false) => {
-      // Settings is the React UI's when the page loads; an entry this page
-      // made for it is Me.
-      if (/^\/settings(?:\/|$)/.test(path)) section.set('me');
+      // A page of the settings that is the React UI's when the page loads:
+      // an entry this page made for it is Me.
+      if (
+        path.startsWith('/settings/') &&
+        linkTarget(path, session.origin)?.kind === 'url'
+      )
+        section.set('me');
       // A step within the App that shows leads to where it was: home too.
       else openLink(path, within);
     };
@@ -561,7 +579,16 @@ function Signed(props: {
                 id: 'me',
                 label: t('me.title'),
                 icon: IconUser,
-                content: () => <Me ctx={ctx} language={language} />,
+                content: () => (
+                  <Me
+                    ctx={ctx}
+                    language={language}
+                    screens={props.screens}
+                    opening={settingsOpening}
+                    onOpening={() => settingsOpening.set(null)}
+                    openLink={openLink}
+                  />
+                ),
               },
             ]}
           />

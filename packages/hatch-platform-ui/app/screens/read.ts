@@ -1,0 +1,81 @@
+/**
+ * What a page reads of the instance: the last answer, how the last read
+ * failed, and reading again (`ReadPage` shows all three). Made while the
+ * page is, and ends with it.
+ */
+import { cleanup, effect, lifecycle, signal, untracked } from 'nsh';
+import { onScreen } from '@hatch/ui';
+import { isCancelled } from '../core/errors';
+import { oneAtATime } from '../core/promises';
+import type { Ctx } from './ctx';
+
+export type Read<T> = {
+  /** The last answer; it stays while a later read fails. */
+  value: () => T | null;
+  /** Why the last read failed; `null` once one answers. */
+  failed: () => unknown;
+  /** The user asked to read again, and no answer came yet. */
+  asked: () => boolean;
+  /** Reads what the instance has now, for the user. */
+  refresh: () => Promise<void>;
+  /** The same after a change the page made: nothing says it is reading. */
+  follow: () => Promise<void>;
+};
+
+export function createRead<T>(
+  ctx: Ctx,
+  read: (signal: AbortSignal) => Promise<T>,
+  /** `every`: reads again this many milliseconds after an answer, while the
+   * page is on screen. For what changes without an event that says so. */
+  options: { every?: (value: T | null) => number } = {},
+): Read<T> {
+  const controller = new AbortController();
+  cleanup(() => controller.abort());
+  const value = signal<T | null>(null);
+  const failed = signal<unknown>(null);
+  const asked = signal(false);
+  const follow = oneAtATime(() =>
+    read(controller.signal).then(
+      (answer) => {
+        value.set(answer);
+        failed.set(null);
+      },
+      (error: unknown) => {
+        if (!isCancelled(error)) failed.set(error);
+      },
+    ),
+  );
+  const { every } = options;
+  if (every) {
+    const seen = onScreen();
+    const visible = () =>
+      seen() && !ctx.host.covered() && lifecycle() !== 'background';
+    effect(() => {
+      if (!visible()) return;
+      let left = false;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const next = () =>
+        void untracked(follow).then(() => {
+          if (!left) timer = setTimeout(next, every(untracked(value)));
+        });
+      next();
+      cleanup(() => {
+        left = true;
+        clearTimeout(timer);
+      });
+    });
+  } else void follow();
+  // The web's page may have changed it.
+  cleanup(ctx.onPageLeft(() => void follow()));
+  return {
+    value,
+    failed,
+    asked,
+    async refresh() {
+      asked.set(true);
+      await follow();
+      asked.set(false);
+    },
+    follow,
+  };
+}

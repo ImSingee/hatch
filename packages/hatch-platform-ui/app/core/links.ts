@@ -158,6 +158,19 @@ export function notificationLink(
   return { kind: 'url', url };
 }
 
+/** The pages of the web's settings this UI has, each by the last word of its
+ * address (`/settings/<page>`). The others are the React UI's still. */
+export const SETTINGS_PAGES = [
+  'about',
+  'agent-runner',
+  'backends',
+  'builder',
+] as const;
+export type SettingsPage = (typeof SETTINGS_PAGES)[number];
+
+export const settingsPage = (word: string): SettingsPage | null =>
+  SETTINGS_PAGES.find((page) => page === word) ?? null;
+
 /** The page a `link.open` path names, on the instance the UI shows. */
 export type LinkTarget =
   /** The Desk; `dashboardId`: that dashboard; `list`: the page of all of
@@ -175,7 +188,8 @@ export type LinkTarget =
   /** Notifications; `notificationId`: that notification. */
   /** `log`: the delivery log. */
   | { kind: 'notifications'; notificationId?: string; log?: true }
-  | { kind: 'me' }
+  /** Me; `page`: that page of the settings. */
+  | { kind: 'me'; page?: SettingsPage }
   /** A page of the instance the UI has no screen for: the host opens it. */
   | { kind: 'url'; url: string };
 
@@ -189,8 +203,8 @@ export const ID = /^[A-Za-z0-9_-]{1,256}$/;
  * `mobile/src/core/deep-link.ts`): `/` the Desk, `/dashboard/<id>`,
  * `/app/<slug>[#route]`, `/app/<slug>/manage`, `/agent/<id>`,
  * `/notifications/log[/<id>]`, the sections at `/apps`, `/agent`,
- * `/notifications`, the phone's `/mobile/dashboard/<id>` and the Mobile
- * app's notification history. Any other
+ * `/notifications`, the settings (`/settings[/<page>]`), the phone's
+ * `/mobile/dashboard/<id>` and the Mobile app's notification history. Any other
  * page of the instance opens outside, as `openableLink` allows. `null`:
  * nothing opens — a malformed path, a reserved root (`api`, `cli`,
  * `login`), a path that names an instance (the host resolves that), an id
@@ -258,6 +272,11 @@ export function linkTarget(path: string, origin: string): LinkTarget | null {
           ? { kind: 'notifications', notificationId: third }
           : null;
       return outside();
+    case 'settings': {
+      if (count === 1) return { kind: 'me' };
+      const page = count === 2 ? settingsPage(second) : null;
+      return page ? { kind: 'me', page } : outside();
+    }
     case 'more':
       // The Mobile app's own pages: Me, and a notification's history, which
       // is its notification's page here.

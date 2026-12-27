@@ -17,7 +17,7 @@ import {
   Stack,
   signal,
 } from '@hatch/ui';
-import type { LinkTarget } from '../core/links';
+import type { LinkTarget, SettingsPage } from '../core/links';
 import { browser } from '../host/browser';
 import type { Screens } from './screens';
 
@@ -108,9 +108,17 @@ export function lazy<P extends object>(
 }
 
 export const lazyScreens = {
+  AboutHatch: lazy(
+    () => import('./AboutHatch').then((file) => file.AboutHatch),
+    () => t('about.title'),
+  ),
   Agent: lazy(
     () => import('./Agent').then((file) => file.Agent),
     () => t('agent.title'),
+  ),
+  AgentRunner: lazy(
+    () => import('./AgentRunner').then((file) => file.AgentRunner),
+    () => t('runner.title'),
   ),
   AnnouncementTexts: lazy(() =>
     import('./AnnouncementTexts').then((file) => file.AnnouncementTexts),
@@ -119,7 +127,15 @@ export const lazyScreens = {
     () => import('./Apps').then((file) => file.Apps),
     () => t('apps.title'),
   ),
+  Backends: lazy(
+    () => import('./Backends').then((file) => file.Backends),
+    () => t('backends.title'),
+  ),
   BesideApp: lazy(() => import('./BesideApp').then((file) => file.BesideApp)),
+  Builder: lazy(
+    () => import('./Builder').then((file) => file.Builder),
+    () => t('builder.title'),
+  ),
   Chat: lazy(() => import('./Chat').then((file) => file.Chat)),
   ChooseInstance: lazy(() =>
     import('./Instances').then((file) => file.ChooseInstance),
@@ -145,6 +161,13 @@ export const lazyScreens = {
   ),
 } satisfies Screens;
 
+const settings: Record<SettingsPage, Lazy<never>> = {
+  about: lazyScreens.AboutHatch,
+  'agent-runner': lazyScreens.AgentRunner,
+  backends: lazyScreens.Backends,
+  builder: lazyScreens.Builder,
+};
+
 /** What a page opened at `target` shows first. */
 function firstOf(target: LinkTarget | null): Lazy<never>[] {
   const { Agent, Apps, Chat, Desk, Me, Notifications } = lazyScreens;
@@ -158,7 +181,7 @@ function firstOf(target: LinkTarget | null): Lazy<never>[] {
     case 'notifications':
       return [Notifications];
     case 'me':
-      return [Me];
+      return target.page ? [Me, settings[target.page]] : [Me];
     default:
       return [Desk];
   }
@@ -168,7 +191,8 @@ function firstOf(target: LinkTarget | null): Lazy<never>[] {
  * Loads what a page opened at `target` shows first, at once: the session and
  * the rest of the page do not have to be there. Then the other sections, one
  * after the other, so that they open without a wait, and still do once the
- * instance has another build.
+ * instance has another build. Not the pages of the settings: few visits
+ * open one.
  */
 export async function loadScreens(target: LinkTarget | null): Promise<void> {
   const { Agent, Apps, BesideApp, Chat, Desk, Me, Notifications } = lazyScreens;
