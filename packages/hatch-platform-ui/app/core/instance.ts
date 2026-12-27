@@ -42,6 +42,7 @@ import {
 import type { AppBackend, BuilderOverview, RunnerStatus } from './status';
 import { readAppDetail, readAppList } from './apps';
 import {
+  deskChange,
   readAvailableWidgets,
   readDashboardDetail,
   readDashboardList,
@@ -53,6 +54,7 @@ import type {
   AvailableWidget,
   DashboardDetail,
   DashboardSummary,
+  DeskChange,
   PinnedApp,
 } from './desk';
 import type { LayoutRequest } from './dashboard-draft';
@@ -632,16 +634,47 @@ export class Instance {
     return readPins(await this.rpc('PinService', 'ListPins', {}, signal));
   }
 
-  /** Pins the App at its home, or finds its pin (`PinApp` `ifAbsent`). */
-  async pinApp(appId: string, signal?: AbortSignal): Promise<PinnedApp> {
+  /** Pins the App at its home, or finds its pin (`PinApp` `ifAbsent`);
+   * `again` makes one more in any case. */
+  async pinApp(
+    appId: string,
+    { again }: { again: boolean },
+    signal?: AbortSignal,
+  ): Promise<PinnedApp> {
     return readPinned(
       await this.rpc(
         'PinService',
         'PinApp',
-        { app: appId, ifAbsent: true },
+        { app: appId, ...(again ? {} : { ifAbsent: true }) },
         signal,
       ),
     );
+  }
+
+  /** Changes a pin's name, the page it opens (`''` its App's home), or both
+   * (`UpdateAppPin`). */
+  async updatePin(
+    id: string,
+    { label, route }: { label?: string; route?: string },
+    signal?: AbortSignal,
+  ): Promise<PinnedApp> {
+    return readPinned(
+      await this.rpc(
+        'PinService',
+        'UpdateAppPin',
+        {
+          id,
+          ...(label === undefined ? {} : { label }),
+          ...(route === undefined ? {} : { entryHash: route }),
+        },
+        signal,
+      ),
+    );
+  }
+
+  /** Puts the pins in this order (`ReorderAppPins`). */
+  async reorderPins(pinIds: string[], signal?: AbortSignal): Promise<void> {
+    await this.rpc('PinService', 'ReorderAppPins', { pinIds }, signal);
   }
 
   /** Removes one pin (`UnpinApp` `pinId`). */
@@ -1684,6 +1717,7 @@ export class Instance {
     onEvent: (event: NotificationEvent) => void;
     onThemeChanged?: () => void;
     onAppsChanged?: () => void;
+    onDeskChanged?: (what: DeskChange) => void;
   }): Promise<void> {
     const response = await this.request(
       '/api/events',
@@ -1706,6 +1740,8 @@ export class Instance {
         if (event) options.onEvent(event);
         if (changesTheme(data)) options.onThemeChanged?.();
         if (saysAppsChanged(data)) options.onAppsChanged?.();
+        const desk = deskChange(data);
+        if (desk) options.onDeskChanged?.(desk);
       },
     });
   }

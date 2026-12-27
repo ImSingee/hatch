@@ -78,7 +78,20 @@
       "unpin": "取消固定",
       "unpinFailed": "无法取消固定这个 App",
       "pinFailed": "无法固定这个 App",
-      "details": "App 详情"
+      "details": "App 详情",
+      "moveBack": "前移",
+      "moveOn": "后移",
+      "moveFailed": "无法移动这个固定项",
+      "edit": "编辑固定项",
+      "editTitle": "编辑固定项",
+      "nameLabel": "名称",
+      "pageLabel": "页面",
+      "pageDescription": "这个固定项打开 App 的哪个页面。留空则打开首页。",
+      "save": "保存",
+      "editFailed": "无法保存这个固定项",
+      "gone": "这个固定项已在别处移除。",
+      "againTitle": "再固定一次",
+      "againDescription": "一个 App 可以有多个固定项，每个都有自己的名称和页面。"
     }
   },
   "dashboards": {

@@ -84,8 +84,7 @@ export function createNewChat(
   }
 
   /** Whether the message holds nothing the user wrote. */
-  const unwritten = () =>
-    untracked(text).trim() === '' || untracked(text) === given;
+  const unwritten = () => text().trim() === '' || text() === given;
 
   return {
     text,
@@ -107,6 +106,8 @@ export function createNewChat(
     forget,
     /** Whether `id` is the chat made for the message, which it has not yet. */
     waitsIn: (id: string) => made === id,
+    /** Whether it holds what the user wrote or picked. */
+    unsent: () => !unwritten() || uploads().length > 0,
 
     /** Puts `words` in the message, for the user to change and send. */
     write: (words: string) => {
@@ -119,7 +120,7 @@ export function createNewChat(
      * does not list is left out. What the user wrote stays, and so does a
      * message on its way, which comes back when it fails. */
     async seed({ prompt = '', appId }: NewChatSeed): Promise<void> {
-      if (untracked(sending) || !unwritten()) return;
+      if (untracked(sending) || !untracked(unwritten)) return;
       const mine = ++seeds;
       seeding.set(appId !== undefined);
       if (appId === undefined) return give(prompt);

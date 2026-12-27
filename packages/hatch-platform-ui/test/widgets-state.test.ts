@@ -248,6 +248,15 @@ describe('Desk widgets', () => {
     expect(told()).toEqual([undefined, ['mod+k'], undefined]);
     expect(host.closes).toEqual([]);
 
+    // What did not reach the host is told again.
+    host.answers.push(Promise.reject(new Error('Offline.')));
+    host.state.sync(at(['mod+p']));
+    await drain();
+    host.answers.push(Promise.resolve(same));
+    host.state.sync(at(['mod+p']));
+    await drain();
+    expect(told().slice(3)).toEqual([['mod+p'], ['mod+p']]);
+
     // It ended as the host was told: the one it started instead is nobody's.
     host.answers.push(
       Promise.resolve({ sessionId: 's10', presentation: 'embedded' }),

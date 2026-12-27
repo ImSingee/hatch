@@ -11,6 +11,7 @@ import {
   readDashboardList,
   readPins,
   shownDashboard,
+  shownPins,
 } from '../app/core/desk';
 import {
   handoffCompleted,
@@ -132,28 +133,30 @@ describe('Desk data', () => {
     ]);
   });
 
-  it('lists pins without those of archived Apps, each with its route', () => {
+  it('shows pins without those of archived Apps, each with its route', () => {
     expect(
-      readPins({
-        appPins: [
-          {
-            id: 'n1',
-            appId: 'a1',
-            appSlug: 'harvest-log',
-            label: 'Harvest',
-            entryHash: '#/beds',
-            appStatus: 'deployed',
-          },
-          {
-            id: 'n2',
-            appId: 'a2',
-            appSlug: 'old',
-            label: 'Old',
-            appStatus: 'archived',
-          },
-          { id: 'n3', appId: 'a3', appSlug: 'bad slug', label: 'Bad' },
-        ],
-      }),
+      shownPins(
+        readPins({
+          appPins: [
+            {
+              id: 'n1',
+              appId: 'a1',
+              appSlug: 'harvest-log',
+              label: 'Harvest',
+              entryHash: '#/beds',
+              appStatus: 'deployed',
+            },
+            {
+              id: 'n2',
+              appId: 'a2',
+              appSlug: 'old',
+              label: 'Old',
+              appStatus: 'archived',
+            },
+            { id: 'n3', appId: 'a3', appSlug: 'bad slug', label: 'Bad' },
+          ],
+        }),
+      ),
     ).toEqual([
       {
         id: 'n1',
