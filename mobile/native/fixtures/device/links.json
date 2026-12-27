@@ -1,5 +1,5 @@
 {
-  "about": "Links hatch.links.open takes and refuses, the same on every client (docs/app-native-runtime.md, \"Files, links and the clipboard\"). One of more than 8192 bytes is refused too.",
+  "about": "Links hatch.links.open takes and refuses, the same on every client (docs/app-native-runtime.md, \"Files, links, the clipboard and sharing\"). One of more than 8192 bytes is refused too.",
   "opens": [
     "https://example.com",
     "https://example.com/",

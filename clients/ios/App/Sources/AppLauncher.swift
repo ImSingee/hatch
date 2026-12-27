@@ -213,7 +213,7 @@ final class AppLauncher: AppSessionLauncher {
                 servers: servers.map { [account] servers in
                     { servers.run(account, $0, session: events.session, onScreen: $1, send: $2) }
                 },
-                inFront: events.inFront)
+                inFront: events.inFront, downloads: widget == nil ? downloads : nil)
         } catch let failure as AppOpenFailure {
             throw failure
         } catch {
