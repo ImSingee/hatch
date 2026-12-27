@@ -46,6 +46,7 @@ import type { AppSummary } from '../core/apps';
 import { ApplicationSection } from './Application';
 import { AppBackendPart, AppDatabasePart, AppStoragePart } from './app-backend';
 import { AppFacts, AppIcon } from './app-basics';
+import { AppHomeActions } from './app-home-actions';
 import { AppShortcutPart } from './app-shortcut';
 import { AppThemeSection } from './AppTheme';
 import type { Ctx } from './context';
@@ -278,6 +279,8 @@ export function AppDetails(props: {
                 <Text size="sm" tone="muted">
                   {current().description || t('appDetails.noDescription')}
                 </Text>
+                {/* An archived App's too: no list shows it, and only this page
+                    can take it off. */}
                 <If when={pinned()}>
                   <Row gap="xs">
                     <Badge label={t('appDetails.pinned')} tone="accent" />
@@ -317,6 +320,9 @@ export function AppDetails(props: {
             <AppFacts managed={managed} app={current} />
             <AppIcon managed={managed} app={current} icon={icon} />
             <AppShortcutPart managed={managed} app={current} />
+            {ctx.host.actions ? (
+              <AppHomeActions host={ctx.host.actions} app={current} />
+            ) : null}
             <If when={themed(current())}>
               <AppThemeSection ctx={ctx} app={current()} />
             </If>

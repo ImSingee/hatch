@@ -5,8 +5,6 @@
  * Desk's own state, so the Desk under it already shows a change on the way
  * back.
  */
-import { View, platform } from 'nsh';
-import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   AlertDialog,
@@ -30,7 +28,6 @@ import {
   Text,
   Toast,
   memo,
-  signal,
 } from '@hatch/ui';
 import type { MenuEntry } from '@hatch/ui';
 import type { DashboardSummary } from '../core/desk';
@@ -38,6 +35,7 @@ import type { Ctx } from './context';
 import { errorText } from './context';
 import { createDashboardDialogs } from './dashboard-dialogs';
 import type { DeskState } from './desk-state';
+import { Movable } from './Movable';
 
 export function Dashboards(props: {
   ctx: Ctx;
@@ -162,7 +160,9 @@ export function Dashboards(props: {
             items={desk.dashboards()}
             getKey={(dashboard) => dashboard.id}
             renderItem={(dashboard) => (
-              <Row
+              <Movable
+                kind="dashboard"
+                along="down"
                 id={dashboard().id}
                 onPlace={(id, side) =>
                   attempt(
@@ -191,7 +191,7 @@ export function Dashboards(props: {
                     />
                   }
                 />
-              </Row>
+              </Movable>
             )}
           />
           <Text size="sm" tone="muted">
@@ -203,47 +203,3 @@ export function Dashboards(props: {
     </Page>
   );
 }
-
-/** A row the mouse takes to another place in the list. A finger's long press
- * opens the row's menu, which moves it too. */
-function Row(props: {
-  id: string;
-  /** The dashboard `id` was let go before or after this one. */
-  onPlace: (id: string, side: 'before' | 'after') => void;
-  children: JSX.Element;
-}) {
-  const line = signal<'before' | 'after' | null>(null);
-  const sideAt = (event: { y: number; height: number }) =>
-    event.y < event.height / 2 ? 'before' : 'after';
-  if (!platform.desktop) return props.children;
-  return (
-    <View
-      dragValue={{ dashboard: props.id }}
-      canDrop={(value) => idOf(value) !== null && idOf(value) !== props.id}
-      onDragOver={(event) => line.set(sideAt(event))}
-      onDragLeave={() => line.set(null)}
-      onDrop={(event) => {
-        line.set(null);
-        const id = idOf(event.value);
-        if (id !== null) props.onPlace(id, sideAt(event));
-      }}
-    >
-      {props.children}
-      <View
-        style={{ pointerEvents: 'none' }}
-        class={`absolute inset-x-0 h-0.5 bg-primary ${
-          line() === 'after' ? 'bottom-0' : 'top-0'
-        } ${line() ? '' : 'opacity-0'}`}
-      />
-    </View>
-  );
-}
-
-/** The dashboard a dragged row stands for. */
-const idOf = (value: unknown): string | null =>
-  typeof value === 'object' &&
-  value !== null &&
-  'dashboard' in value &&
-  typeof value.dashboard === 'string'
-    ? value.dashboard
-    : null;

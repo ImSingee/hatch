@@ -30,11 +30,10 @@ export type Ctx = {
   /** Shows the page of this UI at `path` (`linkTarget`), in a browser in this
    * tab. */
   openHere: (path: string) => void;
-  /** A screen changed an App: its name, address, icon, state or pins. `gone`:
-   * it was archived or deleted, and what runs of it ends. */
+  /** A screen changed an App: its name, address, icon, state or pins. The
+   * Apps list reads again; the Desk follows the instance's events. `gone`: it
+   * was archived or deleted, and what runs of it ends. */
   appChanged: (app: AppSummary, gone?: boolean) => void;
-  /** Calls `listener` after `appChanged`; answers how to stop. */
-  onAppChanged: (listener: () => void) => () => void;
   /** Calls `listener` when the user leaves a page of the instance that
    * showed inside the app, where they may have changed what a screen shows;
    * answers how to stop. */
@@ -42,6 +41,9 @@ export type Ctx = {
   /** Says where on the web the calling screen's page is, while it is on
    * screen (`address.ts`). */
   showsAt: (path: () => ScreenPath) => void;
+  /** Says when the calling screen holds what would be lost with the page in
+   * a browser, which then asks before it goes (`leaving.ts`). */
+  holdsUnsaved: (unsaved: () => boolean) => void;
   /** The token requests carry now: the host may replace it (a read
    * follows it). */
   token: () => string | null;

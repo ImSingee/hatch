@@ -172,6 +172,22 @@ test('shows what the user finds meanwhile, not the homepage', async () => {
   answerNow();
   await app.waitFor('text:Avery Example');
   expect(asks(app, 'ListDashboards') + asks(app, 'ListSessions')).toBe(0);
+
+  // A page only the web has, over the sections.
+  const other = instance('/agent', true);
+  const host = await start(other.network, ['pages']);
+  await host.waitUntil(() => asks(host, 'GetHomepage') === 1);
+  await host.keyboard.press('cmd+k');
+  await host.type('label:Search Apps and pages', 'executions');
+  await host.keyboard.press('enter');
+  other.answerNow();
+  await host.waitUntil(() => opened(host).length === 1);
+  await host.wait(300);
+  expect(opened(host)[0]).toEqual({ surface: 'page', path: '/executions' });
+  expect(asks(host, 'ListSessions')).toBe(0);
+  expect(
+    host.host.calls().some((call) => call.name === 'hatch.host.apps.close'),
+  ).toBe(false);
 });
 
 test('shows a page only the web has where the host can, else the Desk', async () => {
