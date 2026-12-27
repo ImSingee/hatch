@@ -4223,6 +4223,9 @@ test('makes another chat once the one of a failed start is opened', async () => 
   await startChat(app);
   await app.waitFor('text:Could not start a chat');
   await app.clock?.runFor(10_000);
+  await app.waitFor('text:Untitled chat');
+  // The user made it, and it says nothing yet.
+  expect(unreadCount(app)).toBe(0);
   await app.press('text:Untitled chat');
   await app.waitFor('text:Ask the Agent');
   await app.press('label:New chat');

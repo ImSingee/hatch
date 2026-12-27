@@ -6,6 +6,7 @@
  * cases all of them agree on.
  */
 import { ID, SLUG } from './links';
+import { parseHatchLink } from './shared/deep-link.gen';
 
 /** The longest path `apps.open` takes for a page. */
 export const MAX_PAGE_PATH = 4096;
@@ -54,6 +55,20 @@ function segmentsOf(value: string, url: URL): string[] | null {
   return segments;
 }
 
+/** What an address asks a new chat to start with, as a link's query: words
+ * and an App. Nothing else of the query goes along, as a link names another
+ * instance there (`instance`). */
+function newChatQuery(url: URL): string {
+  const asked = url.search
+    .slice(1)
+    .split('&')
+    .filter((pair) => {
+      const [name] = new URLSearchParams(pair).keys();
+      return name === 'prompt' || name === 'appId';
+    });
+  return asked.length ? `?${asked.join('&')}` : '';
+}
+
 /** What `value` is to a page of the instance at `origin`. */
 export function pagePlace(value: string, origin: string): PagePlace {
   let url: URL;
@@ -99,7 +114,12 @@ export function pagePlace(value: string, origin: string): PagePlace {
       if (count === 2 || (count === 3 && word(2) === 'embed')) return 'screen';
       return word(2) === 'manage' || word(2) === 'tasks' ? 'page' : 'refused';
     case 'agent':
-      return screen(count === 1 || (count === 2 && ID.test(segments[1])));
+      // Words no link can carry, as too many: React's page takes them whole.
+      if (count === 1)
+        return parseHatchLink(`hatch:agent${newChatQuery(url)}`)
+          ? 'screen'
+          : 'page';
+      return screen(count === 2 && ID.test(segments[1]));
     case 'notifications':
       return screen(
         count === 1 ||
@@ -113,8 +133,7 @@ export function pagePlace(value: string, origin: string): PagePlace {
 
 /** The path, query and fragment of an address of the instance, with the fixed
  * words of a screen's path as links write them (`linkTarget`): the routes
- * match those in any case, and an id or a slug as it is. An address is on its
- * instance: `instance`, by which a link names another, says nothing in it. */
+ * match those in any case, and an id or a slug as it is. */
 export function screenPath(value: string): string {
   const url = new URL(value);
   const { pathname, search, hash } = url;
@@ -129,12 +148,9 @@ export function screenPath(value: string): string {
     .map((segment, index) =>
       fixed.includes(index) ? words[index].toLowerCase() : segment,
     );
-  const query = search
-    .slice(1)
-    .split('&')
-    .filter((pair) => pair && pair.split('=')[0] !== 'instance')
-    .join('&');
-  return `/${path.join('/')}${query && `?${query}`}${hash}`;
+  const query =
+    first === 'agent' && words.length === 1 ? newChatQuery(url) : search;
+  return `/${path.join('/')}${query}${hash}`;
 }
 
 /** Whether `apps.open` may name `path` as a page's first address. */

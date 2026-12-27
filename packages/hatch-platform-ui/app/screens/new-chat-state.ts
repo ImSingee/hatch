@@ -85,6 +85,8 @@ export function createNewChat(
     attachHanded: files.attachHanded,
     removeUpload: files.removeUpload,
     forget,
+    /** Whether `id` is the chat made for the message, which it has not yet. */
+    waitsIn: (id: string) => made === id,
 
     /** Puts `words` in the message, for the user to change and send. */
     write: (words: string) => {

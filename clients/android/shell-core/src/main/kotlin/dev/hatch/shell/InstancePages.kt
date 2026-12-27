@@ -82,7 +82,11 @@ object InstancePages {
                 }
             "agent" ->
                 when {
-                    count == 1 -> Place.Screen("hatch:agent${address.newChat}")
+                    count == 1 -> {
+                        val link = "hatch:agent${address.newChat}"
+                        // Words no link can carry, as too many: the web's page takes them whole.
+                        if (HatchLinks.parse(link) == null) Place.Page else Place.Screen(link)
+                    }
                     count == 2 && isName(segments[1], 256) -> Place.Screen("hatch:agent/${segments[1]}")
                     else -> Place.Refused
                 }

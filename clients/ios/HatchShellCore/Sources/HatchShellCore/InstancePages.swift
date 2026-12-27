@@ -73,7 +73,12 @@ public enum InstancePages {
             }
             return word(2) == "manage" || word(2) == "tasks" ? .page : .refused
         case "agent":
-            if count == 1 { return .screen("hatch:agent\(address.newChat)") }
+            if count == 1 {
+                let link = "hatch:agent\(address.newChat)"
+                // Words no link can carry, as too many: the web's page
+                // takes them whole.
+                return HatchLinks.parse(link) == nil ? .page : .screen(link)
+            }
             guard count == 2, isName(segments[1], 256) else { return .refused }
             return .screen("hatch:agent/\(segments[1])")
         case "notifications":

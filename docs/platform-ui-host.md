@@ -555,7 +555,8 @@ browser and the routes read those each in their own way, and no page has one.
 - Opening a page never changes anything: no page the rule allows acts on its
   address alone. A later page that would must be refused here.
 - The link of `/agent` keeps the address's `prompt` and `appId`, and nothing
-  else of its query: a link names another instance there (`instance`).
+  else of its query: a link names another instance there (`instance`). Where
+  no link can carry them, as words that are too many, the place is `page`.
 - Storage is as a `web` App's: in a store of the view's own, cleared when
   the session ends.
 

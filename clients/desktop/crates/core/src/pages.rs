@@ -6,6 +6,7 @@
 //! must agree on.
 
 use crate::apps::web::{decode_once, normalize_path};
+use crate::links;
 use url::Url;
 
 /// Added to the user agent of a page's view, and of no App's: the web draws
@@ -82,7 +83,12 @@ pub fn place(value: &str, origin: &str) -> Place {
             ["manage" | "tasks", ..] => Place::Page,
             _ => Place::Refused,
         },
-        ["agent"] => screen(format!("agent{}", new_chat(&url))),
+        // Words no link can carry, as too many: the web's page takes them
+        // whole.
+        ["agent"] => match screen(format!("agent{}", new_chat(&url))) {
+            Place::Screen(link) if links::parse(&link).is_none() => Place::Page,
+            place => place,
+        },
         ["agent", _] if is_name(&segments[1], 256) => screen(format!("agent/{}", segments[1])),
         ["notifications"] | ["notifications", "log"] => screen("notifications".into()),
         ["notifications", "log", _] if is_name(&segments[2], 256) => {
@@ -232,6 +238,12 @@ mod tests {
                 other => panic!("a place this host does not know: {other}"),
             };
             assert_eq!(place(address, origin), expected, "{address}");
+            // The app opens the link, with all it asks for.
+            if let Place::Screen(link) = expected {
+                let path = links::parse(&link).unwrap().path;
+                assert!(links::has_screen(&path), "{link}");
+                assert_eq!(path, link.replacen("hatch:", "/", 1));
+            }
         }
         for case in paths {
             let path = case["path"].as_str().unwrap();
