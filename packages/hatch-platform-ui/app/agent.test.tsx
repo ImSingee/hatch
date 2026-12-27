@@ -5120,13 +5120,9 @@ test('finds a model by its name, and leads to the page of the models', async () 
       defaultModel: { providerId: 'p1', modelId: 'm1' },
     },
   );
-  const { handlers, params } = host();
   const app = await open('./main.tsx', {
     ...desktop,
-    host: {
-      handlers: { ...handlers, 'hatch.host.url.open': { opened: true } },
-      params,
-    },
+    host: host(),
     network: server.network,
   });
   await openChat(app);
@@ -5142,15 +5138,7 @@ test('finds a model by its name, and leads to the page of the models', async () 
   await app.waitFor('label:Bloom');
   await app.press('label:Bloom');
   await app.press('text:Manage models');
-  await app.waitUntil(() =>
-    app.host
-      .calls()
-      .some(
-        (call) =>
-          call.name === 'hatch.host.url.open' &&
-          JSON.stringify(call.data).includes('/settings/providers'),
-      ),
-  );
+  await app.waitFor('text:AI providers');
 });
 
 test('the menu of the models follows a change of the language', async () => {
