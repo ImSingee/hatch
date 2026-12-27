@@ -311,6 +311,14 @@ an app's items out when "Allow in Menu Bar" is turned off for it in System
 Settings, and Hatch has those ask to show again whenever the user goes to
 another app. `HATCH_DESKTOP_SMOKE` shows none.
 
+On macOS an App with the `media` capability plays sound and video ("On macOS"
+in `docs/media.md`). Whose queue plays, what ends it and how its files are
+asked for is in `crates/core/src/media/`, for every platform;
+`app/src/platform/macos_media.rs` plays on `AVPlayer`, which asks the core for
+each byte, and `macos_media/controls.rs` shows Now Playing. Its tests play
+silent files with a real, muted player; the system's controls are looked at by
+hand. `HATCH_DESKTOP_SMOKE` plays nothing.
+
 "Open Hatch at login", off by default, is `SMAppService.mainApp`
 (`app/src/platform/macos_login.rs`), which System Settings lists under Login
 Items by the bundle id. Nothing but that switch changes it, and only an app
@@ -321,7 +329,8 @@ the network (`docs/device-http.md`; `crates/core/src/apps/device_http.rs`).
 `hyper` reads the requests. What decides who gets in is
 `device_http/check.rs`, which has no socket and runs the shared cases;
 `crates/core/src/apps/sessions/serving.rs` ties a server to the App's session,
-grant and consent. The core asks the shell for the networks
+grant and consent, and starts the Apps in `device_http/restarts.rs` again with
+Hatch. The core asks the shell for the networks
 (`Runner::networks`): without them, as on Windows, no App is offered a server.
 The question is a sheet of ours (`app/src/platform/macos_serving.rs`) whose
 buttons work once it had the focus for a second. Tests listen on 127.0.0.1

@@ -337,6 +337,10 @@ Use PascalCase for components (`DashboardCard.tsx`), camelCase for hooks/utiliti
   module (or the composition root) pass callbacks into the lower-level one.
 - Tests may use `import()` after `vi.resetModules()`, `vi.stubEnv()`, or
   `vi.mock()` to load a fresh module instance.
+- The one exception outside tests is
+  `packages/hatch-platform-ui/app/screens/lazy-screens.tsx`: `nsh package`
+  makes a file of each screen it loads with `import()`, so a browser downloads
+  only the screen it shows. The lint exemption stays in that file.
 
 ### Page titles
 

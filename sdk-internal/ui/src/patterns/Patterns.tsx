@@ -23,6 +23,7 @@ import type { EmptyStateProps, StatProps } from '../display/Display';
 import { List, ListItem, loadFirstPage } from '../display/List';
 import type { ListItemProps } from '../display/List';
 import { BODY, HeadingText, TITLE } from '../display/Text';
+import { Spinner } from '../display/Spinner';
 import { Glyph } from '../icons/Icon';
 import {
   IconAlertCircle,
@@ -75,6 +76,9 @@ export type ListDetailPageProps<T> = {
   items: readonly T[];
   /** A stable id of an item. */
   getKey: (item: T) => string;
+  /** The heading an item goes under in the list, such as its day (see
+   * `List`'s `group`). */
+  group?: (item: T) => string;
   /** How an item reads in the list. */
   renderItem: (item: T) => Omit<ListItemProps, 'onPress' | 'selected'>;
   /** The title of the detail of an item. */
@@ -88,7 +92,8 @@ export type ListDetailPageProps<T> = {
   onSelect?: (key: string | null) => void;
   /** A search field above the list. `label` names it for screen readers
    * and is its placeholder unless `placeholder` is given (default "Search
-   * <title>", from the `search` label). Filtering is the App's. */
+   * <title>", from the `search` label). Filtering is the App's: `items` that
+   * match, or all of them with `matches`. */
   search?: {
     value: string;
     onChange: (value: string) => void;
@@ -96,6 +101,10 @@ export type ListDetailPageProps<T> = {
      * `placeholder` is given; default "Search <title>". */
     label?: string;
     placeholder?: string;
+    /** Whether the list shows an item for `value`. The detail of an open
+     * item stays when its row goes, which it does not when `items` leaves
+     * the item out. */
+    matches?: (item: T) => boolean;
   };
   /** What shows when there are no items. */
   empty?: EmptyStateProps;
@@ -113,6 +122,20 @@ export type ListDetailPageProps<T> = {
    * pane (`Page`'s `scroll`), for a detail that scrolls a part of its own,
    * such as a chat. Default `true`. */
   detailScroll?: boolean;
+  /** A page for what is not in the list yet, such as a new record's form.
+   * Beside the list it shows whenever nothing is selected; in one column it
+   * covers the list while `open`, and the back button calls `onClose`. What
+   * is typed in it must live outside `render`, which runs again when the
+   * pane goes between one column and two. */
+  start?: {
+    title: string;
+    open: boolean;
+    onClose: () => void;
+    render: () => JSX.Element;
+  };
+  /** The selected item is still looked for, as for one a link names: the
+   * detail pane waits, in place of `start` or "Nothing selected". */
+  detailLoading?: boolean;
 };
 
 /** A list page's two columns on a wide pane: on iOS and Android on the
@@ -141,6 +164,11 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   };
   const selected = () =>
     props.items.find((item) => props.getKey(item) === selectedKey()) ?? null;
+  /** The items the list shows. */
+  const rows = computed(() => {
+    const matches = props.search?.matches;
+    return matches ? props.items.filter(matches) : props.items;
+  });
   const pane = currentPane();
   const insets = pageInsets(pane);
   // Over a fold the list and the detail take a side each, however wide the
@@ -183,9 +211,14 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
   claimTitle(column, () => props.title);
   // One column shows the item's page over the list: Android's back closes
   // it, as the arrow in its title row does.
+  const leaveDetail = () => {
+    if (untracked(selected) === null) props.start?.onClose();
+    else select(null);
+  };
+  const covered = () => selected() !== null || props.start?.open === true;
   const backScope = closeOnBack(
-    () => scope.active() && !wide() && selected() !== null,
-    () => select(null),
+    () => scope.active() && !wide() && covered(),
+    leaveDetail,
   );
   const searchLabel = () =>
     props.search?.label ?? `${label('search')} ${props.title.toLowerCase()}`;
@@ -238,13 +271,14 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
         when={
           !props.loading &&
           props.loadingMore !== true &&
-          props.items.length === 0 &&
+          rows().length === 0 &&
           props.empty !== undefined
         }
         else={
           <List
-            items={props.items}
+            items={rows()}
             getKey={props.getKey}
+            group={props.group}
             loading={props.loading}
             onEndReached={props.onEndReached}
             loadingMore={props.loadingMore}
@@ -321,6 +355,17 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
     </Each>
   );
 
+  const start = () => (
+    <If when={selected() === null && props.start !== undefined}>
+      <Page
+        title={props.start?.title ?? ''}
+        scroll={props.detailScroll ?? true}
+      >
+        {untracked(() => props.start?.render())}
+      </Page>
+    </If>
+  );
+
   // Over a fold each side is a pane of its own, with no fold in it; side by
   // side without one, both follow the page's pane as before.
   const listPane = {
@@ -345,7 +390,7 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
         when={wide()}
         else={
           <If
-            when={selected() !== null}
+            when={covered()}
             else={
               <Page
                 title={props.title}
@@ -359,12 +404,13 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
             <PageNavContext.Provider
               value={{
                 canGoBack: () => true,
-                back: () => select(null),
+                back: leaveDetail,
                 backLabel: () => props.title,
               }}
             >
               <BackScopeContext.Provider value={backScope}>
                 {detail()}
+                {start()}
               </BackScopeContext.Provider>
             </PageNavContext.Provider>
           </If>
@@ -440,19 +486,27 @@ export function ListDetailPage<T>(props: ListDetailPageProps<T>): JSX.Element {
               style={folded() ? { marginLeft: folded()?.gutter } : undefined}
             >
               <PaneContext.Provider value={detailPane}>
+                {detail()}
                 <If
-                  when={selected() !== null}
+                  when={selected() === null && props.detailLoading === true}
                   else={
-                    <View class="flex-1 items-center justify-center">
-                      <EmptyState
-                        title={label('nothingSelected')}
-                        description={label('nothingSelectedDescription')}
-                        compact
-                      />
-                    </View>
+                    <If
+                      when={selected() === null && props.start === undefined}
+                      else={start()}
+                    >
+                      <View class="flex-1 items-center justify-center">
+                        <EmptyState
+                          title={label('nothingSelected')}
+                          description={label('nothingSelectedDescription')}
+                          compact
+                        />
+                      </View>
+                    </If>
                   }
                 >
-                  {detail()}
+                  <View class="flex-1 items-center justify-center">
+                    <Spinner size="lg" color="muted-foreground" />
+                  </View>
                 </If>
               </PaneContext.Provider>
             </View>

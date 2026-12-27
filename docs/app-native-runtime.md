@@ -825,20 +825,24 @@ generic feature; no App ever needs a shell build of its own.
   applies when a shell next starts the App's engine (an open while the App is
   not running, a reload, or a start after the shell stopped it), and an App
   already running keeps its grant until then. There is no pushed event, but
-  Hatch for Mac ends an App's [server](device-http.md) at once: it reads the
-  grant again when the instance says that Apps changed. A missing or malformed field is no grant; the open fails only when `GetApp`
+  an App's [server](device-http.md) does not outlast its grant: Hatch for Mac
+  reads the grant again when the instance says that Apps changed, the iOS app
+  every 50 seconds while there is a server. A missing or malformed field is no grant; the open fails only when `GetApp`
   itself fails.
 - **Offering.** Each shell has the set of capabilities it implements: the
   native iOS client offers `background-task`
-  ([background-tasks.md](background-tasks.md)), `media`
-  ([media.md](media.md)), `widget` and `live-activity`
-  on iOS 17 and later ([glance.md](glance.md#the-ios-client)), `actions` on
-  iOS 17.2 and later ([app-actions.md](app-actions.md#the-ios-client)), and `alarm` on
-  iOS 26 and later ([alarms.md](alarms.md#ios)); the native Android client offers
-  `background-task`, `widget` and `live-activity`
-  ([glance.md](glance.md#android)), `alarm` ([alarms.md](alarms.md)) and
-  `fullscreen` ([below](#full-screen)); Hatch for Mac offers `menu-bar`
-  ([glance.md](glance.md#the-macos-menu-bar)), `fullscreen` and `device-http`
+  ([background-tasks.md](background-tasks.md)), `health`
+  ([health.md](health.md)), `media` ([media.md](media.md)), `widget` and
+  `live-activity` on iOS 17 and later
+  ([glance.md](glance.md#the-ios-client)), `actions` on iOS 17.2 and later
+  ([app-actions.md](app-actions.md#the-ios-client)), `alarm` on
+  iOS 26 and later ([alarms.md](alarms.md#ios)), and `device-http`
+  ([device-http.md](device-http.md#on-ios)); the native Android client offers
+  `background-task`, `media` ([media.md](media.md#on-android)), `widget` and
+  `live-activity` ([glance.md](glance.md#android)), `alarm`
+  ([alarms.md](alarms.md)) and `fullscreen` ([below](#full-screen)); Hatch for
+  Mac offers `menu-bar` ([glance.md](glance.md#the-macos-menu-bar)),
+  `media` ([media.md](media.md#on-macos)), `fullscreen` and `device-http`
   ([device-http.md](device-http.md)); the other shells offer none yet.
   `hatch.native.supports` answers `capabilities` (offered and
   granted), `offered`, `granted` and `catalogVersion`; the web player offers
@@ -863,7 +867,8 @@ generic feature; no App ever needs a shell build of its own.
   to the device user of that account: signing out deletes it with the
   account's data, and after another account signs in the shell asks again.
   The consent scope is the capability's params (`media`: its `capture`
-  values); a wider scope asks again.
+  values; `health`: the types this client knows, as the question names no
+  other); a wider scope asks again.
   - `HostBridge` checks it before any handler of a sensitive capability; a
     handler names the methods that need none (`withoutConsent`). Without
     consent a call answers `not_consented`.
@@ -873,8 +878,12 @@ generic feature; no App ever needs a shell build of its own.
   - The user is asked only while the App itself is on screen. An App off
     screen (where it may run a background task) and a Desk widget's engine
     never ask: they may use what the user allowed before, and get
-    `not_in_front` otherwise. So does a call whose question went away
-    unanswered. An engine with no window holds no sensitive capability.
+    `not_in_front` otherwise, as does a call whose question went away
+    unanswered. A Desk widget has no `health` at all. An engine with no
+    window never asks either. It holds a
+    sensitive capability only where the grant and the user's consent on this
+    device exist already, and only for what it was started for: on a Mac to
+    start the App's [server](device-http.md#starting-again-with-hatch) again.
   - The App chooses the moment of the question and can draw over it, so an
     answer counts only once the question had the focus for a second without a
     break (`SteadyFocus`), counted anew each time something covered it; until
@@ -886,8 +895,9 @@ generic feature; no App ever needs a shell build of its own.
     it again knows of no end, and does not ask.
   - Every shell runs the cases of
     `mobile/native/fixtures/native-consent/gate.json`. The Android and
-    iOS clients ask for [alarms](alarms.md), Hatch for Mac for the
-    [server](device-http.md) an App has there. The user withdraws a consent
+    iOS clients ask for [alarms](alarms.md), the iOS client for
+    [health data](health.md), naming each type, and Hatch for Mac and the iOS
+    client for the [server](device-http.md) an App has there. The user withdraws a consent
     in Me, "App permissions"
     ([platform-ui-host.md](platform-ui-host.md), `consents.list`).
 

@@ -126,9 +126,32 @@ async function readNshPage(): Promise<string | null> {
   }
 }
 
-/** Whether React's page must hand the platform UI's screens over to it. */
-export async function isNshChosen(request: Request): Promise<boolean> {
-  return chosenWebUi(request) === 'nsh' && (await readNshPage()) !== null;
+/** What the page loads before any of its screens, as `nsh package` lists it. */
+function firstFiles(page: string): string[] {
+  const json =
+    /<script type="application\/json" id="nsh-app">([^]*?)<\/script>/;
+  const { wasm, code, runtime, host, chunks, entryChunks } = JSON.parse(
+    json.exec(page)?.[1] ?? '{}',
+  ) as {
+    [file in 'wasm' | 'code' | 'runtime' | 'host']?: string;
+  } & { chunks?: Record<string, string>; entryChunks?: string[] };
+  return [
+    wasm,
+    code,
+    runtime,
+    host,
+    ...(entryChunks ?? []).map((name) => chunks?.[name]),
+  ].filter((file) => file !== undefined);
+}
+
+/** When React's page must hand the platform UI's screens over to it, what
+ * that one loads first; else `null`. */
+export async function nshFilesIfChosen(
+  request: Request,
+): Promise<string[] | null> {
+  if (chosenWebUi(request) !== 'nsh') return null;
+  const page = await readNshPage();
+  return page === null ? null : firstFiles(page);
 }
 
 /** The answer to a page request that is not React's to give, or `null`. */
@@ -159,8 +182,9 @@ export async function answerWebUi(request: Request): Promise<Response | null> {
   });
 }
 
-/** One file, or files in a directory; no copy's own name, no hidden file. */
-const FILE = /^(?:[\w-][\w.-]*\/)?[\w-][\w.-]*$/;
+/** One file, or files in a directory; no copy's own name, no hidden file.
+ * `nsh` joins two parts' names with `~` where they share one. */
+const FILE = /^(?:[\w-][\w.-]*\/)?[\w-][\w.~-]*$/;
 
 /** `/api/platform-ui/<file>`: what the NSH page loads. Every name changes
  * with its content (the build checks it). */

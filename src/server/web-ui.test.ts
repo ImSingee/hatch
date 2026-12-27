@@ -10,7 +10,7 @@ import {
   it,
   vi,
 } from 'vitest';
-import { answerWebUi, isNshChosen, serveWebUiFile } from './web-ui';
+import { answerWebUi, nshFilesIfChosen, serveWebUiFile } from './web-ui';
 
 const env = vi.hoisted(() => ({ webUi: 'react' as 'react' | 'nsh' }));
 vi.mock('~/env', async (load) => ({
@@ -19,13 +19,24 @@ vi.mock('~/env', async (load) => ({
 }));
 
 const ORIGIN = 'https://hatch.test';
+const NSH = `<html>NSH<script type="application/json" id="nsh-app">${JSON.stringify(
+  {
+    wasm: '/f/nsh.wasm',
+    code: '/f/app.js',
+    runtime: '/f/nsh.js',
+    host: '/f/host.js',
+    chunks: { 'Desk.js': '/f/app.1.js', 'Button.js': '/f/app.2.js' },
+    entryChunks: ['Button.js'],
+  },
+)}</script></html>`;
 let dir: string;
 
 beforeAll(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), 'web-ui-'));
   await fs.mkdir(path.join(dir, 'web/files/facades'), { recursive: true });
-  await fs.writeFile(path.join(dir, 'web/index.html'), '<html>NSH</html>');
+  await fs.writeFile(path.join(dir, 'web/index.html'), NSH);
   await fs.writeFile(path.join(dir, 'web/files/facades/a.0123456789.js'), '1');
+  await fs.writeFile(path.join(dir, 'web/files/a~b.0123456789.wasm'), '2');
   await fs.writeFile(path.join(dir, 'secret.txt'), 'secret');
   vi.stubEnv('HATCH_PLATFORM_UI_DIR', dir);
 });
@@ -45,7 +56,6 @@ async function shown(address: string, headers?: Record<string, string>) {
   const answer = await ask(address, headers);
   return answer ? await answer.text() : 'as before';
 }
-const NSH = '<html>NSH</html>';
 const chose = (ui: string) => ({ cookie: `a=1; hatch_web_ui=${ui}; b=2` });
 
 describe('which web UI answers a page', () => {
@@ -56,6 +66,7 @@ describe('which web UI answers a page', () => {
     '/apps',
     '/app/notes',
     '/agent',
+    '/agent?prompt=hello&appId=a1',
     '/agent/0199-ab',
     '/notifications',
     '/notifications/log/0199-ab',
@@ -74,7 +85,6 @@ describe('which web UI answers a page', () => {
     '/app/notes/manage',
     '/app/notes/tasks',
     '/executions',
-    '/agent?prompt=hello',
     '/no-such-page',
     '/login',
     '/login?redirect=%2F',
@@ -83,6 +93,7 @@ describe('which web UI answers a page', () => {
     '/s/notes',
     '/app/notes/embed',
     '/app/notes/embed/',
+    `/agent?prompt=${'x'.repeat(4096)}`,
     '/api/theme/native',
     '/api/platform-ui/none.js',
     '/.well-known/webauthn',
@@ -158,24 +169,34 @@ describe('which web UI answers a page', () => {
 
   it('is React’s where the NSH UI is not built', async () => {
     env.webUi = 'nsh';
+    const settings = new Request(`${ORIGIN}/settings`);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     vi.stubEnv('HATCH_PLATFORM_UI_DIR', path.join(dir, 'none'));
     try {
       expect(await ask('/')).toBeNull();
-      expect(await isNshChosen(new Request(`${ORIGIN}/settings`))).toBe(false);
+      expect(await nshFilesIfChosen(settings)).toBeNull();
       expect(warn).toHaveBeenCalledTimes(1);
     } finally {
       vi.stubEnv('HATCH_PLATFORM_UI_DIR', dir);
       warn.mockRestore();
     }
-    expect(await isNshChosen(new Request(`${ORIGIN}/settings`))).toBe(true);
+    // Without the screens, which load as they are shown.
+    expect(await nshFilesIfChosen(settings)).toEqual([
+      '/f/nsh.wasm',
+      '/f/app.js',
+      '/f/nsh.js',
+      '/f/host.js',
+      '/f/app.2.js',
+    ]);
   });
 });
 
 it('serves only the files of the build', async () => {
-  const file = await serveWebUiFile('facades/a.0123456789.js', null);
-  expect(file.status).toBe(200);
-  expect(file.headers.get('cache-control')).toContain('immutable');
+  for (const name of ['facades/a.0123456789.js', 'a~b.0123456789.wasm']) {
+    const file = await serveWebUiFile(name, null);
+    expect(file.status).toBe(200);
+    expect(file.headers.get('cache-control')).toContain('immutable');
+  }
   for (const name of [
     '',
     'none.0123456789.js',

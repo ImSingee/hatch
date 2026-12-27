@@ -27,6 +27,7 @@ use super::device_http::check::Access;
 use super::device_http::{DeviceAnswer, Wish};
 use super::fullscreen::Entered;
 use crate::downloads::{Download, Stop};
+use crate::media;
 
 /// How long one `hatch.data.events` call waits before answering "none".
 pub const DATA_EVENTS_WAIT: Duration = Duration::from_secs(25);
@@ -82,7 +83,7 @@ pub struct AppScope {
     /// Whether it can also have the user share something.
     pub shares: bool,
     /// The native capabilities the host implements.
-    pub offered: &'static [&'static str],
+    pub offered: Vec<&'static str>,
 }
 
 /// An answer that never reached the network.
@@ -149,6 +150,9 @@ pub enum Planned {
     ActionDone { request_id: String, ok: bool },
     /// The App enters full screen, or leaves it.
     Fullscreen(bool),
+    /// The App plays sound or video, or asks what it plays
+    /// ([`media::CALLS`]).
+    Media { name: &'static str, args: Value },
     /// Files, links, the clipboard and sharing.
     Device(DeviceCall),
     /// The App's server on this device.
@@ -227,12 +231,12 @@ impl AppScope {
             widget: false,
             device: false,
             shares: false,
-            offered: &[],
+            offered: Vec::new(),
         })
     }
 
     /// The scope on a host that implements the capabilities `offered`.
-    pub fn offering(self, offered: &'static [&'static str]) -> Self {
+    pub fn offering(self, offered: Vec<&'static str>) -> Self {
         Self { offered, ..self }
     }
 
@@ -351,7 +355,7 @@ impl AppScope {
             }
             "hatch.native.supports" => Ok(Planned::Answer(catalog::supports(
                 &self.native_grants,
-                self.offered,
+                &self.offered,
                 match (self.device, self.shares) {
                     (false, _) => &[],
                     (true, true) => &DEVICE_FEATURES,
@@ -383,7 +387,16 @@ impl AppScope {
             _ if catalog::SERVER_CALLS.contains(&name) && self.has_server() => {
                 self.server(name, input)
             }
-            _ if name.starts_with(NATIVE_PREFIX) => Err(self.native(name)),
+            _ if name.starts_with(NATIVE_PREFIX) => {
+                let media = media::CALLS.into_iter().find(|call| *call == name);
+                match media.filter(|_| self.plays_media()) {
+                    Some(name) => Ok(Planned::Media {
+                        name,
+                        args: args.clone(),
+                    }),
+                    None => Err(self.native(name)),
+                }
+            }
             _ => Err(Refusal::new(
                 "unimplemented",
                 format!("{name} is not a host function."),
@@ -399,6 +412,11 @@ impl AppScope {
     /// Whether the App may be full screen here.
     pub fn fills_screen(&self) -> bool {
         self.has(catalog::FULLSCREEN)
+    }
+
+    /// Whether the App may play sound and video here.
+    pub fn plays_media(&self) -> bool {
+        self.has(media::CAPABILITY)
     }
 
     /// Whether the App may have a server on this device.
@@ -672,6 +690,8 @@ pub trait BridgeShell: Send + Sync {
     fn action_done(&self, request_id: &str, ok: bool) -> bool;
     /// The App asked to enter full screen, or to leave it.
     fn fullscreen(&self, enter: bool, reply: Box<dyn FnOnce(Entered) + Send>);
+    /// Call `name` of [`media::CALLS`].
+    fn media(&self, name: &'static str, args: Value, reply: Box<dyn FnOnce(Value) + Send>);
     /// Whether the user sees the App now.
     fn on_screen(&self) -> bool;
     /// Sends the App an event.
@@ -809,6 +829,7 @@ impl Bridge {
                     });
                 }),
             ),
+            Ok(Planned::Media { name, args }) => self.shell.media(name, args, reply),
             Ok(Planned::Device(call)) => self.device_call(call, reply),
             Ok(Planned::Server(call)) => self.shell.server(call, reply),
             Ok(Planned::Instance(request)) => {
@@ -1076,6 +1097,7 @@ mod tests {
                 false
             }
             fn fullscreen(&self, _: bool, _: Box<dyn FnOnce(Entered) + Send>) {}
+            fn media(&self, _: &'static str, _: Value, _: Box<dyn FnOnce(Value) + Send>) {}
             fn on_screen(&self) -> bool {
                 true
             }

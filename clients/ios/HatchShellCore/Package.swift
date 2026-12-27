@@ -25,9 +25,13 @@ let package = Package(
             name: "HatchGlanceStore",
             dependencies: [.product(name: "HatchGlance", package: "HatchGlance")]
         ),
+        // Reads the requests to an App's server; a release's files, unchanged.
+        .target(name: "CLLHTTP", exclude: ["LICENSE", "README.md", "checksums.txt"]),
         .target(
             name: "HatchShellCore",
-            dependencies: ["HatchGlanceStore", .product(name: "HatchAppCore", package: "HatchAppCore")]
+            dependencies: [
+                "CLLHTTP", "HatchGlanceStore", .product(name: "HatchAppCore", package: "HatchAppCore"),
+            ]
         ),
         .testTarget(name: "HatchShellCoreTests", dependencies: ["HatchShellCore", "HatchGlanceStore"]),
         // The Notification Service Extension's own source

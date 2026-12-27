@@ -40,7 +40,7 @@ import { ApplicationSection } from './Application';
 import { AppThemeSection } from './AppTheme';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
-import { RetryNote } from './notification-parts';
+import { RetryNote } from './RetryNote';
 
 /** An App's status in words. */
 export function appStatusText(status: string): string {

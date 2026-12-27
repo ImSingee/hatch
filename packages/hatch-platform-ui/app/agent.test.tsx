@@ -196,6 +196,97 @@ test('pages the chats, and marks them unread until opened', async () => {
   ).toBe(true);
 });
 
+/** Noon, `days` before today: no change of the clocks moves it to another
+ * day. */
+const daysAgo = (days: number) => {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() - days, 12);
+};
+
+test('lists the chats under the day they changed', async () => {
+  const days = [0, 0, 1, 3, 400];
+  const { network } = instance(
+    days.map((ago, index) => ({
+      id: `c${index}`,
+      title: `Chat ${index}`,
+      updatedAt: daysAgo(ago).toISOString(),
+    })),
+  );
+  const app = await open('./main.tsx', {
+    platform: 'ios',
+    width: 390,
+    height: 844,
+    network,
+    host: host(),
+  });
+  await app.waitFor('text:Chat 4');
+  const name = (date: Date, parts: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat('en-US', parts).format(date);
+  const wanted = [
+    'Today',
+    'Chat 0',
+    'Chat 1',
+    'Yesterday',
+    'Chat 2',
+    name(daysAgo(3), { weekday: 'long' }),
+    'Chat 3',
+    name(daysAgo(400), { month: 'long', day: 'numeric', year: 'numeric' }),
+    'Chat 4',
+  ];
+  expect(app.texts().filter((text) => wanted.includes(text))).toEqual(wanted);
+});
+
+test('searches the chats that are not listed yet too', async () => {
+  const { network } = instance(manyChats(175));
+  let refused = true;
+  const post = network?.[`POST ${ORIGIN}/*`] as (
+    request: StubRequest,
+  ) => StubResponse | Promise<StubResponse>;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: {
+      ...network,
+      [`POST ${ORIGIN}/*`]: (request: StubRequest) => {
+        const { cursor, limit } = JSON.parse(request.body ?? '{}');
+        // The last page.
+        return refused && Number(cursor) + Number(limit) >= 175
+          ? { status: 503, body: { code: 'unavailable' } }
+          : post(request);
+      },
+    },
+    host: linkHost(),
+  });
+  await app.press('text:Agent');
+  await app.waitFor('text:Chat 175');
+  await app.press('text:Chat 175');
+  await app.waitFor('text:Ask the Agent');
+  await app.type('label:Search chats', 'CHAT 7');
+  await app.waitFor('text:Chat 70');
+  // The last page does not come: what is there shows, and it can be asked
+  // for again.
+  await app.waitFor('text:Older chats could not be searched');
+  expect(app.shows('text:Chat 7')).toBe(false);
+  refused = false;
+  await app.press('text:Try again');
+  await app.waitFor('text:Chat 7');
+  expect(app.shows('text:Older chats could not be searched')).toBe(false);
+  // The open chat stays, though the search leaves it out.
+  expect(app.shows('text:Ask the Agent')).toBe(true);
+  // So does the search when a link (the browser's back too) goes to a chat
+  // it leaves out, or to the list.
+  await app.host.send('hatch.host.link.open', { path: '/agent/c174' });
+  await app.waitFor('text:Chat 174');
+  await app.host.send('hatch.host.link.open', { path: '/agent' });
+  await app.waitUntil(() => !app.shows('text:Chat 174'));
+  expect(app.value('label:Search chats')).toBe('CHAT 7');
+  await app.type('label:Search chats', '000');
+  await app.waitFor('text:No chat by that name');
+  await app.clear('label:Search chats');
+  await app.waitFor('text:Chat 174');
+});
+
 test('renames and deletes a chat from its menu, keeping the open chat', async () => {
   const chats = manyChats(3);
   const { network } = instance(chats);
@@ -547,6 +638,18 @@ function quietChat(): Chat {
   };
 }
 
+/** Sends the first message of a new chat. */
+async function startChat(app: App, message = 'Plan the beds.') {
+  await app.press('label:New chat');
+  await app.waitFor('text:What do you want to build?');
+  await app.type('label:Message', message);
+  await app.press('label:Send');
+}
+
+const started = (runId = 'r9'): StubResponse => ({
+  body: { runId, startedAt: at(9), userTurn: 0 },
+});
+
 const runStarts = (app: App) =>
   app
     .requests()
@@ -890,7 +993,7 @@ test('says a message is full of photos, not that the photo cannot go', async () 
 
 test('opens a chat it created even when the list read after it fails', async () => {
   const chats: Chat[] = [quietChat()];
-  const server = instance(chats);
+  const server = instance(chats, {}, () => started());
   const post = server.network?.[`POST ${ORIGIN}/*`] as (
     request: StubRequest,
   ) => StubResponse | Promise<StubResponse>;
@@ -920,7 +1023,7 @@ test('opens a chat it created even when the list read after it fails', async () 
     },
   });
   await app.waitFor('text:Seed swap');
-  await app.press('label:New chat');
+  await startChat(app);
   await app.waitFor('text:Ask the Agent');
   expect(app.shows('text:Untitled chat')).toBe(true);
 });
@@ -2317,7 +2420,7 @@ test('replies with a model picked for the chat, and starts new chats with it on 
     providerId: 'p2',
     modelId: 'f1',
   });
-  await app.press('label:New chat');
+  await startChat(app);
   await app.waitUntil(() => created.length === 1);
   expect(created[0]).toEqual({ providerId: 'p2', modelId: 'f1' });
 });
@@ -2675,6 +2778,44 @@ for (const failing of ['a later page', 'the list'])
     await app.waitUntil(() => sessionReads(app, 'c85') > 0);
   });
 
+test('looks no more for the chat of a link once the user writes a new one', async () => {
+  const { network } = instance(manyChats(120));
+  let down = true;
+  const list = `POST ${ORIGIN}/api/rpc/hatch.platform.v1.AgentService/ListSessions`;
+  const answer = network![`POST ${ORIGIN}/*`] as (
+    request: StubRequest,
+  ) => StubResponse;
+  const app = await open('./main.tsx', {
+    platform: 'macos',
+    width: 1100,
+    height: 760,
+    network: {
+      [list]: (request: StubRequest) =>
+        down && (request.body ?? '').includes('"cursor"')
+          ? { status: 503, body: { code: 'unavailable' }, delay: 1_000 }
+          : answer(request),
+      ...network,
+    },
+    host: linkHost(),
+    clock: {},
+  });
+  await app.waitFor('text:Agent');
+  await app.host.send('hatch.host.link.open', { path: '/agent/c85' });
+  await app.waitFor('label:Message');
+  // Looking again leaves the page to write in where it is.
+  const reads = listReads(app);
+  for (let step = 0; step < 24; step += 1) {
+    await app.clock?.runFor(500);
+    expect(app.shows('label:Message')).toBe(true);
+  }
+  expect(listReads(app)).toBeGreaterThan(reads + 1);
+  await app.type('label:Message', 'A habit tracker');
+  down = false;
+  await app.clock?.runFor(30_000);
+  expect(app.value('label:Message')).toBe('A habit tracker');
+  expect(sessionReads(app, 'c85')).toBe(0);
+});
+
 test('looks no more for a chat once the whole list was read without it', async () => {
   const chats = manyChats(40);
   const { network } = instance(chats);
@@ -2727,14 +2868,14 @@ test('leaves the list showing for a link to a chat on no page', async () => {
   await app.waitFor('text:Chat 120');
   await app.press('text:Chat 120');
   await app.waitUntil(() => sessionReads(app, 'c120') > 0);
-  await app.waitUntil(() => !app.shows('text:Nothing selected'));
+  await app.waitUntil(() => !app.shows('text:What do you want to build?'));
   await app.host.send('hatch.host.link.open', { path: '/agent/gone' });
   await app.waitUntil(() =>
     app
       .requests()
       .some((request) => (request.body ?? '').includes('"cursor":"90"')),
   );
-  await app.waitFor('text:Nothing selected');
+  await app.waitFor('text:What do you want to build?');
   const reads = listReads(app);
   await app.wait(1_000);
   // Every page read once (the first again), and nothing opened or read
@@ -2742,7 +2883,7 @@ test('leaves the list showing for a link to a chat on no page', async () => {
   expect(listReads(app)).toBe(reads);
   expect(sessionReads(app, 'gone')).toBe(0);
   expect(app.shows('text:Chat 120')).toBe(true);
-  expect(app.shows('text:Nothing selected')).toBe(true);
+  expect(app.shows('text:What do you want to build?')).toBe(true);
 });
 
 test("shows the Agent's list, with no chat open, for a link to the Agent", async () => {
@@ -2759,11 +2900,11 @@ test("shows the Agent's list, with no chat open, for a link to the Agent", async
   await app.waitFor('text:Chat 3');
   await app.press('text:Chat 3');
   await app.waitUntil(() => sessionReads(app, 'c3') > 0);
-  await app.waitUntil(() => !app.shows('text:Nothing selected'));
+  await app.waitUntil(() => !app.shows('text:What do you want to build?'));
   // Back on the Desk; the link takes the Agent to its own page.
   await app.press('label:Desk');
   await app.host.send('hatch.host.link.open', { path: '/agent' });
-  await app.waitFor('text:Nothing selected');
+  await app.waitFor('text:What do you want to build?');
   expect(app.shows('text:Chat 3')).toBe(true);
 });
 
@@ -2830,7 +2971,7 @@ test("opens a newer link's chat though an older link's search ends first", async
   expect(sessionReads(app, 'c9')).toBe(0);
   await app.clock?.runFor(1_000);
   await app.waitUntil(() => sessionReads(app, 'c9') > 0);
-  expect(app.shows('text:Nothing selected')).toBe(false);
+  expect(app.shows('text:What do you want to build?')).toBe(false);
 });
 
 test('keeps the chat the user picks while a link still looks for its own', async () => {
@@ -2870,13 +3011,13 @@ test('keeps the chat the user picks while a link still looks for its own', async
   await app.clock?.runFor(1_000);
   await app.clock?.runFor(100);
   expect(listReads(app)).toBe(reads + 1);
-  expect(app.shows('text:Nothing selected')).toBe(false);
+  expect(app.shows('text:What do you want to build?')).toBe(false);
   expect(sessionReads(app, 'gone')).toBe(0);
 });
 
 test('keeps a chat the user starts while a link still looks for its own', async () => {
   const chats = manyChats(60);
-  const { network } = instance(chats);
+  const { network } = instance(chats, {}, () => started());
   const post = network[`POST ${ORIGIN}/*`] as (
     request: StubRequest,
   ) => StubResponse;
@@ -2911,7 +3052,7 @@ test('keeps a chat the user starts while a link still looks for its own', async 
   // That page is still out when the user starts a chat: the clock stands
   // still until the test moves it past the page.
   app.clock?.pause();
-  await app.press('label:New chat');
+  await startChat(app);
   await app.waitFor('text:Ask the Agent');
   // The page comes; the search, ended, reads no further: the new chat
   // stays open.
@@ -2920,7 +3061,7 @@ test('keeps a chat the user starts while a link still looks for its own', async 
   await app.clock?.runFor(100);
   expect(listReads(app)).toBe(reads);
   expect(app.shows('text:Ask the Agent')).toBe(true);
-  expect(app.shows('text:Nothing selected')).toBe(false);
+  expect(app.shows('text:What do you want to build?')).toBe(false);
 });
 
 test('queues a message sent while a retry is starting', async () => {
@@ -4019,39 +4160,589 @@ test('shows the picture sent with a message, and opens an App the chat built', a
   await app.waitFor('text:Watering plan is not deployed yet');
 });
 
-test('starts a chat with the Agent from the Apps', async () => {
+/** An instance that makes chats: `made`, and what each started run holds. */
+function makesChats(
+  answers: StubResponse[],
+  routes: Parameters<typeof chatServer>[2] = {},
+  /** What storing a file answers first. */
+  puts: StubResponse[] = [],
+) {
   const chats: Chat[] = [quietChat()];
-  let refuse = true;
-  const server = instance(chats);
+  const made: string[] = [];
+  /** The chat each file went to. */
+  const stored = new Map<string, string>();
+  const server = instance(
+    chats,
+    {},
+    () => answers.shift() ?? started(`r${made.length}`),
+  );
   const post = server.network?.[`POST ${ORIGIN}/*`] as (
     request: StubRequest,
   ) => StubResponse | Promise<StubResponse>;
-  const app = await open('./main.tsx', {
-    platform: 'macos',
-    width: 1100,
-    height: 760,
-    host: host(),
+  return {
+    chats,
+    made,
     network: {
       ...server.network,
       [`POST ${ORIGIN}/*`]: (request: StubRequest) => {
+        const route = routes[`POST ${request.url.slice(ORIGIN.length)}`];
+        if (route) return route(JSON.parse(request.body || '{}'));
         if (!request.url.endsWith('/CreateSession')) return post(request);
-        if (refuse) return { delay: 300, status: 503, body: {} };
-        chats.unshift({ id: 'c2', title: '', updatedAt: at(9), messages: [] });
-        return { body: { id: 'c2' } };
+        const id = `n${made.length + 1}`;
+        made.push(id);
+        chats.unshift({ id, title: '', updatedAt: at(9), messages: [] });
+        return { body: { id } };
+      },
+      [`PUT ${ORIGIN}/*`]: (request: StubRequest) => {
+        const [session, , id] = request.url.split('/').slice(-3);
+        const answer = puts.shift();
+        if (answer) return answer;
+        // One upload belongs to one chat.
+        if ((stored.get(id) ?? session) !== session)
+          return { status: 409, body: { error: 'Already in use.' } };
+        stored.set(id, session);
+        return {
+          body: {
+            attachment: { id, name: 'beds.csv', mimeType: 'text/csv', size: 3 },
+          },
+        };
       },
     },
+  };
+}
+
+const desktop = { platform: 'macos', width: 1100, height: 760 } as const;
+
+test('makes a new chat with its first message, and once', async () => {
+  const server = makesChats([
+    { status: 503, body: { code: 'unavailable' } },
+    { status: 503, body: { code: 'unavailable' } },
+  ]);
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+  });
+  // Beside the list, where no chat is open.
+  await app.waitFor('text:What do you want to build?');
+  await app.press('text:A daily habit tracker');
+  expect(app.value('label:Message')).toBe('A daily habit tracker');
+  await openChat(app);
+  await app.waitFor('text:Swapped.');
+  await app.press('label:New chat');
+  // What was written waits; a chat that is only looked at is not made.
+  await app.waitUntil(
+    () => app.value('label:Message') === 'A daily habit tracker',
+  );
+  expect(server.made).toEqual([]);
+
+  // Nobody knows whether it arrived: it goes again, as the same message.
+  await app.press('label:Send');
+  await app.waitFor('text:Could not start a chat');
+  expect(app.value('label:Message')).toBe('A daily habit tracker');
+  await app.press('label:Send');
+  await app.waitFor('text:Ask the Agent');
+  expect(server.made).toEqual(['n1']);
+  const sends = runStarts(app);
+  expect(sends).toHaveLength(3);
+  expect(new Set(sends.map((send) => send.clientMessageId)).size).toBe(1);
+  expect(sends[2]).toMatchObject({
+    sessionId: 'n1',
+    content: [{ type: 'text', text: 'A daily habit tracker' }],
+  });
+  // The next one starts empty.
+  await app.press('label:New chat');
+  await app.waitUntil(() => app.value('label:Message') === '');
+});
+
+test('makes another chat once the one of a failed start is opened', async () => {
+  const server = makesChats([
+    { status: 503, body: { code: 'unavailable' } },
+    { status: 503, body: { code: 'unavailable' } },
+  ]);
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+    clock: {},
+  });
+  await startChat(app);
+  await app.waitFor('text:Could not start a chat');
+  await app.clock?.runFor(10_000);
+  await app.waitFor('text:Untitled chat');
+  // The user made it, and it says nothing yet.
+  expect(unreadCount(app)).toBe(0);
+  await app.press('text:Untitled chat');
+  await app.waitFor('text:Ask the Agent');
+  await app.press('label:New chat');
+  await app.waitFor('text:What do you want to build?');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 3);
+  expect(server.made).toEqual(['n1', 'n2']);
+  expect(runStarts(app)[2]).toMatchObject({ sessionId: 'n2' });
+});
+
+test('stores the files of a new chat once it is made', async () => {
+  const server = makesChats([]);
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+  });
+  await app.press('label:New chat');
+  app.onPick(() => [
+    { name: 'beds.csv', type: 'text/csv', data: new Uint8Array([97, 44, 98]) },
+  ]);
+  await app.press('label:Attach');
+  await app.press('text:Files');
+  await app.waitFor('text:beds.csv');
+  await app.type('label:Message', 'Plan these.');
+  expect(server.made).toEqual([]);
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  const uploads = app
+    .requests()
+    .filter((request) => request.method === 'PUT')
+    .map((request) => request.url);
+  expect(uploads).toHaveLength(1);
+  expect(uploads[0]).toContain('/api/agent/sessions/n1/attachments/');
+  expect(runStarts(app)[0]).toMatchObject({
+    sessionId: 'n1',
+    attachmentIds: [uploads[0].split('/').at(-1)],
+  });
+});
+
+test('stores the files of a failed start again for the next chat', async () => {
+  const lost = { status: 503, body: { code: 'unavailable' } };
+  const server = makesChats([lost, lost]);
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+    clock: {},
+  });
+  await app.waitFor('text:What do you want to build?');
+  app.onPick(() => [
+    { name: 'beds.csv', type: 'text/csv', data: new Uint8Array([97, 44, 98]) },
+  ]);
+  await app.press('label:Attach');
+  await app.press('text:Files');
+  await app.waitFor('text:beds.csv');
+  await app.type('label:Message', 'Plan these.');
+  await app.press('label:Send');
+  await app.waitFor('text:Could not start a chat');
+  await app.clock?.runFor(10_000);
+  // Opened, the chat it made is a page of its own.
+  await app.waitFor('text:Untitled chat');
+  await app.press('text:Untitled chat');
+  await app.waitFor('text:Ask the Agent');
+  await app.press('label:New chat');
+  await app.waitFor('text:beds.csv');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 3);
+  const uploads = app
+    .requests()
+    .filter((request) => request.method === 'PUT')
+    .map((request) => request.url.split('/'));
+  expect(uploads.map((url) => url.at(-3))).toEqual(['n1', 'n2']);
+  expect(runStarts(app)[2]).toMatchObject({
+    sessionId: 'n2',
+    attachmentIds: [uploads[1].at(-1)],
+  });
+});
+
+test('leaves a file picked while a new chat is made to the next one', async () => {
+  const server = makesChats([], {
+    'POST /api/rpc/hatch.platform.v1.AgentService/CreateSession': () => {
+      server.made.push('n1');
+      server.chats.unshift({ id: 'n1', title: '', updatedAt: at(9) });
+      return { body: { id: 'n1' }, delay: 1_000 };
+    },
+  });
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+    clock: {},
+  });
+  await app.waitFor('text:Seed swap');
+  app.clock?.pause();
+  await startChat(app);
+  await app.waitUntil(() => server.made.length === 1);
+  app.onPick(() => [
+    { name: 'beds.csv', type: 'text/csv', data: new Uint8Array([97, 44, 98]) },
+  ]);
+  await app.press('label:Attach');
+  await app.press('text:Files');
+  await app.waitFor('text:beds.csv');
+  await app.clock?.runFor(1_000);
+  await app.waitUntil(() => runStarts(app).length === 1);
+  expect(runStarts(app)[0].attachmentIds).toEqual([]);
+  await app.clock?.runFor(100);
+  await app.press('label:New chat');
+  await app.waitFor('text:beds.csv');
+});
+
+test('marks a first message that went after all as unread once it is answered', async () => {
+  const lost = { status: 503, body: { code: 'unavailable' } };
+  const server = makesChats([lost, lost]);
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+    clock: {},
+  });
+  await startChat(app);
+  await app.waitFor('text:Could not start a chat');
+  await app.clock?.runFor(10_000);
+  await app.waitFor('text:Untitled chat');
+  expect(unreadCount(app)).toBe(0);
+  server.chats[0].messages = quietChat().messages;
+  server.chats[0].updatedAt = at(12);
+  await app.clock?.runFor(10_000);
+  await app.waitUntil(() => unreadCount(app) === 1);
+});
+
+const pickBeds = async (app: App) => {
+  app.onPick(() => [
+    { name: 'beds.csv', type: 'text/csv', data: new Uint8Array([97, 44, 98]) },
+  ]);
+  await app.press('label:Attach');
+  await app.press('text:Files');
+  await app.waitFor('text:beds.csv');
+};
+const storedIn = (app: App) =>
+  app
+    .requests()
+    .filter((request) => request.method === 'PUT')
+    .map((request) => request.url.split('/').at(-3));
+
+test('sends a file again that could not be stored with a first message', async () => {
+  const server = makesChats([], {}, [
+    { status: 503, body: { error: 'Unavailable.' } },
+  ]);
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+  });
+  await app.waitFor('text:What do you want to build?');
+  await pickBeds(app);
+  await app.type('label:Message', 'Plan these.');
+  await app.press('label:Send');
+  await app.waitFor('text:Could not start a chat');
+  expect(runStarts(app)).toEqual([]);
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  expect(storedIn(app)).toEqual(['n1', 'n1']);
+  expect(runStarts(app)[0]).toMatchObject({ sessionId: 'n1' });
+  expect(runStarts(app)[0].attachmentIds).toHaveLength(1);
+});
+
+test('makes another chat when the one of a failed start was deleted', async () => {
+  const gone = { status: 404, body: { error: 'Not found.' } };
+  const unavailable = { status: 503, body: { error: 'Unavailable.' } };
+  const server = makesChats([], {}, [unavailable, gone]);
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+  });
+  await app.waitFor('text:What do you want to build?');
+  await pickBeds(app);
+  await app.type('label:Message', 'Plan these.');
+  await app.press('label:Send');
+  await app.waitFor('text:Could not start a chat');
+  await app.press('label:Send');
+  await app.waitUntil(() => storedIn(app).length === 2);
+  await app.waitFor('text:Could not start a chat');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  expect(storedIn(app)).toEqual(['n1', 'n1', 'n2']);
+  expect(runStarts(app)[0]).toMatchObject({ sessionId: 'n2' });
+});
+
+test('leaves a chat to the user who opened it while its first message failed', async () => {
+  const server = makesChats([], {}, [
+    { status: 503, body: { error: 'Unavailable.' }, delay: 15_000 },
+  ]);
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+    clock: {},
+  });
+  await app.waitFor('text:What do you want to build?');
+  await pickBeds(app);
+  await app.type('label:Message', 'Plan these.');
+  await app.press('label:Send');
+  await app.waitUntil(() => storedIn(app).length === 1);
+  await app.clock?.runFor(10_000);
+  await app.press('text:Untitled chat');
+  await app.waitFor('text:Ask the Agent');
+  await app.clock?.runFor(10_000);
+  await app.press('label:New chat');
+  await app.waitFor('text:Could not start a chat');
+  expect(app.value('label:Message')).toBe('Plan these.');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  expect(runStarts(app)[0]).toMatchObject({ sessionId: 'n2' });
+});
+
+test('opens a new chat after the one open before was deleted elsewhere', async () => {
+  const server = makesChats([]);
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+    clock: {},
   });
   await openChat(app);
+  await app.waitFor('text:Swapped.');
+  server.chats.splice(0);
+  await app.clock?.runFor(10_000);
+  await app.waitFor('text:What do you want to build?');
+  await app.type('label:Message', 'A habit tracker');
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  await app.waitUntil(() => !app.shows('text:What do you want to build?'));
+});
+
+test('goes on sending a new chat the user left, and does not call them back', async () => {
+  const server = makesChats([{ ...started(), delay: 1_000 }]);
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+    clock: {},
+  });
+  await app.waitFor('text:Seed swap');
+  app.clock?.pause();
+  await startChat(app);
+  await app.waitUntil(() => runStarts(app).length === 1);
+  await openChat(app);
+  await app.clock?.runFor(1_000);
+  await app.clock?.runFor(100);
+  await app.waitFor('text:Swapped.');
+  await app.press('label:New chat');
+  await app.waitUntil(() => app.value('label:Message') === '');
+});
+
+test('fills a new chat with what a link asks for, and sends nothing', async () => {
+  const server = makesChats([], { [LIST_APPS]: () => ({ body: APPS }) });
+  const app = await open('./main.tsx', {
+    platform: 'android',
+    width: 390,
+    height: 844,
+    host: linkHost(),
+    network: server.network,
+  });
+  await app.waitFor('text:Agent');
+  await app.host.send('hatch.host.link.open', {
+    path: '/agent?prompt=Water+the%20beds%20%26+rest&appId=app2',
+  });
+  await app.waitUntil(
+    () => app.value('label:Message') === '@Watering plan Water the beds & rest',
+  );
+  expect(server.made).toEqual([]);
+  // The page covers the list: Android's back leads there.
+  expect(app.shows('text:Seed swap')).toBe(false);
+  await app.back();
+  await app.waitFor('text:Seed swap');
+  await app.press('label:New chat');
   await app.waitFor('label:Message');
-  await app.press('label:Apps');
-  await app.press('label:New App');
-  // Never over the chat that was open: what is typed would go there.
-  await app.waitUntil(() => !app.shows('label:Message'));
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  expect(runStarts(app)[0]).toMatchObject({
+    content: [
+      { type: 'app', id: 'app2', name: 'Watering plan', slug: 'watering' },
+      { type: 'text', text: ' Water the beds & rest' },
+    ],
+  });
+  // An App the instance does not list is left out.
+  await app.host.send('hatch.host.link.open', {
+    path: '/agent?appId=gone&prompt=Add%20a%20chart',
+  });
+  await app.waitUntil(() => app.value('label:Message') === 'Add a chart');
+});
+
+test('keeps what the user wrote when a link asks for a new chat', async () => {
+  const lost = { status: 503, body: { code: 'unavailable' }, delay: 1_000 };
+  const server = makesChats([lost, lost], {
+    [LIST_APPS]: () => ({ body: APPS }),
+  });
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: linkHost(),
+    network: server.network,
+    clock: {},
+  });
+  await app.waitFor('text:Agent');
+  const follow = async (path: string) => {
+    await app.host.send('hatch.host.link.open', { path });
+    await app.waitFor('label:Message');
+    await app.clock?.runFor(100);
+  };
+  const message = () => app.value('label:Message');
+  await follow('/agent?prompt=Add%20a%20chart');
+  // Nobody wrote it: the next link has its own.
+  await follow('/agent?appId=app2');
+  await app.waitUntil(() => message() === '@Watering plan ');
+  await app.type('label:Message', 'Water it daily');
+  const written = '@Watering plan Water it daily';
+  for (const query of ['appId=app2', 'appId=gone', 'prompt=Add%20a%20chart']) {
+    await follow(`/agent?${query}`);
+    expect(message()).toBe(written);
+  }
+  await app.press('label:Send');
+  await app.waitUntil(() => runStarts(app).length === 1);
+  await follow('/agent?prompt=Add%20a%20chart');
+  await app.clock?.runFor(5_000);
   await app.waitFor('text:Could not start a chat');
+  expect(message()).toBe(written);
+});
+
+test('starts a new chat from a link in a chat', async () => {
+  const server = makesChats([], { [LIST_APPS]: () => ({ body: APPS }) });
+  server.chats[0].messages = [
+    {
+      role: 'assistant',
+      content: [
+        {
+          type: 'text',
+          text: 'Or [start over](/agent?appId=app2&prompt=Again).',
+        },
+      ],
+    },
+  ];
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: linkHost(),
+    network: server.network,
+  });
+  await app.press('text:Agent');
+  await openChat(app);
+  await app.press('text:start over');
+  await app.waitUntil(
+    () =>
+      app.shows('label:Message') &&
+      app.value('label:Message') === '@Watering plan Again',
+  );
+  expect(
+    app.host.calls().filter((call) => call.name === 'hatch.host.url.open'),
+  ).toEqual([]);
+});
+
+test('sends the user to Settings while the instance has no model', async () => {
+  const server = makesChats([], {
+    'POST /api/rpc/hatch.platform.v1.AgentService/GetModelCatalog': () => ({
+      body: { providers: [] },
+    }),
+  });
+  const { handlers, params } = host();
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: {
+      handlers: { ...handlers, 'hatch.host.url.open': { opened: true } },
+      params,
+    },
+    network: server.network,
+  });
+  await app.waitFor('text:Connect an AI provider to start');
   expect(app.shows('label:Message')).toBe(false);
-  refuse = false;
+  await app.press('label:Open Settings');
+  await app.waitUntil(() =>
+    app.host
+      .calls()
+      .some(
+        (call) =>
+          call.name === 'hatch.host.url.open' &&
+          JSON.stringify(call.data).includes('/settings/providers'),
+      ),
+  );
+});
+
+test('starts a chat once the page of Settings gave the instance a model', async () => {
+  let catalog: object = { providers: [] };
+  const server = makesChats([], {
+    'POST /api/rpc/hatch.platform.v1.AgentService/GetModelCatalog': () => ({
+      body: catalog,
+    }),
+  });
+  const { handlers, params } = host();
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: {
+      handlers: {
+        ...handlers,
+        'hatch.host.hello': {
+          contract: { min: 1, max: 1 },
+          host: { name: 'Test host', version: '1.7.0', platform: 'macos' },
+          capabilities: [
+            'url.open',
+            'apps.open',
+            'apps.close',
+            'apps.attach',
+            'pages',
+          ],
+        },
+        'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+        'hatch.host.apps.attach': { attached: true },
+        'hatch.host.apps.close': {},
+      },
+      params,
+    },
+    network: server.network,
+  });
+  await app.waitFor('text:Connect an AI provider to start');
+  await app.press('label:Open Settings');
+  await app.waitUntil(() =>
+    app.host.calls().some((call) => call.name === 'hatch.host.apps.attach'),
+  );
+  catalog = {
+    providers: [{ id: 'p1', models: [{ modelId: 'm1' }] }],
+    defaultModel: { providerId: 'p1', modelId: 'm1' },
+  };
+  await app.press('label:Back');
+  await app.waitFor('label:Message');
+  expect(app.shows('text:Connect an AI provider to start')).toBe(false);
+});
+
+test('starts a chat once a model was added elsewhere', async () => {
+  let catalog: object = { providers: [] };
+  const server = makesChats([], {
+    'POST /api/rpc/hatch.platform.v1.AgentService/GetModelCatalog': () => ({
+      body: catalog,
+    }),
+  });
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+    clock: {},
+  });
+  await app.waitFor('text:Connect an AI provider to start');
+  catalog = {
+    providers: [{ id: 'p1', models: [{ modelId: 'm1' }] }],
+    defaultModel: { providerId: 'p1', modelId: 'm1' },
+  };
+  await app.clock?.runFor(10_000);
+  await app.waitFor('label:Message');
+});
+
+test('starts a chat with the Agent from the Apps', async () => {
+  const server = makesChats([]);
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: host(),
+    network: server.network,
+  });
+  await openChat(app);
+  await app.waitFor('text:Swapped.');
   await app.press('label:Apps');
   await app.press('label:New App');
-  await app.waitFor('text:Ask the Agent');
-  expect(chats).toHaveLength(2);
+  // Never in the chat that was open: what is typed would go there.
+  await app.waitFor('text:What do you want to build?');
+  expect(app.shows('text:Swapped.')).toBe(false);
+  expect(server.made).toEqual([]);
 });

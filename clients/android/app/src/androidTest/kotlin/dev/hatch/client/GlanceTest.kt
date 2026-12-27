@@ -173,6 +173,7 @@ class GlanceTest {
                         NativeConsentStore(File(app.cacheDir, "glance-open")),
                         { emptyMap() },
                         { open -> BackgroundTaskCalls(shell.tasks.host, shell.scope, DeviceAccount(ORIGIN, "nobody"), "test", open) },
+                        shell.media,
                     )
                 val transport =
                     object : HttpTransport {

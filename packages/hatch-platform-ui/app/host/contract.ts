@@ -17,7 +17,7 @@ import {
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 25;
+export const HOST_CONTRACT_MINOR = 26;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -215,7 +215,8 @@ export type HostCapability =
   | 'consents'
   /** 1.23: Apps can have an HTTP server on this device
    * (`docs/device-http.md`): the host says which do (`servers.changed`)
-   * and ends one (`servers.stop`). */
+   * and ends one (`servers.stop`). 1.24: also of an App the UI did not
+   * open, which the host started again with itself. */
   | 'servers'
   /** This engine is the instance picker: the host started the
    * built-in copy, signed out, to manage instances and sign in. It answers
@@ -500,6 +501,8 @@ export type ServersStopRequest = { sessionId: string };
 /** An App session with a server on this device. */
 export type HostServer = {
   sessionId: string;
+  /** Whose session it is; `null` from a host older than 1.24. */
+  appId: string | null;
   /** Others can reach it now. */
   reachable: boolean;
   /**
@@ -682,6 +685,9 @@ export type HostConsent = {
   /** The capability's id (`alarm`); a later host may name one this UI does
    * not know. */
   capability: string;
+  /** What of it they allowed: the capability's params and their values (the
+   * types of `health`, say). Absent: the host does not say. */
+  params?: Record<string, string[]>;
   /** When they last allowed it, ISO 8601; `null` when the host cannot
    * tell. */
   at: string | null;
@@ -1109,9 +1115,10 @@ export function readServersChanged(value: unknown): ServersChangedEvent | null {
       typeof entry.reachable !== 'boolean'
     )
       return null;
-    const { sessionId, reachable, reason } = entry;
+    const { sessionId, appId, reachable, reason } = entry;
     servers.push({
       sessionId,
+      appId: text(appId, 200) ? appId : null,
       reachable,
       reason: typeof reason === 'string' ? reason : null,
     });
@@ -1467,6 +1474,23 @@ export function readLicensesShow(value: unknown): LicensesShowResponse {
 /** The most consents the UI reads. */
 const MAX_CONSENTS = 2000;
 
+/** What a consent covers; anything malformed is not said. */
+function readConsentParams(
+  value: unknown,
+): Record<string, string[]> | undefined {
+  if (!record(value)) return undefined;
+  const entries = Object.entries(value);
+  return entries.length <= 16 &&
+    entries.every(
+      ([, values]) =>
+        Array.isArray(values) &&
+        values.length <= 200 &&
+        values.every((item) => text(item, 200)),
+    )
+    ? (Object.fromEntries(entries) as Record<string, string[]>)
+    : undefined;
+}
+
 /** Reads `consents.list`'s answer. */
 export function readConsentsList(value: unknown): HostConsent[] {
   if (
@@ -1483,9 +1507,11 @@ export function readConsentsList(value: unknown): HostConsent[] {
     )
       throw invalid('consents.list answer');
     const { appId, capability, at } = entry;
+    const params = readConsentParams(entry.params);
     return {
       appId,
       capability,
+      ...(params ? { params } : {}),
       at: text(at, 64) && !Number.isNaN(Date.parse(at)) ? at : null,
     };
   });

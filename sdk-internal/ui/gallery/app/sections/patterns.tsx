@@ -1,4 +1,5 @@
 import {
+  Button,
   Card,
   DashboardPage,
   FormPage,
@@ -45,18 +46,18 @@ const PLANTS: Plant[] = [
     note: 'Pinch out side shoots weekly.',
   },
   {
-    id: 'p2',
-    name: 'Sweet basil',
-    bed: 'Patio pots',
-    sown: '20 April',
-    note: 'Keep out of cold wind.',
-  },
-  {
     id: 'p3',
     name: 'Runner beans',
     bed: 'North bed',
     sown: '2 May',
     note: 'Tie in to the canes.',
+  },
+  {
+    id: 'p2',
+    name: 'Sweet basil',
+    bed: 'Patio pots',
+    sown: '20 April',
+    note: 'Keep out of cold wind.',
   },
   {
     id: 'p4',
@@ -143,23 +144,39 @@ function Dashboard() {
 
 function Records() {
   const query = signal('');
-  const shown = () =>
-    PLANTS.filter((plant) =>
-      plant.name.toLowerCase().includes(query().toLowerCase()),
-    );
+  const adding = signal(false);
+  const name = signal('');
   return (
     <ListDetailPage
       title="Plants"
-      items={shown()}
+      actions={<Button label="Add plant" onPress={() => adding.set(true)} />}
+      start={{
+        title: 'Add a plant',
+        open: adding(),
+        onClose: () => adding.set(false),
+        render: () => (
+          <Card title="What are you planting?">
+            <TextField
+              label="Name"
+              value={name()}
+              onChange={(value) => name.set(value)}
+            />
+          </Card>
+        ),
+      }}
+      items={PLANTS}
       getKey={(plant) => plant.id}
+      group={(plant) => plant.bed}
       search={{
         value: query(),
         onChange: query.set,
         placeholder: 'Search plants',
+        matches: (plant) =>
+          plant.name.toLowerCase().includes(query().toLowerCase()),
       }}
       renderItem={(plant) => ({
         title: plant.name,
-        description: `${plant.bed} · sown ${plant.sown}`,
+        description: `Sown ${plant.sown}`,
         icon: IconLeaf,
       })}
       detailTitle={(plant) => plant.name}

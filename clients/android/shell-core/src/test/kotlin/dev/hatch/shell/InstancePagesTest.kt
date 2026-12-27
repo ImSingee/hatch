@@ -38,8 +38,12 @@ class InstancePagesTest {
                 }
             assertEquals(entry["place"], name, address)
             assertEquals(entry["link"], link, address)
-            // The app opens the link: the platform UI has its screen.
-            if (link != null) assertTrue(HatchLinks.hasScreen(HatchLinks.parse(link)!!.path), link)
+            // The app opens the link, with all it asks for: the platform UI has its screen.
+            if (link != null) {
+                val path = HatchLinks.parse(link)!!.path
+                assertTrue(HatchLinks.hasScreen(path), link)
+                assertEquals("/" + link.removePrefix("hatch:"), path)
+            }
         }
         for (vector in json["paths"] as List<*>) {
             val entry = vector as Map<*, *>

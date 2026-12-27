@@ -24,6 +24,7 @@ validators are in `app/host/contract.ts`; keep the two in step.
 | Path                        | What it is                                                                                                                                                                      |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `app/main.tsx`              | The built-in bundle: connects to the native host over `hatch.host.*` (`app/host/bridge.ts`).                                                                                    |
+| `app/web.tsx`               | The same in a page of the instance, with each screen loaded when it is first shown (`docs/web-ui.md`).                                                                          |
 | `app/dev.tsx`               | The dev harness: the same screens with a mock host (`app/dev/`) that keeps instances and signs in to them as a host does.                                                       |
 | `app/host/`                 | The contract, the `HostApi` the screens use, the bridge and the attachment picker.                                                                                              |
 | `app/core/`                 | Instance access (Connect JSON, run routes, the event stream), chat state, the transcript, Apps and App sessions.                                                                |
@@ -162,7 +163,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 25** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 26** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -223,7 +224,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 25 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 26 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -533,14 +534,14 @@ refused: one with an escaped slash, backslash or percent sign (`%2f`, `%5c`,
 `%25`), or with a `.` or `..` segment written with an escape (`%2e%2e`). The
 browser and the routes read those each in their own way, and no page has one.
 
-| Place       | Addresses                                                                                                                                            | The view                                                               |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `page`      | any page not below: `/settings…`, `/executions`, `/app/<slug>/manage…`, `/app/<slug>/tasks…`, `/agent?prompt=` or `?appId=`                          | shows it, in place, a link to a new window too                         |
-| `screen`    | what the UI shows itself: `/`, `/dashboard…`, `/apps`, `/app/<slug>` and its `/embed`, `/agent`, `/agent/<id>`, `/notifications…`                    | leaves it as a `hatch:` link (`link.open`), and the UI closes the page |
-| `signIn`    | `/login`                                                                                                                                             | its session ended: `apps.closed` with `closed`                         |
-| `download`  | `/api/app/<id>/download`, `/api/agent/attachments/<id>`                                                                                              | saves it, as a web App's                                               |
-| `refused`   | `/api`, `/cli`, `/mobile`, every first segment that starts with `.` or `_`, an App's other paths, ids no route takes, an address that hides its path | stays where it was                                                     |
-| `elsewhere` | another origin                                                                                                                                       | opens the system browser when the user follows it                      |
+| Place       | Addresses                                                                                                                                                     | The view                                                               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `page`      | any page not below: `/settings…`, `/executions`, `/app/<slug>/manage…`, `/app/<slug>/tasks…`                                                                  | shows it, in place, a link to a new window too                         |
+| `screen`    | what the UI shows itself: `/`, `/dashboard…`, `/apps`, `/app/<slug>` and its `/embed`, `/agent` (with `prompt` and `appId`), `/agent/<id>`, `/notifications…` | leaves it as a `hatch:` link (`link.open`), and the UI closes the page |
+| `signIn`    | `/login`                                                                                                                                                      | its session ended: `apps.closed` with `closed`                         |
+| `download`  | `/api/app/<id>/download`, `/api/agent/attachments/<id>`                                                                                                       | saves it, as a web App's                                               |
+| `refused`   | `/api`, `/cli`, `/mobile`, every first segment that starts with `.` or `_`, an App's other paths, ids no route takes, an address that hides its path          | stays where it was                                                     |
+| `elsewhere` | another origin                                                                                                                                                | opens the system browser when the user follows it                      |
 
 - An App never runs in a page's view, not in a frame either
   (`/app/<slug>/embed/…`, and its web build's files under
@@ -552,8 +553,10 @@ browser and the routes read those each in their own way, and no page has one.
   slash and holds no backslash, white space or control character, and only
   one whose place is `page`.
 - Opening a page never changes anything: no page the rule allows acts on its
-  address alone (`/agent?prompt=` fills the message box and sends nothing).
-  A later page that would must be refused here.
+  address alone. A later page that would must be refused here.
+- The link of `/agent` keeps the address's `prompt` and `appId`, and nothing
+  else of its query: a link names another instance there (`instance`). Where
+  no link can carry them, as words that are too many, the place is `page`.
 - Storage is as a `web` App's: in a store of the view's own, cleared when
   the session ends.
 
@@ -1221,6 +1224,7 @@ The UI shows these pages, as the app of 0.1.7 does:
 | `/app/<slug>`, `/app/<slug>/embed`, with `#<route>`          | the App in Apps, at its route, as a pinned App opens: one that runs there is shown as it is; on a host without Apps, its page offers Open in browser; a slug the instance does not list says so |
 | `/app/<slug>/manage`                                         | the App's details                                                                                                                                                                               |
 | `/agent`                                                     | the Agent                                                                                                                                                                                       |
+| `/agent?prompt=<words>&appId=<App id>`                       | the page a new chat starts on, with that App mentioned and the words in its message, for the user to send; an App the instance does not list is left out                                        |
 | `/agent/<chat id>`                                           | that chat, read on through the list until it shows, then the first page again for a chat made since; the list alone if none has it, and a chat the user picks or starts meanwhile stays         |
 | `/more`                                                      | Me (the Mobile app's own page for it)                                                                                                                                                           |
 | `/notifications`                                             | Notifications                                                                                                                                                                                   |
@@ -1877,9 +1881,9 @@ the host asks for and keeps on the device
 ([app-native-runtime.md](app-native-runtime.md), "Device consent"). Me then
 has "App permissions", the list where the user takes one back; without the
 capability it has no such row. A host lists it once it offers Apps a
-sensitive capability: the Android host does, the iOS host on iOS 26 and
-later, and the desktop host on macOS, to a UI of minor 23 or later and not in
-the application of one App.
+sensitive capability: the Android host and the iOS host do, and the desktop
+host on macOS, to a UI of minor 23 or later and not in the application of one
+App.
 
 `consents.list` (request `null`) answers what the signed-in user of this
 engine's instance allowed on this device, and nothing of another account or
@@ -1889,11 +1893,16 @@ instance:
 {
   consents: Array<{
     appId: string;
-    capability: string; // `alarm`, `device-http`
+    capability: string; // `alarm`, `health`, `device-http`
+    params?: Record<string, string[]>; // what of it, since minor 26
     at: string | null; // when last allowed, ISO 8601
   }>;
 }
 ```
+
+`params` are those the consent covers, such as `read` and `write` of `health`
+with their types. A value the UI does not know shows by its id; a param it has
+no words for is left out. Without `params` the UI names the capability alone.
 
 The instance names the Apps (`ListApps`): one it does not list shows as
 "Unknown App", and a capability the UI does not know by its id. Both can be
@@ -1907,8 +1916,10 @@ the key to it), and answers.
 Withdrawing one that is gone answers `true`. `false`: the host could not write
 it, so the App may still use the capability, though what it kept is cleared;
 the UI says it failed and shows the list again. On a Mac the App may not use it
-again until Hatch restarts, unless the user allows it anew. The App may ask
-again the next time it needs it, also in the run that is open.
+again until Hatch restarts, unless the user allows it anew. For a server whose
+key could not be deleted a new yes does not count either, until the key is gone
+or Hatch restarts ([device-http.md](device-http.md)). The App may ask again the
+next time it needs it, also in the run that is open.
 
 There is no event: the UI reads the list each time its page comes on screen.
 
@@ -1927,6 +1938,7 @@ and be able to end it, so the UI marks them in the list of Apps and offers
 {
   servers: Array<{
     sessionId: string;
+    appId: string; // since 1.24
     reachable: boolean;
     reason: string | null; // why not, as in device-http.md
   }>;
@@ -1943,13 +1955,25 @@ and be able to end it, so the UI marks them in the list of Apps and offers
   the UI asks the user to open the App; `unconfirmed`, or a later one, for
   which it only says that the server is paused. One that only pauses while its App is off screen is not in it. The
   host sends it on every change; a new engine starts with none.
+- Since 1.24 an App may be in it that the UI did not open: the host started it
+  again with itself, for the server that was on
+  ([device-http.md](device-http.md#starting-again-with-hatch)). The UI takes
+  the session as the App's own, with `presentation` `embedded`: it shows it,
+  closes it (`apps.close`) and hears `apps.closed` as of any other. `apps.open`
+  of that App answers the same session. The host starts none for a UI older
+  than minor 24.
 - `servers.stop` answers `null`, also when that session has no server any more.
   The App hears that its server ended, and may start it again only while it is
   on screen. The consent stays: that is taken back in "App permissions".
 - **A UI older than minor 23** shows neither, so with it the host offers Apps
-  no server and lists neither `servers` nor `consents`.
-- The application of one App has no list of Apps, and on a Mac no way to "App
-  permissions" yet: the host offers no server there and refuses the calls.
+  no server and does not list `servers`. The desktop host does not list
+  `consents` either; the iOS host does, also before iOS 26, where there is
+  nothing to allow then.
+- The application of one App has no list of Apps, so its host does not list
+  `servers` and refuses the call. On a Mac, where it has no way to "App
+  permissions" yet, it offers the App no server either; on iOS it does.
+- The iOS host has no server that goes on off screen, so its event only ever
+  lists the App on screen.
 
 #### The instance picker
 
@@ -2178,7 +2202,7 @@ per-instance storage to clear on a removal.
 | `hatch.host.command`               | `{ command: string }`: the user chose this in the app's menu, about the page on screen (see "The app's menu").                                                                                                 |
 | `hatch.host.menuBar.changed`       | None: what `menuBar.get` answers may have changed (see "The menu bar").                                                                                                                                        |
 | `hatch.host.covered`               | `{ covered: boolean }`: an App fills the screen over the UI, or no longer does (see "An App over the UI").                                                                                                     |
-| `hatch.host.servers.changed`       | `{ servers: { sessionId: string; reachable: boolean }[] }`: the Apps that have a server on this device (see "The Apps' servers").                                                                              |
+| `hatch.host.servers.changed`       | `{ servers: { sessionId: string; appId: string; reachable: boolean }[] }`: the Apps that have a server on this device (see "The Apps' servers").                                                               |
 | `hatch.host.signIn.ended`          | `{ attemptId: string; outcome: string }`: a sign-in the picker started ended (see "The instance picker").                                                                                                      |
 
 ### Library calls
@@ -2436,12 +2460,13 @@ details or unpins them; Apps can be added (the Apps offered to pin show once bot
 read, as only then is it known which are pinned). The Dashboards page (from the
 switcher's Manage dashboards) makes, renames, describes, pins, orders and
 deletes dashboards on the Desk's own state, so that the Desk already shows
-a change on the way back; the order is changed with Move up and Move down. The
-description of the dashboard on show is above its widgets. Edit widgets, in the
-same menu, reads the dashboard and opens its editor: widgets are added,
-removed, moved and sized on the desktop, tablet or mobile layout from each
-card's menu (or with the arrow keys), and Done saves it all as one change. The
-draft outlives the editor's page, not the app. When the dashboard changed
+a change on the way back; the order is changed with Move up and Move down, or by
+dragging a row with the mouse. The description of the dashboard on show is above
+its widgets. Edit widgets, in the same menu, reads the dashboard and opens its
+editor: widgets are added, removed, moved and sized on the desktop, tablet or
+mobile layout from each card's menu, with the arrow keys or by dragging (a card
+with the mouse, its handle on a touch screen, its corner to size it), and Done
+saves it all as one change. The draft outlives the editor's page, not the app. When the dashboard changed
 elsewhere it cannot be saved; when an App no longer offers one of its widgets,
 the editor marks the widget, and the rest can be saved once it is removed.
 
@@ -3013,8 +3038,6 @@ the running App (`apps.route`), as the Expo app did.
 
 Not in this slice:
 
-- dragging a dashboard's widgets to their place and size, and dragging
-  dashboards into order;
 - the Desk's tiles and widgets laid out around a fold (they flow across
   it as on a display that does not fold);
 - the whole contract in every host: the dev harness's mock host plays
@@ -3022,7 +3045,7 @@ Not in this slice:
   capture, the Android host (`clients/android`) all but camera capture
   and push so far (neither has `chat.text`, which only a browser page's host needs, nor lists `commands`, but for the phone app of one
   App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`,
-  nor lets Apps have servers, `servers`; the iOS
+  and the Android host lets no App have a server, `servers`; the iOS
   host shows no App full screen yet), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance,

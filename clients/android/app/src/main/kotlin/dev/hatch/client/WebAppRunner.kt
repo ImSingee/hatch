@@ -169,6 +169,7 @@ class WebAppRunner(
     /** Asks the user for files with the system's picker; the answer comes once, null for none. False when no picker opened. */
     private val pickFiles: (Intent, (List<Uri>?) -> Unit) -> Boolean,
     private val downloads: Downloads,
+    override val userCloses: () -> Unit,
 ) : ShownRunner, Downloads.Page {
     /** It shows the instance's own pages, not an App's. */
     private val pages = scope == WebSurface.Scope.Pages

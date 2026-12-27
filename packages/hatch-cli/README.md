@@ -1003,31 +1003,33 @@ Errors:
 
 ```sh
 hatch app native list <id-or-slug> --json
-hatch app native grant <id-or-slug> health --param types=steps,sleep --json
+hatch app native grant <id-or-slug> health --param read=steps,sleep --param write=weight --json
 hatch app native grant <id-or-slug> media --no-params
 hatch app native revoke <id-or-slug> health
 ```
 
 A native App declares the device features it uses in `app.native` (catalog
 ids such as `health`, `widget` or `media`, some with static params such as
-`health` `types`). Declaring only asks: native shells give the App a
+`health` `read` and `write`). Declaring only asks: native shells give the App a
 capability once it is granted here or on the App's manage page. A shell
 applies a change when it next starts the App: when it opens the App while it
 is not running, or reloads it. An App already running keeps the grant it
 started with until then.
 
 `device-http` is the exception: Hatch for Mac follows a change as it hears of
-it. A revoke stops the App's server on every Mac that is online and deletes the
-user's consent and the server's key there, so links given away before do not
-work again, also after a new grant. A grant without `access=open` stops a
+it, and the iOS app within a minute while the App's server is on, or else when
+Hatch is opened there next. A device that follows a revoke stops the App's
+server and deletes the user's consent and the server's key, so links given away
+there before do not work again, also after a new grant. A grant without `access=open` stops a
 server that is open to everyone; links stay valid. Do not rely on it where a
-Mac cannot follow:
+device cannot follow:
 
 - One that cannot read the new grant from the instance asks again, and lets
   nobody in after two minutes without an answer. Until then the server goes on.
-- One that is offline follows when it is back, unless the capability is granted
-  again by then: it never hears of the revoke, and the links given away there
-  go on working.
+- A Mac that is offline follows when it is back, an iPhone or iPad whose server
+  is off when Hatch is opened there next, unless the capability is granted again
+  by then: it never hears of the revoke, and the links given away there go on
+  working. For a link that leaked, have the App call `renewLink` on that device.
 - One whose disk refuses to delete the key stops the server too, but has the
   consent and the key again if Hatch restarts before a write works.
 
@@ -1048,17 +1050,19 @@ live deployment has no native frontend.
 
 `app native grant` grants every declared param value unless `--param
 <name>=<value>[,<value>...]` (repeat it per param) names the exact values or
-`--no-params` grants none. Granting again replaces the grant and records the
+`--no-params` grants none, which `health` refuses: it needs at least one value
+of `read` or `write`. Granting again replaces the grant and records the
 new grantor. `app native revoke` removes a grant; revoking a capability
 without one changes nothing. Both print the same view as `list`.
 
 Errors: a missing App or capability, an unknown capability id, `--param`
 values outside the catalog, `--param` twice for one name, `--param` with
-`--no-params`, and either flag outside `grant` exit 2 with
+`--no-params`, `--no-params` for a capability that needs a value, and either flag outside `grant` exit 2 with
 `invalid_arguments` before any request. An unknown App exits 5 with
 `NOT_FOUND`. `NATIVE_CAPABILITY_NOT_DECLARED` (the live deployment does not
 declare it), `APP_NOT_DEPLOYED` and `APP_NOT_NATIVE` exit 6;
-`NATIVE_CAPABILITY_PARAMS_NOT_DECLARED` (params beyond the declared ones) and
+`NATIVE_CAPABILITY_PARAMS_NOT_DECLARED` (params beyond the declared ones, or
+none for a capability that needs one) and
 `NATIVE_CAPABILITY_UNKNOWN` exit 2.
 
 ## App actions

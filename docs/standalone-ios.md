@@ -27,7 +27,7 @@ hoc. The platform holds no signing certificate and signs for nobody.
   before this app has read the App from the instance again.
 - The App keeps running in the background for as long as iOS lets it. One that
   is archived or deleted while it runs stays open until the app starts again.
-- Files the App lets the user download are saved as in Hatch, and its
+- Files the App has the user pick, save or share work as in Hatch, and its
   [background tasks](background-tasks.md) run here too. With Hatch on the same
   phone both apps run them, each once the App was opened in it.
 - What the App plays is to go on off screen, with its title in the lock
@@ -38,6 +38,12 @@ hoc. The platform holds no signing certificate and signs for nobody.
 - [Alarms](alarms.md) the App sets here ring by this app's name. The App needs
   your consent here, and iOS asks for this app too: what you allowed Hatch does
   not count, and each of the two rings what was set in it.
+- [Health data](health.md) works the same way: the App needs your consent here,
+  and iOS asks for this app too.
+- The App can [answer other devices](device-http.md#on-ios) here too, while it
+  is on screen. It asks for your consent here, and has a key and a port of its
+  own: a link shared from Hatch does not open this app's server, nor the other
+  way round. You take the consent back in Settings.
 - [Actions](app-actions.md#the-ios-client) of the App are in the Shortcuts app
   under this app's name, and Siri takes "Log water in Todo". Hatch on the same
   phone offers them too, under its own.
@@ -74,10 +80,10 @@ It writes `hatch-app.json` and `icon.png` and changes nothing on the platform:
 ```
 
 `app` names the App on its instance; `name` is the name on the Home Screen;
-`native` lists the native capabilities the App declares now. With
-`--android-app-id` as well the folder also has the Android app's id. The
-folder holds no secret, so it can be kept in a repository. Everything else
-follows from the bundle id:
+`native` lists the native capabilities the App declares now: the app has the
+HealthKit entitlement only with `health` among them. With `--android-app-id` as
+well the folder also has the Android app's id. The folder holds no secret, so it
+can be kept in a repository. Everything else follows from the bundle id:
 
 | What                    | From `com.example.todo`                |
 | ----------------------- | -------------------------------------- |
@@ -114,8 +120,9 @@ number (the time, in UTC), as TestFlight wants for each upload. Without
 
 The account needs an App ID for each of the three bundle ids: the app with Push
 Notifications and Time Sensitive Notifications, the notification extension with
-Push Notifications, and the widgets. Xcode's automatic signing is expected to
-create them; this has not been tried with a real account.
+Push Notifications, and the widgets. With `health` in `native` the app's also
+needs HealthKit. Xcode's automatic signing is expected to create them; this has not
+been tried with a real account.
 
 Then archive (Product → Archive) and distribute:
 
@@ -160,8 +167,8 @@ follows no list of notifications, and pressing it still shows the App.
 
 - The name, icon, bundle id or the instance's address change.
 - The instance or the App needs a newer iOS client than the one built in.
-- The App declares `media` and did not when `hatch-app.json` was written: write
-  the file again too.
+- The App declares `media` or `health` and did not when `hatch-app.json` was
+  written: write the file again too.
 
 A new version of the App needs no build.
 

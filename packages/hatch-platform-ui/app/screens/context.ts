@@ -1,6 +1,7 @@
 /** What the screens share: a failure's copy, short times and random ids. */
 import { locale } from 'nsh';
 import { t } from 'nsh/i18n';
+import { dayOf } from '../core/days';
 import { UiError } from '../core/errors';
 
 export type { Ctx } from './ctx';
@@ -54,17 +55,34 @@ export function chatErrorText(error: unknown): string {
   }
 }
 
-/** When a chat last changed, in the app's language (reading `locale()`
- * follows a language switch): its time today, else its date. */
-export function shortTime(iso: string, now = new Date()): string {
-  const date = new Date(iso);
-  const today = date.toDateString() === now.toDateString();
-  return new Intl.DateTimeFormat(
-    locale(),
-    today
-      ? { hour: 'numeric', minute: '2-digit' }
-      : { month: 'short', day: 'numeric' },
-  ).format(date);
+/** The time of day, in the app's language (reading `locale()` follows a
+ * language switch). */
+export function clockTime(iso: string): string {
+  return new Intl.DateTimeFormat(locale(), {
+    hour: 'numeric',
+    minute: '2-digit',
+  }).format(new Date(iso));
+}
+
+/** The day of `iso`, as the heading over what happened on it. */
+export function dayTitle(iso: string, now = new Date()): string {
+  const day = dayOf(new Date(iso), now);
+  switch (day.kind) {
+    case 'today':
+      return t('app.today');
+    case 'yesterday':
+      return t('app.yesterday');
+    case 'weekday':
+      return new Intl.DateTimeFormat(locale(), { weekday: 'long' }).format(
+        day.date,
+      );
+    case 'date':
+      return new Intl.DateTimeFormat(locale(), {
+        month: 'long',
+        day: 'numeric',
+        ...(day.withYear ? { year: 'numeric' as const } : {}),
+      }).format(day.date);
+  }
 }
 
 /** A random id for an attachment or a message. */

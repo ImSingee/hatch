@@ -174,6 +174,9 @@ export type ComposerProps = {
   /** Typing `@` offers these to mention. */
   mentions?: ComposerMentions;
   disabled?: boolean;
+  /** The field takes the focus as it appears, for a page the user opened to
+   * write in. Not on touch, where the keyboard would cover the page. */
+  autoFocus?: boolean;
   /** The built-in button names, in the App's language. */
   labels?: ComposerLabels;
 };
@@ -652,6 +655,8 @@ export function Composer(props: ComposerProps): JSX.Element {
           height.set(Math.min(event.size.height, COMPOSER_MAX_HEIGHT))
         }
         placeholder={props.placeholder}
+        // oxlint-disable-next-line jsx-a11y/no-autofocus -- the App asks for it, on a page to write in
+        autoFocus={props.autoFocus === true && !touch}
         disabled={props.disabled}
         accessibilityLabel={props.label}
       />

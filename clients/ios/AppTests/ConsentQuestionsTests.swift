@@ -40,9 +40,9 @@ final class ConsentQuestionsTests: XCTestCase {
     /// Whether an answer counts: Don't Allow no sooner than Allow.
     private var refusable: Bool { alert?.actions.first?.isEnabled == true }
 
-    private func ask() async throws {
+    private func ask(_ capability: String = "alarm", _ scope: [String: [String]] = [:]) async throws {
         Task {
-            answer = await run.ask(appName: "Notes", capability: "alarm", scope: [:], keep: {})
+            answer = await run.ask(appName: "Notes", capability: capability, scope: scope, keep: {})
         }
         try await waitUntil { alert != nil }
     }
@@ -84,6 +84,16 @@ final class ConsentQuestionsTests: XCTestCase {
         try await waitUntil { allowed }
         XCTAssertTrue(allowed)
         XCTAssertNil(answer)
+    }
+
+    func testTheQuestionNamesTheHealthDataItIsAbout() async throws {
+        HostText.language = "en"
+        defer { HostText.language = nil }
+        try await ask("health", ["read": ["steps", "sleep"], "write": ["weight"]])
+        let message = try XCTUnwrap(alert?.message)
+        XCTAssertTrue(message.contains("It can read: Steps and Sleep."), message)
+        XCTAssertTrue(message.contains("It can add entries: Weight."), message)
+        XCTAssertTrue(message.contains("hatch.example.test"), message)
     }
 
     /// UIKit takes the dialog away first, and says which button it was after.
@@ -151,6 +161,22 @@ final class ConsentQuestionsTests: XCTestCase {
         run.end()
         try await waitUntil { answer != nil && alert == nil }
         XCTAssertEqual(answer, .unanswered)
+    }
+
+    /// The grant ended while it was open: there is nothing left to allow.
+    func testTheQuestionGoesWithWhatItAsksFor() async throws {
+        var stands = true
+        run.stands = { stands }
+        try await ask("device-http", ["access": ["link", "open"]])
+        let everyone = alert?.title
+        XCTAssertEqual(everyone?.contains("Notes"), true)
+        stands = false
+        try await waitUntil { answer != nil && alert == nil }
+        guard case .unanswered? = answer else { return XCTFail("\(String(describing: answer))") }
+        answer = nil
+        stands = true
+        try await ask("device-http", ["access": ["link"]])
+        XCTAssertNotEqual(alert?.title, everyone)
     }
 
     /// Before what the account's Apps saved goes: a yes would be kept for an

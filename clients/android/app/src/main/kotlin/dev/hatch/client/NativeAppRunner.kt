@@ -1,6 +1,7 @@
 package dev.hatch.client
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Handler
@@ -8,6 +9,7 @@ import android.os.Looper
 import android.util.Log
 import android.view.View
 import com.longbridge.nsh.NshCacheOptions
+import com.longbridge.nsh.NshComponent
 import com.longbridge.nsh.NshPackage
 import com.longbridge.nsh.NshView
 import dev.hatch.app.core.AppDescription
@@ -26,7 +28,9 @@ import dev.hatch.app.core.HttpCancellation
 import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpTransport
 import dev.hatch.app.core.Json
+import dev.hatch.app.core.Media
 import dev.hatch.app.core.NativeCapabilityHandler
+import dev.hatch.app.core.NativeComponentGate
 import dev.hatch.app.core.NativeConsentGate
 import dev.hatch.app.core.NativeConsentPrompt
 import dev.hatch.app.core.NativeConsentStore
@@ -38,6 +42,7 @@ import dev.hatch.shell.BackgroundTaskRequest
 import dev.hatch.shell.BackgroundTaskResult
 import dev.hatch.shell.GlanceTapCalls
 import dev.hatch.shell.HostContract
+import dev.hatch.shell.MediaCalls
 import dev.hatch.shell.NativeTheme
 import dev.hatch.shell.OpenAppCall
 import dev.hatch.shell.OpenAppTask
@@ -108,6 +113,8 @@ class NativeAppRunner(
         val glancesChanged: () -> Unit,
         /** The capabilities the device answers itself, and its user's say over the sensitive ones. */
         val device: Device,
+        /** The user sees the App, or just opened it: it may start to play. On the main thread. */
+        val inFront: () -> Boolean = { false },
     )
 
     /** What one run of an App may use of the device. */
@@ -118,6 +125,8 @@ class NativeAppRunner(
         val handlers: (onScreen: () -> Boolean) -> Map<String, NativeCapabilityHandler>,
         /** The App's background tasks, for an engine that runs them; not offered to a Desk widget's. */
         val tasks: (OpenAppTask) -> NativeCapabilityHandler,
+        /** The player of its sound and video, for a Desk widget's engine too. */
+        val media: AppMedia,
     )
 
     private val context = AppContext(activity)
@@ -170,6 +179,9 @@ class NativeAppRunner(
     /** The background task it runs. */
     private val task = OpenAppTask()
 
+    /** What its sound and video are asked of. */
+    private val media: MediaCalls
+
     /** The glance taps it runs, and the capabilities it can answer them for. */
     private val taps = OpenAppTaps()
     private val tapCapabilities: Set<String>
@@ -191,6 +203,9 @@ class NativeAppRunner(
                 override fun lines(request: HttpRequest, deadlineMillis: Long, line: (String) -> Boolean) =
                     changes.lines(request, deadlineMillis, line)
             }
+        val player = shell.device.media
+        val surface = if (widget == null) MediaCalls.Surface.App { this.token != null && shell.inFront() } else MediaCalls.Surface.Widget
+        media = player.calls(origin, token, app.appId, surface, { if (this.token != null) engine.send(Media.EVENT, it) }) { engine.isOnScreen }
         val shown = Glances.offered(activity)
         // A Desk widget's engine is not the App's: it runs neither its tasks nor its taps.
         val glanceTaps = if (widget == null) shown.associateWith { GlanceTapCalls(it, taps) } else emptyMap()
@@ -202,9 +217,9 @@ class NativeAppRunner(
                 { this.token },
                 http,
                 Bridge(),
-                offered = shown + shell.device.offered + if (widget == null) setOf(BackgroundTasks.CAPABILITY) else emptySet(),
+                offered = shown + shell.device.offered + Media.CAPABILITY + if (widget == null) setOf(BackgroundTasks.CAPABILITY) else emptySet(),
                 capabilityHandlers =
-                    shell.device.handlers(::asksOnScreen) + glanceTaps + (FullscreenRule.CAPABILITY to fullscreen) +
+                    shell.device.handlers(::asksOnScreen) + glanceTaps + (Media.CAPABILITY to media) + (FullscreenRule.CAPABILITY to fullscreen) +
                         if (widget == null) mapOf(BackgroundTasks.CAPABILITY to shell.device.tasks(task)) else emptyMap(),
                 consent = NativeConsentGate(shell.device.consents, questions ?: NativeConsentPrompt.NEVER),
                 device = device,
@@ -215,6 +230,15 @@ class NativeAppRunner(
                 EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget, theme?.let { Json.stringify(it.nsh) }, device != null)
             )
             val appId = app.appId
+            engine.registerComponent(Media.VIEW) { context ->
+                NativeComponentGate.make(
+                    Media.CAPABILITY,
+                    app.nativeGrants,
+                    setOf(Media.CAPABILITY),
+                    make = { MediaPictureComponent(context.context, player.device, media) },
+                    placeholder = { EmptyComponent(context.context) },
+                )
+            }
             // An error the App did not catch: the engine goes on.
             engine.setErrorListener { message -> Log.e(TAG, "App $appId: $message") }
             // `@hatch/ui` asks for the theme as it starts, on every surface,
@@ -348,6 +372,7 @@ class NativeAppRunner(
         token = null
         questions?.end()
         task.end()
+        media.end()
         fullscreen.exit()
         waits.cancel()
         device?.end()
@@ -361,6 +386,10 @@ class NativeAppRunner(
         capabilities.shutdown()
         files.shutdown()
     }
+
+    /** Whatever else ends the App, its sound goes on. */
+    override val userCloses: () -> Unit
+        get() = media.userCloses
 
     override fun theme(theme: NativeTheme) {
         if (token == null) return
@@ -401,4 +430,13 @@ class NativeAppRunner(
         /** How long `hatch.nav.open` waits for the main thread. */
         const val OPEN_APP_WAIT_MILLIS = 5_000L
     }
+}
+
+/** What a native component shows without its capability: nothing. */
+private class EmptyComponent(context: Context) : NshComponent {
+    private val view = View(context)
+
+    override fun view(): View = view
+
+    override fun setProp(name: String, value: Any?) {}
 }

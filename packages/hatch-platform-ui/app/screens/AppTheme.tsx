@@ -31,7 +31,7 @@ import { UiError } from '../core/errors';
 import { oneAtATime } from '../core/promises';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
-import { RetryNote } from './notification-parts';
+import { RetryNote } from './RetryNote';
 import {
   SwatchList,
   accentName,

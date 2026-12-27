@@ -21,16 +21,17 @@ const HURRIED: Patience = Patience {
 };
 
 fn serve(fx: &Fixture, id: &str, grants: Value) {
-    fx.stub.route(
-        GET_APP,
-        Answer::json(
-            200,
-            json!({ "resource": { "view": {
-                "id": id, "slug": id, "name": "Garden", "currentDeploymentId": "d4",
-                "frontend": { "runtime": "native", "packageBuild": 4, "nativeGrants": grants },
-            } } }),
-        ),
-    );
+    fx.stub.route(GET_APP, described(id, 4, grants));
+}
+
+fn described(id: &str, build: u64, grants: Value) -> Answer {
+    Answer::json(
+        200,
+        json!({ "resource": { "view": {
+            "id": id, "slug": id, "name": "Garden", "currentDeploymentId": format!("d{build}"),
+            "frontend": { "runtime": "native", "packageBuild": build, "nativeGrants": grants },
+        } } }),
+    )
 }
 
 fn link() -> Value {
@@ -108,6 +109,27 @@ fn port(state: &Value) -> u16 {
 
 fn answers_at(port: u16) -> bool {
     TcpStream::connect(("127.0.0.1", port)).is_ok()
+}
+
+/// Hatch starts again.
+fn again(fx: Fixture) -> Fixture {
+    again_with(fx, Duration::from_secs(20))
+}
+
+/// Its Apps have `patience` to start their servers.
+fn again_with(fx: Fixture, patience: Duration) -> Fixture {
+    fx.sessions.end_all(Ended::SignedOut);
+    let fx = sessions_in(fx._dir, fx.stub, fx.runtime);
+    let retry = Duration::from_millis(20);
+    fx.sessions.set_restart_times(patience, retry);
+    fx.sessions.restart_servers();
+    fx
+}
+
+/// Whether some App starts by itself, once whatever is under way was.
+fn starts_none(fx: &Fixture) -> bool {
+    std::thread::sleep(Duration::from_millis(300));
+    fx.runner.natives.lock().unwrap().is_empty()
 }
 
 fn reachable(fx: &Fixture) -> Vec<(String, bool)> {
@@ -497,6 +519,22 @@ fn what_is_taken_back_is_over_though_the_disk_refuses() {
     std::fs::remove_dir(&file).unwrap();
     assert!(withdraw());
     assert!(fx.sessions.consents().unwrap().is_empty());
+
+    // The list of consents can be written before the key's file can: the App
+    // stays in it until the key is gone too, else nobody could try again.
+    allowed(&fx, &app, json!({}));
+    refuse();
+    assert!(!withdraw());
+    fx.runtime.block_on(fx.sessions.check_grants());
+    assert_eq!(fx.sessions.consents().unwrap().len(), 1);
+    let once_more = begin(&app, START, json!({}));
+    asked(&fx).1(Said::Yes);
+    assert_eq!(answer(&once_more)["code"], "not_in_front");
+    std::fs::remove_dir(&file).unwrap();
+    fx.runtime.block_on(fx.sessions.check_grants());
+    assert!(fx.sessions.consents().unwrap().is_empty());
+    let key = std::fs::read_to_string(&file).unwrap();
+    assert!(!key.contains("garden"), "{key}");
 }
 
 #[test]
@@ -534,4 +572,270 @@ fn the_question_names_the_app_in_one_plain_line() {
     assert_eq!(plain(" \u{200f}\n"), "");
     let long = plain(&"é".repeat(200));
     assert_eq!(long.chars().count(), 41);
+}
+
+// ---- starting again with Hatch ----
+
+fn background() -> Value {
+    json!({ "background": true })
+}
+
+#[test]
+fn a_server_that_went_on_in_the_background_starts_again_with_hatch() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    let before = allowed(&fx, &app, background());
+    let fx = again(fx);
+    let app = fx.start_native();
+    // Nobody opened it: it leads the user nowhere.
+    let leads = call(&app, "hatch.nav.open", json!({ "slug": "notes" }));
+    assert_eq!(leads["code"], "not_in_front");
+    let restarts = || call(&app, catalog::SERVER_STATUS, json!({}))["restarts"].clone();
+    assert_eq!(restarts(), "link");
+    let started = call(&app, START, background());
+    assert_eq!(started["running"], true, "{started}");
+    assert_eq!(started["link"], before["link"]);
+    assert_eq!(restarts(), Value::Null);
+    assert!(answers_at(port(&started)));
+    // The UI, which did not open it, hears whose it is.
+    until("the UI hears of it", || {
+        let servers = fx.events.servers.lock().unwrap();
+        let of = |it: &Reachable| (it.app.clone(), it.session.clone(), it.reachable);
+        servers.iter().map(of).collect::<Vec<_>>()
+            == [("garden".to_owned(), app.session.clone(), true)]
+    });
+    // The user opens the App: the same one, whose server goes on.
+    let opened = answer(&fx.ask(json!({ "appId": "garden", "surface": "app" })));
+    assert_eq!(opened["sessionId"], app.session);
+    assert!(answers_at(port(&started)));
+
+    // And the next time too.
+    let fx = again(fx);
+    let app = fx.start_native();
+    assert_eq!(call(&app, START, background())["running"], true);
+    assert!(fx.events.asks.lock().unwrap().is_empty());
+}
+
+#[test]
+fn a_server_that_ended_does_not_start_again() {
+    type Ends = fn(&Fixture, &NativeStart);
+    let ways: [(&str, Ends); 8] = [
+        ("the App stops it", |_, app| {
+            call(app, catalog::SERVER_STOP, json!({}));
+        }),
+        ("the user stops it", |fx, app| {
+            fx.sessions.stop_server(&app.session);
+        }),
+        ("the user closes the App", |fx, app| {
+            fx.sessions.close(&app.session);
+        }),
+        ("the App crashes", |fx, app| {
+            fx.sessions.end(&app.session, Ended::Crashed);
+        }),
+        ("it goes on only on screen", |_, app| {
+            call(app, START, json!({}));
+        }),
+        ("the consent ends", |fx, _| {
+            fx.sessions.withdraw_consent("garden", catalog::DEVICE_HTTP);
+        }),
+        ("the grant ends", |fx, _| {
+            serve(fx, "garden", json!([]));
+            fx.runtime.block_on(fx.sessions.check_grants());
+        }),
+        ("the grant ends while Hatch does not run", |fx, _| {
+            serve(fx, "garden", json!([]));
+        }),
+    ];
+    for (way, ends) in ways {
+        let (fx, signs) = (fixture(), Keys::new());
+        let app = open(&fx, &signs, "garden", link());
+        allowed(&fx, &app, background());
+        ends(&fx, &app);
+        assert!(starts_none(&again(fx)), "{way}");
+    }
+}
+
+/// The user closes the App while its server is about to begin.
+#[test]
+fn an_app_closed_as_its_server_begins_does_not_start_again() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    allowed(&fx, &app, json!({}));
+    fx.sessions.close(&app.session);
+    let access = Some(Access::Link);
+    fx.sessions.keep_restart(&app.session, "garden", access);
+    assert!(starts_none(&again(fx)));
+}
+
+/// What starts unseen is the server that was on, once, and nothing more.
+#[test]
+fn an_app_started_again_may_only_start_the_server_it_had() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", everyone());
+    allowed(&fx, &app, json!({ "access": "open" }));
+    // Everyone was allowed, but the server that goes on is for the link.
+    call(&app, START, background());
+    let fx = again(fx);
+    let app = fx.start_native();
+    // At once: nobody is about to look at it.
+    let unseen = |wish: Value| {
+        let begun = Instant::now();
+        let refused = call(&app, START, wish);
+        assert_eq!(refused["code"], "not_in_front", "{refused}");
+        assert!(begun.elapsed() < PATIENCE.shown / 2);
+    };
+    unseen(json!({ "access": "open", "background": true }));
+    unseen(json!({}));
+    assert_eq!(call(&app, START, background())["running"], true);
+    fx.sessions.stop_server(&app.session);
+    unseen(background());
+    assert!(fx.events.asks.lock().unwrap().is_empty());
+}
+
+/// Everyone on the network: only once the user sees the App, as after any
+/// other change of network.
+#[test]
+fn a_server_for_everyone_waits_until_the_user_sees_the_app() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", everyone());
+    let wish = json!({ "access": "open", "background": true });
+    allowed(&fx, &app, wish.clone());
+    let fx = again(fx);
+    let app = fx.start_native();
+    let started = call(&app, START, wish);
+    assert_eq!(started["reason"], "network-changed", "{started}");
+    assert_eq!(reachable(&fx), [(app.session.clone(), false)]);
+    show(&fx, &[&app.session]);
+    until("it listens", || {
+        reachable(&fx) == [(app.session.clone(), true)]
+    });
+}
+
+#[test]
+fn an_app_that_does_not_start_its_server_again_goes() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    allowed(&fx, &app, background());
+    let fx = again_with(fx, Duration::from_millis(50));
+    let app = fx.start_native();
+    until("it goes", || {
+        fx.runner.stopped.lock().unwrap().contains(&app.session)
+    });
+    assert!(starts_none(&again(fx)));
+}
+
+/// At login the network often comes later than Hatch.
+#[test]
+fn a_server_starts_again_once_the_instance_answers() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    allowed(&fx, &app, background());
+    fx.stub.route(GET_APP, Answer::json(503, json!({})));
+    let fx = again(fx);
+    assert!(starts_none(&fx));
+    serve(&fx, "garden", link());
+    let app = fx.start_native();
+    assert_eq!(call(&app, START, background())["running"], true);
+}
+
+/// Nobody would see it, nor could end it.
+#[test]
+fn an_app_whose_server_may_not_go_on_does_not_start_unseen() {
+    for withdrawn in [true, false] {
+        let (fx, signs) = (fixture(), Keys::new());
+        let app = open(&fx, &signs, "garden", link());
+        allowed(&fx, &app, background());
+        // Hatch looks at the grant, then reads what to open.
+        let (first, second) = (Gate::new(), Gate::new());
+        fx.stub
+            .route(GET_APP, described("garden", 4, link()).gated(&first));
+        let fx = again(fx);
+        first.wait_reached();
+        let grants = if withdrawn { link() } else { json!([]) };
+        fx.stub
+            .route(GET_APP, described("garden", 4, grants).gated(&second));
+        first.open();
+        second.wait_reached();
+        if withdrawn {
+            fx.sessions.withdraw_consent("garden", catalog::DEVICE_HTTP);
+        }
+        second.open();
+        assert!(starts_none(&fx), "{withdrawn}");
+        // The user can open it all the same.
+        let opened = fx.ask(json!({ "appId": "garden", "surface": "app" }));
+        let app = fx.start_native();
+        assert_eq!(answer(&opened)["sessionId"], app.session);
+    }
+}
+
+/// The consent ends after the App started, before it began its server.
+#[test]
+fn an_app_that_nobody_opened_goes_without_a_server() {
+    for asked in [false, true] {
+        let (fx, signs) = (fixture(), Keys::new());
+        let app = open(&fx, &signs, "garden", link());
+        allowed(&fx, &app, background());
+        let fx = again_with(fx, Duration::from_millis(200));
+        let app = fx.start_native();
+        if asked {
+            answer(&fx.ask(json!({ "appId": "garden", "surface": "app" })));
+        }
+        fx.sessions.withdraw_consent("garden", catalog::DEVICE_HTTP);
+        let gone = || fx.runner.stopped.lock().unwrap().contains(&app.session);
+        if asked {
+            std::thread::sleep(Duration::from_millis(500));
+            assert!(!gone(), "the user opened it");
+        } else {
+            until("it goes", gone);
+        }
+    }
+}
+
+/// At login the network changes many times within a moment.
+#[test]
+fn changes_of_network_do_not_put_a_restart_off() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    allowed(&fx, &app, background());
+    fx.stub.route(GET_APP, Answer::json(503, json!({})));
+    let fx = again(fx);
+    for _ in 0..12 {
+        std::thread::sleep(Duration::from_millis(20));
+        fx.sessions.network_changed(false);
+    }
+    // The last of them found no instance either.
+    assert!(starts_none(&fx));
+    serve(&fx, "garden", link());
+    let begun = Instant::now();
+    fx.start_native();
+    assert!(begun.elapsed() < Duration::from_secs(3));
+}
+
+/// What the device refuses it refuses again: the package is not downloaded
+/// for good, and may be another one the next time Hatch starts.
+#[test]
+fn a_package_that_cannot_open_is_not_tried_again() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    allowed(&fx, &app, background());
+    let package = "POST /api/rpc/hatch.platform.v1.AppService/GetAppPackage";
+    let downloads = |fx: &Fixture| {
+        let requests = fx.stub.requests();
+        requests.iter().filter(|it| *it == package).count()
+    };
+    // Older than the one this device had.
+    signs.serve_app(&fx.stub, "garden", 3);
+    fx.stub.route(GET_APP, described("garden", 3, link()));
+    let before = downloads(&fx);
+    let fx = again(fx);
+    assert!(starts_none(&fx));
+    fx.sessions.network_changed(false);
+    assert!(starts_none(&fx));
+    assert_eq!(downloads(&fx), before + 1);
+
+    signs.serve_app(&fx.stub, "garden", 4);
+    serve(&fx, "garden", link());
+    let fx = again(fx);
+    let app = fx.start_native();
+    assert_eq!(call(&app, START, background())["running"], true);
 }

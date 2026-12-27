@@ -52,6 +52,7 @@ import { appPath } from '../core/apps';
 import type { AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
+import { pagePlace, screenPath } from '../core/pages';
 import type { HostApi } from '../host/api';
 import { browser } from '../host/browser';
 import { HostContractError } from '../host/contract';
@@ -60,23 +61,18 @@ import { BelowAnnouncements } from './Announcements';
 import { createAddress } from './address';
 import { createAppThemes } from './app-themes-state';
 import { pageAddress } from './page-address';
-import { Agent } from './Agent';
 import type { ChatRequest } from './Agent';
-import { Apps, appActions } from './Apps';
-import type { AppActions, BesideControl } from './Apps';
+import { appActions } from './app-actions';
+import type { AppActions, BesideControl } from './app-actions';
 import { createApps } from './apps-state';
 import type { AppsState } from './apps-state';
-import { BesideApp, BesideLayout, besideSplit, surfaceFold } from './Beside';
-import { Desk } from './Desk';
-import { ChooseInstance, Instances } from './Instances';
+import { BesideLayout, besideSplit, surfaceFold } from './Beside';
 import { createLanguage } from './language-state';
-import { Me } from './Me';
 import { errorText, isCancelled } from './context';
 import type { Ctx } from './context';
-import { Notifications } from './Notifications';
-import { Standalone, StandaloneSignIn } from './Standalone';
 import { createNotifications } from './notifications-state';
 import { createPages } from './pages-state';
+import type { Screens } from './screens';
 import { WebPage } from './WebPage';
 import { createMentionApps } from './mentions-state';
 import { browserPick, createModels, devicePick } from './models-state';
@@ -160,8 +156,10 @@ function Signed(props: {
   showIn: (language: Language | null) => void;
   /** The language shown already, when the host kept one. */
   kept: Language | null | undefined;
+  screens: Screens;
 }) {
   const { host, session } = props;
+  const { Agent, Apps, BesideApp, Desk, Me, Notifications } = props.screens;
   const instance = new Instance({
     origin: session.origin,
     token: props.token,
@@ -177,11 +175,25 @@ function Signed(props: {
   const address = createAddress();
   /** The page's own address, in a browser. */
   const page = pageAddress(session.origin);
+  /** Opens a web address: in an app, one this UI has a page for shows that.
+   * An App's address opens outside: a screen that can run Apps asks for the
+   * App itself. */
+  const openUrl = (url: string): Promise<void> => {
+    if (!page && pagePlace(url, session.origin) === 'screen') {
+      const path = screenPath(url);
+      const kind = linkTarget(path, session.origin)?.kind;
+      if (kind && kind !== 'app' && kind !== 'url') {
+        openLink(path);
+        return Promise.resolve();
+      }
+    }
+    return pages.openUrl(url);
+  };
   const ctx: Ctx = {
     host,
     instance,
     user: session.user,
-    openUrl: pages.openUrl,
+    openUrl,
     onPageLeft: pages.onLeft,
     showsAt: address.showsAt,
     token: props.token,
@@ -207,13 +219,14 @@ function Signed(props: {
   const language = createLanguage(ctx, props.showIn, props.kept);
   void language.load();
   cleanup(language.dispose);
-  // Settings on the web changes the first three, an App's Manage the Apps
+  // Settings on the web changes the first four, an App's Manage the Apps
   // and their themes.
   cleanup(
     pages.onLeft(() => {
       host.themeChanged?.();
       void ctx.appThemes.refresh();
       void language.load();
+      void ctx.models.load().catch(() => undefined);
       void apps.made()?.state.refresh();
     }),
   );
@@ -306,7 +319,13 @@ function Signed(props: {
         section.set('apps');
         return;
       case 'agent':
-        chatOpening.set({ chatId: target.chatId ?? null, at });
+        chatOpening.set({
+          chatId: target.chatId ?? null,
+          ...(target.prompt !== undefined || target.appId !== undefined
+            ? { create: { prompt: target.prompt, appId: target.appId } }
+            : {}),
+          at,
+        });
         section.set('agent');
         return;
       case 'notifications':
@@ -471,6 +490,7 @@ function Signed(props: {
     >
       <BelowAnnouncements
         announcements={props.announcements}
+        Texts={props.screens.AnnouncementTexts}
         openUrl={props.openUrl}
         languages={props.languages}
         appShown={() => section() === 'apps' && appShown()}
@@ -507,6 +527,8 @@ function Signed(props: {
                 content: () => (
                   <Agent
                     ctx={ctx}
+                    Chat={props.screens.Chat}
+                    NewChat={props.screens.NewChat}
                     openApp={openApp}
                     opening={chatOpening}
                     onOpening={() => chatOpening.set(null)}
@@ -529,7 +551,7 @@ function Signed(props: {
                     newApp={() => {
                       chatOpening.set({
                         chatId: null,
-                        create: true,
+                        create: {},
                         at: ++asks.last,
                       });
                       section.set('agent');
@@ -572,7 +594,12 @@ function Signed(props: {
   );
 }
 
-export function Root(props: { connect: () => Promise<HostApi> }) {
+export function Root(props: {
+  connect: () => Promise<HostApi>;
+  screens: Screens;
+}) {
+  const { ChooseInstance, Instances, Standalone, StandaloneSignIn } =
+    props.screens;
   // The library's own words (a page's Back, a sheet's Cancel) in the
   // user's language: every one, so a word the library adds cannot stay in
   // English.
@@ -787,6 +814,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
                 languages={languages}
                 showIn={showIn}
                 kept={keptLanguage(host)}
+                screens={props.screens}
                 token={token}
                 expired={expired}
               />
@@ -799,6 +827,7 @@ export function Root(props: { connect: () => Promise<HostApi> }) {
         <PaneLayout width={width} fold={fold} corner>
           <BelowAnnouncements
             announcements={announcements}
+            Texts={props.screens.AnnouncementTexts}
             openUrl={openUrl}
             languages={languages}
           >

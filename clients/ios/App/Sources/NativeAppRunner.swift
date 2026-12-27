@@ -40,6 +40,7 @@ final class NativeAppRunner: ShownRunner {
     private let media: MediaCalls?
     /// Files, links, the clipboard and sharing; a widget has none.
     private let device: AppDevice?
+    private let server: DeviceHttpRun?
     /// The glance taps and actions the open App runs, and the capabilities
     /// they may come from.
     private let taps: OpenAppTaps
@@ -88,6 +89,12 @@ final class NativeAppRunner: ShownRunner {
         }
     }
 
+    /// What makes an App's run of its server (`DeviceHttpHost.run`).
+    typealias Servers = (
+        AppDescription, _ onScreen: @escaping @MainActor () -> Bool,
+        _ send: @escaping @MainActor (String, [String: Any]) -> Void
+    ) -> DeviceHttpRun?
+
     /// Starts `package` (`app`'s live deployment) at `route`, or as the
     /// Desk widget `widget`, whose reports go to `report`. `offered` are
     /// the native capabilities this device has, `theme` what it starts in,
@@ -96,8 +103,10 @@ final class NativeAppRunner: ShownRunner {
     /// call to the backend of an App with a glance capability: the call may
     /// have written a widget or a Live Activity. `tasks` keeps the App's
     /// background tasks, `questions` ask the user for this App; a widget has
-    /// neither. `alarms` answers for them, where the system has them.
-    /// `media` plays its sound and video, which it starts while `inFront`.
+    /// neither. `alarms` and `health` answer for them, where the system has
+    /// them. `media` plays its sound and video, which it starts while
+    /// `inFront`. `servers` gives it a server for other devices on the network
+    /// (`docs/device-http.md`); nil where it can have none, as in a widget.
     /// `downloads` takes what the App saves; a widget has none.
     init(
         package: NshPackage, running: RunningPackage, app: AppDescription, route: String,
@@ -106,8 +115,8 @@ final class NativeAppRunner: ShownRunner {
         consents: NativeConsentStore, shell: Shell,
         report: @escaping @MainActor (WidgetReport) -> Void = { _ in },
         acted: @escaping @MainActor () -> Void = {}, tasks: BackgroundTaskCenter? = nil,
-        questions: ConsentQuestions.Run? = nil, alarms: AlarmCalls? = nil,
-        media: AppMedia? = nil, inFront: @escaping @MainActor () -> Bool = { false },
+        questions: ConsentQuestions.Run? = nil, alarms: AlarmCalls? = nil, health: HealthCalls? = nil,
+        media: AppMedia? = nil, servers: Servers? = nil, inFront: @escaping @MainActor () -> Bool = { false },
         downloads: Downloads? = nil
     ) throws {
         let box = TokenBox(token)
@@ -134,12 +143,17 @@ final class NativeAppRunner: ShownRunner {
                 surface: widget == nil ? .app(inFront: inFront) : .widget,
                 send: { engine?.send(Media.event, $0) })
         }
-        calls?.onScreen = { [weak engine] in
+        let onScreen = { [weak engine] in
             engine?.isOnScreen == true && UIApplication.shared.applicationState != .background
         }
+        calls?.onScreen = onScreen
         self.media = calls
         handlers[Media.capability] = calls
         if let alarms { handlers[Alarm.capability] = alarms }
+        if let health { handlers[Health.capability] = health }
+        let server = servers?(app, onScreen) { [weak engine] in engine?.send($0, $1) }
+        self.server = server
+        handlers[DeviceHttp.capability] = server
         let taps = OpenAppTaps()
         self.taps = taps
         let tapped =
@@ -160,7 +174,9 @@ final class NativeAppRunner: ShownRunner {
         bridge = HostBridge(
             origin: origin, scope: scope, credential: { box.value }, transport: transport, shell: shell,
             offered: offered.union(handlers.keys), capabilityHandlers: handlers,
-            consent: NativeConsentGate(store: consents, prompt: questions ?? NeverAsks()), device: device)
+            consent: server?.gate(asking: questions ?? NeverAsks())
+                ?? NativeConsentGate(store: consents, prompt: questions ?? NeverAsks()),
+            device: device)
         self.questions = questions
         shell.runner = self
         let setup = EngineSetup(
@@ -227,6 +243,7 @@ final class NativeAppRunner: ShownRunner {
             }
         }
         if widget != nil { Self.handleWidgetPosts(engine, token: box, report: report) }
+        questions?.stands = { [weak server] in server?.questionStands ?? true }
         show(theme?.ground ?? .builtIn)
         questions?.onScreen = { [weak self] in self.map { $0.token.value != nil && $0.isOnScreen } ?? false }
         engine.run(package)
@@ -277,6 +294,7 @@ final class NativeAppRunner: ShownRunner {
         token.value = nil
         for wait in waits.values { wait.cancel() }
         questions?.end()
+        server?.end()
         task.end()
         media?.end()
         device?.end()
@@ -303,6 +321,7 @@ final class NativeAppRunner: ShownRunner {
 
     func visibilityChanged(_ visible: Bool) {
         engine.send(HostEvents.visibility, ["visible": visible])
+        server?.look()
     }
 
     func widgetUnits(_ units: WidgetUnits) {

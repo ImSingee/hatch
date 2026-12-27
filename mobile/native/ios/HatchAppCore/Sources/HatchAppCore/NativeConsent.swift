@@ -7,13 +7,19 @@ import Foundation
 public enum NativeConsent {
     /// What consent covers for `capability` granted with `params`: nil when
     /// it needs none; for a capability sensitive as a whole, all its params;
-    /// for one sensitive through a param (`media` capturing), that param.
+    /// for one sensitive through a param (`media` capturing), that param. Of
+    /// health data, the types this client knows: the question names no other,
+    /// so that a yes covers none, and a newer client asks about it.
     public static func scope(_ capability: String, params: [String: [String]]) -> [String: [String]]? {
         guard NativeCapabilities.isSensitive(capability, params: params) else { return nil }
         if let param = NativeCapabilities.sensitiveParam[capability] {
             return [param: params[param] ?? []]
         }
-        return params
+        guard capability == Health.capability else { return params }
+        return Dictionary(
+            uniqueKeysWithValues: params.map { name, values in
+                (name, HealthType.named(values).filter { name != "write" || $0.isWritable }.map(\.rawValue))
+            })
     }
 
     /// Whether `consented` names every value `scope` does.
@@ -142,6 +148,21 @@ public final class NativeConsentStore: @unchecked Sendable {
             var document = try known()
             guard document[appId]?.removeValue(forKey: capability) != nil else { return }
             if document[appId]?.isEmpty == true { document[appId] = nil }
+            try write(document)
+        }
+    }
+
+    /// Ends what the App's consent to `capability` covers beyond `scope`.
+    /// Throws as `revoke` does.
+    public func narrow(appId: String, capability: String, to scope: [String: [String]]) throws {
+        try lock.withLock {
+            var document = try known()
+            guard let entry = document[appId]?[capability] else { return }
+            let before = Self.params(entry["params"])
+            let after = before.map { name, values in (name, values.filter { scope[name]?.contains($0) == true }) }
+            let narrowed = Dictionary(uniqueKeysWithValues: after)
+            guard narrowed != before else { return }
+            document[appId]?[capability]?["params"] = narrowed
             try write(document)
         }
     }

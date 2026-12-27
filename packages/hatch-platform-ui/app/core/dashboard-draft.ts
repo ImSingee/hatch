@@ -154,6 +154,41 @@ export function moveWidget(
   return layout && withLayout(draft, breakpoint, layout);
 }
 
+/** Puts a widget where the user drags it: column `x` and row `y` of its
+ * corner. What it lands on moves down; one that was below it moves up past
+ * it once the widget covers the upper half, or else it could only be passed
+ * by going all the way below it. `null` when that changes nothing. */
+export function dropWidget(
+  draft: DashboardDraft,
+  breakpoint: Breakpoint,
+  id: string,
+  to: { x: number; y: number },
+): DashboardDraft | null {
+  const layout = shownLayout(draft, breakpoint);
+  const item = layout.find((entry) => entry.id === id);
+  if (!item) return null;
+  const limit = DASHBOARD_COLUMNS[breakpoint] - item.w;
+  const x = Math.min(limit, Math.max(0, Math.round(to.x)));
+  let y = Math.max(0, Math.round(to.y));
+  const bottom = y + item.h;
+  for (const other of layout)
+    if (
+      other.y >= item.y + item.h &&
+      other.x < x + item.w &&
+      other.x + other.w > x &&
+      other.y + other.h / 2 <= bottom
+    )
+      y = Math.max(y, other.y + other.h);
+  const next = placeDashboardLayoutItem(layout, { ...item, x, y });
+  const was = new Map(layout.map((entry) => [entry.id, entry]));
+  return next.every(
+    (entry) =>
+      entry.x === was.get(entry.id)?.x && entry.y === was.get(entry.id)?.y,
+  )
+    ? null
+    : withLayout(draft, breakpoint, next);
+}
+
 /** Gives a widget the size nearest to `size` that it takes, moving what is
  * in the way down; `null` when that is the size it has. */
 export function resizeWidget(
