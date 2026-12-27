@@ -1221,7 +1221,8 @@ The UI shows these pages, as the app of 0.1.7 does:
 | `/agent`                                                     | the Agent                                                                                                                                                                                       |
 | `/agent/<chat id>`                                           | that chat, read on through the list until it shows, then the first page again for a chat made since; the list alone if none has it, and a chat the user picks or starts meanwhile stays         |
 | `/more`                                                      | Me (the Mobile app's own page for it)                                                                                                                                                           |
-| `/notifications`, `/notifications/log`                       | Notifications                                                                                                                                                                                   |
+| `/notifications`                                             | Notifications                                                                                                                                                                                   |
+| `/notifications/log`                                         | Notifications' delivery log                                                                                                                                                                     |
 | `/notifications/log/<id>`, `/more/notification-history/<id>` | that notification's detail, as an opened push shows it                                                                                                                                          |
 
 Any other page of the instance (settings, an App's task runs) opens as a
