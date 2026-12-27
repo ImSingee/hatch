@@ -42,9 +42,12 @@ hoc. The platform holds no signing certificate and signs for nobody.
   is on screen. It asks for your consent here, and has a key and a port of its
   own: a link shared from Hatch does not open this app's server, nor the other
   way round. You take the consent back in Settings.
+- [Actions](app-actions.md#the-ios-client) of the App are in the Shortcuts app
+  under this app's name, and Siri takes "Log water in Todo". Hatch on the same
+  phone offers them too, under its own.
 - A build for another App under the same bundle id takes the place of the one
   before. What that one's App left on the phone does nothing any more: its
-  background tasks and the taps on its widgets do not run, and its alarms and
+  background tasks, the taps on its widgets and the shortcuts with its actions do not run, and its alarms and
   what you allowed it go when the new app starts.
 - To sign in, the browser asks to approve "Hatch Mobile", not this app's name.
 - It always runs the platform UI it was built with, not the instance's newer one.

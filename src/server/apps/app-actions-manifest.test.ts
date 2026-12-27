@@ -180,7 +180,7 @@ function read(app: string, open: boolean, done: Json) {
     return { error: `Reopen ${app} to use this action.` };
   return {
     error:
-      code === 'failed' && typeof message === 'string' && message
+      code === 'failed' && typeof message === 'string' && cut(message).trim()
         ? cut(message)
         : `${app} could not do this.`,
   };
