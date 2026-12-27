@@ -3,6 +3,7 @@ package dev.hatch.app.core
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 class WidgetSurfaceTest {
@@ -30,6 +31,24 @@ class WidgetSurfaceTest {
         assertEquals("/tmp/account/storage/app1", app.storageDirectory.path)
         assertEquals(HostCalls.grant(NativeGrants.NONE), app.grant)
         assertEquals(96, app.heapMegabytes)
+    }
+
+    /**
+     * The App and its widgets start with the theme the host has: `@hatch/ui`
+     * draws its first frame before `hatch.theme.get` answers. Without one, or
+     * one that does not read, the App has its built-in theme.
+     */
+    @Test
+    fun anEngineStartsWithTheThemeItsFirstFrameDrawsIn() {
+        val theme = """{"cssVars":{"light":{"background":"#1B2A27"}}}"""
+        for (widget in listOf(null, WidgetSurface.of("counter", "p1", 4, 3))) {
+            val setup = EngineSetup.of("android", "", 7, "app1", account, cache, NativeGrants.NONE, widget, theme)
+            assertEquals(mapOf("cssVars" to mapOf("light" to mapOf("background" to "#1B2A27"))), setup.params["theme"])
+        }
+        for (none in listOf(null, "", "null", "{")) {
+            val setup = EngineSetup.of("android", "", 7, "app1", account, cache, NativeGrants.NONE, themeJson = none)
+            assertFalse("theme" in setup.params, none)
+        }
     }
 
     /** The placement names a directory: anything but a plain name, or units off the grid, runs nothing. */
