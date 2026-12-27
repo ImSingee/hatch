@@ -761,8 +761,8 @@ export async function queryDataTable(
             throw new AppError(
               'A complete Data Table record and its pagination cursor exceed ' +
                 'the Agent output budget. Shorten long values with ' +
-                'maxValueChars and order by a short field, or use raw_sql to ' +
-                'select narrower columns.',
+                'maxValueChars (--max-value-chars in the CLI) and order by ' +
+                'a short field, or use raw_sql to select narrower columns.',
               413,
             );
           }
@@ -1541,8 +1541,8 @@ export async function mutateDataTable(
           throw new AppError(
             'Data Table mutation result exceeds the Agent output budget. ' +
               'The entire batch was rolled back. Shorten long values with ' +
-              'maxValueChars, split it into smaller batches or use raw_sql ' +
-              'with a narrow RETURNING clause.',
+              'maxValueChars (--max-value-chars in the CLI), split it into ' +
+              'smaller batches or use raw_sql with a narrow RETURNING clause.',
             413,
           );
         }

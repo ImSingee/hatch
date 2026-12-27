@@ -841,7 +841,7 @@ Rows of records in columns, for data people compare and sort. It scrolls sideway
 | `label` (required)   | `string`                        | What the table lists, for screen readers: "Expenses".                                                |
 | `columns` (required) | `readonly DataTableColumn<T>[]` |                                                                                                      |
 | `rows` (required)    | `readonly T[]`                  |                                                                                                      |
-| `onRowPress`         | `(row: T) => void`              | A row was pressed: open it.                                                                          |
+| `onRowPress`         | `(row: T) => void`              | A row was pressed, or chosen with the arrow keys and Return: open it.                                |
 | `visibleRows`        | `5 \| 10 \| 15 \| 20`           | Rows the table shows before it scrolls; default 10.                                                  |
 | `loading`            | `boolean`                       | Shows a spinner in place of rows that have not loaded yet.                                           |
 | `empty`              | `string`                        | One line shown when there are no rows; the library's `empty` label ("Nothing here yet.") by default. |

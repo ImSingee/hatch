@@ -34,7 +34,7 @@ export type DataTableProps<T> = {
   label: string;
   columns: readonly DataTableColumn<T>[];
   rows: readonly T[];
-  /** A row was pressed: open it. */
+  /** A row was pressed, or chosen with the arrow keys and Return: open it. */
   onRowPress?: (row: T) => void;
   /** Rows the table shows before it scrolls; default 10. */
   visibleRows?: 5 | 10 | 15 | 20;
@@ -113,6 +113,10 @@ export function DataTable<T extends object>(
       sortable: column.sortable ?? false,
       fixed: column.fixed ?? false,
     }));
+  const open = (index: number) => {
+    const row = sorted()[index];
+    if (row) props.onRowPress?.(row);
+  };
   const height = () =>
     TABLE_HEADER_HEIGHT +
     TABLE_ROW_HEIGHT *
@@ -161,10 +165,8 @@ export function DataTable<T extends object>(
               : null,
           )
         }
-        onRowPress={(event) => {
-          const row = sorted()[event.row];
-          if (row && props.onRowPress) props.onRowPress(row);
-        }}
+        onRowPress={(event) => open(event.row)}
+        onRowActivate={(event) => open(event.row)}
         classes={CLASSES}
         loadingView={
           <View class="flex-1 items-center justify-center p-4">
