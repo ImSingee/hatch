@@ -124,6 +124,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
 
     /** The Apps' background tasks, of every instance. */
     val tasks = BackgroundApps(app, this)
+
+    /** The Apps' sound and video: one player, whichever instance is on screen. */
+    val media = AppMedia(app, this)
     private val localNetwork = LocalNetwork()
     private val main = Handler(Looper.getMainLooper())
 
@@ -505,8 +508,13 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         glances.syncSoon()
         // Those an expired session left wait for this sign-in.
         tasks.scheduleSoon()
-        // Another account's alarms on this instance end with this one's sign-in.
-        signedInUser(role.origin)?.let { user -> scope.launch { alarms.host.signedOut(role.origin, except = user) } }
+        // Another account's alarms and sound on this instance end with this one's sign-in.
+        signedInUser(role.origin)?.let { user ->
+            scope.launch {
+                alarms.host.signedOut(role.origin, except = user)
+                media.center.signedOut(role.origin, except = user)
+            }
+        }
         scope.launch {
             if (localNetwork.mayAsk) localNetwork.allow(role.origin)
             if (start != starts || this@Shell.screen !== screen) return@launch
@@ -678,6 +686,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         glances.headless.stop(origin)
         tasks.host.signedOut(origin)
         alarms.host.signedOut(origin)
+        media.center.signedOut(origin)
         try {
             glances.host.signedOut(origin)
         } catch (error: IOException) {
@@ -701,7 +710,10 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         opens.drop(origin)
         downloads.stopAll(origin)
         glances.expired(origin)
-        scope.launch { tasks.host.expired(origin) }
+        scope.launch {
+            tasks.host.expired(origin)
+            media.center.signedOut(origin)
+        }
     }
 
     override suspend fun removed(origin: String) {
@@ -709,6 +721,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         // A check or App load under way is given up first, so nothing writes the files back.
         glances.headless.stop(origin)
         tasks.host.signedOut(origin)
+        media.center.signedOut(origin)
         packages?.remove(origin)
         appPackages.remove(origin)?.remove()
         trusts.remove(origin)?.remove()
@@ -772,6 +785,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         tasks.host.signedOut(origin)
         // While their record is where they look for it.
         alarms.host.signedOut(origin)
+        media.center.signedOut(origin)
         val apps = BuiltInPlatformUi.apps(app, origin)
         // One rename while the session is still kept; the deletion, which can take long, comes after.
         val moved =

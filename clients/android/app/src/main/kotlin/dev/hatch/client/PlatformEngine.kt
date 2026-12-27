@@ -255,6 +255,7 @@ class PlatformEngine(private val activity: ShellActivity, role: Role, private va
                         shell.alarms.consents(account),
                         { onScreen -> mapOf(AlarmHost.CAPABILITY to shell.alarms.calls(account, slug, onScreen)) },
                         { task -> shell.tasks.calls(account, token, task) },
+                        shell.media,
                     )
                 },
                 opens = {

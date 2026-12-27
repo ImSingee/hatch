@@ -19,13 +19,17 @@ A native App that holds the `media` capability plays sound and video
 | Both in Swift                                                      | `MediaAddresses.swift` and `MediaPlayback.swift` (`HatchAppCore`)                                  |
 | The iOS client's player                                            | `MediaCenter`, `MediaCalls`, `AVMediaDevice` and `MediaLoader` (`HatchShellCore`)                  |
 | Its lock screen controls and `HatchMediaView`                      | `clients/ios/App/Sources/AppMedia.swift`                                                           |
+| Both in Kotlin                                                     | `MediaAddresses.kt` and `MediaPlayback.kt` (`hatch-app-core`)                                      |
+| The Android client's player                                        | `MediaCenter`, `MediaCalls`, `MediaFile` and `MediaPlaces` (`clients/android/shell-core`)          |
+| Its sound, its controls and `HatchMediaView`                       | `ExoMediaDevice.kt`, `MediaService.kt` and `AppMedia.kt` (`clients/android/app`)                   |
 
-The iOS client offers it, also as the app of one App
-([standalone-ios.md](standalone-ios.md)). No other client does yet: for them
-this page is the contract to build to. Recording (`capture`) is not part of it
+The iOS and Android clients offer it, also as the app of one App
+([standalone-ios.md](standalone-ios.md),
+[standalone-android.md](standalone-android.md)). No other client does yet: for
+them this page is the contract to build to. Recording (`capture`) is not part of it
 so far.
 
-**No iPhone has shown it yet.** In the Simulator the queue goes on with the app
+**No iPhone or Android phone has shown it yet.** In the Simulator the queue goes on with the app
 in the background and the device locked, and the lock screen's controls work.
 That says nothing of an iPhone in the background: the Simulator plays on there
 even for an app without the `audio` background mode.
@@ -115,8 +119,9 @@ answer, and sends the first two as `If-Range` with each later request. When an
 answer names another file, the item fails with `failed` once what it had is
 played, and `resume` begins with the new one. An answer may be shorter than the
 range asked for: the client asks for the rest. The first answer has to say how
-long the file is. `AVPlayer` does not play one that does not (`bytes 0-1/*`),
-and the item fails with `unsupported_source`; later answers may leave it out.
+long the file is: an item whose answer does not (`bytes 0-1/*`) fails with
+`unsupported_source`, on every client, since `AVPlayer` cannot play it. Later
+answers may leave it out.
 
 ## Where the token goes
 
@@ -221,6 +226,25 @@ there.
 - The system's controls have play, pause and the position, next and previous
   for a queue, and 15 second skips for a single item. Pressing them brings
   Hatch to the front as it was, and opens no App.
+
+## On Android
+
+- ExoPlayer (Media3) plays, and reads every byte through `MediaFile`, which
+  makes each request by the rules above. No other data source is registered:
+  the player knows neither the address nor the token.
+- `MediaService` runs in the foreground (`mediaPlayback`) while an App plays,
+  and for up to ten minutes after a pause. The system may end the process
+  after that; the queue is gone then, and `last` has the place. No other app
+  can start the service, and nothing plays by itself once the process ended.
+- It starts with the App on screen. When the system refuses it later, as for a
+  play from the controls long after a pause, the queue is paused.
+- The system's controls are those of a `MediaSession` over the queue: play,
+  pause and the position, next and previous for a queue, 15 second skips for a
+  single item. Pressing the notification opens Hatch as it was, and no App.
+- Another app's short sound or a call pauses it, and it goes on after unless
+  the user paused it meanwhile. Unplugged headphones, or another app that
+  plays, pause it for good.
+- Hatch swiped away from the recent apps goes on playing; a paused queue ends.
 
 ## Clips
 

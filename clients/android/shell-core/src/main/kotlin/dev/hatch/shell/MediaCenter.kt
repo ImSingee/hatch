@@ -125,6 +125,7 @@ interface MediaDevice {
 
 /** What the system's controls show. */
 data class MediaShown(
+    val itemId: String,
     val title: String,
     val artist: String?,
     val album: String?,
@@ -491,6 +492,7 @@ class MediaCenter(
         val item = playback.item
         controls.show(
             MediaShown(
+                item.id,
                 item.title,
                 item.artist,
                 item.album,

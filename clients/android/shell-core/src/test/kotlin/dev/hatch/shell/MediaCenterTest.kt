@@ -189,7 +189,7 @@ class MediaCenterTest {
         assertEquals("playing", app.status)
         assertEquals(1799.5, app.last?.get("duration"))
         assertEquals(
-            MediaShown("Episode 41", null, null, null, false, Status.PLAYING, 30.0, 1799.5, 1.5, queue = true, hasNext = true),
+            MediaShown("41", "Episode 41", null, null, null, false, Status.PLAYING, 30.0, 1799.5, 1.5, queue = true, hasNext = true),
             world.controls.shown,
         )
 

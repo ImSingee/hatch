@@ -1,0 +1,210 @@
+package dev.hatch.client
+
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationManager
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.PlaybackState
+import android.os.Build
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import dev.hatch.app.core.Media
+import dev.hatch.app.core.MediaAddresses
+import dev.hatch.app.core.MediaPlayback
+import dev.hatch.shell.MediaCommand
+import dev.hatch.shell.MediaLoad
+import dev.hatch.shell.MediaReport
+import dev.hatch.shell.MediaShown
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import kotlin.concurrent.thread
+import kotlin.math.PI
+import kotlin.math.sin
+import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.junit.After
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** The device's player and the system's controls for it (`docs/media.md`). */
+@RunWith(AndroidJUnit4::class)
+class MediaTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val app = instrumentation.targetContext.applicationContext as HatchApplication
+    private val controls = app.shell.media.controls
+    private val command = controls.command
+    private val reports = LinkedBlockingQueue<MediaReport>()
+    private val device = ExoMediaDevice(app, app.shell.network).apply { report = { reports += it } }
+    private val socket = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
+    private val addresses = MediaAddresses.of("http://127.0.0.1:${socket.localPort}", "01mamygrsq2ba35x3kyr0y5dn1")!!
+
+    init {
+        thread(isDaemon = true) {
+            while (true) {
+                val connection = runCatching { socket.accept() }.getOrNull() ?: break
+                thread(isDaemon = true) {
+                    runCatching {
+                        connection.use {
+                            val lines = it.getInputStream().bufferedReader().let { reader -> generateSequence(reader::readLine).takeWhile(String::isNotEmpty).toList() }
+                            val from = lines.first { line -> line.startsWith("Range:", ignoreCase = true) }.substringAfter("bytes=").substringBefore('-').toInt()
+                            val (status, body) =
+                                when (lines[0].split(' ')[1].substringAfterLast('/')) {
+                                    "tone.wav" -> "206 Partial Content" to tone(3)
+                                    "words.wav" -> "206 Partial Content" to "These are words, and no sound. ".repeat(200).toByteArray()
+                                    else -> "401 Unauthorized" to ByteArray(0)
+                                }
+                            val head = "HTTP/1.1 $status\r\nConnection: close\r\nContent-Length: ${body.size - from}\r\nContent-Range: bytes $from-${body.size - 1}/${body.size}\r\n\r\n"
+                            it.getOutputStream().apply {
+                                write(head.toByteArray())
+                                write(body, from, body.size - from)
+                                flush()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @After
+    fun clear() {
+        onMain {
+            device.stop()
+            controls.show(null)
+            controls.command = command
+        }
+        socket.close()
+    }
+
+    private fun onMain(work: () -> Unit) = instrumentation.runOnMainSync(work)
+
+    /** A wave file of a quiet tone. */
+    private fun tone(seconds: Int): ByteArray {
+        val samples = seconds * 8000
+        val file = ByteBuffer.allocate(44 + samples * 2).order(ByteOrder.LITTLE_ENDIAN)
+        file.put("RIFF".toByteArray()).putInt(36 + samples * 2).put("WAVEfmt ".toByteArray())
+        file.putInt(16).putShort(1).putShort(1).putInt(8000).putInt(16_000).putShort(2).putShort(16)
+        file.put("data".toByteArray()).putInt(samples * 2)
+        repeat(samples) { file.putShort((sin(it * 2 * PI * 440 / 8000) * 1000).toInt().toShort()) }
+        return file.array()
+    }
+
+    private fun load(name: String, seconds: Double = 0.0) = onMain {
+        device.load(MediaLoad(addresses.request("/$name", MediaAddresses.Use.PATH)!!, addresses, "token", video = false, seconds, rate = 1.0, plays = true))
+    }
+
+    private fun next(what: String) = assertNotNull(reports.poll(30, TimeUnit.SECONDS), what)
+
+    /** The next report that is no more than how it goes. */
+    private fun nextChange(what: String): MediaReport {
+        while (true) next(what).let { if (it !is MediaReport.Moves && it != MediaReport.Measured) return it }
+    }
+
+    private fun eventually(what: String, condition: () -> Boolean) {
+        repeat(150) { if (!condition()) Thread.sleep(100) }
+        assertTrue(condition(), what)
+    }
+
+    /** The device's player gets the sound only for an app in front. */
+    private fun inFront(work: () -> Unit) = ActivityScenario.launch(EngineTestActivity::class.java).use { work() }
+
+    @Test
+    fun aFilePlaysFromAPlaceToItsEnd() = inFront {
+        load("tone.wav", seconds = 1.5)
+        val told = generateSequence { next("it goes on") }.takeWhile { it != MediaReport.Ended }.toList()
+        assertTrue(MediaReport.Measured in told && MediaReport.Moves(true) in told, "$told")
+        onMain {
+            val position = device.position!!
+            assertEquals(3.0, position.duration!!, 0.05)
+            assertEquals(3.0, position.seconds, 0.05)
+            // It stays at its end, and plays again from where it is put.
+            device.seek(2.5)
+        }
+        assertNull(reports.poll(1, TimeUnit.SECONDS))
+        onMain { device.play() }
+        assertEquals(MediaReport.Ended, nextChange("it plays again"))
+    }
+
+    @Test
+    fun whatDoesNotPlayIsSaidOnce() = inFront {
+        load("words.wav")
+        assertEquals(MediaReport.Failed(Media.Failure.UNSUPPORTED_SOURCE), nextChange("it is no sound"))
+        load("refused.wav")
+        assertEquals(true, (nextChange("it may not have it") as MediaReport.Failed).tokenRefused)
+        assertNull(reports.poll(1, TimeUnit.SECONDS))
+    }
+
+    @Test
+    fun anotherAppsSoundInterruptsIt() = inFront {
+        val audio = app.getSystemService(AudioManager::class.java)
+        val focus =
+            AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).build())
+                .setOnAudioFocusChangeListener {}
+                .build()
+        load("tone.wav")
+        eventually("it plays") { MediaReport.Moves(true) in reports }
+        audio.requestAudioFocus(focus)
+        assertEquals(MediaReport.Interrupted, nextChange("it stops for it"))
+        audio.abandonAudioFocusRequest(focus)
+        assertEquals(MediaReport.InterruptionEnded(resumes = true), nextChange("it comes back"))
+        audio.requestAudioFocus(focus)
+        assertEquals(MediaReport.Interrupted, nextChange("it stops again"))
+        onMain { device.pause() }
+        audio.abandonAudioFocusRequest(focus)
+        reports.poll(2, TimeUnit.SECONDS)?.let { assertEquals<MediaReport>(MediaReport.InterruptionEnded(resumes = false), it) }
+        onMain { assertEquals(false, device.player!!.isPlaying, "the user paused it meanwhile") }
+    }
+
+    @Test
+    fun theSystemsControlsShowTheQueueAndReachIt() = inFront {
+        if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        val commands = LinkedBlockingQueue<MediaCommand>()
+        val shown = MediaShown("41", "Episode 41", "The show", null, null, false, MediaPlayback.Status.PLAYING, 12.0, 60.0, 1.0, queue = true, hasNext = true)
+        lateinit var system: MediaController
+        onMain {
+            controls.command = { commands += it }
+            controls.show(shown)
+            system = MediaController(app, controls.session!!.platformToken)
+        }
+        val notifications = app.getSystemService(NotificationManager::class.java)
+        fun notification() = notifications.activeNotifications.find { it.id == SystemMediaControls.NOTIFICATION }?.notification
+        fun can(action: Long) = system.playbackState!!.actions and action != 0L
+        eventually("the service holds it") { (notification()?.flags ?: 0) and Notification.FLAG_FOREGROUND_SERVICE != 0 }
+        eventually("it plays") { system.playbackState?.state == PlaybackState.STATE_PLAYING }
+        assertEquals("Episode 41", system.metadata!!.getString(MediaMetadata.METADATA_KEY_TITLE))
+        assertEquals(60_000L, system.metadata!!.getLong(MediaMetadata.METADATA_KEY_DURATION))
+        assertTrue(can(PlaybackState.ACTION_SKIP_TO_NEXT) && can(PlaybackState.ACTION_SKIP_TO_PREVIOUS) && can(PlaybackState.ACTION_SEEK_TO))
+
+        fun does(expected: MediaCommand, act: MediaController.TransportControls.() -> Unit) {
+            system.transportControls.act()
+            assertEquals(expected, commands.poll(10, TimeUnit.SECONDS))
+        }
+        does(MediaCommand.Pause) { pause() }
+        does(MediaCommand.Next) { skipToNext() }
+        does(MediaCommand.Previous) { skipToPrevious() }
+        does(MediaCommand.Seek(30.0)) { seekTo(30_000) }
+
+        // One item, which the user paused.
+        onMain { controls.show(shown.copy(itemId = "42", title = "Episode 42", status = MediaPlayback.Status.PAUSED, queue = false, hasNext = false)) }
+        eventually("it is paused") { system.playbackState?.state == PlaybackState.STATE_PAUSED && !can(PlaybackState.ACTION_SKIP_TO_NEXT) }
+        does(MediaCommand.Play) { play() }
+        does(MediaCommand.Skip(15.0)) { fastForward() }
+        does(MediaCommand.Skip(-15.0)) { rewind() }
+        assertNull(commands.poll())
+
+        onMain { controls.show(null) }
+        eventually("nothing is left") { notification() == null && controls.session == null }
+    }
+}

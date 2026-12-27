@@ -141,6 +141,7 @@ class AppLauncher(
                 report = events.widget,
                 glancesChanged = glancesChanged,
                 device = device(opened.app.slug),
+                inFront = events.inFront,
             )
         return try {
             NativeAppRunner(activity, pkg, opened.running, opened.app, route, widget, origin, token, transport, accountDirectory, cacheRoot, shell)

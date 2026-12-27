@@ -205,6 +205,18 @@ adb shell "run-as app.hatch.mobile.next.dev sh -c 'cat files/apps/*/accounts/*/a
 adb shell dumpsys alarm | grep -A3 ALARM_DUE
 ```
 
+## Sound and video
+
+What the Apps play (`docs/media.md`): one queue for the whole device.
+
+| File                                     | What it is                                                                                     |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `MediaCenter` (`shell-core`)             | The queue, whose it is and what ends it                                                        |
+| `MediaCalls`, `MediaFile` (`shell-core`) | An engine's calls; an item's bytes, with the token only where it may go                        |
+| `AppMedia.kt`                            | Puts it together for the app; `HatchMediaView`                                                 |
+| `ExoMediaDevice.kt`                      | The sound and the picture (Media3 ExoPlayer)                                                   |
+| `MediaService.kt`                        | The notification, the lock screen and the headphones, and the service that keeps Hatch playing |
+
 ## Announcements
 
 The app asks the central server (`docs/central-server-protocol.md`) for

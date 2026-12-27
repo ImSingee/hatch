@@ -49,7 +49,7 @@ app: {
   asks: the declaration does nothing until the capability is granted.
 - Hatch's native iOS app offers `background-task` and `media`; on iOS 17 and later also
   `widget` and `live-activity`, and on iOS 26 and later `alarm`. Its Android
-  app offers `background-task`, `widget`, `live-activity` and `alarm`, and
+  app offers `background-task`, `media`, `widget`, `live-activity` and `alarm`, and
   Hatch for Mac offers `menu-bar` and `fullscreen` ([below](#full-screen)). No
   shell offers any other capability yet. Declare one only when the user asks
   for it, and build the App so it works without it (below).
