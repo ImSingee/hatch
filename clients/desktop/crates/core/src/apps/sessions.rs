@@ -416,6 +416,9 @@ struct State {
     acting: HashMap<String, Arc<Notify>>,
     /// An App's actions run one after the other.
     turns: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
+    /// The Apps that start, or run, for their servers alone: nobody opened
+    /// them.
+    unasked: HashSet<String>,
     /// The Apps that started, and which of them goes first.
     ledger: RunLedger,
     visible: HashSet<String>,
@@ -483,6 +486,7 @@ impl State {
         let removed = self.running.remove(session)?.runs;
         if let Some(app) = removed.place() {
             self.ledger.stop(app);
+            self.unasked.remove(app);
         }
         Some(removed)
     }
@@ -523,6 +527,7 @@ impl AppSessions {
                 opening: HashMap::new(),
                 acting: HashMap::new(),
                 turns: HashMap::new(),
+                unasked: HashSet::new(),
                 starts: 0,
                 ledger,
                 visible: HashSet::new(),
@@ -580,7 +585,7 @@ impl AppSessions {
 
     /// `apps.open`'s answer.
     pub async fn open(self: &Arc<Self>, request: OpenRequest) -> Value {
-        self.answer(self.open_session(request).await)
+        self.answer(self.open_session(request, true).await)
     }
 
     /// `apps.open`'s answer for the page of the instance at `path`, which
@@ -603,7 +608,12 @@ impl AppSessions {
         }
     }
 
-    async fn open_session(self: &Arc<Self>, request: OpenRequest) -> Result<String, OpenFailure> {
+    /// `asked`: the user asked for it, rather than its server.
+    async fn open_session(
+        self: &Arc<Self>,
+        request: OpenRequest,
+        asked: bool,
+    ) -> Result<String, OpenFailure> {
         if self.is_ended() {
             return Err(OpenFailure::signed_out());
         }
@@ -620,10 +630,18 @@ impl AppSessions {
         let (opened, shared) = tokio::sync::watch::channel(None);
         let under_way = {
             let mut state = self.state();
-            if let Some(session) = state.session_of(&runs) {
+            let runs_now = state.session_of(&runs);
+            let under_way = state.opening.get(&runs).cloned();
+            if let Runs::App(app) = &runs {
+                if asked {
+                    state.unasked.remove(app);
+                } else if runs_now.is_none() && under_way.is_none() {
+                    state.unasked.insert(app.clone());
+                }
+            }
+            if let Some(session) = runs_now {
                 return Ok(session);
             }
-            let under_way = state.opening.get(&runs).cloned();
             if under_way.is_none() {
                 if runs.is_widget() && state.widgets() >= WIDGET_LIMIT {
                     return Err(OpenFailure::new(
@@ -803,6 +821,7 @@ impl AppSessions {
         let mut storage = self.account.storage.join(&live.app_id);
         let mut heap_bytes = NATIVE_HEAP_BYTES;
         let mut grant = catalog::grant(&live.native_grants, widget);
+        let mut restarts = false;
         match purpose {
             Purpose::App { route: at, changes } => {
                 route = at;
@@ -810,6 +829,7 @@ impl AppSessions {
                     // What the user allowed before the grant ended is over.
                     self.granted(&live.app_id, server_access(&live.native_grants));
                 }
+                restarts = access.is_some() && self.serving.is_to_restart(&live.app_id);
                 let stands = {
                     let mut state = self.state();
                     // A change from here on finds the session.
@@ -854,6 +874,15 @@ impl AppSessions {
         if let Some(theme) = self.events.known_theme(&live.app_id) {
             params.insert("theme".into(), theme);
         }
+        if let Runs::App(app_id) = runs
+            && self.is_unwanted(app_id)
+        {
+            self.close(&session);
+            return Err(OpenFailure::new(
+                OpenFailure::PACKAGE_UNAVAILABLE,
+                "The App's server is not to start again.",
+            ));
+        }
         let start = NativeStart {
             session: session.clone(),
             nsh_app_id: nsh_app_id(&live.app_id),
@@ -875,7 +904,12 @@ impl AppSessions {
                 let _ = tx.send(result);
             }),
         );
-        self.started(&session, self.wait_start(rx).await).await
+        let started = self.started(&session, self.wait_start(rx).await).await;
+        let unasked = matches!(runs, Runs::App(app) if self.state().unasked.contains(app));
+        if started.is_ok() && (restarts || unasked) {
+            self.await_server(&session, &live.app_id);
+        }
+        started
     }
 
     /// Starts a session of the instance's page at `path`.
@@ -1089,7 +1123,13 @@ impl AppSessions {
                 for id in &evicted {
                     state.running.remove(id);
                 }
+                for app in &victims {
+                    state.unasked.remove(app);
+                }
                 drop(guard);
+                for app in &victims {
+                    self.serving.over(app);
+                }
                 self.serving.left();
                 for id in evicted {
                     self.tell_ended(&id, Ended::Evicted);
@@ -1136,10 +1176,18 @@ impl AppSessions {
     /// `apps.close`: ends a session the UI closed (no `apps.closed`).
     pub fn close(&self, session: &str) {
         let removed = self.state().remove(session);
-        if removed.is_some() {
+        if let Some(runs) = removed {
+            self.app_over(&runs);
             self.serving.left();
             self.tell_servers();
             self.runner.stop(session);
+        }
+    }
+
+    /// What ran as `runs` ended, and does not start again with Hatch.
+    fn app_over(&self, runs: &Runs) {
+        if let Runs::App(app) = runs {
+            self.serving.over(app);
         }
     }
 
@@ -1170,15 +1218,17 @@ impl AppSessions {
     /// The host ends `session` for `reason`, and tells the UI. Of one that
     /// is still starting the UI knows nothing: its open fails.
     pub fn end(&self, session: &str, reason: Ended) {
-        let told = {
+        let (told, removed) = {
             let mut state = self.state();
             let told = state.running.get(session).map(|running| {
                 // Nor does it know of an action's engine.
                 running.started && !matches!(running.runs, Runs::Action(_))
             });
-            state.remove(session);
-            told
+            (told, state.remove(session))
         };
+        if let Some(runs) = removed {
+            self.app_over(&runs);
+        }
         self.serving.left();
         self.tell_servers();
         match told {
@@ -1435,7 +1485,8 @@ impl BridgeShell for SessionShell {
 
     /// An App the user does not see would pull them out of what they do, so
     /// it is refused; one that was not shown yet may, as when it moves on at
-    /// once: they just opened it. A widget has no such start.
+    /// once: they just opened it. A widget has no such start, nor has an App
+    /// that runs for its server alone.
     fn navigate(&self, slug: &str, route: &str) -> Navigated {
         let Some(sessions) = self.sessions.upgrade() else {
             return Navigated::Ended;
@@ -1445,7 +1496,9 @@ impl BridgeShell for SessionShell {
             let Some(running) = state.running.get(&self.session) else {
                 return Navigated::Ended;
             };
-            let opening = !running.shown && matches!(running.runs, Runs::App(_));
+            let opening = !running.shown
+                && matches!(running.runs, Runs::App(_))
+                && !state.unasked.contains(&self.app_id);
             opening || state.visible.contains(&self.session)
         };
         if !leads {
@@ -1771,17 +1824,27 @@ mod tests {
                 }),
             ),
         );
-        let dir = tempfile::tempdir().unwrap();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()
             .unwrap();
+        sessions_in(tempfile::tempdir().unwrap(), stub, runtime)
+    }
+
+    /// The sessions of an engine that starts, with what the ones of before
+    /// left in `dir`.
+    fn sessions_in(
+        dir: tempfile::TempDir,
+        stub: StubInstance,
+        runtime: tokio::runtime::Runtime,
+    ) -> Fixture {
+        let origin = stub.origin();
         let ui = Arc::new(crate::ui_packages::tests::packages(dir.path()));
         let (runner, events) = (Arc::new(HeldRunner::default()), Arc::new(Events::default()));
         let sessions = AppSessions::new(
             Account {
-                origin: origin.clone(),
+                origin,
                 token: "t1".into(),
                 storage: dir.path().join("data"),
                 cache: dir.path().join("cache"),

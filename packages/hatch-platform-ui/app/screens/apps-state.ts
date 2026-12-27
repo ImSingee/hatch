@@ -10,6 +10,7 @@ import {
   elsewhere,
   NO_APP_SESSIONS,
   NO_UNMATCHED_ENDS,
+  adopted,
   closeApp,
   heldApps,
   holderOf,
@@ -40,6 +41,7 @@ import type {
   AppsClosedReason,
   AppsOpenRequest,
   AppsOpenResponse,
+  HostServer,
 } from '../host/contract';
 import type { HostApps } from '../host/api';
 import type { Ctx } from './ctx';
@@ -70,6 +72,27 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
   let disposed = false;
   /** Sessions the host ended while no App held them (`hostEnded`). */
   let unmatched = NO_UNMATCHED_ENDS;
+  /** Sessions that ended, or that the host is asked to close: it may name
+   * one among those with a server until it hears. No other has its id. */
+  const over = signal<ReadonlySet<string>>(new Set());
+  const markOver = (sessionId: string) =>
+    over.set(new Set([...untracked(over), sessionId]));
+  /** Has the host close `sessionId`, which runs on when that fails. */
+  const closeSession = (
+    host: HostApps,
+    sessionId: string,
+    byUser?: boolean,
+  ) => {
+    markOver(sessionId);
+    return host.close(sessionId, byUser).catch((error: unknown) => {
+      if (!unmatched.has(sessionId)) {
+        const rest = new Set(untracked(over));
+        rest.delete(sessionId);
+        over.set(rest);
+      }
+      throw error;
+    });
+  };
   /** Running sessions the host could not attach to this UI's view
    * (`apps.attach` failed): they still run, and show so until the user
    * tries again or closes them. */
@@ -191,6 +214,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
    * `reason`. */
   const end = (sessionId: string, reason: AppsClosedReason) => {
     const next = hostEnded(untracked(sessions), unmatched, sessionId, reason);
+    markOver(sessionId);
     sessions.set(next.state);
     unmatched = next.unmatched;
     if (next.appId) {
@@ -236,7 +260,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
   ): Promise<T> => {
     const closes: Promise<unknown>[] = [];
     const run = work((sessionId, byUser) => {
-      closes.push(host.close(sessionId, byUser).catch(() => undefined));
+      closes.push(closeSession(host, sessionId, byUser).catch(() => undefined));
     });
     const all = () => Promise.all(closes);
     outstanding.track(appId, run.then(all, all));
@@ -392,6 +416,19 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
     held,
     refresh,
 
+    /** The host says which Apps have a server: one it started by itself
+     * runs here too, once nothing else of the App does and no close of it is
+     * out, which may give the App its session back. For an effect, which
+     * follows the sessions as well. */
+    adopt(servers: readonly HostServer[]) {
+      const now = sessions();
+      let next = now;
+      for (const { appId, sessionId } of servers)
+        if (appId !== null && !closing().has(appId))
+          next = adopted(next, over(), appId, sessionId);
+      if (next !== now) sessions.set(next);
+    },
+
     /** Asks the host to run the App at `route` (`''` its home), unless it
      * runs or is opening. `latest` reads again what to open, once the App
      * shows as opening. */
@@ -492,7 +529,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
       if (before?.kind === 'running') parked.set(app.id, before);
       closing.set(new Set([...untracked(closing), app.id]));
       const done = track(hostApps, app.id, () =>
-        hostApps.close(sessionId, byUser),
+        closeSession(hostApps, sessionId, byUser),
       );
       if (!byUser) restarting.set(app.id, { sessionId, closed: done });
       // Out of `closing` only once a failed close gave the session back, so
