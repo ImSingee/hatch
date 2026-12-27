@@ -137,10 +137,10 @@ the device; from the SDK, which then does not call, `not-granted` where the
 client offers health and the App lacks the grant, else `unsupported-device`.
 
 Failures: `type_unsupported` (this client does not know the type),
-`type_not_granted`, `invalid_argument`, `busy`, `not_consented`,
-`not_in_front` (the user would have to be asked, and is only while the App is
-on screen; on Android also any read once Hatch was off it for some seconds), `not_allowed` (the user
-does not let Hatch write that type; on Android also: read it),
+`type_not_granted`, `invalid_argument`, `busy`, `not_consented`, `not_in_front`
+(the user would have to be asked, and is only while the App is on screen; on
+Android also any read once Hatch was off it for some seconds), `not_allowed`
+(the user does not let Hatch write that type; on Android also: read it),
 `device_locked`, `unavailable`, `internal`.
 
 ## Three gates
