@@ -31,7 +31,7 @@ final class AVMediaDeviceTests: XCTestCase {
         apps = FakeMediaApps()
         apps.accounts[origin] = MediaAccount(token: "secret", directory: root)
         controls = FakeMediaControls()
-        device = AVMediaDevice(retryAfter: 0.05)
+        device = AVMediaDevice(retryAfter: 0.05, stillness: 1)
         device.player.isMuted = true
         center = MediaCenter(apps: apps, device: device, controls: controls, transport: URLSessionTransport())
         states = []
@@ -137,6 +137,21 @@ final class AVMediaDeviceTests: XCTestCase {
         XCTAssertEqual(device.player.rate, 0.5)
     }
 
+    /// Told to go on right after a pause, `AVPlayer` says once more that it is
+    /// paused.
+    func testAPauseAndAResumeAtOnceGoOnPlaying() async {
+        serve(MediaServer.silence(seconds: 60))
+        await play("/a.wav")
+        await waitFor("playing") { ($0["seconds"] as? Double ?? 0) > 0.2 }
+        for _ in 0..<5 {
+            device.pause()
+            device.play()
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        await waitFor("playing")
+        XCTAssertFalse(states.contains { $0["status"] as? String == "paused" })
+    }
+
     func testAServerWithoutRanges() async {
         let file = MediaServer.silence(seconds: 5)
         server.answer = { _ in .init(headers: ["content-type": "application/octet-stream"], body: file) }
@@ -156,6 +171,20 @@ final class AVMediaDeviceTests: XCTestCase {
         await waitFor("ended")
         let ranges = server.requests.compactMap { $0.headers["range"] }
         XCTAssertTrue(ranges.contains { $0.hasPrefix("bytes=30000-") }, "\(ranges)")
+    }
+
+    /// URLSession may not hear that a server ended the connection right after
+    /// it sent bytes: the answer only stands still.
+    func testAnAnswerThatStandsStillIsAskedForAnew() async {
+        let file = MediaServer.silence(seconds: 120)
+        server.answer = { request in
+            var answer = MediaServer.ranged(file, request)
+            // Less than two seconds of it.
+            if answer.body.count > 30_000 { answer.standsAfter = 30_000 }
+            return answer
+        }
+        await play("/a.wav")
+        await waitFor("playing") { ($0["seconds"] as? Double ?? 0) > 6 }
     }
 
     /// A server may answer less than the range it was asked for, and say how

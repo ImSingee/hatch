@@ -17,6 +17,10 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
 
     /// How long an answer may stand still.
     static let timeout: TimeInterval = 30
+    /// The same once it brought bytes, where the rest can be asked for alone.
+    /// URLSession may not hear that a server ended the connection right after
+    /// it sent some.
+    static let stillness: TimeInterval = 10
 
     let asset: AVURLAsset
 
@@ -36,6 +40,8 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         var checked = false
         var came = false
         var length: Int64?
+        /// When its last bytes came.
+        var last = DispatchTime.now()
 
         /// The answer ended before what was asked for: a server may send a
         /// part of a range.
@@ -59,6 +65,7 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     private let addresses: MediaAddresses
     private let token: String
     private let retryAfter: TimeInterval
+    private let stillness: TimeInterval
     /// Everything below is used on this queue only.
     private let queue = DispatchQueue(label: "app.hatch.media-loader")
     private var session: URLSession!
@@ -76,13 +83,14 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
     /// `failed` is called for every request that failed for good. What was
     /// loaded before may still play.
     init(
-        _ load: MediaLoad, retryAfter: TimeInterval = 1, configuration: URLSessionConfiguration = .ephemeral,
-        failed: @escaping @Sendable (MediaLoader, Failure) -> Void
+        _ load: MediaLoad, retryAfter: TimeInterval = 1, stillness: TimeInterval = MediaLoader.stillness,
+        configuration: URLSessionConfiguration = .ephemeral, failed: @escaping @Sendable (MediaLoader, Failure) -> Void
     ) {
         first = load.request
         addresses = load.addresses
         token = load.token
         self.retryAfter = retryAfter
+        self.stillness = stillness
         self.failed = failed
         // Says nothing of the item: it is never asked for.
         // A file that names others gets nothing from them.
@@ -251,26 +259,45 @@ final class MediaLoader: NSObject, AVAssetResourceLoaderDelegate, URLSessionData
         read.offset += Int64(data.count)
         // Only what the player had not yet: a server without ranges sends the
         // beginning again, and would be asked for ever.
+        let begins = !read.came && !data.isEmpty
         if !data.isEmpty {
             read.retried = false
             read.came = true
+            read.last = .now()
             last = nil
         }
         reads[id] = read
+        if begins, file.ranges { watch(id) }
         if !data.isEmpty { read.loading.dataRequest?.respond(with: Data(data)) }
         if let end = read.end, read.offset > end { finish(id) }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         let id = task.taskIdentifier
-        guard var read = reads[id] else { return }
+        guard let read = reads[id] else { return }
         guard error != nil || read.isShort else { return finish(id) }
         guard !read.retried else { return fail(id, .network) }
-        // Once more, from the first byte it has not.
+        reads[id] = nil
+        again(read, atOnce: error == nil && read.came)
+    }
+
+    /// Gives up an answer that stands still.
+    private func watch(_ id: Int) {
+        guard let read = reads[id] else { return }
+        queue.asyncAfter(deadline: read.last + stillness) { [weak self] in
+            guard let self, let now = reads[id] else { return }
+            guard now.last == read.last else { return watch(id) }
+            drop(id)
+            again(now, atOnce: true)
+        }
+    }
+
+    /// Once more, from the first byte it has not.
+    private func again(_ read: Read, atOnce: Bool) {
+        var read = read
         read.request = first
         read.skip = 0
-        reads[id] = nil
-        if error == nil, read.came { return start(read) }
+        if atOnce { return start(read) }
         read.retried = true
         let loading = read.loading
         queue.asyncAfter(deadline: .now() + retryAfter) { [weak self] in
