@@ -909,6 +909,14 @@ export class Instance {
     return all;
   }
 
+  /** The backend of one App. One that is archived, was never deployed or has
+   * no backend is refused. */
+  async backend(appId: string, signal?: AbortSignal): Promise<AppBackend> {
+    return readBackend(
+      await this.rpc('AppService', 'GetAppBackend', { id: appId }, signal),
+    );
+  }
+
   async startBackend(appId: string, signal?: AbortSignal): Promise<AppBackend> {
     return readBackend(
       await this.rpc('AppService', 'StartAppBackend', { id: appId }, signal),

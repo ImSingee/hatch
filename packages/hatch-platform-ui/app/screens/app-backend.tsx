@@ -25,7 +25,7 @@ import {
 import { errorText } from './context';
 import type { ManagedApp } from './managed-app';
 import { createRead } from './read';
-import { ReadPart } from './ReadPart';
+import { ReadBody } from './ReadPart';
 
 /** A backend starts on a request, and again by itself, with no event that
  * says so. */
@@ -38,42 +38,53 @@ export function AppBackendPart(props: {
   app: () => AppManage;
   backend: () => Backend;
 }) {
-  const { ctx } = props.managed;
-  const { id } = untracked(props.app);
-  const read = createRead(ctx, (stop) => ctx.instance.backends(stop), {
-    every: () => READ_AGAIN_MS,
-  });
-  const actions = createBackendActions(ctx, read.follow);
+  const archived = () => props.app().status === 'archived';
   return (
-    <ReadPart
+    <Section
       title={t('appDetails.backend.title')}
       description={
         props.backend().mode === 'long-running'
           ? t('appDetails.backend.longRunning')
           : t('appDetails.backend.serverless')
       }
-      read={read}
-      failedTitle={t('appDetails.backend.loadFailed')}
     >
-      {(all) => (
+      <Stack gap="lg" align="stretch">
+        <If
+          when={props.app().compatibility !== null && !archived()}
+          else={
+            <Text tone="muted">
+              {archived()
+                ? t('appDetails.backend.archived')
+                : t('appDetails.backend.notDeployed')}
+            </Text>
+          }
+        >
+          <Running managed={props.managed} app={props.app} />
+        </If>
+        <Access backend={props.backend} />
+      </Stack>
+    </Section>
+  );
+}
+
+/** What the backend is doing. Only for an App that can run: the instance
+ * refuses the others. */
+function Running(props: { managed: ManagedApp; app: () => AppManage }) {
+  const { ctx } = props.managed;
+  const { id } = untracked(props.app);
+  const read = createRead(ctx, (stop) => ctx.instance.backend(id, stop), {
+    every: () => READ_AGAIN_MS,
+  });
+  const actions = createBackendActions(ctx, read.follow);
+  return (
+    <ReadBody read={read} failedTitle={t('appDetails.backend.loadFailed')}>
+      {(backend) => (
         <Stack gap="lg" align="stretch">
-          <If
-            when={all().find((one) => one.id === id)}
-            else={
-              <Text tone="muted">{t('appDetails.backend.notDeployed')}</Text>
-            }
-          >
-            {(backend) => (
-              <>
-                <BackendButtons backend={backend} actions={actions} />
-                <BackendFacts backend={backend} />
-              </>
-            )}
-          </If>
-          <Access backend={props.backend} />
+          <BackendButtons backend={backend} actions={actions} />
+          <BackendFacts backend={backend} />
         </Stack>
       )}
-    </ReadPart>
+    </ReadBody>
   );
 }
 

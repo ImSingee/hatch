@@ -1000,6 +1000,7 @@
       "pictureFailed": "Could not change the picture"
     },
     "backend": {
+      "archived": "An archived App does not run.",
       "title": "Backend",
       "loadFailed": "Could not load the backend",
       "longRunning": "Kept running, and started again if it ends.",

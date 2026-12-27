@@ -23,7 +23,7 @@ function instance() {
     fails: new Map<string, StubResponse>(),
     gone: false,
     pins: ['a1'],
-    backendStatus: 'running',
+    backendState: 'running',
     app: {
       id: 'a1',
       slug: 'garden',
@@ -64,6 +64,14 @@ function instance() {
     } as Json,
   };
   const resource = () => ({ ...state.app, view: state.view });
+  const backend = () => ({
+    id: 'a1',
+    slug: 'garden',
+    name: 'Garden',
+    mode: 'serverless',
+    runtimeSupported: true,
+    runtime: { state: state.backendState, restartCount: 0 },
+  });
   const answer = (method: string, body: Json): Json | StubResponse => {
     switch (method) {
       case 'ListApps':
@@ -124,18 +132,11 @@ function instance() {
         return { shortcut: state.shortcut };
       case 'GetAppShortcut':
         return { shortcut: state.shortcut };
-      case 'ListAppBackends':
-        return {
-          backends: [
-            {
-              appId: 'a1',
-              slug: 'garden',
-              name: 'Garden',
-              status: state.backendStatus,
-              mode: 'serverless',
-            },
-          ],
-        };
+      case 'GetAppBackend':
+        return { backend: backend() };
+      case 'StopAppBackend':
+        state.backendState = 'stopped';
+        return { backend: backend() };
       default:
         return {};
     }
@@ -258,6 +259,23 @@ test('keeps the home-screen page of an App without a page while it is on', async
   app.onDialog(() => 'Turn off');
   await app.press('label:Page to add the icon from');
   await app.waitUntil(() => !app.shows('text:Home screen'));
+});
+
+test('shows the state of the backend and stops it', async () => {
+  const server = instance();
+  const app = await openManage(server);
+  await app.waitFor('text:Running');
+  await app.press('label:Stop');
+  await app.waitFor('text:Stopped');
+  expect(server.asked('StopAppBackend')).toEqual([{ id: 'a1', force: false }]);
+});
+
+test('asks for no backend of an App that is archived', async () => {
+  const server = instance();
+  server.state.app.status = 'archived';
+  const app = await openManage(server);
+  await app.waitFor('text:An archived App does not run.');
+  expect(server.asked('GetAppBackend')).toEqual([]);
 });
 
 test('says what the backend may reach, and that a permission reaches the whole computer', async () => {

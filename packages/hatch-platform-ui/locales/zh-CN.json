@@ -1000,6 +1000,7 @@
       "pictureFailed": "无法更改图片"
     },
     "backend": {
+      "archived": "已归档的 App 不会运行。",
       "title": "后端",
       "loadFailed": "无法读取后端",
       "longRunning": "保持运行，退出后会自动重启。",
