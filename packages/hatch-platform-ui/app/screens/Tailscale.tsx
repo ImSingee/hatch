@@ -332,21 +332,6 @@ export function Tailscale(props: { ctx: Ctx }) {
                 status().enabled ? status().hostname : t('tailscale.device')
               }
               badge={stateBadge(status())}
-              control={
-                <If when={status().enabled}>
-                  <Button
-                    size="sm"
-                    label={
-                      status().state === 'connected' ||
-                      status().state === 'error'
-                        ? t('tailscale.disconnect')
-                        : t('tailscale.cancel')
-                    }
-                    disabled={busy()}
-                    onPress={() => void disconnect(untracked(status))}
-                  />
-                </If>
-              }
             />
           </List>
 
@@ -434,9 +419,23 @@ export function Tailscale(props: { ctx: Ctx }) {
           >
             {connection(status)}
           </If>
-          <Text size="sm" tone="muted">
-            {t('tailscale.footer')}
-          </Text>
+          <Stack gap="sm">
+            <Text size="sm" tone="muted">
+              {t('tailscale.footer')}
+            </Text>
+            <If when={status().enabled}>
+              <Button
+                size="sm"
+                label={
+                  status().state === 'connected' || status().state === 'error'
+                    ? t('tailscale.disconnect')
+                    : t('tailscale.cancel')
+                }
+                disabled={busy()}
+                onPress={() => void disconnect(untracked(status))}
+              />
+            </If>
+          </Stack>
         </>
       )}
     </ReadPage>
