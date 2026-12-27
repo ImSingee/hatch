@@ -5,8 +5,20 @@ import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import { Dialog, Each, signal } from '@hatch/ui';
 import { UiError } from '../core/errors';
-import type { ApiType } from '../core/providers';
+import { catalogProviderOf } from '../core/providers';
+import type { ApiType, ProviderPreset } from '../core/providers';
 import { errorText } from './context';
+import type { Read } from './read';
+
+/** The providers the catalog knows. */
+export type Presets = Read<ProviderPreset[]>;
+
+/** Whose entry of the catalog it is: several have the same model, with other
+ * limits. */
+export function catalogProviderName(presets: Presets, ref: string): string {
+  const id = catalogProviderOf(ref);
+  return presets.value()?.find((one) => one.id === id)?.name ?? id;
+}
 
 const API_TYPE_NAME: Record<ApiType, string> = {
   'anthropic-messages': 'Anthropic Messages',

@@ -11,6 +11,7 @@ use crate::apps::sessions::{Asks, Reachable};
 use crate::contract::{
     CONSENTS_LIST, CONSENTS_WITHDRAW, SERVERS_CHANGED, SERVERS_MINOR, SERVERS_RESTART_MINOR,
 };
+use crate::tongue::Tongue;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -22,28 +23,6 @@ pub struct ConsentQuestion {
     /// The two buttons.
     pub allow: &'static str,
     pub decline: &'static str,
-}
-
-/// The languages it is asked in, those of the platform UI.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Tongue {
-    English,
-    Chinese,
-}
-
-impl Tongue {
-    /// The one of a language tag, if it is one of them.
-    fn of(tag: &str) -> Option<Self> {
-        let mut parts = tag.split(['-', '_']);
-        match parts.next()?.to_ascii_lowercase().as_str() {
-            "en" => Some(Self::English),
-            // The UI has simplified Chinese alone.
-            "zh" if !parts.any(|part| ["Hant", "TW", "HK", "MO"].contains(&part)) => {
-                Some(Self::Chinese)
-            }
-            _ => None,
-        }
-    }
 }
 
 /// `instance` where the user has several: which one the App is on.
@@ -156,12 +135,10 @@ impl<S: Shell> Host<S> {
     /// The language the UI shows itself in: the one the user picked, or the
     /// first of the device's that it has.
     fn tongue(&self) -> Tongue {
-        let device = || {
-            let languages = self.shell.languages();
-            languages.iter().find_map(|tag| Tongue::of(tag))
-        };
-        let picked = self.language().map(|tag| Tongue::of(&tag));
-        picked.unwrap_or_else(device).unwrap_or(Tongue::English)
+        match self.language() {
+            Some(picked) => Tongue::of(&picked).unwrap_or(Tongue::English),
+            None => Tongue::of_device(&self.shell.languages()),
+        }
     }
 
     /// Some App of the instance changed: what they are granted is read

@@ -17,6 +17,8 @@ import path from 'node:path';
 import { getPlatformEnv } from '~/env';
 import { isPlatformPage, nshShows } from '~/web-ui';
 import { isWebUi, type WebUi } from '~/web-ui-name';
+import { auth } from '~auth/server';
+import { homepageState } from './homepage-store';
 import { platformUiWebDir } from './platform-ui/build-dir';
 import { serveImmutableFile } from './static-file';
 
@@ -154,6 +156,24 @@ export async function nshFilesIfChosen(
   return page === null ? null : firstFiles(page);
 }
 
+/** Where `/` leads whoever is signed in: their homepage, read on every entry
+ * as React's route does. `null` shows the page, which signs in or starts at
+ * the Desk. */
+async function homepageOf(request: Request): Promise<string | null> {
+  try {
+    const session = await auth.api.getSession({
+      headers: request.headers,
+      // This answer cannot carry the renewed cookie, and a session renewed
+      // without it would end in this browser while it is in use.
+      query: { disableRefresh: true },
+    });
+    return session ? (await homepageState(session.user.id)).path : null;
+  } catch (error) {
+    console.warn('[web-ui] Could not read the homepage:', error);
+    return null;
+  }
+}
+
 /** The answer to a page request that is not React's to give, or `null`. */
 export async function answerWebUi(request: Request): Promise<Response | null> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return null;
@@ -171,6 +191,12 @@ export async function answerWebUi(request: Request): Promise<Response | null> {
   if (!opened) return null;
   const page = await readNshPage();
   if (page === null) return null;
+  const homepage = url.pathname === '/' ? await homepageOf(request) : null;
+  if (homepage !== null)
+    return new Response(null, {
+      status: 302,
+      headers: { location: homepage, 'cache-control': 'no-store' },
+    });
   return new Response(page, {
     headers: {
       ...PAGE_HEADERS,

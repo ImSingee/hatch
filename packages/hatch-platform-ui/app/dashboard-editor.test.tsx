@@ -303,8 +303,9 @@ test('adds, moves, sizes and removes widgets, and saves it as one change', async
 test('moves a widget with the arrow keys, and offers it its own sizes only', async () => {
   const { state, network } = instance();
   const app = await openEditor(network);
-  // The section, the page's four buttons, the layouts, then the widgets.
-  for (let step = 0; step < 9; step += 1) await app.keyboard.press('tab');
+  // The section, Search, the page's four buttons, the layouts, then the
+  // widgets.
+  for (let step = 0; step < 10; step += 1) await app.keyboard.press('tab');
   await app.keyboard.press('left');
   await app.keyboard.press('left');
   // In the menu, they go through its entries instead.

@@ -7,7 +7,8 @@
     "host": [
       "hatch.nav.setTitle",
       "hatch.native.widget.actionDone",
-      "hatch.native.live-activity.actionDone"
+      "hatch.native.live-activity.actionDone",
+      "hatch.native.actions.actionDone"
     ]
   }
 }

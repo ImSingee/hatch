@@ -1,5 +1,6 @@
 /** The instance's platform events (`/api/events`), for as long as a part of
  * this UI needs them. */
+import type { DeskChange } from '../core/desk';
 import { REFUSED_RETRY_MS, UiError } from '../core/errors';
 import type { Instance } from '../core/instance';
 import type { NotificationEvent } from '../core/notifications';
@@ -36,6 +37,7 @@ export function followPlatform(
     onEvent?: (event: NotificationEvent) => void;
     onThemeChanged?: () => void;
     onAppsChanged?: () => void;
+    onDeskChanged?: (what: DeskChange) => void;
   },
 ): () => void {
   const controller = new AbortController();

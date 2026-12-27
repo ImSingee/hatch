@@ -45,8 +45,8 @@ import {
 import type { CatalogLimits } from '../core/shared/model-limits.gen';
 import { errorText } from './context';
 import { ModelSearch } from './model-search';
-import { FormDialog, numberText } from './provider-parts';
-import type { Hold } from './provider-parts';
+import { FormDialog, catalogProviderName, numberText } from './provider-parts';
+import type { Hold, Presets } from './provider-parts';
 
 export function AddModel(props: {
   requests: ProviderRequests;
@@ -70,6 +70,7 @@ export function AddModel(props: {
           autoFocus
           requests={props.requests}
           scope={props.provider?.catalogProviderId ?? null}
+          kind={props.provider?.canMakeImages ? null : 'chat'}
           fetchFrom={props.provider?.hasApiKey ? id : undefined}
           exclude={
             new Set(props.provider?.models.map((model) => model.modelId))
@@ -88,6 +89,7 @@ export type EditedModel = { provider: Provider; model: ProviderModel };
 
 export function EditModel(props: {
   requests: ProviderRequests;
+  presets: Presets;
   /** `null`: closed. */
   edited: EditedModel | null;
   onClose: () => void;
@@ -143,13 +145,14 @@ function ToggleField(props: {
 
 function ModelForm(props: {
   requests: ProviderRequests;
+  presets: Presets;
   provider: Provider;
   model: ProviderModel;
   hold: Hold;
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const { model, provider, requests } = props;
+  const { model, presets, provider, requests } = props;
   const { apiType } = provider;
   const fields = signal<ModelFields>(modelFields(model));
   const change = (part: Partial<ModelFields>) => {
@@ -164,15 +167,11 @@ function ModelForm(props: {
 
   /** The entry it is saved with, once that is read. */
   const entry = signal<ModelChoice | null>(null);
-  const reading = signal(false);
   const entryFailed = signal(false);
-  if (model.catalogRef && model.inCatalog) {
-    reading.set(true);
+  if (model.catalogRef && model.inCatalog)
     void requests
       .catalogEntry(model.catalogRef, left.signal)
-      .then(entry.set, () => entryFailed.set(true))
-      .finally(() => reading.set(false));
-  }
+      .then(entry.set, () => entryFailed.set(true));
   const suggestions = signal<readonly string[]>([]);
   if (provider.canMakeImages)
     void requests.imageModelIds(provider.id, left.signal).then(
@@ -189,8 +188,12 @@ function ModelForm(props: {
       ? model.catalogRef !== null && model.inCatalog
       : now !== null;
   };
-  const linkedName = () =>
-    chosen()?.name ?? entry()?.name ?? model.catalogRef ?? '';
+  const linkedName = () => {
+    const now = chosen() ?? entry();
+    return now?.catalogRef
+      ? `${catalogProviderName(presets, now.catalogRef)} · ${now.name}`
+      : (model.catalogRef ?? '');
+  };
   /** The catalog's values; `null` while they are not known. */
   const limits = (): CatalogLimits | null => {
     const now = chosen();
@@ -242,20 +245,19 @@ function ModelForm(props: {
       }
     return found;
   };
+  /** Leaving now would let its end close whatever is open by then. */
+  const saving = signal(false);
   const save = async () => {
-    const changes = modelChanges(
-      model,
-      untracked(fields),
-      apiType,
-      untracked(entry)?.name ?? null,
-    );
+    const changes = modelChanges(model, untracked(fields), apiType);
     if (changes) {
       props.hold(true);
+      saving.set(true);
       try {
         await requests.updateModel(model.id, changes);
       } catch (error) {
         throw new Error(errorText(error));
       } finally {
+        saving.set(false);
         props.onSaved();
       }
       Toast.success(t('providers.model.updated'));
@@ -286,7 +288,15 @@ function ModelForm(props: {
           },
         ]}
         value={fields().kind}
-        onChange={(kind) => kind && change({ kind: kind as ModelKind })}
+        onChange={(kind) => {
+          if (!kind) return;
+          const { catalog } = untracked(fields);
+          change({
+            kind: kind as ModelKind,
+            // An entry describes one kind.
+            catalog: catalog && catalog.kind !== kind ? undefined : catalog,
+          });
+        }}
       />
       <TextField
         name="modelId"
@@ -358,7 +368,9 @@ function ModelForm(props: {
               autoFocus
               requests={requests}
               scope={null}
+              kind={fields().kind}
               catalogOnly
+              from={(ref) => catalogProviderName(presets, ref)}
               quiet
               onPick={(choice) => {
                 linking.set(false);
@@ -451,7 +463,11 @@ function ModelForm(props: {
         />
       </If>
       <Row gap="sm" justify="end">
-        <Button label={t('providers.cancel')} onPress={props.onClose} />
+        <Button
+          label={t('providers.cancel')}
+          disabled={saving()}
+          onPress={props.onClose}
+        />
         <Button type="submit" kind="primary" label={t('providers.save')} />
       </Row>
     </Form>

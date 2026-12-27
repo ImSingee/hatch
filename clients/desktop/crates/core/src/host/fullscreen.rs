@@ -6,6 +6,7 @@ use super::{Host, Shell};
 use crate::apps::catalog;
 use crate::apps::sessions::Leaves;
 use crate::contract::{COVERED, COVERED_MINOR};
+use crate::media;
 use serde_json::json;
 use std::sync::Arc;
 
@@ -16,12 +17,19 @@ impl<S: Shell> Host<S> {
     pub(super) fn offered(&self, ui_minor: Option<u64>) -> Vec<&'static str> {
         let hears = ui_minor.is_some_and(|minor| minor >= u64::from(COVERED_MINOR));
         let shows = |apps: &super::HostApps| apps.runner.has_fullscreen();
-        catalog::implemented(
-            self.menu_bar.get().is_some(),
-            self.media.get().is_some(),
-            hears && self.apps.get().is_some_and(shows),
-            self.serves_under(ui_minor),
-        )
+        let all = [
+            (catalog::MENU_BAR, self.menu_bar.get().is_some()),
+            (catalog::ACTIONS, self.locale.get().is_some()),
+            (media::CAPABILITY, self.media.get().is_some()),
+            (
+                catalog::FULLSCREEN,
+                hears && self.apps.get().is_some_and(shows),
+            ),
+            (catalog::DEVICE_HTTP, self.serves_under(ui_minor)),
+        ];
+        all.into_iter()
+            .filter_map(|(id, has)| has.then_some(id))
+            .collect()
     }
 
     /// The App that is full screen gives way, if `which` means it: the

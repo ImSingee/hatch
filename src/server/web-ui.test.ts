@@ -18,6 +18,29 @@ vi.mock('~/env', async (load) => ({
   getPlatformEnv: () => env,
 }));
 
+const account = vi.hoisted(() => ({
+  userId: null as string | null,
+  homepage: '/dashboard',
+  fails: false,
+  renewed: false,
+}));
+vi.mock('~auth/server', () => ({
+  auth: {
+    api: {
+      getSession: async (asked: { query?: { disableRefresh?: boolean } }) => {
+        account.renewed ||= !asked.query?.disableRefresh;
+        return account.userId ? { user: { id: account.userId } } : null;
+      },
+    },
+  },
+}));
+vi.mock('./homepage-store', () => ({
+  homepageState: async (userId: string) => {
+    if (account.fails) throw new Error('no database');
+    return { path: userId === account.userId ? account.homepage : '' };
+  },
+}));
+
 const ORIGIN = 'https://hatch.test';
 const NSH = `<html>NSH<script type="application/json" id="nsh-app">${JSON.stringify(
   {
@@ -46,6 +69,11 @@ afterAll(async () => {
 });
 beforeEach(() => {
   env.webUi = 'react';
+  Object.assign(account, {
+    userId: null,
+    homepage: '/dashboard',
+    fails: false,
+  });
 });
 
 function ask(address: string, headers: Record<string, string> = {}) {
@@ -110,6 +138,37 @@ describe('which web UI answers a page', () => {
   ])('%s: never the NSH UI', async (address) => {
     env.webUi = 'nsh';
     expect(await shown(address, chose('nsh'))).toBe('as before');
+  });
+
+  it('leads from `/` to the homepage of who is signed in, as React does', async () => {
+    const leads = async (address: string, headers = chose('nsh')) => {
+      const answer = await ask(address, headers);
+      return answer?.status === 302 ? answer.headers.get('location') : null;
+    };
+    // Signed out: the page itself leads to the sign-in.
+    expect(await leads('/')).toBeNull();
+    expect(await shown('/', chose('nsh'))).toBe(NSH);
+
+    account.userId = 'u1';
+    // An App's page, and one that is React's.
+    for (const homepage of ['/dashboard', '/app/garden#/beds', '/executions']) {
+      account.homepage = homepage;
+      expect(await leads('/')).toBe(homepage);
+    }
+    expect((await ask('/', chose('nsh')))?.headers.get('cache-control')).toBe(
+      'no-store',
+    );
+    // Any other address is where the user wants to go; React has its own way.
+    expect(await leads('/dashboard')).toBeNull();
+    expect(await leads('/', chose('react'))).toBeNull();
+    expect(await leads('/?web-ui=nsh', chose('react'))).toBe('/');
+
+    // The browser would not hear of a session renewed here.
+    expect(account.renewed).toBe(false);
+
+    account.fails = true;
+    vi.spyOn(console, 'warn').mockImplementationOnce(() => {});
+    expect(await shown('/', chose('nsh'))).toBe(NSH);
   });
 
   it('answers a frame, a script’s request and a form with React’s side', async () => {

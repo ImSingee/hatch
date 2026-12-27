@@ -30,6 +30,7 @@ import {
   MAX_FIRST_MODELS,
   MAX_PROVIDER_NAME,
   baseUrlOf,
+  canMakeImages,
   changesEndpoint,
   newProvider,
   providerChanges,
@@ -47,11 +48,8 @@ import { errorText } from './context';
 import type { Ctx } from './context';
 import { ModelSearch, choiceLine } from './model-search';
 import { FormDialog, apiTypeName, baseUrlHint } from './provider-parts';
-import type { Hold } from './provider-parts';
-import type { Read } from './read';
+import type { Hold, Presets } from './provider-parts';
 import { RetryNote } from './RetryNote';
-
-type Presets = Read<ProviderPreset[]>;
 
 /** The key as it is sent: a line break at its end is from copying. */
 const keyProblem = (typed: string): string | null =>
@@ -325,6 +323,8 @@ function NewProvider(props: {
     props.hold(true);
   };
   const full = () => models().length >= MAX_FIRST_MODELS;
+  /** Leaving now would let its end close whatever is open by then. */
+  const saving = signal(false);
 
   const validate = () => {
     const now = untracked(fields);
@@ -338,6 +338,7 @@ function NewProvider(props: {
   };
   const save = async () => {
     props.hold(true);
+    saving.set(true);
     try {
       await sent(
         requests.create(
@@ -349,6 +350,7 @@ function NewProvider(props: {
         ),
       );
     } finally {
+      saving.set(false);
       props.onSaved();
     }
     props.onDone();
@@ -445,6 +447,7 @@ function NewProvider(props: {
           <ModelSearch
             requests={requests}
             scope={fields().catalogProviderId}
+            kind={canMakeImages(fields().apiType) ? null : 'chat'}
             exclude={new Set(models().map((model) => model.modelId))}
             quiet
             description={t('providers.form.modelsHint')}
@@ -459,7 +462,11 @@ function NewProvider(props: {
               kind="subtle"
               size="sm"
               icon={advanced() ? IconChevronDown : IconChevronRight}
-              label={t('providers.form.advanced')}
+              label={
+                advanced()
+                  ? t('providers.form.advancedHide')
+                  : t('providers.form.advancedShow')
+              }
               onPress={() => advanced.set(!untracked(advanced))}
             />
           </Row>
@@ -467,8 +474,16 @@ function NewProvider(props: {
         </Stack>
       ) : null}
       <Row gap="sm" justify="end" wrap>
-        <Button label={t('providers.back')} onPress={props.onBack} />
-        <Button label={t('providers.cancel')} onPress={props.onCancel} />
+        <Button
+          label={t('providers.back')}
+          disabled={saving()}
+          onPress={props.onBack}
+        />
+        <Button
+          label={t('providers.cancel')}
+          disabled={saving()}
+          onPress={props.onCancel}
+        />
         <Button type="submit" kind="primary" label={t('providers.add')} />
       </Row>
     </Form>
@@ -523,13 +538,17 @@ function ProviderForm(props: {
       ? t('providers.form.apiKeyAgain')
       : null;
   };
+  /** Leaving now would let its end close whatever is open by then. */
+  const saving = signal(false);
   const save = async () => {
     const changes = providerChanges(provider, untracked(fields));
     if (changes) {
       props.hold(true);
+      saving.set(true);
       try {
         await sent(props.requests.update(provider.id, changes));
       } finally {
+        saving.set(false);
         props.onSaved();
       }
       Toast.success(t('providers.updated'));
@@ -566,7 +585,11 @@ function ProviderForm(props: {
         onChange={(catalogProviderId) => change({ catalogProviderId })}
       />
       <Row gap="sm" justify="end">
-        <Button label={t('providers.cancel')} onPress={props.onClose} />
+        <Button
+          label={t('providers.cancel')}
+          disabled={saving()}
+          onPress={props.onClose}
+        />
         <Button type="submit" kind="primary" label={t('providers.save')} />
       </Row>
     </Form>

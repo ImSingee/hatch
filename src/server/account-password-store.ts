@@ -3,23 +3,29 @@
  *
  * Better Auth's `/change-password` needs a login session, which an API key or
  * a Run credential does not have, and gives the caller a new session. This
- * applies its rules by user id and leaves the calling session as it is.
+ * applies its rules by user id and keeps the calling session, which devices
+ * are registered with.
  */
+import { randomBytes } from 'node:crypto';
 import { and, count, eq, gt, ne } from 'drizzle-orm';
 import { auth } from '~auth/server';
 import { db, schema } from '~/db';
 import { AppError } from './errors';
 
 /**
- * Replace the password and sign out every other login session. Returns how
- * many active ones that were. `currentSessionId` is the session that
- * authenticates the caller, or null for any other credential.
+ * Replace the password and sign out every other login session: `signedOut`
+ * active ones. `current` is the session that authenticates the caller, or null
+ * for any other credential. With `renew` it gets a new token, `renewed`, so
+ * a copy of the old one is worthless too.
  */
 export async function changeUserPassword(
   userId: string,
   passwords: { current: string; next: string },
-  currentSessionId: string | null,
-): Promise<number> {
+  current: { id: string; renew: boolean } | null,
+): Promise<{
+  signedOut: number;
+  renewed: { token: string; expiresAt: Date } | null;
+}> {
   const { password } = await auth.$context;
   const { minPasswordLength: min, maxPasswordLength: max } = password.config;
   if (passwords.next.length < min || passwords.next.length > max)
@@ -59,13 +65,23 @@ export async function changeUserPassword(
       throw new AppError('The password was changed at the same time.', 409);
     const others = and(
       eq(schema.session.userId, userId),
-      currentSessionId ? ne(schema.session.id, currentSessionId) : undefined,
+      current ? ne(schema.session.id, current.id) : undefined,
     );
     const [active] = await tx
       .select({ count: count() })
       .from(schema.session)
       .where(and(others, gt(schema.session.expiresAt, new Date())));
     await tx.delete(schema.session).where(others);
-    return active.count;
+    const [renewed] = current?.renew
+      ? await tx
+          .update(schema.session)
+          .set({ token: randomBytes(24).toString('base64url') })
+          .where(eq(schema.session.id, current.id))
+          .returning({
+            token: schema.session.token,
+            expiresAt: schema.session.expiresAt,
+          })
+      : [];
+    return { signedOut: active.count, renewed: renewed ?? null };
   });
 }

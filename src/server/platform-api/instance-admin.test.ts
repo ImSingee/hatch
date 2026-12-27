@@ -225,6 +225,14 @@ describe('models', () => {
       kind: 'chat',
     });
     expect(models.data.models).toMatchObject([{ id: talk.id }]);
+    // Without a name it is called what it is after the change.
+    await update({ id: talk.id, name: 'Talker' });
+    expect(
+      await update({ id: talk.id, modelId: 'talk-2', name: '' }),
+    ).toMatchObject({
+      status: 200,
+      data: { model: { modelId: 'talk-2', name: 'talk-2' } },
+    });
   });
 });
 

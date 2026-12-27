@@ -17,6 +17,7 @@ service ProviderService {
   rpc TestProvider(TestProviderRequest) returns (TestProviderResponse);
   // The models the provider itself lists (GET …/models). A provider that
   // refuses is PROVIDER_LIST_REFUSED with a ProviderListRefused detail.
+  // One that answers with something else is PROVIDER_LIST_UNUSABLE.
   rpc ListRemoteModels(ListRemoteModelsRequest) returns (ListRemoteModelsResponse);
   // Sets the provider order Settings, the model picker and the first-model
   // fallback follow.

@@ -290,13 +290,18 @@ export const isImageModelId = (id: string): boolean =>
 
 /** The API types with a driver for pictures: what a provider that is still to
  * be made can do. One that is there says so itself (`canMakeImages`). */
-const canMakeImages = (apiType: ApiType): boolean =>
+export const canMakeImages = (apiType: ApiType): boolean =>
   apiType !== 'anthropic-messages';
 
 /** The kind to add a model as: a picture's id fits only a provider that can
  * make pictures. */
 export const kindFor = (choice: ModelChoice, images: boolean): ModelKind =>
   choice.kind === 'image' && images ? 'image' : 'chat';
+
+/** The catalog's provider of an entry: `<provider>/<model id>`, where the id
+ * may have slashes too. */
+export const catalogProviderOf = (ref: string): string =>
+  ref.slice(0, Math.max(0, ref.indexOf('/')));
 
 /** What the fields of a provider hold. */
 export type ProviderFields = {
@@ -346,7 +351,9 @@ export function newProvider(
 }
 
 /** What `UpdateProvider` is asked: only what was changed, so that a change
- * someone else made meanwhile stays; `null` for nothing. */
+ * someone else made meanwhile stays; `null` for nothing. A key takes the
+ * endpoint along that it was typed for, or it would go to whatever address the
+ * provider has by now. */
 export function providerChanges(
   provider: Provider,
   fields: ProviderFields,
@@ -357,8 +364,10 @@ export function providerChanges(
   const { catalogProviderId } = fields;
   const changes: Fields = {
     ...(name === provider.name ? {} : { name }),
-    ...(fields.apiType === provider.apiType ? {} : { apiType: fields.apiType }),
-    ...(baseUrl === provider.baseUrl ? {} : { baseUrl }),
+    ...(apiKey || fields.apiType !== provider.apiType
+      ? { apiType: fields.apiType }
+      : {}),
+    ...(apiKey || baseUrl !== provider.baseUrl ? { baseUrl } : {}),
     ...(apiKey ? { apiKey } : {}),
     ...(catalogProviderId === provider.catalogProviderId
       ? {}
@@ -406,20 +415,17 @@ const RESET: Record<keyof ChatOverrides, string> = {
   maxTokens: 'max_tokens',
 };
 
-/** What `UpdateModel` is asked: only what was changed; `null` for nothing.
- * `entryName`: what the catalog calls the entry it has now. */
+/** What `UpdateModel` is asked: only what was changed; `null` for nothing. An
+ * empty name leaves it to the instance, which knows the entry the model has
+ * after the change. */
 export function modelChanges(
   model: ProviderModel,
   fields: ModelFields,
   apiType: ApiType,
-  entryName: string | null,
 ): Fields | null {
   const modelId = fields.modelId.trim();
   const { catalog, kind } = fields;
-  const name =
-    fields.name.trim() ||
-    (catalog === undefined ? entryName : catalog?.name) ||
-    modelId;
+  const name = fields.name.trim();
   const description = fields.description.trim();
   const changes: Fields = {
     ...(kind === model.kind ? {} : { kind }),
@@ -526,7 +532,10 @@ export function providerRequests(instance: Pick<Instance, 'rpc'>) {
         providerId,
         modelId: choice.modelId,
         kind,
-        ...(choice.catalogRef ? { catalogRef: choice.catalogRef } : {}),
+        // An entry of the other kind does not describe it.
+        ...(choice.catalogRef && choice.kind === kind
+          ? { catalogRef: choice.catalogRef }
+          : {}),
       });
     },
     async updateModel(id: string, changes: Fields): Promise<void> {
@@ -541,9 +550,10 @@ export function providerRequests(instance: Pick<Instance, 'rpc'>) {
     async presets(signal?: AbortSignal): Promise<ProviderPreset[]> {
       return readPresets(await catalog('ListCatalogProviders', {}, signal));
     },
-    /** `providerId: null`: of every provider. */
+    /** `providerId: null`: of every provider; `kind: null`: both kinds. */
     async searchCatalog(
       providerId: string | null,
+      kind: ModelKind | null,
       query: string,
       limit: number,
       signal?: AbortSignal,
@@ -553,6 +563,7 @@ export function providerRequests(instance: Pick<Instance, 'rpc'>) {
           'ListCatalogModels',
           {
             ...(providerId ? { providerId } : {}),
+            ...(kind ? { kind } : {}),
             ...(query ? { query } : {}),
             limit,
           },
@@ -568,6 +579,7 @@ export function providerRequests(instance: Pick<Instance, 'rpc'>) {
     ): Promise<ModelChoice[]> {
       const { models } = await this.searchCatalog(
         preset.id,
+        null,
         '',
         CATALOG_PAGE,
         signal,
@@ -580,12 +592,12 @@ export function providerRequests(instance: Pick<Instance, 'rpc'>) {
       ref: string,
       signal?: AbortSignal,
     ): Promise<ModelChoice | null> {
-      // `<catalog provider>/<model id>`, where the id may have slashes too.
-      const slash = ref.indexOf('/');
-      if (slash < 1) return null;
+      const providerId = catalogProviderOf(ref);
+      if (!providerId) return null;
       const { models } = await this.searchCatalog(
-        ref.slice(0, slash),
-        ref.slice(slash + 1),
+        providerId,
+        null,
+        ref.slice(providerId.length + 1),
         CATALOG_PAGE,
         signal,
       );

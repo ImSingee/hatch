@@ -3,6 +3,7 @@ import {
   Text,
   View,
   computed,
+  effect,
   platform,
   signal,
   windowSize,
@@ -139,7 +140,7 @@ const WINDOW = byLook({
 /**
  * What an overlay holds: its head stays at the top, and what is longer than
  * the room under it scrolls, over the actions. `fills`: it is as tall as its
- * window rather than as its content.
+ * window rather than as its content, and so is what it holds.
  */
 function OverlayBody(props: {
   head: JSX.Element;
@@ -147,14 +148,28 @@ function OverlayBody(props: {
   class: string;
   fills: string;
 }): JSX.Element {
+  const room = signal(0);
+  const content = signal(0);
+  // Firefox stops at a box that scrolls, whatever NSH knows of it, and NSH
+  // sends Tab from a place it does not know back to the first control. So it
+  // is a stop NSH knows, in every browser: the arrow keys scroll it.
+  const stop = () => platform.os === 'web' && content() > room() + 1;
   return (
     <>
       {props.head}
       <Scroll
-        class={`min-h-0 shrink self-stretch ${props.fills}`}
+        class={`min-h-0 shrink self-stretch ${props.fills} ${FOCUS_RING}`}
+        contentClass="grow"
         keyboardShouldPersistTaps="handled"
+        focusable={stop()}
+        onLayout={(event) => room.set(event.bounds.size.height)}
       >
-        <View class={props.class}>{props.children}</View>
+        <View
+          class={`grow ${props.class}`}
+          onLayout={(event) => content.set(event.bounds.size.height)}
+        >
+          {props.children}
+        </View>
       </Scroll>
     </>
   );
@@ -189,7 +204,9 @@ const DIALOG_WIDTH: Record<NonNullable<DialogProps['size']>, string> = {
 
 /**
  * A modal window over the App for a short task: a centred window on
- * desktops, a sheet from the bottom on phones.
+ * desktops, a sheet from the bottom on phones. Content longer than the window
+ * scrolls by itself. What scrolls on its own (`ChatThread`, `Page`,
+ * `NavStack`) belongs in a page.
  */
 export function Dialog(props: DialogProps): JSX.Element {
   if (phone) {
@@ -287,6 +304,13 @@ function PlatformSheet(props: SheetProps): JSX.Element {
   const ios = look === 'ios';
   const open = staysOpen(props);
   const close = () => props.onOpenChange(false);
+  /** Its Cancel showed since it opened: the row stays when it is locked
+   * later, or all under it would move while the user types. */
+  const cancelled = signal(false);
+  effect(() => {
+    if (!open()) cancelled.set(false);
+    else if (!props.locked) cancelled.set(true);
+  });
   return (
     <BaseSheet
       open={open()}
@@ -325,20 +349,22 @@ function PlatformSheet(props: SheetProps): JSX.Element {
           <OverlayBody
             head={
               <View class={`gap-4 ${ios ? 'px-5' : 'px-6 pt-1'}`}>
-                {ios && !props.locked ? (
+                {ios && (!props.locked || cancelled()) ? (
                   <View class="h-11 flex-row items-center">
-                    <BaseButton
-                      onPress={close}
-                      accessibilityLabel={label('cancel')}
-                      class={`h-11 flex-row items-center rounded-(--radius-sm) active:opacity-50 ${FOCUS_RING}`}
-                    >
-                      <Text
-                        maxFontSizeMultiplier={BAR_TEXT}
-                        class="text-ios-body font-regular text-primary-strong"
+                    {props.locked ? null : (
+                      <BaseButton
+                        onPress={close}
+                        accessibilityLabel={label('cancel')}
+                        class={`h-11 flex-row items-center rounded-(--radius-sm) active:opacity-50 ${FOCUS_RING}`}
                       >
-                        {label('cancel')}
-                      </Text>
-                    </BaseButton>
+                        <Text
+                          maxFontSizeMultiplier={BAR_TEXT}
+                          class="text-ios-body font-regular text-primary-strong"
+                        >
+                          {label('cancel')}
+                        </Text>
+                      </BaseButton>
+                    )}
                   </View>
                 ) : null}
                 <PlatformSheetHeader
@@ -360,7 +386,8 @@ function PlatformSheet(props: SheetProps): JSX.Element {
 
 /**
  * A panel for a longer side task: from the bottom on touch screens and in
- * compact panes, from the end edge on desktops.
+ * compact panes, from the end edge on desktops. Its content scrolls by itself,
+ * as a `Dialog`'s, with the same exceptions.
  */
 export function Sheet(props: SheetProps): JSX.Element {
   const open = staysOpen(props);

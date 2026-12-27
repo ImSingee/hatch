@@ -50,6 +50,19 @@ describe('public RPC error codes', () => {
     ).toBe('');
   });
 
+  it('tells an answer that is no model list from a wrong request', () => {
+    for (const code of [
+      'providers.remoteListNotJson',
+      'providers.remoteListNoData',
+      'providers.remoteListTooLarge',
+    ])
+      expect(
+        publicError(new AppError('No list.', 400, { code })).findDetails(
+          PublicErrorSchema,
+        )[0],
+      ).toMatchObject({ code: 'PROVIDER_LIST_UNUSABLE', httpStatus: 400 });
+  });
+
   it('keeps other conflicts generic', () => {
     expect(
       publicError(new AppError('Busy.', 409)).findDetails(PublicErrorSchema)[0]

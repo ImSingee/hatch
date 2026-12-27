@@ -746,9 +746,9 @@ const definitions: readonly CliCommandDefinition[] = [
   {
     path: ['model', 'update'],
     usage:
-      'model update <model-id> [--kind chat|image] [--model-id <model-id>] [--name <text>] [--description <text> | --clear-description] [--catalog-ref <ref> | --no-catalog] [--context-window <n>] [--max-tokens <n>] [--reasoning | --no-reasoning] [--native-web-search | --no-native-web-search] [--reset reasoning,context-window,max-tokens,native-web-search | --reset-all] [--enable | --disable]',
+      'model update <model-id> [--kind chat|image] [--model-id <model-id>] [--name <text> | --clear-name] [--description <text> | --clear-description] [--catalog-ref <ref> | --no-catalog] [--context-window <n>] [--max-tokens <n>] [--reasoning | --no-reasoning] [--native-web-search | --no-native-web-search] [--reset reasoning,context-window,max-tokens,native-web-search | --reset-all] [--enable | --disable]',
     description:
-      'Change a model; omitted fields stay unchanged and at least one is required. <model-id> is the id model list prints; --model-id changes the id sent to the provider. --kind moves it between chat and image like model set-kind, in the same change as the other fields; an image model takes no --context-window, --max-tokens, --reasoning or --native-web-search. --no-catalog detaches it from the catalog. --reset clears the listed overrides (repeatable or comma-separated) so the catalog value applies again, --reset-all clears all four; a field cannot be both set and reset. Prints the model.',
+      'Change a model; omitted fields stay unchanged and at least one is required. <model-id> is the id model list prints; --model-id changes the id sent to the provider. --kind moves it between chat and image like model set-kind, in the same change as the other fields; an image model takes no --context-window, --max-tokens, --reasoning, --native-web-search, --reset or --reset-all. --clear-name goes back to the name of the catalog entry the model has after the change, else to its model id. --no-catalog detaches it from the catalog. --reset clears the listed overrides (repeatable or comma-separated) so the catalog value applies again, --reset-all clears all four; a field cannot be both set and reset. Prints the model.',
   },
   {
     path: ['model', 'enable'],
@@ -956,7 +956,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['dashboard', 'get'],
     usage: 'dashboard get <dashboard-id>',
     description:
-      "Show one dashboard: its settings, the widgets placed on it (id is the placement id that widget layout and widget remove take; supportedSizes lists the only footprints the widget accepts, empty means any; runtime is web for a React widget or native for one the App's native bundle renders) and their x, y, w, h in grid units at each breakpoint (desktop 12 columns, tablet 8, mobile 4).",
+      "Show one dashboard: its settings, the widgets placed on it (id is the placement id that widget layout and widget remove take; supportedSizes lists the only footprints the widget accepts, empty means any; runtime is web for a React widget or native for one the App's native bundle renders; reservedShortcuts lists the keyboard chords its App handles itself) and their x, y, w, h in grid units at each breakpoint (desktop 12 columns, tablet 8, mobile 4).",
   },
   {
     path: ['dashboard', 'create'],
@@ -987,7 +987,7 @@ const definitions: readonly CliCommandDefinition[] = [
     path: ['dashboard', 'widget', 'available'],
     usage: 'dashboard widget available [--limit <n>] [--cursor <cursor>]',
     description:
-      'List the widgets deployed Apps offer: appId, appSlug, widgetId, name, defaultSize, supportedSizes and runtime (web or native). Without --limit it prints every widget; --limit (1-100) prints one page and a nextCursor to pass as --cursor; no nextCursor means the last page.',
+      'List the widgets deployed Apps offer: appId, appSlug, widgetId, name, defaultSize, supportedSizes, runtime (web or native) and reservedShortcuts. Without --limit it prints every widget; --limit (1-100) prints one page and a nextCursor to pass as --cursor; no nextCursor means the last page.',
   },
   {
     path: ['dashboard', 'widget', 'add'],

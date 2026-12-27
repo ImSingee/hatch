@@ -43,9 +43,13 @@ neither has a setting, a database field or a CLI command.
   in the tab's history, and an App that is renamed keeps its entry. A page
   whose screen is loaded when it is shown says its address where it is
   pushed, not in that screen (`Me.tsx`): said later, it adds a second entry
-  and Forward leads nowhere. Two
-  limits: `/` always shows the Desk, whatever the homepage setting says, and
-  Forward does not lead again to a page that was opened from a menu.
+  and Forward leads nowhere. One limit: Forward does not lead again to a page
+  that was opened from a menu.
+- **Homepage.** The instance answers `/` with a redirect to the page the user
+  opens Hatch to, read on every entry, so nothing else shows first. An app
+  asks for it as it starts (`app/screens/start.ts`) and shows nothing for at
+  most two seconds; then, or without an answer, it shows the Desk. A link or a
+  push that launched the app goes first.
 - **Only the section on screen is made**, so a page opened at a chat starts no
   widgets.
 - **The theme** follows the user's, and that of an App they gave one, also when
@@ -119,6 +123,20 @@ The first code block in a chat adds 0.8 MB of syntaxes.
   the two apart by asking for its files' headers (`isOutdated` in
   `app/core/browser.ts`), for three seconds at most. Code colours and math load inside NSH, which leaves
   them out without a word.
+
+## Leaving the page
+
+While a message is not sent yet or a dashboard has unsaved changes, the browser
+asks before the page goes: its tab closed, a reload, a link in the same tab. A
+screen says so with `ctx.holdsUnsaved` (`app/screens/leaving.ts`). The page
+listens for `beforeunload` only then, as some browsers keep no page that does
+for the way back. What was typed in a chat, or changed on a dashboard, that is
+known to be deleted no longer counts: nobody could send, save or clear it.
+
+Links another program takes (`mailto:`, `tel:`) open as any other link does, in
+a tab of their own (`clients/web/src/open-url.ts`): in the page's own, Chromium
+would ask for them too, and a web mail would take the page's place. Browsers
+close that tab when a program takes the link.
 
 ## Build and files
 
