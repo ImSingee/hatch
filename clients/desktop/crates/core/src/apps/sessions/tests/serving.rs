@@ -616,6 +616,18 @@ fn a_server_that_ended_does_not_start_again() {
     }
 }
 
+/// The user closes the App while its server is about to begin.
+#[test]
+fn an_app_closed_as_its_server_begins_does_not_start_again() {
+    let (fx, signs) = (fixture(), Keys::new());
+    let app = open(&fx, &signs, "garden", link());
+    allowed(&fx, &app, json!({}));
+    fx.sessions.close(&app.session);
+    let access = Some(Access::Link);
+    fx.sessions.keep_restart(&app.session, "garden", access);
+    assert!(starts_none(&again(fx)));
+}
+
 /// What starts unseen is the server that was on, once, and nothing more.
 #[test]
 fn an_app_started_again_may_only_start_the_server_it_had() {
@@ -626,9 +638,12 @@ fn an_app_started_again_may_only_start_the_server_it_had() {
     call(&app, START, background());
     let fx = again(fx);
     let app = fx.start_native();
+    // At once: nobody is about to look at it.
     let unseen = |wish: Value| {
+        let begun = Instant::now();
         let refused = call(&app, START, wish);
         assert_eq!(refused["code"], "not_in_front", "{refused}");
+        assert!(begun.elapsed() < PATIENCE.shown / 2);
     };
     unseen(json!({ "access": "open", "background": true }));
     unseen(json!({}));

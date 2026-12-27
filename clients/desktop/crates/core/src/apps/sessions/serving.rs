@@ -529,7 +529,7 @@ impl AppSessions {
             };
             // Before it begins: a server that ends meanwhile is not kept.
             let restarts = wish.background.then_some(wish.access);
-            self.serving.restarts.set(app_id, restarts);
+            self.keep_restart(session, app_id, restarts);
             server.set_confirmed(!self.serving.is_unconfirmed(app_id));
             server.begin(wish).map(|()| server)
         };
@@ -655,6 +655,16 @@ impl AppSessions {
         let apps = serving.restarts.apps();
         if !apps.is_empty() {
             self.runtime.spawn(self.clone().restart(apps));
+        }
+    }
+
+    /// The App in `session` starts again with Hatch, with a server of
+    /// `access`; `None`: not.
+    pub(super) fn keep_restart(&self, session: &str, app_id: &str, access: Option<Access>) {
+        self.serving.restarts.set(app_id, access);
+        // What ends the session cleared the entry before this, or does after.
+        if !self.state().running.contains_key(session) {
+            self.serving.over(app_id);
         }
     }
 
