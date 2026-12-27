@@ -67,6 +67,9 @@ impl Shell for FakeShell {
         self.0.lock().unwrap().opened.push(url.to_owned());
         true
     }
+    fn copy(&self, _: &str) -> bool {
+        true
+    }
     fn ask(&self, question: Question, answer: Agreed) {
         self.0.lock().unwrap().asked.push((question, Some(answer)));
     }
@@ -2528,6 +2531,7 @@ mod apps {
         f.host.serve_downloads(Folders {
             downloads: root.path().join("Downloads"),
             staging: root.path().join("staging"),
+            shared: root.path().join("shared"),
         });
         let begin = || f.host.begin_download(&w.origin, Box::new(|| {}));
         assert!(begin().is_some());
@@ -3487,6 +3491,7 @@ fn with_downloads(stub: &StubInstance) -> (Fixture, tempfile::TempDir) {
     fixture.host.serve_downloads(Folders {
         downloads: root.path().join("Downloads"),
         staging: root.path().join("staging"),
+        shared: root.path().join("shared"),
     });
     assert!(!left.exists(), "a stopped run's download stays");
     fixture.host.launch();
@@ -3638,6 +3643,27 @@ fn failures_wait_for_the_window_and_are_told_together() {
         f.asked()[2].title,
         "Could not download \u{201c}e.zip\u{201d}"
     );
+}
+
+#[test]
+fn a_stopped_save_leaves_nothing_and_its_app_hears_so() {
+    let stub = StubInstance::start();
+    let (f, root) = with_downloads(&stub);
+    let begin = || f.host.begin_download(&stub.origin(), Box::new(|| {}));
+    let (first, second) = (begin().unwrap(), begin().unwrap());
+    std::fs::write(&first.staged, "first").unwrap();
+    std::fs::write(&second.staged, "second").unwrap();
+    f.host.stop_download(first.id);
+    let end = |download| {
+        let (tx, heard) = mpsc::channel();
+        let hears = Box::new(move |placed| tx.send(placed).unwrap());
+        let name = Some("a.txt".into());
+        f.host.end_download_for(download, name, Ok(()), Some(hears));
+        heard.recv_timeout(Duration::from_secs(20)).unwrap()
+    };
+    assert!(end(first).is_err());
+    assert_eq!(end(second), Ok(()));
+    assert_eq!(files_in(&root, "Downloads"), ["a.txt"]);
 }
 
 #[test]

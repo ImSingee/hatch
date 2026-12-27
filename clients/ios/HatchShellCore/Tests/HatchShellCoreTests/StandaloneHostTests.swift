@@ -106,6 +106,16 @@ final class StandaloneHostTests: XCTestCase {
         }
     }
 
+    /// The instance may say an App's new slug for its alarm before anything
+    /// else of this app hears of the rename.
+    func testItsOwnAlarmOpensHereUnderANewSlug() {
+        let page = HatchLinks.appPage("tasks", id: "a1")
+        XCTAssertTrue(links.takes(HatchLink(instance: Self.origin, path: page)))
+        links.learned(slug: "tasks")
+        XCTAssertEqual(left, [])
+        XCTAssertEqual(HatchLinks.appPage("tasks"), "/app/tasks")
+    }
+
     /// What was kept is about the App this app was made for, under the slug
     /// it had then.
     func testABuildMadeSinceGoesByItsOwnSlug() throws {

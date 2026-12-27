@@ -193,6 +193,15 @@ public final class InstanceHost {
         return (token, user)
     }
 
+    /// Whose session `origin` has or had last: until the user signs out,
+    /// also once the instance refused it (`expired`).
+    public func account(for origin: String) -> (user: HostUser, expired: Bool)? {
+        guard signOuts[origin] == nil, let at = index(origin), saved.instances[at].signingOut != true,
+            let user = saved.instances[at].user
+        else { return nil }
+        return (user, saved.instances[at].expired)
+    }
+
     /// The saved instances that are signed in, by the saved list alone: one
     /// whose token cannot be read now is one of them.
     public var signedInOrigins: [String] {

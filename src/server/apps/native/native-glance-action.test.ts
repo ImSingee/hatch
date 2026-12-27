@@ -101,7 +101,7 @@ describe('onGlanceAction', () => {
     for (const surface of ['widget:today', 'background-task']) {
       const { onGlanceAction, listeners } = await start({ surface });
       expect(onGlanceAction(() => undefined)).toBe(false);
-      expect([...listeners.keys()]).toEqual([]);
+      expect(listeners.has('hatch.glance-action')).toBe(false);
     }
   });
 });

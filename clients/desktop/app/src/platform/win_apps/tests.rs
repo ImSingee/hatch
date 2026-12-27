@@ -7,6 +7,7 @@ use hatch_desktop_core::apps::bridge::{
 };
 use hatch_desktop_core::apps::catalog::{self, NativeGrants};
 use hatch_desktop_core::apps::fullscreen::Entered;
+use hatch_desktop_core::downloads::{Download, Stop};
 use serde_json::json;
 use std::sync::Mutex;
 use std::sync::mpsc::{Receiver, channel};
@@ -65,6 +66,22 @@ fn the_platform_uis_dialog_is_drawn_over_an_app() {
         let (width, height) = desk.size();
         desk.shows(width - 60, height - 100, "#00ff00");
         desk.shows(width - 20, height - 100, "#ffffff");
+    });
+}
+
+/// What `PickedFile.previewUrl()` gives an App draws: a picture's bytes, with
+/// no file and no network behind them.
+#[test]
+fn an_app_shows_a_picture_it_holds_as_bytes() {
+    on_ui(|| {
+        let desk = Desk::new();
+        let (options, channel, bundle) = bench::pictures();
+        let app = Rc::new(NativeApp::new(options, channel).unwrap());
+        app.view.load(bundle.into());
+        add_session("a".to_owned(), Shown::Native(app));
+        assert!(attach("a", "v1"));
+        desk.shows(200, 330, "#ff0000");
+        desk.shows(600, 330, "#00ff00");
     });
 }
 
@@ -520,6 +537,33 @@ impl BridgeShell for Asked {
         false
     }
     fn fullscreen(&self, _: bool, _: Box<dyn FnOnce(Entered) + Send>) {}
+    fn on_screen(&self) -> bool {
+        true
+    }
+    fn send(&self, _: &str, _: Value) {}
+    fn pick(&self, _: Pick, _: Box<dyn FnOnce(Picked) + Send>) {}
+    fn open_link(&self, _: &str) -> bool {
+        false
+    }
+    fn copy(&self, _: &str) -> bool {
+        false
+    }
+    fn share(&self, _: Share, _: Wanted, _: Box<dyn FnOnce(Result<(), Unpicked>) + Send>) {}
+    fn begin_share(&self) -> Option<PathBuf> {
+        None
+    }
+    fn begin_save(&self, _: Stop) -> Option<Download> {
+        None
+    }
+    fn end_save(
+        &self,
+        _: Download,
+        _: Option<String>,
+        _: Result<(), String>,
+        _: Box<dyn FnOnce(Result<(), String>) + Send>,
+    ) {
+    }
+    fn stop_save(&self, _: u64) {}
     fn server(&self, _: ServerCall, _: Box<dyn FnOnce(Value) + Send>) {}
 }
 
