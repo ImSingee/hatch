@@ -54,8 +54,10 @@ html[data-hatch-surface="widget"] body { background: transparent; }
   color: #1e2230; text-align: center; white-space: pre-wrap; }
 #status[hidden] { display: none; }
 /* A phone's browser: what fits in a sheet has nothing to scroll, so a pull on
-   it is the sheet's, which closes. NSH leaves it to the browser. */
-.nsh-modal .nsh-scroll.nsh-fits { touch-action: none; }
+   it is the sheet's, which closes. NSH leaves it to the browser. Inside
+   something that does scroll, it still scrolls that. */
+.nsh-modal .nsh-scroll.nsh-fits:not(.nsh-scroll:not(.nsh-fits) .nsh-scroll) {
+  touch-action: none; }
 `;
 
 /**
