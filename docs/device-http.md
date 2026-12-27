@@ -59,15 +59,13 @@ Hatch checks each request, in this order, before the App hears of it:
 The App never gets the key: not in the query, the headers, a `Referer` or a
 cookie.
 
-A browser sends a host's cookies to all its ports, so the servers of two Apps
-would hear each other's, and those of any other service on the device. A
-cookie `theme` the App sets is therefore `hatch-<port>-theme` in the browser;
-the App hears it as `theme`, and no other cookie. A cookie without a name is
-dropped. One that a script of a page sets does not reach the App. The pages of
-all these servers do see each other's cookies in `document.cookie`, and can set
-ones by any name: `HttpOnly` hides a cookie from them, and what a cookie says
-proves nothing unless the App can check it. After a change of port they start
-anew.
+An App's server gets no cookies and sets none: `Cookie` is taken out of the
+request and `Set-Cookie` out of the answer, whatever the names. A browser sends
+a host's cookies to all its ports, so an App would hear those of other Apps'
+servers and of every other service on the device, and could set ones they read.
+A page that needs a session keeps a token in `localStorage`, which belongs to
+one port, and sends it in a header of its own such as `X-Session`. Not in
+`Authorization`: that is where Hatch looks for its key.
 
 The log has the method, the status and the sender of a request, never its
 path, its body or the key.

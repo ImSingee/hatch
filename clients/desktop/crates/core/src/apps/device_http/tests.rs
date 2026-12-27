@@ -284,7 +284,6 @@ async fn it_lets_in_what_every_client_lets_in_and_nothing_else() {
 
 #[derive(Deserialize)]
 struct Answers {
-    port: u16,
     cases: Vec<AnswerCase>,
 }
 
@@ -314,8 +313,7 @@ fn it_lets_out_of_an_answer_what_every_client_lets_out() {
         let (name, expect) = (&case.name, case.expect);
         let read = DeviceAnswer::read(case.given.as_object().unwrap());
         assert_eq!(read.is_err(), expect.refused, "{name}");
-        let Ok(mut answer) = read else { continue };
-        check::name_cookies(&mut answer.headers, answers.port);
+        let Ok(answer) = read else { continue };
         assert_eq!(Some(answer.status.as_u16()), expect.status, "{name}");
         for (header, values) in &expect.headers {
             let found: Vec<_> = answer.headers.get_all(header).iter().collect();
@@ -328,29 +326,6 @@ fn it_lets_out_of_an_answer_what_every_client_lets_out() {
     }
     let long = json!({ "status": 200, "body": "a".repeat(check::MAX_ANSWER + 1) });
     assert!(DeviceAnswer::read(long.as_object().unwrap()).is_err());
-}
-
-#[tokio::test]
-async fn an_app_hears_the_cookie_it_set_and_the_browser_keeps_it_apart() {
-    let mut fx = fixture();
-    let port = port(&fx.server.start(OPEN).await.unwrap());
-    let server = fx.server.clone();
-    let app = async {
-        let request = fx.request().await;
-        let id = request["requestId"].as_str().unwrap();
-        let headers = json!({ "Set-Cookie": "theme=dark" });
-        server.respond(id, answer(json!({ "status": 200, "headers": headers })));
-        request
-    };
-    let sent = format!(
-        "GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nConnection: close\r\n\
-         Cookie: hatch-{port}-theme=light; theme=another\r\n\r\n"
-    );
-    let (request, got) = tokio::join!(app, send(port, &sent));
-    assert_eq!(request["headers"]["cookie"], "theme=light");
-    let got = String::from_utf8(got).unwrap().to_lowercase();
-    let set = format!("set-cookie: hatch-{port}-theme=dark\r\n");
-    assert!(got.contains(&set), "{got}");
 }
 
 #[tokio::test]

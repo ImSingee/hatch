@@ -139,6 +139,15 @@ describe('deviceServer', () => {
     expect(log).toHaveBeenCalledTimes(2);
   });
 
+  it('says once that a cookie is not sent', async () => {
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { deviceServer, request } = await load({ start: started });
+    await deviceServer.start(() => ({ headers: { 'set-cookie': 'a=1' } }));
+    expect(await request()).toMatchObject({ status: 200 });
+    await request();
+    expect(log).toHaveBeenCalledOnce();
+  });
+
   it('tells the handler that nobody waits any more, and the shell when it is done', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { deviceServer, calls, request, leave } = await load({

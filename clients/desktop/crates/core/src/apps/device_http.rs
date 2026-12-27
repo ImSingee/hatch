@@ -24,8 +24,8 @@ use tokio::sync::{Semaphore, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
-/// What the names of the cookies of every server start with: a browser sends
-/// those of a host to all its ports.
+/// What the name of the cookie with a server's key starts with; its port
+/// follows.
 const COOKIES: &str = "hatch-";
 /// Requests an App works on at the same time.
 const MAX_WAITING: usize = 8;

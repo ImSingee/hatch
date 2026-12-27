@@ -210,38 +210,14 @@ pub fn judge(
     }
     Ok(Judged::In(Let {
         query: rest,
-        headers: heard(headers, key, at.port()),
+        headers: heard(headers, key),
         body,
     }))
 }
 
-/// The cookie with the key: cookies go to every port of a host, so each
-/// server's has its own name.
+/// Cookies go to every port of a host, so each server's has its own name.
 fn cookie_name(port: u16) -> String {
     format!("{COOKIES}{port}")
-}
-
-/// What the names of the App's cookies start with in a browser. Without it
-/// the App would hear those of other servers on this device, and give them
-/// its own.
-fn app_cookies(port: u16) -> String {
-    format!("{COOKIES}{port}-")
-}
-
-/// Gives the cookies an App sets the names they have in a browser. One
-/// without a name is none.
-pub fn name_cookies(headers: &mut HeaderMap, port: u16) {
-    let given: Vec<HeaderValue> = headers.get_all(SET_COOKIE).iter().cloned().collect();
-    headers.remove(SET_COOKIE);
-    for cookie in given {
-        let cookie = cookie.as_bytes().trim_ascii_start();
-        let end = cookie.iter().position(|byte| b"=;".contains(byte));
-        if end.is_some_and(|end| end > 0 && cookie[end] == b'=') {
-            let named = [app_cookies(port).as_bytes(), cookie].concat();
-            let named = HeaderValue::from_bytes(&named).expect("two parts that are values");
-            headers.append(SET_COOKIE, named);
-        }
-    }
 }
 
 /// As bytes: a page may have set one that is not ASCII, and a browser sends
@@ -275,9 +251,9 @@ fn shows_pages(headers: &HeaderMap) -> bool {
 }
 
 /// The headers the App hears: by name in small letters, without those of the
-/// connection, without what let the sender in, and without the cookies of
-/// other servers.
-fn heard(headers: &HeaderMap, key: &str, port: u16) -> Map<String, Value> {
+/// connection and without what let the sender in. No cookies: a browser sends
+/// those of every server on this device.
+fn heard(headers: &HeaderMap, key: &str) -> Map<String, Value> {
     let mut found = Map::new();
     for name in headers.keys() {
         if HOP_BY_HOP.contains(&name.as_str()) || *name == COOKIE {
@@ -293,14 +269,6 @@ fn heard(headers: &HeaderMap, key: &str, port: u16) -> Map<String, Value> {
         if !values.is_empty() {
             found.insert(name.as_str().to_owned(), values.join(", ").into());
         }
-    }
-    let own = app_cookies(port);
-    let kept: Vec<_> = cookies(headers)
-        .filter_map(|cookie| cookie.strip_prefix(own.as_bytes()))
-        .map(String::from_utf8_lossy)
-        .collect();
-    if !kept.is_empty() {
-        found.insert(COOKIE.as_str().to_owned(), kept.join("; ").into());
     }
     found
 }
@@ -353,11 +321,13 @@ fn names_frames(policies: &HeaderValue) -> bool {
         .any(|name| name.eq_ignore_ascii_case(b"frame-ancestors"))
 }
 
-/// Whether the header is one that only Hatch sets, or nobody.
+/// Whether the header is one that only Hatch sets, or nobody. A cookie would
+/// go to every server on this device.
 fn is_hatchs(name: &HeaderName) -> bool {
     HOP_BY_HOP.contains(&name.as_str())
         || *name == CONTENT_LENGTH
         || name.as_str().starts_with("access-control-")
+        || *name == SET_COOKIE
 }
 
 impl DeviceAnswer {
