@@ -24,8 +24,9 @@ reach the few things you chose for it:
 ## Declaring
 
 Declare `device-http` in `app.native`; the user grants it on the App's manage
-page (see [Native capabilities](native-capabilities.md)). Only Hatch for Mac
-offers it yet, so the App must work without it, on a phone and on the web.
+page (see [Native capabilities](native-capabilities.md)). Hatch for Mac and
+Hatch for iPhone and iPad offer it. The App must work without it on Android,
+Windows and the web.
 
 ```ts
 native: ['device-http']; // only who has the server's link
@@ -132,6 +133,10 @@ function Share() {
   others need the App while the user does something else; without it the server
   pauses and comes back with the App. At most 6 Apps on a Mac do that, then
   `start` fails with `too_many`.
+- On an iPhone or iPad a server answers only while the App is on screen, with
+  `background` too (`inBackground` stays false), and the device does not lock
+  itself meanwhile. Say so in the App, and do not build something there that has
+  to be reached at any time: use a Mac, or a webhook.
 - When `running` is true and `link` is `null`, `reason` says why nobody
   reaches it: `no-network`, `off-screen`, `network-changed` (an `open` one
   waits until the App is on screen again), `unconfirmed` (the instance does not

@@ -43,6 +43,8 @@ public protocol ShellServices: AnyObject {
     /// Takes one back, with what the App kept by it; false when that could
     /// not be written.
     func withdraw(_ account: DeviceAccount, appId: String, capability: String) async -> Bool
+    /// The user ends the server of the account's App in `session`.
+    func stopServer(_ account: DeviceAccount, session: String)
     /// `origin` no longer has these notifications: their pushes leave
     /// Notification Center.
     func notificationsDeleted(_ ids: Set<String>, from origin: String)
@@ -63,10 +65,11 @@ public final class PlatformEngineHost {
 
     /// The optional capabilities this host implements in every build;
     /// `announcements` only in one with a central server, `consents` only
-    /// where it offers Apps a capability that needs one.
+    /// where it offers Apps a capability that needs one, `servers` only to a
+    /// UI that shows them.
     public static let implemented: Set<HostContract.Capability> = [
         .urlOpen, .appsOpen, .appsAttach, .appsClose, .widgets, .push, .notificationsDeleted, .sessionSignOut, .theme, .appThemes, .language, .licenses,
-        .instances, .instancesChoose, .links, .window, .downloads, .pages,
+        .instances, .instancesChoose, .links, .window, .downloads, .pages, .servers,
     ]
 
     /// How many notifications one `notifications.deleted` names at most.
@@ -74,7 +77,7 @@ public final class PlatformEngineHost {
     /// Calls this host does not serve yet: no engine gets them, whatever
     /// its role, and `hello` lists no capability for them.
     public static let notServed: Set<HostContract.Call> = [
-        .cameraCapture, .serversStop, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove,
+        .cameraCapture, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove,
         .menuBarGet, .menuBarSet, .menuBarOpenAtLogin,
     ]
 
@@ -91,8 +94,12 @@ public final class PlatformEngineHost {
     private let standalone: StandaloneLinks?
     /// The contract minor the UI said in `hello`, nil before it and for one
     /// that said none: what a UI older than this host does not know is held
-    /// back by it ("Contract version"). Nothing is yet.
+    /// back by it ("Contract version").
     public private(set) var uiMinor: Int?
+    /// The first minor whose UI shows which Apps have a server, and can end
+    /// one: under an older one no App may have any.
+    static let serversMinor = 23
+    public var offersServers: Bool { uiMinor.map { $0 >= Self.serversMinor } ?? false }
     /// False once the engine stopped: its late calls change nothing.
     public private(set) var running = true
     /// The themes of a signed-in engine and its Apps.
@@ -198,7 +205,8 @@ public final class PlatformEngineHost {
             uiMinor = (contract?["minor"] as? NSNumber)?.intValue
             events?.helloReceived(contractMajor: (contract?["major"] as? NSNumber)?.intValue)
             var hello = HostContract.hello(
-                role: role, implemented: implemented, hostName: "Hatch", hostVersion: hostVersion, language: services?.language)
+                role: role, implemented: offersServers ? implemented : implemented.subtracting([.servers]),
+                hostName: "Hatch", hostVersion: hostVersion, language: services?.language)
             if let app = standalone?.app { hello["app"] = app.json }
             return hello
         case .sessionGet:
@@ -322,15 +330,28 @@ public final class PlatformEngineHost {
             let capability = try text(input, "capability")
             guard let account, let services else { throw Refusal(message: "No session.") }
             return ["withdrawn": await services.withdraw(account, appId: appId, capability: capability)]
+        case .serversStop:
+            let session = try text(input, "sessionId", max: 200)
+            guard let account, let services else { throw Refusal(message: "No session.") }
+            services.stopServer(account, session: session)
+            return nil
         case .notificationsDeleted:
             let ids = (input["notificationIds"] as? [Any])?.compactMap { $0 as? String }
                 .prefix(Self.mostDeleted) ?? []
             if let origin, !ids.isEmpty { services?.notificationsDeleted(Set(ids), from: origin) }
             return nil
-        case .cameraCapture, .serversStop, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove,
+        case .cameraCapture, .standaloneGet, .standaloneCreate, .standaloneOpen, .standaloneRemove,
             .menuBarGet, .menuBarSet, .menuBarOpenAtLogin:
             throw Refusal(message: "\(call.rawValue) is not handled here.")
         }
+    }
+
+    /// Tells the UI which App sessions other devices can reach now.
+    public func serversChanged(_ sessions: [String]) {
+        guard running, offersServers, handled.contains(.serversStop) else { return }
+        events?.send(
+            HostContract.Event.serversChanged.rawValue,
+            ["servers": sessions.map { ["sessionId": $0, "reachable": true, "reason": NSNull()] as [String: Any] }])
     }
 
     private func text(_ input: [String: Any], _ key: String, max: Int = 2048) throws -> String {

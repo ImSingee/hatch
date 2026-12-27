@@ -146,6 +146,21 @@ public final class NativeConsentStore: @unchecked Sendable {
         }
     }
 
+    /// Ends what the App's consent to `capability` covers beyond `scope`.
+    /// Throws as `revoke` does.
+    public func narrow(appId: String, capability: String, to scope: [String: [String]]) throws {
+        try lock.withLock {
+            var document = try known()
+            guard let entry = document[appId]?[capability] else { return }
+            let before = Self.params(entry["params"])
+            let after = before.map { name, values in (name, values.filter { scope[name]?.contains($0) == true }) }
+            let narrowed = Dictionary(uniqueKeysWithValues: after)
+            guard narrowed != before else { return }
+            document[appId]?[capability]?["params"] = narrowed
+            try write(document)
+        }
+    }
+
     public func revokeApp(_ appId: String) throws {
         try lock.withLock {
             var document = try known()

@@ -159,6 +159,10 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
             glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks,
             media: host.media, taps: host.taps,
             questions: questions, consents: host.consents(apps.account), alarms: host.alarms,
+            servers: { [weak self, host] in
+                // The UI that shows the App said `hello` long before.
+                self?.engine?.host.offersServers == true ? host.servers : nil
+            },
             described: { [host] in await host.standing.learned(apps.account, $0) },
             opened: { [host] in host.actions?.opened($0, on: origin) })
     }
@@ -624,6 +628,14 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
 
     func withdraw(_ account: DeviceAccount, appId: String, capability: String) async -> Bool {
         await host.standing.withdraw(account, appId: appId, capability: capability)
+    }
+
+    func stopServer(_ account: DeviceAccount, session: String) { host.servers.stop(account, session: session) }
+
+    /// Other devices can reach other Apps of `account` now.
+    func serversChanged(_ account: DeviceAccount) {
+        guard let engine, case .signedIn(account.origin) = engine.role else { return }
+        engine.host.serversChanged(host.servers.sessions(account))
     }
 
     var language: String? { HostText.language }
