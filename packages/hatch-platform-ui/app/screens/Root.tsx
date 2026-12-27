@@ -50,6 +50,7 @@ import { LANGUAGES } from '../core/account';
 import type { Language, MessageMode } from '../core/account';
 import { appPath } from '../core/apps';
 import type { AppSummary, AppTarget } from '../core/apps';
+import type { DeskChange } from '../core/desk';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
 import type { SettingsPage } from '../core/links';
@@ -69,6 +70,7 @@ import { createApps } from './apps-state';
 import type { AppsState } from './apps-state';
 import { BesideLayout, besideSplit, surfaceFold } from './Beside';
 import { createLanguage } from './language-state';
+import { createLeaving } from './leaving';
 import { errorText, isCancelled } from './context';
 import type { Ctx } from './context';
 import { createNotifications } from './notifications-state';
@@ -222,6 +224,7 @@ function Signed(props: {
     openUrl,
     onPageLeft: pages.onLeft,
     showsAt: address.showsAt,
+    holdsUnsaved: createLeaving(browser).holds,
     token: props.token,
     models: createModels(
       instance,
@@ -259,6 +262,8 @@ function Signed(props: {
   );
   void notifications.reload();
   void notifications.refreshRead();
+  /** What the events say of the Desk's lists, for the Desk once it is made. */
+  const deskListeners = new Set<(what: DeskChange) => void>();
   cleanup(
     notifications.follow({
       // Picked on another device, or on a page over the sections: the host
@@ -266,6 +271,9 @@ function Signed(props: {
       onThemeChanged: () => {
         ctx.appThemes.changed();
         if (!platform.desktop || page) host.themeChanged?.();
+      },
+      onDeskChanged: (what) => {
+        for (const listener of deskListeners) listener(what);
       },
     }),
   );
@@ -392,11 +400,14 @@ function Signed(props: {
       // what is written here.
       if (!browser.openTab(session.origin + path))
         Toast.error(t('webPage.browserFailed'));
-    } else
+    } else {
+      // It may show here, where the homepage would take its place.
+      startup?.end();
       ctx.openUrl(session.origin + path).catch((error: unknown) => {
         if (!isCancelled(error))
           Toast.error(t('webPage.browserFailed'), errorText(error));
       });
+    }
   };
   /** As the Web does: an App without a page to open is managed. */
   const openFound = (app: AppSummary) => {
@@ -608,6 +619,10 @@ function Signed(props: {
                         openApp={openApp}
                         opening={dashboardOpening}
                         onOpening={() => dashboardOpening.set(null)}
+                        onChanged={(listener) => {
+                          deskListeners.add(listener);
+                          return () => void deskListeners.delete(listener);
+                        }}
                       />
                     ),
                   },

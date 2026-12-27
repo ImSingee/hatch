@@ -6,9 +6,10 @@ when the user holds the Hatch icon. The App declares them in its manifest;
 how is in `skills/building-apps/references/app-actions.md`. This page is the
 contract between the platform, `@hatch/app/native` and the clients.
 
-The iOS client offers them on iOS 17.2 and later ([below](#the-ios-client)).
-**The Android and macOS clients do not yet**, and follow each on its own;
-sentences below about a client say what it has to do.
+The iOS client offers them on iOS 17.2 and later ([below](#the-ios-client)),
+the Android client on every version it runs on
+([below](#the-android-client)). **The macOS client does not yet**; sentences
+below about a client say what it has to do.
 
 | Part                                                   | What it does                                                          |
 | ------------------------------------------------------ | --------------------------------------------------------------------- |
@@ -18,6 +19,7 @@ sentences below about a client say what it has to do.
 | `onAppAction`, `ActionError` in `@hatch/app/native`    | The App's side                                                        |
 | `mobile/native/fixtures/app-actions`                   | Filling inputs and reading answers, as cases every client's core runs |
 | `AppActionCenter`, `AppActionIntents` in `clients/ios` | The lists, the runs and the intents of the iOS client                 |
+| `AppActionCenter`, `Actions.kt` in `clients/android`   | The lists, the runs and the shortcuts of the Android client           |
 
 ## The declaration
 
@@ -138,9 +140,10 @@ the user, because its text may hold anything.
 | The session has ended                               | "Open Hatch and sign in again."          |
 | The instance does not answer                        | "Hatch cannot be reached."               |
 | No answer in 25 s                                   | "Garden took too long."                  |
-| The App to open is gone                             | "Garden cannot be opened any more."      |
+| The App to open is gone (iOS)                       | "Garden cannot be opened any more."      |
 
-"Hatch" stands for the client's own name on the device.
+"Hatch" stands for the client's own name on the device, and the instance's
+host for the name of an App the client does not know.
 
 ## The iOS client
 
@@ -197,3 +200,54 @@ goes by the rules of the iOS client, with these of its own:
 - **The list** is read at the start and in the front only for sessions this
   run has read already, so that a start brings no Keychain question for every
   instance. Shortcuts opening the choice reads it for all.
+
+## The Android client
+
+Actions are launcher shortcuts there. Android has no voice for them, and
+nothing outside Hatch gets a step's `value`: an answer needs `say`.
+
+- **Behind the icon.** Touching and holding the Hatch icon shows at most four
+  actions, two of an App at most, from the App the user opened last on. A
+  launcher may show fewer. The picture is the action's own `icon`, else the
+  App's icon, else a bolt. The long label is "Log water · Garden", with the
+  slug and the host as on iOS; a launcher that shows only the short one gets
+  "Log water", or the long one where two of the titles are alike.
+- **Pinned.** The user puts one on the home screen in their launcher's own
+  way, or any of an App's from its page in Hatch (Apps, the App's details,
+  "Add to home screen"; `hatch.host.actions.pin` in
+  [platform-ui-host.md](platform-ui-host.md)). A pinned action keeps its id;
+  its title and picture follow the list.
+  It is turned off, "This action is no longer available.", once its instance
+  answered in full and the action is not there, and on again when it is back.
+  A read that fails and a sign-out turn nothing off: a pinned one then says
+  what is wrong when it is pressed. What the icon itself shows goes with the
+  sign-out.
+- **The lists** are read, at most every 30 s, as the app starts, comes to the
+  front or signs in, and by each run.
+- **A press** opens a card over the home screen (`ActionActivity`), not Hatch.
+  It asks everything that is missing on one form, with each input's `ask`. A
+  `date` starts at the present, for the user to change. **An input with a
+  `default` is never asked for**, as the launcher has nowhere to give one: the
+  run takes the default. Then the card shows that the action runs, and `say`,
+  or "“Log water” is done.". An answer leaves by itself after some seconds, a
+  failure once the user closes it.
+- **Leaving the card** ends the questions with nothing run, once the user
+  cancels or goes back; a form left by Home or a dark screen is still there on
+  return. An action that runs goes on without its card. The user is told of its
+  end by a notification with the App's whole text. Where Hatch may show none
+  (from Android 13 on it has to be allowed to, and it does not ask for this
+  alone), it keeps the end and shows it the next time one of its screens or
+  cards is in front, until the user closes it. An action that then needs an
+  answer does not run, and that is told the same way. A sign-out takes away
+  what the account's runs said. No toast: Android shows none without that
+  permission either.
+- **The run belongs to the process**, which a job without any of its values
+  keeps alive. If Android ends the process all the same, the run is gone, and
+  is not made again: it may have been done.
+- **Who may start one.** The card is not exported, so only the system, for a
+  shortcut Hatch made, and Hatch itself start it. Its intent holds the id
+  alone, which is checked like any other text. On a locked device it closes
+  and runs nothing.
+- **The app of one App** ([standalone-android.md](standalone-android.md))
+  shows its App's first two actions above Reload and Settings, without the
+  App's name.

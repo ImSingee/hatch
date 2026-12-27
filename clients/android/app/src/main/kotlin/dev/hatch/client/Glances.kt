@@ -19,6 +19,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import dev.hatch.app.core.AppRequest
+import dev.hatch.app.core.AppRequestOutcome
 import dev.hatch.app.core.GlanceActionRequest
 import dev.hatch.app.core.GlanceActionResult
 import dev.hatch.app.glance.GlanceActionCenter
@@ -142,11 +144,16 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
     /** A button of a glance of [origin] that [account] was shown was tapped at [tappedAt]: runs its App, then reads what that changed. */
     suspend fun tapped(origin: String, account: String, request: GlanceActionRequest, tappedAt: Long): GlanceActionResult {
         host.loaded()
-        // The user goes first: the App's task ends where it would keep the tap waiting.
-        if (taps.waitsForTask(origin, request.appId)) shell.tasks.host.userOpens(origin, request.appId)
-        val result = taps.run(origin, account, request, tappedAt)
+        val outcome = run(origin, account, request.appRequest, tappedAt)
         sync(origin)
-        return result
+        return GlanceActionResult.of(request, outcome)
+    }
+
+    /** Runs what the user has the App do, a tap or an action, from [at] on. */
+    suspend fun run(origin: String, account: String, request: AppRequest, at: Long): AppRequestOutcome {
+        // The user goes first: the App's task ends where it would keep this waiting.
+        if (taps.waitsForTask(origin, request.appId)) shell.tasks.host.userOpens(origin, request.appId)
+        return taps.run(origin, account, request, at)
     }
 
     fun expired(origin: String) {
@@ -169,7 +176,7 @@ class Glances(private val app: HatchApplication, private val shell: Shell) : Gla
 
     override fun locked() = locked(app)
 
-    override suspend fun windowless(origin: String, account: String, request: GlanceActionRequest) = headless.act(origin, account, request)
+    override suspend fun windowless(origin: String, account: String, request: AppRequest) = headless.act(origin, account, request)
 
     // GlanceSystem
 

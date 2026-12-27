@@ -129,6 +129,8 @@ test('answers the calls its capabilities promise and refuses the rest', () => {
   // A call added to the contract lands here until this host decides on it.
   expect(refused.map((name) => name.replace('hatch.host.', '')).sort()).toEqual(
     [
+      'actions.list',
+      'actions.pin',
       'camera.capture',
       'consents.list',
       'consents.withdraw',
@@ -980,25 +982,30 @@ test('the browser draws around the App that has the whole page', async () => {
   expect(drawn()).toEqual(['dark', '#101010']);
 });
 
-test('opens only what is safe to open', () => {
-  const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+test('opens only what is safe to open, each in a tab of its own', () => {
+  const opened: (string | null)[][] = [];
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, 'click')
+    .mockImplementation(function (this: HTMLAnchorElement) {
+      opened.push([this.href, this.target, this.rel]);
+    });
   const call = (url: string, mode?: string) =>
     host.call(HOST_CALLS.urlOpen, { url, mode });
   expect(() => call('javascript:alert(1)')).toThrow('javascript:');
   expect(() => call('https://elsewhere.test/f.zip', 'download')).toThrow(
     'this instance',
   );
+  // A mail link too: with a web mail in charge, this page would go for it.
+  const urls = ['https://elsewhere.test/', 'mailto:a@example.test', 'tel:123'];
   vi.stubGlobal('navigator', { userActivation: { isActive: false } });
-  expect(call('https://elsewhere.test/')).toEqual({ opened: false });
-  expect(opened).not.toHaveBeenCalled();
+  for (const url of urls) expect(call(url)).toEqual({ opened: false });
+  expect(opened).toEqual([]);
   vi.stubGlobal('navigator', { userActivation: { isActive: true } });
-  expect(call('https://elsewhere.test/')).toEqual({ opened: true });
-  expect(opened).toHaveBeenCalledWith(
-    'https://elsewhere.test/',
-    '_blank',
-    'noopener,noreferrer',
+  for (const url of urls) expect(call(url)).toEqual({ opened: true });
+  expect(opened).toEqual(
+    urls.map((url) => [url, '_blank', 'noopener noreferrer']),
   );
-  opened.mockRestore();
+  click.mockRestore();
 });
 
 test('does not load the page it came with again and again', () => {

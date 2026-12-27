@@ -20,6 +20,7 @@ import {
   IconExternalLink,
   IconHistory,
   IconPlayerPlay,
+  IconPlus,
   IconRefresh,
   IconSettings,
   If,
@@ -35,9 +36,11 @@ import {
   signal,
 } from '@hatch/ui';
 import type { AppSummary } from '../core/apps';
-import { oneAtATime } from '../core/promises';
+import { newestAnswers, oneAtATime } from '../core/promises';
+import type { HostAppAction } from '../host/contract';
 import { ApplicationSection } from './Application';
 import { AppThemeSection } from './AppTheme';
+import { shownPins } from '../core/desk';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import { RetryNote } from './RetryNote';
@@ -93,6 +96,27 @@ export function AppDetails(props: {
    * latest one's answer shows. */
   const iconReading = signal<string | null>(null);
 
+  /** What the App offers to run from the home screen, as the host reads it. */
+  const actions = signal<readonly HostAppAction[]>([]);
+  const actionsFailed = signal<unknown>(null);
+  const newestActions = newestAnswers(
+    async () =>
+      (await ctx.host.actions?.list(untracked(app)?.id ?? props.appId)) ?? [],
+  );
+  /** Reads them again; a failed read keeps what showed. */
+  const readActions = () =>
+    newestActions().then(
+      (offered) => {
+        // Null: a later read answered before this one.
+        if (!offered) return;
+        actions.set(offered);
+        actionsFailed.set(null);
+      },
+      (error) => {
+        if (!isCancelled(error)) actionsFailed.set(error);
+      },
+    );
+
   /** Reads the App and the pins; a failed read keeps what showed, with a
    * note to try again. */
   const readAll = () => {
@@ -104,6 +128,7 @@ export function AppDetails(props: {
       .then(
         (found) => {
           app.set(found);
+          void readActions();
           const path = found.iconPath;
           if (!path) {
             iconPath.set(null);
@@ -133,7 +158,7 @@ export function AppDetails(props: {
       .finally(() => refreshing.set(false));
     // Without the pins, the page shows no Pinned mark.
     ctx.instance.listPins(controller.signal).then(
-      (pins) => pinnedIds.set(pins.map((pin) => pin.appId)),
+      (pins) => pinnedIds.set(shownPins(pins).map((pin) => pin.appId)),
       () => undefined,
     );
     return reading;
@@ -164,6 +189,30 @@ export function AppDetails(props: {
         if (!isCancelled(error))
           Toast.error(t('appDetails.manageFailed'), errorText(error));
       });
+
+  const pin = async (current: AppSummary, action: HostAppAction) => {
+    try {
+      // Once the launcher asks, it says the rest itself.
+      if (await ctx.host.actions?.pin({ appId: current.id, name: action.name }))
+        return;
+      // The launcher did not take it, or there is no such action to take.
+      await readActions();
+      const unread = untracked(actionsFailed);
+      if (unread) throw unread;
+      if (untracked(actions).some((offered) => offered.name === action.name))
+        Toast.error(t('appDetails.addActionRefused'));
+      else
+        Toast.error(
+          t('appDetails.actionGone', {
+            app: current.name,
+            action: action.title,
+          }),
+        );
+    } catch (error) {
+      if (!isCancelled(error))
+        Toast.error(t('appDetails.addActionFailed'), errorText(error));
+    }
+  };
 
   const { download } = ctx.host;
   const save = (current: AppSummary, mode: 'source' | 'repo') =>
@@ -268,6 +317,34 @@ export function AppDetails(props: {
                 />
               </List>
             </Section>
+            <If when={actions().length > 0 || actionsFailed() !== null}>
+              <Section
+                title={t('appDetails.actions')}
+                description={t('appDetails.actionsDescription')}
+              >
+                <If when={actionsFailed()}>
+                  {(error) => (
+                    <RetryNote
+                      title={t('appDetails.actionsFailed')}
+                      description={errorText(error())}
+                      onRetry={() => void readActions()}
+                    />
+                  )}
+                </If>
+                <List
+                  items={actions()}
+                  getKey={(action) => action.name}
+                  renderItem={(action) => (
+                    <ListItem
+                      icon={IconPlus}
+                      title={action().title}
+                      description={t('appDetails.addAction')}
+                      onPress={() => void pin(current(), action())}
+                    />
+                  )}
+                />
+              </Section>
+            </If>
             {ctx.host.themeChanged && current().runtime === 'native' ? (
               <AppThemeSection ctx={ctx} app={current()} />
             ) : null}

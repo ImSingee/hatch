@@ -271,8 +271,10 @@ export function createWidgets(host: {
     const want = wanted.get(placement);
     if (session?.kind !== 'running' || !want || !hostApps) return;
     const { sessionId } = session;
-    if (kept.get(sessionId) === keysOf(want)) return;
-    kept.set(sessionId, keysOf(want));
+    const before = kept.get(sessionId);
+    const keys = keysOf(want);
+    if (before === keys) return;
+    kept.set(sessionId, keys);
     const told = hostApps
       .open(widgetOpenRequest(want.widget, want.units, want.dashboardId))
       .then((answer) =>
@@ -281,7 +283,11 @@ export function createWidgets(host: {
           ? undefined
           : hostApps.close(answer.sessionId),
       )
-      .catch(() => undefined);
+      .catch(() => {
+        // The host may not know them: the next `sync` tells it again.
+        if (before !== undefined && kept.get(sessionId) === keys)
+          kept.set(sessionId, before);
+      });
     outstanding.track(placement, told);
     void outstanding.after(placement).then(forgetIfIdle);
   };

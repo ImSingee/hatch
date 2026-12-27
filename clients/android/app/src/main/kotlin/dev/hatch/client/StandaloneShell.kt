@@ -8,8 +8,8 @@ import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import androidx.core.content.pm.ShortcutInfoCompat
-import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
+import dev.hatch.shell.ActionShortcuts
 import dev.hatch.shell.HatchLink
 import dev.hatch.shell.HatchLinks
 import dev.hatch.shell.HostEvent
@@ -53,20 +53,16 @@ class StandaloneShell private constructor(private val context: Context, app: Sta
     /** Whether the engine shows [open]: a page of this App. */
     fun takes(open: HostOpen, instance: String?): Boolean = open is HostOpen.Link && links.takes(HatchLink(instance, open.path))
 
-    /** The icon's shortcuts, in the language the app shows now. */
-    fun offerShortcuts() {
-        val shortcuts =
-            Command.entries.mapIndexed { rank, command ->
-                ShortcutInfoCompat.Builder(context, command.wire)
-                    .setShortLabel(HostText.get(context, command.title))
-                    .setIcon(IconCompat.createWithResource(context, command.icon))
-                    .setRank(rank)
-                    .setIntent(Intent(context, ShortcutActivity::class.java).setAction(command.wire))
-                    .build()
-            }
-        // The system keeps those it has when it refuses new ones (too many changes from the background).
-        if (!ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)) Log.w(TAG, "the icon's shortcuts were not changed")
-    }
+    /** The icon's shortcuts, in the language the app shows now: below the App's actions ([Actions]). */
+    fun shortcuts(): List<ShortcutInfoCompat> =
+        Command.entries.mapIndexed { index, command ->
+            ShortcutInfoCompat.Builder(context, command.wire)
+                .setShortLabel(HostText.get(context, command.title))
+                .setIcon(IconCompat.createWithResource(context, command.icon))
+                .setRank(ActionShortcuts.MOST + index)
+                .setIntent(Intent(context, ShortcutActivity::class.java).setAction(command.wire))
+                .build()
+        }
 
     /**
      * Runs the shortcut [command] in [engine], the one that listens now. One

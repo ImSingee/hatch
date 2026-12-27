@@ -124,6 +124,20 @@ The first code block in a chat adds 0.8 MB of syntaxes.
   `app/core/browser.ts`), for three seconds at most. Code colours and math load inside NSH, which leaves
   them out without a word.
 
+## Leaving the page
+
+While a message is not sent yet or a dashboard has unsaved changes, the browser
+asks before the page goes: its tab closed, a reload, a link in the same tab. A
+screen says so with `ctx.holdsUnsaved` (`app/screens/leaving.ts`). The page
+listens for `beforeunload` only then, as some browsers keep no page that does
+for the way back. What was typed in a chat, or changed on a dashboard, that is
+known to be deleted no longer counts: nobody could send, save or clear it.
+
+Links another program takes (`mailto:`, `tel:`) open as any other link does, in
+a tab of their own (`clients/web/src/open-url.ts`): in the page's own, Chromium
+would ask for them too, and a web mail would take the page's place. Browsers
+close that tab when a program takes the link.
+
 ## Build and files
 
 `pnpm build:platform-ui` also makes `dist/platform-ui/web/`
