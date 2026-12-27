@@ -344,6 +344,29 @@ describe('native capability grants', () => {
     expect(await shellGrants()).toEqual([{ capability: 'health', params: {} }]);
   });
 
+  it('keeps the lesser access when a deployment gives up a value for more', async () => {
+    const open = { id: 'device-http', params: { access: ['open'] } } as const;
+    await deployment('d2', nativeManifest([open]));
+    await makeLive('d2');
+    await call('GrantNativeCapability', {
+      id: 'tracker',
+      capability: 'device-http',
+    });
+    expect(await shellGrants()).toEqual([
+      { capability: 'device-http', params: { access: ['open'] } },
+    ]);
+    await deployment('d3', nativeManifest([{ id: 'device-http', params: {} }]));
+    await makeLive('d3');
+    expect(await shellGrants()).toEqual([
+      { capability: 'device-http', params: {} },
+    ]);
+    expect(
+      (await capabilities()).find(
+        (entry) => entry.capability === 'device-http',
+      ),
+    ).toMatchObject({ state: 'granted' });
+  });
+
   it('refuses a param named like an object prototype key', async () => {
     for (const name of ['__proto__', 'constructor'])
       expect(

@@ -533,8 +533,10 @@ test('shows what Apps were allowed here, and takes it back', async () => {
   expect(older.shows('text:App permissions')).toBe(false);
 
   let readable = true;
+  const at = '2026-12-20T09:00:00.000Z';
   let consents = [
-    { appId: 'a2', capability: 'alarm', at: '2026-12-20T09:00:00.000Z' },
+    { appId: 'a2', capability: 'alarm', at },
+    { appId: 'a1', capability: 'device-http', at },
     // An App the instance no longer lists, and what a newer host may ask.
     { appId: 'gone', capability: 'telepathy', at: null },
   ];
@@ -576,6 +578,16 @@ test('shows what Apps were allowed here, and takes it back', async () => {
     appId: 'a2',
     capability: 'alarm',
   });
+
+  await app.press('label:Withdraw >> nth=0');
+  await app.waitFor(
+    'text:Withdraw “Answering other devices on the network” from Garden desk?',
+  );
+  await app.waitFor(
+    'text:Its server stops now, and the links it gave away no longer work. It can ask you again.',
+  );
+  await app.press('label:Withdraw >> nth=0');
+  await app.waitUntil(() => !app.shows('text:Garden desk'));
 
   await app.press('label:Withdraw');
   await app.waitFor('text:Withdraw “telepathy” from Unknown App?');

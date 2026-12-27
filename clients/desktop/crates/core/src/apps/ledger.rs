@@ -9,13 +9,17 @@
 //!   screen counts as shown now);
 //! - an App off screen (its section hidden, the window minimized or the
 //!   app hidden) starts its background time, and stops once it waited the
-//!   user's background minutes.
+//!   user's background minutes;
+//! - an App others on the network reach ([`super::device_http`]) is held:
+//!   neither ends it, and only so many are.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 /// Apps that run at once, as on the web Desk (`WEB_RUNNING_APP_LIMIT`).
 pub const LIMIT: usize = 12;
+/// Apps held at once.
+pub const HELD_LIMIT: usize = 6;
 /// The background minutes until the instance says otherwise.
 pub const DEFAULT_BACKGROUND_MINUTES: u32 = 5;
 
@@ -30,6 +34,7 @@ pub struct RunLedger {
     /// When each App left the screen.
     hidden_at: HashMap<String, Instant>,
     visible: HashSet<String>,
+    held: HashSet<String>,
     clock: u64,
 }
 
@@ -42,6 +47,7 @@ impl RunLedger {
             shown_at: HashMap::new(),
             hidden_at: HashMap::new(),
             visible: HashSet::new(),
+            held: HashSet::new(),
             clock: 0,
         }
     }
@@ -77,6 +83,7 @@ impl RunLedger {
             let Some(victim) = self
                 .running
                 .iter()
+                .filter(|running| !self.held.contains(*running))
                 .min_by_key(|running| self.rank(running))
                 .cloned()
             else {
@@ -106,10 +113,34 @@ impl RunLedger {
         self.running.retain(|running| running != app);
         self.hidden_at.remove(app);
         self.shown_at.remove(app);
+        self.held.remove(app);
+    }
+
+    /// Whether `app` may be held: it is, or there is room.
+    pub fn may_hold(&self, app: &str) -> bool {
+        self.held.contains(app) || self.held.len() < HELD_LIMIT
+    }
+
+    /// Holds `app` from now on, or no longer: off screen, its time there
+    /// begins then. `false` when as many as may be are held.
+    pub fn hold(&mut self, app: &str, held: bool, now: Instant) -> bool {
+        if held {
+            if !self.may_hold(app) {
+                return false;
+            }
+            self.held.insert(app.to_owned());
+        } else if self.held.remove(app)
+            && let Some(since) = self.hidden_at.get_mut(app)
+        {
+            *since = now;
+        }
+        true
     }
 
     /// Stops `app`: closed, failed or signed out.
     pub fn stop(&mut self, app: &str) {
+        // It may be held before it started.
+        self.held.remove(app);
         if self.is_running(app) {
             self.stopped(app);
         }
@@ -142,6 +173,7 @@ impl RunLedger {
         let expired: Vec<String> = self
             .running
             .iter()
+            .filter(|app| !self.held.contains(*app))
             .filter(|app| {
                 self.hidden_at
                     .get(*app)
@@ -155,6 +187,7 @@ impl RunLedger {
         let next = self
             .running
             .iter()
+            .filter(|app| !self.held.contains(*app))
             .filter_map(|app| self.hidden_at.get(app).map(|since| *since + background))
             .min();
         (expired, next)
@@ -215,5 +248,37 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(ledger.stop_waiting(now + Duration::from_secs(150)).0, ["b"]);
+    }
+
+    #[test]
+    fn a_held_app_neither_waits_nor_gives_its_place_until_it_is_let_go() {
+        let now = Instant::now();
+        let mut ledger = RunLedger::new(2);
+        ledger.set_background_minutes(1);
+        ledger.start("a", now);
+        assert!(ledger.hold("a", true, now));
+        ledger.start("b", now);
+        // `b` was shown later, and goes.
+        assert_eq!(ledger.start("c", now), ["b"]);
+        ledger.set_visible(&set(&["c"]), now);
+        let later = now + Duration::from_secs(3600);
+        assert_eq!(ledger.stop_waiting(later), (vec![], None));
+        ledger.hold("a", false, later);
+        let next = later + Duration::from_secs(60);
+        assert_eq!(ledger.stop_waiting(later), (vec![], Some(next)));
+        assert_eq!(ledger.stop_waiting(next).0, ["a"]);
+    }
+
+    #[test]
+    fn only_so_many_apps_are_held() {
+        let now = Instant::now();
+        let mut ledger = RunLedger::new(LIMIT);
+        for app in 0..HELD_LIMIT {
+            assert!(ledger.hold(&app.to_string(), true, now));
+        }
+        assert!(!ledger.hold("more", true, now));
+        assert!(ledger.hold("0", true, now));
+        ledger.hold("0", false, now);
+        assert!(ledger.hold("more", true, now));
     }
 }

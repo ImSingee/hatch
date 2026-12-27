@@ -37,6 +37,11 @@
 //! - `open_url(url)`: hands a URL to the system.
 //! - `ask(question, answer)`: shows a dialog on the window, from any thread,
 //!   and answers whether the user agreed.
+//! - `ask_consent(id, question, answer)`, `unask_consent(id)`: asks whether an
+//!   App may do something, and takes that question away unanswered, from any
+//!   thread (macOS alone, where Apps can have a server).
+//! - `languages()`: the languages the user prefers, best first, for that
+//!   question (macOS alone).
 //! - `downloads_folder()`: the user's Downloads folder, where the platform
 //!   saves downloads (`None`: the host lists no `downloads`).
 //! - `mark_download(file)`: marks a file as one from the network, from any
@@ -82,6 +87,8 @@ mod macos_menu_bar;
 #[cfg(target_os = "macos")]
 mod macos_notices;
 #[cfg(target_os = "macos")]
+mod macos_serving;
+#[cfg(target_os = "macos")]
 mod macos_standalone;
 #[cfg(target_os = "macos")]
 pub use macos_applications::applications;
@@ -95,6 +102,8 @@ pub use macos_links::{HAND_OVER, hand_over};
 pub use macos_menu_bar::{menu_bar, show_menu_bar};
 #[cfg(target_os = "macos")]
 pub use macos_notices::{notifications, notify, withdraw};
+#[cfg(target_os = "macos")]
+pub use macos_serving::{ask_consent, languages, unask_consent};
 #[cfg(target_os = "macos")]
 pub use macos_standalone::{open_in_hatch, own_app, say_where};
 

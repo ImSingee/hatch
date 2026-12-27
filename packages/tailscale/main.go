@@ -26,12 +26,16 @@ type dnsStatus struct {
 }
 
 type snapshot struct {
-	State    string       `json:"state"`
-	LoginURL string       `json:"loginUrl"`
-	Origin   string       `json:"origin"`
-	Message  string       `json:"message"`
-	DNS      *dnsStatus   `json:"dns,omitempty"`
-	HTTPS    *httpsStatus `json:"https,omitempty"`
+	State    string `json:"state"`
+	LoginURL string `json:"loginUrl"`
+	Origin   string `json:"origin"`
+	Message  string `json:"message"`
+	// Code names Message for the Web UI, which translates it. Problems that
+	// DNS or HTTPS below identify have none. Keep the values in step with
+	// tailscaleStatusCodeSchema in src/tailscale.ts.
+	Code  string       `json:"code,omitempty"`
+	DNS   *dnsStatus   `json:"dns,omitempty"`
+	HTTPS *httpsStatus `json:"https,omitempty"`
 }
 
 // Keep unknown tailnet data distinct from a setting reported as disabled.
@@ -87,7 +91,7 @@ func main() {
 		if ctx.Err() != nil {
 			return
 		}
-		emit(snapshot{State: "error", Message: "Unable to read auth key. Reconnect to try again."})
+		emit(snapshot{State: "error", Code: "tailscale.status.authKeyUnreadable", Message: "Unable to read auth key. Reconnect to try again."})
 		return
 	}
 	// EOF also shuts down on abrupt parent death, including SIGKILL.
@@ -99,7 +103,7 @@ func main() {
 	}
 	defer s.Close()
 	if err := s.Start(); err != nil {
-		emit(snapshot{State: "error", Message: "Unable to start Tailscale. Check the private state directory."})
+		emit(snapshot{State: "error", Code: "tailscale.status.startFailed", Message: "Unable to start Tailscale. Check the private state directory."})
 		return
 	}
 	lc, err := s.LocalClient()
@@ -138,18 +142,32 @@ func main() {
 	}
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
+	signInOffered := false
 	for {
 		pollCtx, pollCancel := context.WithTimeout(ctx, 15*time.Second)
 		st, err := lc.StatusWithoutPeers(pollCtx)
 		v := snapshot{State: "starting"}
 		if err != nil {
-			v = snapshot{State: "error", Message: "Cannot read Tailscale status. Retrying automatically."}
+			v = snapshot{State: "error", Code: "tailscale.status.statusUnreadable", Message: "Cannot read Tailscale status. Retrying automatically."}
 		} else {
+			// Remember an offered sign-in until the state changes. Its link
+			// disappears when the user completes it, before the network map
+			// arrives, and requesting another would replace the approved key.
+			signInOffered = st.BackendState == "NeedsLogin" && (signInOffered || st.AuthURL != "")
 			switch st.BackendState {
 			case "NeedsLogin":
 				https.startedAt = time.Time{}
+				// A node key means that Tailscale refuses a device it once
+				// accepted: it was deleted, or its key expired. tsnet requests
+				// a sign-in only for a device without an identity.
+				refused := st.HaveNodeKey && !signInOffered
 				if !*authKeyStdin {
 					v.State, v.LoginURL = "needs-login", st.AuthURL
+					if refused {
+						signInOffered = lc.StartLoginInteractive(pollCtx) == nil
+					}
+				} else if refused {
+					v = snapshot{State: "error", Code: "tailscale.status.signedOut", Message: "This device is no longer signed in to Tailscale. It may have been removed from your tailnet, or its key may have expired. Reconnect with interactive sign-in."}
 				}
 			case "NeedsMachineAuth":
 				https.startedAt = time.Time{}
@@ -171,10 +189,10 @@ func main() {
 		case <-ctx.Done():
 			return
 		case <-authErrors:
-			emit(snapshot{State: "error", Message: "Auth key sign-in failed. Check that the key is valid and this installation can reach Tailscale, then reconnect."})
+			emit(snapshot{State: "error", Code: "tailscale.status.authKeyRejected", Message: "Auth key sign-in failed. Check that the key is valid and this installation can reach Tailscale, then reconnect."})
 			return
 		case <-serveErrors:
-			emit(snapshot{State: "error", Message: "The Tailscale HTTPS listener stopped. Reconnect to try again."})
+			emit(snapshot{State: "error", Code: "tailscale.status.listenerStopped", Message: "The Tailscale HTTPS listener stopped. Reconnect to try again."})
 			return
 		case <-ticker.C:
 		}

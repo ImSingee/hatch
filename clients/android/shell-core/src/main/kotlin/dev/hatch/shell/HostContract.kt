@@ -71,6 +71,7 @@ object HostContract {
             Capability.Links,
             Capability.Downloads,
             Capability.Pages,
+            Capability.Servers,
             Capability.Standalone,
             Capability.MenuBar,
             Capability.ChatText,
@@ -106,6 +107,8 @@ enum class Capability(val wire: String) {
     Licenses("licenses"),
     /** 1.17: what the device's user allowed the Apps ([NativeStanding]). */
     Consents("consents"),
+    /** The Apps' HTTP servers on the device. This host has none yet. */
+    Servers("servers"),
     Instances("instances"),
     InstancesChoose("instances.choose"),
     /** The host sends `hatch.host.link.open` for a `hatch:` link. */
@@ -154,6 +157,8 @@ enum class HostCall(val wire: String, val capability: Capability?) {
     LicensesShow("hatch.host.licenses.show", Capability.Licenses),
     ConsentsList("hatch.host.consents.list", Capability.Consents),
     ConsentsWithdraw("hatch.host.consents.withdraw", Capability.Consents),
+    // An App's HTTP server on the device: the macOS app's alone yet.
+    ServersStop("hatch.host.servers.stop", Capability.Servers),
     InstancesChoose("hatch.host.instances.choose", Capability.InstancesChoose),
     InstancesList("hatch.host.instances.list", Capability.Instances),
     InstancesAdd("hatch.host.instances.add", Capability.Instances),
