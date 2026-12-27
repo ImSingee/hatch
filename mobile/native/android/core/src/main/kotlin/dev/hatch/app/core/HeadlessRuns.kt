@@ -86,7 +86,7 @@ fun interface TimeoutScheduler {
     }
 }
 
-/** One job for an engine with no window: a glance tap or a background task. */
+/** One job for an engine with no window: a glance tap, an action or a background task. */
 class HeadlessRun(
     val appId: String,
     /** The native capability the App must hold to be started for it. */
@@ -97,11 +97,14 @@ class HeadlessRun(
     val params: (requestId: String) -> Map<String, Any>,
     /** The host call `{ requestId }` with which the App says it took the request, where there is one. */
     val startedCall: String? = null,
+    /** Whether an answer has to say `ok`; otherwise one that does not is an answer too, a failed one. */
+    val strict: Boolean = true,
 )
 
 /** How a [HeadlessRun] ended. */
 sealed class HeadlessOutcome {
-    data class Answered(val ok: Boolean) : HeadlessOutcome()
+    /** [fields]: the whole answer, as decoded JSON. */
+    data class Answered(val ok: Boolean, val fields: Map<*, *> = emptyMap<String, Any?>()) : HeadlessOutcome()
 
     /** Its engine could not start, the App failed (`app_error`), or it was ended from outside. */
     data class Failed(val code: String, val message: String) : HeadlessOutcome()
@@ -165,11 +168,11 @@ class HeadlessRuns(
                 val input = args as? Map<*, *>
                 val ok = input?.get("ok")
                 when {
-                    input?.get("requestId") !is String || ok !is Boolean ->
+                    input?.get("requestId") !is String || (run.strict && ok !is Boolean) ->
                         HostBridge.refuse("invalid_argument", "${run.doneCall} needs { requestId, ok }.")
                     !waiting(input) -> notFound(input)
                     else -> {
-                        attempt.finish(HeadlessOutcome.Answered(ok))
+                        attempt.finish(HeadlessOutcome.Answered(ok == true, input))
                         mapOf("ok" to true)
                     }
                 }

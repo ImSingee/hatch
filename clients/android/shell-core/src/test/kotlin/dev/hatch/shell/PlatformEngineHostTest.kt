@@ -1,9 +1,11 @@
 package dev.hatch.shell
 
+import dev.hatch.app.core.AppAction
 import dev.hatch.app.core.HttpRequest
 import dev.hatch.app.core.HttpResponse
 import dev.hatch.app.core.Json
 import dev.hatch.app.core.NativeConsentEntry
+import java.io.IOException
 import java.time.Instant
 import java.util.IdentityHashMap
 import kotlin.test.Test
@@ -74,6 +76,17 @@ class PlatformEngineHostTest {
         override suspend fun withdraw(account: DeviceAccount, appId: String, capability: String): Boolean {
             consents[account] = consents(account).filterNot { it.appId == appId && it.capability == capability }
             return true
+        }
+
+        override var takesActions = false
+        val pinned = mutableListOf<String>()
+
+        override suspend fun actions(account: DeviceAccount, appId: String): List<AppAction> =
+            if (appId == "notes") listOf(AppAction("add", "Add a note, ${account.user}")) else throw IOException("no way there")
+
+        override suspend fun pin(account: DeviceAccount, appId: String, name: String): Boolean {
+            pinned += "${account.user} $appId $name"
+            return name == "add"
         }
 
         override fun languageChanged(language: String?) {
@@ -309,10 +322,11 @@ class PlatformEngineHostTest {
         val signedIn = engine(Role.SignedIn(origin))
         for (call in HostCall.entries) {
             // Every call the grant names is served to some role, or listed as
-            // not served by this host yet; push only with a provider.
+            // not served by this host yet; push only with a provider, and
+            // actions with a launcher that takes them.
             assertNotEquals(
                 call in picker.handled || call in signedIn.handled,
-                call in PlatformEngineHost.NOT_SERVED || call.capability == Capability.Push,
+                call in PlatformEngineHost.NOT_SERVED || call.capability in setOf(Capability.Push, Capability.Actions),
                 call.wire,
             )
             if (call.pickerOnly) assertFalse(call in signedIn.handled, call.wire)
@@ -351,6 +365,27 @@ class PlatformEngineHostTest {
         assertEquals(false, engine.obj(HostCall.ClipboardWrite, mapOf("text" to "a"))["copied"])
         assertEquals(listOf(edge), services.copied)
         assertFalse(HostCall.ClipboardWrite in engine(Role.Picker).handled)
+    }
+
+    /** Only where the launcher takes them, and of the engine's own account. */
+    @Test
+    fun offersAnAppsActionsToTheLauncher() = runTest {
+        setUp()
+        val without = engine(Role.SignedIn(origin))
+        without.start()
+        assertFalse(HostCall.ActionsPin in without.handled)
+        services.takesActions = true
+        val engine = engine(Role.SignedIn(origin))
+        engine.start()
+        assertTrue("actions" in engine.obj(HostCall.Hello)["capabilities"] as List<*>)
+        assertEquals(listOf(mapOf("name" to "add", "title" to "Add a note, u1")), engine.obj(HostCall.ActionsList, mapOf("appId" to "notes"))["actions"])
+        assertFailsWith<PlatformEngineHost.Refusal> { engine.answer(HostCall.ActionsList, mapOf("appId" to "far")) }
+        assertEquals(mapOf("asked" to true), engine.answer(HostCall.ActionsPin, mapOf("appId" to "notes", "name" to "add")))
+        assertEquals(mapOf("asked" to false), engine.answer(HostCall.ActionsPin, mapOf("appId" to "notes", "name" to "gone")))
+        assertEquals(listOf("u1 notes add", "u1 notes gone"), services.pinned)
+        val picker = engine(Role.Picker)
+        picker.start()
+        assertFailsWith<PlatformEngineHost.Refusal> { picker.answer(HostCall.ActionsList, mapOf("appId" to "notes")) }
     }
 
     /** The account is the engine's own session, whatever the UI names. */

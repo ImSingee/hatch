@@ -19,6 +19,8 @@ import {
   readAppsOpen,
   readAppsRoute,
   readCameraCapture,
+  readActionsList,
+  readActionsPin,
   readConsentsList,
   readConsentsWithdraw,
   readHello,
@@ -59,6 +61,8 @@ import type {
   PageOpenRequest,
   AppsAttachRequest,
   AppsCloseRequest,
+  ActionsListRequest,
+  ActionsPinRequest,
   ConsentsWithdrawRequest,
   HelloRequest,
   HostServer,
@@ -550,6 +554,28 @@ export async function connectHost(): Promise<HostApi> {
                 { timeout: CALL_TIMEOUT_MS },
               ),
             ).withdrawn;
+          },
+        }
+      : null,
+    actions: can('actions')
+      ? {
+          async list(appId) {
+            return readActionsList(
+              await host.call(
+                HOST_CALLS.actionsList,
+                { appId } satisfies ActionsListRequest,
+                { timeout: CALL_TIMEOUT_MS },
+              ),
+            );
+          },
+          async pin({ appId, name }) {
+            return readActionsPin(
+              await host.call(
+                HOST_CALLS.actionsPin,
+                { appId, name } satisfies ActionsPinRequest,
+                { timeout: CALL_TIMEOUT_MS },
+              ),
+            ).asked;
           },
         }
       : null,

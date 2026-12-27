@@ -129,6 +129,8 @@ test('answers the calls its capabilities promise and refuses the rest', () => {
   // A call added to the contract lands here until this host decides on it.
   expect(refused.map((name) => name.replace('hatch.host.', '')).sort()).toEqual(
     [
+      'actions.list',
+      'actions.pin',
       'camera.capture',
       // The UI copies with the page's own clipboard.
       'clipboard.write',

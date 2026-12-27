@@ -277,6 +277,7 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
             'language',
             'licenses',
             'consents',
+            'actions',
             'instances.choose',
             'links',
             'window',
@@ -511,6 +512,22 @@ export function mockHost(harness: Harness, engine: DevEngine): HostApi {
             consents = consents.filter(
               (entry) =>
                 entry.appId !== appId || entry.capability !== capability,
+            );
+            return true;
+          },
+        },
+    actions: picker
+      ? null
+      : {
+          async list() {
+            return [
+              { name: 'log-water', title: 'Log water' },
+              { name: 'next-watering', title: 'When do I water next?' },
+            ];
+          },
+          async pin({ appId, name }) {
+            console.info(
+              `platform-ui dev: ${appId}'s ${name} on the home screen`,
             );
             return true;
           },
