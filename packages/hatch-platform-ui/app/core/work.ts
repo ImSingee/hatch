@@ -8,7 +8,11 @@ import type { ChatItem, Step } from './transcript';
 
 /** How a reply goes, or how it ended. */
 export type WorkPhase =
-  'running' | 'completed' | 'failed' | 'cancelled' | 'incomplete';
+  | 'running'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'incomplete';
 
 /** When a reply's work began and ended, on the instance's clock (ms);
  * `endedAt` is `null` while it goes on, or when its end is not known. The

@@ -540,13 +540,7 @@ test('Markdown nested past reading shows as it is written', async () => {
   expect(shown('read')).toBe(true);
 });
 
-for (const platform of [
-  'web',
-  'macos',
-  'windows',
-  'ios',
-  'android',
-] as const)
+for (const platform of ['web', 'macos', 'windows', 'ios', 'android'] as const)
   test(`${platform}: a long message shows in part until it is opened, in its place`, async () => {
     const app = await open('./fold.tsx', { platform });
     await app.waitFor('label:Show all');

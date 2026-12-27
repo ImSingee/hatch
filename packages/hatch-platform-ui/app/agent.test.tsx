@@ -3929,6 +3929,69 @@ for (const platform of ['web', 'macos', 'ios', 'android'] as const)
     expect(app.layout(worked)!.y).toBe(place);
   });
 
+for (const platform of ['web', 'macos', 'ios', 'android'] as const)
+  test(`${platform}: a compaction is a step that says how much there was and what it kept`, async () => {
+    const run = {
+      id: 'r1',
+      status: 'completed',
+      startedAt: at(5),
+      completedAt: at(6),
+      userTurn: 0,
+    };
+    const chat: Chat = {
+      id: 'c1',
+      title: 'Beds',
+      updatedAt: at(6),
+      runs: [run],
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'Water the beds.' }] },
+        {
+          role: 'compactionSummary',
+          summary: 'Two beds, both dry.',
+          tokensBefore: 182_400,
+        },
+        { role: 'assistant', content: [{ type: 'text', text: 'Watered.' }] },
+      ],
+    };
+    const app = await open('./main.tsx', {
+      platform,
+      network: instance([chat]).network,
+      host: host(),
+    });
+    await app.waitFor('text:Beds');
+    await app.press('text:Beds');
+    await app.press('label:/^Worked for 1m 0s, 1 step$/');
+    await app.waitFor('text:~182K tokens');
+    expect(app.shows('text:Two beds, both dry.')).toBe(false);
+    await app.press('text:~182K tokens');
+    await app.waitFor('text:Two beds, both dry.');
+  });
+
+test('a long message of the user shows in part, and stays open once opened', async () => {
+  const chat = quietChat();
+  const long = Array.from({ length: 24 }, (_, bed) => `Bed ${bed}`).join('\n');
+  chat.messages = [
+    { role: 'user', content: [{ type: 'text', text: long }] },
+    { role: 'assistant', content: [{ type: 'text', text: 'Swapped.' }] },
+  ];
+  const app = await open('./main.tsx', {
+    platform: 'web',
+    width: 1100,
+    height: 760,
+    network: instance([chat]).network,
+    host: host(),
+  });
+  await openChat(app);
+  await app.press('label:Show all');
+  await app.waitFor('label:Show less');
+  // The next message leaves it as it is.
+  await app.type('label:Message', 'And the pots.');
+  await app.press('label:Send');
+  await app.waitFor('text:And the pots.');
+  expect(app.shows('label:Show less')).toBe(true);
+  expect(app.shows('label:Show all')).toBe(false);
+});
+
 /** A chat of some notes, and a reply whose one step prints a lot. */
 const watered = (notes: number): Chat => ({
   id: 'c1',
