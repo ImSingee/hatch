@@ -16,6 +16,7 @@ import dev.hatch.shell.AppPackages
 import dev.hatch.shell.AppSessionEvents
 import dev.hatch.shell.AppSessionLauncher
 import dev.hatch.shell.AppSessionRunner
+import dev.hatch.shell.DeviceHttpRun
 import dev.hatch.shell.EngineThemes
 import dev.hatch.shell.InstanceAppSource
 import dev.hatch.shell.WebHandoff
@@ -57,6 +58,8 @@ class AppLauncher(
     private val endsSound: (appId: String) -> () -> Unit,
     /** What the App at a slug may use of the device. */
     private val device: (slug: String) -> NativeAppRunner.Device,
+    /** The server a run of an App may have on the device ([NativeAppRunner.Shell.server]). */
+    private val serves: (AppDescription, AppSessionEvents, onScreen: () -> Boolean, send: (String, Map<String, Any?>) -> Unit) -> DeviceHttpRun?,
     /** The user opens the App: returns once no engine of its own runs a task. */
     private val opens: suspend (appId: String) -> Unit,
     /** The instance described an App. */
@@ -147,6 +150,7 @@ class AppLauncher(
                 glancesChanged = glancesChanged,
                 device = device(opened.app.slug),
                 inFront = events.inFront,
+                server = { onScreen, send -> serves(opened.app, events, onScreen, send) },
             )
         return try {
             NativeAppRunner(activity, pkg, opened.running, opened.app, route, widget, origin, token, transport, accountDirectory, cacheRoot, shell, downloads, pickFiles, themes?.starting(appId))

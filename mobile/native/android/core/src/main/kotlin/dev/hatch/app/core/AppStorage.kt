@@ -1,6 +1,9 @@
 package dev.hatch.app.core
 
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 import java.util.UUID
 
@@ -21,6 +24,23 @@ object AppStorage {
     /** A directory name for an account id (SHA-256, hex): any id, never a path. */
     fun accountKey(accountId: String): String =
         MessageDigest.getInstance("SHA-256").digest(accountId.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    /** Writes [file] whole, or leaves the one that is there: a temporary file, then a rename. Throws [java.io.IOException]. */
+    fun write(file: File, data: ByteArray) {
+        val directory = file.parentFile
+        directory.mkdirs()
+        val temporary = File.createTempFile(file.nameWithoutExtension, ".tmp", directory)
+        try {
+            FileOutputStream(temporary).use {
+                it.write(data)
+                // The new name must not reach the disk before what is in it.
+                it.fd.sync()
+            }
+            Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+        } finally {
+            temporary.delete()
+        }
+    }
 
     /** Deletes what Apps saved for the instance; false when some of it is still there. */
     @Synchronized

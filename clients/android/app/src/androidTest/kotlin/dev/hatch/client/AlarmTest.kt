@@ -12,14 +12,17 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.ParcelFileDescriptor
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.hatch.app.core.AlarmRecord
 import dev.hatch.app.core.Json
+import dev.hatch.app.core.MediaPlayback
 import dev.hatch.shell.AlarmHost
 import dev.hatch.shell.AlarmKey
 import dev.hatch.shell.DeviceAccount
 import dev.hatch.shell.KeptAlarm
+import dev.hatch.shell.MediaShown
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
@@ -63,7 +66,10 @@ class AlarmTest {
 
     @After
     fun clear() {
-        onMain { listOf(tea, wake).forEach { app.shell.alarms.silence(it.first) } }
+        onMain {
+            listOf(tea, wake).forEach { app.shell.alarms.silence(it.first) }
+            app.shell.media.controls.show(null)
+        }
         system.cancel(OTHER)
         // The next test would take one that is still there for its own.
         shell("settings delete system notification_cooldown_enabled")
@@ -102,11 +108,14 @@ class AlarmTest {
         system.activeNotifications.map { it.notification }
             .find { it.channelId == channel && alarm.second.record.alarm.title in it.extras.getString(Notification.EXTRA_TITLE).orEmpty() }
 
+    /** Whether a service in the foreground shows it. */
+    private fun isHeld(notification: Notification?) = (notification?.flags ?: 0) and Notification.FLAG_FOREGROUND_SERVICE != 0
+
     @Test
     fun itSoundsUntilItIsStopped() {
         ring(tea)
         eventually("it sounds") { sounds() }
-        eventually("the service holds it") { (shown(tea)?.flags ?: 0) and Notification.FLAG_FOREGROUND_SERVICE != 0 }
+        eventually("the service holds it") { isHeld(shown(tea)) }
         assertNull(system.getNotificationChannel("alarms").sound, "the notification makes no sound of its own")
         stop(tea)
         eventually("it is quiet") { !sounds() && shown(tea) == null }
@@ -129,11 +138,66 @@ class AlarmTest {
             Thread.sleep(2_000)
             assertTrue(sounds(), "the other still sounds")
             assertNull(shown(first))
-            eventually("the service holds the other") { (shown(second)?.flags ?: 0) and Notification.FLAG_FOREGROUND_SERVICE != 0 }
+            eventually("the service holds the other") { isHeld(shown(second)) }
             stop(second)
             eventually("it is quiet") { !sounds() && shown(second) == null }
         }
     }
+
+    /**
+     * Neither what plays nor what rings takes the other's notification, or the service that shows it out of the
+     * foreground. What rings has an id other than the one before: each test has it ring under both.
+     */
+    @Test
+    fun whatPlaysStaysWhileAlarmsRing() = playing { controls, play, both ->
+        play("Episode 41")
+        eventually("it plays") { controls.service?.isPlaybackOngoing == true }
+        val service = controls.service
+        ring(tea)
+        both("one rings while it plays", "Episode 41", tea)
+        ring(wake)
+        both("the next one rings", "Episode 41", wake)
+        listOf(wake, tea).forEach(::stop)
+        eventually("it is quiet") { !sounds() && notices().isEmpty() }
+        assertTrue(plays("Episode 41") && controls.service === service, "it plays on")
+    }
+
+    @Test
+    fun whatRingsStaysWhilePlayingStartsAndEnds() = playing { controls, play, both ->
+        for (alarm in listOf(tea, wake)) {
+            ring(alarm)
+            eventually("it rings") { isHeld(shown(alarm)) }
+            play("Episode 41")
+            both("it plays while one rings", "Episode 41", alarm)
+            play("Episode 42")
+            both("the next item plays", "Episode 42", alarm)
+            play(null)
+            eventually("nothing plays") { played() == null && controls.service == null }
+            assertTrue(isHeld(shown(alarm)) && sounds(), "it rings on")
+        }
+    }
+
+    private fun played() = system.activeNotifications.map { it.notification }.find { it.channelId == SystemMediaControls.CHANNEL }
+
+    private fun plays(title: String) = played()?.run { isHeld(this) && extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == title } == true
+
+    /** With a way to play an item, or nothing, and one to wait until an item and an alarm both show, and stay so. */
+    private fun playing(test: (SystemMediaControls, play: (String?) -> Unit, both: (String, String, Pair<AlarmKey, KeptAlarm>) -> Unit) -> Unit) =
+        ActivityScenario.launch(EngineTestActivity::class.java).use {
+            val controls = app.shell.media.controls
+            test(
+                controls,
+                { title ->
+                    onMain { controls.show(title?.let { MediaShown(it, it, "The show", null, null, false, MediaPlayback.Status.PLAYING, 12.0, 60.0, 1.0, queue = true, hasNext = true) }) }
+                },
+                { what, title, alarm ->
+                    eventually(what) { plays(title) && isHeld(shown(alarm)) }
+                    // One would take the other's place a moment later.
+                    Thread.sleep(1_000)
+                    assertTrue(plays(title) && isHeld(shown(alarm)), "$what, and stays so")
+                },
+            )
+        }
 
     /** Only a notification that is new lights the screen of a locked phone. */
     @Test
@@ -260,7 +324,7 @@ class AlarmTest {
         stop(tea)
         eventually("nothing rings") { !sounds() && notices().isEmpty() }
         // As a process that is gone leaves it.
-        for (id in listOf(1_000, 1_001)) system.notify(id, Notification.Builder(app, "alarms").setSmallIcon(R.drawable.ic_alarm).setContentTitle("It is time").build())
+        for (notice in listOf(ServiceNotice.ALARM, ServiceNotice.ALARM_NEXT)) system.notify(notice.id, Notification.Builder(app, "alarms").setSmallIcon(R.drawable.ic_alarm).setContentTitle("It is time").build())
         eventually("both show") { notices().size == 2 }
         ringing.writeText(Json.stringify(listOf(Alarms.encode(Alarms.Shown(tea.first, tea.second, now)))))
         onMain { Alarms(app, app.shell).silence(tea.first) }
