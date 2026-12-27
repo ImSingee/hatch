@@ -225,6 +225,18 @@ it('opens nothing where Back uncovered the page the entry names', async () => {
   expect([page.at, opened]).toEqual([1, []]);
 });
 
+it('takes the runs of all Apps for a page of the Apps section', async () => {
+  await start('/apps', '/apps');
+  await show('/executions');
+  await show('/app/a/tasks/runs/r1', 1000);
+  // Forward leads to the run without the list under it.
+  await step(-1, '/apps');
+  expect([page.at, history()]).toEqual([
+    1,
+    ['/apps', '/apps', '/app/a/tasks/runs/r1'],
+  ]);
+});
+
 it('keeps the entry of a page the user left while it was still looked for', async () => {
   await start('/agent/c31', undefined);
   await show('/settings');

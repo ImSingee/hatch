@@ -47,7 +47,8 @@ function leaves(from: string, to: string, origin: string): boolean {
   const section = (target: typeof was) =>
     target?.kind === 'app' ||
     target?.kind === 'appDetails' ||
-    target?.kind === 'appTasks'
+    target?.kind === 'appTasks' ||
+    target?.kind === 'executions'
       ? 'apps'
       : target?.kind;
   if (section(was) !== section(is)) return true;
