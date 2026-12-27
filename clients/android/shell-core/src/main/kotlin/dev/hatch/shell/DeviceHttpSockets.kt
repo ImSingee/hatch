@@ -50,7 +50,11 @@ internal fun interface DeviceHttpSockets {
  * what it learns of on [scope]'s, in order. The thread starts with the first
  * socket and stays: it costs nothing while it waits.
  */
-internal class SystemSockets(private val scope: CoroutineScope, private val log: (String) -> Unit = {}) : DeviceHttpSockets {
+internal class SystemSockets(
+    private val scope: CoroutineScope,
+    private val log: (String) -> Unit = {},
+    private val open: () -> ServerSocketChannel = ServerSocketChannel::open,
+) : DeviceHttpSockets {
     private val selector by lazy { Selector.open().also { Thread(::run, "device-http").apply { isDaemon = true }.start() } }
     private val tasks = ConcurrentLinkedQueue<() -> Unit>()
     private val buffer = ByteBuffer.allocate(PIECE)
@@ -61,9 +65,10 @@ internal class SystemSockets(private val scope: CoroutineScope, private val log:
     override suspend fun listen(address: DeviceHttpIp, port: Int): DeviceHttpListener? {
         val answer = CompletableDeferred<Listener?>()
         post {
-            val channel = ServerSocketChannel.open()
+            var channel: ServerSocketChannel? = null
             answer.complete(
                 try {
+                    channel = open()
                     // The connections of before may still end (`TIME_WAIT`).
                     // Linux gives a port on which a program listens to nobody
                     // else all the same.
@@ -73,7 +78,7 @@ internal class SystemSockets(private val scope: CoroutineScope, private val log:
                     Listener(channel)
                 } catch (error: IOException) {
                     log("no socket on port $port: ${error.message}")
-                    channel.close()
+                    runCatching { channel?.close() }
                     null
                 }
             )

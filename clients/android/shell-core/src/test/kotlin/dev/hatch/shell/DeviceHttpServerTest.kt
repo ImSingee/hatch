@@ -124,6 +124,22 @@ class DeviceHttpServerTest {
         assertTrue(app.requests.isEmpty())
     }
 
+    /** What the App has by then is still answered. */
+    @Test
+    fun `a new key counts for a request under way`() {
+        val app = ServedApp()
+        val port = app.start(Wish())
+        val key = app.server.said.link?.substringAfter("/?")
+        val handed = app.ask(port, path = "/?$key")
+        val under = app.ask(port, "Content-Length: 6\r\n\r\nabc", path = "/?$key")
+        app.server.renew()
+        under.say("def")
+        assertEquals(401, under.answer?.status)
+        assertEquals(1, app.requests.size)
+        assertTrue(app.server.respond(app.id(), yes))
+        assertEquals(200, handed.answer?.status)
+    }
+
     @Test
     fun `it listens only while the App is on screen`() {
         val app = ServedApp()

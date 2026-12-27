@@ -22,17 +22,20 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** How long something around a server is waited for, in milliseconds. */
 data class DeviceHttpPatience(
     /** An App that starts its server as it opens, until the UI shows it. */
     val shown: Long = 15_000,
     /**
-     * Between two looks at the grant of an App with a server: nothing tells
-     * this app that it changed. A revoke is promised to end a server within a
-     * minute, the request for the grant included.
+     * From one look at the grant of an App with a server to the next: nothing
+     * tells this app that it changed. A revoke is promised to end a server
+     * within a minute, [answer] included.
      */
     val again: Long = 50_000,
+    /** For the instance to say what the grant is. */
+    val answer: Long = 10_000,
     /** Until a grant that could not be read is asked for again; then twice as long each time, at most [again]. */
     val first: Long = 5_000,
     /** Until a server waits because nobody knows whether its grant stands: since the instance last said so, of the time in which it was asked. */
@@ -278,8 +281,12 @@ class DeviceHttpRun internal constructor(
     private var watching: Job? = null
     private var isReading = false
 
-    /** When the grant was read last. */
-    private var readAt = host.shell.now()
+    /** When the instance was asked for the grant last. */
+    private var lookedAt = 0L
+
+    /** The device slept since the grant was read, and what waits until it is again. */
+    private var slept = false
+    private val unsure = mutableListOf<() -> Unit>()
 
     /** How long until the next try, after one that failed. */
     private var wait = 0L
@@ -484,10 +491,10 @@ class DeviceHttpRun internal constructor(
     /** Its grant allows [access] now. */
     internal fun granted(access: DeviceHttp.Access?) {
         this.access = access
-        known()
         asked?.let { if (access == null || it.access > access) it.end(notGranted()) }
         server?.wish?.let { if (access == null || it.access > access) stop() }
         server?.setConfirmed(true)
+        known()
     }
 
     /** What the server is may be another now: the App runs on off screen as long as that has one there. */
@@ -504,7 +511,8 @@ class DeviceHttpRun internal constructor(
     private fun known() {
         unread = 0
         wait = 0
-        readAt = host.shell.now()
+        slept = false
+        unsure.toList().also { unsure.clear() }.forEach { it() }
     }
 
     /** Whether its grant is known to stand, or was not long ago. */
@@ -522,29 +530,40 @@ class DeviceHttpRun internal constructor(
      */
     private fun watch() {
         count()
+        noticeSleep()
         if (isReading) return
         watching?.cancel()
+        lookedAt = host.shell.now()
         watching =
             scope.launch {
-                while (true) delay(readGrant() ?: break)
+                while (true) {
+                    delay(readGrant() ?: break)
+                    noticeSleep()
+                }
             }
+    }
+
+    /** The timer of [watch] stands still while the device sleeps: awake, it never takes this long. */
+    private fun noticeSleep() {
+        if (watching?.isActive == true && host.shell.now() - lookedAt > patience.again + patience.answer) slept = true
     }
 
     /** Reads the grant once; how long until the next time, null for never. */
     private suspend fun readGrant(): Long? {
+        lookedAt = host.shell.now()
         if (!needsGrant) return null
         isReading = true
         val said =
             try {
-                host.shell.ask(account.account, app)
+                withTimeoutOrNull(patience.answer) { host.shell.ask(account.account, app) } == true
             } finally {
                 isReading = false
             }
         if (ended) return null
         if (said) {
-            known()
             server?.setConfirmed(true)
-            return patience.again
+            known()
+            return maxOf(patience.again - (host.shell.now() - lookedAt), 0)
         }
         wait = minOf(if (wait == 0L) patience.first else wait * 2, patience.again)
         return wait
@@ -575,11 +594,14 @@ class DeviceHttpRun internal constructor(
         override val isOnScreen: Boolean
             get() = this@DeviceHttpRun.isOnScreen
 
-        override fun request(request: Map<String, Any?>) {
-            send(DeviceHttp.REQUEST_EVENT, request)
-            // The device slept, and this woke it: the time until the next look stood still.
-            if (host.shell.now() - readAt > 2 * patience.again) watch()
+        override fun whenSure(then: () -> Unit) {
+            noticeSleep()
+            if (!slept) return then()
+            unsure += then
+            watch()
         }
+
+        override fun request(request: Map<String, Any?>) = send(DeviceHttp.REQUEST_EVENT, request)
 
         override fun left(id: String) = send(DeviceHttp.LEFT_EVENT, mapOf("requestId" to id))
 

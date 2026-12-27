@@ -53,7 +53,7 @@ internal class DeviceHttpConnection(
     private sealed interface Phase {
         data object Head : Phase
 
-        class Body(val request: DeviceHttp.Judged.LetIn, val access: DeviceHttp.Access) : Phase
+        class Body(val request: DeviceHttp.Judged.LetIn, val letInBy: DeviceHttpServer.LetInBy) : Phase
 
         /** The App works on it; its id once it is known. */
         class Asks(val id: String?) : Phase
@@ -90,7 +90,12 @@ internal class DeviceHttpConnection(
                     if (phase is Phase.Asks) delay(times.idle) else if (left > 0) delay(left) else return@launch finish()
                 }
             }
-        stream.start(::received, ::senderEnded)
+        server.whenSure {
+            if (phase != Phase.Head) return@whenSure
+            moved = servers.now()
+            limit(times.idle, ::finish)
+            stream.start(::received, ::senderEnded)
+        }
     }
 
     /** The server ended: what the App was asked is refused already, and that answer may still go out. */
@@ -120,7 +125,7 @@ internal class DeviceHttpConnection(
 
     private fun judge(head: DeviceHttp.Head, rest: ByteArray) {
         method = head.method
-        val (judged, access) =
+        val (judged, letInBy) =
             try {
                 server.judge(head, at, listening)
             } catch (refused: DeviceHttp.Refused) {
@@ -129,7 +134,7 @@ internal class DeviceHttpConnection(
         when (judged) {
             is DeviceHttp.Judged.Remember -> own(303, listOf("location" to judged.location, "set-cookie" to judged.cookie), "")
             is DeviceHttp.Judged.LetIn -> {
-                val body = Phase.Body(judged, access)
+                val body = Phase.Body(judged, letInBy)
                 phase = body
                 limit(times.request) { refuse(408) }
                 if (rest.size < judged.body && judged.headers["expect"].equals("100-continue", ignoreCase = true)) {
@@ -146,12 +151,15 @@ internal class DeviceHttpConnection(
         phase = Phase.Asks(null)
         limit(times.request, ::tooLate)
         val id =
-            server.ask(by.request, body.toByteArray(), from, by.access, listening) { answer ->
-                if (phase is Phase.Asks) if (answer == null) refuse(503) else answer(answer)
+            try {
+                server.ask(by.request, body.toByteArray(), from, by.letInBy, listening) { answer ->
+                    if (phase is Phase.Asks) if (answer == null) refuse(503) else answer(answer)
+                }
+            } catch (refused: DeviceHttp.Refused) {
+                return refuse(refused.status)
             }
         body.reset()
-        if (phase !is Phase.Asks) return
-        if (id == null) refuse(503) else phase = Phase.Asks(id)
+        if (phase is Phase.Asks) phase = Phase.Asks(id)
     }
 
     private fun tooLate() {

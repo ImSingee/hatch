@@ -187,6 +187,8 @@ internal class ServedApp(
     var speaks = false
     val server: DeviceHttpServer = DeviceHttpServer(app, servers, this)
 
+    override fun whenSure(then: () -> Unit) = then()
+
     override fun request(request: Map<String, Any?>) {
         requests += request
         answers?.let { server.respond(request["requestId"] as String, it(request)) }

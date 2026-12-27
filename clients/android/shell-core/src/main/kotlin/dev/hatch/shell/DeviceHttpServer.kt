@@ -14,6 +14,12 @@ internal interface DeviceHttpOutside {
     /** Whether the user has the App before them now. */
     val isOnScreen: Boolean
 
+    /**
+     * Calls [then] once the App's grant is known to stand: at once, unless
+     * the device slept since it was read. Not at all when it does not.
+     */
+    fun whenSure(then: () -> Unit)
+
     /** A request that was let in; the App answers it with `respond`. */
     fun request(request: Map<String, Any?>)
 
@@ -94,6 +100,9 @@ internal class DeviceHttpServer(val app: String, val servers: DeviceHttpServers,
     class NoPort : Exception()
 
     class Ended : Exception()
+
+    /** What let a request in. */
+    class LetInBy(val access: DeviceHttp.Access, val key: String)
 
     /** A request the App was handed and is not done with. */
     private class Handed(
@@ -247,16 +256,18 @@ internal class DeviceHttpServer(val app: String, val servers: DeviceHttpServers,
 
     /**
      * Hands the App a request that [by] let in. [answered] gets its answer,
-     * or null when it or its server is gone. Returns the request's id, or
-     * null when the App can take none.
+     * or null when it or its server is gone. Returns the request's id.
+     * Throws [DeviceHttp.Refused].
      */
-    fun ask(request: DeviceHttp.Judged.LetIn, body: ByteArray, from: DeviceHttpIp, access: DeviceHttp.Access, by: Listening, answered: (DeviceHttp.Answer?) -> Unit): String? {
+    fun ask(request: DeviceHttp.Judged.LetIn, body: ByteArray, from: DeviceHttpIp, letInBy: LetInBy, by: Listening, answered: (DeviceHttp.Answer?) -> Unit): String {
         look()
         val now = servers.now()
         handed.values.removeAll { now - it.at >= servers.times.work }
         // What let it in may have ended while the body came in, though the
         // server listens again by other rules.
-        if (!by.stands || handed.size >= DeviceHttp.MAX_HANDED) return null
+        if (!by.stands || handed.size >= DeviceHttp.MAX_HANDED) throw DeviceHttp.Refused(503)
+        // Or the link was renewed.
+        if (letInBy.access == DeviceHttp.Access.LINK && letInBy.key != servers.keys.known(app)) throw DeviceHttp.Refused(401)
         val id = UUID.randomUUID().toString()
         handed[id] = Handed(answered, now)
         val text = DeviceHttp.utf8(body)
@@ -270,7 +281,7 @@ internal class DeviceHttpServer(val app: String, val servers: DeviceHttpServers,
                 "body" to (text ?: Base64.getEncoder().encodeToString(body)),
                 "encoding" to if (text == null) "base64" else "utf8",
                 "from" to from.toString(),
-                "access" to access.id,
+                "access" to letInBy.access.id,
             )
         )
         return id
@@ -469,11 +480,14 @@ internal class DeviceHttpServer(val app: String, val servers: DeviceHttpServers,
         servers.connections.start(DeviceHttpConnection(stream, from, at, this, by))
     }
 
+    /** Calls [then] once the server may take a request ([DeviceHttpOutside.whenSure]). */
+    fun whenSure(then: () -> Unit) = outside.whenSure(then)
+
     /** Judges a request that [by] took, by the rules of now. Throws [DeviceHttp.Refused]. */
-    fun judge(head: DeviceHttp.Head, at: DeviceHttp.Address, by: Listening): Pair<DeviceHttp.Judged, DeviceHttp.Access> {
+    fun judge(head: DeviceHttp.Head, at: DeviceHttp.Address, by: Listening): Pair<DeviceHttp.Judged, LetInBy> {
         val access = wish?.access?.takeIf { by.stands } ?: throw DeviceHttp.Refused(503)
         val key = servers.keys.known(app) ?: throw DeviceHttp.Refused(503)
-        return DeviceHttp.judge(head, at, access, key) to access
+        return DeviceHttp.judge(head, at, access, key) to LetInBy(access, key)
     }
 
     /** Looks again and again while there is a server. */

@@ -25,6 +25,7 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 
 /** Who may have a server on this device, and what ends it: the platform's grant, the user's consent, and the screen. */
 class DeviceHttpHostTest {
@@ -76,7 +77,13 @@ class DeviceHttpHostTest {
 
     /** The instance takes the question and never answers. */
     private var hangs = false
+
+    /** How long it takes to answer. */
+    private var slow = 0L
     private var reads = 0
+
+    /** How long the device slept, in which no timer moves. */
+    private var asleep = 0L
     private var onScreen = true
     private var places = listOf(PlayedSockets.HERE)
     private val events = mutableListOf<Pair<String, Map<String, Any?>>>()
@@ -104,7 +111,7 @@ class DeviceHttpHostTest {
                     networks = { places },
                     changed = { changes += it },
                     busy = {},
-                    now = { thread.now },
+                    now = { thread.now + asleep },
                 ),
                 DeviceHttpPatience(),
                 sockets,
@@ -117,7 +124,7 @@ class DeviceHttpHostTest {
                 { _, _, _ ->
                     reads++
                     if (hangs) awaitCancellation()
-                    app(grants.getOrThrow(), archived)
+                    app(grants.getOrThrow(), archived).also { delay(slow) }
                 },
                 { host.apps(it) },
                 { account, app, _ -> host.withdrawn(account, app) },
@@ -364,7 +371,56 @@ class DeviceHttpHostTest {
         thread.pass(2_000)
         assertEquals("unconfirmed", start()["reason"])
         assertEquals(emptyList(), reachable)
-        assertEquals(1, reads)
+        assertTrue(reads < 15, "$reads")
+    }
+
+    /** Also one that comes right after the instance looked, and though every answer takes its time. */
+    @Test
+    fun `a revoke ends a server within a minute`() {
+        allow()
+        slow = 9_000
+        start()
+        grants = Result.success(null)
+        thread.pass(9_000)
+        assertEquals(listOf("s1"), reachable)
+        thread.pass(51_000)
+        assertEquals(emptyList(), host.served)
+    }
+
+    /** What wakes the device is let in once the instance said that the grant still stands. */
+    @Test
+    fun `a request that wakes the device waits for the grant`() {
+        allow()
+        val state = start(background = true)
+        val port = state["port"] as Int
+        val asks = "GET /${(state["link"] as String).substringAfter(":$port/")} HTTP/1.1\r\nHost: 192.168.1.7:$port\r\n\r\n"
+        fun requests() = events.count { it.first == DeviceHttp.REQUEST_EVENT }
+        thread.pass(1_000)
+
+        asleep += 3_600_000
+        hangs = true
+        val early = assertNotNull(sockets.connect(port))
+        early.say(asks)
+        thread.settle()
+        assertEquals(0, requests())
+        // Nobody says so in time.
+        thread.pass(15_000)
+        assertTrue(early.closed)
+        hangs = false
+        thread.pass(10_000)
+        val sender = assertNotNull(sockets.connect(port))
+        thread.settle()
+        sender.say(asks)
+        assertEquals(1, requests())
+
+        asleep += 3_600_000
+        grants = Result.success(null)
+        val late = assertNotNull(sockets.connect(port))
+        late.say(asks)
+        thread.settle()
+        assertEquals(1, requests())
+        assertTrue(late.closed)
+        assertEquals(emptyList(), host.served)
     }
 
     /** Only time in which the grant was asked for says that nobody knows it. */

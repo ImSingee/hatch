@@ -62,7 +62,8 @@ class DeviceHttpChecksTest {
             val expected = one["expect"] as Map<*, *>
             val answer = runCatching { DeviceHttp.answer(one["given"] as Map<*, *>) }
             assertEquals(expected["refused"] == true, answer.exceptionOrNull() is DeviceHttp.Invalid, name)
-            val given = answer.getOrNull() ?: continue
+            if (expected["refused"] == true) continue
+            val given = answer.getOrThrow()
             assertEquals(expected["status"], given.status, name)
             for ((header, values) in expected["headers"] as? Map<*, *> ?: emptyMap<Any, Any>()) {
                 assertEquals(values, given.headers.filter { it.first == header }.map { it.second }, "$name: $header")

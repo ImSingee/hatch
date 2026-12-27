@@ -1,7 +1,9 @@
 package dev.hatch.shell
 
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.nio.channels.ServerSocketChannel
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
@@ -29,6 +31,17 @@ class SystemSocketsTest {
     @AfterTest
     fun finish() {
         main.shutdown()
+    }
+
+    /** Too many open files, say. */
+    @Test
+    fun `a socket that cannot be made is none, and the next one may be`() {
+        var fails = true
+        val sockets = SystemSockets(scope, open = { if (fails) throw IOException("too many open files") else ServerSocketChannel.open() })
+        assertNull(onMain { sockets.listen(DeviceHttpIp.LOCALHOST, 0) })
+        fails = false
+        val listener = assertNotNull(onMain { sockets.listen(DeviceHttpIp.LOCALHOST, 0) })
+        onMain { listener.close().join() }
     }
 
     private fun <T> onMain(block: suspend () -> T): T = runBlocking { withTimeout(20_000) { scope.async { block() }.await() } }
