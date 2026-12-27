@@ -2,6 +2,7 @@ package dev.hatch.client
 
 import android.content.Context
 import android.os.PowerManager
+import android.util.Log
 import android.view.TextureView
 import android.view.View
 import android.widget.FrameLayout
@@ -23,7 +24,8 @@ import kotlin.math.roundToInt
 class AppMedia(app: HatchApplication, private val shell: Shell) : MediaApps {
     val device = ExoMediaDevice(app, shell.network)
     val controls = SystemMediaControls(app)
-    val center = MediaCenter(this, device, controls, BlockingHttp(shell.transport, shell.network), MediaPlaces(File(app.filesDir, "apps"), shell.scope), shell.scope)
+    private val places = MediaPlaces(File(app.filesDir, "apps"), shell.scope) { Log.e("HatchMedia", "where an App's sound stopped is not saved, or not gone", it) }
+    val center = MediaCenter(this, device, controls, BlockingHttp(shell.transport, shell.network), places, shell.scope)
     private val awake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hatch:media").apply { setReferenceCounted(false) }
 
     /** What answers `hatch.native.media.*` in an engine of the App [appId]. [onScreen]: its view is. */
