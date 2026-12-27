@@ -285,7 +285,7 @@ test('keeps the older runs shown when it reads again', async () => {
   await app.waitFor('text:/run 1/');
 });
 
-test('makes a new secret for the address the App is called at', async () => {
+test('makes a new secret only once confirmed, and shows its address', async () => {
   const server = instance();
   const app = await openPart(
     server,
@@ -293,6 +293,10 @@ test('makes a new secret for the address the App is called at', async () => {
     `text:${ORIGIN}/api/app/a1/hook`,
   );
   expect(app.shows('text:/x-hatch-secret/')).toBe(true);
+  await app.press('label:New secret');
+  await app.press('role:alertdialog >> label:Cancel');
+  await app.waitUntil(() => !app.shows('role:alertdialog'));
+  expect(server.sent('RotateAppWebhookSecret')).toEqual([]);
   await app.press('label:New secret');
   await app.press('role:alertdialog >> label:New secret');
   await app.waitFor(`text:${ORIGIN}/api/app/a1/hook?secret=n3w`);
