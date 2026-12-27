@@ -11,6 +11,7 @@ import {
   closeApp,
   elsewhere,
   hostEnded,
+  movedTo,
   needsOpen,
   openFailed,
   opened,
@@ -72,6 +73,17 @@ describe('App sessions', () => {
     expect(elsewhere(other, 'a1', '/beds/3')).toBe(true);
   });
 
+  it('follows an App to where its host says it is', () => {
+    let state = opening(NO_APP_SESSIONS, 'a1', 1, 'beds/3');
+    state = opened(state, 'a1', 1, embedded('s1')).state;
+    state = movedTo(state, 's1', 'beds/a%20b');
+    expect(elsewhere(state, 'a1', 'beds/3')).toBe(true);
+    // A link's route, before an address encoded it.
+    expect(elsewhere(state, 'a1', 'beds/a b')).toBe(false);
+    // A session that no longer runs moves nothing.
+    expect(movedTo(state, 's0', 'beds/4')).toBe(state);
+  });
+
   it('closes the session of an answer that came after the user closed the App', () => {
     let state = opening(NO_APP_SESSIONS, 'a1', 1);
     const closed = closeApp(state, 'a1');
@@ -114,6 +126,15 @@ describe('App sessions', () => {
       kind: 'failed',
       code: 'too_many',
       message: 'At most 12 Apps.',
+      route: '',
+    });
+  });
+
+  it('knows where an App that did not open was to open', () => {
+    const state = opening(NO_APP_SESSIONS, 'a1', 1, 'beds/3');
+    expect(sessionOf(openFailed(state, 'a1', 1, ''), 'a1')).toMatchObject({
+      kind: 'failed',
+      route: 'beds/3',
     });
   });
 

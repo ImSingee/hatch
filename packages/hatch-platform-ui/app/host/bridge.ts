@@ -17,6 +17,7 @@ import {
   readAppsClosed,
   readAppsNavigate,
   readAppsOpen,
+  readAppsRoute,
   readCameraCapture,
   readConsentsList,
   readConsentsWithdraw,
@@ -172,6 +173,10 @@ export async function connectHost(): Promise<HostApi> {
             listen(HOST_EVENTS.appsClosed, readAppsClosed, listener),
           onNavigate: (listener) =>
             listen(HOST_EVENTS.appsNavigate, readAppsNavigate, listener),
+          onRoute: can('apps.route')
+            ? (listener) =>
+                listen(HOST_EVENTS.appsRoute, readAppsRoute, listener)
+            : null,
           Surface: NativeSurface,
         }
       : null;
@@ -179,6 +184,7 @@ export async function connectHost(): Promise<HostApi> {
   const widgets: HostApi['widgets'] =
     apps?.attach && can('widgets')
       ? {
+          web: can('widgets.web'),
           units(sessionId, units) {
             host.post(HOST_CALLS.widgetsUnits, {
               sessionId,
