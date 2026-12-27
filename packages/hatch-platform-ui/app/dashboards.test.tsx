@@ -286,6 +286,13 @@ test('moves a dashboard while another is being deleted', async () => {
   expect(listed(app, ['Garden', 'Attic'])).toEqual(['Attic', 'Garden']);
 });
 
+/** Saves the dialog with `field`, and waits for it to close: the page takes
+ * no press before. */
+async function save(app: App, field: string) {
+  await app.press('text:Save');
+  await app.waitUntil(() => !app.shows(`label:${field}`));
+}
+
 test('renames, describes, pins and deletes, and the Desk follows at once', async () => {
   const { state, network } = instance([
     board('d1', 'Garden', { pinned: true }),
@@ -297,11 +304,11 @@ test('renames, describes, pins and deletes, and the Desk follows at once', async
   state.late.ListDashboards = 60_000;
   await choose(app, 'Kitchen', 'Rename');
   await app.type('label:Name', ' stores');
-  await app.press('text:Save');
+  await save(app, 'Name');
   await app.waitFor('text:Kitchen stores');
   await choose(app, 'Kitchen stores', 'Edit description');
   await app.type('label:Description', ' and stock');
-  await app.press('text:Save');
+  await save(app, 'Description');
   await app.waitFor('text:Meals and stock');
   await choose(app, 'Kitchen stores', 'Pin');
   await app.waitUntil(() => sent(app, 'SetDashboardPinned').length === 1);
