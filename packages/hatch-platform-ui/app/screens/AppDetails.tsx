@@ -67,6 +67,10 @@ export type DetailsTarget = { appId: string; slug: string };
 
 /** A page of its own under the details. */
 export type AppPart =
+  | 'deployments'
+  | 'deployment-activity'
+  | 'api'
+  | 'docs'
   | 'data-tables'
   | 'schedules'
   | 'webhook'
@@ -75,7 +79,8 @@ export type AppPart =
   | 'ai'
   | 'native-capabilities'
   | 'app-access';
-export type PartTarget = DetailsTarget & { part: AppPart };
+/** `item`: one thing of the part, with a page of its own. */
+export type PartTarget = DetailsTarget & { part: AppPart; item?: string };
 
 export function AppDetails(props: {
   ctx: Ctx;

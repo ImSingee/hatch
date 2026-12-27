@@ -548,46 +548,30 @@ export type EventStreamOptions = {
   brokenMessage: string;
 };
 
+/** How long the chunks of a response may take, and what to say when they do
+ * not come. */
+export type ChunkOptions = Pick<
+  EventStreamOptions,
+  'signal' | 'idleTimeoutMs' | 'idleMessage' | 'brokenMessage'
+>;
+
 /**
- * Reads one SSE response to its end, or until `onData` ends it: `ended`
- * when the instance closed it, `stopped` when `onData` did. A quiet
- * connection, a broken one and an unreadable event fail as
- * `stream_interrupted` or the `UiError` the event raised; an abort is
- * `cancelled`.
+ * Gives `take` a body's chunks as they come, to its end or until `take`
+ * answers `true`, and says whether it was `take` that ended it. A quiet
+ * connection and a broken one fail as `stream_interrupted`, an abort as
+ * `cancelled`; an `UiError` of `take` goes through.
  */
-export async function readEventStream(
-  response: Response,
-  options: EventStreamOptions,
-): Promise<'ended' | 'stopped'> {
-  if (options.signal?.aborted) {
-    void response.body?.cancel().catch(() => undefined);
-    throwIfAborted(options.signal);
-  }
-  if (
-    !response.ok ||
-    !response.headers
-      .get('content-type')
-      ?.toLowerCase()
-      .startsWith('text/event-stream') ||
-    !response.body
-  ) {
-    // Not followed: a body left open (a proxy's page) would hold the
-    // connection while the caller connects again.
-    void response.body?.cancel().catch(() => undefined);
-    throw new UiError(
-      'invalid_response',
-      'The instance did not return an event stream.',
-      response.status,
-    );
-  }
-  const idleTimeoutMs = options.idleTimeoutMs;
+export async function readChunks(
+  body: ReadableStream<Uint8Array>,
+  options: ChunkOptions,
+  take: (chunk: Uint8Array) => boolean | void,
+): Promise<boolean> {
+  const { idleTimeoutMs } = options;
   if (!Number.isFinite(idleTimeoutMs) || idleTimeoutMs <= 0) {
     throw new RangeError('Stream idle timeout must be positive.');
   }
-  options.onOpen?.();
-  let stopped = false;
   let lastActivity = Date.now();
-  const reader = response.body.getReader();
+  const reader = body.getReader();
   let cancellationRequested = false;
   const cancelReader = () => {
     if (cancellationRequested) return;
@@ -639,25 +623,17 @@ export async function readEventStream(
         },
       );
     });
-  const parser = new SseParser((data) => {
-    if (stopped) return;
-    if (options.onData(data) === true) stopped = true;
-  });
   try {
     throwIfAborted(options.signal);
-    while (!stopped) {
+    for (;;) {
       const { done, value } = await readNext();
       throwIfAborted(options.signal);
-      if (done) {
-        parser.finish();
-        break;
-      }
+      if (done) return false;
       if (value?.byteLength) {
         lastActivity = Date.now();
-        parser.push(value);
+        if (take(value) === true) return true;
       }
     }
-    return stopped ? 'stopped' : 'ended';
   } catch (error) {
     throwIfAborted(options.signal);
     if (error instanceof UiError) throw error;
@@ -666,6 +642,52 @@ export async function readEventStream(
     cancelReader();
     reader.releaseLock();
   }
+}
+
+/**
+ * Reads one SSE response to its end, or until `onData` ends it: `ended`
+ * when the instance closed it, `stopped` when `onData` did. A quiet
+ * connection, a broken one and an unreadable event fail as
+ * `stream_interrupted` or the `UiError` the event raised; an abort is
+ * `cancelled`.
+ */
+export async function readEventStream(
+  response: Response,
+  options: EventStreamOptions,
+): Promise<'ended' | 'stopped'> {
+  if (options.signal?.aborted) {
+    void response.body?.cancel().catch(() => undefined);
+    throwIfAborted(options.signal);
+  }
+  if (
+    !response.ok ||
+    !response.headers
+      .get('content-type')
+      ?.toLowerCase()
+      .startsWith('text/event-stream') ||
+    !response.body
+  ) {
+    // Not followed: a body left open (a proxy's page) would hold the
+    // connection while the caller connects again.
+    void response.body?.cancel().catch(() => undefined);
+    throw new UiError(
+      'invalid_response',
+      'The instance did not return an event stream.',
+      response.status,
+    );
+  }
+  options.onOpen?.();
+  let stopped = false;
+  const parser = new SseParser((data) => {
+    if (stopped) return;
+    if (options.onData(data) === true) stopped = true;
+  });
+  await readChunks(response.body, options, (chunk) => {
+    parser.push(chunk);
+    return stopped;
+  });
+  if (!stopped) parser.finish();
+  return stopped ? 'stopped' : 'ended';
 }
 
 /** One connection only. The caller controls backoff/foreground reconnects. */

@@ -4,6 +4,8 @@
  */
 import { readAppParts } from './app-parts';
 import type { AppParts } from './app-parts';
+import { readReleases } from './app-releases';
+import type { Release } from './app-releases';
 import { readAppDetail } from './apps';
 import type { AppSummary } from './apps';
 import { UiError } from './errors';
@@ -48,6 +50,8 @@ export type AppManage = AppSummary & {
   /** The same for the database of its Data Tables. */
   dataTables: { on: boolean; name: string | null };
   storage: boolean;
+  /** Its versions, the newest first. */
+  releases: Release[];
   parts: AppParts;
 };
 
@@ -113,6 +117,7 @@ export function readAppManage(value: unknown): AppManage {
       name: string(view.dataDbName),
     },
     storage: can.includes('storage'),
+    releases: readReleases(view),
     parts: readAppParts(view),
   };
 }

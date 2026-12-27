@@ -79,6 +79,10 @@ export type AppParts = {
   notifications: { kinds: NotificationKind[]; accepts: boolean } | null;
   /** How many tasks it has. */
   tasks: number | null;
+  /** It offers an RPC API. */
+  api: boolean;
+  /** How many documents it publishes. */
+  docs: number | null;
   /** It declares features of the user's devices. */
   native: boolean;
   access: { outgoing: AppLink[]; incoming: AppLink[] } | null;
@@ -155,6 +159,8 @@ export function readAppParts(view: Record<string, unknown>): AppParts {
       accepts: record(notifications.destination),
     },
     tasks: tasks.length || null,
+    api: record(manifest.rpc),
+    docs: list(manifest.docs).length || null,
     native: list(app.native).length > 0,
     access:
       outgoing.length + incoming.length > 0 ? { outgoing, incoming } : null,

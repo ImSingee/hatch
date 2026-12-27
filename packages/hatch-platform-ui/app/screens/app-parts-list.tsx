@@ -5,11 +5,14 @@ import {
   IconApps,
   IconBell,
   IconChecklist,
+  IconCode,
   IconClock,
   IconDeviceMobile,
   IconExternalLink,
+  IconFileText,
   IconKey,
   IconLink,
+  IconRocket,
   IconSettings,
   IconSparkles,
   List,
@@ -60,7 +63,14 @@ export function AppPartsList(props: {
     const capabilities = grants.value();
     const native =
       capabilities === null ? parts.native : capabilities.length > 0;
+    const archived = status === 'archived';
     return [
+      part(
+        'deployments',
+        IconRocket,
+        t('appDeployments.title'),
+        count(app().releases.length),
+      ),
       parts.jobs?.length
         ? part(
             'schedules',
@@ -85,7 +95,7 @@ export function AppPartsList(props: {
         : {
             ...part('kv', IconKey, t('appKeys.title'), count(parts.keys)),
             // The instance answers for none of an archived App's.
-            ...(status === 'archived'
+            ...(archived
               ? { disabled: true, description: t('appKeys.archived') }
               : {}),
           },
@@ -134,6 +144,18 @@ export function AppPartsList(props: {
               ).size,
             ),
           )
+        : null,
+      parts.api
+        ? {
+            ...part('api', IconCode, t('appApi.title')),
+            // Nobody can call it either.
+            ...(archived
+              ? { disabled: true, description: t('appApi.archived') }
+              : {}),
+          }
+        : null,
+      parts.docs && !archived
+        ? part('docs', IconFileText, t('appDocs.title'), count(parts.docs))
         : null,
       {
         id: 'web',

@@ -55,6 +55,10 @@ export type UiErrorCode =
   | 'provider_unreachable'
   /** The instance has no Tailscale program. */
   | 'tailscale_unavailable'
+  /** No Builder is online to build a commit. */
+  | 'builder_offline'
+  /** A later restore took the commit off the App's history. */
+  | 'commit_gone'
   /** The AI provider refused to list its models (`refusal`). */
   | 'provider_list_refused'
   /** It answered, though not with a list of models. */
@@ -142,6 +146,11 @@ export function errorCodeOf(
       return 'provider_needs_chat_model';
     case 'PROVIDER_UNREACHABLE':
       return 'provider_unreachable';
+    case 'BUILDER_OFFLINE':
+    case 'BUILDER_UNAVAILABLE':
+      return 'builder_offline';
+    case 'COMMIT_NOT_ON_MASTER':
+      return 'commit_gone';
     case 'TAILSCALE_UNAVAILABLE':
       return 'tailscale_unavailable';
     case 'PROVIDER_LIST_REFUSED':

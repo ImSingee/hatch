@@ -603,7 +603,11 @@ export function Desk(props: {
             }}
           />
         ) : route.name === 'appPart' ? (
-          <props.AppPart ctx={props.ctx} target={route} />
+          <props.AppPart
+            ctx={props.ctx}
+            target={route}
+            onPart={(target) => nav.push({ name: 'appPart', ...target })}
+          />
         ) : route.name === 'dashboards' ? (
           <Dashboards
             ctx={props.ctx}

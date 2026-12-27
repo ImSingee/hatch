@@ -454,7 +454,11 @@ export function Apps(props: {
             onOpen={(app) => ask({ appId: app.id, slug: app.slug, route: '' })}
           />
         ) : route.name === 'appPart' ? (
-          <props.AppPart ctx={props.ctx} target={route} />
+          <props.AppPart
+            ctx={props.ctx}
+            target={route}
+            onPart={(target) => nav.push({ name: 'appPart', ...target })}
+          />
         ) : (
           <AppList
             ctx={props.ctx}
