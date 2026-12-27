@@ -208,6 +208,38 @@ test('orders dashboards at once, and keeps the order when an older list answers 
   ]);
 });
 
+test('orders dashboards by dragging a row', async () => {
+  const { network } = instance([
+    board('d1', 'Garden', { pinned: true }),
+    board('d2', 'Kitchen', { pinned: true }),
+    board('d3', 'Attic'),
+  ]);
+  const app = await openDesk(network);
+  await manage(app, 'Garden');
+  const names = ['Garden', 'Kitchen', 'Attic'];
+  // The rows as the page names them; the Desk under it has its own.
+  const row = (name: string) => `label:Dashboards >> text:${name}`;
+  const from = app.layout('label:Options for Garden');
+  const to = app.layout('label:Options for Attic');
+  const down = (to?.y ?? 0) - (from?.y ?? 0);
+  await app.drag(row('Garden'), { y: down + 8 });
+  expect(listed(app, names)).toEqual(['Kitchen', 'Attic', 'Garden']);
+  await app.dragAndHold(row('Garden'), { y: -down - 8 });
+  await app.keyboard.press('escape');
+  await app.drop();
+  expect(listed(app, names)).toEqual(['Kitchen', 'Attic', 'Garden']);
+  // Just before the one after it: where it is already.
+  await app.drag(row('Kitchen'), { y: down / 2 - 8 });
+  expect(listed(app, names)).toEqual(['Kitchen', 'Attic', 'Garden']);
+  await app.drag(row('Garden'), { y: -down - 8 });
+  expect(listed(app, names)).toEqual(names);
+  await app.waitUntil(() => sent(app, 'ReorderDashboards').length === 2);
+  expect(sent(app, 'ReorderDashboards')).toEqual([
+    { dashboardIds: ['d2', 'd3', 'd1'] },
+    { dashboardIds: ['d1', 'd2', 'd3'] },
+  ]);
+});
+
 test('takes a refused order and pin back, and says so', async () => {
   const { state, network } = instance([
     board('d1', 'Garden', { pinned: true }),

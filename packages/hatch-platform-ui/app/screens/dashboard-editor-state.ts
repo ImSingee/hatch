@@ -12,6 +12,7 @@ import { signal, untracked } from 'nsh';
 import {
   addWidget,
   draftOf,
+  dropWidget,
   layoutRequest,
   moveWidget,
   removeWidget,
@@ -108,6 +109,11 @@ export function createDashboardEditor(
     remove: (widget: string) => change(removeWidget(untracked(draft), widget)),
     move: (breakpoint: Breakpoint, widget: string, dx: number, dy: number) =>
       change(moveWidget(untracked(draft), breakpoint, widget, dx, dy)),
+    drop: (
+      breakpoint: Breakpoint,
+      widget: string,
+      to: { x: number; y: number },
+    ) => change(dropWidget(untracked(draft), breakpoint, widget, to)),
     resize: (
       breakpoint: Breakpoint,
       widget: string,

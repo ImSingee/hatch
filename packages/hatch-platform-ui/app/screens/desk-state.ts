@@ -42,6 +42,9 @@ function placed(
   return [...rest.slice(0, to), moved, ...rest.slice(to)];
 }
 
+const sameOrder = (a: DashboardSummary[], b: DashboardSummary[]) =>
+  a.every((entry, at) => entry.id === b[at]?.id);
+
 export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   const { instance } = ctx;
   /** The dashboards as the instance last said, and the changes made here
@@ -160,6 +163,25 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   /** Counts what the editors read and save: a read of the dashboard from
    * before it is left out. */
   let edits = 0;
+
+  /** Moves a dashboard beside the one the user saw there: nowhere, if that
+   * one is gone by the time the instance is asked. */
+  const place = async (
+    id: string,
+    side: 'before' | 'after',
+    other: string,
+  ): Promise<void> => {
+    const shown: Edit = (now) => placed(now, id, side, other);
+    if (untracked(() => sameOrder(shown(dashboards()), dashboards()))) return;
+    await change(
+      async (confirmed) => {
+        const order = shown(confirmed);
+        if (!sameOrder(order, confirmed))
+          await instance.reorderDashboards(order.map((entry) => entry.id));
+      },
+      { shown },
+    );
+  };
 
   const detailOf = newestAnswers(() => {
     const id = untracked(current)?.id ?? null;
@@ -348,20 +370,13 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
     move(id: string, by: -1 | 1): Promise<void> {
       const list = untracked(dashboards);
       const other = list[list.findIndex((entry) => entry.id === id) + by];
-      if (!other) return Promise.resolve();
-      // Past the one the user saw there: nowhere, if that one is gone by
-      // the time the instance is asked.
-      const shown: Edit = (now) =>
-        placed(now, id, by < 0 ? 'before' : 'after', other.id);
-      return change(
-        async (confirmed) => {
-          const order = shown(confirmed);
-          if (order !== confirmed)
-            await instance.reorderDashboards(order.map((entry) => entry.id));
-        },
-        { shown },
-      );
+      return other
+        ? place(id, by < 0 ? 'before' : 'after', other.id)
+        : Promise.resolve();
     },
+
+    /** Moves a dashboard just before or after another. */
+    place,
 
     /** Deletes a dashboard. The Desk shows another if it was on show. */
     remove: (id: string) =>
