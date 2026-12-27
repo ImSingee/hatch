@@ -291,3 +291,11 @@ test('an unreadable draft read late by a closed form spares a newer draft', asyn
   await app.wait(100);
   expect(store.get('hatch.ui.draft.memo')).toBe('{"memo":"Kept memo"}');
 });
+
+// There a field shown and hidden again loses its value to the next character.
+test('offers to show a hidden value, except on iOS', async () => {
+  const mac = await open('./main.tsx', { platform: 'macos' });
+  expect(mac.shows('label:Show Secret')).toBe(true);
+  const phone = await open('./main.tsx', { platform: 'ios' });
+  expect(phone.shows('label:Show Secret')).toBe(false);
+});

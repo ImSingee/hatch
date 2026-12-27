@@ -109,8 +109,8 @@ export type TextFieldProps = FieldProps & {
    * a keyboard nobody asked for covers half the screen. */
   autoFocus?: boolean;
   /** Adds a button that shows what a hidden field (`password`,
-   * `new-password`, `secret`) holds, and hides it again. Not on iOS, whose
-   * hidden fields start over with the next character once hidden again. */
+   * `new-password`, `secret`) holds, and hides it again. Not on iOS: a
+   * field hidden again there loses its value to the next character. */
   revealable?: boolean;
   /** Shows no label above the field; screen readers still read it. Only
    * for `kind="search"` at the top of a list, where the magnifier and the
