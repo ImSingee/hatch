@@ -199,8 +199,10 @@ describe("a call's outcome", () => {
       content: { type: string; id?: string; text?: string }[];
       isError?: boolean;
     }[];
-    const rows = storedItems([wire(reply)]).flatMap((row): (Step | null)[] =>
-      row.kind === 'steps' ? row.steps : [null],
+    const rows = storedItems([wire(reply)], [], null, {
+      'work/m0/0:ended': true,
+    }).flatMap((row): (Step | null)[] =>
+      row.kind === 'steps' ? row.steps : row.kind === 'work' ? [] : [null],
     );
     expect(rows.map((row) => row?.key ?? 'text')).toEqual(
       content.map((part) => (part.id ? `call/${part.id}` : 'text')),

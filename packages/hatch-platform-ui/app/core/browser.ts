@@ -9,7 +9,17 @@ export type Page = {
   location: { href: string; assign: (url: string) => void; reload: () => void };
   document: {
     getElementById: (id: string) => { textContent: string | null } | null;
+    createElement: (tag: 'textarea') => {
+      value: string;
+      style: { position: string; opacity: string };
+      select: () => void;
+      remove: () => void;
+    };
+    body: { append: (node: unknown) => void };
+    execCommand: (command: 'copy') => boolean;
   };
+  /** Browsers have it only over HTTPS and on localhost. */
+  navigator: { clipboard?: { writeText: (text: string) => Promise<void> } };
   fetch: (
     url: string,
     init: { method: string; cache: 'no-store'; signal: unknown },
@@ -40,6 +50,9 @@ export type Browser = {
    * has another build since. `false` when it cannot be asked, or does not
    * answer in a few seconds: the user waits for this. */
   isOutdated: () => Promise<boolean>;
+  /** Puts `text` on the clipboard; rejects when the browser does not let it.
+   * The apps' grant holds no clipboard, so there the text is only selectable. */
+  copy: (text: string) => Promise<void>;
 };
 
 /** How long to wait for what the instance says of its files. */
@@ -85,6 +98,22 @@ export function browserOf(page: Page): Browser {
       return () => page.removeEventListener('popstate', listener);
     },
     reload: () => page.location.reload(),
+    async copy(text) {
+      const { clipboard } = page.navigator;
+      if (clipboard) return clipboard.writeText(text);
+      const { document } = page;
+      const field = document.createElement('textarea');
+      field.value = text;
+      field.style.position = 'fixed';
+      field.style.opacity = '0';
+      document.body.append(field);
+      try {
+        field.select();
+        if (!document.execCommand('copy')) throw new Error('not copied');
+      } finally {
+        field.remove();
+      }
+    },
     async isOutdated() {
       const asking = new page.AbortController();
       let timer: ReturnType<typeof setTimeout> | undefined;

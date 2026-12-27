@@ -1,6 +1,22 @@
-/** Public RPCs on the acting user's own account: name, avatar and login sessions. */
+/**
+ * Public RPCs on the acting user's own account: name, avatar, login sessions,
+ * password, API keys and passkeys.
+ */
 import type { ConnectRouter, HandlerContext } from '@connectrpc/connect';
+import {
+  createUserApiKey,
+  listUserApiKeys,
+  revokeUserApiKey,
+  type AccountApiKey,
+} from '~server/account-api-key-store';
 import { getUserName, setUserName } from '~server/account-name-store';
+import {
+  deleteUserPasskey,
+  listUserPasskeys,
+  renameUserPasskey,
+  type AccountPasskey,
+} from '~server/account-passkey-store';
+import { changeUserPassword } from '~server/account-password-store';
 import {
   listUserSessions,
   revokeUserSession,
@@ -28,6 +44,29 @@ const avatarMessage = (avatar: UserAvatarView) => ({
 /** The login session that authenticates the call; null for a key or a Run. */
 const currentSessionId = (context: HandlerContext) =>
   context.values.get(publicApiContext).session?.id ?? null;
+
+/** The API key that authenticates the call, if one does. */
+const currentApiKeyId = (context: HandlerContext) => {
+  const { status } = context.values.get(publicApiContext);
+  return status?.credentialType === 'api-key' ? status.key.id : null;
+};
+
+const apiKeyMessage = (key: AccountApiKey, currentId: string | null) => ({
+  id: key.id,
+  name: key.name,
+  start: key.start,
+  createdAt: key.createdAt,
+  expiresAt: key.expiresAt ?? undefined,
+  lastUsedAt: key.lastUsedAt ?? undefined,
+  current: key.id === currentId,
+});
+
+const passkeyMessage = (passkey: AccountPasskey) => ({
+  id: passkey.id,
+  name: passkey.name ?? undefined,
+  createdAt: passkey.createdAt ?? undefined,
+  authenticator: passkey.authenticator ?? undefined,
+});
 
 export function registerAccountApi(router: ConnectRouter, framing: number) {
   router.rpc(AccountService.method.getName, async (_input, context) => ({
@@ -89,4 +128,60 @@ export function registerAccountApi(router: ConnectRouter, framing: number) {
       ),
     }),
   );
+  router.rpc(AccountService.method.changePassword, async (input, context) => ({
+    signedOutSessions: await changeUserPassword(
+      await accountUserId(context),
+      { current: input.currentPassword, next: input.newPassword },
+      currentSessionId(context),
+    ),
+  }));
+  router.rpc(AccountService.method.listApiKeys, async (input, context) => {
+    const page = listPage(
+      await listUserApiKeys(await accountUserId(context)),
+      input,
+    );
+    const current = currentApiKeyId(context);
+    return {
+      apiKeys: page.items.map((key) => apiKeyMessage(key, current)),
+      nextCursor: page.nextCursor,
+    };
+  });
+  router.rpc(AccountService.method.createApiKey, async (input, context) => {
+    const { apiKey, key } = await createUserApiKey(
+      await accountUserId(context),
+      { name: input.name, expiresIn: input.expiresInSeconds },
+    );
+    return { apiKey: apiKeyMessage(apiKey, null), key };
+  });
+  router.rpc(AccountService.method.revokeApiKey, async (input, context) => ({
+    revoked: await revokeUserApiKey(
+      await accountUserId(context),
+      input.apiKeyId,
+    ),
+  }));
+  router.rpc(AccountService.method.listPasskeys, async (input, context) => {
+    const page = listPage(
+      await listUserPasskeys(await accountUserId(context)),
+      input,
+    );
+    return {
+      passkeys: page.items.map(passkeyMessage),
+      nextCursor: page.nextCursor,
+    };
+  });
+  router.rpc(AccountService.method.renamePasskey, async (input, context) => ({
+    passkey: passkeyMessage(
+      await renameUserPasskey(
+        await accountUserId(context),
+        input.passkeyId,
+        input.name,
+      ),
+    ),
+  }));
+  router.rpc(AccountService.method.deletePasskey, async (input, context) => ({
+    deleted: await deleteUserPasskey(
+      await accountUserId(context),
+      input.passkeyId,
+    ),
+  }));
 }

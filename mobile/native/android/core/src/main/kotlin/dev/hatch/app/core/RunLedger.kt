@@ -160,12 +160,14 @@ data class EngineSetup(
             widget: WidgetSurface? = null,
             /** The NSH theme (JSON text): an App that asks for it (`hatch.theme.get`) has drawn before it hears. */
             themeJson: String? = null,
+            /** The App's own session, with the calls of `device` (`HostCalls.deviceNames`). */
+            device: Boolean = false,
         ): EngineSetup {
             val theme = HostBridge.theme(themeJson)?.let { mapOf("theme" to it) }.orEmpty()
             val params = mapOf("platform" to platform, "route" to route, "packageBuild" to packageBuild) + theme
             return EngineSetup(
                 heapMegabytes = if (widget == null) HEAP_MEGABYTES else WIDGET_HEAP_MEGABYTES,
-                grant = HostCalls.grant(grants, widget = widget != null),
+                grant = HostCalls.grant(grants, widget = widget != null, device = device),
                 params =
                     if (widget == null) params
                     else params + mapOf("surface" to "widget:${widget.widgetId}", "units" to mapOf("w" to widget.width, "h" to widget.height)),

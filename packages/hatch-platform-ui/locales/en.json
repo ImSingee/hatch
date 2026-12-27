@@ -17,7 +17,9 @@
     "reload": "Reload",
     "loadFailedTitle": "This screen did not load",
     "loadFailedDescription": "Check the connection, then try again.",
-    "name": "Hatch"
+    "name": "Hatch",
+    "refresh": "Refresh",
+    "refreshFailed": "Could not refresh. This is what showed before."
   },
   "announcements": {
     "title": "Announcements",
@@ -268,15 +270,15 @@
       "askCanceled": "This question was canceled.",
       "request": "Request",
       "requestUnavailable": "(request arguments unavailable)",
-      "hidden": "… %{count} characters not shown …"
+      "hidden": "… %{count} characters not shown …",
+      "summary": "Summary"
     },
     "emptyTitle": "Ask the Agent",
     "emptyDescription": "Describe the App you want, or what to change in one.",
     "loadFailed": "Could not load this chat",
-    "compacting": "Summarizing earlier messages…",
-    "compacted": "Earlier messages were summarized.",
-    "compactFailed": "Earlier messages could not be summarized.",
-    "stopped": "Stopped.",
+    "compacting": "Summarizing earlier messages",
+    "compacted": "Earlier messages were summarized",
+    "compactFailed": "Earlier messages could not be summarized",
     "failed": "The run failed.",
     "failedWith": "The run failed: %{detail}",
     "cutShort": "The reply was cut short at the model's output limit.",
@@ -386,7 +388,31 @@
       "request_env": "Request environment values"
     },
     "problemDismiss": "Dismiss the message",
-    "workedOnHere": "Worked on in this chat"
+    "workedOnHere": "Worked on in this chat",
+    "work": {
+      "running": "Working",
+      "completed": "Worked",
+      "failed": "Failed",
+      "cancelled": "Stopped",
+      "incomplete": "Ended early",
+      "runningFor": "Working for %{duration}",
+      "completedFor": "Worked for %{duration}",
+      "failedAfter": "Failed after %{duration}",
+      "cancelledAfter": "Stopped after %{duration}",
+      "incompleteAfter": "Ended early after %{duration}",
+      "steps": {
+        "one": "1 step",
+        "other": "%{count} steps"
+      },
+      "waiting": "Waiting for you",
+      "writing": "Writing"
+    },
+    "compactTokens": "~%{before} tokens",
+    "compactTokensRange": "~%{before} → ~%{after} tokens",
+    "expandMessage": "Show all",
+    "collapseMessage": "Show less",
+    "endedBeforeTools": "The Agent wanted to use more tools, but the reply ended first.",
+    "endedEarly": "The model stopped before it finished the reply."
   },
   "error": {
     "network": "The instance did not answer. Check the connection and try again.",
@@ -733,8 +759,6 @@
     "instance": "Instance",
     "address": "Address",
     "serverVersion": "Server version",
-    "openWeb": "Account settings",
-    "openWebDescription": "Your name, picture, password and sign-in methods, on the web",
     "switchInstance": "Switch instance",
     "switchInstanceDescription": "Open another Hatch instance, or add one.",
     "webNotOpened": "Could not open the web",
@@ -762,7 +786,6 @@
     "signOutDescription": "You will be signed out of %{address} on this device, and every open App closes.",
     "signOutFailed": "Could not sign out",
     "signOutInHost": "Sign out from the app's menu.",
-    "accountOnWeb": "Manage your account, API keys and other users on the web.",
     "chosen": "Chosen",
     "appearance": {
       "title": "Appearance",
@@ -836,7 +859,17 @@
       "namesFailed": "Could not load the Apps' names",
       "emptyTitle": "Nothing allowed yet",
       "emptyDescription": "An App asks you before it first uses something sensitive on this device, such as alarms."
-    }
+    },
+    "account": "Account",
+    "accountDescription": "Your name, picture, password and sign-in methods",
+    "onWeb": "On the web",
+    "space": "Space",
+    "providers": "AI providers",
+    "users": "Users",
+    "delivery": "Notification delivery",
+    "deliveryDescription": "Where notifications go, and which",
+    "tailscale": "Tailscale",
+    "status": "Status"
   },
   "menuBar": {
     "title": "Menu bar",
@@ -1015,5 +1048,119 @@
     "signedInAs": "Signed in as",
     "signOutDescription": "%{name} closes, and this device is signed out of %{address}.",
     "notificationsNote": "This device gets every notification from %{name}, and no others."
+  },
+  "backends": {
+    "title": "Backends",
+    "description": "The backend of every deployed App. Times start again when the instance restarts.",
+    "loadFailed": "Could not load the backends",
+    "emptyTitle": "No App backends",
+    "emptyDescription": "No deployed App has a backend. One that is deployed with a backend shows here.",
+    "running": "Running",
+    "starting": "Starting",
+    "restarting": "Restarting",
+    "stopped": "Stopped",
+    "serverless": "On request",
+    "longRunning": "Always on",
+    "startedAgo": "started %{when}",
+    "stoppedAgo": "stopped %{when}",
+    "draining": "%{count} finishing",
+    "exitCode": "code %{code}",
+    "start": "Start",
+    "stop": "Stop",
+    "forceStop": "Force stop",
+    "restart": "Restart",
+    "manage": "Manage App",
+    "unsupported": "This App's deployment does not run on this version of Hatch. Deploy the App again before you start its backend.",
+    "status": "Status",
+    "mode": "Mode",
+    "process": "Process and port",
+    "startedAt": "Started",
+    "stoppedAt": "Last stopped",
+    "lastExit": "Last exit",
+    "restarts": {
+      "one": "Restarted by itself once since the instance started.",
+      "other": "Restarted by itself %{count} times since the instance started."
+    },
+    "drainingNote": {
+      "one": "1 earlier instance is finishing its requests and then ends.",
+      "other": "%{count} earlier instances are finishing their requests and then end."
+    },
+    "drainingEnd": "Force stop ends that now.",
+    "lastError": "Last error",
+    "started": "Backend started",
+    "stoppedNow": "Backend stopped",
+    "restarted": "Backend restarted",
+    "changeFailed": "Could not change the backend of %{name}"
+  },
+  "builder": {
+    "title": "Builder",
+    "description": "The Builders that build deployments, and the deployments of every App that have not finished.",
+    "loadFailed": "Could not load the Builders",
+    "builders": "Builders",
+    "online": "Online",
+    "offlineBadge": "Offline",
+    "slots": "%{running} of %{concurrency} builds",
+    "seen": "last contact %{when}",
+    "offline": "No Builder is online. Deployments that build on one are refused until it connects. Meanwhile, deploy with hatch app deploy --local.",
+    "notConfigured": "This instance has no Builder",
+    "notConfiguredDescription": "Deployments build where the CLI runs: hatch app deploy --local. To build on the instance, set HATCH_BUILDER_TOKEN and start a Builder.",
+    "queue": "Deployment queue",
+    "queueDescription": "Oldest first. Builders take them in this order, one build per App at a time.",
+    "queueEmpty": "No deployment is waiting or in progress.",
+    "queueMore": "The oldest %{count} show here. Run hatch app deployments queue for the rest.",
+    "onBuilder": "on %{id}",
+    "onAny": "for a Builder",
+    "local": "local build",
+    "cancel": "Cancel the deployment of %{name}",
+    "canceled": "Deployment canceled",
+    "cancelFailed": "Could not cancel the deployment. It may be releasing already.",
+    "status": {
+      "queued": "Queued",
+      "awaitingArtifact": "Waiting for local build",
+      "building": "Building",
+      "verifying": "Verifying",
+      "releasing": "Releasing"
+    }
+  },
+  "runner": {
+    "title": "Agent Runner",
+    "description": "The Runners that carry what the Agent does. Without one, chats do not run.",
+    "loadFailed": "Could not load the Agent Runner",
+    "connected": "Connected",
+    "offline": "Offline",
+    "attention": "Needs attention",
+    "updated": "Updated %{when}",
+    "runners": "Runners",
+    "activeRuns": "Active runs",
+    "blockedRuns": "Waiting",
+    "staleLeases": "Lost runs",
+    "timing": "Each reports every %{heartbeat} s. A run whose Runner is silent for %{lease} s is lost.",
+    "runnersEmpty": "No Runner is connected. Start the agent-runner service: it shows here within seconds.",
+    "protocol": "protocol v%{version}",
+    "connectedAgo": "connected %{when}",
+    "seen": "last contact %{when}",
+    "runs": {
+      "one": "1 run",
+      "other": "%{count} runs"
+    },
+    "runsEmpty": "The Agent is not working on anything.",
+    "untitledChat": "Untitled chat",
+    "dispatching": "waiting for a Runner",
+    "runnerOffline": "%{id} is offline",
+    "startedAgo": "started %{when}",
+    "leaseExpired": "its Runner went silent; it ends shortly",
+    "leaseMissing": "no Runner answers for it",
+    "running": "Running",
+    "blocked": "Waiting"
+  },
+  "about": {
+    "title": "About",
+    "description": "The source this instance was built from.",
+    "loadFailed": "Could not load what the instance runs",
+    "commit": "Commit",
+    "commitTime": "Commit time",
+    "copy": "Copy the commit",
+    "copied": "Commit copied",
+    "copyFailed": "Could not copy. Select the commit and copy it yourself."
   }
 }

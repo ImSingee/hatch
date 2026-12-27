@@ -70,6 +70,11 @@ describe('which web UI answers a page', () => {
     '/agent/0199-ab',
     '/notifications',
     '/notifications/log/0199-ab',
+    '/settings',
+    '/settings/backends',
+    '/settings/builder',
+    '/settings/agent-runner',
+    '/settings/about',
   ])('%s: the browser’s choice, else the instance’s', async (address) => {
     expect(await shown(address)).toBe('as before');
     expect(await shown(address, chose('nsh'))).toBe(NSH);
@@ -80,8 +85,8 @@ describe('which web UI answers a page', () => {
   });
 
   it.each([
-    '/settings',
     '/settings/appearance',
+    '/settings/users',
     '/app/notes/manage',
     '/app/notes/tasks',
     '/executions',

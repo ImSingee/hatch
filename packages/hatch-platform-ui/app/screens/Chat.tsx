@@ -28,6 +28,7 @@ import type { Attachment } from '@hatch/ui';
 import { markdownAsCopied } from '@hatch/ui/surfaces';
 import type { AppTarget } from '../core/apps';
 import type { ChatItem, NoticeKind } from '../core/transcript';
+import type { WorkItem } from '../core/work';
 import { ChatComposer, ComposerDrop } from './chat-composer';
 import type { ChatState } from './chat-state';
 import { ChatTexts } from './chat-text';
@@ -35,22 +36,18 @@ import type { Ctx } from './context';
 import { chatErrorText, randomId } from './context';
 import { openableLink } from '../core/links';
 import { ChatProblem, EnvCard, PendingTray, RetryRow } from './chat-parts';
-import { ChatSteps, stepLine } from './chat-steps';
+import { ChatSteps, ChatWork, stepLine, workText } from './chat-steps';
 
 function noticeText(notice: NoticeKind, detail: string | null): string {
   switch (notice) {
-    case 'compacting':
-      return t('chat.compacting');
-    case 'compacted':
-      return t('chat.compacted');
-    case 'compact_failed':
-      return t('chat.compactFailed');
-    case 'stopped':
-      return t('chat.stopped');
     case 'failed':
       return detail ? t('chat.failedWith', { detail }) : t('chat.failed');
     case 'cut_short':
       return t('chat.cutShort');
+    case 'ended_before_tools':
+      return t('chat.endedBeforeTools');
+    case 'ended_early':
+      return t('chat.endedEarly');
     case 'reconnecting':
       return t('chat.reconnecting');
   }
@@ -91,8 +88,10 @@ export function Chat(props: {
   });
 
   const renderRow = (item: () => ChatItem) => {
-    // A row keeps its kind; the props read `item()` as a reply streams.
-    const kind = item().kind;
+    // A row keeps its kind; the props read `item()` as a reply streams. A
+    // browser tracks what is read here: it would make the row again with
+    // each change, and the focus in it would be lost.
+    const { kind } = untracked(item);
     if (kind === 'user') {
       const user = item() as Extract<ChatItem, { kind: 'user' }>;
       // A file is a button where the host can save it.
@@ -117,8 +116,20 @@ export function Chat(props: {
       ];
       const pictures = user.images.filter((image) => image.data !== null);
       return (
-        // oxlint-disable-next-line jsx-a11y/aria-role -- `ChatMessage` takes who wrote the message, not an ARIA role.
-        <ChatMessage role="user" text={user.text} mentions={user.mentions}>
+        <ChatMessage
+          // oxlint-disable-next-line jsx-a11y/aria-role -- `ChatMessage` takes who wrote the message, not an ARIA role.
+          role="user"
+          text={user.text}
+          mentions={user.mentions}
+          fold={{
+            open: chat.openMessages().has(user.choice),
+            onToggle: () => chat.toggleMessage(user.choice),
+            labels: {
+              open: t('chat.expandMessage'),
+              close: t('chat.collapseMessage'),
+            },
+          }}
+        >
           {pictures.length ? (
             <View class="flex-row flex-wrap justify-end gap-2">
               <Each of={pictures} key={(_, index) => index}>
@@ -181,6 +192,8 @@ export function Chat(props: {
         />
       );
     }
+    if (kind === 'work')
+      return <ChatWork chat={chat} item={() => item() as WorkItem} />;
     if (kind === 'steps')
       return (
         <ChatSteps
@@ -281,6 +294,7 @@ export function Chat(props: {
           words={{
             reply: markdownAsCopied,
             step: stepLine,
+            work: workText,
             notice: ({ notice, detail }) => noticeText(notice, detail),
             app: appName,
           }}

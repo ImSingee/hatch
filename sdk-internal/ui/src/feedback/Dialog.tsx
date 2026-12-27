@@ -1,4 +1,4 @@
-import { Text, View, platform, signal, windowSize } from 'nsh';
+import { Text, View, computed, platform, signal, windowSize } from 'nsh';
 import type { JSX } from 'nsh';
 import {
   AlertDialog as NativeAlertDialog,
@@ -128,6 +128,11 @@ export type DialogProps = OverlayProps & {
   size?: 'sm' | 'md' | 'lg';
 };
 
+/** `open` as it last was: the web player opens an overlay anew, over the one
+ * that leaves, each time `open` is worked out again
+ * (`open={item() !== null}`), even to the same answer. */
+const staysOpen = (props: { open: boolean }) => computed(() => props.open);
+
 const DIALOG_WIDTH: Record<NonNullable<DialogProps['size']>, string> = {
   sm: 'max-w-sm',
   md: 'max-w-lg',
@@ -152,7 +157,8 @@ export function Dialog(props: DialogProps): JSX.Element {
       </Sheet>
     );
   }
-  countOverlay(() => props.open);
+  const open = staysOpen(props);
+  countOverlay(open);
   const close = () => props.onOpenChange(false);
   /** Filling a narrow iPad window, the dialog starts below its controls. */
   const clear = () => {
@@ -161,7 +167,7 @@ export function Dialog(props: DialogProps): JSX.Element {
   };
   return (
     <BaseDialog
-      open={props.open}
+      open={open()}
       animation="fade"
       accessibilityLabel={props.title}
       accessibilityDescription={props.description}
@@ -217,10 +223,11 @@ function PlatformSheetHeader(props: {
  */
 function PlatformSheet(props: SheetProps): JSX.Element {
   const ios = look === 'ios';
+  const open = staysOpen(props);
   const close = () => props.onOpenChange(false);
   return (
     <BaseSheet
-      open={props.open}
+      open={open()}
       onOpenChange={(event) => props.onOpenChange(event.open)}
       side="bottom"
       closeOnSwipe
@@ -285,13 +292,14 @@ function PlatformSheet(props: SheetProps): JSX.Element {
  * compact panes, from the end edge on desktops.
  */
 export function Sheet(props: SheetProps): JSX.Element {
-  countOverlay(() => props.open);
+  const open = staysOpen(props);
+  countOverlay(open);
   if (mobileLook && touch) return <PlatformSheet {...props} />;
   const bottom = touch;
   const close = () => props.onOpenChange(false);
   return (
     <BaseSheet
-      open={props.open}
+      open={open()}
       onOpenChange={(event) => props.onOpenChange(event.open)}
       side={bottom ? 'bottom' : 'right'}
       closeOnSwipe
