@@ -122,8 +122,8 @@ export function Chat(props: {
           text={user.text}
           mentions={user.mentions}
           fold={{
-            open: chat.openMessages().has(user.key),
-            onToggle: () => chat.toggleMessage(user.key),
+            open: chat.openMessages().has(user.choice),
+            onToggle: () => chat.toggleMessage(user.choice),
             labels: {
               open: t('chat.expandMessage'),
               close: t('chat.collapseMessage'),

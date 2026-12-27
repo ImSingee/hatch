@@ -297,6 +297,169 @@ describe('live reply', () => {
     ).toEqual({ now: 'thinking', step: thinks('r:2') });
   });
 
+  it('gives a compaction no key a step of another kind had', () => {
+    const kinds = new Map<string, string>();
+    const see = (state: ReturnType<typeof fold>) => {
+      for (const row of liveItems('r', state, new Set()))
+        for (const { key, kind } of [
+          row,
+          ...(row.kind === 'steps' ? row.steps : []),
+        ])
+          expect(kinds.get(key) ?? kind).toBe(kind);
+      for (const row of liveItems('r', state, new Set()))
+        for (const { key, kind } of [
+          row,
+          ...(row.kind === 'steps' ? row.steps : []),
+        ])
+          kinds.set(key, kind);
+    };
+    // First in the run, then between a tool and the next words: each time
+    // the row before said that the run thinks.
+    const events: AgentStreamEvent[] = [
+      {
+        type: 'compact',
+        reason: 'threshold',
+        phase: 'start',
+        tokensBefore: 182_400,
+      },
+      {
+        type: 'compact',
+        reason: 'threshold',
+        phase: 'done',
+        tokensAfter: 41_000,
+      },
+      { type: 'assistant_start' },
+      { type: 'tool_start', id: 't1', name: 'bash', args: {} },
+      { type: 'tool_end', id: 't1', name: 'bash', isError: false },
+      {
+        type: 'compact',
+        reason: 'threshold',
+        phase: 'start',
+        tokensBefore: 190_000,
+      },
+      { type: 'compact', reason: 'threshold', phase: 'failed' },
+      { type: 'thinking', delta: 'Hm' },
+      { type: 'text', delta: 'Done.' },
+    ];
+    for (let end = 0; end <= events.length; end += 1)
+      see(fold(events.slice(0, end)));
+    expect([...kinds.values()].filter((kind) => kind === 'compaction')).toEqual(
+      ['compaction', 'compaction'],
+    );
+  });
+
+  it('folds away neither what asks the user nor why a reply failed', () => {
+    const step: AgentStreamEvent[] = [
+      { type: 'text', delta: 'Let me check.' },
+      { type: 'tool_start', id: 't1', name: 'bash', args: {} },
+    ];
+    const kinds = (events: AgentStreamEvent[], choice: 'live' | 'ended') =>
+      liveItems('r', fold([...step, ...events]), new Set(), null, {
+        [`work/r/0:${choice}`]: false,
+      }).map((row) => row.kind);
+    expect(kinds([ask], 'live')).toEqual(['work', 'ask']);
+    expect(
+      kinds(
+        [
+          {
+            type: 'env_request',
+            requestId: 'e1',
+            reason: 'To order seeds.',
+            variables: [{ key: 'SEED_API_KEY', description: '', secret: true }],
+          },
+        ],
+        'live',
+      ),
+    ).toEqual(['work', 'env']);
+    // The words before the call are its last text, so its answer.
+    expect(
+      kinds([{ type: 'error', message: 'Out of credit' }], 'ended'),
+    ).toEqual(['work', 'agent', 'steps', 'notice']);
+    expect(
+      liveItems(
+        'r',
+        fold([step[1], { type: 'error', message: 'Out of credit' }]),
+        new Set(),
+        null,
+        { 'work/r/0:ended': false },
+      ).map((row) => row.kind),
+    ).toEqual(['work', 'notice']);
+  });
+
+  it('keeps two texts with a blank thought between them apart', () => {
+    const live = liveItems(
+      'r',
+      fold([
+        { type: 'text', delta: 'Let me check the beds.' },
+        { type: 'thinking', delta: '\n\n' },
+        { type: 'text', delta: 'All are watered.' },
+        { type: 'done' },
+      ]),
+      new Set(),
+    );
+    const saved = storedItems([
+      { role: 'user', content: [{ type: 'text', text: 'Beds?' }] },
+      {
+        role: 'assistant',
+        content: [
+          { type: 'text', text: 'Let me check the beds.' },
+          { type: 'thinking', thinking: '\n\n' },
+          { type: 'text', text: 'All are watered.' },
+        ],
+      },
+    ]).slice(1);
+    for (const rows of [live, saved])
+      expect(rows).toMatchObject([
+        { kind: 'work', open: false },
+        { kind: 'agent', text: 'All are watered.' },
+      ]);
+  });
+
+  it('names a message it took in the same live and saved', () => {
+    const run = {
+      id: 'r',
+      status: 'completed' as const,
+      userTurn: 0,
+      startedAt: '2026-12-07T09:00:00.000Z',
+      completedAt: '2026-12-07T09:01:00.000Z',
+      error: null,
+    };
+    const opened = (rows: ReturnType<typeof liveItems>) =>
+      rows.flatMap((row) =>
+        row.kind === 'user' ? [[row.text, row.choice]] : [],
+      );
+    const live = opened(
+      liveItems(
+        'r',
+        fold([
+          { type: 'text', delta: 'Half.' },
+          { type: 'user_message', pendingId: 'p1', text: 'Shorter.' },
+          { type: 'text', delta: 'Short.' },
+          { type: 'user_message', pendingId: 'p2', text: 'Longer.' },
+        ]),
+        new Set(),
+      ),
+    );
+    const say = (role: string, text: string) => ({
+      role,
+      content: [{ type: 'text', text }],
+    });
+    const saved = opened(
+      storedItems(
+        [
+          say('user', 'Beds?'),
+          say('assistant', 'Half.'),
+          say('steered', 'Shorter.'),
+          say('assistant', 'Short.'),
+          say('steered', 'Longer.'),
+        ],
+        [run],
+      ),
+    );
+    expect(saved.slice(1)).toEqual(live);
+    expect(new Set(saved.map(([, choice]) => choice)).size).toBe(3);
+  });
+
   it('frames the work before and after a message it took in apart', () => {
     const state = fold([
       { type: 'tool_start', id: 't1', name: 'bash', args: {} },
@@ -448,6 +611,7 @@ describe('stored transcript', () => {
         mentions: [],
         files: [{ id: NOTES.id, name: 'notes.txt' }],
         images: [],
+        choice: 'm:user/0',
       },
       // Cut short, so its work stays open.
       {
@@ -507,6 +671,7 @@ describe('stored transcript', () => {
         mentions: [{ id: 'app1', name: 'Trips', slug: 'trips', start: 7 }],
         files: [],
         images: [],
+        choice: 'm:user/5',
       },
     ]);
   });

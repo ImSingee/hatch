@@ -5,8 +5,8 @@ recordings or video, or to make sounds.
 
 Declare `media` in `app.native`; the user grants it on the App's manage page
 (see [Native capabilities](native-capabilities.md)). So far only Hatch's
-native iOS app plays: tell the user, and build the App so that it works
-without. It never works on the web.
+native iOS app and Hatch for Mac play: tell the user, and build the App so
+that it works without. It never works on the web.
 
 Playing on with the phone locked, and the lock screen's controls, are built but
 not yet seen on an iPhone: do not promise them, and ask the user to try.
@@ -113,6 +113,6 @@ done?.play();
 ```
 
 `Sound`, `ClipPlayer` and `ClipVideo` are NSH's `Sound`, `AudioPlayer` and
-`Video`, and work in the iOS app too; `nsh check` writes their types to `app/.nsh/types/nsh/index.d.ts`.
+`Video`, and work in the iOS app and Hatch for Mac too; `nsh check` writes their types to `app/.nsh/types/nsh/index.d.ts`.
 They play files of the App's source only, never an address, and end with the
 App.

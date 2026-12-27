@@ -88,6 +88,9 @@ export type ChatItem =
       /** The files sent with it. */
       files: SentFile[];
       images: SentImage[];
+      /** Names the user's choice to open it when it is long: the same live
+       * and saved, which its key is not for one a run took in. */
+      choice: string;
     }
   | { kind: 'agent'; key: string; text: string; streaming: boolean }
   /** The line over a reply's work. */
@@ -293,7 +296,7 @@ class Rows {
     this.said = row;
   }
 
-  /** The next text is another message's. */
+  /** The next text does not go on from the last. */
   message(): void {
     this.said = null;
   }
@@ -314,14 +317,12 @@ class Rows {
 
   /** A message the run took in while it worked: the reply goes on after
    * it. */
-  steer(
-    id: string,
-    item: DistributiveOmit<Extract<ChatItem, { kind: 'user' }>, 'key'>,
-    at: string | null,
-  ): void {
+  steer(id: string, item: UserRow, at: string | null): void {
     this.steps = null;
     this.said = null;
-    const row = { ...item, key: rowKey(this.prefix, 'user', id) };
+    const key = rowKey(this.prefix, 'user', id);
+    // `replyRows` names the choice: it knows the reply.
+    const row = { ...item, key, choice: key };
     this.segments[this.segments.length - 1].steer = { row, at };
     this.segments.push({ rows: [], steer: null });
   }
@@ -397,10 +398,11 @@ export function runTiming(run: RunTiming | undefined): WorkTiming {
   return { startedAt, endedAt: Number.isNaN(endedAt) ? null : endedAt };
 }
 
+/** A user's message before it has a place in the chat. */
+type UserRow = Omit<Extract<ChatItem, { kind: 'user' }>, 'key' | 'choice'>;
+
 /** A user's message as it shows; `null` for one with nothing in it. */
-function userRow(
-  message: Record<string, JsonValue>,
-): DistributiveOmit<Extract<ChatItem, { kind: 'user' }>, 'key'> | null {
+function userRow(message: Record<string, JsonValue>): UserRow | null {
   const images = parts(message).flatMap((part): SentImage[] =>
     record(part) && part.type === 'image'
       ? [
@@ -449,7 +451,12 @@ function savedMessage(
     if (!record(part)) return;
     if (part.type === 'text' && typeof part.text === 'string') {
       rows.say(id, part.text);
-    } else if (
+      return;
+    }
+    // Texts are one only next to each other: a blank thought, which has no
+    // step, comes between them as well.
+    rows.message();
+    if (
       part.type === 'thinking' &&
       typeof part.thinking === 'string' &&
       part.thinking.trim()
@@ -563,7 +570,10 @@ export function storedItems(
         turn += 1;
         asked = index;
         const row = userRow(message);
-        if (row) items.push({ ...row, key: rowKey('m:', 'user', `${index}`) });
+        if (row) {
+          const key = rowKey('m:', 'user', `${index}`);
+          items.push({ ...row, key, choice: key });
+        }
         break;
       }
       case 'steered': {
@@ -681,7 +691,8 @@ export function liveItems(
       case 'compact': {
         const step: Step = {
           kind: 'compaction',
-          key: `${runId}:${id}`,
+          // Not the key of the thought that showed in its place before it.
+          key: `${runId}:compact/${id}`,
           state: block.status,
           before: block.before,
           after: block.after,

@@ -758,6 +758,23 @@ impl Instances {
         Err(RpcError::of(&small_json(response).await, status))
     }
 
+    /// Calls `method` like [`Self::unary`]: the HTTP status and what came as
+    /// JSON (`Null` for anything else), for a caller that tells the
+    /// instance's own refusal from a proxy's. `None` without an answer.
+    pub async fn answer(
+        &self,
+        origin: &str,
+        token: &str,
+        method: &str,
+        body: &Value,
+    ) -> Option<(u16, Value)> {
+        let request = self.connect(origin, method, Some(token));
+        let response = request.body(body.to_string()).send().await.ok()?;
+        let status = response.status().as_u16();
+        let body = body_up_to(response, MAX_ANSWER).await.unwrap_or_default();
+        Some((status, serde_json::from_slice(&body).unwrap_or(Value::Null)))
+    }
+
     /// The icon the instance serves at `path` (`GetApp`'s `iconPath`), at its
     /// largest.
     pub async fn app_icon(

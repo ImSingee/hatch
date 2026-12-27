@@ -170,7 +170,7 @@ export function createChat(
   const openSteps = signal<ReadonlySet<string>>(new Set());
   /** The replies' work the user opened and closed (`WorkItem.choice`). */
   const workChoices = signal<WorkChoices>({});
-  /** The long messages of the user's own that are open, by row. */
+  /** The long messages of the user's own that are open, by `choice`. */
   const openMessages = signal<ReadonlySet<string>>(new Set());
   /** A change to the tray is out: one at a time. */
   const trayBusy = signal(false);

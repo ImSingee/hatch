@@ -43,7 +43,10 @@ export type WorkItem = {
 export type WorkSegment = {
   rows: ChatItem[];
   /** The steered message that ends it, and when the run took it in. */
-  steer: { row: ChatItem; at: string | null } | null;
+  steer: {
+    row: Extract<ChatItem, { kind: 'user' }>;
+    at: string | null;
+  } | null;
 };
 
 /** What the user opened (`true`) and closed, by `WorkItem.choice`. */
@@ -95,7 +98,8 @@ function countSteps(rows: readonly ChatItem[]): number {
  * The rows of a reply with the line of its work over them. The answer, its
  * last text, shows under the work once the reply ended, with all after it;
  * until then all it says is work. What asks the user or tells how the reply
- * ended is never folded away. `id` names the reply, the same live and saved.
+ * ended is never folded away. `id` names the reply, the same live and saved,
+ * and with it what the user opened and closed in it.
  */
 export function replyRows(
   id: string,
@@ -138,7 +142,7 @@ export function replyRows(
     return [
       ...(says ? [line] : []),
       ...(open ? rows : rows.filter((row, at) => !inWork(row, at))),
-      ...(steer ? [steer.row] : []),
+      ...(steer ? [{ ...steer.row, choice: `steer/${id}/${index}` }] : []),
     ];
   });
 }
