@@ -525,7 +525,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
             scope.launch {
                 alarms.host.signedOut(role.origin, except = user)
                 media.center.signedOut(role.origin, except = user)
-                actions.center.signedOut(role.origin, except = user)
+                actions.signedOut(role.origin, except = user)
                 actions.center.read(role.origin)
             }
         }
@@ -701,7 +701,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         tasks.host.signedOut(origin)
         alarms.host.signedOut(origin)
         media.center.signedOut(origin)
-        actions.center.signedOut(origin)
+        actions.signedOut(origin)
         try {
             glances.host.signedOut(origin)
         } catch (error: IOException) {
@@ -738,7 +738,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         glances.headless.stop(origin)
         tasks.host.signedOut(origin)
         media.center.signedOut(origin)
-        actions.center.signedOut(origin)
+        actions.signedOut(origin)
         packages?.remove(origin)
         appPackages.remove(origin)?.remove()
         trusts.remove(origin)?.remove()
@@ -811,7 +811,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         // While their record is where they look for it.
         alarms.host.signedOut(origin)
         media.center.signedOut(origin)
-        actions.center.signedOut(origin)
+        actions.signedOut(origin)
         val apps = BuiltInPlatformUi.apps(app, origin)
         // One rename while the session is still kept; the deletion, which can take long, comes after.
         val moved =

@@ -209,8 +209,14 @@ nothing outside Hatch gets a step's `value`: an answer needs `say`.
   failure once the user closes it.
 - **Leaving the card** ends the questions with nothing run, once the user
   cancels or goes back; a form left by Home or a dark screen is still there on
-  return. An action that runs goes on without its card, and its answer comes
-  as a toast.
+  return. An action that runs goes on without its card. The user is told of its
+  end by a notification with the App's whole text. Where Hatch may show none
+  (from Android 13 on it has to be allowed to, and it does not ask for this
+  alone), it keeps the end and shows it the next time one of its screens or
+  cards is in front, until the user closes it. An action that then needs an
+  answer does not run, and that is told the same way. A sign-out takes away
+  what the account's runs said. No toast: Android shows none without that
+  permission either.
 - **The run belongs to the process**, which a job without any of its values
   keeps alive. If Android ends the process all the same, the run is gone, and
   is not made again: it may have been done.

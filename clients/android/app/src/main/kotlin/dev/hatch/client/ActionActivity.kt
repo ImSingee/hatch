@@ -37,6 +37,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import dev.hatch.app.core.AppAction
 import dev.hatch.shell.ActionId
+import dev.hatch.shell.ActionPress
 import dev.hatch.shell.NumberText
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -44,6 +45,7 @@ import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
@@ -55,11 +57,14 @@ import kotlinx.coroutines.launch
 class ActionActivity : ComponentActivity() {
     /** The press, through a rotation; not in another process, where nothing of it runs. */
     class Held : ViewModel() {
-        var press: Actions.Press? = null
+        var press: ActionPress? = null
     }
 
-    internal lateinit var press: Actions.Press
+    internal lateinit var press: ActionPress
         private set
+    private val actions: Actions
+        get() = (application as HatchApplication).shell.actions
+
     private lateinit var content: LinearLayout
     private var dialog: Dialog? = null
     private var closing: Job? = null
@@ -75,7 +80,7 @@ class ActionActivity : ComponentActivity() {
                 ?: run {
                     // Its process ended while the action ran: it may have been done, and is not done again.
                     if (savedInstanceState != null && !savedInstanceState.getBoolean(ASKING)) return finish()
-                    (application as HatchApplication).shell.actions.Press(id).also {
+                    actions.press(id).also {
                         held.press = it
                         savedInstanceState?.let { saved -> it.fields = fields(saved) }
                         it.run()
@@ -94,6 +99,7 @@ class ActionActivity : ComponentActivity() {
         }
         setContentView(frame(card))
         lifecycleScope.launch { press.state.collect(::show) }
+        ActionNotices.showKept(this, actions.ends)
     }
 
     override fun onStart() {
@@ -106,7 +112,7 @@ class ActionActivity : ComponentActivity() {
         if (!::press.isInitialized || isChangingConfigurations) return
         press.watched = false
         // The questions stay for as long as the task does: the screen may only have gone dark.
-        if (press.state.value !is Actions.State.Asking) finish()
+        if (press.state.value !is ActionPress.State.Asking) finish()
     }
 
     override fun onDestroy() {
@@ -117,7 +123,7 @@ class ActionActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         if (!::press.isInitialized) return
-        outState.putBoolean(ASKING, press.state.value is Actions.State.Asking)
+        outState.putBoolean(ASKING, press.state.value is ActionPress.State.Asking)
         with(press.fields) {
             outState.putString("text", text)
             number?.let { outState.putDouble("number", it) }
@@ -144,7 +150,7 @@ class ActionActivity : ComponentActivity() {
         return FrameLayout(this).apply {
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
             // What was typed is not lost to a tap beside it.
-            setOnClickListener { if (press.state.value !is Actions.State.Asking) finish() }
+            setOnClickListener { if (press.state.value !is ActionPress.State.Asking) finish() }
             ViewCompat.setOnApplyWindowInsetsListener(this) { view, insets ->
                 val taken = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or WindowInsetsCompat.Type.ime())
                 val sides = maxOf(0, (resources.displayMetrics.widthPixels - taken.left - taken.right - dp(MOST_WIDTH_DP)) / 2)
@@ -155,18 +161,18 @@ class ActionActivity : ComponentActivity() {
         }
     }
 
-    private fun show(state: Actions.State) {
+    private fun show(state: ActionPress.State) {
         closing?.cancel()
         dialog?.dismiss()
-        if (state !is Actions.State.Asking) getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(content.windowToken, 0)
+        if (state !is ActionPress.State.Asking) getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(content.windowToken, 0)
         content.removeAllViews()
         title = listOfNotNull(state.title, state.app).joinToString(" · ").ifEmpty { HostText.appName(this) }
         state.title?.let { content.addView(text(it, 20f, android.R.attr.textColorPrimary).also { view -> ViewCompat.setAccessibilityHeading(view, true) }) }
         state.app?.let { content.addView(text(it, 14f, android.R.attr.textColorSecondary)) }
         when (state) {
-            is Actions.State.Running -> showRunning()
-            is Actions.State.Asking -> ask(state)
-            is Actions.State.Ended -> showEnd(state)
+            is ActionPress.State.Running -> showRunning()
+            is ActionPress.State.Asking -> ask(state)
+            is ActionPress.State.Ended -> showEnd(state)
         }
     }
 
@@ -178,27 +184,27 @@ class ActionActivity : ComponentActivity() {
         )
     }
 
-    private fun showEnd(state: Actions.State.Ended) {
+    private fun showEnd(state: ActionPress.State.Ended) {
         val words = text(state.text, 16f, android.R.attr.textColorPrimary, top = 12)
         // Read aloud as it appears.
         words.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         content.addView(words)
         buttons(button(R.string.ok, ::finish))
-        // A failure stays until the user has read it.
-        if (state.failed) return
-        val shown = SHOWN_MILLIS + state.text.length * READ_MILLIS
+        val shown = state.shownMillis ?: return
         val recommended =
             if (android.os.Build.VERSION.SDK_INT < 29) shown
             else getSystemService(AccessibilityManager::class.java).getRecommendedTimeoutMillis(shown, AccessibilityManager.FLAG_CONTENT_TEXT or AccessibilityManager.FLAG_CONTENT_CONTROLS)
         closing = lifecycleScope.launch {
             delay(recommended.toLong())
+            // Not from under what another run left ([ActionNotices.showKept]).
+            actions.ends.kept.first { it.isEmpty() }
             finish()
         }
     }
 
     // The questions
 
-    private fun ask(state: Actions.State.Asking) {
+    private fun ask(state: ActionPress.State.Asking) {
         val run = button(R.string.action_run) { press.run() }
         // Each has to be answered: a value that is missing would only be asked for again.
         fun entered(fields: AppAction.Fields) {
@@ -275,7 +281,7 @@ class ActionActivity : ComponentActivity() {
 
     /** A day and a time, now until the user picks others: they see what the App gets. */
     private fun dateField(entered: (AppAction.Fields) -> Unit): View {
-        var time = press.fields.date?.let { runCatching { ZonedDateTime.parse(it) }.getOrNull() } ?: ZonedDateTime.now(ZoneId.systemDefault()).withSecond(0).withNano(0)
+        var time = ActionPress.moment(press.fields.date, ZoneId.systemDefault()) ?: ZonedDateTime.now(ZoneId.systemDefault()).withSecond(0).withNano(0)
         lateinit var day: Button
         lateinit var clock: Button
         fun picked(next: ZonedDateTime) {
@@ -334,10 +340,6 @@ class ActionActivity : ComponentActivity() {
 
         private const val MOST_WIDTH_DP = 480
         private const val DISABLED = 0.38f
-
-        /** How long an answer stays, and longer for each letter of it. */
-        private const val SHOWN_MILLIS = 4_000
-        private const val READ_MILLIS = 50
 
         /** A second press starts anew: what the first one shows goes, and what it began goes on. */
         fun intent(context: Context, id: ActionId): Intent =

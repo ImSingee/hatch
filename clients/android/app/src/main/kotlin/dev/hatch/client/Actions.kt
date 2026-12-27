@@ -8,7 +8,6 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Build
 import android.util.Log
-import android.widget.Toast
 import androidx.core.content.pm.ShortcutInfoCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
@@ -18,12 +17,13 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import dev.hatch.app.core.AppAction
 import dev.hatch.app.core.AppActionFailure
 import dev.hatch.app.core.AppRequest
 import dev.hatch.app.glance.GlanceBitmaps
+import dev.hatch.shell.ActionEnd
+import dev.hatch.shell.ActionEnds
 import dev.hatch.shell.ActionId
-import dev.hatch.shell.ActionRun
+import dev.hatch.shell.ActionPress
 import dev.hatch.shell.ActionShortcut
 import dev.hatch.shell.ActionShortcuts
 import dev.hatch.shell.AppActionCenter
@@ -35,18 +35,15 @@ import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
  * The Apps' actions in the launcher (`docs/app-actions.md`, "The Android
  * client"): the shortcuts of the icon and those the user pinned, and what a
- * press on one does ([Press], shown by [ActionActivity]). On the main thread.
+ * press on one does ([ActionPress], shown by [ActionActivity]). On the main thread.
  */
-class Actions(private val app: HatchApplication, private val shell: Shell) : AppActionCenter.Shell {
+class Actions(private val app: HatchApplication, private val shell: Shell) : AppActionCenter.Shell, ActionPress.Host {
     val center =
         AppActionCenter(
             File(app.filesDir, "apps"),
@@ -57,6 +54,10 @@ class Actions(private val app: HatchApplication, private val shell: Shell) : App
             failed = { Log.e(TAG, "what the device keeps of the Apps' actions is not up to date", it) },
         )
 
+    /** What the user has not seen of runs they left, where the app may not notify them ([ActionNotices.showKept]). */
+    val ends = ActionEnds(File(app.noBackupFilesDir, "action-ends.json"), Dispatchers.IO) { Log.e(TAG, "what the device keeps of the Apps' answers is not up to date", it) }
+    private val notices = ActionNotices(app)
+
     private var publishing: Job? = null
 
     /** What the launcher was given last. */
@@ -64,6 +65,10 @@ class Actions(private val app: HatchApplication, private val shell: Shell) : App
 
     /** The runs under way: what keeps the process for each ([ActionWorker]) waits for it. */
     private val running = ConcurrentHashMap<String, Job>()
+
+    init {
+        shell.scope.launch { ends.load() }
+    }
 
     /** The app came to the front. */
     fun inFront() {
@@ -117,7 +122,9 @@ class Actions(private val app: HatchApplication, private val shell: Shell) : App
                 val back = kept.filter { one -> pinned.any { (id, info) -> id == one.id && !info.isEnabled } }
                 if (back.isNotEmpty()) ShortcutManagerCompat.enableShortcuts(app, back.map { info(it, alike) })
                 var taken = ShortcutManagerCompat.setDynamicShortcuts(app, onIcon.mapIndexed { rank, one -> info(one, alike, rank) } + commands)
-                if (kept.isNotEmpty()) taken = ShortcutManagerCompat.updateShortcuts(app, kept.map { info(it, alike) }) && taken
+                // Those behind the icon are done, pinned or not: this would move them to its front.
+                val rest = kept.filter { one -> onIcon.none { it.id == one.id } }
+                if (rest.isNotEmpty()) taken = ShortcutManagerCompat.updateShortcuts(app, rest.map { info(it, alike) }) && taken
                 published = state.takeIf { taken }
                 // Too many changes from the background: the next time the app is in front.
                 if (!taken) Log.w(TAG, "the launcher's shortcuts were not changed")
@@ -181,60 +188,26 @@ class Actions(private val app: HatchApplication, private val shell: Shell) : App
 
     // A press
 
-    /** One press on a shortcut: what the user is asked, and what came of it. It goes on when nobody watches. */
-    inner class Press(private val id: ActionId) {
-        private val mutableState = MutableStateFlow<State>(State.Running(null, null))
-        val state: StateFlow<State> = mutableState.asStateFlow()
+    /** One press on [id]'s shortcut, not begun yet. */
+    fun press(id: ActionId) = ActionPress(id, center, shell.scope, this)
 
-        /** What the user entered so far. */
-        var fields = AppAction.Fields()
-
-        /** Whether [ActionActivity] shows [state]; where it does not, the end of the run is said in a toast. */
-        var watched = true
-
-        /** Runs the action with [fields], as far as the user's next answer. */
-        fun run() {
-            val asked = mutableState.value as? State.Asking
-            val key = UUID.randomUUID().toString()
-            val job =
-                shell.scope.launch {
-                    val known = asked?.let { it.app to it.action.title } ?: center.shortcuts().find(id)?.let { it.app to it.title }
-                    mutableState.value = State.Running(known?.first, known?.second)
-                    val state =
-                        try {
-                            when (val run = center.run(id, if (asked == null) AppAction.Fields() else fields, asked?.account)) {
-                                is ActionRun.Ask -> State.Asking(run.app, run.action, run.inputs, run.account)
-                                is ActionRun.Done -> State.Ended(run.app, run.action.title, run.say?.takeIf { it.isNotBlank() } ?: HostText.get(app, R.string.action_done, run.action.title), failed = false)
-                            }
-                        } catch (error: AppActionException) {
-                            State.Ended(known?.first, known?.second, words(error), failed = true)
-                        }
-                    mutableState.value = state
-                    if (!watched && state is State.Ended) {
-                        val what = listOfNotNull(state.title, state.app).joinToString(" · ")
-                        Toast.makeText(app, listOf(what, state.text).filter { it.isNotEmpty() }.joinToString("\n"), Toast.LENGTH_LONG).show()
-                    }
-                }
-            running[key] = job
-            job.invokeOnCompletion { running -= key }
-            // Before the user can leave: a process without a screen may be stopped at any moment.
-            ActionWorker.enqueue(app, key)
-        }
+    override fun began(run: Job) {
+        val key = UUID.randomUUID().toString()
+        running[key] = run
+        run.invokeOnCompletion { running -= key }
+        // Before the user can leave: a process without a screen may be stopped at any moment.
+        ActionWorker.enqueue(app, key)
     }
 
-    sealed class State {
-        abstract val app: String?
-        abstract val title: String?
+    override suspend fun left(end: ActionEnd) {
+        if (!notices.show(end)) ends.add(end)
+    }
 
-        /** [title]: the action's, where this device knows it. */
-        class Running(override val app: String?, override val title: String?) : State()
-
-        class Asking(override val app: String, val action: AppAction, val inputs: List<AppAction.Input>, val account: String) : State() {
-            override val title: String
-                get() = action.title
-        }
-
-        class Ended(override val app: String?, override val title: String?, val text: String, val failed: Boolean) : State()
+    /** What the Apps of every account on [origin] but [except] said or offer goes. */
+    suspend fun signedOut(origin: String, except: String? = null) {
+        notices.signedOut(origin, except)
+        ends.signedOut(origin, except)
+        center.signedOut(origin, except)
     }
 
     /** Returns once the run ended; at once in a process started since, where there is none. */
@@ -242,17 +215,21 @@ class Actions(private val app: HatchApplication, private val shell: Shell) : App
         running[key]?.join()
     }
 
-    private fun words(error: AppActionException): String {
-        val name = error.app ?: error.host
+    override fun done(title: String) = HostText.get(app, R.string.action_done, title)
+
+    override fun unanswered(title: String) = HostText.get(app, R.string.action_unanswered, title)
+
+    override fun words(failure: AppActionException): String {
+        val name = failure.app ?: failure.host
         val hatch = HostText.appName(app)
-        return when (val failure = error.failure) {
-            is AppActionFailure.Said -> failure.message
+        return when (val why = failure.failure) {
+            is AppActionFailure.Said -> why.message
             AppActionFailure.CouldNot -> HostText.get(app, R.string.action_could_not, name)
             AppActionFailure.TooMuch -> HostText.get(app, R.string.action_too_much, name)
             AppActionFailure.Reopen -> HostText.get(app, R.string.action_reopen, name)
             AppActionFailure.TooLong -> HostText.get(app, R.string.action_too_long, name)
             AppActionFailure.Gone -> HostText.get(app, R.string.action_gone, name)
-            AppActionFailure.SignedOut -> HostText.get(app, R.string.action_signed_out, error.host, hatch)
+            AppActionFailure.SignedOut -> HostText.get(app, R.string.action_signed_out, failure.host, hatch)
             AppActionFailure.Expired -> HostText.get(app, R.string.action_expired, hatch)
             AppActionFailure.Unreachable -> HostText.get(app, R.string.action_unreachable, hatch)
         }

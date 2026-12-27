@@ -9,6 +9,7 @@ import dev.hatch.app.core.AppRequestOutcome
 import dev.hatch.app.core.PlatformException
 import java.io.File
 import java.io.IOException
+import java.time.ZoneId
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,8 +20,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -400,5 +403,119 @@ class AppActionCenterTest {
         assertEquals(AppActionFailure.Expired, failure())
         assertEquals(listOf("t1"), shell.refused)
         assertEquals("one.example", assertFailsWith<AppActionException> { center.run(id()) }.host)
+    }
+
+    // A press
+
+    private class Card : ActionPress.Host {
+        val left = mutableListOf<ActionEnd>()
+
+        override fun words(failure: AppActionException) = "${failure.failure}"
+
+        override fun done(title: String) = "$title is done."
+
+        override fun unanswered(title: String) = "$title needs an answer."
+
+        override fun began(run: Job) = Unit
+
+        override suspend fun left(end: ActionEnd) {
+            left += end
+        }
+    }
+
+    /** A run starts later than the press: two on the form's button in one stall of the main thread are one. */
+    @Test
+    fun `a form that is sent twice runs its action once`() = runTest {
+        offers(ONE, app("garden", "Garden"))
+        val press = ActionPress(id(), center(), backgroundScope, Card())
+        press.run()
+        press.run()
+        runCurrent()
+        assertIs<ActionPress.State.Asking>(press.state.value)
+        assertEquals(1, shell.asked.size)
+        press.fields = AppAction.Fields(number = 250.0)
+        press.run()
+        press.run()
+        runCurrent()
+        assertEquals("Logged.", assertIs<ActionPress.State.Ended>(press.state.value).text)
+        press.run()
+        runCurrent()
+        assertEquals(1, shell.ran.size)
+    }
+
+    @Test
+    fun `an answer leaves the card by itself and a failure does not`() = runTest {
+        offers(ONE, app("garden", "Garden", AppAction("next", "When next?")))
+        val center = center()
+        suspend fun end() = ActionPress(id(action = "next"), center, backgroundScope, Card()).also { it.run() }.state.first { it is ActionPress.State.Ended } as ActionPress.State.Ended
+        val short = end().shownMillis!!
+        shell.outcome = { AppRequestOutcome.Answered(AppAnswer(true, mapOf("say" to "On Friday, if it does not rain before.")), open = false) }
+        assertTrue(end().shownMillis!! > short)
+        shell.outcome = { AppRequestOutcome.TimedOut }
+        assertNull(end().shownMillis)
+    }
+
+    @Test
+    fun `the user is told of the end of a run whose card they left`() = runTest {
+        offers(ONE, app("garden", "Garden", water, AppAction("next", "When next?")))
+        val center = center()
+        val card = Card()
+        fun press(action: String) =
+            ActionPress(id(action = action), center, backgroundScope, card, now = { currentTime }).also {
+                it.run()
+                it.watched = false
+            }
+        press("next")
+        runCurrent()
+        assertEquals(ActionEnd(ONE, "u1", "When next?", "Garden", "Logged.", 0), card.left.single())
+        // Nothing ran, and nobody could be asked.
+        press("log-water")
+        runCurrent()
+        assertEquals(1, shell.ran.size)
+        assertEquals("Log water needs an answer.", card.left.last().text)
+        // Left to another account: it reads nothing of this one's.
+        shell.outcome = {
+            shell.sessions[ONE] = "t3" to HostUser("u2", "Blake", null)
+            AppRequestOutcome.Answered(AppAnswer(true, mapOf("say" to "Private.")), open = false)
+        }
+        press("next")
+        runCurrent()
+        assertEquals(2, card.left.size)
+        // Pressed while nobody is signed in.
+        shell.sessions -= ONE
+        press("next")
+        runCurrent()
+        assertEquals("SignedOut" to null, card.left.last().let { it.text to it.user })
+    }
+
+    @Test
+    fun `ends are kept for their account until they are seen`() = runTest {
+        val file = File(folder, "ends.json")
+        fun ends() = ActionEnds(file, StandardTestDispatcher(testScheduler)) { throw it }
+        val mine = ActionEnd(ONE, "u1", "Log water", "Garden", "Logged.", 1)
+        val nobodys = ActionEnd(ONE, null, null, null, "Sign in to one.example in Hatch.", 2)
+        val there = ActionEnd(TWO, "u1", "Next", null, "On Friday.", 3)
+        ends().run {
+            for (end in listOf(mine, nobodys, there)) add(end)
+        }
+        val ends = ends()
+        ends.load()
+        assertEquals(listOf(mine, nobodys, there), ends.kept.value)
+        assertEquals(listOf("Log water · Garden", "", "Next"), ends.kept.value.map { it.name })
+        ends.signedOut(ONE, except = "u1")
+        assertEquals(listOf(mine, there), ends.kept.value)
+        ends.seen(there)
+        ends.signedOut(ONE)
+        assertEquals(emptyList(), ends().run { load(); kept.value })
+    }
+
+    /** The clocks change between the two days: the offset of the first is not that of the second. */
+    @Test
+    fun `a date that was entered keeps the device's zone`() {
+        val zone = ZoneId.of("Europe/Berlin")
+        val entered = ActionPress.moment("2026-10-24T09:00:00+02:00", zone)!!
+        assertEquals("2026-10-26T09:00:00+01:00", AppAction.stamp(entered.plusDays(2)))
+        assertNull(ActionPress.moment(null, zone))
+        assertNull(ActionPress.moment("soon", zone))
     }
 }

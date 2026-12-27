@@ -36,7 +36,7 @@ import {
   signal,
 } from '@hatch/ui';
 import type { AppSummary } from '../core/apps';
-import { oneAtATime } from '../core/promises';
+import { newestAnswers, oneAtATime } from '../core/promises';
 import type { HostAppAction } from '../host/contract';
 import { ApplicationSection } from './Application';
 import type { Ctx } from './context';
@@ -96,6 +96,24 @@ export function AppDetails(props: {
 
   /** What the App offers to run from the home screen, as the host reads it. */
   const actions = signal<readonly HostAppAction[]>([]);
+  const actionsFailed = signal<unknown>(null);
+  const newestActions = newestAnswers(
+    async () =>
+      (await ctx.host.actions?.list(untracked(app)?.id ?? props.appId)) ?? [],
+  );
+  /** Reads them again; a failed read keeps what showed. */
+  const readActions = () =>
+    newestActions().then(
+      (offered) => {
+        // Null: a later read answered before this one.
+        if (!offered) return;
+        actions.set(offered);
+        actionsFailed.set(null);
+      },
+      (error) => {
+        if (!isCancelled(error)) actionsFailed.set(error);
+      },
+    );
 
   /** Reads the App and the pins; a failed read keeps what showed, with a
    * note to try again. */
@@ -108,11 +126,7 @@ export function AppDetails(props: {
       .then(
         (found) => {
           app.set(found);
-          // Without them the page shows no actions.
-          ctx.host.actions?.list(found.id).then(
-            (offered) => actions.set(offered),
-            () => undefined,
-          );
+          void readActions();
           const path = found.iconPath;
           if (!path) {
             iconPath.set(null);
@@ -174,14 +188,29 @@ export function AppDetails(props: {
           Toast.error(t('appDetails.manageFailed'), errorText(error));
       });
 
-  const pin = (current: AppSummary, action: HostAppAction) =>
-    void ctx.host.actions
-      ?.pin({ appId: current.id, name: action.name })
-      .catch((error) => isCancelled(error))
-      .then((asked) => {
-        // Once the launcher asks, it says the rest itself.
-        if (!asked) Toast.error(t('appDetails.addActionFailed'));
-      });
+  const pin = async (current: AppSummary, action: HostAppAction) => {
+    try {
+      // Once the launcher asks, it says the rest itself.
+      if (await ctx.host.actions?.pin({ appId: current.id, name: action.name }))
+        return;
+      // The launcher did not take it, or there is no such action to take.
+      await readActions();
+      const unread = untracked(actionsFailed);
+      if (unread) throw unread;
+      if (untracked(actions).some((offered) => offered.name === action.name))
+        Toast.error(t('appDetails.addActionRefused'));
+      else
+        Toast.error(
+          t('appDetails.actionGone', {
+            app: current.name,
+            action: action.title,
+          }),
+        );
+    } catch (error) {
+      if (!isCancelled(error))
+        Toast.error(t('appDetails.addActionFailed'), errorText(error));
+    }
+  };
 
   const { download } = ctx.host;
   const save = (current: AppSummary, mode: 'source' | 'repo') =>
@@ -286,11 +315,20 @@ export function AppDetails(props: {
                 />
               </List>
             </Section>
-            <If when={actions().length > 0}>
+            <If when={actions().length > 0 || actionsFailed() !== null}>
               <Section
                 title={t('appDetails.actions')}
                 description={t('appDetails.actionsDescription')}
               >
+                <If when={actionsFailed()}>
+                  {(error) => (
+                    <RetryNote
+                      title={t('appDetails.actionsFailed')}
+                      description={errorText(error())}
+                      onRetry={() => void readActions()}
+                    />
+                  )}
+                </If>
                 <List
                   items={actions()}
                   getKey={(action) => action.name}
@@ -299,7 +337,7 @@ export function AppDetails(props: {
                       icon={IconPlus}
                       title={action().title}
                       description={t('appDetails.addAction')}
-                      onPress={() => pin(current(), action())}
+                      onPress={() => void pin(current(), action())}
                     />
                   )}
                 />

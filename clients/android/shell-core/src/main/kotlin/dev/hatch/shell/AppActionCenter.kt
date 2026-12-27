@@ -216,7 +216,11 @@ class AppActionCenter(
         shell.changed()
     }
 
-    private fun account(origin: String): DeviceAccount? = shell.session(origin)?.let { DeviceAccount(origin, it.second.id) }
+    /** Who is signed in to the instance now. */
+    internal fun account(origin: String): DeviceAccount? = shell.session(origin)?.let { DeviceAccount(origin, it.second.id) }
+
+    /** Whether the account is signed in, or was until its session ended without a sign-out. */
+    internal fun isKept(account: DeviceAccount): Boolean = account(account.origin).let { if (it == null) shell.isExpired(account.origin) else it == account }
 
     private fun isCurrent(origin: String, token: String) = shell.session(origin)?.first == token
 

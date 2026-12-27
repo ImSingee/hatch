@@ -55,9 +55,11 @@
     <string name="fullscreen_note">%1$s is full screen. Go back to leave.</string>
     <string name="settings">Settings</string>
     <string name="not_now">Not now</string>
+    <string name="actions">App actions</string>
     <string name="action_run">Run</string>
     <string name="action_running">Running</string>
     <string name="action_done">“%1$s” is done.</string>
+    <string name="action_unanswered">“%1$s” needs an answer from you first. Nothing was done.</string>
     <string name="action_could_not">%1$s could not do this.</string>
     <string name="action_too_much">%1$s returned too much.</string>
     <string name="action_reopen">Reopen %1$s to use this action.</string>

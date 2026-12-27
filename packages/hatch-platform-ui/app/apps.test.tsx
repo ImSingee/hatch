@@ -1281,6 +1281,60 @@ test("puts an App's action on the home screen where the launcher takes it", asyn
   await app.waitUntil(() => !app.shows('text:Log water'));
 });
 
+test("says why an App's action is not on the home screen", async () => {
+  const water = { name: 'log-water', title: 'Log water' };
+  const next = { name: 'next', title: 'When next?' };
+  let list: () => unknown = () => {
+    throw new Error('The App\u2019s actions cannot be read.');
+  };
+  let pin: () => unknown = () => ({ asked: false });
+  const app = await openApps({
+    width: 390,
+    height: 1400,
+    host: host(['links', 'actions'], {
+      'hatch.host.actions.list': () => list(),
+      'hatch.host.actions.pin': () => pin(),
+    }),
+  });
+  await app.host.send('hatch.host.link.open', {
+    path: '/app/harvest-log/manage',
+  });
+  // Not the same as an App without actions.
+  await app.waitFor('text:The actions could not be read');
+  list = () => ({ actions: [water, next] });
+  await app.press('label:Try again');
+  await app.waitFor('text:Log water');
+  expect(app.shows('text:The actions could not be read')).toBe(false);
+  // Not the home screen's doing.
+  pin = () => {
+    throw new Error('The home screen is busy.');
+  };
+  await app.press('text:Log water');
+  await app.waitFor('text:Could not add the action');
+  // A deployment since took it away.
+  pin = () => ({ asked: false });
+  list = () => ({ actions: [next] });
+  await app.press('text:Log water');
+  await app.waitFor('text:Harvest log no longer offers \u201cLog water\u201d');
+  await app.waitUntil(() => !app.shows('text:Log water'));
+  // The answer of an earlier read comes last.
+  let late: (answer: unknown) => void = () => undefined;
+  const before = calls(app, 'actions.list').length;
+  list = () => new Promise((resolve) => (late = resolve));
+  await app.press('label:Refresh');
+  await app.waitUntil(() => calls(app, 'actions.list').length === before + 1);
+  list = () => ({ actions: [water] });
+  await app.press('label:Refresh');
+  await app.waitFor('text:Log water');
+  late({ actions: [next] });
+  // By the time another read is out, that answer was taken.
+  list = () => new Promise(() => undefined);
+  await app.press('label:Refresh');
+  await app.waitUntil(() => calls(app, 'actions.list').length === before + 3);
+  expect(app.shows('text:When next?')).toBe(false);
+  expect(app.shows('text:Log water')).toBe(true);
+});
+
 const ANNOUNCED = {
   announcements: [
     {

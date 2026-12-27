@@ -1901,7 +1901,8 @@ Capability `actions`, since 1.27; a signed-in engine's only. A launcher that
 takes shortcuts from an app can hold what an App offers outside its window
 ([app-actions.md](app-actions.md#the-android-client)). The App's page then
 lists its actions, each to add to the home screen; without the capability, or
-where the App offers none, it has no such section. Only the Android host lists
+where the App offers none, it has no such section. Where they cannot be read,
+the section says so, with a button to try again. Only the Android host lists
 it, and only where the launcher takes them. Elsewhere actions are in the
 system's own places (Shortcuts).
 
@@ -1911,8 +1912,8 @@ asks the instance, and its shortcuts follow the answer.
 
 `actions.pin` takes `{ appId, name }` and answers `{ asked: boolean }`. `true`:
 the launcher asks the user, and what they say to it the host does not learn.
-`false`: it did not take it, or the App does not offer the action any more. The
-UI names an action and nothing else; the host makes the shortcut from its own
+`false`: it did not take it, or the App does not offer the action any more; the
+UI reads the list again to say which. The UI names an action and nothing else; the host makes the shortcut from its own
 list.
 
 #### The Apps' servers: `hatch.host.servers.*` (capability `servers`)
