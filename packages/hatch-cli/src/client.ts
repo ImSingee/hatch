@@ -50,7 +50,9 @@ import {
 } from '../../hatch-platform-api/gen/hatch/platform/v1/agent_pb';
 import {
   AccountService,
+  type ApiKey,
   type Avatar,
+  type Passkey,
 } from '../../hatch-platform-api/gen/hatch/platform/v1/account_pb';
 import { AuthService } from '../../hatch-platform-api/gen/hatch/platform/v1/auth_pb';
 import {
@@ -1181,6 +1183,21 @@ export function cliClient(transport: Transport) {
     updatedAt: session.updatedAt,
     activity: session.activity,
   });
+  const apiKeyView = (key: ApiKey) => ({
+    id: key.id,
+    name: key.name,
+    start: key.start,
+    createdAt: key.createdAt,
+    expiresAt: key.expiresAt ?? null,
+    lastUsedAt: key.lastUsedAt ?? null,
+    current: key.current,
+  });
+  const passkeyView = (passkey: Passkey) => ({
+    id: passkey.id,
+    name: passkey.name ?? null,
+    authenticator: passkey.authenticator ?? null,
+    createdAt: passkey.createdAt ?? null,
+  });
   return {
     agentSessions: {
       list: async (
@@ -1771,6 +1788,48 @@ export function cliClient(transport: Transport) {
         revoke: async (input: { sessionId: string }) => ({
           id: input.sessionId,
           revoked: (await account.revokeLoginSession(input)).revoked,
+        }),
+      },
+      password: {
+        set: async (input: {
+          currentPassword: string;
+          newPassword: string;
+        }) => ({
+          signedOutSessions: (await account.changePassword(input))
+            .signedOutSessions,
+        }),
+      },
+      apiKeys: {
+        list: async (page: { limit: number; cursor?: string }) => {
+          const result = await account.listApiKeys(page);
+          return {
+            apiKeys: result.apiKeys.map(apiKeyView),
+            nextCursor: result.nextCursor ?? null,
+          };
+        },
+        /** The only answer that holds the key. */
+        create: async (input: { name: string; expiresInSeconds?: number }) => {
+          const result = await account.createApiKey(input);
+          return { ...apiKeyView(required(result.apiKey)), key: result.key };
+        },
+        revoke: async (input: { apiKeyId: string }) => ({
+          id: input.apiKeyId,
+          revoked: (await account.revokeApiKey(input)).revoked,
+        }),
+      },
+      passkeys: {
+        list: async (page: { limit: number; cursor?: string }) => {
+          const result = await account.listPasskeys(page);
+          return {
+            passkeys: result.passkeys.map(passkeyView),
+            nextCursor: result.nextCursor ?? null,
+          };
+        },
+        rename: async (input: { passkeyId: string; name: string }) =>
+          passkeyView(required((await account.renamePasskey(input)).passkey)),
+        delete: async (input: { passkeyId: string }) => ({
+          id: input.passkeyId,
+          deleted: (await account.deletePasskey(input)).deleted,
         }),
       },
     },

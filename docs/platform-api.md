@@ -508,6 +508,16 @@ answers, and a Run without one gets `CONFLICT`.
   (`failed_precondition`, logical HTTP 409). An API key or a Run is no
   session, so with those `current` is false everywhere and any session of the
   user can be signed out.
+- `ChangePassword` checks the current password, stores the new one (8 to 128
+  characters) and signs out every login session but the one that authenticates
+  the call; for an API key or a Run that is every session. API keys keep
+  working. `PASSWORD_INCORRECT` and `PASSWORD_NOT_SET` are
+  `failed_precondition`, logical HTTP 409. Of two changes at once one is
+  refused with `CONFLICT`.
+- `ListApiKeys`, `CreateApiKey` and `RevokeApiKey` manage the user's API keys.
+  Only the answer of `CreateApiKey` holds the key. A key can revoke itself.
+- `ListPasskeys`, `RenamePasskey` and `DeletePasskey` manage the user's
+  passkeys. Adding one is a WebAuthn ceremony of Better Auth in a browser.
 - `GetHomepage` and `SetHomepage` read and replace the page the platform opens
   on: a built-in page, a dashboard, or an App (by id or slug) with an optional
   entry point. A target that is gone or has no page is refused with
