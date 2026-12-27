@@ -58,7 +58,8 @@ class ActionActivity : ComponentActivity() {
         var press: Actions.Press? = null
     }
 
-    private lateinit var press: Actions.Press
+    internal lateinit var press: Actions.Press
+        private set
     private lateinit var content: LinearLayout
     private var dialog: Dialog? = null
     private var closing: Job? = null

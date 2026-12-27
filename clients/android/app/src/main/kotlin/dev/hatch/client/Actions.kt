@@ -186,7 +186,10 @@ class Actions(private val app: HatchApplication, private val shell: Shell) : App
                             State.Ended(known?.first, known?.second, words(error), failed = true)
                         }
                     mutableState.value = state
-                    if (!watched && state is State.Ended) Toast.makeText(app, state.text, Toast.LENGTH_LONG).show()
+                    if (!watched && state is State.Ended) {
+                        val what = listOfNotNull(state.title, state.app).joinToString(" · ")
+                        Toast.makeText(app, listOf(what, state.text).filter { it.isNotEmpty() }.joinToString("\n"), Toast.LENGTH_LONG).show()
+                    }
                 }
             running[key] = job
             job.invokeOnCompletion { running -= key }

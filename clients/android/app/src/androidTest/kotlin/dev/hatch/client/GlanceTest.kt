@@ -16,6 +16,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.longbridge.nsh.NshView
+import dev.hatch.app.core.AppAction
 import dev.hatch.app.core.AppDescription
 import dev.hatch.app.core.AppRequest
 import dev.hatch.app.core.AppRequestOutcome
@@ -134,14 +135,15 @@ class GlanceTest {
     }
 
     /**
-     * An open App gets its taps as events in its own engine, under the grant
-     * it was opened with, and answers them; no other engine starts for it.
+     * An open App gets its taps and actions as events in its own engine, under
+     * the grant it was opened with, and answers them; no other engine starts
+     * for it.
      */
     @Test
-    fun anOpenAppRunsItsTapsItself() = withFixture("glance-open") { pkg ->
+    fun anOpenAppRunsItsTapsAndActionsItself() = withFixture("glance-open") { pkg ->
         val ready = CountDownLatch(1)
         val described =
-            AppDescription(APP, "glance-open", "Glance open", "native", pkg.build.toInt(), "d1", emptyMap(), false, false, NativeGrants.parse(listOf(mapOf("capability" to "widget"))))
+            AppDescription(APP, "glance-open", "Glance open", "native", pkg.build.toInt(), "d1", emptyMap(), false, false, NativeGrants.parse(listOf("widget", "actions").map { mapOf("capability" to it) }))
         val shell = (app.applicationContext as HatchApplication).shell
         val own = AtomicInteger()
         var runner: NativeAppRunner? = null
@@ -205,6 +207,9 @@ class GlanceTest {
                 assertFalse(runner!!.takesRequests("live-activity"), "it was opened without it")
                 assertEquals(GlanceActionResult.Ok, tap("water.add"))
                 assertEquals(GlanceActionDispatcher.ACTION_FAILED, (tap("water.fail") as GlanceActionResult.Failed).code)
+                val action = AppAction("log-water", "Log water").request(APP, mapOf("amount" to 2.5))
+                val done = runBlocking(Dispatchers.Main) { taps.run(ORIGIN, "nobody", action, System.currentTimeMillis()) }
+                assertEquals("log-water 2.5 launcher", (done as AppRequestOutcome.Answered).answer.fields["say"])
                 // Also while it is off screen.
                 scenario.moveToState(Lifecycle.State.CREATED)
                 assertEquals(GlanceActionResult.Ok, tap("water.add"))

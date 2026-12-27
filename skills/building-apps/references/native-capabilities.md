@@ -50,7 +50,7 @@ app: {
 - Hatch's native iOS app offers `background-task` and `media`; on
   iOS 17 and later also `widget` and `live-activity`, from iOS 17.2 `actions`,
   and on iOS 26 and later `alarm`. Its Android app offers `background-task`,
-  `media`, `widget`, `live-activity`, `alarm` and `fullscreen`
+  `media`, `widget`, `live-activity`, `alarm`, `actions` and `fullscreen`
   ([below](#full-screen)), and Hatch for Mac offers `menu-bar` and
   `fullscreen`. No shell offers any other capability yet. Declare one only
   when the user asks for it, and build the App so it works without it (below).
@@ -60,8 +60,8 @@ app: {
 - `media` plays sound and video: [Sound and video](media.md). Recording
   (`capture`) has no calls yet, so do not declare it.
 - `actions` goes with a list of them, `app.actions`: a deploy with that list
-  but without the capability is refused. Hatch for iPhone offers them:
-  [Actions in Siri and Shortcuts](app-actions.md).
+  but without the capability is refused. Hatch for iPhone and Android offer
+  them: [Actions in Siri, Shortcuts and behind the icon](app-actions.md).
 - `background-task` is for work that lives on the device: sending what was
   saved offline, or fetching ahead. The phone decides when it runs. Work that
   can run on the server belongs in an App task:

@@ -205,6 +205,23 @@ adb shell "run-as app.hatch.mobile.next.dev sh -c 'cat files/apps/*/accounts/*/a
 adb shell dumpsys alarm | grep -A3 ALARM_DUE
 ```
 
+## App actions
+
+What Apps offer behind the icon (`docs/app-actions.md`, "The Android client").
+
+| File                             | What it is                                                                  |
+| -------------------------------- | --------------------------------------------------------------------------- |
+| `AppActionLists` (`shell-core`)  | What each instance offers, kept per account; which of it the launcher shows |
+| `AppActionCenter` (`shell-core`) | Reads the lists; a run, from its questions to its answer                    |
+| `Actions.kt`                     | The shortcuts, theirs and an app of one App's own; a press on one           |
+| `ActionActivity.kt`              | The card over the home screen                                               |
+
+A run takes its turn among the taps (`GlanceTaps`). What the launcher has:
+
+```sh
+adb shell dumpsys shortcut | grep -A40 'Package: app.hatch.mobile.next.dev'
+```
+
 ## Sound and video
 
 What the Apps play (`docs/media.md`): one queue for the whole device.

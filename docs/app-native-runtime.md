@@ -669,7 +669,9 @@ generic feature; no App ever needs a shell build of its own.
   iOS 26 and later ([alarms.md](alarms.md#ios)); the native Android client offers
   `background-task`, `media` ([media.md](media.md#on-android)), `widget` and
   `live-activity` ([glance.md](glance.md#android)), `alarm`
-  ([alarms.md](alarms.md)) and `fullscreen` ([below](#full-screen)); Hatch for
+  ([alarms.md](alarms.md)), `actions`
+  ([app-actions.md](app-actions.md#the-android-client)) and `fullscreen`
+  ([below](#full-screen)); Hatch for
   Mac offers `menu-bar` ([glance.md](glance.md#the-macos-menu-bar)) and
   `fullscreen`; the other shells offer none yet.
   `hatch.native.supports` answers `capabilities` (offered and
