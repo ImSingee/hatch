@@ -365,6 +365,22 @@ describe('interactive Platform API contracts and authority', () => {
         .catch((error) => error as ConnectError);
       expect(sql).toBeInstanceOf(ConnectError);
       expect(String(sql)).not.toContain('private_fixture_value');
+      // What is wrong with a key or value, never the value.
+      const long = await api
+        .queryAppKv(
+          request({
+            action: 'set',
+            key: 'entry',
+            value: 'private_fixture_value'.repeat(4_000),
+          }),
+        )
+        .catch((error) => error as ConnectError);
+      expect(long).toMatchObject({
+        rawMessage: 'KV value too large (max 65536 bytes).',
+      });
+      await expect(
+        api.queryAppKv(request({ action: 'set', key: ' ', value: 'x' })),
+      ).rejects.toMatchObject({ rawMessage: 'KV key is required.' });
       // A structured operation says what is wrong; SQL's own text stays out.
       for (const [input, message] of [
         [{ action: 'inspect' }, 'Data Table is not available.'],
