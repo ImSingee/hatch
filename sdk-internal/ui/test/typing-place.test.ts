@@ -7,7 +7,8 @@ function field() {
   const typing = typingPlace();
   typing.bind({
     focus: () => did.push('focus'),
-    setSelection: (start, end) => did.push(`select ${start}-${end}`),
+    setSelection: (start: number, end: number) =>
+      did.push(`select ${start}-${end}`),
   });
   return { typing, did };
 }

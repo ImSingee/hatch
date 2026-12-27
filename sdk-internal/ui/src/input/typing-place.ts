@@ -1,14 +1,18 @@
-import type { InputRef } from 'nsh';
+/** What of an input's `ref` this uses. */
+type Typed = {
+  focus: () => void;
+  setSelection: (start: number, end: number) => void;
+};
 
 /** Where the user types in a field, for a button in it to give back: a press
  * on the button takes the keyboard from the field. */
 export function typingPlace() {
-  let input: Pick<InputRef, 'focus' | 'setSelection'> | undefined;
+  let input: Typed | undefined;
   let focus = false;
   let selection: { start: number; end: number } | undefined;
   let held: { start: number; end: number } | 'end' | undefined;
   return {
-    bind(ref: Pick<InputRef, 'focus' | 'setSelection'>) {
+    bind(ref: Typed) {
       input = ref;
     },
     focused() {
