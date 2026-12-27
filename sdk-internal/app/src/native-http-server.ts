@@ -27,9 +27,10 @@ export type DeviceServerOptions = {
   access?: DeviceServerAccess;
   /**
    * Goes on while the App is off screen, where the device can do that (a Mac
-   * as long as Hatch runs, not an iPhone): see `inBackground`. As Hatch starts
-   * again it starts the App too, without a window, for `resume`. Without it
-   * the server pauses there, and comes back with the App.
+   * as long as Hatch runs, an Android device until the user swipes Hatch away,
+   * not an iPhone): see `inBackground`. As Hatch starts again on a Mac it
+   * starts the App too, without a window, for `resume`. Without it the server
+   * pauses there, and comes back with the App.
    */
   background?: boolean;
   /**
@@ -398,8 +399,8 @@ async function begin(
 }
 
 /**
- * Check `native.supports('device-http')` first: a Mac, an iPhone and an iPad
- * offer it, Android and Windows not yet.
+ * Check `native.supports('device-http')` first: a Mac, an iPhone, an iPad and
+ * an Android device offer it, Windows not yet.
  */
 export const deviceServer = {
   /**
@@ -413,7 +414,10 @@ export const deviceServer = {
    * user said no: do not ask again until they act), `not_in_front` (the App is
    * not on screen, or they did not answer), `permission_denied` (`open` is
    * not declared or not granted), `too_many` (as many Apps as may go on in the
-   * background do) or `invalid_argument`. One that fails changes nothing.
+   * background do), `system_denied` (Android's settings do not let Hatch reach
+   * the local network) or `invalid_argument`. One that fails leaves the server
+   * as it was, unless no port can be had: that ends it (`failed`). What the
+   * user allowed before it failed stays allowed.
    */
   start(
     next: DeviceRequestHandler,

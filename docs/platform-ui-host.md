@@ -2022,9 +2022,9 @@ and be able to end it, so the UI marks them in the list of Apps and offers
   nothing to allow then.
 - The application of one App has no list of Apps, so its host does not list
   `servers` and refuses the call. On a Mac, where it has no way to "App
-  permissions" yet, it offers the App no server either; on iOS it does.
+  permissions" yet, it offers the App no server either; on iOS and Android it does.
 - The iOS host has no server that goes on off screen, so its event only ever
-  lists the App on screen.
+  lists the App on screen. The Android host has, and starts none again.
 
 #### The instance picker
 
@@ -3121,9 +3121,8 @@ Not in this slice:
   it but pages, commands, `standalone`, `menuBar`, `servers`, `covered` and `chat.text`, the iOS host (`clients/ios`) serves it all but camera
   capture, the Android host (`clients/android`) all but camera capture
   and push so far (neither has `chat.text`, which only a browser page's host needs, nor lists `commands`, but for the phone app of one
-  App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`,
-  and the Android host lets no App have a server, `servers`; the iOS
-  host shows no App full screen yet, and has no `actions`, as Shortcuts has them), and the desktop host (`clients/desktop`) the
+  App, nor makes applications of one App, `standalone`, nor has a menu bar, `menuBar`;
+  the iOS host shows no App full screen yet, and has no `actions`, as Shortcuts has them), and the desktop host (`clients/desktop`) the
   picker, sign-in, the instance's package, announcements, App sessions,
   widgets, links, downloads, notifications, pages of the instance,
   the menu and, on macOS, applications of one App, the menu bar, an App in

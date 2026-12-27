@@ -1029,7 +1029,7 @@ is not running, or reloads it. An App already running keeps the grant it
 started with until then.
 
 `device-http` is the exception: Hatch for Mac follows a change as it hears of
-it, and the iOS app within a minute while the App's server is on, or else when
+it, and the iOS and Android apps within a minute while the App's server is on, or else when
 Hatch is opened there next. A device that follows a revoke stops the App's
 server and deletes the user's consent and the server's key, so links given away
 there before do not work again, also after a new grant. A grant without `access=open` stops a
@@ -1038,10 +1038,11 @@ device cannot follow:
 
 - One that cannot read the new grant from the instance asks again, and lets
   nobody in after two minutes without an answer. Until then the server goes on.
-- A Mac that is offline follows when it is back, an iPhone or iPad whose server
-  is off when Hatch is opened there next, unless the capability is granted again
-  by then: it never hears of the revoke, and the links given away there go on
-  working. For a link that leaked, have the App call `renewLink` on that device.
+- A Mac that is offline follows when it is back, a phone or tablet whose server
+  is off when Hatch is opened there next, and an Android device that sleeps with
+  its server on when it wakes or a request comes, unless the capability is
+  granted again by then: it never hears of the revoke, and the links given away
+  there go on working. For a link that leaked, have the App call `renewLink` on that device.
 - One whose disk refuses to delete the key stops the server too, but has the
   consent and the key again if Hatch restarts before a write works.
 
