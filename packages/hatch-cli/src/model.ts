@@ -68,6 +68,7 @@ export type ModelCommand =
       id: string;
       modelId?: string;
       name?: string;
+      modelKind?: Kind;
       /** An empty string clears it. */
       description?: string;
       resetFields?: ResetField[];
@@ -98,6 +99,21 @@ function kindFlag(flags: Flags): Kind | undefined {
   if (value !== undefined && !KINDS.includes(value as Kind))
     throw invalid('--kind must be chat or image.');
   return value as Kind | undefined;
+}
+
+/** Rejects what an image model has none of: to become one clears every chat
+ * setting, so a reset beside it says nothing either. */
+function rejectChatFlags(kind: Kind | undefined, flags: Flags): void {
+  if (kind !== 'image') return;
+  const given = [
+    ...Object.keys(CHAT_SPEC_OPTIONS),
+    'reset',
+    'reset-all',
+  ].filter((name) => flags[name] !== undefined);
+  if (given.length)
+    throw invalid(
+      `Image models have no chat metadata; drop ${given.map((name) => `--${name}`).join(', ')}.`,
+    );
 }
 
 /** A trimmed text flag of at most `max` code points; rejects a blank one. */
@@ -376,13 +392,7 @@ export function parseModelCommand(
     if (!providerId || !fields.modelId)
       throw invalid('Supply both --provider <id> and --model-id <model-id>.');
     const modelKind = kindFlag(flags);
-    const chatFlags = Object.keys(CHAT_SPEC_OPTIONS).filter(
-      (name) => flags[name] !== undefined,
-    );
-    if (modelKind === 'image' && chatFlags.length)
-      throw invalid(
-        `Image models have no chat metadata; drop ${chatFlags.map((name) => `--${name}`).join(', ')}.`,
-      );
+    rejectChatFlags(modelKind, flags);
     return {
       command: {
         kind: 'add',
@@ -397,6 +407,7 @@ export function parseModelCommand(
   if (operation === 'update') {
     const { flags, positionals } = parseCommandArgs(args, offset, 2, {
       ...FIELD_OPTIONS,
+      kind: { type: 'string' },
       'clear-description': { type: 'boolean' },
       reset: { type: 'string', multiple: true },
       'reset-all': { type: 'boolean' },
@@ -410,12 +421,15 @@ export function parseModelCommand(
         'Supply at most one of --description and --clear-description.',
       );
     const reset = resetFields(flags, fields);
+    const modelKind = kindFlag(flags);
+    rejectChatFlags(modelKind, flags);
     const enabled = switchFlag(flags, 'enable', 'disable');
     const command = {
       kind: 'update' as const,
       id,
       ...fields,
       ...(flags['clear-description'] ? { description: '' } : {}),
+      ...(modelKind ? { modelKind } : {}),
       ...(reset === undefined ? {} : { resetFields: reset }),
       ...(enabled === undefined ? {} : { enabled }),
     };
@@ -495,8 +509,8 @@ export async function runModel(
       break;
     }
     case 'update': {
-      const { kind: _command, ...fields } = command;
-      result = await client.models.update(fields);
+      const { kind: _command, modelKind, ...fields } = command;
+      result = await client.models.update({ ...fields, kind: modelKind });
       break;
     }
     case 'remove':

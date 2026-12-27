@@ -115,6 +115,10 @@ describe('model command arguments', () => {
       ['model', 'update', 'm1', '--reset', 'reasoning', '--reset-all'],
       ['model', 'update', 'm1', '--reset', 'max-tokens', '--max-tokens', '5'],
       ['model', 'update', 'm1', '--reset-all', '--no-reasoning'],
+      ['model', 'update', 'm1', '--kind', 'video'],
+      ['model', 'update', 'm1', '--kind', 'image', '--max-tokens', '5'],
+      ['model', 'update', 'm1', '--kind', 'image', '--no-reasoning'],
+      ['model', 'update', 'm1', '--kind', 'image', '--reset-all'],
       [
         'model',
         'update',
@@ -239,6 +243,25 @@ describe('model command arguments', () => {
       maxTokens: 8192,
       noCatalog: true,
       resetFields: ['reasoning'],
+    });
+    expect(
+      command(
+        'model',
+        'update',
+        'm1',
+        '--kind',
+        'image',
+        '--model-id',
+        'gpt-image-2',
+        '--description',
+        'Icons',
+      ),
+    ).toEqual({
+      kind: 'update',
+      id: 'm1',
+      modelKind: 'image',
+      modelId: 'gpt-image-2',
+      description: 'Icons',
     });
     expect(command('model', 'disable', 'm1')).toEqual({
       kind: 'update',

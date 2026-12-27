@@ -46,6 +46,16 @@ export function errorText(error: unknown): string {
       return t('error.themeActive');
     case 'theme_used_by_app':
       return t('error.themeUsedByApp');
+    case 'provider_model_exists':
+      return t('error.providerModelExists');
+    case 'provider_has_image_models':
+      return t('error.providerHasImageModels');
+    case 'provider_needs_chat_model':
+      return t('error.providerNeedsChatModel');
+    case 'provider_unreachable':
+      return t('error.providerUnreachable');
+    case 'provider_list_refused':
+      return t('error.providerListRefused');
     case 'link_not_opened':
       return t('error.linkNotOpened');
     case 'download_not_started':

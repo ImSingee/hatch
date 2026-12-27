@@ -4,8 +4,9 @@
  * rows, the version list, the content catalog's helpers (`cardHead`,
  * `answeredCardHead`, `notificationHeadline`), the reply form's answers and
  * the card markup a detail shows, the `hatch:` link grammar, the rules of a
- * dashboard's layout and what a login session's `User-Agent` names. The UI ships only `app/`, so the files
- * are copied rather than imported, as `@hatch/ui` copies the compiler; the
+ * dashboard's layout, what a login session's `User-Agent` names and what a
+ * chat model's blank limits come to. The UI ships only `app/`, so the files are
+ * copied rather than imported, as `@hatch/ui` copies the compiler; the
  * sync test (`test/shared.test.ts`) fails when one was not copied again.
  *
  *   pnpm platform-ui:generate
@@ -26,6 +27,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const SHARED_FILES: Readonly<Record<string, string>> = {
   'dashboard-layout': 'dashboard-layout.gen',
   'deep-link': 'deep-link.gen',
+  'model-limits': 'model-limits.gen',
   'notification-content': 'content.gen',
   'notification-content-text': 'text.gen',
   'notification-reply': 'reply.gen',

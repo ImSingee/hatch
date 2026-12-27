@@ -767,6 +767,13 @@ sets the provider order (the listed providers first, the rest after them in
 their old order) and prints every provider id in the new order; the model
 picker and the first-model fallback for new chats follow it.
 
+Errors with codes of their own: `PROVIDER_MODEL_EXISTS` (6), the provider
+already has that model; `PROVIDER_HAS_IMAGE_MODELS` (6), `--api-type` names one
+that cannot generate images while the provider has image models;
+`PROVIDER_NEEDS_CHAT_MODEL` (6), `provider test` without an enabled chat model;
+`PROVIDER_UNREACHABLE` and `PROVIDER_LIST_REFUSED` (2), `provider fetch-models`
+got no answer, or a refusal with the provider's reason in the message.
+
 `model list` prints every model with `catalogRef`, `inCatalog` (false when the
 catalog dropped the entry) and, for chat models, `chat`: `reasoning`,
 `thinkingLevels`, `defaultThinkingLevel`, `contextWindow`, `maxTokens`, the
@@ -779,7 +786,8 @@ or `--no-catalog` says otherwise; `--context-window`, `--max-tokens` and
 on Anthropic Messages and OpenAI Responses models. Matched catalog models with
 `nativeWebSearch` enabled use provider search by default; if a gateway does not
 support it, use `hatch model update <model-id> --no-native-web-search`.
-`model update` keeps omitted fields; `--reset` (comma-separated or repeated:
+`model update` keeps omitted fields; `--kind chat|image` moves the model like
+`model set-kind`, together with the other changes; `--reset` (comma-separated or repeated:
 `reasoning`, `context-window`, `max-tokens`, `native-web-search`) clears overrides
 so the catalog applies again and `--reset-all` clears all four. `model enable` / `disable`
 toggle whether a model is offered; `model remove --yes` deletes one.

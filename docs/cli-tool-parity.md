@@ -548,7 +548,7 @@ so it has no command. Web operation to command:
 | Add model (catalog search, metadata)               | model add, model catalog list             | CreateModel, ListCatalogModels                          |
 | Edit model, metadata overrides, reset to catalog   | model update (--reset / --reset-all)      | UpdateModel                                             |
 | Model enable switch                                | model enable / disable                    | UpdateModel (enabled)                                   |
-| Model Category field                               | model set-kind                            | SetModelKind                                            |
+| Model Category field                               | model set-kind, model update --kind       | SetModelKind, UpdateModel (kind)                        |
 | Delete model                                       | model remove --yes                        | DeleteModel                                             |
 | Drag providers into order                          | provider reorder                          | ReorderProviders                                        |
 | Drag a provider's models into order                | model reorder --provider                  | ReorderModels                                           |

@@ -13,6 +13,7 @@ import {
   errorCodeOf,
   throwIfAborted,
 } from './errors';
+import type { ProviderRefusal } from './errors';
 import {
   readAccountUser,
   readAppTheme,
@@ -232,15 +233,22 @@ function pathId(id: string): string {
   return id;
 }
 
+type PublicError = {
+  code?: string;
+  widgets?: string[];
+  refusal?: ProviderRefusal;
+};
+
 /** What the platform says of its own in a Connect error, in the `debug` of
  * its details: its code, where that says more than Connect's
- * (`PublicError`), and the widgets a dashboard was refused for. */
-function publicErrorOf(body: unknown): { code?: string; widgets?: string[] } {
-  const said: { code?: string; widgets?: string[] } = {};
+ * (`PublicError`), the widgets a dashboard was refused for and what an AI
+ * provider answered. */
+function publicErrorOf(body: unknown): PublicError {
+  const said: PublicError = {};
   if (!record(body) || !Array.isArray(body.details)) return said;
   for (const detail of body.details) {
     if (!record(detail) || !record(detail.debug)) continue;
-    const { code, widgetIds } = detail.debug;
+    const { code, details, status, widgetIds } = detail.debug;
     if (detail.type === 'hatch.platform.v1.PublicError') {
       if (typeof code === 'string') said.code = code;
     } else if (
@@ -248,6 +256,11 @@ function publicErrorOf(body: unknown): { code?: string; widgets?: string[] } {
       Array.isArray(widgetIds)
     )
       said.widgets = widgetIds.filter((id) => typeof id === 'string');
+    else if (detail.type === 'hatch.platform.v1.ProviderListRefused')
+      said.refusal = {
+        status: typeof status === 'number' ? status : 0,
+        details: typeof details === 'string' ? details : '',
+      };
   }
   return said;
 }
@@ -409,6 +422,7 @@ export class Instance {
         message,
         response.status,
         said.widgets,
+        said.refusal,
       );
     }
     return body;

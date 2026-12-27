@@ -1,0 +1,291 @@
+/**
+ * Finds a model in the catalog, and, once asked, in a provider's own list. An
+ * id that neither has can be added as it is typed. What was picked is shown by
+ * whoever asked, not here.
+ */
+import { cleanup, effect, untracked } from 'nsh';
+import { t } from 'nsh/i18n';
+import {
+  Button,
+  IconPlus,
+  IconRefresh,
+  IconSearch,
+  If,
+  List,
+  ListItem,
+  Row,
+  Stack,
+  Text,
+  TextField,
+  signal,
+} from '@hatch/ui';
+import { isCancelled } from '../core/errors';
+import { MAX_MODEL_ID } from '../core/providers';
+import type { ModelChoice, ProviderRequests } from '../core/providers';
+import { errorText } from './context';
+import { providerErrorText, tokensText } from './provider-parts';
+
+const SHOWN = 50;
+const TYPING_MS = 150;
+
+const customModel = (modelId: string): ModelChoice => ({
+  modelId,
+  name: modelId,
+  kind: 'chat',
+  catalogRef: null,
+  limits: {},
+});
+
+/** The id and the size of a model, under its name. */
+export const choiceLine = (choice: ModelChoice): string =>
+  [
+    choice.modelId !== choice.name && choice.modelId,
+    choice.kind === 'image' && t('providers.model.image'),
+    choice.limits.contextWindow && tokensText(choice.limits.contextWindow),
+  ]
+    .filter((part) => part)
+    .join(' · ');
+
+export function ModelSearch(props: {
+  requests: ProviderRequests;
+  /** Only this provider's part of the catalog; `null`: all of it. */
+  scope: string | null;
+  /** The provider to fetch the list of: one that is there and has a key. */
+  fetchFrom?: string;
+  /** Ids that are there already. */
+  exclude?: ReadonlySet<string>;
+  /** Only what the catalog has. */
+  catalogOnly?: boolean;
+  /** Lists nothing before something is typed. */
+  quiet?: boolean;
+  autoFocus?: boolean;
+  description?: string;
+  onPick: (choice: ModelChoice) => void;
+}) {
+  const query = signal('');
+  const found = signal<{ models: ModelChoice[]; total: number } | null>(null);
+  const failed = signal<unknown>(null);
+  const searching = signal(false);
+  const again = signal(0);
+  const typed = () => query().trim();
+  const asleep = () => props.quiet === true && typed() === '';
+  effect(() => {
+    again();
+    const text = typed();
+    const { scope } = props;
+    if (asleep()) {
+      found.set(null);
+      failed.set(null);
+      searching.set(false);
+      return;
+    }
+    const controller = new AbortController();
+    searching.set(true);
+    const timer = setTimeout(
+      () =>
+        void props.requests
+          .searchCatalog(scope, text, SHOWN, controller.signal)
+          .then(
+            (answer) => {
+              if (controller.signal.aborted) return;
+              found.set(answer);
+              failed.set(null);
+              searching.set(false);
+            },
+            (error: unknown) => {
+              if (controller.signal.aborted || isCancelled(error)) return;
+              failed.set(error);
+              searching.set(false);
+            },
+          ),
+      text ? TYPING_MS : 0,
+    );
+    cleanup(() => {
+      clearTimeout(timer);
+      controller.abort();
+    });
+  });
+
+  const fetched = signal<ModelChoice[] | null>(null);
+  const fetching = signal(false);
+  const fetchFailed = signal<unknown>(null);
+  const left = new AbortController();
+  cleanup(() => left.abort());
+  const fetchList = async (provider: string) => {
+    if (untracked(fetching)) return;
+    fetching.set(true);
+    fetchFailed.set(null);
+    try {
+      fetched.set(await props.requests.remoteModels(provider, left.signal));
+    } catch (error) {
+      if (!isCancelled(error)) fetchFailed.set(error);
+    } finally {
+      fetching.set(false);
+    }
+  };
+
+  const choices = (): ModelChoice[] => {
+    if (asleep()) return [];
+    const words = typed().toLowerCase().split(/\s+/);
+    const seen = new Set(props.exclude);
+    const fromProvider = (fetched() ?? []).filter((choice) => {
+      const said = `${choice.modelId} ${choice.name}`.toLowerCase();
+      return words.every((word) => said.includes(word));
+    });
+    // What the provider has goes first, with what the catalog says of it.
+    const known = found()?.models ?? [];
+    const listed = fromProvider.map(
+      (choice) => known.find((one) => one.modelId === choice.modelId) ?? choice,
+    );
+    return [...listed, ...known].filter((choice) => {
+      // Another provider's entry of the same id is still another entry.
+      const key = props.catalogOnly
+        ? (choice.catalogRef ?? '')
+        : choice.modelId;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  };
+  /** The id typed, when nothing there is called that. */
+  const custom = () => {
+    const id = typed();
+    return id &&
+      !props.catalogOnly &&
+      !props.exclude?.has(id) &&
+      !choices().some((choice) => choice.modelId === id)
+      ? id
+      : null;
+  };
+  const pick = (choice: ModelChoice) => {
+    query.set('');
+    props.onPick(choice);
+  };
+  const submit = () => {
+    const id = untracked(typed);
+    const named = untracked(choices).find((choice) => choice.modelId === id);
+    const own = untracked(custom);
+    if (named) pick(named);
+    else if (own) pick(customModel(own));
+  };
+  const countLine = () => {
+    const now = found();
+    return now && !searching()
+      ? t('providers.search.count', {
+          shown: now.models.length,
+          total: now.total,
+        })
+      : t('providers.search.searching');
+  };
+
+  return (
+    <Stack gap="sm" align="stretch">
+      <TextField
+        // oxlint-disable-next-line jsx-a11y/no-autofocus -- opened to type here
+        autoFocus={props.autoFocus}
+        label={t('providers.search.label')}
+        description={props.description}
+        placeholder={
+          props.catalogOnly
+            ? t('providers.search.catalogPlaceholder')
+            : t('providers.search.placeholder')
+        }
+        kind="code"
+        icon={IconSearch}
+        maxLength={MAX_MODEL_ID}
+        value={query()}
+        onChange={query.set}
+        onSubmit={submit}
+      />
+      <If when={!asleep() || props.fetchFrom !== undefined}>
+        <Row gap="sm" justify="between" wrap>
+          <If when={!asleep() && !failed()}>
+            <Text size="sm" tone="muted">
+              {countLine()}
+            </Text>
+          </If>
+          <If when={props.fetchFrom}>
+            {(provider) => (
+              <Button
+                size="sm"
+                icon={IconRefresh}
+                label={t('providers.search.fetch')}
+                loading={fetching()}
+                onPress={() => void fetchList(provider())}
+              />
+            )}
+          </If>
+        </Row>
+      </If>
+      <If when={fetched()}>
+        {(models) => (
+          <Text size="sm" tone="muted">
+            {models().length === 1
+              ? t('providers.search.fetched.one')
+              : t('providers.search.fetched.other', { count: models().length })}
+          </Text>
+        )}
+      </If>
+      <If when={fetchFailed()}>
+        {(error) => (
+          <Text size="sm" tone="danger">
+            {`${t('providers.search.fetchFailed')}. ${providerErrorText(error())}`}
+          </Text>
+        )}
+      </If>
+      <If when={!asleep() && failed()}>
+        {(error) => (
+          <Row gap="sm" justify="between" wrap>
+            <Text size="sm" tone="danger">
+              {`${t('providers.search.failed')}. ${errorText(error())}`}
+            </Text>
+            <Button
+              size="sm"
+              label={t('app.retry')}
+              onPress={() => again.set(untracked(again) + 1)}
+            />
+          </Row>
+        )}
+      </If>
+      <If when={custom()}>
+        {(id) => (
+          <Button
+            icon={IconPlus}
+            label={t('providers.search.addCustom', { id: id() })}
+            onPress={() => pick(customModel(id()))}
+          />
+        )}
+      </If>
+      <If when={choices().length > 0}>
+        <List
+          items={choices()}
+          getKey={(choice) => choice.catalogRef ?? `own:${choice.modelId}`}
+          renderItem={(choice) => (
+            <ListItem
+              title={choice().name}
+              description={choiceLine(choice())}
+              wrap
+              chevron={false}
+              onPress={() => pick(choice())}
+            />
+          )}
+        />
+      </If>
+      <If
+        when={
+          !asleep() &&
+          !searching() &&
+          !failed() &&
+          choices().length === 0 &&
+          !custom()
+        }
+      >
+        <Text size="sm" tone="muted">
+          {props.catalogOnly
+            ? t('providers.search.catalogEmpty')
+            : t('providers.search.empty')}
+        </Text>
+      </If>
+    </Stack>
+  );
+}

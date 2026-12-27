@@ -2,6 +2,7 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { create } from '@bufbuild/protobuf';
 import { PublicErrorSchema } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/error_pb';
 import { DashboardWidgetsUnavailableSchema } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/dashboard_pb';
+import { ProviderListRefusedSchema } from '../../../packages/hatch-platform-api/gen/hatch/platform/v1/provider_pb';
 import { DashboardWidgetsUnavailableError } from '~server/dashboard-errors';
 import { AppError } from '~server/errors';
 import { RunTokenError } from '~server/agent-runner/run-auth';
@@ -192,6 +193,31 @@ const definitions = {
     409,
     'The Live Activity has ended.',
   ],
+  PROVIDER_MODEL_EXISTS: [
+    Code.Aborted,
+    409,
+    'The provider already has this model.',
+  ],
+  PROVIDER_HAS_IMAGE_MODELS: [
+    Code.Aborted,
+    409,
+    'This API type cannot generate images. Remove the provider’s image models first.',
+  ],
+  PROVIDER_NEEDS_CHAT_MODEL: [
+    Code.Aborted,
+    409,
+    'Add a chat model to this provider first.',
+  ],
+  PROVIDER_UNREACHABLE: [
+    Code.InvalidArgument,
+    400,
+    'The provider could not be reached.',
+  ],
+  PROVIDER_LIST_REFUSED: [
+    Code.InvalidArgument,
+    400,
+    'The provider refused to list its models.',
+  ],
   GATEWAY_TIMEOUT: [
     Code.DeadlineExceeded,
     504,
@@ -224,6 +250,11 @@ const DOMAIN_CODES = {
   'account.INVALID_PASSWORD': 'PASSWORD_INCORRECT',
   'account.CREDENTIAL_ACCOUNT_NOT_FOUND': 'PASSWORD_NOT_SET',
   'tailscale.unavailable': 'TAILSCALE_UNAVAILABLE',
+  'providers.duplicateModel': 'PROVIDER_MODEL_EXISTS',
+  'providers.apiTypeDropsImageModels': 'PROVIDER_HAS_IMAGE_MODELS',
+  'providers.noChatModel': 'PROVIDER_NEEDS_CHAT_MODEL',
+  'providers.unreachable': 'PROVIDER_UNREACHABLE',
+  'providers.remoteListRefused': 'PROVIDER_LIST_REFUSED',
   theme_name_taken: 'THEME_NAME_TAKEN',
   theme_library_full: 'THEME_LIBRARY_FULL',
   theme_active: 'THEME_ACTIVE',
@@ -283,6 +314,23 @@ export function publicError(
       }),
     });
     return named;
+  }
+  if (
+    error instanceof AppError &&
+    error.code === 'providers.remoteListRefused' &&
+    !redactDomain
+  ) {
+    const refused = publicApiError('PROVIDER_LIST_REFUSED', error.message);
+    const details = String(error.params?.details ?? '');
+    refused.details.push({
+      desc: ProviderListRefusedSchema,
+      value: create(ProviderListRefusedSchema, {
+        status: Number(error.params?.status ?? 0),
+        // `-` is what the Web UI shows for none.
+        details: details === '-' ? '' : details,
+      }),
+    });
+    return refused;
   }
   // Domain errors with a stable code of their own keep it, as the Web UI
   // sees it, instead of collapsing into their HTTP status.
