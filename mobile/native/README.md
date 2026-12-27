@@ -35,8 +35,9 @@ React Native or Expo in here: the Expo app reaches it through the thin module
 - A 96 MB heap and exactly the grant `{ "host": [the nine hatch.* calls] }`.
   The grant is always set: without one NSH lets a package do whatever it
   declares (the engine tests show both).
-- `host.params`: `platform`, `route` and `packageBuild` (the package header's
-  build; NSH's `appInfo().build` is the bundle's compiled-in 1).
+- `host.params`: `platform`, `route`, `packageBuild` (the package header's
+  build; NSH's `appInfo().build` is the bundle's compiled-in 1) and `theme`, the
+  theme the App's first frame draws in, when the app has read one.
 - A bridge that checks every argument and builds every request from the App's
   own scope: `/api/app/<its id>/rpc/...` and `/data/...`, data calls with the
   live deployment in `x-hatch-data-deployment`.
