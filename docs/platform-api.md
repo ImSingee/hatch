@@ -332,9 +332,11 @@ codes of their own: `PROVIDER_MODEL_EXISTS` (the provider has the model
 already), `PROVIDER_HAS_IMAGE_MODELS` (the new API type cannot generate images)
 and `PROVIDER_NEEDS_CHAT_MODEL` (`TestProvider` without an enabled chat model)
 are `aborted`, logical HTTP 409. `ListRemoteModels` fails with
-`PROVIDER_UNREACHABLE` or `PROVIDER_LIST_REFUSED` (`invalid_argument`, 400); a
-`ProviderListRefused` detail beside the latter holds the HTTP status and the
-provider's own words, without the key.
+`PROVIDER_UNREACHABLE`, `PROVIDER_LIST_REFUSED` or `PROVIDER_LIST_UNUSABLE` (it
+answered, though not with a model list, as at a wrong base URL), all
+`invalid_argument`, 400. A `ProviderListRefused` detail beside
+`PROVIDER_LIST_REFUSED` holds the HTTP status and the provider's own words,
+without the key.
 
 ### Dashboard layouts
 

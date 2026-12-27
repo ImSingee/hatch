@@ -55,6 +55,8 @@ export type UiErrorCode =
   | 'provider_unreachable'
   /** The AI provider refused to list its models (`refusal`). */
   | 'provider_list_refused'
+  /** It answered, though not with a list of models. */
+  | 'provider_list_unusable'
   /** No app on the device opened a link. */
   | 'link_not_opened'
   | 'download_not_started'
@@ -131,6 +133,8 @@ export function errorCodeOf(
       return 'provider_unreachable';
     case 'PROVIDER_LIST_REFUSED':
       return 'provider_list_refused';
+    case 'PROVIDER_LIST_UNUSABLE':
+      return 'provider_list_unusable';
   }
   switch (connectCode) {
     case 'agent.modelUnavailable':

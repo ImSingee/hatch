@@ -449,7 +449,8 @@
     "providerHasImageModels": "This API type cannot make pictures. Remove the provider's image models first.",
     "providerNeedsChatModel": "A test needs a chat model that is on.",
     "providerUnreachable": "The provider did not answer. Check its base URL.",
-    "providerListRefused": "The provider refused to list its models. Check the API key and the base URL."
+    "providerListRefused": "The provider refused to list its models. Check the API key and the base URL.",
+    "providerListUnusable": "The provider did not answer with a list of models. Check its base URL."
   },
   "apps": {
     "title": "Apps",
@@ -1428,7 +1429,7 @@
     "off": "Off",
     "noApiKey": "No API key",
     "testing": "Testing…",
-    "enable": "Turn on %{name}",
+    "use": "Use %{name}",
     "menu": "Actions for %{name}",
     "edit": "Edit provider",
     "test": "Test connection",
@@ -1483,13 +1484,15 @@
       "models": "Models",
       "modelsHint": "Search the catalog, or type any model ID and press Enter.",
       "modelsFull": "A provider starts with %{max} models at most. Add more once it is there.",
-      "advanced": "Advanced"
+      "advancedShow": "Show advanced settings",
+      "advancedHide": "Hide advanced settings"
     },
     "search": {
       "label": "Search models",
       "placeholder": "Search models or type a model ID",
       "catalogPlaceholder": "Search the catalog",
       "count": "%{shown} of %{total} models in the catalog",
+      "more": "The first %{shown} of %{total} that match. Type more to narrow them down.",
       "searching": "Searching…",
       "failed": "Could not search the catalog",
       "fetch": "Fetch from provider",

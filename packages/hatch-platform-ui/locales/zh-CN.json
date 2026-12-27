@@ -449,7 +449,8 @@
     "providerHasImageModels": "这种 API 类型不能生成图片。请先移除服务商的图像模型。",
     "providerNeedsChatModel": "测试需要一个已启用的对话模型。",
     "providerUnreachable": "服务商没有响应，请检查基础 URL。",
-    "providerListRefused": "服务商拒绝列出模型，请检查 API Key 和基础 URL。"
+    "providerListRefused": "服务商拒绝列出模型，请检查 API Key 和基础 URL。",
+    "providerListUnusable": "服务商返回的不是模型列表，请检查基础 URL。"
   },
   "apps": {
     "title": "App",
@@ -1428,7 +1429,7 @@
     "off": "已关闭",
     "noApiKey": "缺少 API Key",
     "testing": "正在测试…",
-    "enable": "启用 %{name}",
+    "use": "使用 %{name}",
     "menu": "%{name} 的操作",
     "edit": "编辑服务商",
     "test": "测试连接",
@@ -1483,13 +1484,15 @@
       "models": "模型",
       "modelsHint": "搜索目录，或输入任意模型 ID 后按回车。",
       "modelsFull": "新服务商最多先添加 %{max} 个模型，其余的可在创建后添加。",
-      "advanced": "高级"
+      "advancedShow": "显示高级设置",
+      "advancedHide": "收起高级设置"
     },
     "search": {
       "label": "搜索模型",
       "placeholder": "搜索模型或输入模型 ID",
       "catalogPlaceholder": "搜索目录",
       "count": "目录中共 %{total} 个模型，显示 %{shown} 个",
+      "more": "共有 %{total} 个匹配，显示前 %{shown} 个。多输入几个字可以缩小范围。",
       "searching": "正在搜索…",
       "failed": "无法搜索目录",
       "fetch": "从服务商获取",

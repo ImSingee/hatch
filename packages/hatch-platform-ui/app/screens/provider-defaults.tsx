@@ -13,9 +13,13 @@ import { errorText, isCancelled } from './context';
 import { ReadPart } from './ReadPart';
 import type { Read } from './read';
 
+/** Two providers can have a model of the same name. */
+const nameOf = (model: DefaultModel) =>
+  [model.name, model.providerName].filter((part) => part).join(' · ');
+
 const option = (model: DefaultModel, disabled = false) => ({
   value: model.id,
-  label: model.name,
+  label: nameOf(model),
   group: model.providerName,
   disabled,
 });
@@ -63,7 +67,7 @@ export function DefaultModels(props: {
       const { chosen, model, options } = now();
       const first = chosen ? options[0] : model;
       return first
-        ? t('providers.defaults.first', { model: first.name })
+        ? t('providers.defaults.first', { model: nameOf(first) })
         : t('providers.defaults.none');
     };
     return (

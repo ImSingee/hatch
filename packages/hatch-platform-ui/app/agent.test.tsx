@@ -4977,8 +4977,63 @@ test('leads to the providers while the instance has no model, and starts a chat 
   await app.waitFor('text:Connect an AI provider to start');
   expect(app.shows('label:Message')).toBe(false);
   await app.press('label:Open Settings');
-  await app.press('label:Turn on Router');
+  await app.press('label:Use Router');
   await app.waitUntil(() => enabled);
+  await app.press('label:Agent');
+  await app.waitFor('label:Message');
+  expect(app.shows('text:Connect an AI provider to start')).toBe(false);
+});
+
+test('starts a chat once a page of the web gave the instance a model', async () => {
+  let catalog: object = { providers: [] };
+  const server = makesChats([], {
+    'POST /api/rpc/hatch.platform.v1.AgentService/GetModelCatalog': () => ({
+      body: catalog,
+    }),
+    'POST /api/rpc/hatch.platform.v1.AppService/GetApp': () => ({
+      body: { resource: { id: 'a1', slug: 'garden', name: 'Garden' } },
+    }),
+  });
+  const { handlers, params } = host();
+  // The clock stands still, so no later read of the models helps.
+  const app = await open('./main.tsx', {
+    ...desktop,
+    host: {
+      handlers: {
+        ...handlers,
+        'hatch.host.hello': {
+          contract: { min: 1, max: 1 },
+          host: { name: 'Test host', version: '1.7.0', platform: 'macos' },
+          capabilities: [
+            'url.open',
+            'links',
+            'apps.open',
+            'apps.close',
+            'apps.attach',
+            'pages',
+          ],
+        },
+        'hatch.host.apps.open': { sessionId: 's1', presentation: 'embedded' },
+        'hatch.host.apps.attach': { attached: true },
+        'hatch.host.apps.close': {},
+      },
+      params,
+    },
+    network: server.network,
+    clock: {},
+  });
+  await app.waitFor('text:Connect an AI provider to start');
+  // An App's page of the web leads to the web's page of the providers.
+  await app.host.send('hatch.host.link.open', { path: '/app/garden/manage' });
+  await app.press('text:Manage on the web');
+  await app.waitUntil(() =>
+    app.host.calls().some((call) => call.name === 'hatch.host.apps.attach'),
+  );
+  catalog = {
+    providers: [{ id: 'p1', models: [{ modelId: 'm1' }] }],
+    defaultModel: { providerId: 'p1', modelId: 'm1' },
+  };
+  await app.press('label:Back');
   await app.press('label:Agent');
   await app.waitFor('label:Message');
   expect(app.shows('text:Connect an AI provider to start')).toBe(false);

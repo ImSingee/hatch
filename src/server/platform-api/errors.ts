@@ -218,6 +218,11 @@ const definitions = {
     400,
     'The provider refused to list its models.',
   ],
+  PROVIDER_LIST_UNUSABLE: [
+    Code.InvalidArgument,
+    400,
+    'The provider did not answer with a model list. Check its base URL.',
+  ],
   GATEWAY_TIMEOUT: [
     Code.DeadlineExceeded,
     504,
@@ -255,6 +260,9 @@ const DOMAIN_CODES = {
   'providers.noChatModel': 'PROVIDER_NEEDS_CHAT_MODEL',
   'providers.unreachable': 'PROVIDER_UNREACHABLE',
   'providers.remoteListRefused': 'PROVIDER_LIST_REFUSED',
+  'providers.remoteListNotJson': 'PROVIDER_LIST_UNUSABLE',
+  'providers.remoteListNoData': 'PROVIDER_LIST_UNUSABLE',
+  'providers.remoteListTooLarge': 'PROVIDER_LIST_UNUSABLE',
   theme_name_taken: 'THEME_NAME_TAKEN',
   theme_library_full: 'THEME_LIBRARY_FULL',
   theme_active: 'THEME_ACTIVE',

@@ -61,6 +61,19 @@ const modelLine = (model: ProviderModel) =>
     .filter((part) => part)
     .join(' · ');
 
+/** `list` in the order of `ids`; what they do not name stays last. */
+const inOrder = <T extends { id: string }>(
+  list: readonly T[],
+  ids: readonly string[],
+): T[] => {
+  const place = ({ id }: T) => {
+    const index = ids.indexOf(id);
+    return index < 0 ? ids.length : index;
+  };
+  return [...list].sort((one, other) => place(one) - place(other));
+};
+const idsOf = (list: readonly { id: string }[]) => list.map((one) => one.id);
+
 export function AiProviders(props: { ctx: Ctx }) {
   const { ctx } = props;
   const requests = providerRequests(ctx.instance);
@@ -75,10 +88,13 @@ export function AiProviders(props: { ctx: Ctx }) {
   const addingTo = signal<Provider | null>(null);
   const editingModel = signal<EditedModel | null>(null);
 
+  /** Never older than the call: a load that is out may have been answered
+   * before the change. */
+  const reloadModels = oneAtATime(() => ctx.models.load());
   /** What the instance has now, here and where a model is chosen. */
   const changed = () => {
     // The next chat reads it again when this does not answer.
-    ctx.models.load().catch(() => undefined);
+    reloadModels().catch(() => undefined);
     void defaults.follow();
     return read.follow();
   };
@@ -103,49 +119,65 @@ export function AiProviders(props: { ctx: Ctx }) {
   const now = (id: string) =>
     (untracked(read.value) ?? []).find((one) => one.id === id);
 
-  /** One order for each list, the providers' (`''`) and each one's models:
-   * moves while one is sent go out together after it. */
+  /** Shows a list in this order: the providers (`''`), or the models of one. */
+  const arrange = (list: string, ids: readonly string[]) =>
+    list
+      ? patch(list, { models: inOrder(now(list)?.models ?? [], ids) })
+      : put((all) => inOrder(all, ids));
+  /** One order for each list while it is sent: moves meanwhile go out together
+   * after it. `kept`: the last one the instance has. */
   const orders = new Map<
     string,
-    { ids: string[]; send: () => Promise<void> }
+    { ids: string[]; kept: string[]; send: () => Promise<void> }
   >();
-  const order = (list: string, ids: string[]) => {
+  const move = (list: string, id: string, by: -1 | 1) => {
+    const all: readonly { id: string }[] | null | undefined = list
+      ? now(list)?.models
+      : untracked(read.value);
+    if (!all) return;
+    const ids = idsOf(moved(all, id, by));
     let one = orders.get(list);
     if (!one) {
       const made = {
         ids,
+        kept: idsOf(all),
         send: oneAtATime(async () => {
+          const sent = made.ids;
           try {
-            if (list) await requests.orderModels(list, made.ids);
-            else await requests.order(made.ids);
+            if (list) await requests.orderModels(list, sent);
+            else await requests.order(sent);
+            made.kept = sent;
           } catch (error) {
+            // A newer move goes out next, with all of them.
+            if (made.ids === sent) arrange(list, made.kept);
             if (!isCancelled(error))
               Toast.error(t('providers.orderFailed'), errorText(error));
           }
+          if (made.ids === sent) orders.delete(list);
         }),
       };
       orders.set(list, made);
       one = made;
     }
     one.ids = ids;
+    arrange(list, ids);
     void write(one.send);
   };
-  const moveProvider = (id: string, by: -1 | 1) => {
-    put((all) => moved(all, id, by));
-    order(
-      '',
-      (untracked(read.value) ?? []).map((one) => one.id),
-    );
-  };
-  const moveModel = (provider: string, id: string, by: -1 | 1) => {
-    const one = now(provider);
-    if (!one) return;
-    const models = moved(one.models, id, by);
-    patch(provider, { models });
-    order(
-      provider,
-      models.map((model) => model.id),
-    );
+
+  /** Shows a switch as set, and as it was once the instance refuses: the read
+   * that follows may fail too. */
+  const flip = async (
+    enabled: boolean,
+    show: (enabled: boolean) => void,
+    send: () => Promise<void>,
+  ) => {
+    show(enabled);
+    try {
+      await send();
+    } catch (error) {
+      show(!enabled);
+      throw error;
+    }
   };
 
   const setOn = (provider: Provider, enabled: boolean) =>
@@ -153,10 +185,13 @@ export function AiProviders(props: { ctx: Ctx }) {
       provider.id,
       t('providers.changeFailed', { name: provider.name }),
       () =>
-        write(() => {
-          patch(provider.id, { enabled });
-          return requests.update(provider.id, { enabled });
-        }),
+        write(() =>
+          flip(
+            enabled,
+            (on) => patch(provider.id, { enabled: on }),
+            () => requests.update(provider.id, { enabled }),
+          ),
+        ),
     );
   const setModelOn = (
     provider: Provider,
@@ -167,14 +202,18 @@ export function AiProviders(props: { ctx: Ctx }) {
       model.id,
       t('providers.changeFailed', { name: model.name }),
       () =>
-        write(() => {
-          patch(provider.id, {
-            models: (now(provider.id)?.models ?? []).map((one) =>
-              one.id === model.id ? { ...one, enabled } : one,
-            ),
-          });
-          return requests.updateModel(model.id, { enabled });
-        }),
+        write(() =>
+          flip(
+            enabled,
+            (on) =>
+              patch(provider.id, {
+                models: (now(provider.id)?.models ?? []).map((one) =>
+                  one.id === model.id ? { ...one, enabled: on } : one,
+                ),
+              }),
+            () => requests.updateModel(model.id, { enabled }),
+          ),
+        ),
     );
   const remove = async (
     one: { id: string; name: string },
@@ -223,19 +262,19 @@ export function AiProviders(props: { ctx: Ctx }) {
   const moves = (
     index: number,
     length: number,
-    move: (by: -1 | 1) => void,
+    by: (places: -1 | 1) => void,
   ): MenuEntry[] => [
     {
       icon: IconArrowUp,
       label: t('providers.moveUp'),
       disabled: index === 0,
-      onSelect: () => move(-1),
+      onSelect: () => by(-1),
     },
     {
       icon: IconArrowDown,
       label: t('providers.moveDown'),
       disabled: index >= length - 1,
-      onSelect: () => move(1),
+      onSelect: () => by(1),
     },
   ];
   const providerMenu = (
@@ -254,7 +293,7 @@ export function AiProviders(props: { ctx: Ctx }) {
       disabled: !provider.hasApiKey || tests.busy(provider.id),
       onSelect: () => test(provider),
     },
-    ...moves(index, length, (by) => moveProvider(provider.id, by)),
+    ...moves(index, length, (by) => move('', provider.id, by)),
     {
       icon: IconTrash,
       label: t('providers.remove'),
@@ -281,7 +320,7 @@ export function AiProviders(props: { ctx: Ctx }) {
       onSelect: () => editingModel.set({ provider, model }),
     },
     ...moves(index, provider.models.length, (by) =>
-      moveModel(provider.id, model.id, by),
+      move(provider.id, model.id, by),
     ),
     {
       icon: IconTrash,
@@ -319,7 +358,7 @@ export function AiProviders(props: { ctx: Ctx }) {
             control={
               <Row gap="xs" align="center">
                 <Switch
-                  label={t('providers.enable', { name: model().name })}
+                  label={t('providers.use', { name: model().name })}
                   labelHidden
                   checked={model().enabled}
                   disabled={work.busy(model().id)}
@@ -357,7 +396,7 @@ export function AiProviders(props: { ctx: Ctx }) {
           )}
           {provider().enabled ? null : <Badge label={t('providers.off')} />}
           <Switch
-            label={t('providers.enable', { name: provider().name })}
+            label={t('providers.use', { name: provider().name })}
             labelHidden
             checked={provider().enabled}
             disabled={work.busy(provider().id)}
@@ -391,6 +430,7 @@ export function AiProviders(props: { ctx: Ctx }) {
               read.refresh(),
               defaults.refresh(),
               catalog.refresh(),
+              presets.refresh(),
             ]);
           },
         }}
@@ -428,7 +468,10 @@ export function AiProviders(props: { ctx: Ctx }) {
             <ModelCatalog
               requests={requests}
               read={catalog}
-              onChanged={() => void changed()}
+              onChanged={() => {
+                void presets.follow();
+                void changed();
+              }}
             />
           </Stack>
         )}
@@ -472,6 +515,7 @@ export function AiProviders(props: { ctx: Ctx }) {
       />
       <EditModel
         requests={requests}
+        presets={presets}
         edited={editingModel()}
         onClose={() => editingModel.set(null)}
         onSaved={() => void changed()}

@@ -408,6 +408,7 @@ export function parseModelCommand(
     const { flags, positionals } = parseCommandArgs(args, offset, 2, {
       ...FIELD_OPTIONS,
       kind: { type: 'string' },
+      'clear-name': { type: 'boolean' },
       'clear-description': { type: 'boolean' },
       reset: { type: 'string', multiple: true },
       'reset-all': { type: 'boolean' },
@@ -420,6 +421,8 @@ export function parseModelCommand(
       throw invalid(
         'Supply at most one of --description and --clear-description.',
       );
+    if (flags['clear-name'] && fields.name !== undefined)
+      throw invalid('Supply at most one of --name and --clear-name.');
     const reset = resetFields(flags, fields);
     const modelKind = kindFlag(flags);
     rejectChatFlags(modelKind, flags);
@@ -428,6 +431,7 @@ export function parseModelCommand(
       kind: 'update' as const,
       id,
       ...fields,
+      ...(flags['clear-name'] ? { name: '' } : {}),
       ...(flags['clear-description'] ? { description: '' } : {}),
       ...(modelKind ? { modelKind } : {}),
       ...(reset === undefined ? {} : { resetFields: reset }),
