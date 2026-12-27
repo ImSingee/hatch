@@ -1,6 +1,6 @@
 //! The Apps' actions in the system's Shortcuts.
 
-use super::apps::{FakeRunner, launch_with};
+use super::apps::{FakeRunner, make};
 use super::*;
 use crate::apps::app_actions::outcome::Failure;
 use crate::apps::app_actions::tests::Plain;
@@ -10,16 +10,16 @@ use crate::host::app_actions::{Ran, Unmet};
 use crate::test_server::Feed;
 use crate::trust::tests::Keys;
 
-const ACTIONS: &str = "POST /api/rpc/hatch.platform.v1.AppService/ListAppActions";
+pub(super) const ACTIONS: &str = "POST /api/rpc/hatch.platform.v1.AppService/ListAppActions";
 const APPS: &str = "POST /api/rpc/hatch.platform.v1.AppService/ListApps";
 const APP: &str = "POST /api/rpc/hatch.platform.v1.AppService/GetApp";
-const WAIT: Duration = Duration::from_secs(20);
+pub(super) const WAIT: Duration = Duration::from_secs(20);
 
 type Ends = mpsc::Receiver<Result<Ran, Unmet>>;
 
 /// A credential store that gives nothing out while it is locked.
 #[derive(Default)]
-struct Locked {
+pub(super) struct Locked {
     inner: MemoryCredentials,
     locked: AtomicBool,
 }
@@ -63,7 +63,7 @@ fn apps(slug: &str) -> Answer {
 }
 
 /// An instance whose App `water` logs water.
-fn instance() -> StubInstance {
+pub(super) fn instance() -> StubInstance {
     let stub = StubInstance::start();
     Keys::new().serve_app(&stub, "water", 4);
     let view = json!({
@@ -82,15 +82,22 @@ fn instance() -> StubInstance {
     stub
 }
 
-struct Shortcuts {
-    f: Fixture,
-    runner: Arc<FakeRunner>,
+pub(super) struct Shortcuts {
+    pub(super) f: Fixture,
+    pub(super) runner: Arc<FakeRunner>,
     dir: tempfile::TempDir,
 }
 
 /// Signed in to `stubs`, the picker on the screen; or to the first of them,
 /// if it `shows`.
 fn shortcuts(stubs: &[&StubInstance], shows: bool, store: Arc<Locked>) -> Shortcuts {
+    let it = unlaunched(stubs, shows, store);
+    it.f.host.launch();
+    it
+}
+
+/// [`shortcuts`], short of the launch.
+pub(super) fn unlaunched(stubs: &[&StubInstance], shows: bool, store: Arc<Locked>) -> Shortcuts {
     let dir = tempfile::tempdir().unwrap();
     let list = dir.path().join("instances.json");
     // Saved by an earlier run: this one has read no session yet.
@@ -104,7 +111,7 @@ fn shortcuts(stubs: &[&StubInstance], shows: bool, store: Arc<Locked>) -> Shortc
     }
     drop(saved);
     let saved = InstanceStore::open(Some(list), store);
-    let (f, runner) = launch_with(None, saved, dir.path(), |host, _| {
+    let (f, runner) = make(None, saved, dir.path(), |host, _| {
         host.serve_app_actions(Arc::new(Plain));
     });
     Shortcuts { f, runner, dir }
@@ -114,7 +121,7 @@ fn one(stub: &StubInstance) -> Shortcuts {
     shortcuts(&[stub], false, Arc::default())
 }
 
-fn log(stub: &StubInstance) -> ActionRef {
+pub(super) fn log(stub: &StubInstance) -> ActionRef {
     ActionRef::parse(&format!("{}#water#log", stub.origin())).unwrap()
 }
 
@@ -122,7 +129,7 @@ fn water(stub: &StubInstance) -> AppRef {
     log(stub).app
 }
 
-fn amount(number: f64) -> Fields {
+pub(super) fn amount(number: f64) -> Fields {
     Fields {
         number: Some(number),
         ..Fields::default()
@@ -130,7 +137,7 @@ fn amount(number: f64) -> Fields {
 }
 
 impl Shortcuts {
-    fn starts(&self, id: &ActionRef, fields: Fields, user: Option<&str>) -> Ends {
+    pub(super) fn starts(&self, id: &ActionRef, fields: Fields, user: Option<&str>) -> Ends {
         let (host, id) = (self.f.host.clone(), id.clone());
         let user = user.map(str::to_owned);
         let (tx, rx) = mpsc::channel();
@@ -151,19 +158,19 @@ impl Shortcuts {
     }
 
     /// What the App was asked, once its engine runs.
-    fn asked(&self) -> (String, Value) {
+    pub(super) fn asked(&self) -> (String, Value) {
         let params = || self.runner.params.lock().unwrap().clone();
         self.f.wait_until("the engine", |_| !params().is_empty());
         let (session, params) = params().into_iter().next().unwrap();
         (session, params["appAction"].clone())
     }
 
-    fn answers(&self, session: &str, answer: Value) {
+    pub(super) fn answers(&self, session: &str, answer: Value) {
         let bridge = self.runner.bridges.lock().unwrap()[session].clone();
         bridge.call(APP_ACTION_DONE, &answer, Box::new(|_| {}));
     }
 
-    fn renew(&self) {
+    pub(super) fn renew(&self) {
         self.f.runtime.block_on(self.f.host.renew_shortcuts());
     }
 

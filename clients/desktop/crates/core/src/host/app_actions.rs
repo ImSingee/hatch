@@ -483,7 +483,6 @@ impl<S: Shell> Host<S> {
         let named = Named {
             app: name,
             host: app.host(),
-            hatch: &self.info.name,
         };
         let words = failure.words(self.device_tongue(), named);
         Unmet { failure, words }

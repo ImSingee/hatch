@@ -82,13 +82,11 @@ pub struct Named<'a> {
     pub app: Option<&'a str>,
     /// Its instance.
     pub host: &'a str,
-    /// This application.
-    pub hatch: &'a str,
 }
 
 impl Failure {
     pub fn words(&self, tongue: Tongue, named: Named<'_>) -> String {
-        let Named { host, hatch, .. } = named;
+        let Named { host, .. } = named;
         let app = named.app.unwrap_or(host);
         match tongue {
             Tongue::English => match self {
@@ -99,10 +97,10 @@ impl Failure {
                 Self::TooLong => format!("{app} took too long."),
                 Self::Gone => format!("{app} no longer offers this action."),
                 Self::NoApp => format!("{app} cannot be opened any more."),
-                Self::SignedOut => format!("Sign in to {host} in {hatch}."),
-                Self::Expired => format!("Open {hatch} and sign in again."),
-                Self::Unreachable => format!("{hatch} cannot be reached."),
-                Self::Locked => format!("Open {hatch} once, then try again."),
+                Self::SignedOut => format!("Sign in to {host} in Hatch."),
+                Self::Expired => "Open Hatch and sign in again.".into(),
+                Self::Unreachable => "Hatch cannot be reached.".into(),
+                Self::Locked => "Open Hatch once, then try again.".into(),
             },
             Tongue::Chinese => match self {
                 Self::Said(words) => words.clone(),
@@ -112,10 +110,10 @@ impl Failure {
                 Self::TooLong => format!("“{app}”用时过长。"),
                 Self::Gone => format!("“{app}”不再提供此操作。"),
                 Self::NoApp => format!("“{app}”已无法打开。"),
-                Self::SignedOut => format!("请在 {hatch} 中登录 {host}。"),
-                Self::Expired => format!("请打开 {hatch} 重新登录。"),
-                Self::Unreachable => format!("无法连接 {hatch}。"),
-                Self::Locked => format!("请先打开一次 {hatch}，然后重试。"),
+                Self::SignedOut => format!("请在 Hatch 中登录 {host}。"),
+                Self::Expired => "请打开 Hatch 重新登录。".into(),
+                Self::Unreachable => "无法连接 Hatch。".into(),
+                Self::Locked => "请先打开一次 Hatch，然后重试。".into(),
             },
         }
     }
@@ -184,7 +182,6 @@ mod tests {
         let named = Named {
             app: Some("Garden"),
             host: "hatch.example.test",
-            hatch: "Hatch",
         };
         for case in cases {
             let answer = whole(&case["done"]);

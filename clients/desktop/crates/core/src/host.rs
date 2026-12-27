@@ -10,7 +10,7 @@
 //! engine").
 
 mod announcements;
-mod app_actions;
+pub mod app_actions;
 mod app_sessions;
 mod downloads;
 mod fullscreen;
@@ -19,6 +19,7 @@ pub(crate) mod media;
 mod menu;
 mod menu_bar;
 mod notifications;
+mod quiet;
 mod serving;
 mod standalone;
 mod themes;
@@ -189,6 +190,14 @@ pub trait Shell: Send + Sync + 'static {
     /// Brings the app's window to the front, from behind the browser the
     /// user signed in with.
     fn come_forward(&self);
+    /// The host is in use for a shortcut, or no longer: the system lets the
+    /// process run while it is. Called in the order of the changes while the
+    /// host holds its state: it must not call the host back.
+    fn in_use(&self, _used: bool) {}
+    /// A quiet Hatch was not used for a while: on its UI thread the platform
+    /// layer asks [`Host::may_end`], and quits if so. It must not wait for
+    /// that.
+    fn unused(&self) {}
     /// Quits the app, as the user would from its menu. It must not wait for
     /// that.
     fn quit(&self);
@@ -324,6 +333,7 @@ struct State {
     followed: HashMap<String, Followed>,
     bar: menu_bar::Bar,
     actions: app_actions::Lists,
+    uses: quiet::Uses,
     /// [`notifications::SETTLE`], shorter in tests.
     settle: Duration,
     accounts: app_sessions::Accounts,
@@ -477,6 +487,7 @@ impl<S: Shell> Host<S> {
                 followed: HashMap::new(),
                 bar: menu_bar::Bar::default(),
                 actions: app_actions::Lists::default(),
+                uses: quiet::Uses::default(),
                 settle: notifications::SETTLE,
                 accounts: app_sessions::Accounts::default(),
                 covered: false,

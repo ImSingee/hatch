@@ -16,6 +16,7 @@ mod app_sessions;
 mod fullscreen;
 mod media;
 mod menu_bar;
+mod quiet;
 mod serving;
 mod themes;
 mod updates;
@@ -42,6 +43,10 @@ struct Recorded {
     /// The menu bar's items, each time they changed.
     bars: Vec<Vec<MenuBarItem>>,
     quit: bool,
+    /// Whether the host was in use, each time it changed.
+    uses: Vec<bool>,
+    /// How often a quiet host said that nobody uses it.
+    unused: usize,
     /// The links an application of one App gave to Hatch.
     handed: Vec<String>,
     came_forward: bool,
@@ -121,6 +126,12 @@ impl Shell for FakeShell {
         self.0.lock().unwrap().came_forward = true;
     }
 
+    fn in_use(&self, used: bool) {
+        self.0.lock().unwrap().uses.push(used);
+    }
+    fn unused(&self) {
+        self.0.lock().unwrap().unused += 1;
+    }
     fn quit(&self) {
         self.0.lock().unwrap().quit = true;
     }
@@ -2155,6 +2166,18 @@ mod apps {
         root: &std::path::Path,
         prepare: impl FnOnce(&Arc<Host<FakeShell>>, &FakeRunner),
     ) -> (Fixture, Arc<FakeRunner>) {
+        let made = make(app, saved, root, prepare);
+        made.0.host.launch();
+        made
+    }
+
+    /// [`launch_with`], short of the launch.
+    pub(super) fn make(
+        app: Option<StandaloneApp>,
+        saved: InstanceStore,
+        root: &std::path::Path,
+        prepare: impl FnOnce(&Arc<Host<FakeShell>>, &FakeRunner),
+    ) -> (Fixture, Arc<FakeRunner>) {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -2186,7 +2209,6 @@ mod apps {
             packages: root.join("apps/packages"),
         });
         prepare(&host, &runner);
-        host.launch();
         let fixture = Fixture {
             host,
             shell,
