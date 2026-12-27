@@ -16,6 +16,7 @@ const page = vi.hoisted(() => ({
   effects: [] as (() => void)[],
   moved: undefined as unknown as (to: { url: string }) => void,
   stepped: () => {},
+  stepping: false,
 }));
 
 vi.mock('nsh', () => ({
@@ -38,6 +39,7 @@ vi.mock('nsh', () => ({
 }));
 vi.mock('../app/host/browser', () => ({
   browser: {
+    inHistoryStep: () => page.stepping,
     onHistoryStep: (listener: () => void) => {
       page.stepped = listener;
     },
@@ -58,9 +60,14 @@ async function show(next: ScreenPath, wait = 1) {
 /** The user goes `by` entries; the UI shows what `shows` says. */
 async function step(by: number, shows: ScreenPath) {
   page.at += by;
-  page.stepped();
+  // NSH hears of it first.
+  page.stepping = true;
   path = shows;
-  await show(shows);
+  for (const run of page.effects) run();
+  page.stepping = false;
+  await Promise.resolve();
+  page.stepped();
+  await vi.advanceTimersByTimeAsync(1);
 }
 const history = () =>
   page.entries.map((entry) => entry.slice(ORIGIN.length) || '/');
@@ -121,10 +128,55 @@ it('adds no entry where Back led, even when the page there has another address',
   await vi.advanceTimersByTimeAsync(1000);
   expect([page.at, history()]).toEqual([1, ['/apps', '/app/a#home', '/agent']]);
   await step(-1, '/apps');
+  await vi.advanceTimersByTimeAsync(1000);
   expect(page.at).toBe(0);
   // The user's own next step adds one again.
   await show('/notifications');
   expect(history()).toEqual(['/apps', '/notifications']);
+});
+
+// On a phone the page slides away first, and only then the UI drops it.
+it('adds no entry for a page that takes its time to leave', async () => {
+  await start('/settings', '/settings');
+  await show('/settings/about');
+  page.at = 0;
+  page.stepped();
+  await vi.advanceTimersByTimeAsync(300);
+  await show('/settings');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect([page.at, history()]).toEqual([0, ['/settings', '/settings/about']]);
+});
+
+// Opened deep, a page has the entries of those under it, all with its own
+// address: that it shows what the entry names tells nothing.
+it('adds no entry where Back leaves a page that was opened directly', async () => {
+  await start('/settings/about', '/settings/about');
+  page.entries = [`${ORIGIN}/settings/about`, `${ORIGIN}/settings/about`];
+  page.stepped();
+  await vi.advanceTimersByTimeAsync(300);
+  await show('/settings');
+  await vi.advanceTimersByTimeAsync(1000);
+  expect([page.at, history()]).toEqual([0, ['/settings', '/settings/about']]);
+});
+
+it('adds one for a page the user opens right after Back', async () => {
+  await start('/apps', '/apps');
+  await show('/agent');
+  await step(-1, '/apps');
+  await vi.advanceTimersByTimeAsync(100);
+  await show('/notifications');
+  expect(history()).toEqual(['/apps', '/notifications']);
+});
+
+it('opens nothing where Back uncovered the page the entry names', async () => {
+  await start('/app/a/tasks', '/app/a/tasks');
+  await show('/app/a/tasks/water');
+  await show('/app/a/tasks/runs');
+  await step(-1, '/app/a/tasks/water');
+  // What NSH says once the page above it is gone.
+  page.moved({ url: page.entries[1] });
+  await show('/app/a/tasks/water');
+  expect([page.at, opened]).toEqual([1, []]);
 });
 
 it('keeps the entry of a page the user left while it was still looked for', async () => {

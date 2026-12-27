@@ -19,6 +19,11 @@ import type { ScreenPath } from './ctx';
  * more than about a hundred changes of the address in half a minute. */
 const ROUTE_WRITE_MS = 400;
 
+/** Within this after a step through the history, what shows is what the step
+ * led to: a page Back takes away slides out for 300 ms where the pages do,
+ * and only then the UI drops it. */
+const STEP_MS = 500;
+
 const withoutRoute = (url: string) => url.split('#')[0];
 
 /** `path` as an address, without a route too long for a link to carry. */
@@ -77,6 +82,12 @@ export function pageAddress(origin: string): PageAddress | null {
       /** What it led to is still looked for; the user may leave meanwhile. */
       let looking = false;
       let ledEnds: ReturnType<typeof setTimeout> | undefined;
+      /** When the browser last led somewhere. */
+      let steppedAt = 0;
+      /** What shows changed with that step, not some time after it. */
+      let atOnce = false;
+      /** What shows changed while NSH heard of the step that is being told. */
+      let inStep = false;
       let later: ReturnType<typeof setTimeout> | undefined;
       let queued = false;
       let writtenAt = 0;
@@ -89,12 +100,18 @@ export function pageAddress(origin: string): PageAddress | null {
           looking = led;
           return;
         }
-        clearTimeout(ledEnds);
-        ledEnds = setTimeout(() => {
-          led = false;
-        }, 0);
         const from = UrlScheme.url() ?? '';
         const to = addressOf(pathOf(page), origin);
+        // Once it shows what the entry names, the next step is the user's.
+        clearTimeout(ledEnds);
+        ledEnds = setTimeout(
+          () => {
+            led = false;
+          },
+          atOnce && to === from
+            ? 0
+            : Math.max(0, steppedAt + STEP_MS - Date.now()),
+        );
         const of = page !== null && typeof page === 'object' ? page.of : null;
         if (to !== from) {
           const sameScreen =
@@ -128,9 +145,15 @@ export function pageAddress(origin: string): PageAddress | null {
         clearTimeout(ledEnds);
         led = true;
         looking = false;
+        atOnce = false;
+        steppedAt = Date.now();
       };
       effect(() => {
         shown();
+        if (browser!.inHistoryStep()) {
+          leads();
+          inStep = true;
+        }
         soon();
       });
       const show = (to: string, within: boolean) => {
@@ -141,12 +164,15 @@ export function pageAddress(origin: string): PageAddress | null {
       cleanup(
         UrlScheme.on('change', ({ url: to }) => {
           const page = untracked(shown);
-          show(
-            to,
-            page !== undefined &&
-              withoutRoute(addressOf(pathOf(page), origin)) ===
-                withoutRoute(new URL(to).href),
-          );
+          const { href } = new URL(to);
+          const now =
+            page === undefined ? null : addressOf(pathOf(page), origin);
+          if (now === href) {
+            // Back uncovered the page itself: to open it would make it anew,
+            // without the pages under it.
+            return;
+          }
+          show(to, now !== null && withoutRoute(now) === withoutRoute(href));
         }),
       );
       cleanup(UrlScheme.on('open', ({ url: to }) => show(to, false)));
@@ -154,7 +180,11 @@ export function pageAddress(origin: string): PageAddress | null {
       cleanup(
         browser!.onHistoryStep(() => {
           leads();
-          soon();
+          atOnce = inStep;
+          inStep = false;
+          // Else what it leads to is still on its way, and is written then.
+          clearTimeout(later);
+          later = setTimeout(write, atOnce ? 0 : STEP_MS);
         }),
       );
       cleanup(() => {
