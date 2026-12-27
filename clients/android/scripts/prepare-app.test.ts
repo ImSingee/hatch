@@ -78,6 +78,13 @@ it('keeps an app of a plain http instance to Debug builds', () => {
   expect(made({ app }).build.debugOnly).toBe(true);
 });
 
+it('takes the permissions of a server only where the App has one', () => {
+  expect(made({}).build.deviceHttp).toBe(false);
+  expect(made({ native: ['alarm', 'device-http'] }).build.deviceHttp).toBe(
+    true,
+  );
+});
+
 it('asks for health data only where the App uses it', () => {
   expect(made({}).build.health).toBe(false);
   expect(made({ native: ['alarm', 'health'] }).build.health).toBe(true);

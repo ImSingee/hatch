@@ -81,6 +81,10 @@ const MAX_ID: usize = 64;
 const MAX_NAME: usize = 1024;
 /// The platform gives up on a silent backend after five minutes.
 const SILENCE: Duration = Duration::from_secs(6 * 60);
+/// How long the network may take nothing more of a file. The platform takes
+/// all of it, also of one that is refused, and may need 20 seconds to start
+/// the backend first.
+const STANDSTILL: Duration = Duration::from_secs(2 * 60);
 /// While something moves it may take its time.
 const TRANSFER_TIMEOUT: Duration = Duration::from_secs(24 * 60 * 60);
 const CHUNK: usize = 64 * 1024;
@@ -784,6 +788,7 @@ impl Bridge {
         let (moved, moves) = watch::channel(());
         let (file, size) = held.open()?;
         let changed = Arc::new(AtomicBool::new(false));
+        let reads = Arc::new(AtomicBool::new(true));
         let told = Arc::new(AtomicBool::new(false));
         let tell = {
             let (shell, told) = (self.shell.clone(), told.clone());
@@ -809,6 +814,7 @@ impl Bridge {
         };
         let body = Streamed {
             chunks: chunks(file, size, changed.clone()),
+            reads: reads.clone(),
             left: size,
             size,
             tell: Box::new(tell),
@@ -837,7 +843,7 @@ impl Bridge {
                     false => unavailable(),
                 }
             })?,
-            () = silent(moves) => return Err(unavailable()),
+            () = silent(moves, &reads) => return Err(unavailable()),
         };
         self.answered(response).await
     }
@@ -1085,14 +1091,21 @@ fn read(held: &Held) -> Result<String, Refusal> {
     Ok(STANDARD.encode(content))
 }
 
-/// Returns once nothing moved for [`SILENCE`].
-async fn silent(mut moves: watch::Receiver<()>) {
+/// Returns once nothing of a file moved for too long: [`STANDSTILL`] where
+/// the network takes no more, [`SILENCE`] where the disk gives none
+/// (`reads`), as for one that iCloud has to fetch first.
+async fn silent(mut moves: watch::Receiver<()>, reads: &AtomicBool) {
     loop {
-        match tokio::time::timeout(SILENCE, moves.changed()).await {
-            Ok(Ok(())) => {}
-            // All of it is sent: the answer may take as long.
-            Ok(Err(_)) => return tokio::time::sleep(SILENCE).await,
-            Err(_) => return,
+        let begun = tokio::time::Instant::now();
+        loop {
+            match tokio::time::timeout(STANDSTILL, moves.changed()).await {
+                Ok(Ok(())) => break,
+                // All of it is sent: the answer may take as long.
+                Ok(Err(_)) => return tokio::time::sleep(SILENCE).await,
+                Err(_) if !reads.load(Ordering::SeqCst) => return,
+                Err(_) if begun.elapsed() >= SILENCE => return,
+                Err(_) => {}
+            }
         }
     }
 }
@@ -1133,6 +1146,8 @@ fn chunks(file: File, size: u64, changed: Arc<AtomicBool>) -> mpsc::Receiver<Chu
 /// A file on its way, with its length up front.
 struct Streamed {
     chunks: mpsc::Receiver<Chunk>,
+    /// It waits for the disk now, not for the network.
+    reads: Arc<AtomicBool>,
     left: u64,
     size: u64,
     tell: Box<dyn FnMut(u64) + Send + Sync>,
@@ -1146,7 +1161,9 @@ impl http_body::Body for Streamed {
         mut self: Pin<&mut Self>,
         context: &mut Context<'_>,
     ) -> Poll<Option<Result<http_body::Frame<bytes::Bytes>, std::io::Error>>> {
-        self.chunks.poll_recv(context).map(|chunk| {
+        let chunk = self.chunks.poll_recv(context);
+        self.reads.store(chunk.is_pending(), Ordering::SeqCst);
+        chunk.map(|chunk| {
             Some(chunk?.map(|chunk| {
                 self.left -= chunk.len() as u64;
                 let sent = self.size - self.left;

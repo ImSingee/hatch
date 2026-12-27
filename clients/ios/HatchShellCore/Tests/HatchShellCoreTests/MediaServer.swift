@@ -23,6 +23,10 @@ final class MediaServer: @unchecked Sendable {
         var standsAfter: Int?
         /// Bytes a second; as fast as it goes when nil.
         var pace: Int?
+        /// How long it takes to answer, in seconds.
+        var after: TimeInterval = 0
+        /// Takes what still comes of the request, and closes with the client.
+        var drains = false
     }
 
     private let listener: NWListener
@@ -98,7 +102,15 @@ final class MediaServer: @unchecked Sendable {
             let start = lines[0].split(separator: " ")
             let request = Request(method: String(start[0]), path: String(start[1]), headers: headers, body: Data(body))
             _requests.append(request)
-            send(_answer(request), on: connection)
+            let answer = _answer(request)
+            guard answer.after > 0 else { return send(answer, on: connection) }
+            queue.asyncAfter(deadline: .now() + answer.after) { self.send(answer, on: connection) }
+        }
+    }
+
+    private func drain(_ connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] _, _, done, error in
+            if done || error != nil { connection.cancel() } else { self?.drain(connection) }
         }
     }
 
@@ -110,6 +122,10 @@ final class MediaServer: @unchecked Sendable {
             return connection.send(
                 content: answer.body.prefix(stands), contentContext: .defaultMessage, isComplete: false,
                 completion: .contentProcessed { _ in })
+        }
+        if answer.drains {
+            connection.send(content: answer.body, completion: .contentProcessed { _ in })
+            return drain(connection)
         }
         let body = answer.dropsAfter.map { answer.body.prefix($0) } ?? answer.body
         let lingers = (answer.dropsAfter ?? 0) > 0 ? 0.5 : 0

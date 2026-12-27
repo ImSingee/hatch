@@ -76,7 +76,7 @@ class SystemMediaControls(private val context: Context) : MediaControls {
 
     init {
         // Of a process that ended without a word: nothing answers its buttons.
-        notifications.cancel(NOTIFICATION)
+        notifications.cancel(ServiceNotice.MEDIA.id)
     }
 
     override fun show(shown: MediaShown?) {
@@ -109,9 +109,9 @@ class SystemMediaControls(private val context: Context) : MediaControls {
         fun tell() {
             // The service, or another item, came meanwhile.
             if (service != null || starting || this.session !== session || player.mediaMetadata != metadata) return
-            val old = notifications.activeNotifications.find { it.id == NOTIFICATION }?.notification ?: return
+            val old = notifications.activeNotifications.find { it.id == ServiceNotice.MEDIA.id }?.notification ?: return
             notifications.notify(
-                NOTIFICATION,
+                ServiceNotice.MEDIA.id,
                 Notification.Builder.recoverBuilder(context, old)
                     .setContentTitle(metadata.title)
                     .setContentText(metadata.artist)
@@ -162,7 +162,7 @@ class SystemMediaControls(private val context: Context) : MediaControls {
         session?.release()
         session = null
         player = null
-        notifications.cancel(NOTIFICATION)
+        notifications.cancel(ServiceNotice.MEDIA.id)
     }
 
     // The service
@@ -237,7 +237,7 @@ class SystemMediaControls(private val context: Context) : MediaControls {
 
     /** What the service shows for a moment, where it owes a notification at once: the one that is there, or one that stands for it. */
     fun placeholder(): Notification =
-        notifications.activeNotifications.find { it.id == NOTIFICATION }?.notification ?: NotificationCompat.Builder(context, CHANNEL)
+        notifications.activeNotifications.find { it.id == ServiceNotice.MEDIA.id }?.notification ?: NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_media)
             .setContentTitle(shown?.title)
             .setSilent(true)
@@ -331,7 +331,6 @@ class SystemMediaControls(private val context: Context) : MediaControls {
     companion object {
         private const val TAG = "HatchMedia"
         const val CHANNEL = "media"
-        const val NOTIFICATION = 1001
 
         /** What a skip of a single item moves, in seconds. */
         private const val SKIP = 15.0
@@ -364,7 +363,7 @@ class MediaService : MediaSessionService() {
         super.onCreate()
         setMediaNotificationProvider(
             DefaultMediaNotificationProvider.Builder(this)
-                .setNotificationId(SystemMediaControls.NOTIFICATION)
+                .setNotificationId(ServiceNotice.MEDIA.id)
                 .setChannelId(SystemMediaControls.CHANNEL)
                 .setChannelName(R.string.media)
                 .build()
@@ -383,7 +382,7 @@ class MediaService : MediaSessionService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.getBooleanExtra(AT_ONCE, false) == true) {
             try {
-                ServiceCompat.startForeground(this, SystemMediaControls.NOTIFICATION, controls.placeholder(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                ServiceCompat.startForeground(this, ServiceNotice.MEDIA.id, controls.placeholder(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
             } catch (error: IllegalStateException) {
                 controls.refused()
             }

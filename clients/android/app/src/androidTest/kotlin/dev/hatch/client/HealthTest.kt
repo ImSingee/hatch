@@ -22,7 +22,9 @@ import android.health.connect.datatypes.SleepSessionRecord.StageType
 import android.health.connect.datatypes.units.Energy
 import android.health.connect.datatypes.units.Mass
 import android.health.connect.datatypes.units.Volume
+import android.os.Build
 import android.os.OutcomeReceiver
+import android.os.ext.SdkExtensions
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SdkSuppress
@@ -60,6 +62,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -242,17 +245,29 @@ class HealthTest {
         assertEquals(100.0, (call { store.totals(HealthType.STEPS, days(HealthType.STEPS)) }.first() as HealthTotal.Sum).sum)
     }
 
-    @Test
-    fun aSeriesIsItsReadings() {
+    /** An hour of heart rates over the first midnight, in one record; returns that midnight. */
+    private fun beatsOverMidnight(): Long {
         val midnight = days(HealthType.HEART_RATE)[1].start
         val beats = List(60) { Instant.ofEpochMilli(midnight + (it - 30) * 60_000L) to 60L + it }
-        val record = HeartRateRecord.Builder(mark(), beats.first().first, beats.last().first.plusSeconds(1), beats.map { (at, bpm) -> HeartRateRecord.HeartRateSample(bpm, at) }).build()
-        insert(record)
+        insert(HeartRateRecord.Builder(mark(), beats.first().first, beats.last().first.plusSeconds(1), beats.map { (at, bpm) -> HeartRateRecord.HeartRateSample(bpm, at) }).build())
+        return midnight
+    }
+
+    @Test
+    fun aSeriesIsItsReadings() {
+        val midnight = beatsOverMidnight()
         // The record began the day before.
         val read = call { store.starting(HealthType.HEART_RATE, midnight, midnight + HOUR, 5) }
         assertEquals(List(5) { midnight + it * 60_000L to number(90.0 + it) }, read.map { it.start to it.value })
         assertEquals(5, read.map { it.id }.toSet().size)
         assertEquals(null, read.first().app)
+    }
+
+    /** An older store counts all of a series for the day it began (`docs/health.md`). */
+    @Test
+    fun aDayHasItsOwnReadingsOfASeriesOverMidnight() {
+        assumeTrue("the store is older than Android 16's", SdkExtensions.getExtensionVersion(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) >= ANDROID_16_EXTENSION)
+        beatsOverMidnight()
         assertEquals(listOf(HealthTotal.Spread(60.0, 89.0, 74.0), HealthTotal.Spread(90.0, 119.0, 104.0), null), call { store.totals(HealthType.HEART_RATE, days(HealthType.HEART_RATE)) })
     }
 
@@ -377,5 +392,8 @@ class HealthTest {
     private companion object {
         const val HOUR = 60 * 60_000L
         const val DAY = 24 * HOUR
+
+        /** The SDK extension Android 16 came with; a phone whose modules were updated has it too. */
+        const val ANDROID_16_EXTENSION = 17
     }
 }
