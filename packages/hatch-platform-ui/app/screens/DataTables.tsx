@@ -471,8 +471,9 @@ function RowForm(props: {
         label={t('dataTables.row')}
         description={t('dataTables.rowHint')}
         rows={8}
+        maxRows={20}
         // oxlint-disable-next-line jsx-a11y/no-autofocus -- a dialog's first field
-        autoFocus
+        autoFocus={of.id === null}
         value={text()}
         onChange={(now) => {
           text.set(now);

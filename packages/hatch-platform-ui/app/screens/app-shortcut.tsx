@@ -26,7 +26,7 @@ import type {
   ShortcutChange,
 } from '../core/app-manage';
 import { errorText, isCancelled } from './context';
-import { copyText } from './copy';
+import { copier } from './copy';
 import type { ManagedApp } from './managed-app';
 import { createPicture, pickedPicture, pictureFailed } from './picture';
 import { createRead } from './read';
@@ -41,6 +41,7 @@ export function AppShortcutPart(props: {
 }) {
   const { ctx, requests } = props.managed;
   const { id } = untracked(props.app);
+  const copyText = copier(ctx.host);
   const read = createRead(ctx, (stop) => requests.shortcut(id, stop));
   // Refreshed with the page: the App's icon is its picture too.
   let first = true;
@@ -169,7 +170,7 @@ export function AppShortcutPart(props: {
                                 {
                                   icon: IconCopy,
                                   label: t('appDetails.home.copy'),
-                                  onPress: () => copyText?.(url()),
+                                  onPress: () => copyText(url()),
                                 },
                               ]
                             : []),

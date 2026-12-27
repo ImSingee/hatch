@@ -626,6 +626,8 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         return true
     }
 
+    func copy(_ text: String) { UIPasteboard.general.string = text }
+
     func appsSignedOut(_ origin: String) async { await host.appsSignedOut(origin) }
 
     func consents(_ account: DeviceAccount) throws -> [NativeConsentEntry] { try host.standing.consents(account) }

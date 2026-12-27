@@ -16,6 +16,7 @@ pub const URL_OPEN: &str = "hatch.host.url.open";
 pub const THEME_CHANGED: &str = "hatch.host.theme.changed";
 pub const THEME_SHOWN: &str = "hatch.host.theme.shown";
 pub const LANGUAGE_CHANGED: &str = "hatch.host.language.changed";
+pub const CLIPBOARD_WRITE: &str = "hatch.host.clipboard.write";
 pub const INSTANCES_CHOOSE: &str = "hatch.host.instances.choose";
 pub const INSTANCES_LIST: &str = "hatch.host.instances.list";
 pub const INSTANCES_ADD: &str = "hatch.host.instances.add";
@@ -100,7 +101,7 @@ pub const PICKER_HANDLED: [&str; 13] = [
 /// The calls the host answers for a signed-in engine, as above. The App
 /// calls are refused where the host runs no Apps (it lists them in `hello`
 /// only where it does).
-pub const SIGNED_IN_HANDLED: [&str; 28] = [
+pub const SIGNED_IN_HANDLED: [&str; 29] = [
     HELLO,
     SESSION_GET,
     SESSION_EXPIRED,
@@ -113,6 +114,7 @@ pub const SIGNED_IN_HANDLED: [&str; 28] = [
     THEME_CHANGED,
     THEME_SHOWN,
     LANGUAGE_CHANGED,
+    CLIPBOARD_WRITE,
     INSTANCES_CHOOSE,
     APPS_OPEN,
     APPS_ATTACH,
@@ -151,11 +153,12 @@ pub const NOT_STANDALONE: [&str; 10] = [
 pub const PICKER_CAPABILITIES: [&str; 2] = ["url.open", "instances"];
 
 /// The optional capabilities of a signed-in engine.
-pub const SIGNED_IN_CAPABILITIES: [&str; 5] = [
+pub const SIGNED_IN_CAPABILITIES: [&str; 6] = [
     "url.open",
     "session.signOut",
     "theme",
     "language",
+    "clipboard.write",
     "instances.choose",
 ];
 
@@ -215,3 +218,6 @@ pub const OPENABLE_SCHEMES: [&str; 4] = ["https", "http", "mailto", "tel"];
 
 /// The longest URL `url.open` takes.
 pub const MAX_URL: usize = 8192;
+
+/// The longest text `clipboard.write` takes, in bytes.
+pub const MAX_COPIED: usize = 262_144;

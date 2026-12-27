@@ -22,6 +22,8 @@ import dev.hatch.app.core.AppAction
 import dev.hatch.app.core.AppRequest
 import dev.hatch.app.core.AppRequestOutcome
 import dev.hatch.app.core.HandOff
+import dev.hatch.app.core.Health
+import dev.hatch.app.core.HealthType
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostCalls
 import dev.hatch.app.core.HostEvents
@@ -128,6 +130,14 @@ class NativeAppRunner(
         val tasks: (OpenAppTask) -> NativeCapabilityHandler,
         /** The player of its sound and video, for a Desk widget's engine too. */
         val media: AppMedia,
+        /** The device's health data, for an engine in a window; null where there is none. */
+        val health: DeviceHealth? = null,
+    )
+
+    class DeviceHealth(
+        /** Whether the device's store has records of the type. */
+        val supports: (HealthType) -> Boolean,
+        val calls: (onScreen: () -> Boolean, running: () -> Boolean) -> NativeCapabilityHandler,
     )
 
     private val context = AppContext(activity)
@@ -194,8 +204,12 @@ class NativeAppRunner(
     private val waits = HttpCancellation()
 
     init {
+        val deviceHealth = shell.device.health?.takeIf { widget == null }
+        // Of health data only what this device has; an App that was granted nothing else gets none, as where there is no store.
+        val usable = deviceHealth?.let { HealthType.onDevice(app.nativeGrants, it.supports) }
+        val health = deviceHealth?.takeIf { usable != null }?.calls?.invoke(::asksOnScreen) { this.token != null }
         val scope =
-            AppScope.of(app.appId, app.deploymentId ?: "", app.rpcMethods, app.hasData, app.nativeGrants, app.name)
+            AppScope.of(app.appId, app.deploymentId ?: "", app.rpcMethods, app.hasData, usable ?: app.nativeGrants, app.name)
                 ?: throw AppOpenFailure(AppOpenFailure.NOT_FOUND, "Not an App id.")
         val changes = transport.cancelledBy(waits)
         val http =
@@ -220,10 +234,11 @@ class NativeAppRunner(
                 { this.token },
                 http,
                 Bridge(),
-                offered = shown + shell.device.offered + Media.CAPABILITY + if (widget == null) setOf(BackgroundTasks.CAPABILITY, AppAction.CAPABILITY) else emptySet(),
+                offered = shown + shell.device.offered + Media.CAPABILITY + if (widget == null) setOf(BackgroundTasks.CAPABILITY, AppAction.CAPABILITY) + setOfNotNull(Health.CAPABILITY.takeIf { health != null }) else emptySet(),
                 capabilityHandlers =
                     shell.device.handlers(::asksOnScreen) + answers + (Media.CAPABILITY to media) + (FullscreenRule.CAPABILITY to fullscreen) +
-                        if (widget == null) mapOf(BackgroundTasks.CAPABILITY to shell.device.tasks(task)) else emptyMap(),
+                        (if (widget == null) mapOf(BackgroundTasks.CAPABILITY to shell.device.tasks(task)) else emptyMap()) +
+                        (if (health != null) mapOf(Health.CAPABILITY to health) else emptyMap()),
                 consent = NativeConsentGate(shell.device.consents, questions ?: NativeConsentPrompt.NEVER),
                 device = device,
             )

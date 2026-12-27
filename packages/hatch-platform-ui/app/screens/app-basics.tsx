@@ -26,7 +26,7 @@ import { appPath } from '../core/apps';
 import { UiError } from '../core/errors';
 import { AskText } from './AskText';
 import { errorText, exactTime, isCancelled } from './context';
-import { copyText } from './copy';
+import { copier } from './copy';
 import type { ManagedApp } from './managed-app';
 import { pickedPicture, pictureFailed } from './picture';
 import { RowButtons } from './RowButtons';
@@ -52,11 +52,12 @@ export function appStatusText(status: string): string {
 export function AppFacts(props: { managed: ManagedApp; app: () => AppManage }) {
   const { app } = props;
   const renaming = signal(false);
+  const { ctx, requests, changed } = untracked(() => props.managed);
+  const copyText = copier(ctx.host);
   const copy = (label: string, text: () => string) =>
     copyText
-      ? [{ icon: IconCopy, label, onPress: () => copyText?.(text()) }]
+      ? [{ icon: IconCopy, label, onPress: () => copyText(text()) }]
       : [];
-  const { ctx, requests, changed } = untracked(() => props.managed);
   const { origin } = ctx.instance;
   const rename = async (slug: string) => {
     if (slug === untracked(app).slug) return;

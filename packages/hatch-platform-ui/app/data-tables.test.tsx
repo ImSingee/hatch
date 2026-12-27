@@ -7,7 +7,7 @@ import { expect, open, test } from 'nsh/test';
 import type { App, StubRequest, StubResponse } from 'nsh/test';
 
 const ORIGIN = 'https://hatch.example.test';
-const LONG = 'sun '.repeat(100).trim();
+const LONG = 'sun '.repeat(3000).trim();
 
 type Json = Record<string, unknown>;
 
@@ -229,11 +229,13 @@ test('edits the whole row, and sends only what is different', async () => {
   await app.waitUntil(() => !app.shows('role:dialog'));
 });
 
-test('opens a row on a phone', async () => {
+test('opens a row on a phone, its buttons in view under a long text', async () => {
   const app = await openTables(instance(), 'android');
   await app.press('text:Bed 1');
   await app.waitFor('label:Row');
   expect(app.value('label:Row')).toContain(LONG);
+  const { y, height } = app.layout('label:Save')!;
+  expect(y + height).toBeLessThanOrEqual(app.layout('role:dialog')!.height);
 });
 
 test('sends nothing for what is no row or no change', async () => {

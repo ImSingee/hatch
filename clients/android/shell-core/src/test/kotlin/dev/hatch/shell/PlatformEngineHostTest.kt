@@ -64,6 +64,11 @@ class PlatformEngineHostTest {
 
         override fun showLicenses() = true
 
+        val copied = mutableListOf<String>()
+        var clipboardWorks = true
+
+        override fun copy(text: String): Boolean = clipboardWorks && copied.add(text)
+
         val consents = mutableMapOf<DeviceAccount, List<NativeConsentEntry>>()
 
         override suspend fun consents(account: DeviceAccount) = consents[account].orEmpty()
@@ -334,7 +339,7 @@ class PlatformEngineHostTest {
         assertFailsWith<PlatformEngineHost.Refusal> { signedIn.answer(HostCall.InstancesList, null) }
         assertEquals(listOf("url.open", "language", "licenses", "instances", "window"), picker.obj(HostCall.Hello)["capabilities"])
         assertEquals(
-            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "appThemes", "language", "licenses", "consents", "instances.choose", "links", "window", "downloads", "pages"),
+            listOf("url.open", "apps.open", "apps.attach", "apps.close", "widgets", "session.signOut", "theme", "appThemes", "language", "licenses", "clipboard.write", "consents", "instances.choose", "links", "window", "downloads", "pages"),
             signedIn.obj(HostCall.Hello)["capabilities"],
         )
         assertEquals("android", picker.obj(HostCall.Hello)["host"].obj()["platform"])
@@ -345,6 +350,21 @@ class PlatformEngineHostTest {
         assertEquals("unimplemented", opened["code"])
         assertNotNull(opened["message"] as? String)
         assertNull(opened["error"])
+    }
+
+    @Test
+    fun putsOnlyShortEnoughTextOnTheClipboard() = runTest {
+        setUp()
+        val engine = engine(Role.SignedIn(origin))
+        val edge = "é".repeat(PlatformEngineHost.MAX_COPIED / 2)
+        assertEquals(true, engine.obj(HostCall.ClipboardWrite, mapOf("text" to edge))["copied"])
+        for (refused in listOf(edge + "a", 7, null)) {
+            assertFailsWith<PlatformEngineHost.Refusal> { engine.answer(HostCall.ClipboardWrite, mapOf("text" to refused)) }
+        }
+        services.clipboardWorks = false
+        assertEquals(false, engine.obj(HostCall.ClipboardWrite, mapOf("text" to "a"))["copied"])
+        assertEquals(listOf(edge), services.copied)
+        assertFalse(HostCall.ClipboardWrite in engine(Role.Picker).handled)
     }
 
     /** Only where the launcher takes them, and of the engine's own account. */
@@ -375,14 +395,15 @@ class PlatformEngineHostTest {
         val own = DeviceAccount(origin, "u1")
         val other = DeviceAccount(origin, "u2")
         val consent = NativeConsentEntry("notes", "alarm", emptyMap(), Instant.parse("2026-12-25T08:00:00Z"))
-        services.consents[own] = listOf(consent, consent.copy(appId = "tea", at = null))
+        val types = mapOf("read" to listOf("steps"))
+        services.consents[own] = listOf(consent, NativeConsentEntry("tea", "health", types, null))
         services.consents[other] = listOf(consent)
         val engine = engine(Role.SignedIn(origin))
         engine.start()
         assertEquals(
             listOf(
-                mapOf("appId" to "notes", "capability" to "alarm", "at" to "2026-12-25T08:00:00Z"),
-                mapOf("appId" to "tea", "capability" to "alarm", "at" to null),
+                mapOf("appId" to "notes", "capability" to "alarm", "params" to emptyMap<String, Any?>(), "at" to "2026-12-25T08:00:00Z"),
+                mapOf("appId" to "tea", "capability" to "health", "params" to types, "at" to null),
             ),
             engine.obj(HostCall.ConsentsList)["consents"],
         )
