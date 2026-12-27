@@ -276,7 +276,7 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
             platform::started_for_shortcut(),
         )
     {
-        log::info!("hatch: started for a shortcut");
+        log::info!("hatch: starts without showing itself");
         platform::begin_quietly()?;
     }
     let (paths, credentials, smoke): (Paths, Arc<dyn Credentials>, _) = if smoke {
