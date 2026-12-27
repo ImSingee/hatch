@@ -39,14 +39,17 @@ const wordsOf = (query: string): string[] =>
 /**
  * The options that have every word of `query` in their label, detail or
  * keywords: in each group those with all of them in the label first, else in
- * the order given. A group without any is left out. No words: everything.
+ * the order given. So are the groups: those with such a label first. A group
+ * without any option is left out. No words: everything.
  */
 export function searchGroups(
   groups: readonly SearchGroup[],
   query: string,
 ): SearchGroup[] {
   const words = wordsOf(query);
-  return groups.flatMap(({ label, options }) => {
+  const byName: SearchGroup[] = [];
+  const byOther: SearchGroup[] = [];
+  for (const { label, options } of groups) {
     const named: SearchOption[] = [];
     const others: SearchOption[] = [];
     for (const option of options) {
@@ -59,9 +62,11 @@ export function searchGroups(
       if (words.every((word) => name.includes(word))) named.push(option);
       else if (words.every((word) => all.includes(word))) others.push(option);
     }
-    const found = [...named, ...others];
-    return found.length > 0 ? [{ label, options: found }] : [];
-  });
+    const found = { label, options: [...named, ...others] };
+    if (named.length > 0) byName.push(found);
+    else if (others.length > 0) byOther.push(found);
+  }
+  return [...byName, ...byOther];
 }
 
 /** `text` cut where the words of `query` are in it. */

@@ -30,6 +30,19 @@ test('finds options by every word of the query, the named ones first', () => {
     ['Apps', 'log', 'beds', 'swap'],
   ]);
   expect(ids('GARDEN')).toEqual([['Apps', 'beds', 'log', 'swap']]);
+  // A group without a name that has them comes after one with.
+  expect(
+    searchGroups(
+      [
+        {
+          label: 'Places',
+          options: [option('me', 'Me', { detail: 'Your seeds' })],
+        },
+        ...groups,
+      ],
+      'seeds',
+    ).map(({ label }) => label),
+  ).toEqual(['Apps', 'Places']);
   expect(ids('log garden')).toEqual([['Apps', 'log']]);
   // Words are found in one text, never across two.
   expect(ids('logwhat')).toEqual([]);
