@@ -46,8 +46,8 @@ import {
   answerText,
   asksInline,
   notificationTime,
-  RetryNote,
 } from './notification-parts';
+import { RetryNote } from './RetryNote';
 
 /** A version as this page lists it. */
 type Version = VersionContent & {

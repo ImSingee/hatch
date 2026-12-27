@@ -270,6 +270,13 @@ public final class MediaCenter {
         return state(owner)
     }
 
+    /// Ends what the App plays, as its user closes it: for one whose engine
+    /// has no `MediaCalls`.
+    public func closes(_ origin: String, token: String, appId: String) -> @MainActor () -> Void {
+        guard let owner = owner(origin, token: token, appId: appId) else { return {} }
+        return { [self] in stop(owner) }
+    }
+
     /// The App stopped it, or the user closed the App.
     func stop(_ owner: Owner) {
         guard queue?.owner == owner else { return }

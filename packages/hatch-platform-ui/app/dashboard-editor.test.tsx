@@ -322,6 +322,39 @@ test('moves a widget with the arrow keys, and offers it its own sizes only', asy
   expect(place(desktop, 'p1')).toEqual([0, 2, 3, 2]);
 });
 
+test('drags a card to another place, and its corner to another size', async () => {
+  const { state, network } = instance();
+  const app = await openEditor(network);
+  const card = 'text:Beds · 3 × 2 >> nth=0';
+  const at = () => {
+    const box = app.layout('label:Options for Today');
+    return { x: box?.x ?? 0, y: box?.y ?? 0 };
+  };
+  const start = at();
+  // Both are three columns wide: past half of the one beside it.
+  await app.dragAndHold(card, { x: 400 });
+  expect(at().x).toBeGreaterThan(start.x);
+  expect(state.saves).toEqual([]);
+  await app.keyboard.press('escape');
+  await app.drop();
+  expect(at()).toEqual(start);
+  await app.drag(card, { x: 400, y: 0 });
+  expect(at().x).toBeGreaterThan(start.x);
+  await app.drag('id:size-p1', { x: 100, y: 96 });
+  await app.waitFor('text:Beds · 4 × 3');
+  await app.dragAndHold('id:size-p1', { x: 200, y: 0 });
+  await app.waitFor('text:Beds · 6 × 3');
+  await app.keyboard.press('escape');
+  await app.waitFor('text:Beds · 4 × 3');
+  await app.drop();
+  await app.press('text:Done');
+  await app.waitUntil(() => state.saves.length === 1);
+  const { desktop, tablet } = state.saves[0].layouts;
+  expect(place(desktop, 'p1')).toEqual([4, 0, 4, 3]);
+  expect(place(desktop, 'p2')).toEqual([3, 3, 3, 2]);
+  expect(place(tablet, 'p1')).toEqual([0, 0, 3, 2]);
+});
+
 test('keeps an unsaved draft when the editor is left, until it is discarded', async () => {
   const { state, network } = instance();
   const app = await openEditor(network);
@@ -499,6 +532,17 @@ for (const platform of ['ios', 'android'] as const)
       width: 390,
       height: 844,
     });
+    const lies = () => app.layout('label:Options for Today')?.y ?? 0;
+    const start = lies();
+    // On the card a finger scrolls the page.
+    await app.drag('text:Beds · 4 × 2', { y: 150 }, { hold: 700 });
+    expect(lies()).toBe(start);
+    await app.dragAndHold('id:move-p1', { y: 150 });
+    expect(lies()).toBeGreaterThan(start);
+    await app.drop();
+    expect(lies()).toBeGreaterThan(start);
+    await app.drag('id:move-p1', { y: -200 });
+    expect(lies()).toBe(start);
     await choose(app, 'Today', 'Size', 'Narrower');
     await choose(app, 'Harvest', 'Move up');
     await app.press('text:Done');

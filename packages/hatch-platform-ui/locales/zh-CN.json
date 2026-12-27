@@ -10,6 +10,11 @@
     "signedOutTitle": "已退出登录",
     "signedOutDescription": "在应用中登录你的 Hatch 实例后即可查看对话。",
     "retry": "重试",
+    "updatedTitle": "Hatch 已更新",
+    "updatedDescription": "这个页面还是更新前的版本，重新加载后即可继续。此标签页中打开的 App 会关闭。",
+    "reload": "重新加载",
+    "loadFailedTitle": "此页面没有加载成功",
+    "loadFailedDescription": "请检查网络后重试。",
     "name": "Hatch"
   },
   "announcements": {
@@ -101,8 +106,8 @@
     "deleteFailed": "无法删除仪表盘"
   },
   "dashboardEditor": {
-    "hint": "在小组件的菜单里移动、调整大小或移除。",
-    "hintKeys": "在小组件的菜单里移动、调整大小或移除。焦点在菜单按钮上时，也可以用方向键移动。",
+    "hint": "拖动卡片上的手柄可以移动，拖动右下角可以调整大小。菜单里也能移动、调整大小，还能移除。",
+    "hintKeys": "拖动卡片可以移动，拖动右下角可以调整大小。菜单里也能移动、调整大小，还能移除；焦点在菜单按钮上时，可以用方向键移动。",
     "add": "添加小组件",
     "addOne": "添加",
     "added": "已添加",

@@ -238,6 +238,25 @@ describe('deviceServer', () => {
     expect(await request()).toMatchObject({ body: 'first' });
   });
 
+  it('resumes the server that was on as Hatch quit, and no other', async () => {
+    const without = await load({ start: started, status: () => ({}) });
+    expect(await without.deviceServer.resume(() => ({}))).toBeNull();
+    expect(without.calls.map(({ name }) => name)).toEqual(['status']);
+    const { deviceServer, calls, request } = await load({
+      start: started,
+      status: () => ({ running: false, restarts: 'open' }),
+    });
+    const server = await deviceServer.resume(() => ({ text: 'again' }));
+    expect(server?.running).toBe(true);
+    expect(calls.at(-1)).toEqual({
+      name: 'start',
+      args: { access: 'open', background: true },
+    });
+    expect(await request({ access: 'open' })).toMatchObject({
+      body: 'again',
+    });
+  });
+
   it('hands nobody without the key to a handler for those who have it', async () => {
     const answers: ((reply: unknown) => void)[] = [];
     const { deviceServer, request } = await load({

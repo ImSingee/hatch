@@ -6,7 +6,16 @@
 
 /** What is used of the page's `window` (the UI has no DOM types). */
 export type Page = {
-  location: { href: string; assign: (url: string) => void };
+  location: { href: string; assign: (url: string) => void; reload: () => void };
+  document: {
+    getElementById: (id: string) => { textContent: string | null } | null;
+  };
+  fetch: (
+    url: string,
+    init: { method: string; cache: 'no-store'; signal: unknown },
+  ) => Promise<{ status: number }>;
+  /** The page's own, as its `fetch` is. */
+  AbortController: new () => { signal: unknown; abort: () => void };
   localStorage: {
     getItem: (key: string) => string | null;
     setItem: (key: string, value: string) => void;
@@ -25,7 +34,30 @@ export type Browser = {
   write: (key: string, value: string) => void;
   /** After each step through the history, by the user or the page. */
   onHistoryStep: (listener: () => void) => () => void;
+  /** Loads the page again. */
+  reload: () => void;
+  /** Whether the instance no longer has a file this page may still load: it
+   * has another build since. `false` when it cannot be asked, or does not
+   * answer in a few seconds: the user waits for this. */
+  isOutdated: () => Promise<boolean>;
 };
+
+/** How long to wait for what the instance says of its files. */
+const ASK_FOR_MS = 3000;
+
+/** The files a page may load later, as `nsh package` lists them in it. */
+function laterFiles(page: Page): string[] {
+  const { chunks, sides } = JSON.parse(
+    page.document.getElementById('nsh-app')?.textContent ?? '{}',
+  ) as {
+    chunks?: Record<string, string>;
+    sides?: Record<string, { url: string }>;
+  };
+  return [
+    ...Object.values(chunks ?? {}),
+    ...Object.values(sides ?? {}).map(({ url }) => url),
+  ];
+}
 
 export function browserOf(page: Page): Browser {
   return {
@@ -51,6 +83,35 @@ export function browserOf(page: Page): Browser {
     onHistoryStep(listener) {
       page.addEventListener('popstate', listener);
       return () => page.removeEventListener('popstate', listener);
+    },
+    reload: () => page.location.reload(),
+    async isOutdated() {
+      const asking = new page.AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const missing = laterFiles(page).map(async (url) => {
+          const { status } = await page.fetch(url, {
+            method: 'HEAD',
+            cache: 'no-store',
+            signal: asking.signal,
+          });
+          if (status !== 404) throw new Error(`${url}: ${status}`);
+          return true;
+        });
+        // The first missing file is enough, whatever becomes of the others.
+        return await Promise.race([
+          Promise.any(missing),
+          new Promise<false>((resolve) => {
+            timer = setTimeout(() => resolve(false), ASK_FOR_MS);
+          }),
+        ]);
+      } catch {
+        return false;
+      } finally {
+        clearTimeout(timer);
+        // The next try needs the connections.
+        asking.abort();
+      }
     },
   };
 }

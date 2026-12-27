@@ -31,7 +31,7 @@ import type { HostConsent } from '../host/contract';
 import { errorText, isCancelled } from './context';
 import type { Ctx } from './context';
 import { createIcons } from './icons';
-import { RetryNote } from './notification-parts';
+import { RetryNote } from './RetryNote';
 
 /** A capability in the user's words; one this UI does not know (a newer
  * host's) by its id, so it can be taken back all the same. */

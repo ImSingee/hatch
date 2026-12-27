@@ -205,7 +205,8 @@ impl Server {
             Ok(body) => body,
             Err(status) => return refusal(status),
         };
-        self.ask(parts, heard, access, body, from, closing).await
+        let by = LetInBy { access, key };
+        self.ask(parts, heard, by, body, from, closing).await
     }
 
     /// Hands the App a request that was let in, and waits for its answer.
@@ -213,7 +214,7 @@ impl Server {
         self: &Arc<Self>,
         parts: Parts,
         heard: Let,
-        access: Access,
+        by: LetInBy,
         body: Bytes,
         from: Ipv4Addr,
         closing: &watch::Receiver<()>,
@@ -232,7 +233,7 @@ impl Server {
             "body": body,
             "encoding": encoding,
             "from": from.to_string(),
-            "access": access.as_str(),
+            "access": by.access.as_str(),
         });
         let (sender, answered) = oneshot::channel();
         {
@@ -240,6 +241,12 @@ impl Server {
             // What let it in ended while the body came in, though the server
             // may listen again by other rules.
             let ended = closing.has_changed().is_err();
+            // Or the link was renewed: `renew` says so only after it had this
+            // lock, so nothing is handed over by the old key from then on.
+            let known = || self.servers.keys.known(&self.app);
+            if by.access == Access::Link && known().as_ref() != Some(&by.key) {
+                return refusal(StatusCode::UNAUTHORIZED);
+            }
             state.handed.retain(|_, handed| handed.at.elapsed() < WORK);
             if ended || state.handed.len() >= MAX_WAITING {
                 return refusal(StatusCode::SERVICE_UNAVAILABLE);
@@ -261,6 +268,13 @@ impl Server {
             Err(_) => refusal(StatusCode::GATEWAY_TIMEOUT),
         }
     }
+}
+
+/// What a request was let in by.
+struct LetInBy {
+    access: Access,
+    /// The App's key then.
+    key: String,
 }
 
 struct Waits<'a> {

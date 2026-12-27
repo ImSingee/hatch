@@ -10,6 +10,11 @@
     "signedOutTitle": "Signed out",
     "signedOutDescription": "Sign in to your Hatch instance in the app to see your chats.",
     "retry": "Try again",
+    "updatedTitle": "Hatch was updated",
+    "updatedDescription": "This page is from the version before. Reload it to go on. Apps open in this tab close.",
+    "reload": "Reload",
+    "loadFailedTitle": "This screen did not load",
+    "loadFailedDescription": "Check the connection, then try again.",
     "name": "Hatch"
   },
   "announcements": {
@@ -101,8 +106,8 @@
     "deleteFailed": "Could not delete the dashboard"
   },
   "dashboardEditor": {
-    "hint": "Move, resize or remove a widget from its menu.",
-    "hintKeys": "Move, resize or remove a widget from its menu. With the menu's button focused, the arrow keys move the widget.",
+    "hint": "Drag a card by its handle to move it, and by its corner to resize it. Its menu does both, and removes it.",
+    "hintKeys": "Drag a card to move it, and its corner to resize it. Its menu does both, and removes it; with the menu's button focused, the arrow keys move the card.",
     "add": "Add widgets",
     "addOne": "Add",
     "added": "Added",

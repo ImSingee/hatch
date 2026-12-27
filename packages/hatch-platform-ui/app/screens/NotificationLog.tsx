@@ -26,12 +26,12 @@ import { errorText, isCancelled } from './context';
 import type { NotificationActions } from './Notifications';
 import { createNotificationLog } from './notification-log-state';
 import {
-  RetryNote,
   kindName,
   notificationTime,
   priorityBadge,
   statusBadge,
 } from './notification-parts';
+import { RetryNote } from './RetryNote';
 
 const STATUSES = ['unrouted', 'pending', 'delivered', 'partial', 'failed'];
 

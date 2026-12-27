@@ -358,6 +358,16 @@ async fn a_server_ends_at_once_and_comes_back_on_its_port_with_its_key() {
     let renewed = fx.server.renew().unwrap();
     assert_ne!(renewed["link"], json!(link));
     assert_eq!(get(port, path).await, 401);
+    // Nor is the cookie a browser got for it, which others may have seen.
+    let with_cookie = async |link: &Value| {
+        let (_, key) = link.as_str().unwrap().split_once("key=").unwrap();
+        let cookie = format!("Cookie: hatch-{port}={key}\r\n");
+        let head = format!("GET / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{cookie}");
+        let head = format!("{head}Connection: close\r\n\r\n");
+        parse(&send(port, &head).await).unwrap().0
+    };
+    assert_eq!(with_cookie(&json!(link)).await, 401);
+    assert_eq!(with_cookie(&renewed["link"]).await, 200);
 }
 
 #[tokio::test]
@@ -401,22 +411,37 @@ async fn the_port_asked_for_last_is_the_one() {
     assert_eq!(port(&first.await.unwrap().unwrap()), wanted);
 }
 
-/// What was let in without a key is not handed over once one is needed.
+/// What was let in without a key is not handed over once one is needed, nor
+/// what came by a key that is none any more.
 #[tokio::test]
-async fn a_request_under_way_ends_with_the_access_it_came_by() {
-    let mut fx = fixture();
-    let port = port(&fx.server.start(OPEN).await.unwrap());
-    let mut stream = TcpStream::connect((HERE, port)).await.unwrap();
-    let head = format!("POST / HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 6\r\n\r\nabc");
-    stream.write_all(head.as_bytes()).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    fx.server.start(LINK).await.unwrap();
-    let heard = fx.answers();
-    let _ = stream.write_all(b"def").await;
-    let mut read = Vec::new();
-    let _ = stream.read_to_end(&mut read).await;
-    assert_ne!(parse(&read).map(|(status, ..)| status), Some(200));
-    assert!(heard.lock().unwrap().is_empty());
+async fn a_request_under_way_ends_with_what_let_it_in() {
+    for renewed in [false, true] {
+        let mut fx = fixture();
+        let state = fx.server.start(if renewed { LINK } else { OPEN }).await;
+        let state = state.unwrap();
+        let (port, link) = (port(&state), state["link"].as_str().unwrap_or_default());
+        let path = link
+            .split_once("/?")
+            .map_or("/".into(), |(_, key)| format!("/?{key}"));
+        let mut stream = TcpStream::connect((HERE, port)).await.unwrap();
+        let head = format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}");
+        let head = format!("{head}\r\nContent-Length: 6\r\n\r\nabc");
+        stream.write_all(head.as_bytes()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if renewed {
+            fx.server.renew().unwrap();
+        } else {
+            fx.server.start(LINK).await.unwrap();
+        }
+        let heard = fx.answers();
+        let _ = stream.write_all(b"def").await;
+        let mut read = Vec::new();
+        let _ = stream.read_to_end(&mut read).await;
+        let status = parse(&read).map(|(status, ..)| status);
+        assert_ne!(status, Some(200), "renewed: {renewed}");
+        assert!(!renewed || status == Some(401), "{status:?}");
+        assert!(heard.lock().unwrap().is_empty());
+    }
 }
 
 #[tokio::test]

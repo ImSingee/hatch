@@ -27,7 +27,7 @@ import type { HostMenuBar } from '../host/api';
 import type { MenuBarApp, MenuBarState } from '../host/contract';
 import type { Ctx } from './context';
 import { errorText } from './context';
-import { RetryNote } from './notification-parts';
+import { RetryNote } from './RetryNote';
 
 export function MenuBarSettings(props: { ctx: Ctx }) {
   const menuBar = props.ctx.host.menuBar;
