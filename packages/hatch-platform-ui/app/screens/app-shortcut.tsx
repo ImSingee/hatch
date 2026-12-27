@@ -31,6 +31,7 @@ import type { ManagedApp } from './managed-app';
 import { createPicture, pickedPicture, pictureFailed } from './picture';
 import { createRead } from './read';
 import { ReadPart } from './ReadPart';
+import { RowButtons } from './RowButtons';
 
 type Work = ShortcutChange | 'upload';
 
@@ -160,22 +161,26 @@ export function AppShortcutPart(props: {
                     title={t('appDetails.home.address')}
                     description={url()}
                     wrap
-                    actions={[
-                      ...(copyText
-                        ? [
-                            {
-                              icon: IconCopy,
-                              label: t('appDetails.home.copy'),
-                              onPress: () => copyText?.(url()),
-                            },
-                          ]
-                        : []),
-                      {
-                        icon: IconExternalLink,
-                        label: t('appDetails.home.open'),
-                        onPress: () => open(url()),
-                      },
-                    ]}
+                    control={
+                      <RowButtons
+                        items={[
+                          ...(copyText
+                            ? [
+                                {
+                                  icon: IconCopy,
+                                  label: t('appDetails.home.copy'),
+                                  onPress: () => copyText?.(url()),
+                                },
+                              ]
+                            : []),
+                          {
+                            icon: IconExternalLink,
+                            label: t('appDetails.home.open'),
+                            onPress: () => open(url()),
+                          },
+                        ]}
+                      />
+                    }
                   />
                 )}
               </If>

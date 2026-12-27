@@ -29,6 +29,7 @@ import { errorText, exactTime, isCancelled } from './context';
 import { copyText } from './copy';
 import type { ManagedApp } from './managed-app';
 import { pickedPicture, pictureFailed } from './picture';
+import { RowButtons } from './RowButtons';
 
 /** An App's status in words. */
 export function appStatusText(status: string): string {
@@ -73,22 +74,28 @@ export function AppFacts(props: { managed: ManagedApp; app: () => AppManage }) {
         <ListItem
           title={t('appDetails.address.title')}
           description={appPath(app().slug, '')}
-          actions={[
-            ...copy(
-              t('appDetails.address.copy'),
-              () => origin + appPath(app().slug, ''),
-            ),
-            {
-              icon: IconPencil,
-              label: t('appDetails.address.change'),
-              onPress: () => renaming.set(true),
-            },
-          ]}
+          control={
+            <RowButtons
+              items={[
+                ...copy(
+                  t('appDetails.address.copy'),
+                  () => origin + appPath(app().slug, ''),
+                ),
+                {
+                  icon: IconPencil,
+                  label: t('appDetails.address.change'),
+                  onPress: () => renaming.set(true),
+                },
+              ]}
+            />
+          }
         />
         <ListItem
           title={t('appDetails.id')}
           description={app().id}
-          actions={copy(t('appDetails.copyId'), () => app().id)}
+          control={
+            <RowButtons items={copy(t('appDetails.copyId'), () => app().id)} />
+          }
         />
         <ListItem
           title={t('appDetails.updated')}
