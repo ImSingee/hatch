@@ -2248,7 +2248,8 @@ known only at run time; the host may narrow it to the signed-in origin.
   `GetInterfacePreferences` (read once signed in, and applied to the
   whole UI) and `UpdateInterfacePreferences` (`language`),
   `ThemeService.GetTheme`, `ListThemes` and `SetTheme` (`theme`, `accent`
-  or `clearAccent`), and the user's picture from
+  or `clearAccent`), `ValidateTheme`, `CreateTheme`, `UpdateTheme` and
+  `DeleteTheme` for the library of themes, and the user's picture from
   `/api/users/<id>/avatar?size=128` (404 while there is none). These are
   the RPCs `hatch preferences` and `hatch theme` use.
 - For an App's details: `AppService.GetApp`, `PinService.ListPins` (to
@@ -2437,8 +2438,7 @@ Me follows the Mobile app's settings and the Web's account menu: the
 user's picture, name and email; the instance's address and the commit it
 runs; the language (English or
 简体中文, every client's), how a message sent while the Agent works is
-delivered (steer or queue), the theme and accent (only on a host with
-`theme`), and this device's notification settings; this app's name,
+delivered (steer or queue), the theme and accent, and this device's notification settings; this app's name,
 version and the platform UI's version, with the host's open source
 notices; and Sign out (`session.signOut`). It is the Web's Settings too: the
 Apps' backends, the Builders with the deployment queue, the Agent Runners and
@@ -2452,6 +2452,10 @@ adding a passkey opens the Web's `/passkeys/add` in the system's browser (a
 page inside the app has no passkeys), and the list is read again when the user
 is back; and only a browser copies a new API key with a button, while an app,
 whose UI has no clipboard, lets the user select it.
+The appearance has one (`/settings/appearance`): the user's accent and theme,
+and the library of themes everyone on the instance shares, where a theme is
+made from a copy, edited and deleted. The instance checks a theme when it is
+saved, and what it finds shows at the fields.
 The AI providers, the users, the delivery of notifications and Tailscale open
 the Web's page. The Web's dock labels belong to the Web Desk and are left out.
 

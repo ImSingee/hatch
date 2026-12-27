@@ -280,6 +280,31 @@ describe('theme and pin RPCs', () => {
     expect(await active(CREDENTIALS.session)).toBe('desk-dark');
   });
 
+  it('say why a theme cannot be saved or deleted', async () => {
+    const document = { ...THEME_PRESETS.desk.document, name: 'Moss' };
+    const refusal = async (method: string, body: unknown) => {
+      const { status, data } = await call(`ThemeService/${method}`, body);
+      return { status, code: data.details?.[0]?.debug?.code };
+    };
+    const { id } = (await call('ThemeService/CreateTheme', { document })).data
+      .theme;
+    const taken = { status: 409, code: 'THEME_NAME_TAKEN' };
+    expect(
+      await refusal('CreateTheme', { document: { ...document, name: 'moss' } }),
+    ).toEqual(taken);
+    expect(
+      await refusal('UpdateTheme', {
+        id,
+        document: { ...document, name: 'Desk' },
+      }),
+    ).toEqual(taken);
+    await call('ThemeService/SetTheme', { theme: id });
+    expect(await refusal('DeleteTheme', { id })).toEqual({
+      status: 409,
+      code: 'THEME_ACTIVE',
+    });
+  });
+
   it('give one App a theme of its own, for the caller only and with every credential', async () => {
     const frontend = { ...APP_CAPABILITIES, frontend: true };
     await db.insert(schema.apps).values(

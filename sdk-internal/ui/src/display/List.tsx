@@ -392,6 +392,8 @@ export type ListItemProps = {
   control?: JSX.Element;
   /** Makes the row open something; it gets a chevron. */
   onPress?: () => void;
+  /** `false`: a press picks the row or acts at once, so it gets none. */
+  chevron?: boolean;
   /** The current item of a navigation list. */
   selected?: boolean;
   disabled?: boolean;
@@ -549,7 +551,7 @@ function DeskListItem(props: ListItemProps): JSX.Element {
         ) : null}
       </View>
       {props.badge ? <Badge {...props.badge} /> : null}
-      {props.onPress ? (
+      {props.onPress && props.chevron !== false ? (
         <Glyph icon={IconChevronRight} size="md" color="muted-foreground" />
       ) : null}
     </>
@@ -803,7 +805,7 @@ function PlatformListItem(
           ) : null}
         </View>
         {props.badge ? <Badge {...props.badge} /> : null}
-        {props.onPress && style.chevron ? (
+        {props.onPress && props.chevron !== false && style.chevron ? (
           <Glyph icon={IconChevronRight} size="md" color="muted-foreground" />
         ) : null}
         {props.onPress ? null : trailing}

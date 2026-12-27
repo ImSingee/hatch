@@ -1283,18 +1283,18 @@ custom themes oldest first, each as in `theme get`, plus `valid` and
 `problems` (a custom theme saved under older rules that no longer passes them
 is listed with `valid: false` and cannot be activated until it is updated).
 `--limit` (1–100) pages and prints `nextCursor`. `theme create --file` saves a
-new custom theme (at most 100; one more is `CONFLICT`, exit 6) and prints it with its `id`; it is not
+new custom theme (at most 100; one more is `THEME_LIBRARY_FULL`, exit 6) and prints it with its `id`; it is not
 activated. Theme names are unique, ignoring case, and the preset names (`Desk`,
 `Desk dark`) are taken: `create` or `update` with a name another theme has is
-`CONFLICT` (exit 6) and the message names it; rename by updating the document's
+`THEME_NAME_TAKEN` (exit 6) and the message names it; rename by updating the document's
 `name`. `theme update <id> --file` replaces a custom theme's document
 whole, for everyone who uses it; presets cannot be changed (`BAD_REQUEST`, exit 2), copy one with
 `create` instead. When you have the theme active it is also checked with your
 accent; another user whose accent no longer reads on it sees the theme's own
 primary instead. `theme delete <id> --yes` deletes a custom theme permanently (without
 `--yes` it is rejected locally, since it cannot be undone); your own
-active theme cannot be deleted (`CONFLICT`, exit 6), activate another first.
-So cannot one you gave an App of yours: the message names the Apps, change or
+active theme cannot be deleted (`THEME_ACTIVE`, exit 6), activate another first.
+Nor can one you gave an App of yours (`THEME_USED_BY_APP`, exit 6): the message names the Apps, change or
 reset those first. Other users who have it active fall back to `desk`, and an
 App they gave it to follows their own theme again (with the App's accent, when
 it has one).

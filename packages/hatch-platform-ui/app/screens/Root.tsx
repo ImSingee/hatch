@@ -241,7 +241,7 @@ function Signed(props: {
       // Picked on another device, or on a page over the sections: the host
       // draws what lies around it. The desktop app follows it by itself.
       onThemeChanged: () => {
-        void ctx.appThemes.refresh();
+        ctx.appThemes.changed();
         if (!platform.desktop || page) host.themeChanged?.();
       },
     }),

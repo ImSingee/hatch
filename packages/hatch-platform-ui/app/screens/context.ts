@@ -38,6 +38,14 @@ export function errorText(error: unknown): string {
       return t('error.passwordNotSet');
     case 'homepage_unavailable':
       return t('error.homepageUnavailable');
+    case 'theme_name_taken':
+      return t('error.themeNameTaken');
+    case 'theme_library_full':
+      return t('error.themeLibraryFull');
+    case 'theme_active':
+      return t('error.themeActive');
+    case 'theme_used_by_app':
+      return t('error.themeUsedByApp');
     case 'link_not_opened':
       return t('error.linkNotOpened');
     case 'download_not_started':
