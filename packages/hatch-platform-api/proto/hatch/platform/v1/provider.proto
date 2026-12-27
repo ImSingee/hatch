@@ -15,7 +15,9 @@ service ProviderService {
   rpc DeleteProvider(DeleteProviderRequest) returns (DeleteProviderResponse);
   // Sends one short prompt through the provider and reports the outcome.
   rpc TestProvider(TestProviderRequest) returns (TestProviderResponse);
-  // The models the provider itself lists (GET …/models).
+  // The models the provider itself lists (GET …/models). A provider that
+  // refuses is PROVIDER_LIST_REFUSED with a ProviderListRefused detail.
+  // One that answers with something else is PROVIDER_LIST_UNUSABLE.
   rpc ListRemoteModels(ListRemoteModelsRequest) returns (ListRemoteModelsResponse);
   // Sets the provider order Settings, the model picker and the first-model
   // fallback follow.
@@ -212,6 +214,14 @@ message ListRemoteModelsResponse {
   optional string next_cursor = 2;
   // True when the provider listed more than the platform reads (2,000).
   bool truncated = 3;
+}
+
+// Attached to a PROVIDER_LIST_REFUSED error, beside its PublicError.
+message ProviderListRefused {
+  // The HTTP status the provider answered with.
+  uint32 status = 1;
+  // The provider's own words, without the key; empty when it gave none.
+  string details = 2;
 }
 
 message ReorderProvidersRequest {

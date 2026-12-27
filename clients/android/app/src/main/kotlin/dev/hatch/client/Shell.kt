@@ -2,6 +2,8 @@ package dev.hatch.client
 
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Network
@@ -35,6 +37,7 @@ import dev.hatch.shell.HatchLinks
 import dev.hatch.shell.HostCall
 import dev.hatch.shell.HostContract
 import dev.hatch.shell.HostOpen
+import dev.hatch.shell.HealthStore
 import dev.hatch.shell.InstanceClient
 import dev.hatch.shell.InstanceHost
 import dev.hatch.shell.InstanceHostDelegate
@@ -124,6 +127,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     val alarms = Alarms(app, this)
     val questions = ConsentQuestions(this)
 
+    /** The health data on this device; null where the Apps get none. */
+    val health: HealthStore? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) SystemHealth.of(app) { shownScreen } else null
+
     /** The Apps' background tasks, of every instance. */
     val tasks = BackgroundApps(app, this)
 
@@ -182,6 +188,13 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
     /** Whether the app is in the foreground: a hidden App's background time runs only while it is not. */
     val inForeground: Boolean
         get() = ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+
+    /** How often the app left the screen. */
+    private var departures = 0
+
+    /** Another number for each time the app is in the foreground; null while it is not. */
+    val stay: Int?
+        get() = departures.takeIf { inForeground }
 
     /**
      * The instances' own platform UI packages; null when only the built-in
@@ -242,6 +255,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 override fun onStart(owner: LifecycleOwner) {
                     glances.setForeground(true)
                     alarms.inFront()
+                    health?.look()
                     tasks.scheduleSoon()
                     actions.inFront()
                     announcements?.setActive(true)
@@ -249,6 +263,7 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
                 }
 
                 override fun onStop(owner: LifecycleOwner) {
+                    departures += 1
                     announcements?.setActive(false)
                     glances.setForeground(false)
                     engine?.appActive(false)
@@ -795,6 +810,16 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         screen.startActivity(Intent(screen, NoticesActivity::class.java))
         return true
     }
+
+    override fun copy(text: String): Boolean =
+        try {
+            app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
+            true
+        } catch (error: RuntimeException) {
+            // The system's clipboard service refused it; the text stays out of the log.
+            Log.w(TAG, "the clipboard took nothing: ${error.javaClass.simpleName}")
+            false
+        }
 
     override val takesActions: Boolean
         get() = actions.takesPins

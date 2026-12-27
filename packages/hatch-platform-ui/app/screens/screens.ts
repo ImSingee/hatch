@@ -9,6 +9,7 @@ import type { Account } from './Account';
 import type { AnnouncementTexts } from './AnnouncementTexts';
 import type { Agent } from './Agent';
 import type { AgentRunner } from './AgentRunner';
+import type { AiProviders } from './AiProviders';
 import type { Appearance } from './Appearance';
 import type { Apps } from './Apps';
 import type { Backends } from './Backends';
@@ -29,6 +30,7 @@ export type SettingsScreens = {
   AboutHatch: typeof AboutHatch;
   Account: typeof Account;
   AgentRunner: typeof AgentRunner;
+  AiProviders: typeof AiProviders;
   Appearance: typeof Appearance;
   Backends: typeof Backends;
   Builder: typeof Builder;

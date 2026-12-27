@@ -4948,43 +4948,54 @@ test('starts a new chat from a link in a chat', async () => {
   ).toEqual([]);
 });
 
-test('sends the user to Settings while the instance has no model', async () => {
+test('leads to the providers while the instance has no model, and starts a chat once one is on', async () => {
+  let enabled = false;
   const server = makesChats([], {
     'POST /api/rpc/hatch.platform.v1.AgentService/GetModelCatalog': () => ({
-      body: { providers: [] },
+      body: enabled
+        ? {
+            providers: [{ id: 'p1', models: [{ modelId: 'm1' }] }],
+            defaultModel: { providerId: 'p1', modelId: 'm1' },
+          }
+        : { providers: [] },
     }),
+    'POST /api/rpc/hatch.platform.v1.ProviderService/ListProviders': () => ({
+      body: { providers: [{ id: 'p1', name: 'Router', enabled }] },
+    }),
+    'POST /api/rpc/hatch.platform.v1.ProviderService/UpdateProvider': () => {
+      enabled = true;
+      return { body: {} };
+    },
   });
-  const { handlers, params } = host();
+  // The clock stands still, so no later read of the models helps.
   const app = await open('./main.tsx', {
     ...desktop,
-    host: {
-      handlers: { ...handlers, 'hatch.host.url.open': { opened: true } },
-      params,
-    },
+    host: host(),
     network: server.network,
+    clock: {},
   });
   await app.waitFor('text:Connect an AI provider to start');
   expect(app.shows('label:Message')).toBe(false);
   await app.press('label:Open Settings');
-  await app.waitUntil(() =>
-    app.host
-      .calls()
-      .some(
-        (call) =>
-          call.name === 'hatch.host.url.open' &&
-          JSON.stringify(call.data).includes('/settings/providers'),
-      ),
-  );
+  await app.press('label:Use Router');
+  await app.waitUntil(() => enabled);
+  await app.press('label:Agent');
+  await app.waitFor('label:Message');
+  expect(app.shows('text:Connect an AI provider to start')).toBe(false);
 });
 
-test('starts a chat once the page of Settings gave the instance a model', async () => {
+test('starts a chat once a page of the web gave the instance a model', async () => {
   let catalog: object = { providers: [] };
   const server = makesChats([], {
     'POST /api/rpc/hatch.platform.v1.AgentService/GetModelCatalog': () => ({
       body: catalog,
     }),
+    'POST /api/rpc/hatch.platform.v1.AppService/GetApp': () => ({
+      body: { resource: { id: 'a1', slug: 'garden', name: 'Garden' } },
+    }),
   });
   const { handlers, params } = host();
+  // The clock stands still, so no later read of the models helps.
   const app = await open('./main.tsx', {
     ...desktop,
     host: {
@@ -4995,6 +5006,7 @@ test('starts a chat once the page of Settings gave the instance a model', async 
           host: { name: 'Test host', version: '1.7.0', platform: 'macos' },
           capabilities: [
             'url.open',
+            'links',
             'apps.open',
             'apps.close',
             'apps.attach',
@@ -5008,9 +5020,12 @@ test('starts a chat once the page of Settings gave the instance a model', async 
       params,
     },
     network: server.network,
+    clock: {},
   });
   await app.waitFor('text:Connect an AI provider to start');
-  await app.press('label:Open Settings');
+  // An App's page of the web leads to the web's page of the providers.
+  await app.host.send('hatch.host.link.open', { path: '/app/garden/manage' });
+  await app.press('text:Manage on the web');
   await app.waitUntil(() =>
     app.host.calls().some((call) => call.name === 'hatch.host.apps.attach'),
   );
@@ -5019,6 +5034,7 @@ test('starts a chat once the page of Settings gave the instance a model', async 
     defaultModel: { providerId: 'p1', modelId: 'm1' },
   };
   await app.press('label:Back');
+  await app.press('label:Agent');
   await app.waitFor('label:Message');
   expect(app.shows('text:Connect an AI provider to start')).toBe(false);
 });
@@ -5159,13 +5175,9 @@ test('finds a model by its name, and leads to the page of the models', async () 
       defaultModel: { providerId: 'p1', modelId: 'm1' },
     },
   );
-  const { handlers, params } = host();
   const app = await open('./main.tsx', {
     ...desktop,
-    host: {
-      handlers: { ...handlers, 'hatch.host.url.open': { opened: true } },
-      params,
-    },
+    host: host(),
     network: server.network,
   });
   await openChat(app);
@@ -5181,15 +5193,7 @@ test('finds a model by its name, and leads to the page of the models', async () 
   await app.waitFor('label:Bloom');
   await app.press('label:Bloom');
   await app.press('text:Manage models');
-  await app.waitUntil(() =>
-    app.host
-      .calls()
-      .some(
-        (call) =>
-          call.name === 'hatch.host.url.open' &&
-          JSON.stringify(call.data).includes('/settings/providers'),
-      ),
-  );
+  await app.waitFor('text:AI providers');
 });
 
 test('the menu of the models follows a change of the language', async () => {

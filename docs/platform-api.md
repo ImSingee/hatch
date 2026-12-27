@@ -290,7 +290,9 @@ response names the `image_model_id` used. `GetImageModel`, `SetImageModel`,
 selection, have been removed without aliases; the CLI ships with the platform.
 `ModelService/ListModels` lists every provider model with its kind (paged like
 `ListDashboards`) and `SetModelKind` moves one between `chat` and `image`, the
-same change the Web model form's Category field makes. All accept every
+same change the Web model form's Category field makes. `UpdateModel` takes
+`kind` too, for one change together with the model's other fields; an image
+model takes no chat setting. All accept every
 credential type. `SetAppIcon` takes either image bytes (its own 4 MiB message ceiling) or a candidate id. `Resource`
 gains the optional `icon_path` for Apps with an icon. Image bytes are fetched
 over plain authenticated HTTP, not RPC. See [App icons](app-icons.md).
@@ -322,6 +324,19 @@ RPC endpoints, paged with an offset `cursor`/`limit` (every doc when unset).
 or never-deployed App answers `CONFLICT`; an unknown doc answers `NOT_FOUND`.
 Rollback serves the docs of the restored deployment. See `hatch app docs` in
 the [CLI README](../packages/hatch-cli/README.md).
+
+### AI provider errors
+
+`ProviderService` and `ModelService` answer what a form has to tell apart with
+codes of their own: `PROVIDER_MODEL_EXISTS` (the provider has the model
+already), `PROVIDER_HAS_IMAGE_MODELS` (the new API type cannot generate images)
+and `PROVIDER_NEEDS_CHAT_MODEL` (`TestProvider` without an enabled chat model)
+are `aborted`, logical HTTP 409. `ListRemoteModels` fails with
+`PROVIDER_UNREACHABLE`, `PROVIDER_LIST_REFUSED` or `PROVIDER_LIST_UNUSABLE` (it
+answered, though not with a model list, as at a wrong base URL), all
+`invalid_argument`, 400. A `ProviderListRefused` detail beside
+`PROVIDER_LIST_REFUSED` holds the HTTP status and the provider's own words,
+without the key.
 
 ### Dashboard layouts
 

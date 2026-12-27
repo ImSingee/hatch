@@ -317,6 +317,7 @@ export function registerModelServices(router: ConnectRouter): void {
       );
       await updateProviderModel({
         id: input.id,
+        kind: input.kind as AgentModelKind | undefined,
         modelId: input.modelId,
         name: input.name,
         description: input.description,

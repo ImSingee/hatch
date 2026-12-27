@@ -1392,6 +1392,7 @@ export function cliClient(transport: Transport) {
       }) => providerModel((await models.createModel(input)).model),
       update: async (input: {
         id: string;
+        kind?: string;
         modelId?: string;
         name?: string;
         description?: string;

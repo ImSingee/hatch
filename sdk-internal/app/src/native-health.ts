@@ -2,7 +2,7 @@
 /**
  * @hatch/app/native/health — health data of the person who holds the phone,
  * for an App that holds the native capability `health`: Apple Health on an
- * iPhone. Only the types the App declares in `read` and `write`.
+ * iPhone, Health Connect on Android. Only the types the App declares in `read` and `write`.
  */
 import { native } from './native.js';
 import { nativeSupport } from './native-support.js';
@@ -40,6 +40,11 @@ type Level =
   | 'lean-body-mass';
 
 /**
+ * Android has no `cycling-distance`, `resting-energy`, `exercise-minutes` and
+ * `walking-heart-rate`, and before Android 16 perhaps no `mindfulness`: calls
+ * fail with `type_unsupported`, and `status` does not name them. Its `distance`
+ * is all of it, cycling too.
+ *
  * Units, the same on every phone: `steps`, `floors`, `wheelchair-pushes`
  * count; `distance`, `cycling-distance`, `height` m; energy kcal;
  * `exercise-minutes` min; heart rates beats per minute;
@@ -120,12 +125,18 @@ type Holds<T extends HealthType> = T extends 'heart-rate-variability'
           : T extends 'menstruation'
             ? {
                 flow: MenstrualFlow;
-                /** The first day of a cycle; null: the phone does not say. */
+                /**
+                 * The first day of a cycle; null: the phone does not say, as
+                 * Android of what another app recorded.
+                 */
                 cycleStart: boolean | null;
               }
             : unknown;
 
-/** A record. Times are Unix milliseconds; `end` is `start` for a moment. */
+/**
+ * A record. Times are Unix milliseconds; `end` is `start` for a moment, on
+ * Android also for `menstruation`.
+ */
 export type HealthSample<T extends HealthType = HealthType> = {
   id: string;
   start: number;
@@ -223,9 +234,10 @@ const milliseconds = (moment: Moment) =>
  * it waits for their answer. Calls fail with a `HostCallError`, whose `code`
  * says why: `not_consented` (the user said no: do not ask again until they
  * act; or they withdrew it), `not_in_front` (they were not asked yet, and are
- * only while the App is on screen, or did not answer), `not_allowed` (the user does not let
- * Hatch write this type), `type_not_granted`, `type_unsupported`,
- * `device_locked` (nothing can be read while the phone is locked), `busy`
+ * only while the App is on screen, or did not answer; Android also refuses any
+ * read so while Hatch is off it), `not_allowed` (the user does not let Hatch
+ * write this type, or on Android read it), `type_not_granted`,
+ * `type_unsupported` (this phone has no such data), `device_locked` (nothing can be read while the phone is locked), `busy`
  * (more than 60 calls in a minute), `unavailable`, `invalid_argument`,
  * `internal`.
  */
@@ -246,7 +258,9 @@ export const health = {
 
   /**
    * Asks the user for everything the App was granted, where they were not
-   * asked before. A refusal of the system's question is no error: see `write`.
+   * asked before; on Android also again for what they refused, in the end by
+   * opening its settings. A refusal of the system's question is no error: see
+   * `read` and `write`.
    */
   async request(): Promise<HealthAnswer> {
     return bare(await native.call<HealthAnswer>(HEALTH, 'request', {}, 0));
