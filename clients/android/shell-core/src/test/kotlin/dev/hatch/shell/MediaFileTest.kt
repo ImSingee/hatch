@@ -3,6 +3,7 @@ package dev.hatch.shell
 import dev.hatch.app.core.Json
 import dev.hatch.app.core.Media
 import dev.hatch.app.core.MediaAddresses
+import dev.hatch.app.core.MediaRequest
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.InetAddress
@@ -214,6 +215,18 @@ class MediaFileTest {
             assertEquals(expected["checksSession"] == true, failure.tokenRefused, "${case["name"]}")
         }
         assertEquals(8, ran)
+    }
+
+    /** A public address gets no token, and its 401 says nothing of the session. */
+    @Test
+    fun aRequestWithoutTheTokenIsSentWithoutIt() {
+        val whole = bytes(1000)
+        val load = MediaLoad(MediaRequest("$origin/a.wav", token = false), MediaAddresses.of(origin, "podcasts")!!, "secret", false, 0.0, 1.0, true)
+        answer = { ranged(whole, it) }
+        assertContentEquals(whole, MediaFile(load, network).open(0).all())
+        answer = { Answer(401) }
+        assertEquals(false, failure { MediaFile(load, network).open(0).all() }.tokenRefused)
+        assertEquals(listOf<String?>(null, null), requests.map { it.headers["authorization"] })
     }
 
     /** The token stays with this App's webhook, also for a hop on the same server; elsewhere only `https:` is followed. */

@@ -236,8 +236,16 @@ there.
   and for up to ten minutes after a pause. The system may end the process
   after that; the queue is gone then, and `last` has the place. No other app
   can start the service, and nothing plays by itself once the process ended.
-- It starts with the App on screen. When the system refuses it later, as for a
-  play from the controls long after a pause, the queue is paused.
+- Some minutes after such a pause Android ends the service, and the queue stays
+  in the controls while the process lives. The session leaves the service as
+  it ends and goes to the next one: Media3 leaves its listener there, which
+  would stop the next service.
+- It starts with the App on screen. A play from the controls after a long pause
+  takes the foreground first: Android 15 and later give the sound only to an app
+  in front or with such a service. Where the system refuses it, the queue stays
+  paused.
+- The display stays on while a video plays and its picture is on screen, and at
+  no other time.
 - The system's controls are those of a `MediaSession` over the queue: play,
   pause and the position, next and previous for a queue, 15 second skips for a
   single item. Pressing the notification opens Hatch as it was, and no App.
@@ -247,7 +255,8 @@ there.
 - The App's own clips count as another player where NSH asks the system for the
   sound: a `ClipPlayer`, or a `ClipVideo` that is not muted, pauses the queue
   for good, and a queue that starts pauses them. `Sound` plays over it.
-- Hatch swiped away from the recent apps goes on playing; a paused queue ends.
+- Hatch swiped away from the recent apps goes on playing, also while an item
+  loads; a queue that is paused, ended or failed ends.
 
 ## Clips
 

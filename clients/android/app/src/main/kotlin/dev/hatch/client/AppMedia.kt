@@ -114,6 +114,10 @@ class MediaPictureComponent(context: Context, private val device: ExoMediaDevice
         place()
     }
 
+    override fun watched(watched: Boolean) {
+        frame.keepScreenOn = watched
+    }
+
     /** By hand: NSH lays its own views out, and asks no one for a size. */
     private fun place() {
         val (across, down) = frame.width to frame.height

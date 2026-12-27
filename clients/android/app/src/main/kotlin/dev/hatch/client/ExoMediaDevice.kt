@@ -43,6 +43,9 @@ class ExoMediaDevice(private val context: Context, private val network: Executor
 
         /** Width by height; 0 while there is no picture. */
         fun shaped(ratio: Float)
+
+        /** Whether the user can watch a video there now: the display stays on. */
+        fun watched(watched: Boolean)
     }
 
     override var report: (MediaReport) -> Unit = {}
@@ -131,6 +134,7 @@ class ExoMediaDevice(private val context: Context, private val network: Executor
         player?.clearMediaItems()
         file?.close()
         file = null
+        watch()
     }
 
     override fun stop() {
@@ -151,10 +155,17 @@ class ExoMediaDevice(private val context: Context, private val network: Executor
         if (!screens.remove(screen)) return
         player?.clearVideoTextureView(screen.texture)
         screen.shaped(0f)
+        screen.watched(false)
         draw()
     }
 
+    private fun watch() {
+        val moves = load?.video == true && player?.run { isPlaying && videoSize != VideoSize.UNKNOWN } == true
+        for (screen in screens) screen.watched(moves && screen === screens.last())
+    }
+
     private fun draw() {
+        watch()
         val screen = screens.lastOrNull() ?: return
         val player = player ?: return
         player.setVideoTextureView(screen.texture)
@@ -168,7 +179,10 @@ class ExoMediaDevice(private val context: Context, private val network: Executor
         player.setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
         player.addListener(
             object : Player.Listener {
-                override fun onEvents(player: Player, events: Player.Events) = tell()
+                override fun onEvents(player: Player, events: Player.Events) {
+                    watch()
+                    tell()
+                }
 
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
                     screens.lastOrNull()?.shaped(ratio(videoSize))

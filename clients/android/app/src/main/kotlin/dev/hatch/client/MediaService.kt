@@ -1,5 +1,6 @@
 package dev.hatch.client
 
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
@@ -54,8 +55,23 @@ class SystemMediaControls(private val context: Context) : MediaControls {
         private set
 
     /** Keeps the process while something plays; not there yet while [starting]. */
-    private var service: MediaService? = null
+    var service: MediaService? = null
+        private set
+
     private var starting = false
+
+    /** The service was asked for its place in the foreground: the app ends if it stops before it had it. */
+    private var owes = false
+
+    /** Whether it had to take that place by itself, and may still have it for nothing. */
+    private var took = false
+
+    /** Play was pressed, and waits for that place. */
+    private var pressed = false
+
+    /** Something plays, or is about to. */
+    val sounds: Boolean
+        get() = shown?.status?.sounds == true
 
     init {
         // Of a process that ended without a word: nothing answers its buttons.
@@ -75,6 +91,11 @@ class SystemMediaControls(private val context: Context) : MediaControls {
         val session = session ?: makeSession(player).also { session = it }
         if (session.mediaButtonPreferences.size != buttons.size) session.setMediaButtonPreferences(buttons)
         if (shown.status.sounds && service == null && !starting) start()
+        // It did not come to it: the next app may have the sound for good, or the item failed.
+        if (!shown.status.sounds && took) {
+            took = false
+            main.post { service?.triggerNotificationUpdate() }
+        }
     }
 
     private fun makeSession(player: Player): MediaSession {
@@ -104,7 +125,8 @@ class SystemMediaControls(private val context: Context) : MediaControls {
         )
 
     private fun end() {
-        service?.stopSelf()
+        pressed = false
+        if (!owes) service?.stopSelf()
         session?.release()
         session = null
         player = null
@@ -113,40 +135,71 @@ class SystemMediaControls(private val context: Context) : MediaControls {
 
     // The service
 
-    /** The App is in front when it starts to play, so the service may start; a resume from the headphones may come later. */
-    private fun start() {
-        starting = true
+    /** The App is in front when it starts to play, so the service may start; what comes later has to take the foreground [atOnce]. */
+    private fun start(atOnce: Boolean = false) {
         val intent = Intent(context, MediaService::class.java)
+        starting = service == null
         try {
-            context.startService(intent)
-        } catch (_: IllegalStateException) {
-            try {
+            if (atOnce || !startsQuietly(intent)) {
                 ContextCompat.startForegroundService(context, intent.putExtra(MediaService.AT_ONCE, true))
-            } catch (error: IllegalStateException) {
-                Log.w(TAG, "the system does not let it play now", error)
-                starting = false
-                refused()
+                owes = true
             }
+        } catch (error: IllegalStateException) {
+            Log.w(TAG, "the system does not let it play now", error)
+            starting = false
+            refused()
         }
     }
 
+    private fun startsQuietly(intent: Intent) =
+        try {
+            context.startService(intent)
+            true
+        } catch (_: IllegalStateException) {
+            false
+        }
+
+    /**
+     * Play in the controls. After a long pause the service is not in the
+     * foreground, or gone, and Android 15 and later give the sound only to
+     * an app that is in front or has such a service: that comes first.
+     */
+    private fun press() {
+        if (service?.isPlaybackOngoing == true) return command(MediaCommand.Play)
+        pressed = true
+        if (!owes) start(atOnce = true)
+    }
+
     /** What would play without the service stops at some moment, unsaid: it is paused at once. */
-    fun refused() = command(MediaCommand.Pause)
+    fun refused() {
+        pressed = false
+        command(MediaCommand.Pause)
+    }
 
     fun started(service: MediaService) {
         this.service = service
         starting = false
-        val session = session ?: return service.stopSelf()
-        service.addSession(session)
+        session?.let(service::addSession)
     }
 
+    /** The service has the place in the foreground it was asked for, or was refused it. */
+    fun placed() {
+        owes = false
+        took = true
+        if (!pressed) return
+        pressed = false
+        command(MediaCommand.Play)
+    }
+
+    /** The session goes on without [service], and to the next one: what listens for the old one would stop that. */
     fun ended(service: MediaService) {
         if (this.service === service) this.service = null
+        session?.let { if (service.isSessionAdded(it)) service.removeSession(it) }
     }
 
-    /** What stands for the system's own notification for a moment, where the service owes one at once. */
-    fun placeholder() =
-        NotificationCompat.Builder(context, CHANNEL)
+    /** What the service shows for a moment, where it owes a notification at once: the one that is there, or one that stands for it. */
+    fun placeholder(): Notification =
+        notifications.activeNotifications.find { it.id == NOTIFICATION }?.notification ?: NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.ic_media)
             .setContentTitle(shown?.title)
             .setSilent(true)
@@ -213,7 +266,12 @@ class SystemMediaControls(private val context: Context) : MediaControls {
                 .build()
         }
 
-        override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> = tell(if (playWhenReady) MediaCommand.Play else MediaCommand.Pause)
+        override fun handleSetPlayWhenReady(playWhenReady: Boolean): ListenableFuture<*> {
+            pressed = false
+            if (!playWhenReady) return tell(MediaCommand.Pause)
+            press()
+            return Futures.immediateVoidFuture()
+        }
 
         override fun handleSeek(mediaItemIndex: Int, positionMs: Long, seekCommand: Int): ListenableFuture<*> =
             tell(
@@ -262,6 +320,7 @@ class SystemMediaControls(private val context: Context) : MediaControls {
 @OptIn(UnstableApi::class)
 class MediaService : MediaSessionService() {
     private val controls by lazy { (application as HatchApplication).shell.media.controls }
+    private var ended = false
 
     override fun onCreate() {
         super.onCreate()
@@ -290,12 +349,25 @@ class MediaService : MediaSessionService() {
             } catch (error: IllegalStateException) {
                 controls.refused()
             }
+            controls.placed()
         }
         super.onStartCommand(intent, flags, startId)
+        // What it was started for ended meanwhile.
+        if (controls.session == null) stopSelf()
         return START_NOT_STICKY
     }
 
+    /** A paused queue keeps its notification when the service ends: Media3 would take it away with the session. */
+    override fun onUpdateNotificationAsync(session: MediaSession, startInForegroundRequired: Boolean): ListenableFuture<Void?> =
+        if (ended) Futures.immediateVoidFuture() else super.onUpdateNotificationAsync(session, startInForegroundRequired)
+
+    /** Hatch was swiped away. Media3 would also end what still loads. */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        if (!controls.sounds) super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
+        ended = true
         controls.ended(this)
         super.onDestroy()
     }
