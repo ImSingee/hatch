@@ -6,10 +6,12 @@ extension DeviceHttp {
     struct Patience {
         /// An App that starts its server as it opens, until the UI shows it.
         var shown = 15.0
-        /// Between two looks at the grant of an App with a server: nothing
-        /// tells this app that it changed. A revoke is promised to end a server
-        /// within a minute, the request for the grant included.
+        /// From one look at the grant of an App with a server to the next:
+        /// nothing tells this app that it changed. A revoke is promised to end
+        /// a server within a minute, `answer` included.
         var again = 50.0
+        /// For the instance to say what the grant is.
+        var answer = 10.0
         /// Until a grant that could not be read is asked for again; then
         /// twice as long each time, at most `again`.
         var first = 5.0
@@ -73,6 +75,8 @@ public final class DeviceHttpHost {
     private let connections = DeviceHttpConnections()
     private lazy var networks: DeviceHttpNetworks = SystemNetworks { [weak self] in self?.networkChanged() }
     private var accounts: [DeviceAccount: DeviceHttpAccount] = [:]
+    /// Longer than `accounts`: their files are the next session's too.
+    private var owed: [DeviceAccount: DeviceHttpOwed] = [:]
     private var listening = false
 
     public convenience init(shell: Shell) { self.init(shell: shell, networks: nil) }
@@ -104,10 +108,12 @@ public final class DeviceHttpHost {
 
     private func account(_ account: DeviceAccount) -> DeviceHttpAccount {
         if let known = accounts[account] { return known }
+        let owed = self.owed[account] ?? DeviceHttpOwed()
+        self.owed[account] = owed
         let new = DeviceHttpAccount(
-            account, store: shell.store(account),
+            account, store: shell.store(account), owed: owed,
             servers: DeviceHttpServers(
-                keys: DeviceHttpKeys(directory: shell.directory(account)), networks: networks,
+                keys: DeviceHttpKeys(directory: shell.directory(account), owed: owed), networks: networks,
                 connections: connections, times: times))
         accounts[account] = new
         return new
@@ -179,6 +185,25 @@ public final class DeviceHttpHost {
             accounts[account] = nil
         }
     }
+
+    /// What the accounts of `origin` saved is gone, and with it what the disk
+    /// refused to end.
+    public func deleted(_ origin: String) {
+        for (account, its) in owed where account.origin == origin {
+            its.consents = [:]
+            its.keys = []
+        }
+    }
+}
+
+/// What of an account's is over though the disk refused to end it: until this
+/// app stops, or a write works.
+@MainActor
+final class DeviceHttpOwed {
+    /// What the consents on disk count for at most; nil: for nothing.
+    var consents: [String: DeviceHttp.Access?] = [:]
+    /// The Apps whose key on disk is none.
+    var keys: Set<String> = []
 }
 
 /// What the servers of one account share.
@@ -191,19 +216,18 @@ final class DeviceHttpAccount {
     struct Opened { weak var run: DeviceHttpRun? }
     fileprivate var opened: [Opened] = []
     var runs: [DeviceHttpRun] { opened.compactMap(\.run).filter { !$0.ended } }
-    /// What the consents on disk count for at most, where the disk refused
-    /// to end them.
-    private var owed: [String: DeviceHttp.Access?] = [:]
+    private let owed: DeviceHttpOwed
 
-    init(_ account: DeviceAccount, store: NativeConsentStore, servers: DeviceHttpServers) {
+    init(_ account: DeviceAccount, store: NativeConsentStore, owed: DeviceHttpOwed, servers: DeviceHttpServers) {
         self.account = account
         self.store = store
+        self.owed = owed
         self.servers = servers
     }
 
     /// Whether the user allows the App a server for those `access` lets in.
     func allows(_ app: String, _ access: DeviceHttp.Access) -> Bool {
-        if let most = owed[app] {
+        if let most = owed.consents[app] {
             guard let most, access <= most else { return false }
         }
         return store.isConsented(appId: app, capability: DeviceHttp.capability, scope: access.consent)
@@ -214,7 +238,7 @@ final class DeviceHttpAccount {
     /// owed is less than `most` then, and is what gets written.
     func narrow(_ app: String, to most: DeviceHttp.Access?) {
         var most = most
-        if let owed = owed[app] {
+        if let owed = owed.consents[app] {
             if let less = owed, let wished = most { most = min(less, wished) } else { most = nil }
         }
         do {
@@ -223,20 +247,20 @@ final class DeviceHttpAccount {
             } else {
                 try store.revoke(appId: app, capability: DeviceHttp.capability)
             }
-            owed[app] = nil
+            owed.consents[app] = nil
         } catch is NativeConsentStore.Damaged {
             // It allows nothing, and the next yes starts it anew.
-            owed[app] = nil
+            owed.consents[app] = nil
         } catch {
             DeviceHttpServer.log.error("could not end a consent on the disk: \(error)")
-            owed[app] = .some(most)
+            owed.consents[app] = .some(most)
         }
     }
 
     /// Before the user is asked: nothing of an earlier yes is left.
     func clear(_ app: String) throws {
-        if let most = owed[app] { narrow(app, to: most) }
-        if owed[app] != nil { throw DeviceHttpRun.notConsented }
+        if let most = owed.consents[app] { narrow(app, to: most) }
+        if owed.consents[app] != nil { throw DeviceHttpRun.notConsented }
         guard !allows(app, .link) else { return }
         do { try servers.keys.forget(app) } catch {
             throw PlatformError(code: "failed", message: "The key of before could not be deleted.")
@@ -405,6 +429,8 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
         guard await isShown() else { throw ended ? Self.over : Self.unseen }
         try mayStart(wish)
         if !account.allows(app, wish.access) { try await ask(wish.access) }
+        // For the next look the App would wait: the failure may be long over.
+        if !isConfirmed, await isGranted() { confirmed() }
         // From here to the server's start nothing else runs: none begins by
         // a grant or a consent that is over.
         try mayStart(wish)
@@ -502,7 +528,14 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
 
     func stop() { server?.stop() }
 
-    func networkChanged() { server?.networkChanged() }
+    func networkChanged() {
+        server?.networkChanged()
+        // The instance may be in reach again.
+        if wait > 0, needsGrant {
+            wait = 0
+            watch()
+        }
+    }
 
     /// The user took back what they allowed; the App may ask again.
     fileprivate func takenBack() { asked?.end(Self.notConsented) }
@@ -510,14 +543,33 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
     /// Its grant allows `access` now.
     fileprivate func granted(_ access: DeviceHttp.Access?) {
         self.access = access
-        unread = 0
-        wait = 0
         if let asked, access.map({ asked.access > $0 }) ?? true { asked.end(Self.notGranted) }
         if let wish = server?.wish, access.map({ wish.access > $0 }) ?? true { stop() }
-        server?.set(confirmed: true)
+        confirmed()
     }
 
     // MARK: - The question and the grant
+
+    /// The instance said what its grant is.
+    private func confirmed() {
+        unread = 0
+        wait = 0
+        server?.set(confirmed: true)
+    }
+
+    /// Asks the instance for the grant once; whether it said what it is, in
+    /// time.
+    private func isGranted() async -> Bool {
+        guard let host else { return false }
+        let (account, app) = (account.account, app)
+        let asking = Task { await host.shell.ask(account, app) }
+        let limit = Task {
+            try await Task.sleep(nanoseconds: UInt64(host.patience.answer * 1_000_000_000))
+            asking.cancel()
+        }
+        defer { limit.cancel() }
+        return await asking.value && !ended
+    }
 
     /// The user is about to be asked; nil when that is over already.
     private func asks(_ access: DeviceHttp.Access) -> Asked? {
@@ -555,14 +607,14 @@ public final class DeviceHttpRun: NativeCapabilityHandler {
     private func readGrant() async -> Double? {
         guard !Task.isCancelled, needsGrant, let host else { return nil }
         isReading = true
-        let known = await host.shell.ask(account.account, app)
+        let began = ContinuousClock.now
+        let known = await isGranted()
         isReading = false
         guard !ended else { return nil }
         guard !known else {
-            unread = 0
-            wait = 0
-            server?.set(confirmed: true)
-            return host.patience.again
+            confirmed()
+            let took = began.duration(to: .now) / .seconds(1)
+            return max(host.patience.again - took, 0)
         }
         wait = min(wait == 0 ? host.patience.first : wait * 2, host.patience.again)
         return wait

@@ -286,7 +286,7 @@ class MediaTest {
             system = MediaController(app, controls.session!!.platformToken)
         }
         val notifications = app.getSystemService(NotificationManager::class.java)
-        fun notification() = notifications.activeNotifications.find { it.id == SystemMediaControls.NOTIFICATION }?.notification
+        fun notification() = notifications.activeNotifications.find { it.id == ServiceNotice.MEDIA.id }?.notification
         fun can(action: Long) = system.playbackState!!.actions and action != 0L
         eventually("the service holds it") { (notification()?.flags ?: 0) and Notification.FLAG_FOREGROUND_SERVICE != 0 }
         eventually("it plays") { system.playbackState?.state == PlaybackState.STATE_PLAYING }
@@ -323,7 +323,7 @@ class MediaTest {
         val paused = shown.copy(status = MediaPlayback.Status.PAUSED)
         val pressed = LinkedBlockingQueue<Pair<MediaCommand, Boolean>>()
         val notifications = app.getSystemService(NotificationManager::class.java)
-        fun flags() = notifications.activeNotifications.find { it.id == SystemMediaControls.NOTIFICATION }?.notification?.flags
+        fun flags() = notifications.activeNotifications.find { it.id == ServiceNotice.MEDIA.id }?.notification?.flags
         fun isInForeground() = (flags() ?: 0) and Notification.FLAG_FOREGROUND_SERVICE != 0
         lateinit var system: MediaController
         onMain {
@@ -356,7 +356,7 @@ class MediaTest {
         assertNotNull(flags(), "it can still be resumed")
         // The user goes on to the next one, and does not play it.
         onMain { controls.show(paused.copy(itemId = "42", title = "Episode 42", artist = "Another show", artwork = Base64.decode(DOT, Base64.DEFAULT))) }
-        fun told() = notifications.activeNotifications.find { it.id == SystemMediaControls.NOTIFICATION }?.notification
+        fun told() = notifications.activeNotifications.find { it.id == ServiceNotice.MEDIA.id }?.notification
         eventually("the notification has it too") {
             told()?.run { extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == "Episode 42" && extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == "Another show" && getLargeIcon() != null } == true
         }

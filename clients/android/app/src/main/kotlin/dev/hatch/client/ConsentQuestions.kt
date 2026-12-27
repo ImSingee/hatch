@@ -10,6 +10,8 @@ import dev.hatch.app.core.Health
 import dev.hatch.app.core.NativeConsentAnswer
 import dev.hatch.app.core.NativeConsentPrompt
 import dev.hatch.shell.AlarmHost
+import dev.hatch.shell.AppName
+import dev.hatch.shell.DeviceHttp
 import dev.hatch.shell.InstanceOrigin
 import dev.hatch.shell.SteadyFocus
 import java.util.concurrent.CompletableFuture
@@ -69,13 +71,15 @@ class ConsentQuestions(private val shell: Shell, private val now: () -> Long = S
         val (title, message) =
             when (capability) {
                 AlarmHost.CAPABILITY -> R.string.consent_alarm_title to HostText.get(screen, R.string.consent_alarm, HostText.appName(screen))
+                DeviceHttp.CAPABILITY -> Servers.question(screen, scope)
                 Health.CAPABILITY -> R.string.consent_health_title to HealthText.scope(screen, scope)
                 else -> return false
             }
-        val from = if (shell.instances.origins.size > 1) "\n\n" + HostText.get(screen, R.string.consent_instance, appName, InstanceOrigin.displayName(origin)) else ""
+        val name = AppName.plain(appName).ifEmpty { HostText.get(screen, R.string.this_app) }
+        val from = if (shell.instances.origins.size > 1) "\n\n" + HostText.get(screen, R.string.consent_instance, name, InstanceOrigin.displayName(origin)) else ""
         val dialog =
             AlertDialog.Builder(screen)
-                .setTitle(HostText.get(screen, title, appName))
+                .setTitle(HostText.get(screen, title, name))
                 .setMessage(message + from)
                 .setNegativeButton(HostText.get(screen, R.string.consent_no)) { _, _ -> answer.complete(NativeConsentAnswer.NO) }
                 .setPositiveButton(HostText.get(screen, R.string.consent_yes)) { _, _ -> answer.complete(NativeConsentAnswer.YES) }

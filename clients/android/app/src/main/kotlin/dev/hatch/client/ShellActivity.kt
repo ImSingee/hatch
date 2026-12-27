@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -32,9 +33,10 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
     private lateinit var root: ShellRoot
     private lateinit var failure: TextView
 
+    /** Its answer is empty when the system closed the question unanswered, as when the app is opened by its icon again. */
     private val localNetwork =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            shell.localNetworkAnswered(granted)
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { answer ->
+            shell.localNetworkAnswered(answer[LocalNetwork.PERMISSION])
         }
 
     /**
@@ -282,7 +284,12 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
 
     fun requestLocalNetwork() {
         exitFullscreen()
-        localNetwork.launch(LocalNetwork.PERMISSION)
+        localNetwork.launch(arrayOf(LocalNetwork.PERMISSION))
+    }
+
+    /** The device does not lock itself while the user looks at this: an App answers others only on screen. */
+    fun staysOn(stays: Boolean) {
+        if (stays) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private companion object {
