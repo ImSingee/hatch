@@ -393,6 +393,8 @@ export function Apps(props: {
   /** An App another screen asked to open, newest first; `at` tells one
    * request from the next, and orders it with `details`. */
   request?: () => (AppTarget & { at: number }) | null;
+  /** Apps looks for the App asked for from now on. */
+  onRequest?: () => void;
   /** An App's details to show, or a page about its tasks, from a link (its
    * id or slug, as `GetApp` takes either), or the runs of all Apps
    * (`executions`): kept until Apps takes it; `at` as `request`'s. */
@@ -445,6 +447,7 @@ export function Apps(props: {
     untracked(() => {
       requestedAt = request.at;
       ask(request);
+      props.onRequest?.();
     });
   });
   effect(() => {

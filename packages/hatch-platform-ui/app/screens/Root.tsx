@@ -328,11 +328,14 @@ function Signed(props: {
   const asks = counter();
   /** The App another screen asked to open, for the Apps screen. */
   const request = signal<(AppTarget & { at: number }) | null>(null);
+  /** Apps does not look for it yet: it may not be made. */
+  const requested = signal(false);
   const openApp = (target: AppTarget) => {
     startup?.end();
     pages.leave();
     // A new `at` each time, so the same App asked for again opens again.
     request.set({ ...target, at: asks.next() });
+    requested.set(true);
     section.set('apps');
   };
   // An App or a widget asked to open an App (`hatch.nav.open`).
@@ -481,6 +484,7 @@ function Signed(props: {
    * while something is still asked to show. */
   const shown = () => {
     if (
+      requested() ||
       chatOpening() ||
       dashboardOpening() ||
       appDetails() ||
@@ -494,7 +498,9 @@ function Signed(props: {
   /** The page of the App the Apps look for; `null` when they look for none. */
   const sought = () => {
     const app = request();
-    return app && section() === 'apps' && address.shown() === undefined
+    return app &&
+      section() === 'apps' &&
+      (requested() || address.shown() === undefined)
       ? appPath(app.slug, app.route)
       : null;
   };
@@ -769,6 +775,7 @@ function Signed(props: {
                         Executions={props.screens.Executions}
                         onAppShown={(shown) => appShown.set(shown)}
                         request={request}
+                        onRequest={() => requested.set(false)}
                         details={appDetails}
                         onDetails={() => appDetails.set(null)}
                         askAgent={(appId) => newChat({ appId })}

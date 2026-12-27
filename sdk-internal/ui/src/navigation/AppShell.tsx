@@ -324,8 +324,16 @@ function Sidebar(props: AppShellProps & { selected: Selected }): JSX.Element {
 /** The shortcuts under the sidebar's sections, in rows as the sections'. */
 function Shortcuts(props: { shortcuts: AppShortcuts }): JSX.Element {
   return (
-    <View role="list" accessibilityLabel={props.shortcuts.title}>
-      <Text class={SHELL.group} role="header">
+    <View
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- NSH has no list element; the role is its list.
+      role="list"
+      accessibilityLabel={props.shortcuts.title}
+    >
+      <Text
+        class={SHELL.group}
+        // oxlint-disable-next-line jsx-a11y/aria-role -- NSH's role for headings.
+        role="header"
+      >
         {props.shortcuts.title}
       </Text>
       <View class={SHELL.rows}>
