@@ -1,9 +1,10 @@
 /**
- * The notification modules the platform UI shares with the Web and the
+ * The modules the platform UI shares with the Web and the
  * Mobile app, copied from `packages/hatch-platform-api`: the timeline's
  * rows, the version list, the content catalog's helpers (`cardHead`,
  * `answeredCardHead`, `notificationHeadline`), the reply form's answers and
- * the card markup a detail shows and the `hatch:` link grammar. The UI ships only `app/`, so the files
+ * the card markup a detail shows, the `hatch:` link grammar and the rules of a
+ * dashboard's layout. The UI ships only `app/`, so the files
  * are copied rather than imported, as `@hatch/ui` copies the compiler; the
  * sync test (`test/shared.test.ts`) fails when one was not copied again.
  *
@@ -23,6 +24,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 /** Each source module of `packages/hatch-platform-api`, by its copy's name
  * in `app/core/shared`. */
 export const SHARED_FILES: Readonly<Record<string, string>> = {
+  'dashboard-layout': 'dashboard-layout.gen',
   'deep-link': 'deep-link.gen',
   'notification-content': 'content.gen',
   'notification-content-text': 'text.gen',

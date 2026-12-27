@@ -37,9 +37,11 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private var observation: NSKeyValueObservation?
     /// The download the view loads as a page (`WebSurface.loadsDownload`).
     private var askedDownload: String?
+    /// The load last allowed in the view can only bring a file.
+    private var bringsFile = false
     /// The file the view's own load waits for, until the instance answers.
     private var awaited: Downloads.Awaited?
-    /// The load `awaited` belongs to, once it began.
+    /// The load `awaited` belongs to.
     private var awaitedLoad: WKNavigation?
     /// The page's `alert`, `confirm` or `prompt` on show, and how it ends
     /// unanswered.
@@ -198,14 +200,14 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         let url = action.request.url?.absoluteString ?? ""
         if action.targetFrame?.isMainFrame == true {
             askedDownload = nil
-            endAwaited()
+            bringsFile = false
         }
         if action.shouldPerformDownload {
             let decision = policy.decideDownload(url)
             // Only the page itself: a frame's download is never the page's load.
             if decision == .download, action.targetFrame?.isMainFrame == true, policy.loadsDownload(url) {
                 askedDownload = url
-                awaitFile(url)
+                bringsFile = policy.awaitsFile(url)
                 return decisionHandler(.allow)
             }
             follow(decision)
@@ -227,13 +229,18 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
             refusedStart()
         }
         let follows = follow(decision)
-        if follows, frame.isMainFrame { awaitFile(url) }
+        if follows, frame.isMainFrame { bringsFile = policy.awaitsFile(url) }
         decisionHandler(follows ? .allow : .cancel)
     }
 
-    private func awaitFile(_ url: String) {
-        guard policy.awaitsFile(url) else { return }
+    /// Waits for the file `navigation` brings, if it can only bring one. Not
+    /// before WebKit began it: of a load the page gives up until then
+    /// (`window.stop()`), WebKit says nothing more.
+    private func awaitFile(of navigation: WKNavigation?) {
+        endAwaited()
+        guard bringsFile, let navigation else { return }
         awaited = downloads.expect(from: policy.origin, for: self) { [weak self] in self?.webView.stopLoading() }
+        awaitedLoad = navigation
     }
 
     private func endAwaited(why: String? = nil) {
@@ -295,7 +302,14 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     }
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        if awaited != nil { awaitedLoad = navigation }
+        awaitFile(of: navigation)
+    }
+
+    func webView(
+        _ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!
+    ) {
+        // Allowed as one of its own, and never begun again.
+        if (awaited != nil) != bringsFile { awaitFile(of: navigation) }
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
@@ -335,10 +349,12 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         let error = error as NSError
         switch WebSurface.LoadError(domain: error.domain, code: error.code) {
         case .replaced:
-            // Not by a newer load, which would have ended the wait or begun
-            // its own: the page gave the load up (`window.stop()`).
+            // Or the page gave it up (`window.stop()`). The wait of a newer
+            // load that began already is its own.
             if let awaitedLoad, awaitedLoad === navigation { endAwaited() }
-        case .refused: refusedStart()
+        case .refused:
+            if let awaitedLoad, awaitedLoad === navigation { endAwaited() }
+            refusedStart()
         case .failed:
             endAwaited(why: error.localizedDescription)
             failStart(error.localizedDescription)

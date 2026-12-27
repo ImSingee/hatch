@@ -209,6 +209,29 @@ final class DownloadsTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: downloads.staging.path), [])
     }
 
+    /// The page gives up its load before WebKit began it, as it can while the
+    /// app is slow to allow it: WebKit says nothing more of such a load.
+    func testAFileThePageGivesUpBeforeItsLoadBeganShowsNothing() async throws {
+        let path = "/app/notes/embed/", file = "/api/app/a1/app/export"
+        let instance = try await LoopbackInstance(answering: path, with: 200, body: "<p>Notes", files: [file: ("200 OK", "")])
+        defer { instance.close() }
+        let downloads = Self.downloads()
+        let runner = try WebAppRunnerTests().runner(
+            on: instance, opening: path, scope: .app(target: path), downloads: downloads)
+        defer { runner.stop() }
+        try await runner.start()
+        let web = try XCTUnwrap(runner.view as? WKWebView)
+        instance.hold(file)
+        web.evaluateJavaScript(
+            "location.href = '\(file)'; setTimeout(() => window.stop(), 100); true", completionHandler: nil)
+        // The app stands still until the page has given up.
+        Thread.sleep(forTimeInterval: 0.5)
+        // Longer than a download runs before it shows.
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertNil(Self.root.presentedViewController)
+        XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: downloads.staging.path)) ?? [], [])
+    }
+
     /// The session goes to the instance's file and to no other address, and
     /// what the instance refuses is said.
     func testAFileOfTheInstanceIsFetchedWithTheSessionAndNeverSentOn() async throws {
@@ -259,7 +282,8 @@ final class DownloadsTests: XCTestCase {
         try await waitUntil { alert?.message == HostText.downloadRefused.text(404) }
         let failure = try XCTUnwrap(alert)
         instance.release()
-        try await waitUntil { held(downloads) == ["a.txt": "hello"] }
+        try await waitUntil { downloads.waiting == 1 }
+        XCTAssertEqual(held(downloads), ["a.txt": "hello"])
         try await Task.sleep(nanoseconds: 1_000_000_000)
         XCTAssertIdentical(alert, failure)
         failure.dismiss(animated: false)
@@ -280,7 +304,9 @@ final class DownloadsTests: XCTestCase {
         let downloads = Self.downloads()
         let other = try XCTUnwrap(downloads.expect(from: instance.origin, for: Page()) {})
         XCTAssertTrue(downloads.fetch(URL(string: instance.origin + file)!, from: instance.origin, token: "token-1") {})
-        try await waitUntil { held(downloads) == ["a.txt": "hello"] }
+        // On disk is too early: the picker is due once the app heard of it.
+        try await waitUntil { downloads.waiting == 1 }
+        XCTAssertEqual(held(downloads), ["a.txt": "hello"])
         downloads.end(other, why: "No room")
         try await waitUntil { alert?.message == "No room" }
         let failure = try XCTUnwrap(alert)
@@ -289,6 +315,34 @@ final class DownloadsTests: XCTestCase {
         try await waitUntil { picker != nil }
         // The failure does not come up a second time.
         try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertNotNil(picker)
+    }
+
+    /// A failure is told, and a file comes before it is read: nothing hides
+    /// the failure until then.
+    func testNothingShowsOverAFailureUntilItIsRead() async throws {
+        final class Page: DownloadPage { let isOnScreen = true }
+        let file = "/api/agent/attachments/at_1"
+        let instance = try await LoopbackInstance(
+            answering: "/", with: 200, body: "",
+            files: [file: ("200 OK\r\nContent-Disposition: attachment; filename=a.txt", "hello")])
+        defer { instance.close() }
+        let downloads = Self.downloads()
+        instance.hold(file)
+        let other = try XCTUnwrap(downloads.expect(from: instance.origin, for: Page()) {})
+        XCTAssertTrue(downloads.fetch(URL(string: instance.origin + file)!, from: instance.origin, token: "token-1") {})
+        downloads.end(other, why: "No room")
+        try await waitUntil { alert?.message == "No room" && !Self.top.isBeingPresented }
+        let failure = try XCTUnwrap(alert)
+        // Long enough that the download would show that it runs.
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertIdentical(Self.top, failure)
+        instance.release()
+        try await waitUntil { held(downloads) == ["a.txt": "hello"] }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertIdentical(Self.top, failure)
+        failure.dismiss(animated: false)
+        try await waitUntil { picker != nil }
         XCTAssertNotNil(picker)
     }
 
@@ -356,7 +410,8 @@ final class DownloadsTests: XCTestCase {
             let web = try XCTUnwrap(runner.view as? WKWebView)
             web.isHidden = true
             try await web.evaluateJavaScript(Self.save("0.txt"))
-            try await waitUntil { held(downloads) == ["0.txt": "x"] }
+            try await waitUntil { downloads.waiting == 1 }
+            XCTAssertEqual(held(downloads), ["0.txt": "x"])
             try await Task.sleep(nanoseconds: 1_200_000_000)
             XCTAssertNil(Self.root.presentedViewController)
             if !seen { runner.stop() }
@@ -388,7 +443,7 @@ final class DownloadsTests: XCTestCase {
         let first = try XCTUnwrap(picker)
         for more in 1..<20 {
             try await web.evaluateJavaScript(Self.save("\(more).txt"))
-            try await waitUntil { held(downloads).count == more + 1 }
+            try await waitUntil { downloads.waiting == more }
             guard held(downloads).count == more + 1 else { return XCTFail("\(more).txt did not come") }
         }
         try await web.evaluateJavaScript(Self.save("20.txt"))

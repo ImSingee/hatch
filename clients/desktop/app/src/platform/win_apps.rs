@@ -18,10 +18,12 @@
 use super::win::appearance;
 use super::win_access::Reader;
 use super::win_web::{self, WebApp};
-use super::{main_hwnd, on_main, win_menu};
+use super::{main_hwnd, on_main, win_dialog, win_menu, win_pick, win_share};
 use crate::shell::DesktopHost;
 use hatch_desktop_core::apps::APP_SURFACE_COMPONENT;
+use hatch_desktop_core::apps::device::{Pick, Picked, Share, Unpicked, Wanted};
 use hatch_desktop_core::apps::sessions::{Ended, NativeStart, Runner, Started, WebStart};
+use hatch_desktop_core::apps::web::Question;
 use hatch_desktop_core::apps::{OpenFailure, Runtime};
 use hatch_desktop_core::host::MenuCommand;
 use nsh_engine::HostChannel;
@@ -98,6 +100,8 @@ struct WinRunner {
 struct NativeApp {
     view: Rc<AppView>,
     channel: HostChannel,
+    /// The file dialog the App waits on.
+    question: Rc<Question>,
 }
 
 /// A session's view.
@@ -311,6 +315,51 @@ impl Runner for WinRunner {
             });
         }));
     }
+
+    fn pick(&self, session: &str, pick: Pick, reply: Box<dyn FnOnce(Picked) + Send>) {
+        let session = session.to_owned();
+        on_main(Box::new(move || {
+            let question = APPS.with_borrow(|apps| match apps.sessions.get(&session)? {
+                Shown::Native(app) => Some(app.question.clone()),
+                Shown::Web(_) => None,
+            });
+            match question.filter(|_| on_screen(&session)) {
+                None => reply(Err(Unpicked::NotInFront)),
+                Some(_) if !win_dialog::free() => reply(Err(Unpicked::Busy)),
+                Some(question) => win_pick::pick(question, &pick, reply),
+            }
+        }));
+    }
+
+    fn has_share(&self) -> bool {
+        win_share::available()
+    }
+
+    fn share(
+        &self,
+        session: &str,
+        share: Share,
+        wanted: Wanted,
+        reply: Box<dyn FnOnce(Result<(), Unpicked>) + Send>,
+    ) {
+        let session = session.to_owned();
+        let show = move |ready: WinResult<_>| {
+            // Making it ready may have taken a while.
+            if !wanted() || !on_screen(&session) {
+                return Err(Unpicked::NotInFront);
+            }
+            if !win_dialog::free() {
+                return Err(Unpicked::Busy);
+            }
+            let window = main_hwnd().ok_or(Unpicked::NotInFront)?;
+            let shown = ready.and_then(|ready| win_share::show(window, ready));
+            shown.map_err(|error| {
+                log::error!("hatch: the share sheet did not show: {error}");
+                Unpicked::Failed
+            })
+        };
+        win_share::prepare(share, Box::new(move |ready| reply(show(ready))));
+    }
 }
 
 /// Shows `session` in view `view_id`; `false` when it does not run.
@@ -353,16 +402,14 @@ fn native(start: NativeStart) -> Result<NativeApp, String> {
             let name = call.name().to_owned();
             let data = call.data().clone();
             let reply = Box::new(move |answer| call.resolve(answer));
-            if name != "hatch.nav.open" {
-                return bridge.call(&name, &data, reply);
-            }
-            // Whether the user sees the App now counts, not at the last
-            // check. The surfaces are the main thread's.
-            let bridge = bridge.clone();
-            on_main(Box::new(move || {
-                report_visible();
-                bridge.call(&name, &data, reply);
-            }));
+            bridge.call_from_app(&name, data, reply, |work| {
+                // Whether the user sees the App now counts, not at the last
+                // check. The surfaces are the main thread's.
+                on_main(Box::new(move || {
+                    report_visible();
+                    work();
+                }));
+            });
         });
     }
     let mut bundle = start
@@ -407,7 +454,11 @@ impl NativeApp {
         )
         .map_err(|e| format!("the App's view was not made: {e}"))?;
         view.set_appearance(appearance());
-        let app = Self { view, channel };
+        let app = Self {
+            view,
+            channel,
+            question: Rc::default(),
+        };
         if let Err(error) = layer(app.hwnd()) {
             app.stop();
             return Err(format!("the App's window was not set up: {error}"));
@@ -428,6 +479,7 @@ impl NativeApp {
     }
 
     fn stop(&self) {
+        self.question.stop();
         self.view.stop();
         // SAFETY: the engine's window, on its thread.
         let _ = unsafe { DestroyWindow(self.hwnd()) };
@@ -1088,23 +1140,31 @@ pub(super) fn on_screen(session: &str) -> bool {
     })
 }
 
-/// Takes away the dialogs of web Apps that left the UI's screen while they
+/// Takes away the dialogs of Apps that left the UI's screen while they
 /// waited (a link or the host's own switch goes past a sheet): over
 /// another screen, one would seem to be that screen's. A window that is
 /// covered, minimized or hidden keeps its dialog.
 fn dismiss_left() {
     let left: Vec<_> = APPS.with_borrow(|apps| {
+        let placed = |shown: &Shown| {
+            let mut slots = apps.surfaces.values();
+            slots.any(|slot| slot.at.get().is_some() && slot.shown().is_some_and(|s| s.is(shown)))
+        };
         apps.sessions
             .values()
-            .filter_map(|shown| match shown {
-                Shown::Web(app) if app.asks() && !app.placed() => Some(app.clone()),
-                _ => None,
+            .filter(|shown| match shown {
+                Shown::Native(app) => app.question.waits() && !placed(shown),
+                Shown::Web(app) => app.asks() && !app.placed(),
             })
+            .cloned()
             .collect()
     });
-    // Outside the borrow: the page goes on as it hears the answer.
-    for app in left {
-        app.dismiss_question();
+    // Outside the borrow: the App goes on as it hears the answer.
+    for shown in left {
+        match shown {
+            Shown::Native(app) => app.question.dismiss(),
+            Shown::Web(app) => app.dismiss_question(),
+        }
     }
 }
 

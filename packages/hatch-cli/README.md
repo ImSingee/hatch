@@ -1016,11 +1016,28 @@ applies a change when it next starts the App: when it opens the App while it
 is not running, or reloads it. An App already running keeps the grant it
 started with until then.
 
+`device-http` is the exception: Hatch for Mac follows a change as it hears of
+it. A revoke stops the App's server on every Mac that is online and deletes the
+user's consent and the server's key there, so links given away before do not
+work again, also after a new grant. A grant without `access=open` stops a
+server that is open to everyone; links stay valid. Do not rely on it where a
+Mac cannot follow:
+
+- One that cannot read the new grant from the instance asks again, and lets
+  nobody in after two minutes without an answer. Until then the server goes on.
+- One that is offline follows when it is back, unless the capability is granted
+  again by then: it never hears of the revoke, and the links given away there
+  go on working.
+- One whose disk refuses to delete the key stops the server too, but has the
+  consent and the key again if Hatch restarts before a write works.
+
 `app native list` prints `{ appId, catalogVersion, native, capabilities }`.
 Each capability has `capability`, `state` (`granted`: declared and granted;
 `ungranted`: declared, not granted; `lapsed`: declared and granted, but the
 live deployment declares none of the param values the grant names, so it is
 not in effect until it is granted again or a deployment declares them;
+`device-http` is never that: without `access=open` it stays `granted`, with
+empty `effectiveParams`, for who has the server's link;
 `undeclared`: a grant kept from a deployment that declared it, not in effect
 until a deployment declares it again), `declared`, `declaredParams`, `sensitive` (each device also asks its
 user before the App uses it) and `grant`: `{ params, effectiveParams,
@@ -1402,6 +1419,10 @@ does. Its file is the output of `dashboard get --json`, edited:
 - `revision` stays as it was read. When the dashboard changed in the meantime
   nothing is saved and the command exits 6 with `DASHBOARD_CHANGED`: read it
   again and redo the change.
+- When an App no longer offers one of the widgets (it was archived, or deployed
+  without the widget), nothing is saved and the command exits 6 with
+  `DASHBOARD_WIDGET_UNAVAILABLE`, which names all of them. Take them out of
+  `widgets` and of each layout and save again; the `revision` still holds.
 - `widgets` and `layouts` replace the layout. Every widget needs exactly one
   place in each of `desktop`, `tablet` and `mobile`. Settings and widget names
   in the file are ignored.

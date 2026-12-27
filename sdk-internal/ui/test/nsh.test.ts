@@ -7,7 +7,7 @@
  * among more than fit), toast actions run, the library follows
  * the shell's theme and the App's words for its own, sections and stack
  * pages keep the shell's route and
- * title, notification cards draw what the platform compiles on every look
+ * title, links open outside where the shell does that, notification cards draw what the platform compiles on every look
  * and take answers, an App shows in the device's language, Android's back
  * closes a list page's detail, a long button label ends in its button, labels
  * and buttons hold the largest text, a stack's pages keep clear of the insets,
@@ -193,6 +193,12 @@ describe.skipIf(!nsh)('with NSH', () => {
 
   it('keeps the route and title in the shell for sections and stack pages', () => {
     expect(run(['test', 'app/route.test.tsx'], fixture('route'))).toMatch(
+      /^ok\n[\s\S]*\b[1-9]\d* passed/,
+    );
+  }, 240_000);
+
+  it('opens web, mail and phone links where the shell does', () => {
+    expect(run(['test', 'app/links.test.tsx'], fixture('links'))).toMatch(
       /^ok\n[\s\S]*\b[1-9]\d* passed/,
     );
   }, 240_000);

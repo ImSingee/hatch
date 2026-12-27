@@ -225,6 +225,7 @@ describe('native App host', () => {
       capabilities: [],
       offered: [],
       granted: [],
+      device: [],
     });
     await expect(host.call('hatch.other', {})).resolves.toEqual({
       ok: false,
