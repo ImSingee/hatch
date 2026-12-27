@@ -64,9 +64,12 @@ export function AboutHatch(props: { ctx: Ctx }) {
           </If>
           <Section title={t('about.commit')}>
             <Row gap="sm" align="center" justify="between">
-              <Text mono selectable>
-                {build().commit ?? t('me.unknown')}
-              </Text>
+              {/* On a phone the commit wraps, and the button stays in view. */}
+              <Stack grow>
+                <Text mono selectable>
+                  {build().commit ?? t('me.unknown')}
+                </Text>
+              </Stack>
               <If when={ctx.host.copy ? build().commit : null}>
                 {(commit) => (
                   <IconButton
