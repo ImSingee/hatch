@@ -329,7 +329,8 @@ the network (`docs/device-http.md`; `crates/core/src/apps/device_http.rs`).
 `hyper` reads the requests. What decides who gets in is
 `device_http/check.rs`, which has no socket and runs the shared cases;
 `crates/core/src/apps/sessions/serving.rs` ties a server to the App's session,
-grant and consent. The core asks the shell for the networks
+grant and consent, and starts the Apps in `device_http/restarts.rs` again with
+Hatch. The core asks the shell for the networks
 (`Runner::networks`): without them, as on Windows, no App is offered a server.
 The question is a sheet of ours (`app/src/platform/macos_serving.rs`) whose
 buttons work once it had the focus for a second. Tests listen on 127.0.0.1
@@ -338,7 +339,8 @@ only, never on the network of the machine they run on.
 Not yet: the other capabilities of `hatch.native.*`.
 
 The title bar has the colour of the theme's `background` and goes dark or light
-with it, whatever the system is set to; so does a web App's
+with it, whatever the system is set to: the user's theme, or that of the App
+that fills the window (`theme.shown`, `crates/core/src/host/themes.rs`); so does a web App's
 `prefers-color-scheme`. Windows 10 cannot colour it, only darken it. A web App's
 widget on the Desk is NSH's own web view, which sets the scheme of its InPrivate
 profile only: WebView2 158 and 159 ignore that, so there the widget follows the

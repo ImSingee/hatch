@@ -31,6 +31,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     private let openOutside: (URL) -> Void
     private let openLink: (URL) -> Void
     private let downloads: Downloads
+    let userCloses: @MainActor () -> Void
     private var started: CheckedContinuation<Void, Error>?
     private var running = false
     private var stopped = false
@@ -53,7 +54,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     init(
         origin: String, handoff: WebHandoff, scope: WebSurface.Scope, page: String, end: @escaping (String) -> Void,
         openOutside: @escaping (URL) -> Void, openLink: @escaping (URL) -> Void, downloads: Downloads,
-        startLimit: TimeInterval = WebAppRunner.startLimit
+        userCloses: @escaping @MainActor () -> Void = {}, startLimit: TimeInterval = WebAppRunner.startLimit
     ) {
         let configuration = WKWebViewConfiguration()
         configuration.websiteDataStore = .nonPersistent()
@@ -76,6 +77,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
         self.openOutside = openOutside
         self.openLink = openLink
         self.downloads = downloads
+        self.userCloses = userCloses
         super.init()
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -163,7 +165,7 @@ final class WebAppRunner: NSObject, ShownRunner, WKNavigationDelegate, WKUIDeleg
     }
 
     // The App's web player takes the instance's theme itself.
-    func theme(_ theme: Any) {}
+    func theme(_ theme: NativeTheme) {}
     func visibilityChanged(_ visible: Bool) {}
     var isOnScreen: Bool { webView.isOnScreen }
 

@@ -231,6 +231,8 @@ impl StubInstance {
     }
 
     /// Answers `key` (`METHOD /path`) with `reply` from now on.
+    /// Answers `METHOD /path`; with a `?query`, only that query, before the
+    /// path's own.
     pub fn route(&self, key: &str, reply: Reply) {
         self.shared.lock().unwrap().routes.insert(key.into(), reply);
     }
@@ -243,6 +245,13 @@ impl StubInstance {
             .iter()
             .map(|r| r.key.clone())
             .collect()
+    }
+
+    /// What each request to `key` had after its `?`.
+    pub fn queries(&self, key: &str) -> Vec<String> {
+        let shared = self.shared.lock().unwrap();
+        let asked = shared.requests.iter().filter(|r| r.key == key);
+        asked.map(|r| r.query.clone()).collect()
     }
 
     pub fn last(&self, key: &str) -> Option<Request> {
@@ -318,13 +327,15 @@ fn serve(mut stream: TcpStream, shared: &Mutex<Shared>) {
     let key = format!("{method} {path}");
     let reply = {
         let mut shared = shared.lock().unwrap();
+        let asked = format!("{key}?{query}");
         shared.requests.push(Request {
             key: key.clone(),
             query,
             headers,
             body,
         });
-        shared.routes.get(&key).cloned()
+        let routes = &shared.routes;
+        routes.get(&asked).or_else(|| routes.get(&key)).cloned()
     };
     let reply = reply.unwrap_or_else(|| Reply::bytes(404, "text/plain", b"no route".to_vec()));
     if let Some(gate) = &reply.gate

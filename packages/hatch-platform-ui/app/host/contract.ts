@@ -17,7 +17,7 @@ import {
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 23;
+export const HOST_CONTRACT_MINOR = 25;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -54,8 +54,11 @@ export const HOST_CALLS = {
    * session and sends `session.changed` with `null`. */
   sessionSignOut: 'hatch.host.session.signOut',
   /** A post: the user picked another theme or accent on the
-   * instance; the host reads it again and restyles every engine. */
+   * instance, for everything or for one App; the host reads them again and
+   * restyles every engine. */
   themeChanged: 'hatch.host.theme.changed',
+  /** A post: the App whose own theme the UI draws around it now. */
+  themeShown: 'hatch.host.theme.shown',
   /** A post: the language the user's preference names, for the
    * host's own text; `null` while they have picked none. */
   languageChanged: 'hatch.host.language.changed',
@@ -199,6 +202,10 @@ export type HostCapability =
   /** The host applies the user's theme to every engine and reads it
    * again on `theme.changed`. */
   | 'theme'
+  /** 1.25: the host draws each App, and what lies around it, in the theme
+   * the user gave that App (`/api/theme/native?app=<id>`), and takes
+   * `theme.shown`. */
+  | 'appThemes'
   /** The host takes the user's language (`language.changed`). */
   | 'language'
   /** The host shows its open source notices (`licenses.show`). */
@@ -208,7 +215,8 @@ export type HostCapability =
   | 'consents'
   /** 1.23: Apps can have an HTTP server on this device
    * (`docs/device-http.md`): the host says which do (`servers.changed`)
-   * and ends one (`servers.stop`). */
+   * and ends one (`servers.stop`). 1.24: also of an App the UI did not
+   * open, which the host started again with itself. */
   | 'servers'
   /** This engine is the instance picker: the host started the
    * built-in copy, signed out, to manage instances and sign in. It answers
@@ -261,6 +269,7 @@ const CAPABILITIES: readonly HostCapability[] = [
   'notifications.deleted',
   'session.signOut',
   'theme',
+  'appThemes',
   'language',
   'licenses',
   'consents',
@@ -492,6 +501,8 @@ export type ServersStopRequest = { sessionId: string };
 /** An App session with a server on this device. */
 export type HostServer = {
   sessionId: string;
+  /** Whose session it is; `null` from a host older than 1.24. */
+  appId: string | null;
   /** Others can reach it now. */
   reachable: boolean;
   /**
@@ -652,6 +663,13 @@ export type NotificationsDeletedPost = { notificationIds: string[] };
 export type SessionSignOutResponse =
   | { signedOut: boolean }
   | { error: { code: string; message: string } };
+
+/** `theme.shown`: an App with a theme of its own has the whole surface, its
+ * title bar included, whether it runs, opens or could not. The host draws
+ * what it owns around the surface (the status and navigation bars, a
+ * window's title bar) in that App's theme until the next post; `null`: in
+ * the user's. */
+export type ThemeShownPost = { appId: string | null };
 
 /** `language.changed`'s payload: the user's language preference on
  * the instance (`en`, `zh-CN`), `null` while they have picked none. */
@@ -1094,9 +1112,10 @@ export function readServersChanged(value: unknown): ServersChangedEvent | null {
       typeof entry.reachable !== 'boolean'
     )
       return null;
-    const { sessionId, reachable, reason } = entry;
+    const { sessionId, appId, reachable, reason } = entry;
     servers.push({
       sessionId,
+      appId: text(appId, 200) ? appId : null,
       reachable,
       reason: typeof reason === 'string' ? reason : null,
     });

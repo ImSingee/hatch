@@ -16,6 +16,7 @@ use url::Url;
 
 use crate::apps::packages::DownloadFailure;
 use crate::downloads;
+use crate::ground::Ground;
 use crate::origin::is_loopback;
 use crate::store::Session;
 use crate::trust::RuntimeTrust;
@@ -256,6 +257,37 @@ impl FileError {
             why: why.to_owned(),
             refused: false,
         }
+    }
+}
+
+/// A theme as the instance's `/api/theme/native` answers it: `theme`, which
+/// NSH draws, with its `appearance` and a `key` that names it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NativeTheme(Value);
+
+impl NativeTheme {
+    /// `None` for an answer without a theme.
+    pub fn of(answer: Value) -> Option<Self> {
+        answer["theme"]["cssVars"]["light"]
+            .is_object()
+            .then_some(Self(answer))
+    }
+
+    pub fn answer(&self) -> &Value {
+        &self.0
+    }
+
+    /// What the host sends as `hatch.theme`.
+    pub fn theme(&self) -> &Value {
+        &self.0["theme"]
+    }
+
+    pub fn ground(&self) -> Ground {
+        Ground::of_answer(&self.0)
+    }
+
+    pub fn card(&self) -> Ground {
+        Ground::of_card(&self.0)
     }
 }
 
@@ -610,12 +642,21 @@ impl Instances {
         }
     }
 
-    /// The user's theme as NSH draws it, which the host sends as
-    /// `hatch.theme`: the `theme` of the instance's `/api/theme/native`.
-    pub async fn native_theme(&self, origin: &str, token: &str) -> Result<Value, StatusError> {
+    /// The user's theme as NSH draws it, or the one of the App `app_id` for
+    /// them: the instance's `/api/theme/native`.
+    pub async fn native_theme(
+        &self,
+        origin: &str,
+        token: &str,
+        app_id: Option<&str>,
+    ) -> Result<NativeTheme, StatusError> {
+        let query = app_id.map_or_else(String::new, |id| {
+            let id: String = url::form_urlencoded::byte_serialize(id.as_bytes()).collect();
+            format!("?app={id}")
+        });
         let response = self
             .client(origin)
-            .get(format!("{origin}/api/theme/native"))
+            .get(format!("{origin}/api/theme/native{query}"))
             .bearer_auth(token)
             .send()
             .await
@@ -627,10 +668,7 @@ impl Instances {
         if !(200..300).contains(&status) {
             return Err(StatusError::Unavailable);
         }
-        match small_json(response).await.get_mut("theme").map(Value::take) {
-            Some(theme) if theme["cssVars"]["light"].is_object() => Ok(theme),
-            _ => Err(StatusError::Unavailable),
-        }
+        NativeTheme::of(small_json(response).await).ok_or(StatusError::Unavailable)
     }
 
     /// Writes the instance's file at `url` to `to`, a new file, with

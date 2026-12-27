@@ -39,8 +39,9 @@ use super::{
     nsh_app_id,
 };
 use crate::downloads::{Download, Stop};
+use crate::ground::Ground;
 use crate::host::media::MediaCall;
-use crate::instance::Instances;
+use crate::instance::{Instances, NativeTheme};
 use crate::media::{self, calls::Surface, center::Owner};
 use crate::pages::{self, Place};
 
@@ -115,6 +116,8 @@ pub struct NativeStart {
     pub cache: PathBuf,
     pub heap_bytes: usize,
     pub bridge: Arc<Bridge>,
+    /// What it is drawn on until it draws.
+    pub ground: Ground,
 }
 
 /// A web session to start: a view of its own, signed in with `handoff` and
@@ -170,6 +173,9 @@ pub trait Runner: Send + Sync + 'static {
     fn attach(&self, session: &str, view_id: &str, reply: Box<dyn FnOnce(bool) + Send>);
     /// Sends a native session's engine an event.
     fn send(&self, session: &str, name: &str, data: Value);
+    /// A native session is drawn on another ground: what the system draws in
+    /// it goes dark or light with it.
+    fn set_ground(&self, session: &str, ground: Ground);
     /// Whether an App can be full screen on this platform
     /// ([`super::fullscreen`]).
     fn has_fullscreen(&self) -> bool {
@@ -222,10 +228,15 @@ pub trait Runner: Send + Sync + 'static {
 pub trait AccountEvents: Send + Sync + 'static {
     /// The host ended `session` (`apps.closed`).
     fn closed(&self, session: &str, reason: Ended);
-    /// The signed-in user's theme, if it was read already.
-    fn known_theme(&self) -> Option<Value>;
-    /// The signed-in user's theme, read now if it was not yet.
-    fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>);
+    /// The App `app_id` is about to start, and will ask for its theme.
+    fn theme_ahead(&self, app_id: &str);
+    /// The ground of the App's theme, or of a card in it for a widget, as far
+    /// as it is known.
+    fn ground(&self, app_id: &str, widget: bool) -> Ground;
+    /// The theme the App starts in, as far as it is known.
+    fn known_theme(&self, app_id: &str) -> Option<Value>;
+    /// The App's theme for the signed-in user.
+    fn theme(&self, app_id: &str, reply: Box<dyn FnOnce(Option<Value>) + Send>);
     /// A call was refused the session: it may have ended.
     fn unauthorized(&self);
     /// `session`'s App asked to open the App `slug` (`apps.navigate`).
@@ -347,6 +358,14 @@ impl Runs {
     fn is_widget(&self) -> bool {
         matches!(self, Self::Widget { .. })
     }
+
+    /// The App it is of; none for a page of the instance.
+    fn app_id(&self) -> Option<&str> {
+        match self {
+            Self::App(app_id) | Self::Widget { app_id, .. } | Self::Action(app_id) => Some(app_id),
+            Self::Page { .. } => None,
+        }
+    }
 }
 
 struct Running {
@@ -403,6 +422,9 @@ struct State {
     acting: HashMap<String, Arc<Notify>>,
     /// An App's actions run one after the other.
     turns: HashMap<String, Arc<tokio::sync::Mutex<()>>>,
+    /// The Apps that start, or run, for their servers alone: nobody opened
+    /// them.
+    unasked: HashSet<String>,
     /// The Apps that started, and which of them goes first.
     ledger: RunLedger,
     visible: HashSet<String>,
@@ -450,11 +472,12 @@ fn random_suffix() -> String {
 }
 
 impl State {
-    /// Whether the user sees `session`, or just opened the App it runs.
-    /// `None` for one that ended.
+    /// Whether the user sees `session`, or just opened the App it runs: not
+    /// one that runs for its server alone. `None` for one that ended.
     fn leads(&self, session: &str) -> Option<bool> {
         let running = self.running.get(session)?;
-        let opening = !running.shown && matches!(running.runs, Runs::App(_));
+        let opened = matches!(&running.runs, Runs::App(app) if !self.unasked.contains(app));
+        let opening = !running.shown && opened;
         Some(opening || self.visible.contains(session))
     }
 
@@ -482,6 +505,7 @@ impl State {
         let removed = self.running.remove(session)?.runs;
         if let Some(app) = removed.place() {
             self.ledger.stop(app);
+            self.unasked.remove(app);
         }
         Some(removed)
     }
@@ -522,6 +546,7 @@ impl AppSessions {
                 opening: HashMap::new(),
                 acting: HashMap::new(),
                 turns: HashMap::new(),
+                unasked: HashSet::new(),
                 starts: 0,
                 ledger,
                 visible: HashSet::new(),
@@ -580,7 +605,7 @@ impl AppSessions {
 
     /// `apps.open`'s answer.
     pub async fn open(self: &Arc<Self>, request: OpenRequest) -> Value {
-        self.answer(self.open_session(request).await)
+        self.answer(self.open_session(request, true).await)
     }
 
     /// `apps.open`'s answer for the page of the instance at `path`, which
@@ -603,7 +628,12 @@ impl AppSessions {
         }
     }
 
-    async fn open_session(self: &Arc<Self>, request: OpenRequest) -> Result<String, OpenFailure> {
+    /// `asked`: the user asked for it, rather than its server.
+    async fn open_session(
+        self: &Arc<Self>,
+        request: OpenRequest,
+        asked: bool,
+    ) -> Result<String, OpenFailure> {
         if self.is_ended() {
             return Err(OpenFailure::signed_out());
         }
@@ -620,10 +650,18 @@ impl AppSessions {
         let (opened, shared) = tokio::sync::watch::channel(None);
         let under_way = {
             let mut state = self.state();
-            if let Some(session) = state.session_of(&runs) {
+            let runs_now = state.session_of(&runs);
+            let under_way = state.opening.get(&runs).cloned();
+            if let Runs::App(app) = &runs {
+                if asked {
+                    state.unasked.remove(app);
+                } else if runs_now.is_none() && under_way.is_none() {
+                    state.unasked.insert(app.clone());
+                }
+            }
+            if let Some(session) = runs_now {
                 return Ok(session);
             }
-            let under_way = state.opening.get(&runs).cloned();
             if under_way.is_none() {
                 if runs.is_widget() && state.widgets() >= WIDGET_LIMIT {
                     return Err(OpenFailure::new(
@@ -689,6 +727,7 @@ impl AppSessions {
                 "The platform UI shows a web App's widget itself.",
             )),
             Runtime::Native => {
+                self.events.theme_ahead(&app.app_id);
                 let opened = self.package(&app).await?;
                 let purpose = match widget {
                     None => Purpose::App {
@@ -806,6 +845,7 @@ impl AppSessions {
         let mut storage = self.account.storage.join(&live.app_id);
         let mut heap_bytes = NATIVE_HEAP_BYTES;
         let mut grant = catalog::grant(&live.native_grants, widget);
+        let mut restarts = false;
         match purpose {
             Purpose::App { route: at, changes } => {
                 route = at;
@@ -813,6 +853,7 @@ impl AppSessions {
                     // What the user allowed before the grant ended is over.
                     self.granted(&live.app_id, server_access(&live.native_grants));
                 }
+                restarts = access.is_some() && self.serving.is_to_restart(&live.app_id);
                 let stands = {
                     let mut state = self.state();
                     // A change from here on finds the session.
@@ -854,8 +895,17 @@ impl AppSessions {
         }
         params.insert("route".into(), json!(route));
         // An App that asks for it (`hatch.theme.get`) has drawn before it hears.
-        if let Some(theme) = self.events.known_theme() {
+        if let Some(theme) = self.events.known_theme(&live.app_id) {
             params.insert("theme".into(), theme);
+        }
+        if let Runs::App(app_id) = runs
+            && self.is_unwanted(app_id)
+        {
+            self.close(&session);
+            return Err(OpenFailure::new(
+                OpenFailure::PACKAGE_UNAVAILABLE,
+                "The App's server is not to start again.",
+            ));
         }
         let start = NativeStart {
             session: session.clone(),
@@ -870,6 +920,7 @@ impl AppSessions {
             cache: self.account.cache.clone(),
             heap_bytes,
             bridge,
+            ground: self.events.ground(&live.app_id, widget),
         };
         let (tx, rx) = tokio::sync::oneshot::channel();
         self.runner.start_native(
@@ -878,7 +929,12 @@ impl AppSessions {
                 let _ = tx.send(result);
             }),
         );
-        self.started(&session, self.wait_start(rx).await).await
+        let started = self.started(&session, self.wait_start(rx).await).await;
+        let unasked = matches!(runs, Runs::App(app) if self.state().unasked.contains(app));
+        if started.is_ok() && (restarts || unasked) {
+            self.await_server(&session, &live.app_id);
+        }
+        started
     }
 
     /// Starts a session of the instance's page at `path`.
@@ -1095,7 +1151,13 @@ impl AppSessions {
                 for id in &evicted {
                     state.running.remove(id);
                 }
+                for app in &victims {
+                    state.unasked.remove(app);
+                }
                 drop(guard);
+                for app in &victims {
+                    self.serving.over(app);
+                }
                 self.serving.left();
                 for id in evicted {
                     self.tell_ended(&id, Ended::Evicted);
@@ -1142,7 +1204,8 @@ impl AppSessions {
     /// `apps.close`: ends a session the UI closed (no `apps.closed`).
     pub fn close(&self, session: &str) {
         let removed = self.state().remove(session);
-        if removed.is_some() {
+        if let Some(runs) = removed {
+            self.app_over(&runs);
             self.serving.left();
             self.tell_servers();
             self.runner.stop(session);
@@ -1201,6 +1264,13 @@ impl AppSessions {
         }
     }
 
+    /// What ran as `runs` ended, and does not start again with Hatch.
+    fn app_over(&self, runs: &Runs) {
+        if let Runs::App(app) = runs {
+            self.serving.over(app);
+        }
+    }
+
     /// `widgets.units`: a widget session's card spans `units` now.
     pub fn widget_units(&self, session: &str, units: WidgetUnits) {
         self.tell_widget(session, WIDGET_UNITS_EVENT, units.json());
@@ -1228,15 +1298,17 @@ impl AppSessions {
     /// The host ends `session` for `reason`, and tells the UI. Of one that
     /// is still starting the UI knows nothing: its open fails.
     pub fn end(&self, session: &str, reason: Ended) {
-        let told = {
+        let (told, removed) = {
             let mut state = self.state();
             let told = state.running.get(session).map(|running| {
                 // Nor does it know of an action's engine.
                 running.started && !matches!(running.runs, Runs::Action(_))
             });
-            state.remove(session);
-            told
+            (told, state.remove(session))
         };
+        if let Some(runs) = removed {
+            self.app_over(&runs);
+        }
         self.serving.left();
         self.tell_servers();
         match told {
@@ -1331,18 +1403,30 @@ impl AppSessions {
         self.wake.notify_one();
     }
 
-    /// The user's theme changed: the native sessions hear it.
-    pub fn theme_changed(&self, theme: &Value) {
-        let natives: Vec<String> = self
+    /// The Apps with a native session: each is drawn in a theme.
+    pub fn native_apps(&self) -> HashSet<String> {
+        let state = self.state();
+        let natives = state.running.values();
+        natives
+            .filter(|r| r.runtime == Runtime::Native)
+            .filter_map(|r| r.runs.app_id().map(str::to_owned))
+            .collect()
+    }
+
+    /// The theme of the App `app_id` changed: its native sessions hear it.
+    pub fn theme_changed(&self, app_id: &str, theme: &NativeTheme) {
+        let natives: Vec<(String, bool)> = self
             .state()
             .running
             .iter()
-            .filter(|(_, r)| r.runtime == Runtime::Native)
-            .map(|(id, _)| id.clone())
+            .filter(|(_, r)| r.runtime == Runtime::Native && r.runs.app_id() == Some(app_id))
+            .map(|(id, r)| (id.clone(), r.runs.is_widget()))
             .collect();
-        for session in natives {
+        for (session, widget) in natives {
+            let ground = if widget { theme.card() } else { theme.ground() };
+            self.runner.set_ground(&session, ground);
             self.runner
-                .send(&session, THEME_EVENT, json!({ "theme": theme }));
+                .send(&session, THEME_EVENT, json!({ "theme": theme.theme() }));
         }
     }
 
@@ -1468,7 +1552,7 @@ impl SessionShell {
 impl BridgeShell for SessionShell {
     fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
         match self.sessions.upgrade() {
-            Some(sessions) => sessions.events.theme(reply),
+            Some(sessions) => sessions.events.theme(&self.app_id, reply),
             None => reply(None),
         }
     }
@@ -1481,7 +1565,8 @@ impl BridgeShell for SessionShell {
 
     /// An App the user does not see would pull them out of what they do, so
     /// it is refused; one that was not shown yet may, as when it moves on at
-    /// once: they just opened it. A widget has no such start.
+    /// once: they just opened it. A widget has no such start, nor has an App
+    /// that runs for its server alone.
     fn navigate(&self, slug: &str, route: &str) -> Navigated {
         let Some(sessions) = self.sessions.upgrade() else {
             return Navigated::Ended;
@@ -1710,6 +1795,7 @@ mod tests {
         fn attach(&self, _: &str, _: &str, reply: Box<dyn FnOnce(bool) + Send>) {
             reply(true);
         }
+        fn set_ground(&self, _: &str, _: Ground) {}
         fn send(&self, session: &str, name: &str, data: Value) {
             let mut sent = self.sent.lock().unwrap();
             sent.push((session.to_owned(), name.to_owned(), data));
@@ -1746,10 +1832,14 @@ mod tests {
             let mut closed = self.closed.lock().unwrap();
             closed.push((session.to_owned(), reason));
         }
-        fn known_theme(&self) -> Option<Value> {
+        fn theme_ahead(&self, _: &str) {}
+        fn ground(&self, _: &str, _: bool) -> Ground {
+            Ground::default()
+        }
+        fn known_theme(&self, _: &str) -> Option<Value> {
             None
         }
-        fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
+        fn theme(&self, _: &str, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
             reply(None);
         }
         fn unauthorized(&self) {
@@ -1833,17 +1923,27 @@ mod tests {
                 }),
             ),
         );
-        let dir = tempfile::tempdir().unwrap();
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
             .build()
             .unwrap();
+        sessions_in(tempfile::tempdir().unwrap(), stub, runtime)
+    }
+
+    /// The sessions of an engine that starts, with what the ones of before
+    /// left in `dir`.
+    fn sessions_in(
+        dir: tempfile::TempDir,
+        stub: StubInstance,
+        runtime: tokio::runtime::Runtime,
+    ) -> Fixture {
+        let origin = stub.origin();
         let ui = Arc::new(crate::ui_packages::tests::packages(dir.path()));
         let (runner, events) = (Arc::new(HeldRunner::default()), Arc::new(Events::default()));
         let sessions = AppSessions::new(
             Account {
-                origin: origin.clone(),
+                origin,
                 token: "t1".into(),
                 storage: dir.path().join("data"),
                 cache: dir.path().join("cache"),

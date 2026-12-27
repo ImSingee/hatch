@@ -34,10 +34,14 @@ final class PlatformEngineHostTests: XCTestCase {
         func showLicenses() -> Bool { true }
         func languageChanged(_ language: String?) { languages.append(language) }
         var language: String? { languages.last ?? nil }
-        var dark: [Bool] = []
-        func themeRead(isDark: Bool) { dark.append(isDark) }
+        var grounds: [ThemeGround] = []
+        func groundRead(_ ground: ThemeGround) { grounds.append(ground) }
         var signedOut: [String] = []
-        func appsSignedOut(_ origin: String) { signedOut.append(origin) }
+        var onSignedOut: () -> Void = {}
+        func appsSignedOut(_ origin: String) {
+            onSignedOut()
+            signedOut.append(origin)
+        }
         var pushCalls: [String] = []
         func pushState(_ origin: String) async -> [String: Any] {
             pushCalls.append("get \(origin)")
@@ -64,6 +68,8 @@ final class PlatformEngineHostTests: XCTestCase {
             withdrawn.append("\(appId) \(capability)")
             return withdraws
         }
+        var stopped: [String] = []
+        func stopServer(_ account: DeviceAccount, session: String) { stopped.append("\(account.user) \(session)") }
         func notificationsDeleted(_ ids: Set<String>, from origin: String) {
             pushCalls.append("deleted \(ids.sorted().joined(separator: ",")) \(origin)")
         }
@@ -192,6 +198,28 @@ final class PlatformEngineHostTests: XCTestCase {
         XCTAssertEqual(services.withdrawn.count, 2)
     }
 
+    /// A UI that cannot show which Apps have a server, nor end one, hears of
+    /// none, and `offersServers` says that no App may have one.
+    func testAppsHaveServersOnlyUnderAUIThatShowsThem() async throws {
+        for (minor, shown) in [(nil, false), (22, false), (23, true), (30, true)] as [(Int?, Bool)] {
+            let engine = engine(.signedIn(origin: origin))
+            XCTAssertFalse(engine.offersServers)
+            let hello = try await object(engine, .hello, ["contract": ["major": 1, "minor": minor as Any? ?? NSNull()]])
+            XCTAssertEqual(engine.offersServers, shown)
+            XCTAssertEqual((hello["capabilities"] as? [String])?.contains("servers"), shown)
+            events.sent = []
+            engine.serversChanged(["s1"])
+            XCTAssertEqual(events.names(), shown ? ["hatch.host.servers.changed"] : [])
+            guard shown else { continue }
+            XCTAssertEqual(
+                events.sent[0].1 as? NSDictionary,
+                ["servers": [["sessionId": "s1", "reachable": true, "reason": NSNull()]]])
+        }
+        _ = try await engine(.signedIn(origin: origin)).answer(.serversStop, ["sessionId": "s1", "user": "u2"])
+        XCTAssertEqual(services.stopped, ["u1 s1"])
+        XCTAssertFalse(engine(.picker).handled.contains(.serversStop))
+    }
+
     /// A build without a central server lists no `announcements`; one with
     /// it lists them to the picker too.
     func testListsAnnouncementsOnlyWithACentralServer() async throws {
@@ -250,7 +278,8 @@ final class PlatformEngineHostTests: XCTestCase {
             signedInHello["capabilities"] as? [String],
             [
                 "url.open", "apps.open", "apps.attach", "apps.close", "widgets", "push", "notifications.deleted",
-                "session.signOut", "theme", "language", "licenses", "instances.choose", "links", "window", "downloads", "pages",
+                "session.signOut", "theme", "appThemes", "language", "licenses", "instances.choose", "links", "window",
+                "downloads", "pages",
             ])
         // Push is the signed-in instance's, and the switch a boolean.
         _ = try await signedIn.answer(.pushGet, nil)
@@ -534,13 +563,13 @@ final class PlatformEngineHostTests: XCTestCase {
         let next = ((second["theme"] as? [String: Any])?["cssVars"] as? [String: Any])?["light"] as? [String: String]
         XCTAssertEqual(next?["primary"], "#222222")
         XCTAssertEqual(events.names(), ["hatch.theme", "hatch.theme"])
-        XCTAssertEqual(services.dark, [false, true])
+        XCTAssertEqual(services.grounds.map(\.isDark), [false, true])
         // An answer that is no theme keeps the one shown.
         themeAnswer = json(200, ["theme": "dark"])
         _ = try await engine.answer(.themeChanged, nil)
         _ = try await engine.answer(.themeGet, nil)
         XCTAssertEqual(events.sent.count, 2)
-        XCTAssertEqual(services.dark, [false, true])
+        XCTAssertEqual(services.grounds.map(\.isDark), [false, true])
         // The picker has no instance to read a theme from.
         let picker = self.engine(.picker)
         picker.start()
@@ -576,7 +605,7 @@ final class PlatformEngineHostTests: XCTestCase {
         func answer(_ index: Int, primary: String?) async {
             await asked(index + 1)
             let read = lock.withLock { held[index] }
-            read.resume(returning: primary.map { json(200, ["theme": PlatformEngineHostTests.theme($0)]) })
+            read.resume(returning: primary.map { json(200, ["key": $0, "theme": PlatformEngineHostTests.theme($0)]) })
         }
     }
 

@@ -1558,7 +1558,7 @@ impl View {
     /// InPrivate one follow the system all the same. So the page is told
     /// directly too, which holds for what it loads later and for its frames.
     fn follow_ground(&self) -> WinResult<()> {
-        let (scheme, name) = match super::win::appearance() {
+        let (scheme, name) = match super::win::appearance(super::win::content()) {
             Appearance::Dark => (COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK, "dark"),
             _ => (COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT, "light"),
         };

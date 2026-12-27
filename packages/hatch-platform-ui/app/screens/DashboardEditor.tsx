@@ -6,6 +6,7 @@
  * every size it passes.
  */
 import {
+  PanResponder,
   Scroll,
   View,
   cleanup,
@@ -22,12 +23,14 @@ import {
   Card,
   Each,
   EmptyState,
+  Icon,
   IconAlertTriangle,
   IconArrowDown,
   IconArrowLeft,
   IconArrowRight,
   IconArrowUp,
   IconDashboard,
+  IconGripVertical,
   IconLayoutGrid,
   IconPlus,
   IconTrash,
@@ -58,6 +61,7 @@ import { COLUMNS, widgetKey } from '../core/desk';
 import type { AvailableWidget, Breakpoint, DeskWidget } from '../core/desk';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
+import { ROW_STEP, createWidgetDrag } from './dashboard-drag';
 import type { DashboardEditor as Editor } from './dashboard-editor-state';
 import type { DeskState } from './desk-state';
 
@@ -68,6 +72,9 @@ const WIDTHS: Readonly<Record<Breakpoint, { min: number; max?: number }>> = {
   tablet: { min: 600, max: 768 },
   mobile: { min: 280, max: 390 },
 };
+
+/** Room below the last card, to drag one there. */
+const BELOW = 2 * ROW_STEP;
 
 const ARROWS = [
   ['left', -1, 0],
@@ -146,16 +153,34 @@ function Editing(props: Props & { editor: Editor }) {
     const { min, max } = WIDTHS[breakpoint()];
     return Math.max(min, Math.min(pane(), max ?? pane()));
   };
+  const drag = createWidgetDrag(editor, breakpoint, width);
   /** In the widgets' own order, whatever their places: a card moved among the
    * others would lose the focus the arrow keys need. */
   const tiles = memo(() => {
-    const draft = editor.draft();
+    const draft = drag.draft() ?? editor.draft();
     const layout = shownLayout(draft, breakpoint());
     return draft.widgets.flatMap((widget) => {
       const place = layout.find((entry) => entry.id === widget.id);
       return place ? [{ widget, place }] : [];
     });
   });
+
+  /** On its own: a handle stays while it is dragged. */
+  const takes = memo(() => editor.takes());
+  /** The widgets with more than one size, while they can be changed. */
+  const sizable = memo(
+    () =>
+      new Set(
+        takes()
+          ? editor
+              .draft()
+              .widgets.filter(
+                (widget) => sizesOf(widget, breakpoint()).length !== 1,
+              )
+              .map((widget) => widget.id)
+          : [],
+      ),
+  );
 
   /** Read on its own, so that a change does not draw every card anew. */
   const empty = memo(() => tiles().length === 0);
@@ -349,51 +374,115 @@ function Editing(props: Props & { editor: Editor }) {
           class="self-stretch grow-0"
           onLayout={(event) => pane.set(event.bounds.size.width)}
         >
-          <View style={{ width: width() }}>
+          <View
+            style={{ width: width(), paddingBottom: BELOW }}
+            canDrop={(value) =>
+              editor.draft().widgets.some((widget) => widget.id === value)
+            }
+            onDragOver={({ value, x, y }) => drag.over(String(value), x, y)}
+            onDragLeave={drag.cancel}
+            onDrop={({ value, x, y }) => drag.drop(String(value), x, y)}
+          >
             <TileGrid columns={COLUMNS[breakpoint()]}>
               <Each of={tiles()} key={(entry) => entry.widget.id}>
-                {(entry) => (
-                  <Tile
-                    x={entry().place.x}
-                    y={entry().place.y}
-                    w={entry().place.w}
-                    h={entry().place.h}
-                  >
-                    <Card
-                      title={entry().widget.name}
-                      description={`${entry().widget.appName} · ${sizeText(
-                        entry().place.w,
-                        entry().place.h,
-                      )}`}
-                      padding="sm"
-                      actions={
-                        <ArrowKeys
-                          move={(dx, dy) =>
-                            editor.move(breakpoint(), entry().widget.id, dx, dy)
-                          }
+                {(entry) => {
+                  const id = () => entry().widget.id;
+                  // On its own: the corner stays while it is dragged.
+                  const sizes = memo(() => sizable().has(id()));
+                  return (
+                    <Tile
+                      x={entry().place.x}
+                      y={entry().place.y}
+                      w={entry().place.w}
+                      h={entry().place.h}
+                    >
+                      <View class="grid">
+                        <View
+                          class="grid"
+                          style={{
+                            userSelect: 'none',
+                            cursor:
+                              platform.desktop && takes() ? 'grab' : 'default',
+                          }}
+                          // The mouse takes a card anywhere. A finger scrolls
+                          // the page with it, and has a handle.
+                          dragValue={platform.desktop && takes() ? id() : null}
                         >
-                          <Menu
-                            label={t('dashboardEditor.options', {
-                              name: entry().widget.name,
-                            })}
-                            items={entries(
-                              entry().widget,
+                          <Card
+                            title={entry().widget.name}
+                            description={`${entry().widget.appName} · ${sizeText(
                               entry().place.w,
                               entry().place.h,
-                            )}
-                          />
-                        </ArrowKeys>
-                      }
-                    >
-                      {gone().has(entry().widget.id) ? (
-                        <Badge
-                          label={t('dashboardEditor.gone')}
-                          tone="danger"
+                            )}`}
+                            padding="sm"
+                            actions={
+                              <>
+                                {platform.desktop || !takes() ? null : (
+                                  <Handle
+                                    testID={`move-${id()}`}
+                                    cursor="grab"
+                                    class="items-center justify-center"
+                                    onMove={(dx, dy) => drag.move(id(), dx, dy)}
+                                    onEnd={(dx, dy) => drag.moved(id(), dx, dy)}
+                                    onCancel={drag.cancel}
+                                  >
+                                    <Icon
+                                      icon={IconGripVertical}
+                                      tone="muted"
+                                    />
+                                  </Handle>
+                                )}
+                                <ArrowKeys
+                                  move={(dx, dy) =>
+                                    editor.move(breakpoint(), id(), dx, dy)
+                                  }
+                                >
+                                  <Menu
+                                    label={t('dashboardEditor.options', {
+                                      name: entry().widget.name,
+                                    })}
+                                    items={entries(
+                                      entry().widget,
+                                      entry().place.w,
+                                      entry().place.h,
+                                    )}
+                                  />
+                                </ArrowKeys>
+                              </>
+                            }
+                          >
+                            {gone().has(id()) ? (
+                              <Badge
+                                label={t('dashboardEditor.gone')}
+                                tone="danger"
+                              />
+                            ) : null}
+                          </Card>
+                        </View>
+                        {/* Inside the card: the page cuts off what is around
+                            the outermost ones. */}
+                        <View
+                          style={{ pointerEvents: 'none' }}
+                          class={`absolute inset-0 rounded-(--radius-lg) border-2 border-primary ${
+                            drag.id() === id() ? '' : 'opacity-0'
+                          }`}
                         />
-                      ) : null}
-                    </Card>
-                  </Tile>
-                )}
+                        {sizes() ? (
+                          <Handle
+                            testID={`size-${id()}`}
+                            cursor="nwse-resize"
+                            class="absolute right-0 bottom-0 items-end justify-end p-2"
+                            onMove={(dx, dy) => drag.size(id(), dx, dy)}
+                            onEnd={(dx, dy) => drag.sized(id(), dx, dy)}
+                            onCancel={drag.cancel}
+                          >
+                            <View class="size-2.5 border-r-2 border-b-2 border-muted-foreground" />
+                          </Handle>
+                        ) : null}
+                      </View>
+                    </Tile>
+                  );
+                }}
               </Each>
             </TileGrid>
           </View>
@@ -424,6 +513,56 @@ function ArrowKeys(props: {
     <View
       onFocusIn={() => focused.set(true)}
       onFocusOut={() => focused.set(false)}
+    >
+      {props.children}
+    </View>
+  );
+}
+
+/** A place on a card that drags as soon as it is touched. The menu does what
+ * it does, so assistive technologies are not offered it. */
+function Handle(props: {
+  testID: string;
+  cursor: 'grab' | 'nwse-resize';
+  class: string;
+  /** How far the pointer went since it came down. */
+  onMove: (dx: number, dy: number) => void;
+  onEnd: (dx: number, dy: number) => void;
+  onCancel: () => void;
+  children: JSX.Element;
+}) {
+  const active = signal(false);
+  const cancel = () => {
+    if (!untracked(active)) return;
+    active.set(false);
+    props.onCancel();
+  };
+  effect(() => {
+    if (active()) cleanup(keymap.bind('escape', cancel));
+  });
+  cleanup(cancel);
+  const pan = PanResponder.create({
+    onStartShouldSetPanResponder: () => true,
+    onPanResponderTerminationRequest: () => false,
+    onPanResponderGrant: () => active.set(true),
+    onPanResponderMove: (_, { dx, dy }) => {
+      if (untracked(active)) props.onMove(dx, dy);
+    },
+    onPanResponderRelease: (_, { dx, dy }) => {
+      if (!untracked(active)) return;
+      active.set(false);
+      props.onEnd(dx, dy);
+    },
+    onPanResponderTerminate: cancel,
+  });
+  return (
+    <View
+      {...pan.panHandlers}
+      testID={props.testID}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      class={`${platform.desktop ? 'size-7' : 'size-11'} ${props.class}`}
+      style={{ cursor: props.cursor }}
     >
       {props.children}
     </View>

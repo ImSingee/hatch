@@ -24,8 +24,9 @@ reach the few things you chose for it:
 ## Declaring
 
 Declare `device-http` in `app.native`; the user grants it on the App's manage
-page (see [Native capabilities](native-capabilities.md)). Only Hatch for Mac
-offers it yet, so the App must work without it, on a phone and on the web.
+page (see [Native capabilities](native-capabilities.md)). Hatch for Mac and
+Hatch for iPhone and iPad offer it. The App must work without it on Android,
+Windows and the web.
 
 ```ts
 native: ['device-http']; // only who has the server's link
@@ -73,6 +74,14 @@ const can = signal(false);
 let server: DeviceServer | undefined;
 native.supports('device-http').then((yes) => can.set(yes));
 
+// Hatch started again: so does the server the user had on.
+deviceServer
+  .resume(answer)
+  .then((resumed) => {
+    server = resumed ?? undefined;
+  })
+  .catch((cause) => console.error('The server did not start again:', cause));
+
 async function share() {
   try {
     server = await deviceServer.start(answer, { background: true });
@@ -109,22 +118,34 @@ function Share() {
   `src` is `data:image/svg+xml,` and the encoded SVG of a package such as
   `uqr` (`renderSVG(link, { border: 2 })`). It changes with the network, so
   always show the one `useDeviceServer()` has now, never a kept copy.
-- A server ends with the App. Start it again when the App opens, if the user
-  had it on: once allowed, that asks nothing, and it waits until the App shows.
-  An App that left the screen gets `not_in_front`; that also comes when the
-  question went away unanswered.
+- A server ends with the App. One the user wants on whenever the App is open,
+  start as it opens: once allowed, that asks nothing, and it waits until the App
+  shows. An App that left the screen gets `not_in_front`; that also comes when
+  the question went away unanswered.
+- Call `resume` in every App that uses `background: true`, as the code starts
+  and outside any component. When Hatch starts, it starts the App without a
+  window if its server was on as Hatch quit, and ends it again after half a
+  minute without a server. `resume` gives `null` when there is nothing to
+  resume, also on a phone and on the web. It needs no note of your own of
+  whether the server was on: the user may have stopped it in Hatch.
 - `background: true` keeps the server, and the App, going off screen until the
   user closes the App or presses "Stop server" in Hatch. Ask for it only when
   others need the App while the user does something else; without it the server
   pauses and comes back with the App. At most 6 Apps on a Mac do that, then
   `start` fails with `too_many`.
+- On an iPhone or iPad a server answers only while the App is on screen, with
+  `background` too (`inBackground` stays false), and the device does not lock
+  itself meanwhile. Say so in the App, and do not build something there that has
+  to be reached at any time: use a Mac, or a webhook.
 - When `running` is true and `link` is `null`, `reason` says why nobody
   reaches it: `no-network`, `off-screen`, `network-changed` (an `open` one
   waits until the App is on screen again), `unconfirmed` (the instance does not
   answer whether it is still granted), or another. Show that instead of an
   old link.
 - `renewLink()` makes a new key, for when a link went to the wrong person:
-  every link given away before stops working.
+  every link given away before stops working. A browser that opened a link also
+  sends its key to any other HTTP service on that Mac it visits (Hatch hides it
+  from Apps); a new link ends a key that got out that way too.
 - `port` is a wish (1024 to 65535) for devices with a fixed address in their
   settings. Without it the App keeps the port it had. Show the address it got.
 

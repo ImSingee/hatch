@@ -32,7 +32,7 @@ import { oneAtATime } from '../core/promises';
 import type { HostApi } from '../host/api';
 import { errorText, isCancelled } from './context';
 import type { LanguageState } from './language-state';
-import { RetryNote } from './notification-parts';
+import { RetryNote } from './RetryNote';
 
 /** Each language by its own name, as every language picker shows it. */
 const LANGUAGE_NAMES: Record<Language, string> = {

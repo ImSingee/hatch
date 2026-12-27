@@ -100,6 +100,8 @@ final class FakeGlanceInstance: GlanceAccount, @unchecked Sendable {
         var widgets: [String: GlanceStoredWidget] = [:]
         var activities: [GlanceActivity] = []
         var ended: [GlanceActivity] = []
+        /// The theme its user gave it.
+        var theme: GlanceUserTheme?
     }
 
     private let lock = NSLock()
@@ -174,7 +176,16 @@ final class FakeGlanceInstance: GlanceAccount, @unchecked Sendable {
         if endedFails { throw URLError(.timedOut) }
         return apps[appId]?.ended.filter { ids.contains($0.activityId) } ?? []
     }
-    func theme() async throws -> GlanceUserTheme? { nil }
+    /// No theme of an App reads.
+    var themesFail = false
+    var userTheme: GlanceUserTheme?
+    func theme() async throws -> GlanceUserTheme? { userTheme }
+    func themedApps() async throws -> Set<String> { Set(apps.filter { $0.value.theme != nil }.keys) }
+    func theme(of appId: String) async throws -> GlanceUserTheme? {
+        try called("theme \(appId)")
+        if themesFail { throw URLError(.timedOut) }
+        return apps[appId]?.theme
+    }
     func registerPushToStart(_ token: String) async throws {
         try called("token start \(token)")
         if unknownDevice { throw PlatformError(code: "failed_precondition", message: "") }

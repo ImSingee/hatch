@@ -37,12 +37,27 @@ export function isPlatformPage(url: URL): boolean {
   );
 }
 
-/** On React's page while the browser's choice is NSH: `<html data-web-ui>`. */
-const NSH_CHOSEN = 'data-web-ui="nsh"';
+/** Marks React's page shell while the browser's choice is NSH, for
+ * `leaveForNsh` and `loadNshAhead`: `files` is what that page loads first. */
+export function markNshChosen(shell: string, files: string[]): string {
+  return shell.replace(
+    /<html(?=[\s>])/,
+    () => `<html data-web-ui="nsh" data-nsh-files="${files.join(' ')}"`,
+  );
+}
 
-/** Marks React's page shell for `leaveForNsh`. */
-export function markNshChosen(shell: string): string {
-  return shell.replace(/<html(?=[\s>])/, `<html ${NSH_CHOSEN}`);
+/**
+ * In a browser that chose NSH, downloads what its page loads first into the
+ * browser's cache, after everything else: the sign-in page does, so that the
+ * page after it starts at once.
+ */
+export function loadNshAhead(): void {
+  const files = document.documentElement.dataset.nshFiles?.split(' ') ?? [];
+  for (const file of files.filter(Boolean))
+    // Read to its end, or the browser may drop it.
+    fetch(file, { priority: 'low' })
+      .then((answer) => answer.arrayBuffer())
+      .catch(() => undefined);
 }
 
 /** The address the instance answered with this page. */

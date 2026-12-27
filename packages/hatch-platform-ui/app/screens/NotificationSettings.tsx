@@ -34,7 +34,7 @@ import type { HostPush } from '../host/api';
 import type { PushState } from '../host/contract';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
-import { RetryNote } from './notification-parts';
+import { RetryNote } from './RetryNote';
 
 /** The longest device name the instance takes. */
 const MAX_NAME = 80;
