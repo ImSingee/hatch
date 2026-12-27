@@ -33,7 +33,7 @@ import type {
   AppSessions,
   ShowAgainSince,
 } from '../core/app-sessions';
-import { goneApps, openRequest } from '../core/apps';
+import { canOpen, goneApps, openRequest } from '../core/apps';
 import type { AppSummary } from '../core/apps';
 import { inFlight, oneAtATime } from '../core/promises';
 import { UiError, isCancelled } from '../core/errors';
@@ -433,7 +433,7 @@ export function createApps(ctx: Pick<Ctx, 'host' | 'instance'>) {
      * runs or is opening. `latest` reads again what to open, once the App
      * shows as opening. */
     open(app: AppSummary, route = '', latest = async () => ({ app, route })) {
-      if (!hostApps || !app.live) return;
+      if (!hostApps || !canOpen(app)) return;
       if (!needsOpen(untracked(sessions), app.id)) return;
       const attempt = ++attempts;
       sessions.set(opening(untracked(sessions), app.id, attempt, route));

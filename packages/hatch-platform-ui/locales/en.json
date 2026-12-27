@@ -94,7 +94,17 @@
       "gone": "This pin was removed somewhere else.",
       "againTitle": "Pin once more",
       "againDescription": "An App can have several pins, each with a name and a page of its own."
-    }
+    },
+    "welcome": {
+      "title": "Welcome to Hatch",
+      "description": "Describe an App in plain language and the Agent builds and deploys it. Pin your Apps here, and add their widgets to a dashboard.",
+      "build": "Build your first App"
+    },
+    "nothingToAddTitle": "No widgets to add yet",
+    "nothingToAddDescription": "None of your Apps offers a widget. Ask the Agent to add one to an App you use.",
+    "askForWidget": "Ask the Agent",
+    "askForWidgetPrompt": "Add a dashboard widget to ",
+    "browseApps": "Browse Apps"
   },
   "dashboards": {
     "title": "Dashboards",
@@ -474,8 +484,8 @@
     "search": "Search Apps",
     "emptyTitle": "No Apps yet",
     "emptyDescription": "Ask the Agent to build something, then find it here.",
-    "noMatchTitle": "Nothing by that name",
-    "noMatchDescription": "Try a shorter or different name.",
+    "noMatchTitle": "Nothing matches",
+    "noMatchDescription": "Try another name, or a word of the description.",
     "loadFailed": "Could not load your Apps",
     "refreshFailed": "Could not refresh your Apps",
     "building": "Building",
@@ -531,7 +541,29 @@
     "cancelOpening": "Cancel",
     "details": "App details",
     "newApp": "New App",
-    "reload": "Reload"
+    "reload": "Reload",
+    "order": "Order",
+    "byName": "A–Z",
+    "byRecent": "Last changed",
+    "period": {
+      "today": "Today",
+      "week": "This week",
+      "month": "This month",
+      "earlier": "Earlier"
+    },
+    "archived": "Archived",
+    "archivedTitle": "%{name} is archived",
+    "archivedDescription": "It does not run, and keeps its source and data. Restore it from its details.",
+    "pagelessTitle": "%{name} has no screen",
+    "tasksDescription": "It works through its tasks: run one, or see what ran.",
+    "backendDescription": "It works in the background, for schedules, webhooks or other Apps.",
+    "openTasks": "Open tasks",
+    "pin": "Pin to the Desk",
+    "unpin": "Unpin",
+    "unpinAll": "Remove its %{count} pins",
+    "pinDone": "Pinned to the Desk",
+    "unpinDone": "Unpinned",
+    "askAgent": "Continue with the Agent"
   },
   "notifications": {
     "title": "Notifications",
@@ -1300,7 +1332,12 @@
     "leaseExpired": "its Runner went silent; it ends shortly",
     "leaseMissing": "no Runner answers for it",
     "running": "Running",
-    "blocked": "Waiting"
+    "blocked": "Waiting",
+    "offlineShort": "Runner offline",
+    "offlineLink": "Runner offline. Open its status",
+    "offlineTitle": "The Agent Runner is offline",
+    "offlineDescription": "Chats wait until it is back.",
+    "openStatus": "Open status"
   },
   "about": {
     "title": "About",

@@ -23,18 +23,25 @@ import {
   EmptyState,
   IconAlertTriangle,
   IconApps,
+  IconArchive,
+  IconBolt,
   IconExternalLink,
   IconInfoCircle,
   IconLayoutSidebar,
+  IconListCheck,
   IconLoader2,
+  IconPin,
   IconPlayerPlay,
   IconPlayerStop,
   IconPlus,
   IconRefresh,
   IconRocket,
+  IconSortDescending,
+  IconSparkles,
   IconButton,
   IconX,
   ListDetailPage,
+  Menu,
   NavStack,
   Row,
   Toast,
@@ -50,12 +57,14 @@ import {
   currentPane,
   usePaint,
 } from '@hatch/ui/surfaces';
-import type { BadgeProps, ListItemProps } from '@hatch/ui';
-import { UiError } from '../core/errors';
+import type { BadgeProps, ListItemProps, MenuEntry } from '@hatch/ui';
+import { UiError, isCancelled } from '../core/errors';
 import { sessionOf } from '../core/app-sessions';
 import type { AppSession } from '../core/app-sessions';
-import { appPath, shownApps, targetApp } from '../core/apps';
-import type { AppSummary, AppTarget } from '../core/apps';
+import { appPath, canOpen, shownApps, targetApp } from '../core/apps';
+import type { AppOrder, AppSummary, AppTarget } from '../core/apps';
+import { periodOf } from '../core/days';
+import type { DeskChange } from '../core/desk';
 import { AppDetails } from './AppDetails';
 import type { DetailsTarget } from './AppDetails';
 import { AttachedSurface } from './surface';
@@ -66,6 +75,7 @@ import type { AppsState } from './apps-state';
 import type { Ctx } from './context';
 import { titleSearch } from './Search';
 import { errorText } from './context';
+import { createRead } from './read';
 
 function stateBadge(app: AppSummary): BadgeProps | undefined {
   if (app.live) return undefined;
@@ -83,9 +93,11 @@ function stateBadge(app: AppSummary): BadgeProps | undefined {
  * itself (`embedded`), or why it does not show here. */
 export function viewOf(state: AppsState, app: AppSummary): string {
   const { hostApps, sessions, ended, unattached } = state;
-  if (!app.live) return `undeployed:${app.status}`;
-  if (!hostApps) return 'no-runtime';
   const now = sessionOf(sessions(), app.id);
+  if (now === null && app.status === 'archived') return 'archived';
+  if (!app.live) return `undeployed:${app.status}`;
+  if (now === null && app.pageless) return `pageless:${app.pageless}`;
+  if (!hostApps) return 'no-runtime';
   if (now === null) return `closed:${ended()[app.id] ?? ''}`;
   if (now.kind !== 'running') return now.kind;
   if (now.presentation === 'external' || !hostApps.attach)
@@ -109,7 +121,7 @@ export function Detail(props: {
   theme?: () => string | null;
 }) {
   const { app } = props;
-  const { state, open, close, showAgain, inBrowser } = props.actions;
+  const { state, open, close, showAgain, inBrowser, about } = props.actions;
   const { hostApps, sessions } = state;
   const name = () => app().name;
   const session = () => sessionOf(sessions(), app().id);
@@ -135,6 +147,43 @@ export function Detail(props: {
             description={t('apps.notDeployedDescription')}
           />
         );
+      case 'archived':
+        return (
+          <EmptyState
+            icon={IconArchive}
+            title={t('apps.archivedTitle', { name: name() })}
+            description={t('apps.archivedDescription')}
+            action={{
+              label: t('apps.details'),
+              onPress: () => about(untracked(app), 'manage'),
+            }}
+          />
+        );
+      case 'pageless': {
+        const details = {
+          label: t('apps.details'),
+          onPress: () => about(untracked(app), 'manage'),
+        };
+        return rest === 'tasks' ? (
+          <EmptyState
+            icon={IconListCheck}
+            title={t('apps.pagelessTitle', { name: name() })}
+            description={t('apps.tasksDescription')}
+            action={{
+              label: t('apps.openTasks'),
+              onPress: () => about(untracked(app), 'tasks'),
+            }}
+            secondaryAction={details}
+          />
+        ) : (
+          <EmptyState
+            icon={IconBolt}
+            title={t('apps.pagelessTitle', { name: name() })}
+            description={t('apps.backendDescription')}
+            action={details}
+          />
+        );
+      }
       case 'no-runtime':
         return (
           <EmptyState
@@ -327,8 +376,12 @@ export function Apps(props: {
    * takes either): kept until Apps takes it; `at` as `request`'s. */
   details?: () => { appId: string | null; at: number } | null;
   onDetails?: () => void;
-  /** Starts a chat with the Agent, which builds Apps. */
-  newApp: () => void;
+  /** Starts a chat with the Agent, which builds Apps: about the App
+   * `appId`, or for a new one. */
+  askAgent: (appId?: string) => void;
+  /** Calls the listener when something of the Desk changed elsewhere, its
+   * pins too; answers how to stop. */
+  onChanged: (listener: (what: DeskChange) => void) => () => void;
 }) {
   const shared = props.apps();
   const nav = createNavStack<Route>([{ name: 'apps' }]);
@@ -404,7 +457,8 @@ export function Apps(props: {
             home={home}
             onAppShown={(shown) => appShown.set(shown)}
             details={(app) => nav.push({ name: 'app', ...app })}
-            newApp={props.newApp}
+            askAgent={props.askAgent}
+            onChanged={props.onChanged}
           />
         )
       }
@@ -423,12 +477,41 @@ function AppList(props: {
   home: () => number;
   onAppShown: (shown: boolean) => void;
   details: (app: DetailsTarget) => void;
-  newApp: () => void;
+  askAgent: (appId?: string) => void;
+  onChanged: (listener: (what: DeskChange) => void) => () => void;
 }) {
   const { state, actions, beside } = props;
   const { apps, departed, loading, loadFailed, sessions, icons, refresh } =
     state;
   const query = signal('');
+  const order = signal<AppOrder>('name');
+  const pins = createRead(props.ctx, (stop) =>
+    props.ctx.instance.listPins(stop),
+  );
+  cleanup(
+    props.onChanged((what) => {
+      if (what === 'pins' || what === 'all') void pins.follow();
+    }),
+  );
+  /** Pins the App, or removes every pin it has. */
+  const pin = (app: AppSummary, on: boolean) => {
+    const { instance } = props.ctx;
+    const done = on
+      ? instance.pinApp(app.id, { again: false })
+      : instance.unpinApp(app.id);
+    done
+      .then(
+        () => Toast.success(on ? t('apps.pinDone') : t('apps.unpinDone')),
+        (error) => {
+          if (!isCancelled(error))
+            Toast.error(
+              on ? t('desk.pins.pinFailed') : t('desk.pins.unpinFailed'),
+              errorText(error),
+            );
+        },
+      )
+      .finally(() => void pins.follow());
+  };
   const selected = signal<string | null>(null);
   effect(() => {
     if (props.home() > 0) untracked(() => selected.set(null));
@@ -479,7 +562,9 @@ function AppList(props: {
    * been deployed since. */
   const openWanted = (wanted: AppTarget, read: boolean): boolean => {
     const app = targetApp([...untracked(apps), ...untracked(departed)], wanted);
-    if (!app || !(app.live || read)) return false;
+    if (!app) return false;
+    const known = sessionOf(untracked(sessions), app.id) !== null;
+    if (!known && !canOpen(app) && !read) return false;
     // A search that leaves it out would hide it.
     query.set('');
     selected.set(app.id);
@@ -612,6 +697,30 @@ function AppList(props: {
     }
   };
 
+  /** What else the menu of an App in use offers. */
+  const more = (app: AppSummary): MenuEntry[] => {
+    const has = pins.value()?.filter((one) => one.appId === app.id).length ?? 0;
+    return [
+      {
+        label:
+          has === 0
+            ? t('apps.pin')
+            : has === 1
+              ? t('apps.unpin')
+              : t('apps.unpinAll', { count: has }),
+        icon: IconPin,
+        // Which of them it is comes with the pins.
+        disabled: pins.value() === null,
+        onSelect: () => pin(app, has === 0),
+      },
+      {
+        label: t('apps.askAgent'),
+        icon: IconSparkles,
+        onSelect: () => props.askAgent(app.id),
+      },
+    ];
+  };
+
   const rowActions = (
     app: AppSummary,
     session: AppSession | null,
@@ -634,7 +743,7 @@ function AppList(props: {
         {
           label: t('apps.open'),
           icon: IconPlayerPlay,
-          disabled: !app.live,
+          disabled: !session && !canOpen(app),
           onSelect: () => select(app.id),
         },
         // Not for an App the host shows outside the UI: there is no view
@@ -646,7 +755,8 @@ function AppList(props: {
               {
                 label: t('apps.openBeside'),
                 icon: IconLayoutSidebar,
-                disabled: !app.live || beside.appId() === app.id,
+                disabled:
+                  (!session && !canOpen(app)) || beside.appId() === app.id,
                 onSelect: () => openBeside(app),
               },
             ]
@@ -654,7 +764,7 @@ function AppList(props: {
         {
           label: t('apps.openInBrowser'),
           icon: IconExternalLink,
-          disabled: !app.live,
+          disabled: !app.live || app.status === 'archived',
           onSelect: () => actions.inBrowser(app),
         },
         {
@@ -662,6 +772,7 @@ function AppList(props: {
           icon: IconInfoCircle,
           onSelect: () => props.details({ appId: app.id, slug: app.slug }),
         },
+        ...(app.status === 'archived' ? [] : more(app)),
         ...(running || opening
           ? [
               'separator' as const,
@@ -700,7 +811,28 @@ function AppList(props: {
   };
 
   const shown = () =>
-    shownApps(apps(), query(), locale(), state.held(), departed());
+    shownApps(apps(), {
+      query: query(),
+      locale: locale(),
+      held: state.held(),
+      gone: departed(),
+      order: order(),
+      archived: true,
+    });
+  const heading = (app: AppSummary) => {
+    if (app.status === 'archived') return t('apps.archived');
+    if (order() === 'name') return '';
+    switch (periodOf(new Date(app.updatedAt), new Date())) {
+      case 'today':
+        return t('apps.period.today');
+      case 'week':
+        return t('apps.period.week');
+      case 'month':
+        return t('apps.period.month');
+      default:
+        return t('apps.period.earlier');
+    }
+  };
   const selectedApp = () => shown().find((one) => one.id === selected());
   effect(() => {
     const app = selectedApp();
@@ -731,10 +863,26 @@ function AppList(props: {
               label={t('apps.refresh')}
               onPress={() => void refresh()}
             />
+            <Menu
+              label={t('apps.order')}
+              icon={IconSortDescending}
+              items={[
+                {
+                  label: t('apps.byName'),
+                  checked: order() === 'name',
+                  onSelect: () => order.set('name'),
+                },
+                {
+                  label: t('apps.byRecent'),
+                  checked: order() === 'recent',
+                  onSelect: () => order.set('recent'),
+                },
+              ]}
+            />
             <IconButton
               icon={IconPlus}
               label={t('apps.newApp')}
-              onPress={props.newApp}
+              onPress={() => props.askAgent()}
             />
           </Row>
         }
@@ -745,6 +893,7 @@ function AppList(props: {
         }}
         items={shown()}
         getKey={(app) => app.id}
+        group={heading}
         loading={loading()}
         notice={
           // Whenever rows show: an App kept while it runs is one too.
@@ -783,7 +932,10 @@ function AppList(props: {
                   icon: IconApps,
                   title: t('apps.emptyTitle'),
                   description: t('apps.emptyDescription'),
-                  action: { label: t('apps.newApp'), onPress: props.newApp },
+                  action: {
+                    label: t('apps.newApp'),
+                    onPress: () => props.askAgent(),
+                  },
                 }
         }
         renderItem={(app) => {

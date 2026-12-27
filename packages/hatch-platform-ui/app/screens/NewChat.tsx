@@ -9,10 +9,6 @@ import {
   Each,
   EmptyState,
   Heading,
-  IconBookmark,
-  IconChartBar,
-  IconListCheck,
-  IconReceipt,
   IconSettings,
   If,
   List,
@@ -24,14 +20,8 @@ import {
 import { ChatComposer, ComposerDrop } from './chat-composer';
 import { ChatProblem } from './chat-parts';
 import type { Ctx } from './context';
+import { IDEAS } from './ideas';
 import type { NewChatState } from './new-chat-state';
-
-const IDEAS = [
-  { icon: IconListCheck, text: () => t('newChat.ideas.habits') },
-  { icon: IconBookmark, text: () => t('newChat.ideas.bookmarks') },
-  { icon: IconChartBar, text: () => t('newChat.ideas.workouts') },
-  { icon: IconReceipt, text: () => t('newChat.ideas.expenses') },
-];
 
 export function NewChat(props: {
   ctx: Ctx;

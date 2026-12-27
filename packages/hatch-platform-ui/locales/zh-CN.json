@@ -94,7 +94,17 @@
       "gone": "这个固定项已在别处移除。",
       "againTitle": "再固定一次",
       "againDescription": "一个 App 可以有多个固定项，每个都有自己的名称和页面。"
-    }
+    },
+    "welcome": {
+      "title": "欢迎使用 Hatch",
+      "description": "用日常语言描述一个 App，Agent 就会构建并部署它。你可以把 App 固定在这里，把它们的小组件放进仪表盘。",
+      "build": "构建你的第一个 App"
+    },
+    "nothingToAddTitle": "还没有可添加的小组件",
+    "nothingToAddDescription": "你的 App 都还没有提供小组件。让 Agent 给你常用的 App 加一个。",
+    "askForWidget": "让 Agent 添加",
+    "askForWidgetPrompt": "给这个 App 添加一个仪表盘小组件：",
+    "browseApps": "浏览 App"
   },
   "dashboards": {
     "title": "仪表盘",
@@ -474,8 +484,8 @@
     "search": "搜索 App",
     "emptyTitle": "还没有 App",
     "emptyDescription": "让 Agent 做一个，做好后会出现在这里。",
-    "noMatchTitle": "没有这个名字的 App",
-    "noMatchDescription": "换个更短或不同的名字试试。",
+    "noMatchTitle": "没有匹配的 App",
+    "noMatchDescription": "换个名字，或试试描述里的词。",
     "loadFailed": "无法加载你的 App",
     "refreshFailed": "无法刷新你的 App",
     "building": "构建中",
@@ -531,7 +541,29 @@
     "cancelOpening": "取消",
     "details": "App 详情",
     "newApp": "新建 App",
-    "reload": "重新加载"
+    "reload": "重新加载",
+    "order": "排序",
+    "byName": "按名称",
+    "byRecent": "最近更改",
+    "period": {
+      "today": "今天",
+      "week": "本周",
+      "month": "本月",
+      "earlier": "更早"
+    },
+    "archived": "已归档",
+    "archivedTitle": "%{name} 已归档",
+    "archivedDescription": "它不再运行，源码和数据都还在。可以在 App 详情里恢复。",
+    "pagelessTitle": "%{name} 没有界面",
+    "tasksDescription": "它通过任务工作：可以运行一个任务，或查看运行过的记录。",
+    "backendDescription": "它在后台工作，由定时任务、Webhook 或其他 App 调用。",
+    "openTasks": "打开任务",
+    "pin": "固定到桌面",
+    "unpin": "取消固定",
+    "unpinAll": "移除它的 %{count} 个固定项",
+    "pinDone": "已固定到桌面",
+    "unpinDone": "已取消固定",
+    "askAgent": "继续用 Agent 修改"
   },
   "notifications": {
     "title": "通知",
@@ -1300,7 +1332,12 @@
     "leaseExpired": "Runner 已失联，运行即将结束",
     "leaseMissing": "没有 Runner 承载它",
     "running": "运行中",
-    "blocked": "等待中"
+    "blocked": "等待中",
+    "offlineShort": "Runner 离线",
+    "offlineLink": "Runner 离线。打开它的状态页",
+    "offlineTitle": "Agent Runner 离线",
+    "offlineDescription": "它恢复之前，对话会一直等待。",
+    "openStatus": "查看状态"
   },
   "about": {
     "title": "关于",

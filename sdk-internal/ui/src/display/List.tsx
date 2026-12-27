@@ -40,7 +40,7 @@ export type ListProps<T> = {
   getKey?: (item: T) => string;
   /** The heading an item goes under, such as its day. Items that follow one
    * another with the same heading are a group, on a sheet of its own: sort
-   * them so. Needs `items` and `renderItem`; give it from the start. */
+   * them so. `''` shows none. Needs `items` and `renderItem`; give it from the start. */
   group?: (item: T) => string;
   /** Rows as children, when there is no `items`. */
   children?: JSX.Element;
@@ -241,7 +241,7 @@ function groupedRows<T>(props: ListProps<T>): (item: () => T) => JSX.Element {
     const place = () => places().get(keyOf(item()));
     return (
       <View class="self-stretch">
-        <If when={place()?.first === true}>
+        <If when={place()?.first === true && place()?.heading !== ''}>
           <HeadingText
             level={2}
             class={`${FRAME.title} pb-2 ${place()?.top ? '' : 'pt-4'}`}
