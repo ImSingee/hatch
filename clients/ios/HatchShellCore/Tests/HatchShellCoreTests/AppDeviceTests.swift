@@ -84,7 +84,10 @@ final class AppDeviceTests: XCTestCase {
         func keepRunning(_ expired: @escaping @MainActor () -> Void) -> @MainActor () -> Void {
             running += 1
             expire = expired
-            return { self.running -= 1 }
+            return {
+                self.running -= 1
+                self.expire = nil
+            }
         }
     }
 
@@ -178,6 +181,24 @@ final class AppDeviceTests: XCTestCase {
         XCTAssertEqual(left?.filter { $0.pathExtension == "csv" }, [])
     }
 
+    /// Only the order they came in says what the App means.
+    func testAReleaseThatOvertakesAnUploadLeavesItItsFile() async throws {
+        let id = try await hold("a.csv", Data("a".utf8))
+        let answered = device.expects(["transfer": "t", "id": id, "path": "/files"])
+        _ = await device.call(.release(ids: [id]))
+        let late = device.expects(["id": id])
+        let answer = await upload("t", id)
+        XCTAssertEqual(answer["ok"] as? Bool, true, "\(answer)")
+        answered()
+        late()
+        let gone = await upload("t", id)
+        XCTAssertEqual(code(gone), "file_gone")
+        let left = FileManager.default.enumerator(at: directory, includingPropertiesForKeys: nil)?.allObjects as? [URL]
+        XCTAssertEqual(left?.filter { $0.pathExtension == "csv" }, [])
+        device.expects(nil)()
+        device.expects(["id": 1])()
+    }
+
     func testAPickThatGivesNothing() async {
         for (pick, expected) in [
             (.failure(.busy), "busy"), (.failure(.failed("no")), "failed"),
@@ -232,6 +253,19 @@ final class AppDeviceTests: XCTestCase {
         for answer in [await upload("t", id), await save("/a")] { XCTAssertEqual(code(answer), "failed") }
         XCTAssertEqual(shell.ended, 3)
         XCTAssertEqual(shell.saved, [:])
+    }
+
+    /// The usual way of a file that is too large: the backend says so and
+    /// takes no more of it.
+    func testABackendMayRefuseAnUploadBeforeItHasAllOfIt() async throws {
+        server.answersEarly = true
+        server.answer = { _ in .init(status: 413, headers: ["content-type": "text/plain"], body: Data("why".utf8), dropsAfter: 3) }
+        let id = try await hold("large", Data(count: 60_000_000))
+        let answer = await upload("t", id)
+        XCTAssertEqual(answer["status"] as? Int, 413, "\(answer)")
+        XCTAssertEqual(answer["type"] as? String, "text/plain")
+        XCTAssertEqual(answer["body"] as? String, "why")
+        XCTAssertLessThan(try XCTUnwrap(server.requests.last).body.count, 60_000_000)
     }
 
     /// Nothing says how much more of it comes, or when.
@@ -319,6 +353,26 @@ final class AppDeviceTests: XCTestCase {
         XCTAssertEqual(shell.saved.keys.sorted(), ["a.csv", "mine.pdf", "report.pdf"])
         _ = await device.call(.shareFile(transfer: "t", from: .backend("/report"), name: nil))
         XCTAssertEqual(shell.shared, ["report.pdf: 1"])
+    }
+
+    /// What iOS gives an app off screen is for bytes that move. A file that is
+    /// there waits for the user however long they are away.
+    func testAFileThatIsThereOutlastsTheTimeOffScreen() async throws {
+        server.answer = { _ in .init(body: Data("a".utf8)) }
+        let away = { [shell] in
+            shell!.expire?()
+            XCTAssertEqual(shell!.running, 0)
+        }
+        shell.choosing = away
+        shell.preparing = away
+        let kept = await save("/a.txt")
+        XCTAssertEqual(kept["result"] as? String, "saved", "\(kept)")
+        let shared = await device.call(.shareFile(transfer: "t", from: .backend("/a.txt"), name: nil))
+        XCTAssertEqual(shared["ok"] as? Bool, true, "\(shared)")
+        shell.saves = false
+        let declined = await save("/a.txt")
+        XCTAssertEqual(declined["result"] as? String, "cancelled", "\(declined)")
+        XCTAssertEqual(shell.running, 0)
     }
 
     /// Too late to stop: the file may be where the user wanted it.

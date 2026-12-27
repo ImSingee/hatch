@@ -88,6 +88,7 @@ public final class AppDevice: DeviceCallHandler {
 
     /// A file the App holds, and how many of its calls use it now.
     @MainActor private final class Held {
+        let id = UUID().uuidString
         let copy: PickedCopy
         let size: Int
         var uses = 0
@@ -104,6 +105,14 @@ public final class AppDevice: DeviceCallHandler {
         var stopped: Refused?
         var task: URLSessionTask?
         var onStop: () -> Void = {}
+        /// Ends what keeps the app running off screen for it.
+        var rest: @MainActor () -> Void = {}
+        /// Its bytes are here: from now on it waits for the user, which needs
+        /// no time off screen, and the end of that time is not its end.
+        func arrived() {
+            rest()
+            rest = {}
+        }
         func stop(_ why: Refused) {
             guard stopped == nil else { return }
             stopped = why
@@ -141,6 +150,15 @@ public final class AppDevice: DeviceCallHandler {
         } catch {
             return (error as? DeviceCall.Refusal)?.envelope ?? Self.failed("\(error)").envelope
         }
+    }
+
+    /// To be told of each call's `input` as it comes, in that order: the calls
+    /// are answered apart, and one may let go of a file before another that
+    /// came first uses it. The answer is to run once the call is answered.
+    public func expects(_ input: Any?) -> @MainActor () -> Void {
+        guard let id = (input as? [String: Any])?["id"] as? String, let held = files[id], !held.isReleased else { return {} }
+        held.uses += 1
+        return { self.used(held) }
     }
 
     /// The session ended: nothing goes on, and no copy stays.
@@ -185,9 +203,9 @@ public final class AppDevice: DeviceCallHandler {
             }
         case .release(let ids):
             for id in ids {
-                guard let held = files.removeValue(forKey: id) else { continue }
+                guard let held = files[id] else { continue }
                 held.isReleased = true
-                delete(held)
+                deleteUnused(held)
             }
         case .open(let url):
             try shown()
@@ -234,15 +252,19 @@ public final class AppDevice: DeviceCallHandler {
     private func using<T>(_ id: String, _ work: (Held) async throws -> T) async throws -> T {
         guard let held = files[id] else { throw Refused("file_gone", "The App does not hold this file.") }
         held.uses += 1
-        defer {
-            held.uses -= 1
-            delete(held)
-        }
+        defer { used(held) }
         return try await work(held)
     }
 
-    private func delete(_ held: Held) {
-        if held.isReleased, held.uses == 0 { try? FileManager.default.removeItem(at: held.copy.url) }
+    private func used(_ held: Held) {
+        held.uses -= 1
+        deleteUnused(held)
+    }
+
+    private func deleteUnused(_ held: Held) {
+        guard held.isReleased, held.uses == 0 else { return }
+        files[held.id] = nil
+        try? FileManager.default.removeItem(at: held.copy.url)
     }
 
     private func webhook(_ path: String) throws -> URL {
@@ -291,9 +313,8 @@ public final class AppDevice: DeviceCallHandler {
         }
         kept = !picked.isEmpty
         return picked.map { held in
-            let id = UUID().uuidString
-            files[id] = held
-            return ["id": id, "name": held.copy.url.lastPathComponent, "size": held.size, "type": held.copy.type]
+            files[held.id] = held
+            return ["id": held.id, "name": held.copy.url.lastPathComponent, "size": held.size, "type": held.copy.type]
         }
     }
 
@@ -332,6 +353,7 @@ public final class AppDevice: DeviceCallHandler {
                 try? FileManager.default.removeItem(at: directory)
                 return answer
             case .file(let file):
+                transfer.arrived()
                 if let stopped = transfer.stopped { throw stopped }
                 try shown()
                 try await share(.file(file)) { transfer.stopped == nil }
@@ -395,10 +417,10 @@ public final class AppDevice: DeviceCallHandler {
         }
         let transfer = Transfer()
         transfers[id] = transfer
-        let done = shell.keepRunning { transfer.stop(Refused("unavailable", "The system stopped it off screen.")) }
+        transfer.rest = shell.keepRunning { transfer.stop(Refused("unavailable", "The system stopped it off screen.")) }
         defer {
             transfers[id] = nil
-            done()
+            transfer.arrived()
         }
         do {
             return try await work(transfer)
@@ -458,6 +480,7 @@ public final class AppDevice: DeviceCallHandler {
                 return answer
             case .file(let whole): file = whole
             }
+            transfer.arrived()
             if let stopped = transfer.stopped { throw stopped }
         } catch {
             shell.endSave(outgoing)

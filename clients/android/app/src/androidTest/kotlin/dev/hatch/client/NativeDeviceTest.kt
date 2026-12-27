@@ -30,6 +30,7 @@ import dev.hatch.shell.PickedFile
 import dev.hatch.shell.SavedFile
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -69,6 +70,7 @@ class NativeDeviceTest {
                 override fun startActivity(intent: Intent) {
                     if (opensNothing) throw ActivityNotFoundException()
                     started += intent
+                    if (intent.action == Intent.ACTION_CHOOSER) covered = covers
                 }
             }
         }
@@ -78,6 +80,7 @@ class NativeDeviceTest {
         override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =
             when (uri.path) {
                 "/a.csv" -> ParcelFileDescriptor.open(File(directory, "a.csv").apply { writeText("a,b") }, ParcelFileDescriptor.MODE_READ_ONLY)
+                "/large" -> ParcelFileDescriptor.open(document.file, ParcelFileDescriptor.MODE_READ_ONLY)
                 "/made" -> openPipeHelper(uri, "text/plain", null, "made") { out, _, _, _, text ->
                     ParcelFileDescriptor.AutoCloseOutputStream(out).use { it.write(text!!.toByteArray()) }
                 }
@@ -103,6 +106,10 @@ class NativeDeviceTest {
     /** The screens of other apps the App opened. */
     private val started = CopyOnWriteArrayList<Intent>()
     @Volatile private var opensNothing = false
+
+    /** Whether something of the system lies over the App, as a share sheet does once it is up. */
+    @Volatile private var covered = false
+    @Volatile private var covers = true
     private val app = InstrumentationRegistry.getInstrumentation().targetContext
     private val directory = File(app.cacheDir, "device-test-${UUID.randomUUID()}").apply { mkdirs() }
     private val context = Files(directory).context(app)
@@ -113,6 +120,9 @@ class NativeDeviceTest {
 
     /** An App of another instance. */
     private lateinit var other: NativeDevice
+
+    /** The picker is one this app may not start. */
+    @Volatile private var refusing = false
 
     /** The system's pickers under way. */
     private val picks = CopyOnWriteArrayList<Pair<Intent, (List<Uri>?) -> Unit>>()
@@ -125,7 +135,8 @@ class NativeDeviceTest {
                 override val activity: Activity
                     get() = error("nothing shows over the screen here")
 
-                override val canShow = true
+                override val canShow
+                    get() = !covered
 
                 override fun saveFile(name: String, type: String) = offered.add(name)
             }
@@ -139,7 +150,10 @@ class NativeDeviceTest {
             view = View(activity)
             activity.setContentView(view)
             fun device(origin: String) =
-                NativeDevice(context, view, origin, downloads, { intent, answer -> picks.isEmpty().also { if (it) picks += intent to answer } }, { _, _ -> }, {})
+                NativeDevice(
+                    context, view, origin, downloads,
+                    { intent, answer -> picks.isEmpty().also { if (refusing) throw SecurityException() else if (it) picks += intent to answer } }, { _, _ -> }, {},
+                )
             device = device("https://hatch.example")
             other = device("https://other.example")
         }
@@ -216,7 +230,9 @@ class NativeDeviceTest {
 
         saves = save()
         until { offered.size == 2 }
-        assertTrue(device.isPicking)
+        var picking = false
+        onMain { picking = device.isPicking }
+        assertTrue(picking)
         onMain { downloads.picked(null) }
         assertEquals(SavedFile.Cancelled, saves.get(10, TimeUnit.SECONDS))
         assertFalse(device.isPicking)
@@ -384,7 +400,8 @@ class NativeDeviceTest {
                 val answer = background.submit<Map<String, Any?>> { files.call(call) }
                 val socket = began.poll(10, TimeUnit.SECONDS)
                 Thread.sleep(300)
-                files.call(DeviceCall.Cancel("t"))
+                // From the main thread, as the App's own: no other is sure to be free.
+                onMain { files.call(DeviceCall.Cancel("t")) }
                 assertEquals("cancelled", answer.get(10, TimeUnit.SECONDS)["code"])
                 socket?.close()
             }
@@ -392,10 +409,36 @@ class NativeDeviceTest {
         assertEquals(0, offered.size + started.size)
     }
 
+    /** The usual way of a file that is too large: the backend says so at once, and Node takes the rest for nothing. */
+    @Test
+    fun aBackendMayRefuseAnUploadBeforeItHasAllOfIt() {
+        ServerSocket(0, 5, InetAddress.getByName("127.0.0.1")).use { server ->
+            background.submit {
+                server.accept().use {
+                    val asked = it.getInputStream()
+                    var last = ""
+                    while (!last.endsWith("\r\n\r\n")) last = (last + asked.read().toChar()).takeLast(4)
+                    it.getOutputStream().write("HTTP/1.1 413 x\r\nContent-Length: 3\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nwhy".toByteArray())
+                    asked.copyTo(OutputStream.nullOutputStream())
+                }
+            }
+            val files = AppDevice("http://127.0.0.1:${server.localPort}", "a1", "sample", device)
+            // More than the sockets take.
+            document.file.outputStream().use { out -> repeat(60) { out.write(ByteArray(1_000_000)) } }
+            val picks = background.submit<Map<String, Any?>> { files.call(DeviceCall.Pick(DevicePick(false, emptyList(), false))) }
+            until { this.picks.size == 1 }
+            answer("large")
+            val id = (picks.get(10, TimeUnit.SECONDS)["files"] as List<*>).map { (it as Map<*, *>)["id"] as String }.single()
+            val answer = background.submit<Map<String, Any?>> { files.call(DeviceCall.Upload("t", id, "/a", "POST")) }.get(20, TimeUnit.SECONDS)
+            assertEquals(listOf(413, "text/plain", "why"), listOf(answer["status"], answer["type"], answer["body"]), answer.toString())
+        }
+    }
+
     @Test
     fun aSharedFileIsForTheAppTheUserPicksOnly() {
         fun sent(share: DeviceShare): Intent {
             device.share(share) { true }
+            covered = false
             val chooser = started.removeAt(0)
             assertEquals(Intent.ACTION_CHOOSER, chooser.action)
             return IntentCompat.getParcelableExtra(chooser, Intent.EXTRA_INTENT, Intent::class.java)!!
@@ -430,6 +473,66 @@ class NativeDeviceTest {
         answer()
         assertEquals(0, started.size)
         file.parentFile!!.deleteRecursively()
+    }
+
+    /** The sheet lies over an App that still shows, and takes a moment to get there. */
+    @Test
+    fun nothingComesUpOverAShareSheet() {
+        val words = DeviceShare.Words("a", null)
+        val any = DevicePick(false, emptyList(), false)
+        fun refused(call: () -> Unit) = assertFailsWith<DeviceRefusal> { call() }.code
+        covers = false
+        val first = background.submit { device.share(words) { true } }
+        until { started.size == 1 }
+        assertEquals(listOf("busy", "busy"), listOf(refused { device.share(words) { true } }, refused { device.pick(any, HttpCancellation()) }))
+        assertFalse(first.isDone)
+        covered = true
+        first.get(10, TimeUnit.SECONDS)
+        assertEquals(listOf("busy", "busy"), listOf(refused { device.share(words) { true } }, refused { device.pick(any, HttpCancellation()) }))
+        assertEquals(1, started.size)
+        covered = false
+        // One that never comes up is none, and holds up no other.
+        device.sheetMillis = 300
+        assertEquals("failed", refused { device.share(words) { true } })
+        covers = true
+        device.share(words) { true }
+        assertEquals(3, started.size)
+    }
+
+    /** The next call of an App that was handed files may open something: the App has to be there again. */
+    @Test
+    fun aPickEndsOnceTheAppIsInUseAgain() {
+        val picking = pick(DevicePick(false, emptyList(), false))
+        covered = true
+        answer("a.csv")
+        Thread.sleep(500)
+        assertFalse(picking.isDone)
+        covered = false
+        assertEquals(1, picking.get(10, TimeUnit.SECONDS).size)
+    }
+
+    @Test
+    fun aPickerThatMayNotBeStartedBlocksNoOther() {
+        refusing = true
+        assertEquals("failed", assertFailsWith<DeviceRefusal> { device.pick(DevicePick(false, emptyList(), false), HttpCancellation()) }.code)
+        assertFalse(device.isPicking)
+        refusing = false
+        val next = pick(DevicePick(false, emptyList(), false))
+        answer("a.csv")
+        assertEquals(1, next.get(10, TimeUnit.SECONDS).size)
+    }
+
+    @Test
+    fun aTypeTheDeviceDoesNotKnowIsOneOfAnyFile() {
+        for ((types, expected) in listOf(
+            listOf("application/x-of-its-own") to listOf("*/*"), listOf("application/pdf", "application/x-of-its-own") to listOf("*/*"),
+            listOf("application/pdf") to listOf("application/pdf"),
+        )) {
+            val picking = pick(DevicePick(false, types, false))
+            assertEquals(expected, picks.single().first.let { it.getStringArrayExtra(Intent.EXTRA_MIME_TYPES)?.toList() ?: listOf(it.type) })
+            answer()
+            picking.get(10, TimeUnit.SECONDS)
+        }
     }
 
     @Test

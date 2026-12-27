@@ -167,7 +167,13 @@ final class NativeAppRunner: ShownRunner {
             platform: "ios", route: route, packageBuild: build, appId: app.appId, accountDirectory: accountDirectory,
             cacheRoot: cacheRoot, grants: app.nativeGrants, widget: widget, themeJSON: theme?.json,
             device: device != nil)
-        try engine.apply(setup)
+        do {
+            try engine.apply(setup)
+        } catch {
+            // Its requests are kept until they are ended.
+            device?.end()
+            throw error
+        }
         let appId = app.appId
         engine.onError = { message in
             // An error the App did not catch: the engine goes on.
@@ -196,7 +202,10 @@ final class NativeAppRunner: ShownRunner {
                 }
             } else if name == "hatch.rpc" || name == "hatch.files.upload", glances {
                 engine.handle(name) { [weak box] data in
-                    await task.call {
+                    // Before any other call: the order they come in counts.
+                    let answered = name == "hatch.files.upload" ? device?.expects(data) : nil
+                    defer { answered?() }
+                    return await task.call {
                         let answer = await bridge.call(name, data)
                         if box?.value != nil, OpenAppCall.mayHaveActed(answer) { acted() }
                         return answer
@@ -210,7 +219,11 @@ final class NativeAppRunner: ShownRunner {
                     }
                 }
             } else {
-                engine.handle(name) { data in await task.call { await bridge.call(name, data) } }
+                engine.handle(name) { data in
+                    let answered = HostCalls.deviceNames.contains(name) ? device?.expects(data) : nil
+                    defer { answered?() }
+                    return await task.call { await bridge.call(name, data) }
+                }
             }
         }
         if widget != nil { Self.handleWidgetPosts(engine, token: box, report: report) }

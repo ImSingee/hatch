@@ -16,6 +16,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /** A file the user picked: where it is only the device knows. */
@@ -104,8 +105,14 @@ interface DeviceShell {
  * of what is on the clipboard or of what the user does with a share sheet.
  * What an App holds and moves is its session's, and goes with it.
  */
-class AppDevice(private val origin: String, private val appId: String, private val token: String, private val shell: DeviceShell) :
-    DeviceCallHandler {
+class AppDevice(
+    private val origin: String,
+    private val appId: String,
+    private val token: String,
+    private val shell: DeviceShell,
+    /** How long nothing may move of an upload; the platform gives up on a silent backend after five minutes. */
+    private val silenceMillis: Long = 6 * 60 * 1000L,
+) : DeviceCallHandler {
     /** An upload, a save or a file to share under way. */
     private class Transfer {
         val cancellation = HttpCancellation()
@@ -120,7 +127,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
     }
 
     /** A file the App holds, and how many of its calls use it now. */
-    private class Held(val file: PickedFile) {
+    private class Held(val id: String, val file: PickedFile) {
         var uses = 0
         var isReleased = false
     }
@@ -142,6 +149,17 @@ class AppDevice(private val origin: String, private val appId: String, private v
             // A provider of another app may throw anything.
             HostBridge.refuse("failed", error.toString())
         }
+    }
+
+    /**
+     * To be told of each call's [input] as it comes, in that order: the calls
+     * are answered apart, and one may let go of a file before another that
+     * came first uses it. The answer is to run once the call is answered.
+     */
+    fun expects(input: Any?): () -> Unit {
+        val id = (input as? Map<*, *>)?.get("id")
+        val held = synchronized(files) { files[id]?.takeIf { !it.isReleased }?.also { it.uses += 1 } } ?: return {}
+        return { used(held) }
     }
 
     /** The session ended: nothing goes on, and no copy stays. */
@@ -184,7 +202,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
                 }?.stop(cancelled())
             is DeviceCall.Release ->
                 synchronized(files) {
-                    call.ids.mapNotNull(files::remove).onEach { it.isReleased = true }.filter { it.uses == 0 }
+                    call.ids.mapNotNull(files::get).onEach { it.isReleased = true }.filter { it.uses == 0 && files.remove(it.id) != null }
                 }.forEach { it.file.release() }
             is DeviceCall.Open -> {
                 shown()
@@ -196,6 +214,9 @@ class AppDevice(private val origin: String, private val appId: String, private v
             }
             is DeviceCall.Share -> {
                 shown()
+                if (listOfNotNull(call.text, call.url).sumOf { it.length } > MAX_SHARED) {
+                    throw DeviceRefusal("too_large", "At most $MAX_SHARED characters are shared on Android. shareFile() takes more.")
+                }
                 shell.share(DeviceShare.Words(call.text, call.url)) { true }
             }
             is DeviceCall.SharePicked -> {
@@ -205,7 +226,9 @@ class AppDevice(private val origin: String, private val appId: String, private v
                         share(transfer, file.type) { directory ->
                             val copy = File(directory, DownloadFile.name(file.name))
                             try {
-                                file.open().useUntil(transfer.cancellation) { from -> copy.outputStream().use { to -> from.copyInto(to, transfer.cancellation) } }
+                                file.open().useUntil(transfer.cancellation) { it.copyInto(copy, transfer.cancellation) }
+                            } catch (refusal: DeviceRefusal) {
+                                throw refusal
                             } catch (_: Exception) {
                                 throw gone(file)
                             }
@@ -241,9 +264,13 @@ class AppDevice(private val origin: String, private val appId: String, private v
         try {
             return work(held.file)
         } finally {
-            val isDone = synchronized(files) { --held.uses == 0 && held.isReleased }
-            if (isDone) held.file.release()
+            used(held)
         }
+    }
+
+    private fun used(held: Held) {
+        val isDone = synchronized(files) { --held.uses == 0 && held.isReleased && files.remove(held.id) != null }
+        if (isDone) held.file.release()
     }
 
     private fun gone(file: PickedFile) = DeviceRefusal("file_gone", "${file.name} can no longer be read.")
@@ -263,7 +290,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
         val ids =
             synchronized(files) {
                 if (!session.isCancelled && picked.size <= MAX_PICKED && files.size + picked.size <= MAX_HELD) {
-                    picked.map { file -> UUID.randomUUID().toString().also { files[it] = Held(file) } }
+                    picked.map { file -> UUID.randomUUID().toString().also { files[it] = Held(it, file) } }
                 } else null
             }
         if (ids != null) return picked.zip(ids) { file, id -> mapOf("id" to id, "name" to file.name, "size" to file.size, "type" to file.type) }
@@ -305,15 +332,25 @@ class AppDevice(private val origin: String, private val appId: String, private v
         }
     }
 
-    private fun InputStream.copyInto(to: java.io.OutputStream, cancellation: HttpCancellation) {
+    private fun InputStream.copyInto(file: File, cancellation: HttpCancellation) {
         val buffer = ByteArray(64 * 1024)
-        while (true) {
-            if (cancellation.isCancelled) throw IOException("Given up.")
-            val count = read(buffer)
-            if (count < 0) return
-            to.write(buffer, 0, count)
+        kept { file.outputStream() }.use { to ->
+            while (true) {
+                if (cancellation.isCancelled) throw IOException("Given up.")
+                val count = read(buffer)
+                if (count < 0) return
+                kept { to.write(buffer, 0, count) }
+            }
         }
     }
+
+    /** [write], whose failure is this device's, such as a full disk: neither the backend's nor the file's. */
+    private fun <T> kept(write: () -> T): T =
+        try {
+            write()
+        } catch (error: IOException) {
+            throw DeviceRefusal("failed", "The file could not be written: ${error.message}")
+        }
 
     // Transfers
 
@@ -327,7 +364,8 @@ class AppDevice(private val origin: String, private val appId: String, private v
             transfers[id] = transfer
         }
         try {
-            return work(transfer)
+            // Here, on the thread of the call: only that knows whether a background task made it.
+            return work(transfer).also { if (it["status"] == 401) shell.unauthorized() }
         } catch (error: Exception) {
             throw transfer.stopped ?: error
         } finally {
@@ -342,27 +380,56 @@ class AppDevice(private val origin: String, private val appId: String, private v
             } catch (_: Exception) {
                 throw gone(file)
             }
+        val moves = Moves()
         return content.useUntil(transfer.cancellation) {
-            ask(url, method, transfer.cancellation) { connection ->
-                connection.doOutput = true
-                connection.setRequestProperty("x-hatch-body", "streamed")
-                connection.setRequestProperty("Content-Type", file.type.ifEmpty { "application/octet-stream" })
-                connection.setFixedLengthStreamingMode(file.size)
-                try {
-                    send(content, file, connection, transfer) { sent ->
+            moves.watched(transfer) {
+                ask(url, method, transfer.cancellation) { connection ->
+                    connection.doOutput = true
+                    connection.setRequestProperty("x-hatch-body", "streamed")
+                    connection.setRequestProperty("Content-Type", file.type.ifEmpty { "application/octet-stream" })
+                    connection.setFixedLengthStreamingMode(file.size)
+                    send(content, file, connection, transfer, moves) { sent ->
                         shell.send(HostEvents.FILES_PROGRESS, mapOf("transfer" to id, "sent" to sent, "total" to file.size))
                     }
-                } catch (error: IOException) {
-                    // A backend may refuse a file before it has all of it.
-                    if (transfer.stopped != null || runCatching { connection.responseCode }.getOrDefault(-1) < 400) throw error
+                    judged(connection)
                 }
-                judged(connection)
+            }
+        }
+    }
+
+    /** When something of an upload last moved. A write has no time limit of its own, nor has the read of another app's file. */
+    private inner class Moves {
+        @Volatile private var last = System.nanoTime()
+
+        fun moved() {
+            last = System.nanoTime()
+        }
+
+        /** [work], and the end of [transfer] once nothing moved for too long. */
+        fun <T> watched(transfer: Transfer, work: () -> T): T {
+            val watch =
+                thread(isDaemon = true) {
+                    try {
+                        while (true) {
+                            val left = last + silenceMillis * 1_000_000 - System.nanoTime()
+                            if (left <= 0) break
+                            TimeUnit.NANOSECONDS.sleep(left)
+                        }
+                        transfer.stop(DeviceRefusal("unavailable", "Nothing of the file moved for too long."))
+                    } catch (_: InterruptedException) {
+                        // It is done.
+                    }
+                }
+            try {
+                return work()
+            } finally {
+                watch.interrupt()
             }
         }
     }
 
     /** Writes [file] as the request's body. */
-    private fun send(content: InputStream, file: PickedFile, connection: HttpURLConnection, transfer: Transfer, progress: (Long) -> Unit) {
+    private fun send(content: InputStream, file: PickedFile, connection: HttpURLConnection, transfer: Transfer, moves: Moves, progress: (Long) -> Unit) {
         val buffer = ByteArray(64 * 1024)
         var sent = 0L
         var told = System.nanoTime() - PROGRESS_NANOS
@@ -378,6 +445,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
                 if (count <= 0) throw gone(file)
                 out.write(buffer, 0, count)
                 sent += count
+                moves.moved()
                 val now = System.nanoTime()
                 if (transfer.stopped == null && (sent == file.size || now - told >= PROGRESS_NANOS)) {
                     told = now
@@ -425,7 +493,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
             val file = place(name.orEmpty(), connection.contentType.orEmpty(), directory)
             val from = connection.inputStream
             val written =
-                file.outputStream().use { out ->
+                kept { file.outputStream() }.use { out ->
                     val buffer = ByteArray(64 * 1024)
                     var total = 0L
                     while (true) {
@@ -436,7 +504,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
                                 throw unanswered(error)
                             }
                         if (count < 0) break
-                        out.write(buffer, 0, count)
+                        kept { out.write(buffer, 0, count) }
                         total += count
                     }
                     total
@@ -453,11 +521,9 @@ class AppDevice(private val origin: String, private val appId: String, private v
                 connection.responseCode
             } catch (retry: HttpRetryException) {
                 // Java's own connection keeps what a 401 says of a streamed body to itself.
-                if (retry.responseCode() == 401) shell.unauthorized()
                 return mapOf("ok" to true, "status" to retry.responseCode(), "type" to "", "body" to "")
             }
         if (status in 300..399) throw DeviceRefusal("not_allowed", "The backend answered with a redirect.")
-        if (status == 401) shell.unauthorized()
         val body = (if (status >= 400) connection.errorStream else connection.inputStream)?.use { it.upTo(MAX_ANSWER) ?: throw TOO_LONG }
         return mapOf("ok" to true, "status" to status, "type" to connection.contentType.orEmpty(), "body" to String(body ?: ByteArray(0)))
     }
@@ -469,7 +535,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
         connection.instanceFollowRedirects = false
         connection.useCaches = false
         connection.connectTimeout = CONNECT_MILLIS
-        connection.readTimeout = SILENCE_MILLIS
+        connection.readTimeout = silenceMillis.toInt()
         // Its length says whether it came whole.
         connection.setRequestProperty("Accept-Encoding", "identity")
         connection.setRequestProperty("Authorization", "Bearer $token")
@@ -508,15 +574,19 @@ class AppDevice(private val origin: String, private val appId: String, private v
         const val MAX_HELD = 100
         const val MAX_TRANSFERS = 4
 
+        /**
+         * Of a text and a link to share. Android hands the share sheet, and
+         * then the app the user picks, half a megabyte at most, and says
+         * nothing when more does not arrive.
+         */
+        const val MAX_SHARED = 100_000
+
         fun tooMany() = DeviceRefusal("too_many", "At most $MAX_PICKED files at once and $MAX_HELD held: release() those that are done.")
 
         private const val MAX_EARLY = 100
         private const val MAX_ANSWER = 1024 * 1024
         private const val PROGRESS_NANOS = 250_000_000L
         private const val CONNECT_MILLIS = 30_000
-
-        /** The platform gives up on a silent backend after five minutes. */
-        private const val SILENCE_MILLIS = 6 * 60 * 1000
         private val TOO_LONG
             get() = DeviceRefusal("failed", "The backend answered with more than 1 MiB.")
     }

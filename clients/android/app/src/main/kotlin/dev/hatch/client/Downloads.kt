@@ -86,6 +86,9 @@ class Downloads(
         lateinit var file: File
         var job: Job? = null
 
+        /** It took long enough to show. */
+        var slow = false
+
         fun ended(with: SavedFile) {
             val hears = outcome
             outcome = null
@@ -102,15 +105,16 @@ class Downloads(
     /** The pages whose user was told that no more downloads start, and that began none since. */
     private val saidFull = mutableSetOf<Page>()
 
+    /** Whether the user uses the app, and nothing of the system lies over it. Main thread. */
+    val isInUse: Boolean
+        get() = screen()?.canShow == true
+
     /** Another look at whether the hidden pages show is on its way. */
     private var looking = false
 
     /** The file the user picks a place for now. */
     private var saving: Item? = null
     private var progress: AlertDialog? = null
-
-    /** Some download under way took long enough to show. */
-    private var slow = false
 
     /** This launch's own. */
     private val directory = File(staging, UUID.randomUUID().toString())
@@ -176,7 +180,7 @@ class Downloads(
         scope.launch {
             delay(QUIET_MILLIS)
             if (item in running) {
-                slow = true
+                item.slow = true
                 look()
                 showProgress()
                 lookLater()
@@ -306,8 +310,8 @@ class Downloads(
 
     /** The screen came back, or a new one is there. */
     fun resumed() {
-        showProgress()
         settle()
+        showProgress()
     }
 
     /** The screen goes away, and what shows over it. */
@@ -320,10 +324,7 @@ class Downloads(
     private fun settle() {
         look()
         lookLater()
-        if (running.none { !it.hidden }) {
-            slow = false
-            detached()
-        }
+        if (running.none { !it.hidden }) detached()
         val screen = screen()?.takeIf { it.canShow } ?: return
         if (saving != null) return
         val item = ready.firstOrNull { !it.hidden } ?: return
@@ -399,7 +400,7 @@ class Downloads(
         runCatching { context.contentResolver.openInputStream(uri)?.use { it.read() < 0 } }.getOrNull() ?: false
 
     private fun showProgress() {
-        if (!slow || running.none { !it.hidden } || progress != null) return
+        if (running.none { it.slow && !it.hidden } || progress != null) return
         val screen = screen()?.takeIf { it.canShow } ?: return
         val activity = screen.activity
         screen.clear()

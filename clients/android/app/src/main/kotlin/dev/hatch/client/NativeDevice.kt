@@ -56,10 +56,20 @@ class NativeDevice(
     /** How long a file stays for those the user shares it with, who tell nobody when they have read it. */
     var sharedMillis = 60 * 60 * 1000L
 
+    /** How long the share sheet has to come up. */
+    var sheetMillis = 10_000L
+
     /** How many of the system's screens the App waits for, each an app of its own that sends this one to the background. Main thread. */
     private var waiting = 0
     val isPicking: Boolean
         get() = waiting > 0
+
+    /** Set from when the share sheet is asked for until it is there. Main thread. */
+    private var opening = false
+
+    /** Whether something of the system's lies over the App, which may show beside or behind it. Main thread. */
+    private val isCovered: Boolean
+        get() = isPicking || opening || !downloads.isInUse
 
     /** Asked by [Downloads] on the main thread, and by the App's calls on others. */
     override val isOnScreen: Boolean
@@ -71,10 +81,16 @@ class NativeDevice(
 
     private fun onMain(block: () -> Boolean): Boolean = HandOff.ask(main::post, MAIN_MILLIS, block)
 
-    /** Back from another app's screen, the App shows a moment later: what it does next needs that. */
+    /** Waits until [done], which the main thread answers; false when it did not come to that in time. */
+    private fun until(millis: Long, done: () -> Boolean): Boolean {
+        val end = System.nanoTime() + millis * 1_000_000
+        while (!onMain(done)) if (System.nanoTime() < end) Thread.sleep(20) else return false
+        return true
+    }
+
+    /** Back from another app's screen, the App shows and is used a moment later: what it does next needs that. */
     private fun returned() {
-        val end = System.nanoTime() + RETURN_NANOS
-        while (!isOnScreen && System.nanoTime() < end) Thread.sleep(50)
+        until(RETURN_MILLIS) { view.isOnScreen && downloads.isInUse }
     }
 
     /**
@@ -123,7 +139,12 @@ class NativeDevice(
     override fun share(share: DeviceShare, wanted: () -> Boolean) {
         val send = Intent(Intent.ACTION_SEND)
         when (share) {
-            is DeviceShare.Words -> send.setType("text/plain").putExtra(Intent.EXTRA_TEXT, listOfNotNull(share.text, share.url).joinToString("\n"))
+            is DeviceShare.Words ->
+                send
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, listOfNotNull(share.text, share.url).joinToString("\n"))
+                    // Without one the system adds the text once more, and half as much of it fits.
+                    .clipData = ClipData.newPlainText("", "")
             is DeviceShare.Content -> {
                 // An address only the app the user picks may read, and the share sheet to show it.
                 val uri = FileProvider.getUriForFile(context.applicationContext, "${context.packageName}.shared", share.file)
@@ -137,11 +158,18 @@ class NativeDevice(
         }
         over {
             when {
-                waiting > 0 -> DeviceRefusal("busy", "A picker is open.")
+                isCovered -> DeviceRefusal("busy", "A picker, a share sheet or another dialog is open.")
                 !wanted() -> DeviceRefusal("cancelled", "The App cancelled this.")
-                else -> null.also { context.startActivity(Intent.createChooser(send, null)) }
+                else -> {
+                    context.startActivity(Intent.createChooser(send, null))
+                    opening = true
+                    null
+                }
             }
         }
+        val shows = until(sheetMillis) { !downloads.isInUse }
+        main.post { opening = false }
+        if (!shows) throw DeviceRefusal("failed", "The share sheet did not come up.")
         if (share is DeviceShare.Content) main.postDelayed({ thread { share.file.parentFile?.deleteRecursively() } }, sharedMillis)
     }
 
@@ -160,15 +188,14 @@ class NativeDevice(
         val answer = CompletableFuture<List<Uri>?>()
         over {
             if (session.isCancelled) return@over DeviceRefusal("unavailable", "The App stopped.")
-            waiting += 1
+            if (isCovered) return@over DeviceRefusal("busy", "Another picker or dialog is open.")
             val shows =
                 pickFiles(if (pick.photos) photos(pick) else documents(pick)) {
                     waiting -= 1
                     answer.complete(it)
                 }
-            if (shows) return@over null
-            waiting -= 1
-            DeviceRefusal("busy", "Another picker is open, or this device has none.")
+            // Its answer comes in a later turn of this thread.
+            if (shows) null.also { waiting += 1 } else DeviceRefusal("busy", "Another picker is open, or this device has none.")
         }
         // The system's picker stays; what the user picks there goes nowhere.
         val forget = session.onCancel { answer.complete(null) }
@@ -188,7 +215,7 @@ class NativeDevice(
     }
 
     private fun documents(pick: DevicePick): Intent {
-        val types = AcceptedFiles.types(pick.types, MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
+        val types = AcceptedFiles.types(pick.types, MimeTypeMap.getSingleton()::getMimeTypeFromExtension, MimeTypeMap.getSingleton()::hasMimeType)
         return Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType(types.singleOrNull() ?: "*/*")
@@ -257,7 +284,7 @@ class NativeDevice(
     companion object {
         /** How long a call waits for the main thread. */
         private const val MAIN_MILLIS = 5_000L
-        private const val RETURN_NANOS = 3_000_000_000L
+        private const val RETURN_MILLIS = 3_000L
         private const val MAX_NAME = 1024
 
         private const val ANY_TYPE = "application/octet-stream"

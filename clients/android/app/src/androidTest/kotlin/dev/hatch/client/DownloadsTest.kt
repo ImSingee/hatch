@@ -3,12 +3,14 @@ package dev.hatch.client
 import android.app.Activity
 import android.content.Context
 import android.net.Uri
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.hatch.shell.SavedFile
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.atomic.AtomicBoolean
@@ -39,11 +41,19 @@ class DownloadsTest {
     private val offered = CopyOnWriteArrayList<String>()
     private val failures = CopyOnWriteArrayList<String?>()
     private var executor: Executor = Dispatchers.IO.asExecutor()
+
+    /** What dialogs show over, and how many are about to. */
+    private var shown: Activity? = null
+    private var dialogs = 0
     private val downloads: Downloads by lazy {
         val screen =
             object : Downloads.Screen {
                 override val activity: Activity
-                    get() = error("nothing shows over the screen here")
+                    get() = shown ?: error("nothing shows over the screen here")
+
+                override fun clear() {
+                    dialogs += 1
+                }
 
                 override val canShow = true
 
@@ -95,6 +105,28 @@ class DownloadsTest {
             busy.set(false)
         }
         assertEquals(emptyList<String?>(), failures.toList())
+    }
+
+    /** The user left before it was said that a file is on its way; they are back before it is there. */
+    @Test
+    fun aFileStillOnItsWayIsShownOnceTheUserIsBack() {
+        ActivityScenario.launch(EngineTestActivity::class.java).use { scenario ->
+            scenario.onActivity { shown = it }
+            onMain {
+                val page = object : Downloads.Page { override var isOnScreen = true }
+                val outcomes = CopyOnWriteArrayList<SavedFile>()
+                val held = CountDownLatch(1)
+                downloads.hand(ORIGIN, page, {}, outcomes::add) { _, _ -> null.also { held.await() } }
+                page.isOnScreen = false
+                delay(2000)
+                assertEquals(0, dialogs)
+                page.isOnScreen = true
+                downloads.resumed()
+                until { dialogs == 1 }
+                held.countDown()
+                until { outcomes.isNotEmpty() }
+            }
+        }
     }
 
     /** The user may pick a file of theirs to write over: it is never deleted, and what went wrong is said. */

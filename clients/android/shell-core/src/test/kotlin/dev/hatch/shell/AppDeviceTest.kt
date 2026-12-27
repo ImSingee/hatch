@@ -44,6 +44,28 @@ class AppDeviceTest {
         }
     }
 
+    /** Another app's, which never gives any of it. */
+    private class Stalled : PickedFile {
+        override val name = "a"
+        override val type = ""
+        override val size = 10L
+        val reads = java.util.concurrent.CountDownLatch(1)
+        val closed = java.util.concurrent.CountDownLatch(1)
+
+        override fun open() =
+            object : java.io.InputStream() {
+                override fun read(): Int {
+                    reads.countDown()
+                    closed.await()
+                    throw IOException("closed")
+                }
+
+                override fun close() = closed.countDown()
+            }
+
+        override fun release() = Unit
+    }
+
     private inner class Shell : DeviceShell {
         @Volatile override var isOnScreen = true
         val picks = ArrayDeque<List<PickedFile>>()
@@ -51,7 +73,9 @@ class AppDeviceTest {
         var outcome: SavedFile = SavedFile.Saved
         val saved = mutableMapOf<String, String>()
         val progress = CopyOnWriteArrayList<Long>()
-        @Volatile var unauthorized = 0
+
+        /** Where it was told that the session is refused. */
+        val refusedOn = CopyOnWriteArrayList<Thread>()
 
         /** What happens while the user is asked where a file goes. */
         var choosing: () -> Unit = {}
@@ -96,7 +120,8 @@ class AppDeviceTest {
         override fun save(given: HttpCancellation, fetch: (File, HttpCancellation) -> File?): SavedFile {
             user = HttpCancellation()
             given.onCancel(user::cancel)
-            val file = fetch(directory, user) ?: return if (user.isCancelled) SavedFile.Cancelled else SavedFile.Nothing
+            // As the phone does: on a thread of its own.
+            val file = background.submit<File?> { fetch(directory, user) }.get() ?: return if (user.isCancelled) SavedFile.Cancelled else SavedFile.Nothing
             choosing()
             if (outcome == SavedFile.Saved) saved[file.name] = file.readText()
             return outcome
@@ -108,7 +133,7 @@ class AppDeviceTest {
         }
 
         override fun unauthorized() {
-            unauthorized += 1
+            refusedOn += Thread.currentThread()
         }
     }
 
@@ -204,29 +229,28 @@ class AppDeviceTest {
         assertEquals("file_gone", upload("t", id)["code"])
     }
 
+    /** They are answered on a pool of threads: only the order they came in says what the App means. */
+    @Test
+    fun aReleaseThatOvertakesAnUploadLeavesItItsFile() {
+        val file = Picked("a.csv", "a".toByteArray())
+        val id = pick(file).files().single()["id"] as String
+        val answered = device.expects(mapOf("transfer" to "t", "id" to id, "path" to "/files"))
+        device.call(DeviceCall.Release(listOf(id)))
+        val late = device.expects(mapOf("id" to id))
+        assertFalse(file.released)
+        assertEquals(200, upload("t", id)["status"])
+        assertFalse(file.released)
+        answered()
+        assertTrue(file.released)
+        late()
+        assertEquals("file_gone", upload("t", id)["code"])
+        device.expects(null)()
+        device.expects(mapOf("id" to 1))()
+    }
+
     /** The app a file comes from may stop halfway; each upload waiting for it would hold one of the few places. */
     @Test
     fun aCancelEndsTheReadingOfAFileThatStalls() {
-        class Stalled : PickedFile {
-            override val name = "a"
-            override val type = ""
-            override val size = 10L
-            val reads = java.util.concurrent.CountDownLatch(1)
-            val closed = java.util.concurrent.CountDownLatch(1)
-
-            override fun open() =
-                object : java.io.InputStream() {
-                    override fun read(): Int {
-                        reads.countDown()
-                        closed.await()
-                        throw IOException("closed")
-                    }
-
-                    override fun close() = closed.countDown()
-                }
-
-            override fun release() = Unit
-        }
         for (use in listOf<(String) -> DeviceCall>({ DeviceCall.Upload("t", it, "/files", "PUT") }, { DeviceCall.SharePicked("t", it) })) {
             val file = Stalled()
             val id = pick(file).files().single()["id"] as String
@@ -284,10 +308,34 @@ class AppDeviceTest {
             // Java's own client says no more of a refused session.
             if (status != 401) assertEquals("why", sent["body"])
         }
-        assertEquals(2, shell.unauthorized)
+        // Only the thread of the call knows whether a background task made it.
+        assertEquals(List(2) { Thread.currentThread() }, shell.refusedOn.toList())
         answers(500, "a".repeat(1024 * 1024 + 1))
         for (answer in listOf(upload("t", id), save("/a"))) assertEquals("failed", answer["code"])
         assertEquals(emptyMap(), shell.saved)
+    }
+
+    /** A full disk is no backend that does not answer, and no file that is gone: another try helps with neither. */
+    @Test
+    fun aFileTheDeviceCannotKeepFails() {
+        answers(200, "a,b")
+        val id = hold("a.csv", "1".toByteArray())
+        // A directory is where the file should go.
+        File(directory, "a.csv").mkdirs()
+        assertEquals("failed", save("/a.csv")["code"])
+        for (call in listOf(DeviceCall.SharePicked("t", id), DeviceCall.ShareFrom("t", "/a.csv", null))) {
+            File(directory, "share-${shell.toShare.size}/a.csv").mkdirs()
+            assertEquals("failed", device.call(call)["code"], call.toString())
+        }
+    }
+
+    /** More than Android's share sheet takes comes up nowhere, and the user lands elsewhere. */
+    @Test
+    fun aTextThatIsTooLongForTheShareSheetIsRefused() {
+        val link = "https://example.com/"
+        assertEquals("too_large", device.call(DeviceCall.Share("菜".repeat(AppDevice.MAX_SHARED), link))["code"])
+        assertEquals(true, device.call(DeviceCall.Share("菜".repeat(AppDevice.MAX_SHARED), null))["ok"])
+        assertEquals(1, shell.shared.size)
     }
 
     @Test
@@ -322,6 +370,23 @@ class AppDeviceTest {
                 stop()
                 assertEquals(expected, sends.get(20, TimeUnit.SECONDS)["code"])
             }
+        }
+    }
+
+    /** Neither the network nor another app says that no more comes. */
+    @Test
+    fun anUploadOfWhichNothingMovesEnds() {
+        val slow = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.1"))
+        slow.use {
+            val device = AppDevice("http://127.0.0.1:${slow.localPort}", "a1", "sample", shell, silenceMillis = 500)
+            val stalled = Stalled()
+            for (file in listOf(Picked("large", ByteArray(60_000_000)), stalled)) {
+                shell.picks += listOf(file)
+                val id = device.call(DeviceCall.Pick(DevicePick(false, emptyList(), false))).files().single()["id"] as String
+                val answer = background.submit<Map<String, Any?>> { device.call(DeviceCall.Upload("t", id, "/a", "POST")) }
+                assertEquals("unavailable", answer.get(10, TimeUnit.SECONDS)["code"])
+            }
+            device.end()
         }
     }
 

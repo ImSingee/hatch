@@ -331,22 +331,23 @@ extension NativeDevice: UIDocumentPickerDelegate, PHPickerViewControllerDelegate
 
 /// The system's types for what an App asks for, and back.
 enum PickedTypes {
-    /// Any file when `types` is empty, and none of the folders the system
-    /// shows as documents.
+    /// Any file when `types` is empty or names one the system does not know,
+    /// whose files it would not show; none of the folders it shows as
+    /// documents.
     static func types(_ types: [String]) -> [UTType] {
-        let known = types.flatMap { type -> [UTType] in
+        let known = types.map { type -> [UTType] in
             if type.hasPrefix(".") { return [UTType(filenameExtension: String(type.dropFirst()))].compactMap { $0 } }
             switch type.lowercased() {
             case "image/*": return [.image]
             case "video/*": return [.movie, .video]
             case "audio/*": return [.audio]
             case "text/*": return [.text]
-            case let type where type.hasSuffix("/*"): return [.data]
-            case let type: return [UTType(mimeType: type)].compactMap { $0 }
+            case let type where type.hasSuffix("/*"): return []
+            // One the system makes up for the occasion is no file's.
+            case let type: return [UTType(mimeType: type)].compactMap { $0 }.filter { !$0.isDynamic }
             }
         }
-        // What the system does not know the user finds among all files.
-        return known.isEmpty ? [.data] : known
+        return known.isEmpty || known.contains([]) ? [.data] : known.flatMap { $0 }
     }
 
     /// The media type of a file, by its name; empty when nobody knows.

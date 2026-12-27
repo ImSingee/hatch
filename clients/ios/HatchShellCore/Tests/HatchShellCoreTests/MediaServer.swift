@@ -43,6 +43,13 @@ final class MediaServer: @unchecked Sendable {
 
     var requests: [Request] { queue.sync { _requests } }
 
+    private var _answersEarly = false
+    /// Answers without what follows the headers.
+    var answersEarly: Bool {
+        get { queue.sync { _answersEarly } }
+        set { queue.sync { _answersEarly = newValue } }
+    }
+
     func start() async -> Int {
         await withCheckedContinuation { started in
             listener.stateUpdateHandler = { [listener] in
@@ -87,7 +94,7 @@ final class MediaServer: @unchecked Sendable {
                 headers[parts[0].lowercased()] = parts[1].trimmingCharacters(in: .whitespaces)
             }
             let body = all[end.upperBound...]
-            guard body.count >= Int(headers["content-length"] ?? "") ?? 0 else { return read(connection, all) }
+            guard _answersEarly || body.count >= Int(headers["content-length"] ?? "") ?? 0 else { return read(connection, all) }
             let start = lines[0].split(separator: " ")
             let request = Request(method: String(start[0]), path: String(start[1]), headers: headers, body: Data(body))
             _requests.append(request)

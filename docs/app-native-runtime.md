@@ -700,7 +700,8 @@ client next starts: whoever gets the file reads it when it likes.
 | Uploads, saves and shared files under way for an App | 4 (the SDK queues)   | `too_many`    |
 | The backend's answer to an upload, or its refusal    | 1 MiB                | `failed`      |
 | Text for the clipboard, or to share                  | 262,144 UTF-16 units | `too_large`   |
-| Silence of the backend                               | 6 minutes            | `unavailable` |
+| Text and link to share on Android                    | 100,000 UTF-16 units | `too_large`   |
+| Silence of the backend, or an upload standing still  | 6 minutes            | `unavailable` |
 
 A file sent to the backend, or fetched from it to be saved or shared, has no
 limit in the shell: the backend's
@@ -720,7 +721,7 @@ file earlier; an upload of it that runs goes on.
 |                | iOS                     | Android                 | Mac and Windows                   | Web                                         |
 | -------------- | ----------------------- | ----------------------- | --------------------------------- | ------------------------------------------- |
 | Picking files  | the Files picker        | the system's documents  | the system's panel                | `<input type="file">`                       |
-| Picking photos | the photo picker        | the photo picker        | the same, pictures only           | the same                                    |
+| Picking photos | the photo picker        | the photo picker        | the same, for pictures and videos | the same                                    |
 | Saving         | the user picks a folder | the user picks a folder | the Downloads folder              | the browser's download                      |
 | A link         | the app for it          | the app for it          | the application for it            | a new tab                                   |
 | Sharing        | the share sheet         | the share sheet         | the system's share menu or window | `navigator.share`, where the browser has it |
@@ -733,7 +734,8 @@ file earlier; an upload of it that runs goes on.
   is open the App counts as shown. An upload in the background goes on for as
   long as the system lets Hatch run: iOS stops it after about half a minute,
   Android may stop it with the app. It then ends with `unavailable`, or never
-  answers because the App is gone. When Android ends Hatch while a picker is
+  answers because the App is gone. The same holds for a file on its way from
+  the backend; one to save that is there waits for the user to come back. When Android ends Hatch while a picker is
   open, what the user picks there reaches nobody.
 - **Desktop.** A picker goes away with its App, and when the App leaves the
   UI's page. A file is saved as a download of the UI is
@@ -752,7 +754,9 @@ file earlier; an upload of it that runs goes on.
   of the file's type, as for saving, where the system knows one for it: the `type` the App gave a file it made, or
   the `Content-Type` of the backend's answer. So `report` of `application/pdf`
   goes out as `report.pdf`. On Android the copy is readable for the app the
-  user picks and for no other. On the Mac the menu hangs where
+  user picks and for no other. Android's share sheet takes less text than the
+  others, since the system hands it on in one message; a longer one goes as a
+  file. On the Mac the menu hangs where
   the pointer is, and goes away with its App as a picker does. On Windows the
   window is the system's, and it can outlast the App: Hatch does not close it.
   In a browser `supports('share')` is true only where the page has
@@ -765,6 +769,7 @@ file earlier; an upload of it that runs goes on.
   fetching a file took longer than the press lasts, `needs_touch` says so: the
   App loads it first, and shares it at the next press.
 - `types` is a help in the picker, not a promise; the App checks what it got.
+  One type or ending that the device does not know makes it offer any file.
   `type` is what the system says, and systems differ: Android calls a CSV
   `text/comma-separated-values`.
 - An App deployed before these calls existed does not declare them. Deploy it

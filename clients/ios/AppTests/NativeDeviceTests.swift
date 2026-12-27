@@ -248,6 +248,10 @@ final class NativeDeviceTests: XCTestCase {
     func testTheSystemsNamesForWhatAnAppTakes() throws {
         XCTAssertEqual(PickedTypes.types([]), [.data])
         XCTAssertEqual(PickedTypes.types(["image/*", ".csv", "application/pdf"]), [.image, .commaSeparatedText, .pdf])
+        // The files of a type nobody registered are under no type of their own.
+        for types in [["application/x-of-its-own"], ["text/csv", "application/yaml"], ["image/*", "of-its-own/*"]] {
+            XCTAssertEqual(PickedTypes.types(types), [.data])
+        }
         // An ending nobody registered still shows its files.
         XCTAssertEqual(PickedTypes.types([".hatchx"]).first?.preferredFilenameExtension, "hatchx")
         XCTAssertEqual(PickedTypes.representation(["public.heic", "public.jpeg"]), "public.jpeg")

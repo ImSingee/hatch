@@ -39,6 +39,7 @@ import dev.hatch.shell.BackgroundTaskResult
 import dev.hatch.shell.GlanceTapCalls
 import dev.hatch.shell.HostContract
 import dev.hatch.shell.NativeTheme
+import dev.hatch.shell.OpenAppCall
 import dev.hatch.shell.OpenAppTask
 import dev.hatch.shell.OpenAppTaps
 import dev.hatch.shell.RunningPackage
@@ -48,6 +49,7 @@ import dev.hatch.shell.WidgetUnits
 import dev.hatch.shell.hostCallExecutor
 import dev.hatch.shell.AppOpenFailure
 import java.io.File
+import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 
 /** Sets an App's limits, grant, launch parameters and directories: what every engine gets before it runs a package. */
@@ -223,6 +225,8 @@ class NativeAppRunner(
             for (name in bridge.hostCalls) {
                 val pool =
                     when {
+                        // At once: what it ends may hold every thread of the pool. It waits for nothing.
+                        name == "hatch.files.cancel" -> Executor { it.run() }
                         name == "hatch.data.events" -> polls
                         name in HostCalls.deviceNames -> files
                         name.startsWith(HostBridge.NATIVE_PREFIX) && name != "hatch.native.supports" -> capabilities
@@ -235,18 +239,22 @@ class NativeAppRunner(
                     }
                     // Its answer may come after the run ended.
                     val fromTask = task.running
+                    val answered = if (name in HostCalls.deviceNames) device?.expects(data) ?: {} else ({})
                     try {
                         pool.execute {
                             inTask.set(fromTask)
                             // A call queued before the session ended is not made.
-                            val answer = if (this.token == null) HostBridge.refuse("unavailable", "The App stopped.") else bridge.call(name, data)
+                            val answer =
+                                try {
+                                    if (this.token == null) HostBridge.refuse("unavailable", "The App stopped.") else bridge.call(name, data)
+                                } finally {
+                                    answered()
+                                }
                             reply.resolve(answer)
-                            // A call its session is refused for changed nothing, and in a task must not end the session by a read of the glances.
-                            val acts = name == "hatch.rpc" || name == "hatch.files.upload"
-                            val refused = answer["code"] == "unauthenticated" || answer["status"] == 401
-                            if (glances && acts && this.token != null && !refused) shell.glancesChanged()
+                            if (glances && this.token != null && OpenAppCall.mayHaveActed(name, answer)) shell.glancesChanged()
                         }
                     } catch (_: RejectedExecutionException) {
+                        answered()
                         reply.resolve(HostBridge.refuse("resource_exhausted", "Too many requests are waiting."))
                     }
                 }

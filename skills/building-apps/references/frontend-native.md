@@ -137,6 +137,8 @@ async function addPhotos() {
 - `share` and `shareFile` return once the sheet shows. Nobody tells the App
   whether or where the user shared, so show no "Shared". Give the text or the
   file a name the receiver understands: they see nothing else of the App.
+  Android shares at most 100,000 characters of text (`too_large`): share more
+  as a file.
 - `file.upload('/photos')` reaches `/__webhook/photos` of this App's backend,
   which accepts it with `verifyUpload` (see [Receiving an
   upload](backend-integrations.md#receiving-an-upload)); `saveFile({ path })`

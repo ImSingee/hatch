@@ -636,7 +636,7 @@ class WebAppRunner(
         override fun onShowFileChooser(view: WebView, picked: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
             if (stopped || !isOnScreen) return false
             val intent = params.createIntent()
-            val types = AcceptedFiles.types(params.acceptTypes.orEmpty().toList(), MimeTypeMap.getSingleton()::getMimeTypeFromExtension)
+            val types = AcceptedFiles.types(params.acceptTypes.orEmpty().toList(), MimeTypeMap.getSingleton()::getMimeTypeFromExtension, MimeTypeMap.getSingleton()::hasMimeType)
             intent.type = types.singleOrNull() ?: "*/*"
             if (types.size > 1) intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
             if (params.mode == FileChooserParams.MODE_OPEN_MULTIPLE) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
