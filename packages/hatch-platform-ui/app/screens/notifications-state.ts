@@ -24,6 +24,7 @@ import type {
 import type { ReplyAnswers } from '../core/shared/reply.gen';
 import { oneAtATime } from '../core/promises';
 import type { Ctx } from './ctx';
+import type { DeskChange } from '../core/desk';
 import { followPlatform } from './platform-events';
 
 /** Notifications per page, as the phone reads them. */
@@ -480,8 +481,12 @@ export function createNotifications(
 
   /** Follows the platform events until `stop`: each connection starts with a
    * `resync`, which reads everything again. */
-  const follow = (options: { onThemeChanged?: () => void } = {}) =>
-    followPlatform(ctx, { ...options, onAppsChanged, onEvent: handle });
+  const follow = (
+    options: {
+      onThemeChanged?: () => void;
+      onDeskChanged?: (what: DeskChange) => void;
+    } = {},
+  ) => followPlatform(ctx, { ...options, onAppsChanged, onEvent: handle });
 
   return {
     via,

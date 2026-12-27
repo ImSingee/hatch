@@ -38,6 +38,7 @@ import type { AppSummary } from '../core/apps';
 import { oneAtATime } from '../core/promises';
 import { ApplicationSection } from './Application';
 import { AppThemeSection } from './AppTheme';
+import { shownPins } from '../core/desk';
 import type { Ctx } from './context';
 import { errorText, isCancelled } from './context';
 import { RetryNote } from './RetryNote';
@@ -133,7 +134,7 @@ export function AppDetails(props: {
       .finally(() => refreshing.set(false));
     // Without the pins, the page shows no Pinned mark.
     ctx.instance.listPins(controller.signal).then(
-      (pins) => pinnedIds.set(pins.map((pin) => pin.appId)),
+      (pins) => pinnedIds.set(shownPins(pins).map((pin) => pin.appId)),
       () => undefined,
     );
     return reading;

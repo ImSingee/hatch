@@ -50,6 +50,7 @@ import { LANGUAGES } from '../core/account';
 import type { Language } from '../core/account';
 import { appPath } from '../core/apps';
 import type { AppTarget } from '../core/apps';
+import type { DeskChange } from '../core/desk';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
 import type { SettingsPage } from '../core/links';
@@ -236,6 +237,8 @@ function Signed(props: {
   );
   void notifications.reload();
   void notifications.refreshRead();
+  /** What the events say of the Desk's lists, for the Desk once it is made. */
+  const deskListeners = new Set<(what: DeskChange) => void>();
   cleanup(
     notifications.follow({
       // Picked on another device, or on a page over the sections: the host
@@ -243,6 +246,9 @@ function Signed(props: {
       onThemeChanged: () => {
         void ctx.appThemes.refresh();
         if (!platform.desktop || page) host.themeChanged?.();
+      },
+      onDeskChanged: (what) => {
+        for (const listener of deskListeners) listener(what);
       },
     }),
   );
@@ -536,6 +542,10 @@ function Signed(props: {
                     openApp={openApp}
                     opening={dashboardOpening}
                     onOpening={() => dashboardOpening.set(null)}
+                    onChanged={(listener) => {
+                      deskListeners.add(listener);
+                      return () => void deskListeners.delete(listener);
+                    }}
                   />
                 ),
               },

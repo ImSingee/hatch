@@ -5,6 +5,7 @@
  * Apps. Pure readers and rules, so they are unit-tested.
  */
 import type { AppsOpenRequest, WidgetUnits } from '../host/contract';
+import type { AppTarget } from './apps';
 import { UiError } from './errors';
 import {
   DASHBOARD_COLUMNS,
@@ -332,18 +333,76 @@ function readPin(value: unknown): PinnedApp | null {
 }
 
 /** Reads `ListPins`' answer: the pinned Apps in the user's order, those of
- * archived Apps left out as every client does. */
+ * archived Apps too (`shownPins`). */
 export function readPins(value: unknown): PinnedApp[] {
   const list = record(value) ? (value.appPins ?? []) : null;
   if (!Array.isArray(list))
     throw new UiError('invalid_response', 'The instance sent no pins.');
   return list.flatMap((entry) => {
     const pin = readPin(entry);
-    return pin && pin.appStatus !== 'archived' ? [pin] : [];
+    return pin ? [pin] : [];
   });
 }
 
-/** Reads `PinApp`'s answer. */
+/** The pins to show: every client leaves out those of archived Apps, which
+ * keep their place for when the App is restored. */
+export const shownPins = (pins: readonly PinnedApp[]): PinnedApp[] =>
+  pins.filter((pin) => pin.appStatus !== 'archived');
+
+/** The page a typed entry point names, as the instance stores it. */
+export const pinRoute = (typed: string): string =>
+  typed.trim().replace(/^#/, '').trim();
+
+/** The App a pin opens. An App's only pin stands for the App: one that runs
+ * shows where it is. One of several is a page of the App, its home too. */
+export function pinTarget(
+  pin: PinnedApp,
+  pins: readonly PinnedApp[],
+): AppTarget {
+  const only = !pins.some(
+    (other) => other.id !== pin.id && other.appId === pin.appId,
+  );
+  // Hash routers name their home `/`.
+  const route = pin.route === '/' ? '' : pin.route;
+  return {
+    appId: pin.appId,
+    slug: pin.appSlug,
+    route,
+    ...(only ? { resume: true } : route === '' ? { home: true } : {}),
+  };
+}
+
+/** What an event of `/api/events` says may have changed of what the Desk
+ * lists. */
+export type DeskChange = 'pins' | 'dashboards' | 'apps' | 'all';
+
+/** Reads that from one event's data; `null` when it says none did. */
+export function deskChange(data: string): DeskChange | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (!record(value)) return null;
+  switch (value.type) {
+    // The resync event's data is an empty object.
+    case undefined:
+      return 'all';
+    // The order and the pins of the dashboards too.
+    case 'pins.updated':
+      return 'pins';
+    case 'dashboards.updated':
+      return 'dashboards';
+    case 'apps.updated':
+    case 'app.deployment.activated':
+      return 'apps';
+    default:
+      return null;
+  }
+}
+
+/** Reads `PinApp`'s and `UpdateAppPin`'s answer. */
 export function readPinned(value: unknown): PinnedApp {
   const pin = record(value) ? readPin(value.pin) : null;
   if (!pin) throw new UiError('invalid_response', 'The instance sent no pin.');

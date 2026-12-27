@@ -123,6 +123,27 @@ type Instance = {
   /** Listing the pins fails, and takes this long, in milliseconds. */
   pinsFail: boolean;
   pinsDelay: number;
+  pins: Pin[];
+  /** What the event stream sends next. */
+  events: string;
+};
+
+type Pin = {
+  id: string;
+  appId: string;
+  appSlug: string;
+  label: string;
+  entryHash?: string;
+  appStatus: string;
+};
+
+const BEDS: Pin = {
+  id: 'n1',
+  appId: 'a1',
+  appSlug: 'garden-desk',
+  label: 'Garden beds',
+  entryHash: '/beds',
+  appStatus: 'deployed',
 };
 
 function instance(settings: Partial<Instance> = {}) {
@@ -142,6 +163,8 @@ function instance(settings: Partial<Instance> = {}) {
     appsFail: false,
     pinsFail: false,
     pinsDelay: 0,
+    pins: [BEDS],
+    events: '',
     ...settings,
   };
   const summary = (id: string) => ({
@@ -191,21 +214,32 @@ function instance(settings: Partial<Instance> = {}) {
       case 'ListPins':
         if (state.pinsFail)
           return { status: 503, body: { code: 'unavailable' } };
-        return {
-          appPins: [
-            {
-              id: 'n1',
-              appId: 'a1',
-              appSlug: 'garden-desk',
-              label: 'Garden beds',
-              entryHash: '#/beds',
-              appStatus: 'deployed',
-            },
-          ],
+        return { appPins: state.pins };
+      case 'PinApp': {
+        const app = APPS.find((entry) => entry.id === body.app);
+        const pin: Pin = {
+          id: `n${state.pins.length + 1}`,
+          appId: app?.id ?? '',
+          appSlug: app?.slug ?? '',
+          label: app?.name ?? '',
+          appStatus: 'deployed',
         };
-      case 'PinApp':
-        return { pin: { id: 'n2' } };
+        state.pins = [...state.pins, pin];
+        return { pin, created: true };
+      }
+      case 'UpdateAppPin': {
+        state.pins = state.pins.map((pin) =>
+          pin.id === body.id ? { ...pin, ...(body as Partial<Pin>) } : pin,
+        );
+        return { pin: state.pins.find((pin) => pin.id === body.id) };
+      }
+      case 'ReorderAppPins':
+        state.pins = (body.pinIds as string[]).flatMap((id) =>
+          state.pins.filter((pin) => pin.id === id),
+        );
+        return { appPins: state.pins };
       case 'UnpinApp':
+        state.pins = state.pins.filter((pin) => pin.id !== body.pinId);
         return {};
       case 'ListApps':
         return { resources: APPS };
@@ -265,6 +299,11 @@ function instance(settings: Partial<Instance> = {}) {
       return 'status' in answer
         ? { ...(answer as StubResponse), delay }
         : { body: answer, delay };
+    },
+    [`GET ${ORIGIN}/api/events`]: (): StubResponse => {
+      const body = state.events;
+      state.events = '';
+      return { headers: { 'content-type': 'text/event-stream' }, body };
     },
     [`GET ${ORIGIN}/*`]: (): StubResponse => ({
       status: 404,
@@ -564,9 +603,11 @@ test('offers no App to pin while the pins are read', async () => {
   expect(sheet()).not.toContain('Garden desk');
   expect(app.count('label:Loading') > 0).toBe(true);
   await app.clock?.runFor(2000);
-  // Garden desk is pinned: the sheet offers only Seed swap.
-  expect(sheet()).toContain('Seed swap');
-  expect(sheet()).not.toContain('Garden desk');
+  // Garden desk is pinned: only once more.
+  const offered = sheet();
+  const again = offered.indexOf('Pin once more');
+  expect(offered.indexOf('Seed swap')).toBeLessThan(again);
+  expect(offered.indexOf('Garden desk')).toBeGreaterThan(again);
 });
 
 test('lists the Apps to pin once they are read, or why they are not', async () => {
@@ -595,9 +636,11 @@ test('offers no App to pin until the pins are read', async () => {
   state.pinsFail = false;
   await app.press('text:Try again >> nth=0');
   await app.waitFor('text:Seed swap');
-  // Garden desk is pinned: the sheet offers only Seed swap.
+  // Garden desk is pinned: only once more.
   const texts = app.texts();
-  expect(texts.slice(texts.indexOf('Pin an App'))).not.toContain('Garden desk');
+  expect(texts.lastIndexOf('Garden desk')).toBeGreaterThan(
+    texts.indexOf('Pin once more'),
+  );
 });
 
 test('shows why a widget stopped, and starts it again', async () => {
@@ -909,6 +952,130 @@ test('opens a pinned App, an App a widget asked for, and pins another', async ()
     app: 'a2',
     ifAbsent: true,
   });
+});
+
+const bodies = (app: App, method: string) =>
+  rpcs(app, method).map((request) => JSON.parse(request.body ?? '{}'));
+
+/** The pins' names in the order they show. */
+const pinNames = (app: App, names: string[]) =>
+  app.texts().filter((text) => names.includes(text));
+
+test('orders the pins from their menus and by dragging a tile', async () => {
+  const names = ['Garden beds', 'Swaps', 'Tools'];
+  const { network } = instance({
+    pins: names.map((label, at) => ({
+      ...BEDS,
+      id: `n${at + 1}`,
+      appId: `x${at + 1}`,
+      label,
+    })),
+  });
+  const app = await openDesk({ network, host: host() });
+  await app.waitFor('text:Tools');
+  await app.rightClick('label:Tools');
+  expect(app.layout('label:Move forward')).toBeTruthy();
+  await app.press('label:Move back');
+  expect(pinNames(app, names)).toEqual(['Garden beds', 'Tools', 'Swaps']);
+  const from = app.layout('label:Garden beds');
+  const to = app.layout('label:Swaps');
+  const across = (to?.x ?? 0) - (from?.x ?? 0);
+  await app.drag('label:Garden beds', { x: across + 8 });
+  expect(pinNames(app, names)).toEqual(['Tools', 'Swaps', 'Garden beds']);
+  await app.waitUntil(() => rpcs(app, 'ReorderAppPins').length === 2);
+  expect(bodies(app, 'ReorderAppPins')).toEqual([
+    { pinIds: ['n1', 'n3', 'n2'] },
+    { pinIds: ['n3', 'n2', 'n1'] },
+  ]);
+});
+
+test('pins an App once more, with a name and a page of its own', async () => {
+  const { network } = instance();
+  const app = await openDesk({ network, host: host() });
+  await app.press('label:Pin an App');
+  await app.waitFor('text:Pin once more');
+  await app.press('label:Garden desk');
+  await app.waitFor('text:Edit pin');
+  expect(bodies(app, 'PinApp')).toEqual([{ app: 'a1' }]);
+  await app.type('label:Name', ' tools');
+  await app.type('label:Page', ' #/tools ');
+  await app.press('text:Save');
+  await app.waitUntil(() => !app.shows('text:Edit pin'));
+  // Its page again, and nothing else.
+  await app.rightClick('label:Garden desk tools');
+  await app.press('label:Edit pin');
+  await app.waitFor('text:Save');
+  await app.clear('label:Page');
+  await app.press('text:Save');
+  await app.waitUntil(() => rpcs(app, 'UpdateAppPin').length === 2);
+  expect(bodies(app, 'UpdateAppPin')).toEqual([
+    { id: 'n2', label: 'Garden desk tools', entryHash: '/tools' },
+    { id: 'n2', entryHash: '' },
+  ]);
+});
+
+test('takes an App that runs to the page of one of its pins, and leaves it where it is for its only one', async () => {
+  const home: Pin = { ...BEDS, id: 'n2', label: 'Garden home' };
+  delete home.entryHash;
+  const { state, network } = instance({ pins: [BEDS] });
+  const app = await openDesk({
+    network,
+    host: host([...ALL, 'apps.route'], { 'hatch.host.apps.navigate': null }),
+  });
+  const opened = () =>
+    calls(app, 'apps.open')
+      .map((call) => call.data as { surface: string; route: string })
+      .filter((data) => data.surface === 'app')
+      .map((data) => data.route);
+  await app.press('label:Garden beds');
+  await app.waitUntil(() => opened().length === 1);
+  await app.waitUntil(() =>
+    calls(app, 'apps.attach').some((call) =>
+      (call.data as { sessionId: string }).sessionId.startsWith('s'),
+    ),
+  );
+  // The App went on to another page by itself.
+  const session = calls(app, 'apps.attach').at(-1)?.data as
+    | { sessionId: string }
+    | undefined;
+  await app.host.send('hatch.host.apps.route', {
+    sessionId: session?.sessionId,
+    route: '/tools',
+  });
+  await app.press('label:Desk');
+  await app.press('label:Garden beds');
+  await app.waitUntil(() => !app.shows('text:Counter'));
+  expect(opened()).toEqual(['/beds']);
+  // With a second pin, each is a page of the App.
+  state.pins = [BEDS, home];
+  state.events = `event: platform\ndata: ${JSON.stringify({ type: 'pins.updated' })}\n\n`;
+  await app.press('label:Desk');
+  await app.waitFor('label:Garden home');
+  await app.press('label:Garden beds');
+  await app.waitUntil(() => opened().length === 2);
+  await app.press('label:Desk');
+  await app.press('label:Garden home');
+  await app.waitUntil(() => opened().length === 3);
+  expect(opened()).toEqual(['/beds', '/beds', '']);
+});
+
+test('follows pins that change elsewhere, also the one being edited', async () => {
+  const { state, network } = instance();
+  const app = await openDesk({ network, host: host() });
+  const changed = () => {
+    state.events = `event: platform\ndata: ${JSON.stringify({ type: 'pins.updated' })}\n\n`;
+  };
+  await app.waitFor('text:Garden beds');
+  state.pins = [{ ...BEDS, label: 'Beds' }];
+  changed();
+  await app.waitUntil(() => !app.shows('text:Garden beds'));
+  await app.rightClick('label:Beds');
+  await app.press('label:Edit pin');
+  await app.waitFor('text:Save');
+  state.pins = [];
+  changed();
+  await app.waitFor('text:This pin was removed somewhere else.');
+  expect(app.shows('label:Page')).toBe(false);
 });
 
 test("takes the Desk back to its home for a link to it, from an App's details", async () => {
