@@ -184,6 +184,14 @@ final class DeviceHttpConnection {
         body.append(data.prefix(request.body - body.count))
         guard body.count == request.body else { return }
         phase = .asks(nil)
+        // The app may have stood still since it let this in.
+        limit(times.idle) { $0.finish() }
+        guard let server else { return refuse(503) }
+        server.whenSure { [weak self] in self?.ask(request, by) }
+    }
+
+    private func ask(_ request: DeviceHttp.LetIn, _ by: DeviceHttpServer.LetInBy) {
+        guard case .asks = phase else { return }
         limit(times.request) { $0.tooLate() }
         let whole = body
         body = Data()

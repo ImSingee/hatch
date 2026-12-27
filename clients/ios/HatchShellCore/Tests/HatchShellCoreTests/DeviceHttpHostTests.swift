@@ -404,11 +404,18 @@ final class DeviceHttpHostTests: XCTestCase {
 
     private var requests: Int { events.count { $0.name == DeviceHttp.requestEvent } }
 
-    /// Asks the server that `state` tells of, with its link.
-    private func ask(_ state: [String: Any]) throws -> Sender {
+    /// Asks the server that `state` tells of, with its link; a body of that
+    /// many bytes is to follow.
+    private func ask(_ state: [String: Any], body: Int = 0) throws -> Sender {
         let link = try XCTUnwrap(URLComponents(string: state["link"] as! String))
         let sender = Sender(UInt16(state["port"] as! Int))
-        sender.send("GET /?\(link.query!) HTTP/1.1\r\nHost: 127.0.0.1:\(link.port!)\r\n\r\n")
+        sender.send(
+            """
+            \(body > 0 ? "POST" : "GET") /?\(link.query!) HTTP/1.1\r
+            Host: 127.0.0.1:\(link.port!)\r
+            Content-Length: \(body)\r
+            \r\n
+            """)
         return sender
     }
 
@@ -483,6 +490,37 @@ final class DeviceHttpHostTests: XCTestCase {
         hangs = false
         try await until("the request that waited") { self.requests == 1 }
         sender.hangUp()
+    }
+
+    /// Its sender was let in before the app stood still, and the App had not
+    /// heard of it yet.
+    func testARequestThatWasOnItsWayInWaitsForTheGrantAsWell() async throws {
+        try allow()
+        let state = await start()
+        try await until("the first look") { self.reads == 1 }
+        for known in [Optional([String]()), nil] {
+            let sender = try ask(state, body: 5)
+            sender.send("wat")
+            try await Task.sleep(nanoseconds: 300_000_000)
+            hangs = true
+            away += 3600
+            let before = (requests, reads)
+            sender.send("er")
+            try await until("a look at the grant") { self.reads > before.1 }
+            try await Task.sleep(nanoseconds: 200_000_000)
+            XCTAssertEqual(requests, before.0)
+            grants = .success(known)
+            hangs = false
+            if known != nil {
+                try await until("the request that waited") { self.requests == before.0 + 1 }
+                XCTAssertEqual(events.last { $0.name == DeviceHttp.requestEvent }?.data["body"] as? String, "water")
+                sender.hangUp()
+            } else {
+                let answer = await sender.read()
+                XCTAssertEqual(answer, Data())
+                XCTAssertEqual(requests, before.0)
+            }
+        }
     }
 
     /// The look that was under way as the app stood still.

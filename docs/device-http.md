@@ -306,8 +306,9 @@ neither.
 - **An app that stood still**, as iOS suspends one that is not in front and a
   device sleeps, asks for the grant anew if that was longer than about 10
   seconds, and lets nobody in until the instance has answered. An answer it
-  asked for before does not count. A request that comes meanwhile waits, for 15
-  seconds at most; then its connection is closed without an answer.
+  asked for before does not count. A request that comes meanwhile, or was on its
+  way in, waits for 15 seconds at most; then its connection is closed without an
+  answer.
 - **The key goes before the question.** One that is left from an earlier
   consent is deleted before the user is asked again; if the disk refuses, they
   are not asked.
