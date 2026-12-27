@@ -10,3 +10,9 @@ export const host = {
 };
 
 export function setTheme(): void {}
+
+export const signal = (value: unknown) => value;
+export const nativeComponent = (name: string) => name;
+export class AudioPlayer {}
+export class Sound {}
+export const Video = 'video';

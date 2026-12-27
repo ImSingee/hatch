@@ -16,6 +16,9 @@ export type AppConfig = {
   name: string;
   /** A square PNG beside this file. */
   icon: string;
+  /** The native capabilities the App declared when the file was written.
+   * The build declares to iOS only what these need. */
+  native: string[];
   /** Each kind of app the folder is for; at least one. */
   ios?: { bundleId: string };
   android?: { applicationId: string };
@@ -152,6 +155,9 @@ export function parseAppConfig(text: string): AppConfig {
   const name = string(file.name, 'name');
   const icon = string(file.icon, 'icon');
   const appName = string(app.name, 'app.name');
+  const native = file.native;
+  if (!Array.isArray(native) || native.some((id) => typeof id !== 'string'))
+    fail('native', 'must list the ids of native capabilities');
   return {
     version: 1,
     app: {
@@ -176,6 +182,7 @@ export function parseAppConfig(text: string): AppConfig {
       icon,
       /^[^/\\]+\.png$/i.test(icon) ? null : 'must name a PNG beside the file',
     ),
+    native: native as string[],
     ...(file.ios === undefined
       ? {}
       : { ios: systemId('ios', 'bundleId', bundleIdProblem) }),
