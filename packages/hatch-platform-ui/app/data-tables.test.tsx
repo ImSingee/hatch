@@ -163,7 +163,7 @@ async function openDetails(
   const app = await open('./main.tsx', {
     platform,
     width: platform === 'macos' ? 1200 : 412,
-    height: 2600,
+    height: platform === 'macos' ? 2600 : 844,
     network: server.network,
     host: {
       handlers: {
@@ -234,8 +234,8 @@ test('opens a row on a phone, its buttons in view under a long text', async () =
   await app.press('text:Bed 1');
   await app.waitFor('label:Row');
   expect(app.value('label:Row')).toContain(LONG);
-  const { y, height } = app.layout('label:Save')!;
-  expect(y + height).toBeLessThanOrEqual(app.layout('role:dialog')!.height);
+  const save = app.layout('label:Save');
+  expect(save && save.y + save.height <= 844).toBe(true);
 });
 
 test('sends nothing for what is no row or no change', async () => {
