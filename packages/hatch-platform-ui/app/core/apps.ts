@@ -47,9 +47,15 @@ export type AppSummary = {
 export type AppTarget = {
   appId: string | null;
   slug: string;
-  /** The App's route; `''` for its home. */
+  /** The App's route; `''` for its home, or where it is when it runs. */
   route: string;
+  /** Its home is meant, also when it runs. */
+  home?: boolean;
 };
+
+/** The App's page on the instance, at `route` in it. */
+export const appPath = (slug: string, route: string) =>
+  `/app/${encodeURIComponent(slug)}${route ? `#${route}` : ''}`;
 
 /** The App a target names among those listed; `null` when none is. */
 export function targetApp(

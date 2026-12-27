@@ -1514,19 +1514,18 @@ impl<S: Shell> Host<S> {
         );
     }
 
+    /// The user's theme on `origin`, if it was read for its session.
+    fn known_theme(&self, origin: &str) -> Option<Value> {
+        let mut state = self.state();
+        let token = state.store.session(origin)?.token;
+        let (of, session, theme) = state.theme.as_ref()?;
+        (of == origin && *session == token).then(|| theme.clone())
+    }
+
     /// The user's theme on `origin`: the one read for its session, else
     /// read now.
     fn theme_of(self: &Arc<Self>, origin: String, reply: Box<dyn FnOnce(Option<Value>) + Send>) {
-        let cached = {
-            let mut state = self.state();
-            let token = state.store.session(&origin).map(|session| session.token);
-            state
-                .theme
-                .as_ref()
-                .filter(|(o, t, _)| *o == origin && Some(t) == token.as_ref())
-                .map(|(_, _, theme)| theme.clone())
-        };
-        if let Some(theme) = cached {
+        if let Some(theme) = self.known_theme(&origin) {
             reply(Some(theme));
             return;
         }
@@ -2118,6 +2117,10 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
                 json!({ "sessionId": session, "reason": reason.as_str() }),
             );
         }
+    }
+
+    fn known_theme(&self) -> Option<Value> {
+        self.host.upgrade()?.known_theme(&self.origin)
     }
 
     fn theme(&self, reply: Box<dyn FnOnce(Option<Value>) + Send>) {

@@ -35,7 +35,8 @@ and `src/page.css` for its first paint.
   menus and dialogs lie above them. A press inside a frame is repeated on the
   page, or an open menu would not close. A native App talks over the port of
   `sdk-internal/app/src/native-surface.ts`; a web App's route and title are
-  read from its page. A web App may lead its frame anywhere, as in the React
+  read from its page. The UI hears of each route (`apps.route`) and keeps it in
+  the page's address. A web App may lead its frame anywhere, as in the React
   UI: only what the instance answers when the host loads it can end it, and
   when it does not load at all, the frame shows what the browser says.
 - **Moving a frame** loads it again, except in browsers with `moveBefore`
@@ -51,8 +52,8 @@ and `src/page.css` for its first paint.
   keep in the browser's storage stays, as with the React UI; the UI's own
   entries are kept per user.
 - **Web widgets** run in the instance's page for one widget
-  (`/mobile/widget/<dashboard>/<placement>`), so `apps.open` has to name the
-  dashboard (`widget.dashboardId`).
+  (`/mobile/widget/<dashboard>/<placement>`): the host lists `widgets.web`,
+  and `apps.open` names the dashboard (`widget.dashboardId`).
 - **Links.** Pages of the platform that the UI has no screen for load in this
   tab (the host does not list `pages`); everything else opens a new one.
   Browsers open a tab only while a press is fresh: otherwise the answer is
