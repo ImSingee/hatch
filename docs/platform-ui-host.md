@@ -163,7 +163,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 26** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 28** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -224,7 +224,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 26 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 27 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -397,6 +397,7 @@ again after a session ended. Request:
   runtime: 'native' | 'web'; // the live deployment's, from `GetApp`
   surface: 'app' | `widget:${string}`; // `widget:<id>`: the Desk (below)
   route: string; // the App's own route; '' for its home
+  reserved?: string[]; // since minor 28: the chords the App keeps (below)
   home?: true; // with route '', on `apps.route`: home also for an App that runs
   // with a widget; `dashboardId` with a `web` one, on `widgets.web`
   widget?: {
@@ -406,6 +407,17 @@ again after a session ended. Request:
   };
 }
 ```
+
+`reserved` lists the keyboard chords the live deployment keeps for itself
+(`keyboard.reserve` of its manifest, `mod+k` for example), when it names any.
+An App on screen has the keyboard, so the UI's own shortcuts that work
+everywhere (`UI_CHORDS`: `mod+k`, its search) do not reach the UI. A host that
+can gives the UI a press of one of these instead of the App, unless `reserved`
+has it: the web page host does, as a press on the App's view. The apps do not
+yet: there the shortcut works while the UI has the keyboard. A host that does
+not know the field ignores it. An open that finds the App running replaces the
+list, also with none: the UI opens a widget of the Desk again when a deployment
+changes it.
 
 The host
 checks `runtime` again from what it loads, and always runs the live
