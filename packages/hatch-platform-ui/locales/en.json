@@ -445,7 +445,8 @@
     "priority": {
       "lowest": "Lowest priority",
       "low": "Low priority",
-      "high": "High priority"
+      "high": "High priority",
+      "normal": "Normal"
     },
     "delivery": {
       "succeeded": "Delivered",
@@ -534,7 +535,61 @@
       "save": "Save",
       "renameFailed": "Couldn't rename this device",
       "routesNote": "Which notifications reach this device is set up with routes in Hatch on the web."
-    }
+    },
+    "log": {
+      "title": "Delivery log",
+      "source": "Source",
+      "anySource": "All sources",
+      "kind": "Kind",
+      "anyKind": "All kinds",
+      "status": "Delivery",
+      "anyStatus": "Any status",
+      "reply": "Reply",
+      "anyReply": "Any reply state",
+      "apps": "Apps",
+      "channels": "Channels",
+      "people": "Sent by people",
+      "platform": "Test notifications",
+      "noMatchTitle": "No matching notifications",
+      "noMatchDescription": "Try clearing a filter.",
+      "emptyDescription": "Notifications from Apps and Channels show here, with where each one was delivered.",
+      "setUp": "Set up delivery"
+    },
+    "kind": {
+      "message": "Message",
+      "test": "Test"
+    },
+    "sourceType": {
+      "channel": "Channel",
+      "user": "User"
+    },
+    "fact": {
+      "source": "Source",
+      "kind": "Kind",
+      "priority": "Priority",
+      "occurred": "Occurred",
+      "received": "Received",
+      "dedupeKey": "Dedupe key",
+      "id": "ID"
+    },
+    "changes": {
+      "received": "Received the latest edit or recall",
+      "none": "The latest edit or recall was not sent here: this destination takes none",
+      "failed": "The latest edit or recall failed",
+      "sending": "Sending the latest edit or recall"
+    },
+    "about": "About",
+    "data": "Data",
+    "opensOnTap": "Pressing the push on a phone opens this link instead of the notification.",
+    "answerDeliveries": "Answer deliveries (%{count})",
+    "noAnswerDeliveries": "No response route sent the answer anywhere. It is only recorded here.",
+    "destinationRemoved": "removed",
+    "httpStatus": "HTTP %{status}",
+    "recalledBeforeDelivery": "Recalled before it was delivered",
+    "nextAttempt": "Next attempt %{time}",
+    "retry": "Retry",
+    "retried": "Delivery queued again",
+    "retryFailed": "Couldn't retry the delivery"
   },
   "common": {
     "back": "Back",

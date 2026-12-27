@@ -445,7 +445,8 @@
     "priority": {
       "lowest": "最低优先级",
       "low": "低优先级",
-      "high": "高优先级"
+      "high": "高优先级",
+      "normal": "普通"
     },
     "delivery": {
       "succeeded": "已送达",
@@ -534,7 +535,61 @@
       "save": "保存",
       "renameFailed": "无法重命名这台设备",
       "routesNote": "哪些通知会发到这台设备，需要在网页版 Hatch 中用路由设置。"
-    }
+    },
+    "log": {
+      "title": "投递记录",
+      "source": "来源",
+      "anySource": "全部来源",
+      "kind": "类型",
+      "anyKind": "全部类型",
+      "status": "投递",
+      "anyStatus": "任意状态",
+      "reply": "回答",
+      "anyReply": "任意回答状态",
+      "apps": "App",
+      "channels": "渠道",
+      "people": "由成员发送",
+      "platform": "测试通知",
+      "noMatchTitle": "没有匹配的通知",
+      "noMatchDescription": "试试清除筛选条件。",
+      "emptyDescription": "App 和渠道发来的通知会显示在这里，并列出每条通知的投递位置。",
+      "setUp": "设置投递"
+    },
+    "kind": {
+      "message": "消息",
+      "test": "测试"
+    },
+    "sourceType": {
+      "channel": "渠道",
+      "user": "用户"
+    },
+    "fact": {
+      "source": "来源",
+      "kind": "类型",
+      "priority": "优先级",
+      "occurred": "发生时间",
+      "received": "接收时间",
+      "dedupeKey": "去重键",
+      "id": "ID"
+    },
+    "changes": {
+      "received": "已收到最新的编辑或撤回",
+      "none": "最新的编辑或撤回没有发送到这里：该目的地不接收",
+      "failed": "最新的编辑或撤回发送失败",
+      "sending": "正在发送最新的编辑或撤回"
+    },
+    "about": "关于",
+    "data": "数据",
+    "opensOnTap": "在手机上点按推送时会打开此链接，而不是打开通知。",
+    "answerDeliveries": "回答的投递（%{count}）",
+    "noAnswerDeliveries": "没有回复路由投递这个回答，它只记录在这里。",
+    "destinationRemoved": "已移除",
+    "httpStatus": "HTTP %{status}",
+    "recalledBeforeDelivery": "在送达前已撤回",
+    "nextAttempt": "下次尝试：%{time}",
+    "retry": "重试",
+    "retried": "投递已重新排队",
+    "retryFailed": "无法重试投递"
   },
   "common": {
     "back": "返回",
