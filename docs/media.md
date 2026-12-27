@@ -244,7 +244,8 @@ there.
 - Some minutes after such a pause Android ends the service, and the queue stays
   in the controls while the process lives. The session leaves the service as
   it ends and goes to the next one: Media3 leaves its listener there, which
-  would stop the next service.
+  would stop the next service. Without a service Hatch itself writes the next
+  item into the notification, when the user goes on to it without playing.
 - It starts with the App on screen. A play from the controls after a long pause
   takes the foreground first: Android 15 and later give the sound only to an app
   in front or with such a service. Where the system refuses it, the queue stays

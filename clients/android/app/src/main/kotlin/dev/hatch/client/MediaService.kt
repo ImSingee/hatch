@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -79,6 +80,7 @@ class SystemMediaControls(private val context: Context) : MediaControls {
     }
 
     override fun show(shown: MediaShown?) {
+        val before = this.shown
         this.shown = shown
         // Another App's queue may take this one's place at once.
         if (shown == null) {
@@ -93,6 +95,32 @@ class SystemMediaControls(private val context: Context) : MediaControls {
         if (session.mediaButtonPreferences.size != buttons.size) session.setMediaButtonPreferences(buttons)
         if (shown.status.sounds && service == null && !starting) start()
         if (!shown.status.sounds) leave()
+        if (service == null && !starting && (before?.title != shown.title || before.artist != shown.artist || before.artwork !== shown.artwork)) retell(session, player)
+    }
+
+    /**
+     * The next item of a paused queue, without the service through which
+     * Media3 keeps the notification: that one stays, with other words. None
+     * comes back that the user swiped away.
+     */
+    private fun retell(session: MediaSession, player: Shown) {
+        val metadata = player.mediaMetadata
+        val picture = session.bitmapLoader.loadBitmapFromMetadata(metadata)
+        fun tell() {
+            // The service, or another item, came meanwhile.
+            if (service != null || starting || this.session !== session || player.mediaMetadata != metadata) return
+            val old = notifications.activeNotifications.find { it.id == NOTIFICATION }?.notification ?: return
+            notifications.notify(
+                NOTIFICATION,
+                Notification.Builder.recoverBuilder(context, old)
+                    .setContentTitle(metadata.title)
+                    .setContentText(metadata.artist)
+                    .setLargeIcon(picture?.let { runCatching { Futures.getDone(it) }.getOrNull() })
+                    .setOnlyAlertOnce(true)
+                    .build(),
+            )
+        }
+        if (picture == null) tell() else picture.addListener(::tell, main::post)
     }
 
     /** It did not come to it: the next app may have the sound for good, the item failed, or another queue took its place. */
@@ -167,9 +195,10 @@ class SystemMediaControls(private val context: Context) : MediaControls {
      * Play in the controls. After a long pause the service is not in the
      * foreground, or gone, and Android 15 and later give the sound only to
      * an app that is in front or has such a service: that comes first.
+     * Media3 does not tell: for it a service that played once is held for good.
      */
     private fun press() {
-        if (service?.isPlaybackOngoing == true) return command(MediaCommand.Play)
+        if (service?.let { Build.VERSION.SDK_INT < 29 || it.foregroundServiceType != ServiceInfo.FOREGROUND_SERVICE_TYPE_NONE } == true) return command(MediaCommand.Play)
         pressed = true
         if (!owes) start(atOnce = true)
     }

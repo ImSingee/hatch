@@ -343,10 +343,26 @@ class MediaTest {
             controls.show(paused)
         }
         eventually("it is paused, and no longer held") { flags() != null && !isInForeground() }
+        // The service is still there for a while.
+        system.transportControls.play()
+        assertEquals(MediaCommand.Play to true, pressed.poll(10, TimeUnit.SECONDS), "it plays once the same service holds it again")
+        assertTrue(controls.service === first)
+        eventually("Media3 holds it") { system.playbackState?.state == PlaybackState.STATE_PLAYING && isInForeground() }
+        onMain { controls.show(paused) }
+        eventually("it is paused again") { flags() != null && !isInForeground() }
         app.stopService(Intent(app, MediaService::class.java))
         eventually("the service ended") { controls.service == null }
         assertTrue(first.sessions.isEmpty(), "nothing of it listens")
         assertNotNull(flags(), "it can still be resumed")
+        // The user goes on to the next one, and does not play it.
+        onMain { controls.show(paused.copy(itemId = "42", title = "Episode 42", artist = "Another show", artwork = Base64.decode(DOT, Base64.DEFAULT))) }
+        fun told() = notifications.activeNotifications.find { it.id == SystemMediaControls.NOTIFICATION }?.notification
+        eventually("the notification has it too") {
+            told()?.run { extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == "Episode 42" && extras.getCharSequence(Notification.EXTRA_TEXT)?.toString() == "Another show" && getLargeIcon() != null } == true
+        }
+        assertTrue(told()!!.actions.isNotEmpty() && controls.service == null)
+        onMain { controls.show(paused.copy(itemId = "43", title = "Episode 43")) }
+        eventually("and none of the last one's picture") { told()?.run { extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() == "Episode 43" && getLargeIcon() == null } == true }
 
         system.transportControls.play()
         assertEquals(MediaCommand.Play to true, pressed.poll(10, TimeUnit.SECONDS), "it plays once the next service holds it")
@@ -396,6 +412,9 @@ class MediaTest {
     }
 
     private companion object {
+        /** A picture of one point. */
+        const val DOT = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
         /** Two seconds of red, 64 by 32. */
         const val RED =
             """
