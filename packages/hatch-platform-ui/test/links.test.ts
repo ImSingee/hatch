@@ -193,7 +193,7 @@ describe('a page a hatch: link opens (link.open)', () => {
       ['/agent/c1', { kind: 'agent', chatId: 'c1' }],
       ['/more', { kind: 'me' }],
       ['/notifications', { kind: 'notifications' }],
-      ['/notifications/log', { kind: 'notifications' }],
+      ['/notifications/log', { kind: 'notifications', log: true }],
       [
         '/notifications/log/n1',
         { kind: 'notifications', notificationId: 'n1' },

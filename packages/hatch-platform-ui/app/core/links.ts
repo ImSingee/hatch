@@ -173,7 +173,8 @@ export type LinkTarget =
   /** The Agent; `chatId`: that chat. */
   | { kind: 'agent'; chatId?: string }
   /** Notifications; `notificationId`: that notification. */
-  | { kind: 'notifications'; notificationId?: string }
+  /** `log`: the delivery log. */
+  | { kind: 'notifications'; notificationId?: string; log?: true }
   | { kind: 'me' }
   /** A page of the instance the UI has no screen for: the host opens it. */
   | { kind: 'url'; url: string };
@@ -187,7 +188,7 @@ export const ID = /^[A-Za-z0-9_-]{1,256}$/;
  * and the Mobile app share (`platformTarget` in
  * `mobile/src/core/deep-link.ts`): `/` the Desk, `/dashboard/<id>`,
  * `/app/<slug>[#route]`, `/app/<slug>/manage`, `/agent/<id>`,
- * `/notifications/log/<id>`, the sections at `/apps`, `/agent`,
+ * `/notifications/log[/<id>]`, the sections at `/apps`, `/agent`,
  * `/notifications`, the phone's `/mobile/dashboard/<id>` and the Mobile
  * app's notification history. Any other
  * page of the instance opens outside, as `openableLink` allows. `null`:
@@ -249,8 +250,9 @@ export function linkTarget(path: string, origin: string): LinkTarget | null {
         return ID.test(second) ? { kind: 'agent', chatId: second } : null;
       return outside();
     case 'notifications':
-      if (count === 1 || (count === 2 && second === 'log'))
-        return { kind: 'notifications' };
+      if (count === 1) return { kind: 'notifications' };
+      if (count === 2 && second === 'log')
+        return { kind: 'notifications', log: true };
       if (count === 3 && second === 'log')
         return ID.test(third)
           ? { kind: 'notifications', notificationId: third }

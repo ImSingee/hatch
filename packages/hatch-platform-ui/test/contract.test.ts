@@ -38,6 +38,7 @@ import {
   readSignInEnded,
   readMenuBar,
   readMenuBarOpenAtLogin,
+  readServersChanged,
   readStandaloneCreate,
   readStandaloneGet,
   readStandaloneOpen,
@@ -556,6 +557,26 @@ describe('host contract', () => {
       expect(() => readConsentsWithdraw(bad)).toThrow(HostContractError);
   });
 
+  it('reads the servers whole, or not at all', () => {
+    const servers = [
+      { sessionId: 's1', reachable: true, reason: null },
+      { sessionId: 's2', reachable: false, reason: 'no-network' },
+    ];
+    expect(
+      readServersChanged({ servers: servers.map((s) => ({ ...s, later: 1 })) }),
+    ).toEqual({ servers });
+    // Part of a list would hide a server that runs.
+    for (const bad of [
+      null,
+      {},
+      { servers: {} },
+      { servers: [...servers, { sessionId: 's3' }] },
+      { servers: [{ sessionId: '', reachable: true }] },
+      { servers: Array(201).fill(servers[0]) },
+    ])
+      expect(readServersChanged(bad)).toBeNull();
+  });
+
   it('reads the answers, from a host that answers sign-out with nothing', () => {
     const all = [
       'session.signOut',
@@ -563,6 +584,7 @@ describe('host contract', () => {
       'language',
       'licenses',
       'consents',
+      'servers',
     ];
     expect(readHello(hello({ min: 1, max: 1 }, all)).capabilities).toEqual(all);
     expect(readSessionSignOut({ signedOut: false })).toEqual({

@@ -77,6 +77,10 @@ export type NotificationSummary = {
   response: NotificationAnswer | null;
   /** When it was sent or last edited: the stream's order. */
   activityAt: string;
+  /** When the instance received it: the delivery log's order. */
+  createdAt: string;
+  /** Pressing the push opens `url` instead of the notification. */
+  autoOpenUrl: boolean;
 };
 
 export type NotificationDelivery = {
@@ -84,15 +88,104 @@ export type NotificationDelivery = {
   /** `device`, `webhook`, `app` or `agent`; others may come. */
   destinationType: string;
   destinationName: string;
+  /** `null` once the destination was removed, and for an Agent chat. */
+  destinationId: string | null;
+  /** `pending`, `in_progress`, `succeeded`, `failed` or `canceled`. */
   status: string;
   attempts: number;
+  nextAttemptAt: string | null;
+  completedAt: string | null;
   lastError: string | null;
+  httpStatus: number | null;
   result: string | null;
+  /** The notification's revision the destination last received. */
+  deliveredRevision: number | null;
 };
+
+/** The revision of the content itself (sent, edited, recalled). An answer
+ * adds one of its own, which only devices are sent: while it is the latest
+ * change, the content's is the one before it. */
+export function contentRevision(
+  item: Pick<
+    NotificationSummary,
+    'revision' | 'respondedAt' | 'activityAt' | 'recalledAt'
+  >,
+): number {
+  // A recalled notification takes no answer, so the recall came last.
+  if (item.recalledAt || !item.respondedAt) return item.revision;
+  // Every edit moves `activityAt`, also one that only alerts again; an
+  // answer does not, and is never dated before the version it answers.
+  return Date.parse(item.respondedAt) >= Date.parse(item.activityAt)
+    ? item.revision - 1
+    : item.revision;
+}
+
+/** Whether the instance takes a retry of `delivery`: it failed, and there
+ * still is somewhere to deliver it. */
+export function canRetry(delivery: NotificationDelivery): boolean {
+  return (
+    delivery.status === 'failed' &&
+    (delivery.destinationId !== null || delivery.destinationType === 'agent')
+  );
+}
 
 export type NotificationDetail = NotificationSummary & {
   deliveries: NotificationDelivery[];
+  /** Where the answers went, of every round. */
+  responseDeliveries: NotificationDelivery[];
+  /** What the sender attached for Apps and webhooks: a JSON object, as
+   * indented text. */
+  data: string | null;
+  dedupeKey: string | null;
 };
+
+/** What the delivery log lists; `null`: any. */
+export type NotificationFilters = {
+  /** `app:<id>`, `channel:<id>`, `user` or `platform`. */
+  source: string | null;
+  kind: string | null;
+  status: string | null;
+  /** `awaiting` or `answered`. */
+  replyState: string | null;
+};
+
+export type NotificationKind = { kind: string; name: string };
+
+/** Who sends notifications, and the kinds each may send. */
+export type NotificationSources = {
+  apps: { id: string; name: string; kinds: NotificationKind[] }[];
+  channels: { id: string; name: string; kinds: NotificationKind[] }[];
+  /** Kinds of the kept notifications people sent. */
+  userKinds: NotificationKind[];
+};
+
+/** `source` of the filters as its type and, for an App or a Channel, its
+ * id. */
+export function filterSource(source: string): { type: string; id?: string } {
+  const at = source.indexOf(':');
+  return at < 0
+    ? { type: source }
+    : { type: source.slice(0, at), id: source.slice(at + 1) };
+}
+
+/** The kinds the notifications of `source` (`null`: any) may have, each
+ * once. */
+export function kindsOf(
+  sources: NotificationSources,
+  source: string | null,
+): NotificationKind[] {
+  const only = source === null ? null : filterSource(source);
+  const kinds = [
+    ...sources.apps.map((app) => ({ type: 'app', ...app })),
+    ...sources.channels.map((channel) => ({ type: 'channel', ...channel })),
+    { type: 'user', id: undefined, kinds: sources.userKinds },
+  ]
+    .filter((one) => !only || (one.type === only.type && one.id === only.id))
+    .flatMap((one) => one.kinds);
+  const seen = new Map<string, NotificationKind>();
+  for (const kind of kinds) if (!seen.has(kind.kind)) seen.set(kind.kind, kind);
+  return [...seen.values()];
+}
 
 export type NotificationPage = {
   items: NotificationSummary[];
@@ -414,6 +507,8 @@ function readSummary(value: unknown): NotificationSummary | null {
     response: readAnswer(value.response),
     // Instances from before the timeline have no activity time.
     activityAt: string(value.activityAt) || createdAt,
+    createdAt,
+    autoOpenUrl: bool(value.autoOpenUrl),
   };
 }
 
@@ -430,6 +525,41 @@ export function readNotificationPage(value: unknown): NotificationPage {
   };
 }
 
+function readDeliveries(value: unknown): NotificationDelivery[] {
+  return list(value).flatMap((entry) => {
+    const id = record(entry) ? string(entry.id) : null;
+    if (!record(entry) || !id) return [];
+    return [
+      {
+        id,
+        destinationType: string(entry.destinationType) ?? '',
+        destinationName: string(entry.destinationName) ?? '',
+        destinationId: string(entry.destinationId),
+        status: string(entry.status) ?? '',
+        attempts: count(entry.attempts),
+        nextAttemptAt: string(entry.nextAttemptAt),
+        completedAt: string(entry.completedAt),
+        lastError: string(entry.lastError),
+        httpStatus: count(entry.httpStatus) || null,
+        result: string(entry.result),
+        deliveredRevision: count(entry.deliveredRevision) || null,
+      },
+    ];
+  });
+}
+
+/** The JSON in `value` with one field a line; as it is when it is not
+ * JSON. */
+function indented(value: unknown): string | null {
+  const json = string(value);
+  if (!json) return null;
+  try {
+    return JSON.stringify(JSON.parse(json), null, 2);
+  } catch {
+    return json;
+  }
+}
+
 /** `GetNotification`'s answer. */
 export function readNotificationDetail(value: unknown): NotificationDetail {
   const detail = record(value) ? value.notification : undefined;
@@ -440,20 +570,35 @@ export function readNotificationDetail(value: unknown): NotificationDetail {
     ...summary,
     // The detail's answer is the current round's, as the summary's is.
     response: readAnswer(detail.response) ?? summary.response,
-    deliveries: list(detail.deliveries).flatMap((entry) => {
-      if (!record(entry) || !string(entry.id)) return [];
-      return [
-        {
-          id: string(entry.id)!,
-          destinationType: string(entry.destinationType) ?? '',
-          destinationName: string(entry.destinationName) ?? '',
-          status: string(entry.status) ?? '',
-          attempts: count(entry.attempts),
-          lastError: string(entry.lastError),
-          result: string(entry.result),
-        },
-      ];
-    }),
+    deliveries: readDeliveries(detail.deliveries),
+    responseDeliveries: readDeliveries(detail.responseDeliveries),
+    data: indented(detail.dataJson),
+    dedupeKey: string(detail.dedupeKey),
+  };
+}
+
+/** `ListNotificationSources`' answer. */
+export function readSources(value: unknown): NotificationSources {
+  if (!record(value))
+    throw new UiError('invalid_response', 'The instance sent no sources.');
+  const kinds = (entries: unknown): NotificationKind[] =>
+    list(entries).flatMap((entry) => {
+      const kind = record(entry) ? string(entry.kind) : null;
+      return record(entry) && kind
+        ? [{ kind, name: string(entry.name) || kind }]
+        : [];
+    });
+  const senders = (entries: unknown) =>
+    list(entries).flatMap((entry) => {
+      const id = record(entry) ? string(entry.id) : null;
+      return record(entry) && id
+        ? [{ id, name: string(entry.name) || id, kinds: kinds(entry.kinds) }]
+        : [];
+    });
+  return {
+    apps: senders(value.apps),
+    channels: senders(value.channels),
+    userKinds: kinds(value.userKinds),
   };
 }
 

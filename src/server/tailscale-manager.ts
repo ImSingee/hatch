@@ -13,9 +13,11 @@ import {
   tailscaleHttpsStatusSchema,
   tailscaleLoginUrlSchema,
   tailscaleOriginSchema,
+  tailscaleStatusCodeSchema,
   type TailscaleConfig,
   type TailscaleConfigureInput,
   type TailscaleStatus,
+  type TailscaleStatusCode,
 } from '../tailscale';
 import { AppError } from './errors';
 import { getPlatformConfig, setPlatformConfig } from './platform-config';
@@ -32,6 +34,8 @@ const helperStatusSchema = z.object({
   loginUrl: z.string().max(2048),
   origin: z.string().max(253),
   message: z.string().max(1000),
+  // A code this version does not know must not hide the message.
+  code: tailscaleStatusCodeSchema.nullish().catch(null),
   dns: tailscaleDnsStatusSchema.nullish(),
   https: tailscaleHttpsStatusSchema.nullish(),
 });
@@ -58,6 +62,7 @@ export class TailscaleManager {
     loginUrl: null,
     origin: null,
     message: null,
+    code: null,
     dns: null,
     https: null,
   };
@@ -93,14 +98,15 @@ export class TailscaleManager {
 
   private clear(
     state: TailscaleStatus['state'],
-    message: string | null = null,
+    problem: { code: TailscaleStatusCode; message: string } | null = null,
   ) {
     this.status = {
       ...this.status,
       state,
       origin: null,
       loginUrl: null,
-      message,
+      message: problem?.message ?? null,
+      code: problem?.code ?? null,
       dns: null,
       https: null,
     };
@@ -112,10 +118,10 @@ export class TailscaleManager {
       this.lastStatus &&
       Date.now() - this.lastStatus > 40_000
     ) {
-      this.clear(
-        'error',
-        'The connection stopped responding. Reconnect to try again.',
-      );
+      this.clear('error', {
+        code: 'tailscale.status.notResponding',
+        message: 'The connection stopped responding. Reconnect to try again.',
+      });
     }
     return { ...this.status };
   }
@@ -155,7 +161,10 @@ export class TailscaleManager {
   private async start(authKey?: string) {
     this.status.available = await this.isAvailable();
     if (!this.status.available) {
-      this.clear('error', 'Tailscale is not included in this installation.');
+      this.clear('error', {
+        code: 'tailscale.unavailable',
+        message: 'Tailscale is not included in this installation.',
+      });
       return;
     }
     await mkdir(this.deps.stateDir, { recursive: true, mode: 0o700 });
@@ -195,10 +204,10 @@ export class TailscaleManager {
     const authKeyMode = Boolean(authKey);
     child.stdin.on('error', () => {
       if (this.child !== child) return;
-      this.clear(
-        'error',
-        'Unable to send connection settings. Reconnect to try again.',
-      );
+      this.clear('error', {
+        code: 'tailscale.status.settingsNotSent',
+        message: 'Unable to send connection settings. Reconnect to try again.',
+      });
       child.kill('SIGTERM');
     });
     if (authKey) child.stdin.write(`${JSON.stringify({ authKey })}\n`);
@@ -226,31 +235,36 @@ export class TailscaleManager {
           origin,
           loginUrl,
           message: next.message || null,
+          code: next.code ?? null,
           dns: next.dns ?? null,
           https: next.https ?? null,
         };
       } catch {
-        this.clear(
-          'error',
-          'Received an invalid connection status. Reconnect to try again.',
-        );
+        this.clear('error', {
+          code: 'tailscale.status.invalidStatus',
+          message:
+            'Received an invalid connection status. Reconnect to try again.',
+        });
       }
     });
     // Drain diagnostics without publishing sensitive tsnet logs or auth URLs.
     child.stderr.resume();
     child.on('error', () => {
       if (this.child === child)
-        this.clear('error', 'Unable to start the Tailscale connection.');
+        this.clear('error', {
+          code: 'tailscale.status.helperNotStarted',
+          message: 'Unable to start the Tailscale connection.',
+        });
     });
     child.on('close', () => {
       lines.close();
       if (this.child !== child) return;
       this.child = null;
       if (this.status.state === 'error') return;
-      this.clear(
-        'error',
-        'The Tailscale connection stopped. Reconnect to try again.',
-      );
+      this.clear('error', {
+        code: 'tailscale.status.stopped',
+        message: 'The Tailscale connection stopped. Reconnect to try again.',
+      });
     });
   }
 
