@@ -157,7 +157,8 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
             openLink: { [weak self] url in self?.openURL(url) ?? false }, downloads: downloads,
             offered: { [host] in host.glance.offered },
             glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks,
-            taps: host.taps, questions: questions, consents: host.consents(apps.account), alarms: host.alarms,
+            media: host.media, taps: host.taps,
+            questions: questions, consents: host.consents(apps.account), alarms: host.alarms,
             described: { [host] in await host.standing.learned(apps.account, $0) })
     }
 

@@ -182,6 +182,12 @@ the background minutes off screen, on sign-out and when the engine stops.
   iOS starts no refresh on a Simulator; a Debug build launched there with
   `HATCH_RUN_BACKGROUND_TASKS=1` runs what is due whenever it goes to the
   background. Not yet seen on an iPhone.
+- **Sound and video.** A `native` App that holds `media` has the app play its
+  queue (`docs/media.md`): `HatchHost` owns the one player (`AppMedia`), so
+  what plays outlives the App's engine, and ends with the session, the grant
+  or when the user closes the App. Not yet seen on an iPhone: a Simulator
+  plays on in the background even without the `audio` mode, so it cannot
+  show that the mode works.
 - **Consent of the device's user.** `ConsentQuestions` asks before an App
   uses a sensitive capability (`docs/app-native-runtime.md`, "Device
   consent"), and `NativeStanding` ends what the instance or the user takes

@@ -138,6 +138,7 @@ func main() {
 	}
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
+	signInOffered := false
 	for {
 		pollCtx, pollCancel := context.WithTimeout(ctx, 15*time.Second)
 		st, err := lc.StatusWithoutPeers(pollCtx)
@@ -145,11 +146,24 @@ func main() {
 		if err != nil {
 			v = snapshot{State: "error", Message: "Cannot read Tailscale status. Retrying automatically."}
 		} else {
+			// Remember an offered sign-in until the state changes. Its link
+			// disappears when the user completes it, before the network map
+			// arrives, and requesting another would replace the approved key.
+			signInOffered = st.BackendState == "NeedsLogin" && (signInOffered || st.AuthURL != "")
 			switch st.BackendState {
 			case "NeedsLogin":
 				https.startedAt = time.Time{}
+				// A node key means that Tailscale refuses a device it once
+				// accepted: it was deleted, or its key expired. tsnet requests
+				// a sign-in only for a device without an identity.
+				refused := st.HaveNodeKey && !signInOffered
 				if !*authKeyStdin {
 					v.State, v.LoginURL = "needs-login", st.AuthURL
+					if refused {
+						signInOffered = lc.StartLoginInteractive(pollCtx) == nil
+					}
+				} else if refused {
+					v = snapshot{State: "error", Message: "This device is no longer signed in to Tailscale. It may have been removed from your tailnet, or its key may have expired. Reconnect with interactive sign-in."}
 				}
 			case "NeedsMachineAuth":
 				https.startedAt = time.Time{}
