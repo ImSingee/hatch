@@ -154,11 +154,12 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         return AppLauncher(
             apps: apps, transport: transport,
             unauthorized: { [host] in host.refused(origin, token: apps.token) },
+            isSignedIn: { [instances] in instances.session(for: origin)?.token == apps.token },
             openLink: { [weak self] url in self?.openURL(url) ?? false }, downloads: downloads,
             offered: { [host] in host.offered },
             glanceActed: { [host] appId in host.glance.appActed(origin, appId) }, tasks: host.tasks,
             media: host.media, taps: host.taps,
-            questions: questions, consents: host.consents(apps.account), alarms: host.alarms,
+            questions: questions, consents: host.consents(apps.account), alarms: host.alarms, health: host.health,
             servers: { [weak self, host] in
                 // The UI that shows the App said `hello` long before.
                 self?.engine?.host.offersServers == true ? host.servers : nil

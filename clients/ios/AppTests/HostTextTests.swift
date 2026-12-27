@@ -24,6 +24,17 @@ final class HostTextTests: XCTestCase {
         XCTAssertEqual(HostText.openOnTitle.text("hatch.example"), "在 hatch.example 上打开？")
     }
 
+    func testEveryHealthTypeHasANameInBothLanguages() {
+        for type in HealthType.allCases {
+            HostText.language = "en"
+            let english = HostText.name(type)
+            HostText.language = "zh-CN"
+            XCTAssertNotEqual(english, "health.\(type.rawValue)")
+            XCTAssertNotEqual(HostText.name(type), english, type.rawValue)
+        }
+        XCTAssertEqual(HostText.list(["步数", "睡眠", "体重"]), "步数、睡眠和体重")
+    }
+
     /// The words of the intents too, which the system looks up itself.
     func testBothLanguagesHaveTheSameTexts() throws {
         for table in ["Localizable", "AppShortcuts"] {
