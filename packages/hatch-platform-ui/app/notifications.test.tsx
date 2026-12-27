@@ -1856,6 +1856,20 @@ test('opens an App a notification links to, at its route, past a search', async 
   expect(app.value('label:Search Apps')).toBe('');
 });
 
+test('opens a page of the settings a notification links to', async () => {
+  const server = instance();
+  for (const item of server.items)
+    if (item.id === 'n4') item.url = 'hatch://settings/backends';
+  const app = await openNotifications(server, {
+    host: host(['url.open'], { 'hatch.host.url.open': { opened: true } }),
+  });
+  await app.press('text:Open link');
+  await app.waitUntil(() => server.rpc('ListAppBackends').length > 0);
+  expect(
+    app.host.calls().some((call) => call.name === 'hatch.host.url.open'),
+  ).toBe(false);
+});
+
 test('shows the notification of a push the user opened, first thing or later', async () => {
   const server = instance();
   const app = await open('./main.tsx', {

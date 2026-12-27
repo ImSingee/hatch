@@ -1,4 +1,4 @@
-import { Text, View, signal } from 'nsh';
+import { Text, View, computed, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import { Menu as BaseMenu, MenuItem, MenuSeparator, Submenu } from 'nsh/base';
 import { Each, If } from '../core/control';
@@ -19,8 +19,14 @@ import { IconChevronDown, IconDots } from '../icons/icons.gen';
 import { SearchedEntries } from './SearchedEntries';
 import type { MenuSearch } from './SearchedEntries';
 import { TooltipBubble } from './Tooltip';
-import { BackContent, EntryContent, spoken, spokenBack } from './menu-entry';
-import type { MenuEntry, SubmenuOf } from './menu-entry';
+import {
+  BackContent,
+  EntryContent,
+  kindOf,
+  spoken,
+  spokenBack,
+} from './menu-entry';
+import type { ActionOf, MenuEntry, SubmenuOf } from './menu-entry';
 
 export type { MenuEntry } from './menu-entry';
 export type { MenuSearch } from './SearchedEntries';
@@ -169,43 +175,55 @@ export function MenuEntries(props: {
   items: readonly MenuEntry[];
 }): JSX.Element {
   return (
-    <Each of={props.items}>
+    // By position: an App that makes its entries anew, as for each answer of
+    // a poll, keeps the item the keyboard is on.
+    <Each of={props.items} key="index">
       {(entry) => {
-        const item = entry();
-        if (item === 'separator') {
-          return <MenuSeparator class="mx-1 my-1 h-px bg-hairline" />;
-        }
-        if ('items' in item) return <SubmenuEntry entry={item} />;
+        const kind = computed(() => kindOf(entry()));
         return (
-          <MenuItem
-            onSelect={item.onSelect}
-            disabled={item.disabled}
-            checked={item.checked ?? null}
-            accessibilityLabel={spoken(item)}
-            class={POPUP_ITEM}
-          >
-            <EntryContent entry={item} />
-          </MenuItem>
+          <>
+            {kind() === 'separator' ? (
+              <MenuSeparator class="mx-1 my-1 h-px bg-hairline" />
+            ) : kind() === 'menu' ? (
+              <SubmenuEntry entry={entry() as SubmenuOf} />
+            ) : (
+              <ActionEntry entry={entry() as ActionOf} />
+            )}
+          </>
         );
       }}
     </Each>
   );
 }
 
+/** An entry that does something. */
+function ActionEntry(props: { entry: ActionOf }): JSX.Element {
+  return (
+    <MenuItem
+      onSelect={() => props.entry.onSelect()}
+      disabled={props.entry.disabled}
+      checked={props.entry.checked ?? null}
+      accessibilityLabel={spoken(props.entry)}
+      class={POPUP_ITEM}
+    >
+      <EntryContent entry={props.entry} />
+    </MenuItem>
+  );
+}
+
 /** An entry that opens a menu of its own. */
 function SubmenuEntry(props: { entry: SubmenuOf }): JSX.Element {
-  const { entry } = props;
   return (
     <Submenu
       offset={2}
-      disabled={entry.disabled}
+      disabled={props.entry.disabled}
       trigger={
         <MenuItem
-          disabled={entry.disabled}
-          accessibilityLabel={spoken(entry)}
+          disabled={props.entry.disabled}
+          accessibilityLabel={spoken(props.entry)}
           class={POPUP_ITEM}
         >
-          <EntryContent entry={entry} />
+          <EntryContent entry={props.entry} />
         </MenuItem>
       }
       // A phone's sheet: the way back to the entries around it.
@@ -213,13 +231,13 @@ function SubmenuEntry(props: { entry: SubmenuOf }): JSX.Element {
         <View
           class={POPUP_ITEM}
           accessible
-          accessibilityLabel={spokenBack(entry.label)}
+          accessibilityLabel={spokenBack(props.entry.label)}
         >
-          <BackContent label={entry.label} />
+          <BackContent label={props.entry.label} />
         </View>
       }
     >
-      <MenuEntries items={entry.items} />
+      <MenuEntries items={props.entry.items} />
     </Submenu>
   );
 }

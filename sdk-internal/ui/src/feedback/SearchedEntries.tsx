@@ -16,7 +16,13 @@ import { Each, If } from '../core/control';
 import { mobileLook, touch } from '../core/env';
 import { POPUP_ITEM } from '../core/styles';
 import { SEARCH_FIELD } from '../input/Field';
-import { BackContent, EntryContent, spoken, spokenBack } from './menu-entry';
+import {
+  BackContent,
+  EntryContent,
+  kindOf,
+  spoken,
+  spokenBack,
+} from './menu-entry';
 import type { MenuEntry } from './menu-entry';
 
 /** The search field of a `Menu` with many entries. */
@@ -89,11 +95,12 @@ export function SearchedEntries(props: {
         typeof entry === 'object' && !('disabled' in entry && entry.disabled),
     ),
   );
-  /** The entry Return takes: none until the arrows or the pointer name one. */
-  const chosen = signal<object | null>(null);
+  /** The place of the entry Return takes: none until the arrows or the
+   * pointer name one. A place, as an App may make its entries anew. */
+  const chosen = signal<number | null>(null);
   const active = computed(() => {
-    const entry = chosen();
-    return entry && choices().includes(entry) ? entry : null;
+    const place = chosen();
+    return place === null ? null : (choices()[place] ?? null);
   });
   const activeRow = signal<ViewRef | null>(null);
   /** The arrows moved it last: the list scrolls to it, not to one that the
@@ -105,7 +112,8 @@ export function SearchedEntries(props: {
 
   const goTo = (entry: object | null, key: boolean) => {
     byKey.set(key);
-    chosen.set(entry);
+    const place = entry ? untracked(choices).indexOf(entry) : -1;
+    chosen.set(place < 0 ? null : place);
   };
   const move = (by: number) => {
     const all = untracked(choices);
@@ -181,31 +189,44 @@ export function SearchedEntries(props: {
     );
   });
 
-  const row = (entry: Choice | typeof BACK, content: () => JSX.Element) => (
+  const row = (
+    of: () => Choice | typeof BACK,
+    label: () => string,
+    content: () => JSX.Element,
+  ) => (
     <EntryRow
-      label={'back' in entry ? spokenBack(inside() ?? '') : spoken(entry)}
-      checked={'checked' in entry ? entry.checked : undefined}
-      disabled={'disabled' in entry ? entry.disabled : undefined}
-      active={active() === entry}
+      label={label()}
+      checked={checkedOf(of())}
+      disabled={disabledOf(of())}
+      active={active() === of()}
       follows={() => untracked(byKey)}
-      onPointed={() => goTo(entry, false)}
+      onPointed={() => goTo(untracked(of), false)}
       onLeft={() => {
         if (!untracked(byKey)) goTo(null, false);
       }}
       onActiveRow={(ref) => activeRow.set(ref)}
-      onPress={() => choose(entry, false)}
+      onPress={() => choose(untracked(of), false)}
     >
       {content()}
     </EntryRow>
   );
   const rows = (entries: () => readonly MenuEntry[]) => (
-    <Each of={entries()}>
+    <Each of={entries()} key="index">
       {(entry) => {
-        const item = entry();
-        return item === 'separator' ? (
-          <View class="mx-1 my-1 h-px bg-hairline" />
-        ) : (
-          row(item, () => <EntryContent entry={item} />)
+        const line = computed(() => kindOf(entry()) === 'separator');
+        const choice = () => entry() as Choice;
+        return (
+          <>
+            {line() ? (
+              <View class="mx-1 my-1 h-px bg-hairline" />
+            ) : (
+              row(
+                choice,
+                () => spoken(choice()),
+                () => <EntryContent entry={choice()} />,
+              )
+            )}
+          </>
         );
       }}
     </Each>
@@ -244,7 +265,13 @@ export function SearchedEntries(props: {
         keyboardShouldPersistTaps="handled"
       >
         <If when={parent() && inside()}>
-          {(name) => row(BACK, () => <BackContent label={name()} />)}
+          {(name) =>
+            row(
+              () => BACK,
+              () => spokenBack(name()),
+              () => <BackContent label={name()} />,
+            )
+          }
         </If>
         {rows(items)}
       </Scroll>
@@ -252,6 +279,12 @@ export function SearchedEntries(props: {
     </>
   );
 }
+
+const checkedOf = (entry: object) =>
+  'checked' in entry ? (entry.checked as boolean | undefined) : undefined;
+
+const disabledOf = (entry: object) =>
+  'disabled' in entry ? (entry.disabled as boolean | undefined) : undefined;
 
 const nameOf = (entry: MenuEntry) =>
   typeof entry === 'object' ? entry.label : null;

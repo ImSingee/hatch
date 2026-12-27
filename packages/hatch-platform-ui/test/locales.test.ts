@@ -22,7 +22,9 @@ const SAME_EVERYWHERE = new Set([
   'notifications.destination.agent',
   'notifications.destination.app',
   'notifications.fact.id',
+  'me.tailscale',
   'notifications.httpStatus',
+  'runner.title',
 ]);
 
 type Tree = { [key: string]: string | Tree };

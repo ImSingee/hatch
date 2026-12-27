@@ -149,3 +149,13 @@ for (const platform of ['macos', 'ios'] as const) {
     await app.waitUntil(() => said() === 'chose:By age');
   });
 }
+
+test('entries made anew leave the keyboard where it is', async () => {
+  const app = await open('./search.tsx', { platform: 'macos', clock: {} });
+  await app.press('label:Beds');
+  await app.keyboard.press('down');
+  await app.keyboard.press('down');
+  await app.clock?.runFor(1000);
+  await app.keyboard.press('enter');
+  await app.waitFor('text:chose:Bed 2');
+});

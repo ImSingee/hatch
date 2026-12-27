@@ -300,7 +300,7 @@ test('renames and deletes a chat from its menu, keeping the open chat', async ()
   await app.waitFor('text:Chat 3');
   await app.press('text:Chat 3');
   await app.waitFor('text:Ask the Agent');
-  await app.rightClick('label:Chat 1');
+  await app.rightClick('label:/^Chat 1,/');
   await app.press('label:Rename');
   await app.waitFor('text:Rename chat');
   await app.clear('label:Title');
@@ -312,7 +312,7 @@ test('renames and deletes a chat from its menu, keeping the open chat', async ()
   expect(app.shows('text:Ask the Agent')).toBe(true);
   // The first row menu has finished closing.
   await app.waitUntil(() => !app.shows('text:Rename'));
-  await app.rightClick('label:Chat 2');
+  await app.rightClick('label:/^Chat 2,/');
   await app.press('label:Delete');
   await app.waitFor('text:Delete “Chat 2”?');
   // The row menu closes as the confirmation opens.
@@ -347,7 +347,7 @@ test('says so when the instance cannot delete chats yet', async () => {
     host: host(),
   });
   await app.waitFor('text:Chat 2');
-  await app.rightClick('label:Chat 2');
+  await app.rightClick('label:/^Chat 2,/');
   await app.press('label:Delete');
   await app.waitFor('text:Delete “Chat 2”?');
   await app.waitUntil(() => !app.shows('text:Rename'));
@@ -371,7 +371,7 @@ test('keeps a renamed chat read, unless a reply came in meanwhile', async () => 
   });
   await app.waitFor('text:Chat 2');
   const rename = async (from: string, to: string) => {
-    await app.rightClick(`label:${from}`);
+    await app.rightClick(`label:/^${from},/`);
     await app.press('label:Rename');
     await app.waitFor('text:Rename chat');
     await app.clear('label:Title');

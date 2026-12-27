@@ -7,6 +7,9 @@ const BEDS = Array.from({ length: 30 }, (_, index) => `Bed ${index + 1}`);
 function App() {
   const query = signal('');
   const chosen = signal('');
+  /** Makes the entries anew, as the answers of a poll do. */
+  const polled = signal(0);
+  setInterval(() => polled.set(polled() + 1), 200);
   return (
     <Page title="Beds">
       <Row>
@@ -30,11 +33,13 @@ function App() {
                     })),
                   },
                 ]),
-            ...BEDS.filter((bed) => bed.includes(query())).map((bed) => ({
-              label: bed,
-              disabled: bed === 'Bed 1',
-              onSelect: () => chosen.set(bed),
-            })),
+            ...BEDS.filter((bed) => polled() >= 0 && bed.includes(query())).map(
+              (bed) => ({
+                label: bed,
+                disabled: bed === 'Bed 1',
+                onSelect: () => chosen.set(bed),
+              }),
+            ),
           ]}
           footer={[
             'separator',

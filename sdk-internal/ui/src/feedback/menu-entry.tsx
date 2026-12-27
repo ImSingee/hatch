@@ -42,6 +42,15 @@ export type MenuEntry =
 /** An entry with entries of its own. */
 export type SubmenuOf = Extract<MenuEntry, { items: readonly MenuEntry[] }>;
 
+/** An entry that does something. */
+export type ActionOf = Exclude<MenuEntry, SubmenuOf | 'separator'>;
+
+/** Which of these an entry is. */
+export function kindOf(entry: MenuEntry): 'separator' | 'menu' | 'action' {
+  if (entry === 'separator') return entry;
+  return 'items' in entry ? 'menu' : 'action';
+}
+
 /** An entry's name for screen readers: its label, and its note. */
 export const spoken = (entry: { label: string; note?: string }) =>
   entry.note ? `${entry.label}, ${entry.note}` : entry.label;
@@ -59,47 +68,41 @@ export const spokenBack = (entry: string) => `${label('back')}, ${entry}`;
 
 /** What an entry's row holds: icon, label, note and mark. */
 export function EntryContent(props: {
-  entry: Exclude<MenuEntry, 'separator'>;
+  entry: ActionOf | SubmenuOf;
 }): JSX.Element {
-  const item = props.entry;
-  if ('items' in item)
-    return (
-      <>
-        {item.icon ? (
-          <Glyph icon={item.icon} size="md" color="muted-foreground" />
-        ) : null}
-        <Text class={`flex-1 ${POPUP_ITEM_TEXT} text-popover-foreground`}>
-          {item.label}
-        </Text>
-        <Note text={item.note} />
-        <Glyph icon={IconChevronRight} size="md" color="muted-foreground" />
-      </>
-    );
+  const opens = () => 'items' in props.entry;
+  const action = () =>
+    'items' in props.entry ? undefined : (props.entry as ActionOf);
+  const red = () => action()?.destructive === true;
+  // iOS puts a menu item's icon at its end.
+  const iconLast = () => look === 'ios' && !opens();
   return (
     <>
-      {/* iOS puts a menu item's icon at its end. */}
-      {item.icon && look !== 'ios' ? (
+      {props.entry.icon && !iconLast() ? (
         <Glyph
-          icon={item.icon}
+          icon={props.entry.icon}
           size="md"
-          color={item.destructive ? 'danger-strong' : 'muted-foreground'}
+          color={red() ? 'danger-strong' : 'muted-foreground'}
         />
       ) : null}
       <Text
-        class={`flex-1 ${POPUP_ITEM_TEXT} ${item.destructive ? 'text-danger-strong' : 'text-popover-foreground'}`}
+        class={`flex-1 ${POPUP_ITEM_TEXT} ${red() ? 'text-danger-strong' : 'text-popover-foreground'}`}
       >
-        {item.label}
+        {props.entry.label}
       </Text>
-      <Note text={item.note} />
-      {item.icon && look === 'ios' ? (
+      <Note text={props.entry.note} />
+      {props.entry.icon && iconLast() ? (
         <Glyph
-          icon={item.icon}
+          icon={props.entry.icon}
           size="lg"
-          color={item.destructive ? 'danger-strong' : 'foreground'}
+          color={red() ? 'danger-strong' : 'foreground'}
         />
       ) : null}
-      {item.checked ? (
+      {action()?.checked ? (
         <Glyph icon={IconCheck} size="md" color="primary-strong" />
+      ) : null}
+      {opens() ? (
+        <Glyph icon={IconChevronRight} size="md" color="muted-foreground" />
       ) : null}
     </>
   );

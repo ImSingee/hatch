@@ -19,9 +19,9 @@ fits wins:
    to the same address without the parameter. When another site leads there,
    the parameter goes as well but nothing is kept. An address a page asks for
    as a picture, a frame or data is no page the user opened: it has no effect.
-3. A page the platform UI has no screen for (Settings, an App's Manage) is
-   React's. `nshShows` in `src/web-ui.ts` says which, through the platform
-   UI's own `pagePlace`: there is no second list.
+3. A page the platform UI has no screen for (most of Settings, an App's
+   Manage) is React's. `nshShows` in `src/web-ui.ts` says which, through the
+   platform UI's own `hasScreen`: there is no second list.
 4. The browser's choice.
 5. `HATCH_WEB_UI`: `react` or `nsh`, read when the server starts. Unset or
    empty is `react`; another value stops the start.
@@ -40,7 +40,10 @@ neither has a setting, a database field or a CLI command.
   address of what is on screen: a dashboard, a chat, an App with its own route
   (`/app/<slug>#<route>`), a section (`app/screens/page-address.ts`). Another
   screen adds an entry to the history; an App's own steps already have theirs
-  in the tab's history, and an App that is renamed keeps its entry. Two
+  in the tab's history, and an App that is renamed keeps its entry. A page
+  whose screen is loaded when it is shown says its address where it is
+  pushed, not in that screen (`Me.tsx`): said later, it adds a second entry
+  and Forward leads nowhere. Two
   limits: `/` always shows the Desk, whatever the homepage setting says, and
   Forward does not lead again to a page that was opened from a menu.
 - **Only the section on screen is made**, so a page opened at a chat starts no

@@ -33,6 +33,13 @@ import type {
   ThemeChoice,
   ThemeSettings,
 } from './account';
+import {
+  readBackend,
+  readBackends,
+  readBuilderOverview,
+  readRunnerStatus,
+} from './status';
+import type { AppBackend, BuilderOverview, RunnerStatus } from './status';
 import { readAppDetail, readAppList } from './apps';
 import {
   readAvailableWidgets,
@@ -699,6 +706,85 @@ export class Instance {
   async serverBuild(signal?: AbortSignal): Promise<ServerBuild> {
     return readServerBuild(
       await this.rpc('ServerService', 'GetServerInfo', {}, signal),
+    );
+  }
+
+  /** The backend of every deployed App that has one, by App id. */
+  async backends(signal?: AbortSignal): Promise<AppBackend[]> {
+    const all: AppBackend[] = [];
+    let cursor: string | null = null;
+    do {
+      const page = readBackends(
+        await this.rpc(
+          'AppService',
+          'ListAppBackends',
+          { limit: 100, ...(cursor ? { cursor } : {}) },
+          signal,
+        ),
+      );
+      all.push(...page.items);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return all;
+  }
+
+  async startBackend(appId: string, signal?: AbortSignal): Promise<AppBackend> {
+    return readBackend(
+      await this.rpc('AppService', 'StartAppBackend', { id: appId }, signal),
+    );
+  }
+
+  /** Stops it once its requests are done; `force` ends those too. */
+  async stopBackend(
+    appId: string,
+    force: boolean,
+    signal?: AbortSignal,
+  ): Promise<AppBackend> {
+    return readBackend(
+      await this.rpc(
+        'AppService',
+        'StopAppBackend',
+        { id: appId, force },
+        signal,
+      ),
+    );
+  }
+
+  async restartBackend(
+    appId: string,
+    signal?: AbortSignal,
+  ): Promise<AppBackend> {
+    return readBackend(
+      await this.rpc('AppService', 'RestartAppBackend', { id: appId }, signal),
+    );
+  }
+
+  /** The Builders, and the oldest deployments that have not finished. */
+  async builderOverview(signal?: AbortSignal): Promise<BuilderOverview> {
+    const [info, queue] = await Promise.all([
+      this.rpc('ServerService', 'GetServerInfo', {}, signal),
+      this.rpc('AppService', 'ListDeploymentQueue', { limit: 100 }, signal),
+    ]);
+    return readBuilderOverview(info, queue);
+  }
+
+  async cancelDeployment(
+    appId: string,
+    deploymentId: string,
+    signal?: AbortSignal,
+  ): Promise<void> {
+    await this.rpc(
+      'AppService',
+      'CancelAppDeployment',
+      { id: appId, deploymentId },
+      signal,
+    );
+  }
+
+  /** The Agent Runners and the runs they carry. */
+  async runnerStatus(signal?: AbortSignal): Promise<RunnerStatus> {
+    return readRunnerStatus(
+      await this.rpc('ServerService', 'GetAgentRunnerStatus', {}, signal),
     );
   }
 
