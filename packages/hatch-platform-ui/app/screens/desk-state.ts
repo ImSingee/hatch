@@ -24,9 +24,42 @@ import { createWidgets } from './widgets-state';
 
 export type DeskState = ReturnType<typeof createDesk>;
 
+/** A change of the dashboards under way, as the list shows it. */
+type Edit = (list: DashboardSummary[]) => DashboardSummary[];
+
+/** The list with `id` just before or after `other`; as it is without both. */
+function placed(
+  list: DashboardSummary[],
+  id: string,
+  side: 'before' | 'after',
+  other: string,
+): DashboardSummary[] {
+  const moved = list.find((entry) => entry.id === id);
+  const rest = list.filter((entry) => entry.id !== id);
+  const at = rest.findIndex((entry) => entry.id === other);
+  if (!moved || at < 0) return list;
+  const to = side === 'before' ? at : at + 1;
+  return [...rest.slice(0, to), moved, ...rest.slice(to)];
+}
+
 export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   const { instance } = ctx;
-  const dashboards = signal<DashboardSummary[]>([]);
+  /** The dashboards as the instance last said, and the changes made here
+   * that it has not answered yet, in order. A refused one just drops out. */
+  const lists = signal<{
+    confirmed: DashboardSummary[];
+    edits: readonly Edit[];
+  }>({ confirmed: [], edits: [] });
+  /** The dashboards as they show, with those changes made. */
+  const dashboards = (): DashboardSummary[] => {
+    const { confirmed, edits } = lists();
+    return edits.reduce((list, edit) => edit(list), confirmed);
+  };
+  /** Puts in what the instance said. */
+  const confirm = (edit: Edit) => {
+    const { confirmed, edits } = untracked(lists);
+    lists.set({ confirmed: edit(confirmed), edits });
+  };
   const loading = signal(true);
   const loadFailed = signal<unknown>(null);
   /** The dashboard the user picked; `null` for the first pinned one. */
@@ -56,16 +89,15 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
   /** The last change, over or not: the next one waits for it, so the
    * instance takes them in the order they were made. */
   let changing: Promise<unknown> = Promise.resolve();
-  /** The changes not over yet. */
-  let pending = 0;
 
   const readList = oneAtATime(() => {
     const before = changes;
     return instance
       .listDashboards()
       .then((list) => {
-        if (disposed || before !== changes || pending > 0) return;
-        dashboards.set(list);
+        if (disposed || before !== changes) return;
+        if (untracked(lists).edits.length > 0) return;
+        confirm(() => list);
         loadFailed.set(null);
       })
       .catch((error) => {
@@ -74,38 +106,48 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
       .finally(() => loading.set(false));
   });
 
-  /** Makes a change of the dashboards: `shown` is the list as it will be,
-   * shown at once; `run` asks the instance; `answered` puts in what it
-   * answered. A failed one is taken back. */
+  /** Makes a change of the dashboards. `run` asks the instance, with the list
+   * as it said it is by then; `shown` makes the change on the list until the
+   * answer, and `answered` puts the answer in (else `shown` stays). */
   const change = <T>(
-    run: () => Promise<T>,
-    edit: {
-      shown?: (list: DashboardSummary[]) => DashboardSummary[];
+    run: (confirmed: DashboardSummary[]) => Promise<T>,
+    {
+      shown = (list) => list,
+      answered = shown,
+    }: {
+      shown?: Edit;
       answered?: (list: DashboardSummary[], value: T) => DashboardSummary[];
     },
   ): Promise<T> => {
-    const before = untracked(dashboards);
+    // An edit of its own, to be told from another of the same kind.
+    const edit: Edit = (list) => shown(list);
+    const { confirmed, edits } = untracked(lists);
     changes += 1;
-    pending += 1;
-    if (edit.shown) dashboards.set(edit.shown(before));
-    const work = changing.then(run).then(
-      (value) => {
-        if (!disposed && edit.answered)
-          dashboards.set(edit.answered(untracked(dashboards), value));
-        return value;
-      },
-      (error) => {
-        // With another change on show too, the read below sorts it out.
-        if (!disposed && edit.shown && pending === 1) dashboards.set(before);
-        throw error;
-      },
-    );
-    const over = () => {
+    lists.set({ confirmed, edits: [...edits, edit] });
+    const over = (said: Edit) => {
+      const now = untracked(lists);
       changes += 1;
-      pending -= 1;
-      if (!disposed) void readList();
+      if (disposed) return;
+      // At once: a change is never on show twice, or not at all.
+      lists.set({
+        confirmed: said(now.confirmed),
+        edits: now.edits.filter((entry) => entry !== edit),
+      });
+      void readList();
     };
-    changing = work.then(over, over);
+    const work = changing
+      .then(() => run(untracked(lists).confirmed))
+      .then(
+        (value) => {
+          over((list) => answered(list, value));
+          return value;
+        },
+        (error) => {
+          over((list) => list);
+          throw error;
+        },
+      );
+    changing = work.catch(() => undefined);
     return work;
   };
 
@@ -143,9 +185,8 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
       // A change made here meanwhile is newer than this answer.
       if (before !== changes) return;
       const summary = answer.detail.dashboard;
-      const list = untracked(dashboards);
       if (
-        list.some(
+        untracked(lists).confirmed.some(
           (entry) =>
             entry.id === summary.id &&
             (entry.name !== summary.name ||
@@ -154,7 +195,7 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
               entry.autoRefreshSeconds !== summary.autoRefreshSeconds),
         )
       )
-        dashboards.set(
+        confirm((list) =>
           list.map((entry) =>
             entry.id === summary.id ? { ...entry, ...summary } : entry,
           ),
@@ -303,14 +344,20 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
 
     /** Moves a dashboard one place up (-1) or down (1). */
     move(id: string, by: -1 | 1): Promise<void> {
-      const list = [...untracked(dashboards)];
-      const from = list.findIndex((entry) => entry.id === id);
-      const to = from + by;
-      if (from < 0 || to < 0 || to >= list.length) return Promise.resolve();
-      [list[from], list[to]] = [list[to], list[from]];
+      const list = untracked(dashboards);
+      const other = list[list.findIndex((entry) => entry.id === id) + by];
+      if (!other) return Promise.resolve();
+      // Past the one the user saw there: nowhere, if that one is gone by
+      // the time the instance is asked.
+      const shown: Edit = (now) =>
+        placed(now, id, by < 0 ? 'before' : 'after', other.id);
       return change(
-        () => instance.reorderDashboards(list.map((entry) => entry.id)),
-        { shown: () => list },
+        async (confirmed) => {
+          const order = shown(confirmed);
+          if (order !== confirmed)
+            await instance.reorderDashboards(order.map((entry) => entry.id));
+        },
+        { shown },
       );
     },
 
@@ -326,8 +373,8 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
       if (!shown) return;
       const saved = await instance.setDashboardRefresh(shown.id, seconds);
       if (disposed) return;
-      dashboards.set(
-        untracked(dashboards).map((entry) =>
+      confirm((list) =>
+        list.map((entry) =>
           entry.id === saved.id
             ? { ...entry, autoRefreshSeconds: saved.autoRefreshSeconds }
             : entry,
