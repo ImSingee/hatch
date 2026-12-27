@@ -60,6 +60,8 @@ export type AppActions = {
    * host can. */
   showAgain: (app: AppSummary, route?: string) => void;
   inBrowser: (app: Pick<AppSummary, 'slug'>) => void;
+  /** Shows a page about the App: its details, or its tasks. */
+  about: (app: Pick<AppSummary, 'slug'>, page: 'manage' | 'tasks') => void;
 };
 
 /** What the screens do with an App, on `state`: Apps, and the App beside
@@ -67,6 +69,12 @@ export type AppActions = {
 export function appActions(
   ctx: Pick<Ctx, 'host' | 'instance'>,
   state: AppsState,
+  /** Shows a page of the instance; default in the browser. */
+  goTo: (path: string) => void = (path) => {
+    ctx.host
+      .openUrl(ctx.instance.origin + path)
+      .catch((error) => Toast.error(t('apps.openFailed'), errorText(error)));
+  },
 ): AppActions {
   const close = (app: AppSummary, byUser?: boolean) =>
     state.close(app, byUser).then(
@@ -114,6 +122,7 @@ export function appActions(
         .openUrl(appPageUrl(ctx.instance.origin, app))
         .catch((error) => Toast.error(t('apps.openFailed'), errorText(error)));
     },
+    about: (app, page) => goTo(`/app/${encodeURIComponent(app.slug)}/${page}`),
   };
 }
 

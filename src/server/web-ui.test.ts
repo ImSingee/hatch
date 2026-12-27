@@ -104,6 +104,7 @@ describe('which web UI answers a page', () => {
     '/settings/agent-runner',
     '/settings/about',
     '/settings/account',
+    '/settings/appearance',
   ])('%s: the browser’s choice, else the instance’s', async (address) => {
     expect(await shown(address)).toBe('as before');
     expect(await shown(address, chose('nsh'))).toBe(NSH);
@@ -114,7 +115,6 @@ describe('which web UI answers a page', () => {
   });
 
   it.each([
-    '/settings/appearance',
     '/settings/users',
     '/app/notes/manage',
     '/app/notes/tasks',

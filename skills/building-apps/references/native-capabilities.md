@@ -50,16 +50,17 @@ app: {
 - Hatch's native iOS app offers `background-task`, `health`, `media` and
   `device-http`; on iOS 17 and later also `widget` and `live-activity`, from
   iOS 17.2 `actions`, and on iOS 26 and later `alarm`. Its Android app offers
-  `background-task`, `media`, `widget`, `live-activity`, `alarm`, `actions` and
-  `fullscreen` ([below](#full-screen)), and Hatch for Mac offers `menu-bar`,
-  `media`, `fullscreen` and `device-http`, and `actions` only in a build signed
-  with a developer certificate ([Actions](app-actions.md)). No shell offers any
-  other capability yet. Declare one only when the user asks for it, and build the App so it
-  works without it (below).
+  `background-task`, `media`, `widget`, `live-activity`, `alarm`, `actions`,
+  `fullscreen` ([below](#full-screen)) and, on Android 14 and later, `health`.
+  Hatch for Mac offers `menu-bar`, `media`, `fullscreen` and `device-http`, and
+  `actions` only in a build signed with a developer certificate
+  ([Actions](app-actions.md)). No shell offers any other capability yet. Declare
+  one only when the user asks for it, and build the App so it works without it
+  (below).
 - `widget`, `live-activity` and `menu-bar` are used from the backend:
   [Home-screen widgets, Live Activities and the menu bar](glance.md).
 - `alarm` rings on the phone with the App closed: [Alarms](alarms.md).
-- `health` reads and adds what the phone's Health app keeps:
+- `health` reads and adds what the phone's Health app or Health Connect keeps:
   [Health data](health.md).
 - `device-http` lets other devices on the user's network ask the App
   directly: [A server on the device](device-server.md). Add `access: ['open']`

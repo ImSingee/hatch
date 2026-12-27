@@ -18,6 +18,7 @@ import {
   readAppTheme,
   readLanguage,
   readMessageMode,
+  readSavedTheme,
   readServerBuild,
   readThemePage,
   readThemeSettings,
@@ -32,7 +33,10 @@ import type {
   ServerBuild,
   ThemeChoice,
   ThemeSettings,
+  ThemedApp,
 } from './account';
+import { readThemeProblems } from './theme-document';
+import type { ThemeDocument, ThemeProblem } from './theme-document';
 import {
   readBackend,
   readBackends,
@@ -682,6 +686,11 @@ export class Instance {
     await this.rpc('PinService', 'UnpinApp', { pinId }, signal);
   }
 
+  /** Removes every pin of the App (`UnpinApp` `app`). */
+  async unpinApp(appId: string, signal?: AbortSignal): Promise<void> {
+    await this.rpc('PinService', 'UnpinApp', { app: appId }, signal);
+  }
+
   /** A one-use ticket that signs a web view in to the instance as this
    * session (`AuthService.CreateHandoff`): the ticket is POSTed, never put
    * in an address. */
@@ -1092,6 +1101,39 @@ export class Instance {
     );
   }
 
+  /** What is wrong with a theme; none when it can be saved.
+   * `withCurrentAccent`: with the user's accent over it too, as the instance
+   * checks the theme they use. */
+  async checkTheme(
+    document: ThemeDocument,
+    withCurrentAccent: boolean,
+  ): Promise<ThemeProblem[]> {
+    return readThemeProblems(
+      await this.rpc('ThemeService', 'ValidateTheme', {
+        document,
+        withCurrentAccent,
+      }),
+    );
+  }
+
+  /** Adds a theme to the library everyone shares; the user's stays. */
+  async createTheme(document: ThemeDocument): Promise<ThemeChoice> {
+    return readSavedTheme(
+      await this.rpc('ThemeService', 'CreateTheme', { document }),
+    );
+  }
+
+  /** Replaces a custom theme, for everyone who uses it. */
+  async updateTheme(id: string, document: ThemeDocument): Promise<ThemeChoice> {
+    return readSavedTheme(
+      await this.rpc('ThemeService', 'UpdateTheme', { id, document }),
+    );
+  }
+
+  async deleteTheme(id: string): Promise<void> {
+    await this.rpc('ThemeService', 'DeleteTheme', { id });
+  }
+
   /** What the user gave one App. */
   async appTheme(
     appId: string,
@@ -1132,8 +1174,8 @@ export class Instance {
 
   /** The Apps the user gave a theme or an accent; none on an instance older
    * than those. */
-  async themedApps(signal?: AbortSignal): Promise<string[]> {
-    const all: string[] = [];
+  async themedApps(signal?: AbortSignal): Promise<ThemedApp[]> {
+    const all: ThemedApp[] = [];
     let cursor: string | null = null;
     do {
       const answer = readThemedApps(
@@ -1147,7 +1189,7 @@ export class Instance {
           throw error;
         }),
       );
-      all.push(...answer.appIds);
+      all.push(...answer.apps);
       cursor = answer.nextCursor === cursor ? null : answer.nextCursor;
     } while (cursor);
     return all;

@@ -779,9 +779,11 @@ describe('the Apps screen and its host', () => {
     list = [{ ...SEEDS, status: 'archived' }];
     await state.refresh();
     const listed = () =>
-      shownApps(state.apps(), '', 'en', state.held(), state.departed()).map(
-        (app) => app.id,
-      );
+      shownApps(state.apps(), {
+        locale: 'en',
+        held: state.held(),
+        gone: state.departed(),
+      }).map((app) => app.id);
     expect(listed()).toEqual(['a1']);
 
     const close = held<void>();

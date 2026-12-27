@@ -322,14 +322,14 @@ describe('Apps the screen lists and opens', () => {
 
   it('lists live and undeployed Apps by name, without archived ones', () => {
     expect(list.map((app) => app.id)).toEqual(['a2', 'a1', 'a3', 'a5']);
-    expect(shownApps(list, '', 'en').map((app) => app.id)).toEqual([
+    expect(shownApps(list, { locale: 'en' }).map((app) => app.id)).toEqual([
       'a1',
       'a5',
       'a2',
     ]);
-    expect(shownApps(list, ' SEED ', 'en').map((app) => app.id)).toEqual([
-      'a2',
-    ]);
+    expect(
+      shownApps(list, { query: ' SEED ', locale: 'en' }).map((app) => app.id),
+    ).toEqual(['a2']);
     // An icon elsewhere than the instance's icon route is not read.
     expect(list.find((app) => app.id === 'a5')?.iconPath).toBeNull();
     expect(readAppList({})).toEqual([]);
@@ -342,17 +342,14 @@ describe('Apps the screen lists and opens', () => {
     const rest = list.filter((app) => app.id !== 'a2');
     const gone = goneApps(rest, list, [], held);
     expect(gone).toEqual([seedSwap]);
-    expect(shownApps(rest, '', 'en', held, gone).map((app) => app.id)).toEqual([
-      'a1',
-      'a5',
-      'a3',
-      'a2',
-    ]);
+    expect(
+      shownApps(rest, { locale: 'en', held, gone }).map((app) => app.id),
+    ).toEqual(['a1', 'a5', 'a3', 'a2']);
     // Read again, it is still gone and still runs; once closed it leaves.
     expect(goneApps(rest, rest, gone, held)).toEqual([seedSwap]);
     expect(goneApps(rest, rest, gone, new Set(['a3']))).toEqual([]);
     expect(
-      shownApps(rest, '', 'en', new Set(), gone).map((app) => app.id),
+      shownApps(rest, { locale: 'en', gone }).map((app) => app.id),
     ).toEqual(['a1', 'a5']);
     // Listed again, the list's own entry is the one shown.
     expect(goneApps(list, rest, gone, held)).toEqual([]);
