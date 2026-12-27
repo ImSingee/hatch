@@ -303,7 +303,13 @@ function Signed(props: {
         section.set('apps');
         return;
       case 'agent':
-        chatOpening.set({ chatId: target.chatId ?? null, at });
+        chatOpening.set({
+          chatId: target.chatId ?? null,
+          ...(target.prompt !== undefined || target.appId !== undefined
+            ? { create: { prompt: target.prompt, appId: target.appId } }
+            : {}),
+          at,
+        });
         section.set('agent');
         return;
       case 'notifications':
@@ -506,6 +512,7 @@ function Signed(props: {
                   <Agent
                     ctx={ctx}
                     Chat={props.screens.Chat}
+                    NewChat={props.screens.NewChat}
                     openApp={openApp}
                     opening={chatOpening}
                     onOpening={() => chatOpening.set(null)}
@@ -528,7 +535,7 @@ function Signed(props: {
                     newApp={() => {
                       chatOpening.set({
                         chatId: null,
-                        create: true,
+                        create: {},
                         at: ++asks.last,
                       });
                       section.set('agent');

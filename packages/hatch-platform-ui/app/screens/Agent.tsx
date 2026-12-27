@@ -44,6 +44,8 @@ import type { ReadState, SessionList } from '../core/sessions';
 import type { SessionSummary } from '../core/types';
 import { createChat, createDraft } from './chat-state';
 import type { ChatDraft, ChatState } from './chat-state';
+import { createNewChat } from './new-chat-state';
+import type { NewChatSeed } from './new-chat-state';
 import type { Screens } from './screens';
 import type { Ctx } from './context';
 import {
@@ -84,17 +86,19 @@ function status(row: Row): ListItemProps['status'] {
   }
 }
 
-/** A chat to show: by its id, or `null` for the list; `create` starts a new
- * one. `at` tells one request from the next. */
+/** A chat to show: by its id, or `null` for the list; `create`: the page a
+ * new one starts on, with these words in its message. `at` tells one request
+ * from the next. */
 export type ChatRequest = {
   chatId: string | null;
-  create?: boolean;
+  create?: NewChatSeed;
   at: number;
 };
 
 export function Agent(props: {
   ctx: Ctx;
   Chat: Screens['Chat'];
+  NewChat: Screens['NewChat'];
   /** Opens an App a chat built. */
   openApp: (target: AppTarget) => void;
   /** A chat to open, from a link or New App: kept until the Agent takes it. */
@@ -122,7 +126,10 @@ export function Agent(props: {
   const renaming = signal<Row | null>(null);
   const title = signal('');
   const saving = signal(false);
-  const creating = signal(false);
+  /** In one column, the page a new chat starts on covers the list. */
+  const starting = signal(false);
+  /** Counts the times the user asked for it. */
+  const asked = signal(0);
   const storageKey = readStateKey(ctx.instance.origin, ctx.user.id);
   /** False while another section (Apps) shows: the Agent stays mounted and
    * refreshes, but nobody sees the open chat. */
@@ -256,6 +263,10 @@ export function Agent(props: {
     markOpenSeen();
     selected.set(id);
     markOpenSeen();
+    if (id === null) return;
+    starting.set(false);
+    // The user takes a chat whose first message did not go from here on.
+    newChat.forget(id);
   };
   /** The user's pick, which wins over a link still looking for its chat. */
   const select = (id: string | null) => {
@@ -296,8 +307,11 @@ export function Agent(props: {
       seeking.set(request.chatId);
       // The Agent's own page, or a chat to start: the list, with no chat
       // open over it. What is typed would go to that one.
-      if (request.chatId === null) show(null);
-      if (request.create) void create();
+      if (request.chatId === null) {
+        show(null);
+        starting.set(false);
+      }
+      if (request.create) create(request.create);
       props.onOpening?.();
     });
   });
@@ -396,6 +410,7 @@ export function Agent(props: {
     }
     if (selected() === row.id) selected.set(null);
     drafts.delete(row.id);
+    newChat.forget(row.id);
     list.set(removeSession(list(), row.id));
     Toast.success(t('agent.deleted'));
     // A read of the list may have been out since before the deletion:
@@ -404,23 +419,29 @@ export function Agent(props: {
     list.set(removeSession(list(), row.id));
   };
 
-  const create = async () => {
-    if (creating()) return;
-    creating.set(true);
-    try {
-      const model = await ctx.models.forNewChat();
-      if (!model) throw new UiError('no_model', 'The instance has no model.');
-      const id = await ctx.instance.createSession(model);
+  /** Outside its page as an open chat's state is, and for the same
+   * reasons; the message goes on being sent when the user leaves it. */
+  const newChat = createNewChat(ctx, {
+    // The page may show because no chat is open.
+    onSending: () => starting.set(true),
+    async onStarted(id, model) {
       await refresh();
       // Listed even when that read failed, so the new chat opens.
       list.set(withCreated(list(), id, model));
+      // Elsewhere by now: the chat waits in the list.
+      if (!untracked(starting) || untracked(selected) !== null) return;
       query.set('');
       select(id);
-    } catch (error) {
-      Toast.error(t('agent.createFailed'), errorText(error));
-    } finally {
-      creating.set(false);
-    }
+    },
+  });
+  /** Shows the page a new chat starts on, with what was typed there before
+   * unless something else is asked for. */
+  const create = (seed: NewChatSeed = {}) => {
+    select(null);
+    starting.set(true);
+    asked.set(untracked(asked) + 1);
+    if (seed.prompt !== undefined || seed.appId !== undefined)
+      void newChat.seed(seed);
   };
 
   /** The open chat's state lives here, beside the layout: `ListDetailPage`
@@ -479,8 +500,7 @@ export function Agent(props: {
           <IconButton
             icon={IconPlus}
             label={t('agent.newChat')}
-            disabled={creating()}
-            onPress={() => void create()}
+            onPress={() => create()}
           />
         }
         items={rows()}
@@ -539,7 +559,7 @@ export function Agent(props: {
                   description: t('agent.emptyDescription'),
                   action: {
                     label: t('agent.newChat'),
-                    onPress: () => void create(),
+                    onPress: () => create(),
                   },
                 }
         }
@@ -578,6 +598,15 @@ export function Agent(props: {
             },
           ],
         })}
+        start={{
+          title: t('agent.newChat'),
+          open: starting(),
+          onClose: () => starting.set(false),
+          render: () => (
+            <props.NewChat ctx={ctx} chat={newChat} asked={asked} />
+          ),
+        }}
+        detailLoading={seeking() !== null}
         detailTitle={nameOf}
         detailScroll={false}
         renderDetail={(row) => (

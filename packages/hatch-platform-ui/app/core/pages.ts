@@ -99,13 +99,7 @@ export function pagePlace(value: string, origin: string): PagePlace {
       if (count === 2 || (count === 3 && word(2) === 'embed')) return 'screen';
       return word(2) === 'manage' || word(2) === 'tasks' ? 'page' : 'refused';
     case 'agent':
-      // A new chat with words or an App in it: only the web's page takes
-      // them from its address.
-      if (count === 1)
-        return url.searchParams.has('prompt') || url.searchParams.has('appId')
-          ? 'page'
-          : 'screen';
-      return screen(count === 2 && ID.test(segments[1]));
+      return screen(count === 1 || (count === 2 && ID.test(segments[1])));
     case 'notifications':
       return screen(
         count === 1 ||
