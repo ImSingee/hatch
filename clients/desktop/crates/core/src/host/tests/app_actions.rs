@@ -389,6 +389,28 @@ fn a_sign_out_takes_the_list_with_it() {
     assert_eq!(it.fails(&stub).0, Failure::SignedOut);
 }
 
+/// What was read for one user is not another's.
+#[test]
+fn a_read_of_the_user_before_changes_nothing() {
+    let stub = instance();
+    let it = one(&stub);
+    let gate = Gate::new();
+    stub.route(ACTIONS, offer(log_water()).gated(&gate));
+    let origin = stub.origin();
+    it.renew();
+    let store = |user_id: &str, token: &str| {
+        let mut state = it.f.host.state();
+        state
+            .store
+            .set_session(&origin, token, user(user_id))
+            .unwrap();
+    };
+    store("u2", "t2");
+    gate.open();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(it.titles().is_empty() && it.files().is_empty());
+}
+
 #[test]
 fn open_app_opens_it_where_it_is_now() {
     let stub = instance();
