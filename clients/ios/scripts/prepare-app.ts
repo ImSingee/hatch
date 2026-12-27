@@ -23,6 +23,7 @@ const CONFIGURATIONS = ['Release', 'Debug'] as const;
 type Configuration = (typeof CONFIGURATIONS)[number];
 const FOLDER = 'build/app';
 const ICON_SIZE = 1024;
+const ENTITLEMENTS = 'Hatch.entitlements';
 const INFO = `${FOLDER}/Info.plist`;
 
 const per = <T>(value: (configuration: Configuration) => T) =>
@@ -31,6 +32,18 @@ const per = <T>(value: (configuration: Configuration) => T) =>
 /** YYYYMMDDhhmm in UTC: each build made later has a higher number. */
 export const buildNumber = (now: Date) =>
   now.toISOString().replace(/\D/g, '').slice(0, 12);
+
+/** Hatch's entitlements without HealthKit, which the App ID of an app that
+ * has no use for it need not have. */
+export function withoutHealth(entitlements: string): string {
+  const out = entitlements.replace(
+    /\s*<key>com\.apple\.developer\.healthkit<\/key>\s*<true\/>/,
+    '',
+  );
+  if (out === entitlements || out.includes('healthkit'))
+    throw new Error(`App/${ENTITLEMENTS} names HealthKit in another way.`);
+  return out;
+}
 
 /** `App/Info.plist` for an App with these capabilities: only one that plays
  * may ask iOS to play on off screen. */
@@ -93,6 +106,12 @@ export function appProject(config: AppConfig, build: string) {
             INFOPLIST_FILE: INFO,
             // The phrases for Siri are fixed as the app is built.
             SWIFT_ACTIVE_COMPILATION_CONDITIONS: '$(inherited) HATCH_ONE_APP',
+            ...(config.native.includes('health')
+              ? {}
+              : {
+                  HATCH_HEALTH: 'NO',
+                  CODE_SIGN_ENTITLEMENTS: `${FOLDER}/${ENTITLEMENTS}`,
+                }),
           },
           configs: per((c) => named(c)),
         },
@@ -170,6 +189,11 @@ function prepare(ios: string, folder: string) {
     path.join(set, 'AppIcon.png'),
   );
   rmSync(flat);
+  if (!config.native.includes('health'))
+    writeFileSync(
+      path.join(out, ENTITLEMENTS),
+      withoutHealth(readFileSync(path.join(ios, 'App', ENTITLEMENTS), 'utf8')),
+    );
   writeFileSync(
     path.join(ios, INFO),
     appInfo(

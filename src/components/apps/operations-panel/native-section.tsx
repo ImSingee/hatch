@@ -41,7 +41,7 @@ const STATE_COLORS: Record<NativeGrantView['state'], string> = {
   undeclared: 'orange',
 };
 
-/** Params as one line: `types: sleep, steps; capture: camera`. */
+/** Params as one line: `read: sleep, steps; write: weight`. */
 function paramText(params: Record<string, string[]>): string {
   return Object.entries(params)
     .map(([name, values]) => `${name}: ${values.join(', ')}`)
