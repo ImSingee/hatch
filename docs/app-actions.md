@@ -6,17 +6,18 @@ when the user holds the Hatch icon. The App declares them in its manifest;
 how is in `skills/building-apps/references/app-actions.md`. This page is the
 contract between the platform, `@hatch/app/native` and the clients.
 
-**No client offers actions yet.** The platform keeps, checks and lists them
-and the SDK runs them; the iOS, Android and macOS clients follow, each on its
-own. Sentences below about a client say what it has to do.
+The iOS client offers them on iOS 17.2 and later ([below](#the-ios-client)).
+**The Android and macOS clients do not yet**, and follow each on its own;
+sentences below about a client say what it has to do.
 
-| Part                                                | What it does                                                          |
-| --------------------------------------------------- | --------------------------------------------------------------------- |
-| `packages/hatch-manifest/src/app-actions.ts`        | What `app.actions` may declare, and its form as lists                 |
-| `src/server/apps/native/actions.ts`                 | Lists what Apps offer now                                             |
-| `AppService/ListAppActions`, `hatch app actions`    | That list for clients, people and Agents                              |
-| `onAppAction`, `ActionError` in `@hatch/app/native` | The App's side                                                        |
-| `mobile/native/fixtures/app-actions`                | Filling inputs and reading answers, as cases every client's core runs |
+| Part                                                   | What it does                                                          |
+| ------------------------------------------------------ | --------------------------------------------------------------------- |
+| `packages/hatch-manifest/src/app-actions.ts`           | What `app.actions` may declare, and its form as lists                 |
+| `src/server/apps/native/actions.ts`                    | Lists what Apps offer now                                             |
+| `AppService/ListAppActions`, `hatch app actions`       | That list for clients, people and Agents                              |
+| `onAppAction`, `ActionError` in `@hatch/app/native`    | The App's side                                                        |
+| `mobile/native/fixtures/app-actions`                   | Filling inputs and reading answers, as cases every client's core runs |
+| `AppActionCenter`, `AppActionIntents` in `clients/ios` | The lists, the runs and the intents of the iOS client                 |
 
 ## The declaration
 
@@ -95,7 +96,9 @@ beyond the grant.
 - An input takes the value of its type's field. No value, or an empty text,
   counts as missing: the `default`, or else a question.
 - A choice that is not one of the options, exactly, is asked for, also where
-  there is a default: a value the user gave is never silently replaced.
+  there is a default: a value the user gave is never silently replaced. iOS
+  takes two ways to write one letter (`é`) as the same; the App gets its option
+  as it declared it.
 - A `date` is RFC 3339 with the time zone it was given in, or the device's.
 - A field the action takes no input for is left out, and the client says so:
   "Log water does not use Text."
@@ -113,12 +116,12 @@ in this form; the client checks it all the same. `answers.json` has the cases.
   returned too much."
 - `ok` other than `true` failed. `error` is `{ code, message? }`:
 
-| `code`            | The user reads                                                                  |
-| ----------------- | ------------------------------------------------------------------------------- |
-| `failed`          | `message`, the text of an `ActionError`; without it "Garden could not do this." |
-| `value_too_large` | "Garden returned too much."                                                     |
-| `unknown_action`  | In an open App: "Reopen Garden to use this action." Else as `failed`            |
-| any other         | "Garden could not do this."                                                     |
+| `code`            | The user reads                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------------------- |
+| `failed`          | `message`, the text of an `ActionError`, cut as `say` is; blank or without it "Garden could not do this." |
+| `value_too_large` | "Garden returned too much."                                                                               |
+| `unknown_action`  | In an open App: "Reopen Garden to use this action." Else as `failed`                                      |
+| any other         | "Garden could not do this."                                                                               |
 
 An error that is not an `ActionError` goes to the App's console and never to
 the user, because its text may hold anything.
@@ -132,3 +135,41 @@ the user, because its text may hold anything.
 | The session has ended                               | "Open Hatch and sign in again."          |
 | The instance does not answer                        | "Hatch cannot be reached."               |
 | No answer in 25 s                                   | "Garden took too long."                  |
+| The App to open is gone                             | "Garden cannot be opened any more."      |
+
+"Hatch" stands for the client's own name on the device.
+
+## The iOS client
+
+It has two intents. **Run App Action** has the fields Action, Text, Number,
+Date and Choice; **Open App** has the App. Apple fixes titles, fields and their
+labels as a client is built, so an App's own words show only in the names of
+its actions, the options of Choice, the questions and the answer. A saved
+shortcut keeps the names `RunAppActionIntent` and `OpenAppIntent`, those of
+their fields and the ids of what the user picked: none of them may change.
+
+- **What the user picks from** is the kept list: the actions of the 50 Apps
+  opened last on this device, those of the others by a search over the names of
+  actions and Apps. Below an action is its App's name; among
+  Apps of one name also the slug, on several instances the host. The list is
+  read again, at most every 30 s, as the app starts, comes to the front or
+  signs in, and as the user opens the choice, which waits up to 3 s for it.
+  What a run reads goes into it. A read that fails changes nothing.
+- **Open App** asks the instance where the App is, as its address may be another
+  App's by now. After 3 s without an answer it goes to the one it knows; for
+  an App it does not know yet it waits 10 s.
+- **An id that is on no list still stands** in its shortcut, and the run says
+  what is wrong with it. Signing in to the same instance again makes it work.
+- **The result** of the step is text. `say` is the dialog that is shown and
+  spoken; without it that is "“Log water” is done." Each field that is filled
+  in and that the action has no input for adds a sentence to it. The client's
+  own words are in the device's language. A `value` alone is not shown; that
+  was checked on iOS only.
+- **Time.** iOS gives an app in the background about 30 s, and none of it goes
+  while a question waits for the user. The 25 s therefore begin after the last
+  answer, and contain the check of the App's grant.
+- **Siri** knows "Run Log water in Hatch" and "Open Garden in Hatch", in
+  English and Chinese, for what is suggested. Any shortcut runs by its name.
+- **The app of one App** ([standalone-ios.md](standalone-ios.md)) offers that
+  App's actions alone, without its name below them, and no Open App. Siri knows
+  "Log water in Garden", with the name under its icon.
