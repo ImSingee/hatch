@@ -1026,6 +1026,53 @@ describe('interactive Platform API contracts and authority', () => {
     },
   );
 
+  it('prints the webhook secret of an App only when asked for it', async () => {
+    const secretOf = async (id: string) => {
+      const response = await call('AppService/GetAppWebhookSecret', {
+        body: { id },
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    // Kept on the row, but no webhook takes it.
+    expect(await secretOf('app-one')).toEqual({
+      status: 200,
+      body: { appId: 'app-one', state: 'unused' },
+    });
+    const app = await db.query.apps.findFirst({ where: { id: 'app-one' } });
+    await db
+      .update(schema.apps)
+      .set({ capabilities: { ...app!.capabilities!, webhook: true } })
+      .where(eq(schema.apps.id, 'app-one'));
+    for (const id of ['app-one', 'example-app'])
+      expect(await secretOf(id)).toEqual({
+        status: 200,
+        body: {
+          appId: 'app-one',
+          state: 'set',
+          secret: 'never-return-webhook-secret',
+        },
+      });
+    expect(
+      await client(true).cli.apps.task.webhookSecret({ id: 'app-one' }),
+    ).toEqual({
+      appId: 'app-one',
+      state: 'set',
+      secret: 'never-return-webhook-secret',
+    });
+    expect((await secretOf('missing')).status).toBe(404);
+    const anonymous = await call('AppService/GetAppWebhookSecret', {
+      body: { id: 'app-one' },
+      headers: { authorization: 'Bearer invalid' },
+    });
+    expect(anonymous.status).toBe(401);
+    for (const method of ['GetApp', 'ListAppTasks'])
+      expect(
+        await (
+          await call(`AppService/${method}`, { body: { id: 'app-one' } })
+        ).text(),
+      ).not.toContain('never-return');
+  });
+
   it('returns safe App projections, real session snapshots, and enabled model defaults', async () => {
     for (const [method, body] of [
       ['AppService/ListApps', {}],

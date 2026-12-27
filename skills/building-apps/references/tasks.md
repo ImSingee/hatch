@@ -183,7 +183,8 @@ It cannot start another App's tasks.
   parameters) to `/api/app/<id>/tasks/<name>/run`, authenticated like the App
   webhook in `platform` mode: an API key or bearer token, the App's webhook
   secret (`x-hatch-secret` or `?secret=`, shown on the task page; `hatch app
-  task rotate-webhook-secret <app>` mints a new one and prints it once), or a
+  task webhook-secret <app>` prints it, `hatch app task rotate-webhook-secret
+  <app>` replaces it), or a
   same-origin session. It answers `202 { runId, status }`.
 - Backend: `enqueueTask` above.
 
