@@ -73,11 +73,11 @@ public enum InstancePages {
             }
             return word(2) == "manage" || word(2) == "tasks" ? .page : .refused
         case "agent":
-            // A new chat with words or an App in it: only the web's page
-            // takes them from its address.
             if count == 1 {
-                return address.queryNames.contains("prompt") || address.queryNames.contains("appId")
-                    ? .page : .screen("hatch:agent")
+                let link = "hatch:agent\(address.newChat)"
+                // Words no link can carry, as too many: the web's page
+                // takes them whole.
+                return HatchLinks.parse(link) == nil ? .page : .screen(link)
             }
             guard count == 2, isName(segments[1], 256) else { return .refused }
             return .screen("hatch:agent/\(segments[1])")
@@ -135,7 +135,10 @@ public enum InstancePages {
         let path: String
         /// The path's segments; nil when it hides its structure.
         let segments: [String]?
-        let queryNames: Set<String>
+        /// What the address asks a new chat to start with, as the link's
+        /// query: words and an App. Nothing else of the query goes along, as
+        /// a link names another instance there (`instance`).
+        let newChat: String
         let fragment: String
 
         init?(_ value: String, origin: String) {
@@ -157,11 +160,11 @@ public enum InstancePages {
                 rest = rest[..<mark]
             }
             self.fragment = fragment
-            queryNames = Set(
-                query.split(separator: "&").map { pair in
-                    let name = String(pair.prefix { $0 != "=" })
-                    return name.removingPercentEncoding ?? name
-                })
+            let asked = query.split(separator: "&").filter { pair in
+                let name = String(pair.prefix { $0 != "=" })
+                return ["prompt", "appId"].contains(name.removingPercentEncoding ?? name)
+            }
+            newChat = asked.isEmpty ? "" : "?" + asked.joined(separator: "&")
             path = String(rest)
             let hides = path.range(of: InstancePages.hidden, options: .regularExpression) != nil
             segments = hides ? nil : InstancePages.segments(path)

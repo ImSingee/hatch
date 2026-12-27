@@ -86,8 +86,8 @@ function possible(backend: AppBackend): Record<Act, boolean> {
 }
 
 export type BackendActions = {
-  /** The App whose backend is being changed. */
-  busy: () => { appId: string; act: Act } | null;
+  /** What an App's backend is being asked now. */
+  busy: (appId: string) => Act | null;
   run: (backend: AppBackend, act: Act) => void;
 };
 
@@ -97,7 +97,8 @@ export function createBackendActions(
   ctx: Ctx,
   done: () => Promise<void>,
 ): BackendActions {
-  const busy = signal<{ appId: string; act: Act } | null>(null);
+  const asking = signal<Readonly<Record<string, Act>>>({});
+  const busy = (appId: string) => asking()[appId] ?? null;
   const { instance } = ctx;
   const said: Record<Act, () => string> = {
     start: () => t('backends.started'),
@@ -118,9 +119,10 @@ export function createBackendActions(
   return {
     busy,
     run(backend, act) {
-      if (untracked(busy)) return;
-      busy.set({ appId: backend.id, act });
-      ask(backend.id, act)
+      const { id } = backend;
+      if (untracked(() => busy(id))) return;
+      asking.set({ ...untracked(asking), [id]: act });
+      ask(id, act)
         .then(
           () => Toast.success(said[act](), backend.name),
           (error: unknown) => {
@@ -132,7 +134,10 @@ export function createBackendActions(
           },
         )
         .then(done)
-        .finally(() => busy.set(null));
+        .finally(() => {
+          const { [id]: _done, ...others } = untracked(asking);
+          asking.set(others);
+        });
     },
   };
 }
@@ -144,7 +149,7 @@ export function backendMenu(
   manage: () => void,
 ): MenuEntry[] {
   const can = possible(backend);
-  const disabled = actions.busy() !== null;
+  const disabled = actions.busy(backend.id) !== null;
   return [
     {
       label: t('backends.start'),
@@ -222,8 +227,8 @@ function BackendButtons(props: {
 }) {
   const { backend, actions } = props;
   const can = () => possible(backend());
-  const doing = (act: Act) =>
-    actions.busy()?.appId === backend().id && actions.busy()?.act === act;
+  const busy = () => actions.busy(backend().id);
+  const doing = (act: Act) => busy() === act;
   const run = (act: Act) => () => actions.run(backend(), act);
   return (
     <Row gap="sm" wrap>
@@ -231,7 +236,7 @@ function BackendButtons(props: {
         label={t('backends.start')}
         icon={IconPlayerPlay}
         loading={doing('start')}
-        disabled={actions.busy() !== null || !can().start}
+        disabled={busy() !== null || !can().start}
         onPress={run('start')}
       />
       <If
@@ -241,7 +246,7 @@ function BackendButtons(props: {
             label={t('backends.stop')}
             icon={IconPlayerStop}
             loading={doing('stop')}
-            disabled={actions.busy() !== null || !can().stop}
+            disabled={busy() !== null || !can().stop}
             onPress={run('stop')}
           />
         }
@@ -251,7 +256,7 @@ function BackendButtons(props: {
           icon={IconPlayerStop}
           kind="danger-tint"
           loading={doing('forceStop')}
-          disabled={actions.busy() !== null}
+          disabled={busy() !== null}
           onPress={run('forceStop')}
         />
       </If>
@@ -259,7 +264,7 @@ function BackendButtons(props: {
         label={t('backends.restart')}
         icon={IconRefresh}
         loading={doing('restart')}
-        disabled={actions.busy() !== null || !can().restart}
+        disabled={busy() !== null || !can().restart}
         onPress={run('restart')}
       />
     </Row>
@@ -310,6 +315,11 @@ function BackendFacts(props: { backend: () => AppBackend }) {
           {backend().draining === 1
             ? t('backends.drainingNote.one')
             : t('backends.drainingNote.other', { count: backend().draining })}
+        </Text>
+      </If>
+      <If when={possible(backend()).forceStop}>
+        <Text size="sm" tone="muted">
+          {t('backends.drainingEnd')}
         </Text>
       </If>
       <If when={backend().lastError}>

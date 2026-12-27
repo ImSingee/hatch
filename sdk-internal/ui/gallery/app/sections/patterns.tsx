@@ -1,4 +1,5 @@
 import {
+  Button,
   Card,
   DashboardPage,
   FormPage,
@@ -143,9 +144,26 @@ function Dashboard() {
 
 function Records() {
   const query = signal('');
+  const adding = signal(false);
+  const name = signal('');
   return (
     <ListDetailPage
       title="Plants"
+      actions={<Button label="Add plant" onPress={() => adding.set(true)} />}
+      start={{
+        title: 'Add a plant',
+        open: adding(),
+        onClose: () => adding.set(false),
+        render: () => (
+          <Card title="What are you planting?">
+            <TextField
+              label="Name"
+              value={name()}
+              onChange={(value) => name.set(value)}
+            />
+          </Card>
+        ),
+      }}
       items={PLANTS}
       getKey={(plant) => plant.id}
       group={(plant) => plant.bed}

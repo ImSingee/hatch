@@ -42,6 +42,8 @@ describe('pages of the instance', () => {
     expect(missed).toEqual([]);
     for (const [address, path] of [
       ['/AGENT/C1?x=Y#Z', '/agent/C1?x=Y#Z'],
+      // Nothing of a new chat: it could make the link too long.
+      ['/agent?prompt=Hi#Z', '/agent?prompt=Hi'],
       ['/App/Seeds/#Rows/2', '/app/Seeds#Rows/2'],
       ['/Notifications/LOG/N1', '/notifications/log/N1'],
       // React's page.

@@ -168,8 +168,9 @@ export const SETTINGS_PAGES = [
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 
+/** The routes match it in any case. */
 export const settingsPage = (word: string): SettingsPage | null =>
-  SETTINGS_PAGES.find((page) => page === word) ?? null;
+  SETTINGS_PAGES.find((page) => page === word.toLowerCase()) ?? null;
 
 /** The page a `link.open` path names, on the instance the UI shows. */
 export type LinkTarget =
@@ -183,8 +184,9 @@ export type LinkTarget =
   | { kind: 'app'; slug: string; route: string; appId?: string }
   /** The App's details: the web's management page. */
   | { kind: 'appDetails'; slug: string }
-  /** The Agent; `chatId`: that chat. */
-  | { kind: 'agent'; chatId?: string }
+  /** The Agent; `chatId`: that chat. `prompt` and `appId`: a new chat
+   * with these words in its message, and that App mentioned before them. */
+  | { kind: 'agent'; chatId?: string; prompt?: string; appId?: string }
   /** Notifications; `notificationId`: that notification. */
   /** `log`: the delivery log. */
   | { kind: 'notifications'; notificationId?: string; log?: true }
@@ -202,6 +204,7 @@ export const ID = /^[A-Za-z0-9_-]{1,256}$/;
  * and the Mobile app share (`platformTarget` in
  * `mobile/src/core/deep-link.ts`): `/` the Desk, `/dashboard/<id>`,
  * `/app/<slug>[#route]`, `/app/<slug>/manage`, `/agent/<id>`,
+ * `/agent?prompt=<words>&appId=<id>`,
  * `/notifications/log[/<id>]`, the sections at `/apps`, `/agent`,
  * `/notifications`, the settings (`/settings[/<page>]`), the phone's
  * `/mobile/dashboard/<id>` and the Mobile app's notification history. Any other
@@ -259,7 +262,16 @@ export function linkTarget(path: string, origin: string): LinkTarget | null {
         return { kind: 'appDetails', slug: second };
       return outside();
     case 'agent':
-      if (count === 1) return { kind: 'agent' };
+      if (count === 1) {
+        const query = new URLSearchParams(link.search);
+        const prompt = query.get('prompt');
+        const appId = query.get('appId');
+        return {
+          kind: 'agent',
+          ...(prompt ? { prompt } : {}),
+          ...(appId && ID.test(appId) ? { appId } : {}),
+        };
+      }
       if (count === 2)
         return ID.test(second) ? { kind: 'agent', chatId: second } : null;
       return outside();

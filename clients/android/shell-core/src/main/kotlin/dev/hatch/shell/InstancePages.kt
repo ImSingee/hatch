@@ -82,8 +82,11 @@ object InstancePages {
                 }
             "agent" ->
                 when {
-                    // A new chat with words or an App in it: only the web's page takes them from its address.
-                    count == 1 -> if ("prompt" in address.queryNames || "appId" in address.queryNames) Place.Page else Place.Screen("hatch:agent")
+                    count == 1 -> {
+                        val link = "hatch:agent${address.newChat}"
+                        // Words no link can carry, as too many: the web's page takes them whole.
+                        if (HatchLinks.parse(link) == null) Place.Page else Place.Screen(link)
+                    }
                     count == 2 && isName(segments[1], 256) -> Place.Screen("hatch:agent/${segments[1]}")
                     else -> Place.Refused
                 }
@@ -139,7 +142,12 @@ object InstancePages {
     /** An address on the instance, as written. */
     private class Address(
         val path: String,
-        val queryNames: Set<String>,
+        /**
+         * What the address asks a new chat to start with, as the link's
+         * query: words and an App. Nothing else of the query goes along, as
+         * a link names another instance there (`instance`).
+         */
+        val newChat: String,
         val fragment: String,
     ) {
         /** The path's segments; null when it hides its structure. */
@@ -156,8 +164,13 @@ object InstancePages {
                 val after = value.substring(schemeEnd + 3)
                 val fragment = after.substringAfter('#', "")
                 val query = after.substringBefore('#').substringAfter('?', "")
-                val names = query.split('&').map { HatchLinks.percentDecoded(it.substringBefore('=')) ?: it.substringBefore('=') }
-                return Address(WebSurface.rawPath(value), names.toSet(), fragment)
+                val asked =
+                    query.split('&').filter {
+                        val name = it.substringBefore('=')
+                        (HatchLinks.percentDecoded(name) ?: name) in setOf("prompt", "appId")
+                    }
+                val newChat = if (asked.isEmpty()) "" else "?" + asked.joinToString("&")
+                return Address(WebSurface.rawPath(value), newChat, fragment)
             }
         }
     }

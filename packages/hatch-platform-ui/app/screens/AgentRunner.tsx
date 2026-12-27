@@ -124,6 +124,7 @@ export function AgentRunner(props: {
                     }),
                     t('runner.protocol', { version: runner().protocol }),
                   ].join(' · ')}
+                  wrap
                   value={
                     runner().activeRuns === 1
                       ? t('runner.runs.one')
@@ -142,6 +143,7 @@ export function AgentRunner(props: {
                 <ListItem
                   title={run().chatTitle || t('runner.untitledChat')}
                   description={runLine(run())}
+                  wrap
                   badge={runBadge(run())}
                   onPress={() => props.openChat(run().chatId)}
                 />

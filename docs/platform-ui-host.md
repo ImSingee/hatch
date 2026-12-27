@@ -497,7 +497,7 @@ The UI listens for `hatch.host.apps.closed` before its first `apps.open`.
 
 #### Pages of the instance: `apps.open` with `surface: 'page'`
 
-Capability `pages`. Some pages only the web has: Settings, an App's
+Capability `pages`. Some pages only the web has: most of Settings, an App's
 management, executions. A host that lists `pages` (with `apps.attach`) shows
 them inside the app, signed in as the user, in a web view it opens with a
 sign-in handoff of its own, as it opens a `web` App
@@ -534,14 +534,14 @@ refused: one with an escaped slash, backslash or percent sign (`%2f`, `%5c`,
 `%25`), or with a `.` or `..` segment written with an escape (`%2e%2e`). The
 browser and the routes read those each in their own way, and no page has one.
 
-| Place       | Addresses                                                                                                                                            | The view                                                               |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `page`      | any page not below: `/settings…`, `/executions`, `/app/<slug>/manage…`, `/app/<slug>/tasks…`, `/agent?prompt=` or `?appId=`                          | shows it, in place, a link to a new window too                         |
-| `screen`    | what the UI shows itself: `/`, `/dashboard…`, `/apps`, `/app/<slug>` and its `/embed`, `/agent`, `/agent/<id>`, `/notifications…`                    | leaves it as a `hatch:` link (`link.open`), and the UI closes the page |
-| `signIn`    | `/login`                                                                                                                                             | its session ended: `apps.closed` with `closed`                         |
-| `download`  | `/api/app/<id>/download`, `/api/agent/attachments/<id>`                                                                                              | saves it, as a web App's                                               |
-| `refused`   | `/api`, `/cli`, `/mobile`, every first segment that starts with `.` or `_`, an App's other paths, ids no route takes, an address that hides its path | stays where it was                                                     |
-| `elsewhere` | another origin                                                                                                                                       | opens the system browser when the user follows it                      |
+| Place       | Addresses                                                                                                                                                     | The view                                                               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| `page`      | any page not below: `/settings…`, `/executions`, `/app/<slug>/manage…`, `/app/<slug>/tasks…`                                                                  | shows it, in place, a link to a new window too                         |
+| `screen`    | what the UI shows itself: `/`, `/dashboard…`, `/apps`, `/app/<slug>` and its `/embed`, `/agent` (with `prompt` and `appId`), `/agent/<id>`, `/notifications…` | leaves it as a `hatch:` link (`link.open`), and the UI closes the page |
+| `signIn`    | `/login`                                                                                                                                                      | its session ended: `apps.closed` with `closed`                         |
+| `download`  | `/api/app/<id>/download`, `/api/agent/attachments/<id>`                                                                                                       | saves it, as a web App's                                               |
+| `refused`   | `/api`, `/cli`, `/mobile`, every first segment that starts with `.` or `_`, an App's other paths, ids no route takes, an address that hides its path          | stays where it was                                                     |
+| `elsewhere` | another origin                                                                                                                                                | opens the system browser when the user follows it                      |
 
 - An App never runs in a page's view, not in a frame either
   (`/app/<slug>/embed/…`, and its web build's files under
@@ -553,8 +553,10 @@ browser and the routes read those each in their own way, and no page has one.
   slash and holds no backslash, white space or control character, and only
   one whose place is `page`.
 - Opening a page never changes anything: no page the rule allows acts on its
-  address alone (`/agent?prompt=` fills the message box and sends nothing).
-  A later page that would must be refused here.
+  address alone. A later page that would must be refused here.
+- The link of `/agent` keeps the address's `prompt` and `appId`, and nothing
+  else of its query: a link names another instance there (`instance`). Where
+  no link can carry them, as words that are too many, the place is `page`.
 - Storage is as a `web` App's: in a store of the view's own, cleared when
   the session ends.
 
@@ -1225,6 +1227,7 @@ The UI shows these pages, as the app of 0.1.7 does:
 | `/app/<slug>`, `/app/<slug>/embed`, with `#<route>`          | the App in Apps, at its route, as a pinned App opens: one that runs there is shown as it is; on a host without Apps, its page offers Open in browser; a slug the instance does not list says so |
 | `/app/<slug>/manage`                                         | the App's details                                                                                                                                                                               |
 | `/agent`                                                     | the Agent                                                                                                                                                                                       |
+| `/agent?prompt=<words>&appId=<App id>`                       | the page a new chat starts on, with that App mentioned and the words in its message, for the user to send; an App the instance does not list is left out                                        |
 | `/agent/<chat id>`                                           | that chat, read on through the list until it shows, then the first page again for a chat made since; the list alone if none has it, and a chat the user picks or starts meanwhile stays         |
 | `/more`, `/settings`                                         | Me (the first is the Mobile app's own page for it)                                                                                                                                              |
 | `/settings/<page>`                                           | that page of the settings, over Me: the ones the UI has (`SETTINGS_PAGES` in `app/core/links.ts`)                                                                                               |
@@ -2440,7 +2443,8 @@ version and the platform UI's version, with the host's open source
 notices; and Sign out (`session.signOut`). It is the Web's Settings too: the
 Apps' backends, the Builders with the deployment queue, the Agent Runners and
 what the instance runs each have a page (`/settings/backends`, `builder`,
-`agent-runner`, `about`), read again every few seconds while it is on screen;
+`agent-runner`, `about`), the first three read again every few seconds while
+on screen;
 the account, the AI providers, the users, the delivery of notifications and
 Tailscale open the Web's page. The Web's dock labels and background App
 minutes belong to the Web Desk and are left out.
