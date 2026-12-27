@@ -70,7 +70,7 @@ final class DeviceHttpSocket: DeviceHttpStream {
 final class DeviceHttpConnection {
     private enum Phase {
         case head
-        case body(DeviceHttp.LetIn, DeviceHttp.Access)
+        case body(DeviceHttp.LetIn, DeviceHttpServer.LetInBy)
         /// The App works on it; its id once it is known.
         case asks(String?)
         case answers
@@ -149,7 +149,7 @@ final class DeviceHttpConnection {
             case .refused(let refused): refuse(refused.status)
             case .head(let head, let body): judge(head, body)
             }
-        case .body(let request, let access): take(data, of: request, access)
+        case .body(let request, let by): take(data, of: request, by)
         case .asks, .answers, .lasts, .ended: return
         }
     }
@@ -158,35 +158,42 @@ final class DeviceHttpConnection {
         method = head.method
         do {
             guard let server else { throw DeviceHttp.Refused(status: 503) }
-            let (judged, access) = try server.judge(head, at: at, by: listening)
+            let (judged, by) = try server.judge(head, at: at, by: listening)
             switch judged {
             case .remember(let location, let cookie):
                 own(303, [("location", location), ("set-cookie", cookie)], "")
             case .letIn(let request):
-                phase = .body(request, access)
+                phase = .body(request, by)
                 limit(times.request) { $0.refuse(408) }
                 if rest.count < request.body, request.headers["expect"]?.lowercased() == "100-continue" {
                     stream.send(Data("HTTP/1.1 100 Continue\r\n\r\n".utf8), last: false) { _ in }
                 }
-                take(rest, of: request, access)
+                take(rest, of: request, by)
             }
         } catch {
             refuse((error as? DeviceHttp.Refused)?.status ?? 500)
         }
     }
 
-    private func take(_ data: Data, of request: DeviceHttp.LetIn, _ access: DeviceHttp.Access) {
+    private func take(_ data: Data, of request: DeviceHttp.LetIn, _ by: DeviceHttpServer.LetInBy) {
         body.append(data.prefix(request.body - body.count))
         guard body.count == request.body else { return }
         phase = .asks(nil)
         limit(times.request) { $0.tooLate() }
-        let id = server?.ask(request, body: body, from: from, access: access, by: listening) { [weak self] answer in
-            guard let self, case .asks = self.phase else { return }
-            if let answer { self.answer(answer) } else { self.refuse(503) }
-        }
+        let whole = body
         body = Data()
-        guard case .asks = phase else { return }
-        if let id { phase = .asks(id) } else { refuse(503) }
+        do {
+            guard let server else { throw DeviceHttp.Refused(status: 503) }
+            let id = try server.ask(request, body: whole, from: from, letInBy: by, by: listening) { [weak self] answer in
+                guard let self, case .asks = self.phase else { return }
+                if let answer { self.answer(answer) } else { self.refuse(503) }
+            }
+            if case .asks = phase { phase = .asks(id) }
+        } catch {
+            // It may have ended while the server looked at it.
+            guard case .asks = phase else { return }
+            refuse((error as? DeviceHttp.Refused)?.status ?? 500)
+        }
     }
 
     private func tooLate() {

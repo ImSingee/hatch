@@ -151,11 +151,11 @@ or `null`.
   sender left, or that came after the 25 seconds, fails it with `not_found`.
   The App has to `respond` all the same: until then the request counts among
   the 8 it works on.
-- `left` comes when the sender hung up, when their 25 seconds are over and when
-  the server stopped under the request. The SDK aborts `request.signal`, so
-  that a handler can stop too, and calls `status`: an App from which nothing at
-  all is heard within 10 seconds of `left` has an engine that stopped or hangs,
-  and its server ends.
+- `left` comes when the sender hung up (one that closes only its sending side
+  did too), when their 25 seconds are over and when the server stopped under
+  the request. The SDK aborts `request.signal`, so that a handler can stop too,
+  and calls `status`: an App from which nothing at all is heard within 10
+  seconds of `left` has an engine that stopped or hangs, and its server ends.
 
 ## Limits
 
@@ -181,7 +181,9 @@ the phones answer 400:
   a query, not `中`.
 - Lines that end with a line feed alone. A small device has to send `\r\n`.
 - A method that is not registered for HTTP, such as `FOO`.
-- `Content-Length` twice with the same value.
+- `Content-Length` twice with the same value. A browser that has the key in the
+  address gets the redirect instead on Android, as on the Mac. On iOS it gets
+  400 too.
 
 Android gives an app little memory, often 256 MB, and ends one that needs more.
 So the bodies on their way in and the answers on their way out, of all servers
@@ -266,12 +268,13 @@ App starts again, rather than one that should not.
 ### When the disk refuses
 
 When the disk refuses what ends a consent, the consent and the key are over
-until Hatch restarts (on Android also when the session expires and the same
-user signs in again), and gone for good with the next write that works. Until
-then the App stays in "App permissions", which says that it failed. The consent
-is not deleted before the key: each time Hatch writes the consents it tries the
-key again, and while that fails the App stays in the list and a new yes for its
-server does not count. Its server does not start again with Hatch either way.
+until Hatch restarts, and gone for good with the next write that works. On a
+phone they stay over also when the session expires and the same user signs in
+again. Until that write the App stays in "App permissions", which says that it
+failed. The consent is not deleted before the key: each time Hatch writes the
+consents it tries the key again, and while that fails the App stays in the list
+and a new yes for its server does not count. Its server does not start again
+with Hatch either way.
 
 A question open as the grant ends goes away, and a yes to it is none, also when
 the grant is back by then. The same goes for one open as the user takes back
@@ -294,9 +297,13 @@ neither.
   locks itself answers nobody.
 - **The grant is asked for**, as the app hears no events of the instance:
   every 50 seconds while an App has a server or its question is open, as an App
-  opens and as the app comes to the front. So a revoke ends a server within a
+  opens and as the app comes to the front. An instance has 10 seconds of those
+  to say what the grant is. So a revoke ends a server within a
   minute, and an instance that does not answer for two minutes pauses it
-  (`unconfirmed`), on the Mac only after an event.
+  (`unconfirmed`), on the Mac only after an event. It is asked at once when a
+  network is back after a failure, and by a `start` for which the server would
+  wait as `unconfirmed`. As the app comes to the front the server is back
+  before that answer is, and goes by what it knew; Android waits for it after a sleep.
 - **The key goes before the question.** One that is left from an earlier
   consent is deleted before the user is asked again; if the disk refuses, they
   are not asked.

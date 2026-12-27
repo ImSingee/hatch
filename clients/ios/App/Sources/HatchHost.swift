@@ -659,6 +659,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
         }
         actions?.signedOut(origin)
         for directory in directories.all(origin) { try? FileManager.default.removeItem(at: directory) }
+        if !FileManager.default.fileExists(atPath: directories.instance(origin).path) { servers.deleted(origin) }
     }
 
     // MARK: - What Apps saved
@@ -676,7 +677,9 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
         endHeadless(origin)
         // Each account has its own storage, so another account never finds
         // it even if this fails.
-        if !AppStorage.moveAside(directories.instance(origin)) {
+        if AppStorage.moveAside(directories.instance(origin)) {
+            servers.deleted(origin)
+        } else {
             Self.log.error("could not move aside what Apps saved for a signed-out account")
         }
         let engine = directories.apps(origin).appendingPathComponent("engine", isDirectory: true)
