@@ -17,6 +17,8 @@ import {
   EmptyState,
   IconAlertTriangle,
   IconApps,
+  IconArrowLeft,
+  IconArrowRight,
   IconExternalLink,
   IconDashboard,
   IconPencil,
@@ -52,15 +54,22 @@ import {
 } from '@hatch/ui';
 import { ThemeScope } from '@hatch/ui/surfaces';
 import type { MenuEntry } from '@hatch/ui';
-import type { AppTarget } from '../core/apps';
+import type { AppSummary, AppTarget } from '../core/apps';
 import { AppDetails } from './AppDetails';
 import { DashboardEditor } from './DashboardEditor';
 import { Dashboards } from './Dashboards';
 import { createDashboardDialogs } from './dashboard-dialogs';
 import type { DetailsTarget } from './AppDetails';
-import { COLUMNS, REFRESH_PRESETS, breakpointOf, placesAt } from '../core/desk';
+import {
+  COLUMNS,
+  REFRESH_PRESETS,
+  breakpointOf,
+  pinTarget,
+  placesAt,
+} from '../core/desk';
 import type {
   Breakpoint,
+  DeskChange,
   DeskWidget,
   PinnedApp,
   TilePlace,
@@ -70,6 +79,8 @@ import { titleSearch } from './Search';
 import { errorText } from './context';
 import { createDesk } from './desk-state';
 import type { DeskState } from './desk-state';
+import { Movable, MovableTiles } from './Movable';
+import { createPinDialog } from './pin-dialog';
 import { AttachedSurface } from './surface';
 import { WebWidget } from './WebWidget';
 import { WidgetProblem } from './WidgetProblem';
@@ -297,8 +308,8 @@ function WidgetCard(props: {
   );
 }
 
-/** The pinned Apps as icon tiles, as a phone's home screen shows Apps,
- * with a way to pin another. */
+/** The pinned Apps as icon tiles, as a phone's home screen shows Apps, in
+ * the user's order, with a way to pin another, or one once more. */
 function Pins(props: {
   desk: DeskState;
   openApp: (target: AppTarget) => void;
@@ -306,6 +317,7 @@ function Pins(props: {
 }) {
   const { desk } = props;
   const adding = signal(false);
+  const editor = createPinDialog(desk);
   const appOf = (pin: PinnedApp) =>
     desk.apps().find((app) => app.id === pin.appId) ?? null;
   const icon = (iconPath: string | null | undefined) =>
@@ -321,6 +333,18 @@ function Pins(props: {
       Toast.error(t('desk.pins.pinFailed'), errorText(error));
     });
   };
+  /** One more pin of an App is there to have its own name and page. */
+  const pinAgain = (appId: string) => {
+    adding.set(false);
+    desk.pinAgain(appId).then(editor.edit, (error) => {
+      Toast.error(t('desk.pins.pinFailed'), errorText(error));
+    });
+  };
+  const moved = (work: Promise<void>) => {
+    work.catch((error) => {
+      Toast.error(t('desk.pins.moveFailed'), errorText(error));
+    });
+  };
   /** Why the Apps to pin are not known: a first read failed. */
   const toPinFailed = (): unknown =>
     desk.appsFailed() && !desk.appsRead()
@@ -328,13 +352,34 @@ function Pins(props: {
       : desk.pinsFailed() && desk.pins() === null
         ? desk.pinsFailed()
         : null;
-  const unpinned = () => {
+  /** The Apps with a pin or without one, by name. */
+  const toPin = (withPin: boolean) => {
     const pinned = new Set((desk.pins() ?? []).map((entry) => entry.appId));
     return desk
       .apps()
-      .filter((app) => app.status !== 'archived' && !pinned.has(app.id))
+      .filter(
+        (app) => app.status !== 'archived' && pinned.has(app.id) === withPin,
+      )
       .sort((a, b) => a.name.localeCompare(b.name, locale()));
   };
+  const appList = (list: AppSummary[], onPick: (appId: string) => void) => (
+    <List
+      items={list}
+      getKey={(app) => app.id}
+      renderItem={(app) => (
+        <ListItem
+          title={app().name}
+          avatar={{
+            name: app().name,
+            src: icon(app().iconPath),
+            shape: 'tile',
+            colorKey: app().id,
+          }}
+          onPress={() => onPick(app().id)}
+        />
+      )}
+    />
+  );
   return (
     <Section
       title={t('desk.pins.title')}
@@ -365,53 +410,87 @@ function Pins(props: {
           description={t('desk.pins.emptyDescription')}
         />
       ) : (
-        <IconTileGrid>
-          <Each of={desk.pins() ?? []} key={(entry) => entry.id}>
-            {(entry) => {
-              const open = () =>
-                props.openApp({
-                  appId: entry().appId,
-                  slug: entry().appSlug,
-                  route: entry().route,
-                });
-              const app = () => appOf(entry());
-              return (
-                <IconTile
-                  label={entry().label}
-                  icon={{
-                    name: app()?.name ?? entry().label,
-                    src: icon(app()?.iconPath),
-                    colorKey: entry().appId,
-                  }}
-                  onPress={open}
-                  menu={[
-                    {
-                      label: t('desk.pins.open'),
-                      icon: IconApps,
-                      onSelect: open,
-                    },
-                    {
-                      label: t('desk.pins.details'),
-                      icon: IconInfoCircle,
-                      onSelect: () =>
-                        props.details({
-                          appId: entry().appId,
-                          slug: entry().appSlug,
-                        }),
-                    },
-                    'separator',
-                    {
-                      label: t('desk.pins.unpin'),
-                      icon: IconX,
-                      destructive: true,
-                      onSelect: () => unpin(entry()),
-                    },
-                  ]}
-                />
-              );
-            }}
-          </Each>
-        </IconTileGrid>
+        <MovableTiles
+          kind="pin"
+          onPlace={(id, side, other) => moved(desk.placePin(id, side, other))}
+        >
+          {() => (
+            <IconTileGrid>
+              <Each of={desk.pins() ?? []} key={(entry) => entry.id}>
+                {(entry) => {
+                  const open = () =>
+                    props.openApp(pinTarget(entry(), desk.pins() ?? []));
+                  const app = () => appOf(entry());
+                  const at = () =>
+                    (desk.pins() ?? []).findIndex(
+                      (pin) => pin.id === entry().id,
+                    );
+                  return (
+                    <Movable
+                      kind="pin"
+                      along="across"
+                      id={entry().id}
+                      onPlace={(id, side) =>
+                        moved(desk.placePin(id, side, entry().id))
+                      }
+                    >
+                      <IconTile
+                        label={entry().label}
+                        icon={{
+                          name: app()?.name ?? entry().label,
+                          src: icon(app()?.iconPath),
+                          colorKey: entry().appId,
+                        }}
+                        onPress={open}
+                        menu={[
+                          {
+                            label: t('desk.pins.open'),
+                            icon: IconApps,
+                            onSelect: open,
+                          },
+                          {
+                            label: t('desk.pins.details'),
+                            icon: IconInfoCircle,
+                            onSelect: () =>
+                              props.details({
+                                appId: entry().appId,
+                                slug: entry().appSlug,
+                              }),
+                          },
+                          'separator',
+                          {
+                            label: t('desk.pins.moveBack'),
+                            icon: IconArrowLeft,
+                            disabled: at() <= 0,
+                            onSelect: () => moved(desk.movePin(entry().id, -1)),
+                          },
+                          {
+                            label: t('desk.pins.moveOn'),
+                            icon: IconArrowRight,
+                            disabled: at() === (desk.pins() ?? []).length - 1,
+                            onSelect: () => moved(desk.movePin(entry().id, 1)),
+                          },
+                          {
+                            label: t('desk.pins.edit'),
+                            icon: IconPencil,
+                            onSelect: () => editor.edit(entry()),
+                          },
+                          'separator',
+                          {
+                            label: t('desk.pins.unpin'),
+                            icon: IconX,
+                            destructive: true,
+                            onSelect: () => unpin(entry()),
+                          },
+                        ]}
+                      />
+                    </Movable>
+                  );
+                }}
+              </Each>
+            </IconTileGrid>
+          )}
+        </MovableTiles>
       )}
       <Sheet
         open={adding()}
@@ -432,27 +511,25 @@ function Pins(props: {
           />
         ) : !desk.appsRead() || desk.pins() === null ? (
           <Skeleton lines={3} />
-        ) : unpinned().length === 0 ? (
-          <EmptyState compact title={t('desk.pins.nothingToAdd')} />
         ) : (
-          <List
-            items={unpinned()}
-            getKey={(app) => app.id}
-            renderItem={(app) => (
-              <ListItem
-                title={app().name}
-                avatar={{
-                  name: app().name,
-                  src: icon(app().iconPath),
-                  shape: 'tile',
-                  colorKey: app().id,
-                }}
-                onPress={() => pin(app().id)}
-              />
+          <Stack>
+            {toPin(false).length === 0 ? (
+              <EmptyState compact title={t('desk.pins.nothingToAdd')} />
+            ) : (
+              appList(toPin(false), pin)
             )}
-          />
+            {toPin(true).length > 0 ? (
+              <Section
+                title={t('desk.pins.againTitle')}
+                description={t('desk.pins.againDescription')}
+              >
+                {appList(toPin(true), pinAgain)}
+              </Section>
+            ) : null}
+          </Stack>
         )}
       </Sheet>
+      {editor.dialog()}
     </Section>
   );
 }
@@ -475,11 +552,16 @@ export function Desk(props: {
     at: number;
   } | null;
   onOpening?: () => void;
+  /** Calls the listener when the Desk's lists may have changed elsewhere;
+   * answers how to stop. */
+  onChanged: (listener: (what: DeskChange) => void) => () => void;
 }) {
   const nav = createNavStack<Route>([{ name: 'desk' }]);
   // The Desk and its Dashboards page show the same list.
   const desk = createDesk(props.ctx);
   cleanup(() => desk.dispose());
+  props.ctx.holdsUnsaved(desk.anyUnsaved);
+  cleanup(props.onChanged(desk.changed));
   /** The dashboard asked for, until the Desk's home shows it. One it does
    * not have shows the first, as an unknown pick does. */
   const wanted = signal<string | null>(null);

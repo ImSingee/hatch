@@ -1,6 +1,9 @@
 package dev.hatch.shell
 
 import dev.hatch.app.core.AppDescription
+import dev.hatch.app.core.AppAnswer
+import dev.hatch.app.core.AppRequest
+import dev.hatch.app.core.AppRequestOutcome
 import dev.hatch.app.core.GlanceActionRequest
 import dev.hatch.app.core.GlanceActionResult
 import dev.hatch.app.core.GlanceActionSource
@@ -531,15 +534,15 @@ class BackgroundTaskHostTest {
         val order = mutableListOf<String>()
         val apps =
             object : PlayedTapApps() {
-                override suspend fun windowless(origin: String, account: String, request: GlanceActionRequest): GlanceActionResult {
+                override suspend fun windowless(origin: String, account: String, request: AppRequest): AppRequestOutcome {
                     gate.await()
                     order += "tap"
-                    return GlanceActionResult.Ok
+                    return AppRequestOutcome.Answered(AppAnswer(true), open = false)
                 }
             }
         val taps = GlanceTaps(apps, { currentTime })
         suspend fun task(open: Boolean, app: String = "notes", body: suspend () -> Unit = {}) = taps.unlessTapped(ORIGIN, app, open) { body().also { order += "task" } }
-        fun tap() = async { taps.run(ORIGIN, "u1", GlanceActionRequest("notes", "add", GlanceActionSource.Widget("w")), currentTime) }
+        fun tap() = async { taps.tapped(GlanceActionRequest("notes", "add", GlanceActionSource.Widget("w")), currentTime, ORIGIN) }
 
         val first = tap()
         runCurrent()

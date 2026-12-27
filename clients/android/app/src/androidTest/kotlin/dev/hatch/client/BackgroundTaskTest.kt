@@ -67,7 +67,8 @@ class BackgroundTaskTest {
             HeadlessEngine { ContextCompat.getMainExecutor(app).execute { engine?.destroy() } }
         }
         val task = BackgroundTaskRequest("01kxwz1tcme5j71fbqz3jq63mk", "outbox", System.currentTimeMillis() + 25_000, 25_000)
-        assertEquals(HeadlessOutcome.Answered(true), runBlocking { HeadlessRuns(launcher).await(task.headless(), task.limitMillis) })
+        val outcome = runBlocking { HeadlessRuns(launcher).await(task.headless(), task.limitMillis) }
+        assertTrue((outcome as? HeadlessOutcome.Answered)?.ok == true, "$outcome")
     }
 
     /** Answers every request with 401, the first one only when told to. */

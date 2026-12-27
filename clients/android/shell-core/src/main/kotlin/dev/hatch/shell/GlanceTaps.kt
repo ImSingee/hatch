@@ -1,10 +1,11 @@
 package dev.hatch.shell
 
+import dev.hatch.app.core.AppAnswer
 import dev.hatch.app.core.AppDescription
+import dev.hatch.app.core.AppRequest
+import dev.hatch.app.core.AppRequestOutcome
 import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.GlanceActionDispatcher
-import dev.hatch.app.core.GlanceActionRequest
-import dev.hatch.app.core.GlanceActionResult
 import dev.hatch.app.core.HeadlessEngineSpec
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.NativeCapabilityHandler
@@ -27,7 +28,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** The Apps a tap may run in: what [GlanceTaps] asks of the host. On its thread. */
+/** The Apps a request may run in: what [GlanceTaps] asks of the host. On its thread. */
 interface GlanceTapApps {
     /** The instance's session now: its token and account. */
     fun session(origin: String): Pair<String, HostUser>?
@@ -48,12 +49,13 @@ interface GlanceTapApps {
     fun locked(): Boolean
 
     /** Runs the App in an engine with no window, until it answered or the call is cancelled; that engine is stopped when this returns. */
-    suspend fun windowless(origin: String, account: String, request: GlanceActionRequest): GlanceActionResult
+    suspend fun windowless(origin: String, account: String, request: AppRequest): AppRequestOutcome
 }
 
 /**
- * Taps on the glances' buttons take turns, one per App at a time, so a
- * repeated tap waits for the one before it. An App that is open runs its
+ * What the user has Apps do without opening them ([AppRequest]): taps on the
+ * glances' buttons and the Apps' actions. They take turns, one per App at a
+ * time, so a repeated tap waits for the one before it. An App that is open runs its
  * taps itself; any other gets an engine with no window, two in all (each has
  * a heap of its own). A tap has 25 seconds from when it reached the client,
  * its wait here included. Glance does not say when the button was tapped,
@@ -76,24 +78,24 @@ class GlanceTaps(
     private val windowless = mutableMapOf<String, Job>()
 
     /**
-     * Runs [request], made on a glance of [origin] that [account] was shown,
-     * which reached the client at [tappedAt] (milliseconds since the epoch).
+     * Runs [request] of [account] on [origin] (for a tap, whose glance was
+     * shown), which reached the client at [tappedAt] (milliseconds since the epoch).
      */
-    suspend fun run(origin: String, account: String, request: GlanceActionRequest, tappedAt: Long): GlanceActionResult {
+    suspend fun run(origin: String, account: String, request: AppRequest, tappedAt: Long): AppRequestOutcome {
         // Tapped before the app became the one for another App.
-        if (!own(origin, request.appId)) return GlanceActionResult.Failed("not_found", "This app is not for that App.")
+        if (!own(origin, request.appId)) return AppRequestOutcome.Failed("not_found", "This app is not for that App.")
         val left = tappedAt + GlanceActionDispatcher.TIMEOUT_MILLIS - now()
         // Too old to be what the user still wants, or the clock was set back since.
-        if (left !in 1..GlanceActionDispatcher.TIMEOUT_MILLIS) return GlanceActionResult.TimedOut
+        if (left !in 1..GlanceActionDispatcher.TIMEOUT_MILLIS) return AppRequestOutcome.TimedOut
         // It runs with the session it was made under, not with one that follows while it waits.
         val token = apps.session(origin)?.takeIf { it.second.id == account }?.first ?: return SIGNED_OUT
         return withTimeoutOrNull(left) {
             turn(origin, request.appId).withLock { perform(origin, account, token, request) }
-        } ?: GlanceActionResult.TimedOut
+        } ?: AppRequestOutcome.TimedOut
     }
 
-    private suspend fun perform(origin: String, account: String, token: String, request: GlanceActionRequest): GlanceActionResult {
-        val capability = request.source.capability
+    private suspend fun perform(origin: String, account: String, token: String, request: AppRequest): AppRequestOutcome {
+        val capability = request.capability
         try {
             while (apps.session(origin)?.first == token) {
                 val engine = apps.engine(origin, request.appId)
@@ -114,18 +116,18 @@ class GlanceTaps(
                     }
                 check(described, request.appId, capability)
                 if (apps.session(origin)?.first != token || answering(apps.engine(origin, request.appId), capability) !== open) continue
-                if (apps.locked()) return GlanceActionResult.Failed(GlanceActionDispatcher.DEVICE_LOCKED, "The device is locked.")
-                return open.glanceAction(request)
+                if (apps.locked()) return AppRequestOutcome.Failed(GlanceActionDispatcher.DEVICE_LOCKED, "The device is locked.")
+                return open.request(request)
             }
             return SIGNED_OUT
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: PlatformException) {
-            return GlanceActionResult.Failed(error.publicCode ?: error.code, error.message ?: error.code)
+            return AppRequestOutcome.Failed(error.publicCode ?: error.code, error.message ?: error.code, error)
         } catch (error: AppOpenFailure) {
-            return GlanceActionResult.Failed(error.code, error.message ?: error.code)
+            return AppRequestOutcome.Failed(error.code, error.message ?: error.code, error)
         } catch (error: Exception) {
-            return GlanceActionResult.Failed("unavailable", error.message ?: error.toString())
+            return AppRequestOutcome.Failed("unavailable", error.message ?: error.toString(), error)
         }
     }
 
@@ -135,13 +137,13 @@ class GlanceTaps(
      * engine with no window, as those of an App that is not open.
      */
     private fun answering(engine: AppEngine, capability: String): AppSessionRunner? =
-        (engine as? AppEngine.Open)?.runner?.takeIf { it.takesGlanceActions(capability) }
+        (engine as? AppEngine.Open)?.runner?.takeIf { it.takesRequests(capability) }
 
     /** Runs the tap with no window; null when the App opened or the session ended while this waited for an engine. */
-    private suspend fun ownEngine(origin: String, account: String, token: String, request: GlanceActionRequest): GlanceActionResult? =
+    private suspend fun ownEngine(origin: String, account: String, token: String, request: AppRequest): AppRequestOutcome? =
         engines.withPermit {
             val engine = apps.engine(origin, request.appId)
-            if (apps.session(origin)?.first != token || engine == AppEngine.Starting || answering(engine, request.source.capability) != null) return null
+            if (apps.session(origin)?.first != token || engine == AppEngine.Starting || answering(engine, request.capability) != null) return null
             val key = key(origin, request.appId)
             coroutineScope {
                 val tap = async(start = CoroutineStart.UNDISPATCHED) { apps.windowless(origin, account, request) }
@@ -150,7 +152,7 @@ class GlanceTaps(
                     tap.await()
                 } catch (cancelled: CancellationException) {
                     currentCoroutineContext().ensureActive()
-                    GlanceActionResult.Failed(GlanceActionDispatcher.CANCELLED, "The user opened the App.")
+                    AppRequestOutcome.Failed(GlanceActionDispatcher.CANCELLED, "The user opened the App.")
                 } finally {
                     windowless -= key
                 }
@@ -228,7 +230,7 @@ class GlanceTaps(
             current?.takeIf { it.second.id == account } ?: throw PlatformException("unauthenticated", message = SIGN_IN)
 
         private const val SIGN_IN = "Sign in to this instance again."
-        private val SIGNED_OUT = GlanceActionResult.Failed("unauthenticated", SIGN_IN)
+        private val SIGNED_OUT = AppRequestOutcome.Failed("unauthenticated", SIGN_IN)
 
         /**
          * Throws unless the App, as the instance describes it now, may run
@@ -249,21 +251,21 @@ class GlanceTaps(
 }
 
 /**
- * The glance taps an open App runs in its own engine: each goes to it as an
+ * The requests an open App runs in its own engine: each goes to it as an
  * event, and it answers with `actionDone`, which comes on any thread. Whoever
  * runs one ends it by cancelling it.
  */
 class OpenAppTaps {
-    private class Waiting(val request: GlanceActionRequest) {
-        val result = CompletableDeferred<GlanceActionResult>()
+    private class Waiting(val capability: String) {
+        val result = CompletableDeferred<AppRequestOutcome>()
     }
 
     private val waiting = ConcurrentHashMap<String, Waiting>()
 
     /** Hands [request] to the App with [send] and waits for its answer. */
-    suspend fun run(request: GlanceActionRequest, send: (Map<String, Any>) -> Unit): GlanceActionResult {
+    suspend fun run(request: AppRequest, send: (Map<String, Any>) -> Unit): AppRequestOutcome {
         val id = UUID.randomUUID().toString()
-        val tap = Waiting(request)
+        val tap = Waiting(request.capability)
         waiting[id] = tap
         try {
             send(request.payload(id))
@@ -273,30 +275,30 @@ class OpenAppTaps {
         }
     }
 
-    /** The App's answer; false when no tap from [capability] waits for it. */
-    fun done(requestId: String, capability: String, ok: Boolean): Boolean {
-        val tap = waiting[requestId]?.takeIf { it.request.source.capability == capability } ?: return false
+    /** The App's answer; false when no request for [capability] waits for it. */
+    fun done(requestId: String, capability: String, answer: AppAnswer): Boolean {
+        val tap = waiting[requestId]?.takeIf { it.capability == capability } ?: return false
         if (!waiting.remove(requestId, tap)) return false
-        return tap.result.complete(GlanceActionResult.answered(tap.request, ok))
+        return tap.result.complete(AppRequestOutcome.Answered(answer, open = true))
     }
 
     /** The App's session ends. */
     fun end() {
-        for (tap in waiting.values) tap.result.complete(GlanceActionResult.Failed("unavailable", "The App stopped."))
+        for (tap in waiting.values) tap.result.complete(AppRequestOutcome.Failed("unavailable", "The App stopped."))
     }
 }
 
 /**
  * Answers `hatch.native.<capability>.actionDone` in an open App's engine;
- * an engine started for a tap has its run's own.
+ * an engine started for a request has its run's own. [strict]: as [AppRequest.strict].
  */
-class GlanceTapCalls(private val capability: String, private val open: OpenAppTaps) : NativeCapabilityHandler {
-    override val methods = setOf(GlanceActionRequest.DONE)
+class OpenAppCalls(private val capability: String, private val open: OpenAppTaps, private val strict: Boolean = true) : NativeCapabilityHandler {
+    override val methods = setOf(AppRequest.DONE)
 
     override fun call(method: String, args: Map<*, *>, scope: AppScope): Map<String, Any?> {
         val id = args["requestId"] as? String
         val ok = args["ok"] as? Boolean
-        if (id == null || ok == null) return HostBridge.refuse("invalid_argument", "${GlanceActionRequest.doneCall(capability)} needs { requestId, ok }.")
-        return if (open.done(id, capability, ok)) mapOf("ok" to true) else HostBridge.refuse("not_found", "No request $id is waiting.")
+        if (id == null || (strict && ok == null)) return HostBridge.refuse("invalid_argument", "${AppRequest.doneCall(capability)} needs { requestId, ok }.")
+        return if (open.done(id, capability, AppAnswer(ok == true, args))) mapOf("ok" to true) else HostBridge.refuse("not_found", "No request $id is waiting.")
     }
 }

@@ -107,6 +107,7 @@ const nameOf = (desk: DeskState, id: string) =>
 export function DashboardEditor(props: Props) {
   const { desk, id } = props;
   props.ctx.showsAt(() => `/dashboard/${encodeURIComponent(id)}`);
+  cleanup(desk.openEditor(id));
   const editor = signal<Editor | null>(untracked(() => desk.unsaved(id)));
   const failed = signal<unknown>(null);
   const page = new AbortController();

@@ -54,6 +54,8 @@ export type AppTarget = {
   route: string;
   /** Its home is meant, also when it runs. */
   home?: boolean;
+  /** An App that runs shows where it is: `route` is only where it starts. */
+  resume?: boolean;
 };
 
 /** The App's page on the instance, at `route` in it. */

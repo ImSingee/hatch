@@ -19,7 +19,8 @@ platform holds no signing key and signs for nobody.
 
 - It opens the App at once, in the whole screen: no Desk, no list, no other App.
   Signed out it shows the sign-in to its instance, and no other.
-- Its icon has two shortcuts (touch and hold it), from its first start on:
+- Its icon has the App's first two [actions](app-actions.md#the-android-client),
+  if it has any, and two shortcuts (touch and hold it), from its first start on:
   **Reload** opens the App again in its newest version, and **Settings** has what
   the user allowed the App, the language, the App in the browser, versions,
   licences and signing out. Every screen that is not the App itself has a button

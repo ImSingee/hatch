@@ -1,5 +1,6 @@
 package dev.hatch.shell
 
+import dev.hatch.app.core.AppAction
 import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.NativeConsentEntry
 import java.io.File
@@ -38,6 +39,15 @@ interface ShellServices {
 
     /** Ends the server of the App in [session], if it has one. */
     fun stopServer(session: String)
+
+    /** Whether the launcher takes a shortcut from the app. */
+    val takesActions: Boolean
+
+    /** What the App offers the account outside its window now. Throws [IOException] where that cannot be learnt. */
+    suspend fun actions(account: DeviceAccount, appId: String): List<AppAction>
+
+    /** Asks the launcher to put one of those on the home screen; whether that now asks the user. */
+    suspend fun pin(account: DeviceAccount, appId: String, name: String): Boolean
 
     /** The user's language as the instance stores it, null to follow the device: kept for the engines after this one ([language]). */
     fun languageChanged(language: String?)
@@ -119,7 +129,7 @@ class PlatformEngineHost(
 
     /** The optional capabilities this engine's host implements: push only with a provider, announcements only with a central server. */
     val implemented: Set<Capability> =
-        implemented(push = services.push != null, announcements = announcements != null).let {
+        implemented(push = services.push != null, announcements = announcements != null, actions = services.takesActions).let {
             if (standalone == null) it else StandaloneApp.capabilities(it)
         }
 
@@ -236,6 +246,16 @@ class PlatformEngineHost(
                 )
             HostCall.ConsentsWithdraw ->
                 mapOf("withdrawn" to services.withdraw(account(), text(input, "appId"), text(input, "capability")))
+            HostCall.ActionsList ->
+                mapOf(
+                    "actions" to
+                        try {
+                            services.actions(account(), text(input, "appId"))
+                        } catch (error: IOException) {
+                            throw Refusal(error.message ?: "The App's actions cannot be read.")
+                        }.map { mapOf("name" to it.name, "title" to it.title) }
+                )
+            HostCall.ActionsPin -> mapOf("asked" to services.pin(account(), text(input, "appId"), text(input, "name")))
             HostCall.InstancesChoose -> {
                 instances.delegate?.startEngine(Role.Picker)
                 mapOf("opened" to true)
@@ -526,10 +546,10 @@ class PlatformEngineHost(
                 Capability.Servers,
             )
 
-        /** The optional capabilities, with `push` when a provider is plugged in and `announcements` when the build has a central server. */
-        fun implemented(push: Boolean, announcements: Boolean = false): Set<Capability> =
+        /** The optional capabilities, with `push` when a provider is plugged in, `announcements` when the build has a central server and `actions` when the launcher takes shortcuts. */
+        fun implemented(push: Boolean, announcements: Boolean = false, actions: Boolean = false): Set<Capability> =
             IMPLEMENTED +
-                listOfNotNull(Capability.Push.takeIf { push }, Capability.Announcements.takeIf { announcements })
+                listOfNotNull(Capability.Push.takeIf { push }, Capability.Announcements.takeIf { announcements }, Capability.Actions.takeIf { actions })
 
         /** Calls this host does not serve yet: no engine gets them, whatever its role, and `hello` lists no capability for them. */
         val NOT_SERVED: Set<HostCall> =
