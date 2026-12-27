@@ -11,6 +11,7 @@ import {
   Radio,
   RadioGroup as BaseRadioGroup,
 } from 'nsh/base';
+import { If } from '../core/control';
 import { byLook } from '../core/env';
 import { FOCUS_RING } from '../core/styles';
 import { Glyph } from '../icons/Icon';
@@ -475,18 +476,23 @@ export function Button(props: ButtonProps): JSX.Element {
           : linkAction(props.href, undefined)
         : null;
     // A link the card cannot open shows as its text, as inline links do.
-    return open() ? (
-      <UiButton
-        label={props.children ?? props.href}
-        kind="default"
-        iconEnd={IconArrowUpRight}
-        fullWidth={stacked()}
-        onPress={() => open()?.()}
-      />
-    ) : (
-      <NshText class={`${TYPE.data} text-foreground`}>
-        {props.children ?? props.href}
-      </NshText>
+    return (
+      <If
+        when={open()}
+        else={
+          <NshText class={`${TYPE.data} text-foreground`}>
+            {props.children ?? props.href}
+          </NshText>
+        }
+      >
+        <UiButton
+          label={props.children ?? props.href}
+          kind="default"
+          iconEnd={IconArrowUpRight}
+          fullWidth={stacked()}
+          onPress={() => open()?.()}
+        />
+      </If>
     );
   }
   if (!answer()) {

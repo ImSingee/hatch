@@ -19,6 +19,7 @@ mod notifications;
 mod serving;
 mod standalone;
 mod updates;
+use downloads::Heard;
 pub use downloads::{Download, Stop};
 pub use links::{Agreed, Question};
 pub use menu::MenuCommand;
@@ -131,6 +132,9 @@ pub trait Shell: Send + Sync + 'static {
     fn show_ground(&self, ground: Ground);
     /// Opens `url` in the system's browser (or mail, phone) app.
     fn open_url(&self, url: &str) -> bool;
+    /// Puts `text` on the clipboard, in place of what is there; whether it
+    /// is there now. Called on the platform layer's UI thread.
+    fn copy(&self, text: &str) -> bool;
     /// Shows `question` in a dialog of the app, and answers whether the
     /// user agreed (`false` when nothing could show). It must not wait for
     /// the answer.
@@ -2190,6 +2194,42 @@ impl<S: Shell> AccountEvents for EngineEvents<S> {
             ),
         };
         host.shell.send(self.engine, event, data);
+    }
+
+    fn open_link(&self, url: &str) -> bool {
+        let host = self.host.upgrade();
+        host.is_some_and(|host| host.shell.open_url(url))
+    }
+
+    fn copy(&self, text: &str) -> bool {
+        let host = self.host.upgrade();
+        host.is_some_and(|host| host.shell.copy(text))
+    }
+
+    fn begin_share(&self) -> Option<PathBuf> {
+        self.host.upgrade()?.begin_share(&self.origin)
+    }
+
+    fn begin_save(&self, stop: Stop) -> Option<Download> {
+        self.host.upgrade()?.begin_download(&self.origin, stop)
+    }
+
+    fn end_save(
+        &self,
+        download: Download,
+        name: Option<String>,
+        ended: Result<(), String>,
+        heard: Heard,
+    ) {
+        if let Some(host) = self.host.upgrade() {
+            host.end_download_for(download, name, ended, Some(heard));
+        }
+    }
+
+    fn stop_save(&self, id: u64) {
+        if let Some(host) = self.host.upgrade() {
+            host.stop_download(id);
+        }
     }
 
     fn ask(&self, question: u64, asks: Asks, answer: Answered) {

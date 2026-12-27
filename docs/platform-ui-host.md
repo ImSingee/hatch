@@ -1275,7 +1275,9 @@ On the desktop, a file of that name stays, and the new one is numbered
 is whole, already marked as one from the network. While its window is out of
 view (closed, in the Dock, covered whole) the failures wait, and are told
 together once it shows. Signing out also stops a file on its way to the
-folder.
+folder. What a native App saves (`docs/app-native-runtime.md`, "Files, links,
+the clipboard and sharing") gets there the same way, but the App hears of a
+failure, not the user.
 
 On a phone, the file waits in the app's own temporary files until it is whole.
 Then the system's file picker asks where it goes, and may rename it: iOS asks
@@ -2173,6 +2175,9 @@ its own theme, title and route.
 - `hatch.nav.setTitle`
 - `hatch.nav.setRoute`
 - `hatch.nav.open`
+
+In an App it also asks `hatch.native.supports` and opens links outside the App
+with `hatch.links.open`. The platform UI is granted neither.
 
 ## What the UI does with the instance
 

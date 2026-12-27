@@ -26,8 +26,8 @@ use nsh_platform_macos::objc2_app_kit::{
     NSApplicationDelegate, NSApplicationDidBecomeActiveNotification,
     NSApplicationWillTerminateNotification, NSBackingStoreType, NSColor, NSControlStateValueOff,
     NSControlStateValueOn, NSEvent, NSEventModifierFlags, NSEventType, NSMenu, NSMenuItem,
-    NSModalResponse, NSWindow, NSWindowDelegate, NSWindowOcclusionState, NSWindowStyleMask,
-    NSWorkspace,
+    NSModalResponse, NSPasteboard, NSPasteboardTypeString, NSWindow, NSWindowDelegate,
+    NSWindowOcclusionState, NSWindowStyleMask, NSWorkspace,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSBundle, NSNotification, NSNotificationCenter, NSObjectProtocol, NSPoint,
@@ -208,6 +208,15 @@ pub fn open_url(url: &str) -> bool {
         return false;
     };
     NSWorkspace::sharedWorkspace().openURL(&url)
+}
+
+/// Puts `text` on the clipboard; whether it is there now.
+pub fn copy(text: &str) -> bool {
+    let clipboard = NSPasteboard::generalPasteboard();
+    clipboard.clearContents();
+    // SAFETY: AppKit's constant.
+    let plain = unsafe { NSPasteboardTypeString };
+    clipboard.setString_forType(&NSString::from_str(text), plain)
 }
 
 /// A sheet on the window: one that shows already ends first.

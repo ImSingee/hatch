@@ -5,6 +5,7 @@
 
 use super::{Agreed, Cancel, Host, Question, Reply, Shell, State};
 use crate::downloads::{self, Folders};
+pub use crate::downloads::{Download, Stop};
 use crate::instance::FileError;
 use crate::store::Session;
 use serde_json::json;
@@ -12,16 +13,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// Stops a download under way.
-pub type Stop = Box<dyn FnOnce() + Send>;
-
-/// A download under way: what fetches it writes `staged`, a file that does
-/// not exist yet, and then calls [`Host::end_download`].
-#[derive(Debug)]
-pub struct Download {
-    id: u64,
-    pub staged: PathBuf,
-}
+/// Hears how a download an App asked for ended, in place of the user.
+pub type Heard = Box<dyn FnOnce(Result<(), String>) + Send>;
 
 struct Failed {
     /// The instance it was of.
@@ -86,7 +79,9 @@ impl<S: Shell> Host<S> {
     /// [`Self::launch`]. What a run that stopped left under way is deleted.
     pub fn serve_downloads(&self, folders: Folders) {
         let stopped = downloads::stopped(&folders);
+        let shared = folders.shared.clone();
         self.runtime.spawn_blocking(move || {
+            let _ = std::fs::remove_dir_all(shared);
             for copy in stopped {
                 let _ = std::fs::remove_file(copy);
             }
@@ -113,6 +108,22 @@ impl<S: Shell> Host<S> {
         Some(Download { id, staged })
     }
 
+    /// A new directory for a file of an App from `origin` that the user
+    /// shares; `None` as for [`Self::begin_download`]. Who asks for it
+    /// deletes it.
+    pub(super) fn begin_share(&self, origin: &str) -> Option<PathBuf> {
+        let folders = self.downloads.get()?;
+        if !signed_in(&self.state(), origin) {
+            return None;
+        }
+        let folder = folders.shared.join(super::random_id());
+        if let Err(e) = std::fs::create_dir_all(&folder) {
+            log::warn!("hatch: a file to share has no directory: {e}");
+            return None;
+        }
+        Some(folder)
+    }
+
     /// A download ended: whole, it moves to the Downloads folder under
     /// `name` (as the page or the instance suggests it); failed, the user
     /// hears `why`. One that was stopped leaves nothing. Any thread.
@@ -121,6 +132,18 @@ impl<S: Shell> Host<S> {
         download: Download,
         name: Option<String>,
         ended: Result<(), String>,
+    ) {
+        self.end_download_for(download, name, ended, None);
+    }
+
+    /// [`Self::end_download`], where `heard` hears how it ended, if it is
+    /// given, and the user nothing.
+    pub(super) fn end_download_for(
+        self: &Arc<Self>,
+        download: Download,
+        name: Option<String>,
+        ended: Result<(), String>,
+        heard: Option<Heard>,
     ) {
         let host = self.clone();
         self.runtime.spawn_blocking(move || {
@@ -143,6 +166,11 @@ impl<S: Shell> Host<S> {
             let ran = host.state().files.running.remove(&download.id);
             // `None`: it was stopped.
             let origin = ran.map(|(origin, _)| origin);
+            let heard = heard.map(|heard| {
+                let ended = placed.as_ref().map(|_| ()).map_err(Clone::clone);
+                let stopped = || Err("It was stopped.".to_owned());
+                heard(if origin.is_some() { ended } else { stopped() });
+            });
             match placed {
                 Ok(file) if origin.is_none() => {
                     if let Err(e) = std::fs::remove_file(&file) {
@@ -152,7 +180,7 @@ impl<S: Shell> Host<S> {
                 Ok(file) => host.shell.downloaded(&file),
                 Err(why) => {
                     let _ = std::fs::remove_file(&download.staged);
-                    if let Some(origin) = origin {
+                    if let Some(origin) = origin.filter(|_| heard.is_none()) {
                         log::warn!("hatch: a download failed: {why}");
                         host.download_failed(origin, name, why);
                     }
@@ -199,6 +227,15 @@ impl<S: Shell> Host<S> {
             host.tell_failed();
         });
         self.shell.ask(question, heard);
+    }
+
+    /// Stops download `id`, also one on its way into the folder; one that is
+    /// there stays.
+    pub(super) fn stop_download(&self, id: u64) {
+        let stopped = self.state().files.running.remove(&id);
+        if let Some((_, stop)) = stopped {
+            stop();
+        }
     }
 
     /// Stops the downloads from `origin`: the user leaves it.

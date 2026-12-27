@@ -190,6 +190,18 @@ pub fn app(id: &str) -> (AppOptions, HostChannel, Bundle, Said) {
     (options, said.channel(), bundle(INNER, id), said)
 }
 
+/// The options, channel and code of an App that shows a picture it holds as
+/// bytes, a red one by a `blob:` address and a green one by a `data:` one.
+pub fn pictures() -> (AppOptions, HostChannel, Bundle) {
+    const ID: &str = "com.example.pictures";
+    let options = AppOptions {
+        app_id: ID.into(),
+        ..AppOptions::default()
+    };
+    let code = include_str!("pictures.js");
+    (options, HostChannel::new(), bundle(code, ID))
+}
+
 /// The options, channel and code of a widget built with `@hatch/ui`
 /// (`scripts/build-test-widget.ts`).
 pub fn widget() -> (AppOptions, HostChannel, Bundle) {

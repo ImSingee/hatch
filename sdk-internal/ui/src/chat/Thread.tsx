@@ -253,7 +253,8 @@ export type ChatMessageProps = {
   children?: JSX.Element;
   /** A short line under the message: its time, "Sending…", "Stopped". */
   meta?: string;
-  /** A link in the Agent's reply was pressed. */
+  /** A link in the Agent's reply was pressed. Without it another App's link
+   * opens here, and a web, mail or phone link outside the App. */
   onLinkPress?: (url: string) => void;
 };
 
@@ -334,7 +335,7 @@ export function ChatMessage(props: ChatMessageProps): JSX.Element {
                 />
               ) : undefined
             }
-            onLinkPress={(url) => props.onLinkPress?.(url)}
+            onLinkPress={props.onLinkPress}
           />
           {props.children}
           <Meta text={props.meta} />
