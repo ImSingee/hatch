@@ -195,6 +195,7 @@ describe('a page a hatch: link opens (link.open)', () => {
       ['/more', { kind: 'me' }],
       ['/settings', { kind: 'me' }],
       ['/settings/backends', { kind: 'me', page: 'backends' }],
+      ['/settings/Agent-Runner', { kind: 'me', page: 'agent-runner' }],
       ['/notifications', { kind: 'notifications' }],
       ['/notifications/log', { kind: 'notifications', log: true }],
       [

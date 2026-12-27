@@ -14,7 +14,9 @@ const page: Page = {
     assign: (url) => host.post('hatch.host.url.open', { url }),
     reload: () => undefined,
   },
-  document: { getElementById: () => null },
+  navigator: { clipboard: { writeText: () => Promise.resolve() } },
+  // Copying without the clipboard above is all that makes elements.
+  document: { getElementById: () => null } as unknown as Page['document'],
   fetch: () => Promise.reject(new Error('No network of its own.')),
   AbortController,
   localStorage: { getItem: () => null, setItem: () => undefined },

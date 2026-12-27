@@ -497,7 +497,7 @@ The UI listens for `hatch.host.apps.closed` before its first `apps.open`.
 
 #### Pages of the instance: `apps.open` with `surface: 'page'`
 
-Capability `pages`. Some pages only the web has: Settings, an App's
+Capability `pages`. Some pages only the web has: most of Settings, an App's
 management, executions. A host that lists `pages` (with `apps.attach`) shows
 them inside the app, signed in as the user, in a web view it opens with a
 sign-in handoff of its own, as it opens a `web` App
@@ -2440,7 +2440,8 @@ version and the platform UI's version, with the host's open source
 notices; and Sign out (`session.signOut`). It is the Web's Settings too: the
 Apps' backends, the Builders with the deployment queue, the Agent Runners and
 what the instance runs each have a page (`/settings/backends`, `builder`,
-`agent-runner`, `about`), read again every few seconds while it is on screen;
+`agent-runner`, `about`), the first three read again every few seconds while
+on screen;
 the account, the AI providers, the users, the delivery of notifications and
 Tailscale open the Web's page. The Web's dock labels and background App
 minutes belong to the Web Desk and are left out.

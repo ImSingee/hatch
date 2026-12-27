@@ -362,11 +362,14 @@ function Signed(props: {
     });
   if (page) {
     const show = (path: string, within = false) => {
-      // A page of the settings that is the React UI's when the page loads:
-      // an entry this page made for it is Me.
+      // A step to Me leads to where Me was, also in a page of its own that
+      // left no entry when another section showed. And a page of the settings
+      // that is the React UI's when the page loads: an entry this page made
+      // for it is Me.
       if (
-        path.startsWith('/settings/') &&
-        linkTarget(path, session.origin)?.kind === 'url'
+        path === '/settings' ||
+        (path.startsWith('/settings/') &&
+          linkTarget(path, session.origin)?.kind === 'url')
       )
         section.set('me');
       // A step within the App that shows leads to where it was: home too.

@@ -1008,9 +1008,10 @@
       "other": "Restarted by itself %{count} times since the instance started."
     },
     "drainingNote": {
-      "one": "1 earlier instance is finishing its requests and then ends. Force stop ends it now.",
-      "other": "%{count} earlier instances are finishing their requests and then end. Force stop ends them now."
+      "one": "1 earlier instance is finishing its requests and then ends.",
+      "other": "%{count} earlier instances are finishing their requests and then end."
     },
+    "drainingEnd": "Force stop ends that now.",
     "lastError": "Last error",
     "started": "Backend started",
     "stoppedNow": "Backend stopped",
@@ -1083,6 +1084,9 @@
     "description": "The source this instance was built from.",
     "loadFailed": "Could not load what the instance runs",
     "commit": "Commit",
-    "commitTime": "Commit time"
+    "commitTime": "Commit time",
+    "copy": "Copy the commit",
+    "copied": "Commit copied",
+    "copyFailed": "Could not copy. Select the commit and copy it yourself."
   }
 }

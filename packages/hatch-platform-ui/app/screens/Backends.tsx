@@ -1,5 +1,5 @@
 /** Settings, Backends: the backend of every deployed App that has one. */
-import { signal } from 'nsh';
+import { effect, locale, signal } from 'nsh';
 import { t } from 'nsh/i18n';
 import { EmptyState, IconServer, If, List, ListItem } from '@hatch/ui';
 import type { AppBackend } from '../core/status';
@@ -19,6 +19,9 @@ import { ReadPage } from './ReadPage';
  * so. As often as the web's page reads them. */
 const READ_AGAIN_MS = 2000;
 
+const byName = (backends: readonly AppBackend[]): AppBackend[] =>
+  [...backends].sort((a, b) => a.name.localeCompare(b.name, locale()));
+
 export function Backends(props: { ctx: Ctx }) {
   const { ctx } = props;
   const read = createRead(ctx, (stop) => ctx.instance.backends(stop), {
@@ -29,6 +32,10 @@ export function Backends(props: { ctx: Ctx }) {
   const open = signal<string | null>(null);
   const shown = () =>
     read.value()?.find((backend) => backend.id === open()) ?? null;
+  // One that is gone does not open again by itself when it is back.
+  effect(() => {
+    if (read.value() && !shown()) open.set(null);
+  });
   const manage = (backend: AppBackend) => {
     open.set(null);
     openManage(ctx, backend.slug);
@@ -53,7 +60,7 @@ export function Backends(props: { ctx: Ctx }) {
             }
           >
             <List
-              items={backends()}
+              items={byName(backends())}
               getKey={(backend) => backend.id}
               renderItem={(backend) => (
                 <ListItem

@@ -48,6 +48,8 @@ function instance() {
   const state = {
     /** The calls that fail, and with what. */
     fails: new Set<string>(),
+    /** The calls that take a while, and how many milliseconds. */
+    slow: new Map<string, number>(),
     backends: [garden(), seeds()],
     builder: {
       configured: true,
@@ -189,7 +191,10 @@ function instance() {
       calls.push({ method, body });
       return state.fails.has(method)
         ? { status: 503, body: { code: 'unavailable', message: 'Down.' } }
-        : { body: answer(method, body) as StubResponse['body'] };
+        : {
+            body: answer(method, body) as StubResponse['body'],
+            delay: state.slow.get(method),
+          };
     },
     [`GET ${ORIGIN}/*`]: (): StubResponse => ({ status: 404, body: '' }),
   };
@@ -289,10 +294,74 @@ test('stops a backend, ends what still drains, and starts it again', async () =>
   ]);
   await app.press('text:Start');
   await app.waitUntil(() => server.asked('StartAppBackend').length === 1);
-  // It had changed meanwhile: the page says so and reads it again.
+});
+
+test('reads a backend again when it could not change it', async () => {
+  const server = instance();
+  // The clock stands: only the failure can have it read again.
+  const app = await openAt('/settings/backends', server, { clock: {} });
+  await app.press('text:Garden desk');
+  await app.waitFor('text:4312 · :5001');
   server.state.fails.add('RestartAppBackend');
+  server.state.backends[0].runtime = { state: 'stopped' };
   await app.press('text:Restart');
   await app.waitFor('text:Could not change the backend of Garden desk');
+  await app.waitUntil(() => !app.shows('text:4312 · :5001'));
+});
+
+test('lists the backends by name, each with its state in its name', async () => {
+  const server = instance();
+  server.state.backends[0].name = 'Tool shed';
+  const app = await openAt('/settings/backends', server);
+  await app.waitFor('label:/^Tool shed, .*Running/');
+  await app.waitFor('label:/^Seed swap, .*Stopped/');
+  expect(app.texts('text:/^(Tool shed|Seed swap)$/')).toEqual([
+    'Seed swap',
+    'Tool shed',
+  ]);
+});
+
+test('changes one backend while another still starts', async () => {
+  const server = instance();
+  server.state.slow.set('StartAppBackend', 60_000);
+  const app = await openAt('/settings/backends', server);
+  await app.press('text:Seed swap');
+  await app.press('text:Start');
+  await app.waitUntil(() => server.asked('StartAppBackend').length === 1);
+  await app.back();
+  // The dialog leaves over a moment, and covers the list until then.
+  await app.waitUntil(() => !app.shows('text:Last exit'));
+  await app.press('text:Garden desk');
+  await app.waitFor('text:4312 · :5001');
+  await app.press('text:Stop');
+  await app.waitUntil(() => server.asked('StopAppBackend').length === 1);
+  expect(server.asked('StopAppBackend')).toEqual([{ id: 'a1', force: false }]);
+});
+
+test('names Force stop only where it is offered', async () => {
+  const server = instance();
+  server.state.backends[0].runtime = {
+    ...(server.state.backends[0].runtime as Json),
+    drainingInstances: 1,
+  };
+  const app = await openAt('/settings/backends', server);
+  await app.press('text:Garden desk');
+  await app.waitFor('text:/1 earlier instance/');
+  expect(app.shows('text:/Force stop/')).toBe(false);
+});
+
+test('closes the dialog of a backend that is gone, for good', async () => {
+  const server = instance();
+  const app = await openAt('/settings/backends', server, { clock: {} });
+  await app.press('text:Garden desk');
+  await app.waitFor('text:4312 · :5001');
+  const [gone] = server.state.backends.splice(0, 1);
+  await app.clock?.runFor(5_000);
+  await app.waitUntil(() => !app.shows('text:4312 · :5001'));
+  server.state.backends.unshift(gone);
+  await app.clock?.runFor(5_000);
+  await app.waitFor('text:Garden desk');
+  expect(app.shows('text:4312 · :5001')).toBe(false);
 });
 
 test('only stops a backend this version of Hatch cannot run', async () => {
@@ -355,4 +424,7 @@ test('offers to read a page again, and keeps what it showed when that fails', as
   await app.clock?.runFor(6_000);
   await app.waitFor('text:/Could not refresh/');
   expect(app.shows('text:runner-1')).toBe(true);
+  // What it still shows grows old.
+  await app.clock?.runFor(180_000);
+  await app.waitFor('text:/^Updated [3-9] minutes ago$/');
 });

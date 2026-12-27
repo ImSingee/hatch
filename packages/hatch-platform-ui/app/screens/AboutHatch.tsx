@@ -1,9 +1,11 @@
 /** Settings, About: the source the instance was built from. */
-import { appInfo, cleanup, signal } from 'nsh';
+import { appInfo } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
   Card,
+  IconButton,
+  IconCopy,
   If,
   List,
   ListItem,
@@ -11,6 +13,7 @@ import {
   Section,
   Stack,
   Text,
+  Toast,
 } from '@hatch/ui';
 import { browser } from '../host/browser';
 import type { Ctx } from './context';
@@ -20,16 +23,20 @@ import { ReadPage } from './ReadPage';
 
 export function AboutHatch(props: { ctx: Ctx }) {
   const { ctx } = props;
-  const read = createRead(ctx, (stop) => ctx.instance.serverBuild(stop));
-  /** This page is of an earlier build than the instance has now. */
-  const outdated = signal(false);
-  let left = false;
-  cleanup(() => {
-    left = true;
+  const read = createRead(ctx, async (stop) => {
+    const [build, outdated] = await Promise.all([
+      ctx.instance.serverBuild(stop),
+      browser?.isOutdated() ?? false,
+    ]);
+    // `outdated`: this page is of an earlier build than the instance has now.
+    return { ...build, outdated };
   });
-  void browser?.isOutdated().then((is) => {
-    if (!left) outdated.set(is);
-  });
+  const copy = (commit: string) => {
+    browser?.copy(commit).then(
+      () => Toast.success(t('about.copied')),
+      () => Toast.error(t('about.copyFailed')),
+    );
+  };
   return (
     <ReadPage
       title={t('about.title')}
@@ -39,7 +46,7 @@ export function AboutHatch(props: { ctx: Ctx }) {
     >
       {(build) => (
         <>
-          <If when={outdated()}>
+          <If when={build().outdated}>
             <Card padding="md">
               <Row gap="sm" justify="between" wrap>
                 <Stack gap="xs" grow>
@@ -56,9 +63,20 @@ export function AboutHatch(props: { ctx: Ctx }) {
             </Card>
           </If>
           <Section title={t('about.commit')}>
-            <Text mono selectable>
-              {build().commit ?? t('me.unknown')}
-            </Text>
+            <Row gap="sm" align="center" justify="between">
+              <Text mono selectable>
+                {build().commit ?? t('me.unknown')}
+              </Text>
+              <If when={browser ? build().commit : null}>
+                {(commit) => (
+                  <IconButton
+                    icon={IconCopy}
+                    label={t('about.copy')}
+                    onPress={() => copy(commit())}
+                  />
+                )}
+              </If>
+            </Row>
           </Section>
           <List>
             <ListItem

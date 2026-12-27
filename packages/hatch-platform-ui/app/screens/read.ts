@@ -7,6 +7,7 @@ import { cleanup, effect, lifecycle, signal, untracked } from 'nsh';
 import { onScreen } from '@hatch/ui';
 import { isCancelled } from '../core/errors';
 import { oneAtATime } from '../core/promises';
+import { countOn } from './context';
 import type { Ctx } from './ctx';
 
 export type Read<T> = {
@@ -34,8 +35,9 @@ export function createRead<T>(
   const value = signal<T | null>(null);
   const failed = signal<unknown>(null);
   const asked = signal(false);
-  const follow = oneAtATime(() =>
-    read(controller.signal).then(
+  const follow = oneAtATime(() => {
+    countOn();
+    return read(controller.signal).then(
       (answer) => {
         value.set(answer);
         failed.set(null);
@@ -43,8 +45,10 @@ export function createRead<T>(
       (error: unknown) => {
         if (!isCancelled(error)) failed.set(error);
       },
-    ),
-  );
+    );
+  });
+  /** The read the user waits for; asking again meanwhile waits for it too. */
+  let refreshing: Promise<void> | null = null;
   const { every } = options;
   if (every) {
     const seen = onScreen();
@@ -71,10 +75,13 @@ export function createRead<T>(
     value,
     failed,
     asked,
-    async refresh() {
+    refresh() {
       asked.set(true);
-      await follow();
-      asked.set(false);
+      refreshing ??= follow().finally(() => {
+        refreshing = null;
+        asked.set(false);
+      });
+      return refreshing;
     },
     follow,
   };

@@ -168,8 +168,9 @@ export const SETTINGS_PAGES = [
 ] as const;
 export type SettingsPage = (typeof SETTINGS_PAGES)[number];
 
+/** The routes match it in any case. */
 export const settingsPage = (word: string): SettingsPage | null =>
-  SETTINGS_PAGES.find((page) => page === word) ?? null;
+  SETTINGS_PAGES.find((page) => page === word.toLowerCase()) ?? null;
 
 /** The page a `link.open` path names, on the instance the UI shows. */
 export type LinkTarget =

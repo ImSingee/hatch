@@ -102,14 +102,16 @@ export function Builder(props: { ctx: Ctx }) {
                     colorKey: entry().appId,
                   }}
                   title={entry().appName}
+                  // The message last: it can be long, and is cut first.
                   description={[
-                    entry().message,
                     agoText(entry().createdAt),
                     whereText(entry()),
                     entry().commit.slice(0, 7),
+                    entry().message.split('\n')[0],
                   ]
                     .filter(Boolean)
                     .join(' · ')}
+                  wrap
                   value={
                     entry().position === null
                       ? undefined
@@ -180,6 +182,7 @@ function Builders(props: { overview: () => BuilderOverview }) {
                   }),
                   t('builder.seen', { when: agoText(builder().lastSeenAt) }),
                 ].join(' · ')}
+                wrap
                 badge={
                   builder().online
                     ? {

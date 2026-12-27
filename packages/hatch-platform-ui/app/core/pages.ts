@@ -128,7 +128,7 @@ export function hasMoved(value: string, origin: string): boolean {
   return (
     words[0]?.toLowerCase() === 'settings' &&
     (words.length === 1 ||
-      (words.length === 2 && settingsPage(words[1].toLowerCase()) !== null))
+      (words.length === 2 && settingsPage(words[1]) !== null))
   );
 }
 
