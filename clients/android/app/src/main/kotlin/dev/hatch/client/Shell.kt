@@ -522,11 +522,12 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         // Those an expired session left wait for this sign-in.
         tasks.scheduleSoon()
         // Another account's alarms, sound and actions on this instance end with this one's sign-in.
-        signedInUser(role.origin)?.let { user ->
-            scope.launch {
-                alarms.host.signedOut(role.origin, except = user)
-                media.center.signedOut(role.origin, except = user)
-                actions.signedOut(role.origin, except = user)
+        scope.launch {
+            // Who that is, is asked before each: by the end of the one before it may be yet another.
+            signedInUser(role.origin)?.let { alarms.host.signedOut(role.origin, except = it) }
+            signedInUser(role.origin)?.let { media.center.signedOut(role.origin, except = it) }
+            signedInUser(role.origin)?.let {
+                actions.signedOut(role.origin, except = it)
                 actions.center.read(role.origin)
             }
         }
