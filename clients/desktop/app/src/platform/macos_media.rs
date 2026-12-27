@@ -78,6 +78,14 @@ pub(super) fn quit() {
     PLAYER.set(None);
 }
 
+/// Whether something loads or plays.
+pub(super) fn plays() -> bool {
+    PLAYER.with_borrow(|player| {
+        let player = player.as_ref();
+        player.is_some_and(|player| player.0.activity.borrow().is_some())
+    })
+}
+
 /// `HatchMediaView` for the engines of `owner`'s App.
 pub(super) fn register_picture(view: &AppView, owner: Owner) {
     // None once the app quits.
@@ -138,7 +146,7 @@ struct Inner {
 }
 
 /// What the system keeps on for the player, until it ends.
-type Activity = RefCell<Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>>;
+pub(super) type Activity = RefCell<Option<Retained<ProtocolObject<dyn NSObjectProtocol>>>>;
 
 struct Picture {
     owner: Owner,
@@ -381,7 +389,7 @@ fn in_sight(view: &NSView) -> bool {
 }
 
 /// Begins or ends `activity`, if it is not so already.
-fn keep(activity: &Activity, on: bool, how: NSActivityOptions, why: &NSString) {
+pub(super) fn keep(activity: &Activity, on: bool, how: NSActivityOptions, why: &NSString) {
     let mut activity = activity.borrow_mut();
     let process = NSProcessInfo::processInfo();
     if !on {

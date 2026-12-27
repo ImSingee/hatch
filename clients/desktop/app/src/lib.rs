@@ -10,6 +10,9 @@
 //! - `HATCH_DESKTOP_SMOKE=1`: keep nothing (a scratch directory and
 //!   credentials in memory), exit 0 once the platform UI started and its
 //!   first calls were answered, exit 1 after 60 seconds.
+//! - `HATCH_DESKTOP_QUIET=1`: on macOS, a profile starts as the system
+//!   starts Hatch for a shortcut: nothing shows until the app is opened, and
+//!   it ends by itself. Any other copy starts as ever.
 //! - `HATCH_DESKTOP_LOG`: the log filter (`env_logger`), `info` by default.
 
 mod builtin;
@@ -193,6 +196,12 @@ fn end_session() -> ExitCode {
     }
 }
 
+/// Whether this run shows nothing until the user brings the app out.
+#[cfg(target_os = "macos")]
+fn starts_quietly(identity: &Identity, variable: Option<&str>) -> bool {
+    matches!(identity, Identity::Profile(_)) && variable == Some("1")
+}
+
 /// Holds this copy for this process; `None` when the process that has it
 /// took over what this one was started for. What nobody took stays in
 /// `link`, for this process to open.
@@ -202,7 +211,12 @@ fn hold(paths: &Paths, link: &mut Option<String>) -> Result<Option<std::fs::File
         if let Some(lock) = paths.lock()? {
             return Ok(Some(lock));
         }
-        if platform::hand_over(paths.root(), link) {
+        // The Hatch that runs is not to come forward for a shortcut.
+        #[cfg(target_os = "macos")]
+        let hands = !platform::is_quiet();
+        #[cfg(not(target_os = "macos"))]
+        let hands = true;
+        if hands && platform::hand_over(paths.root(), link) {
             return Ok(None);
         }
         if Instant::now() >= end {
@@ -224,6 +238,15 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         Identity::App(_) => Some(platform::own_app()?),
         _ => None,
     };
+    #[cfg(target_os = "macos")]
+    if !smoke
+        && starts_quietly(
+            &identity,
+            std::env::var("HATCH_DESKTOP_QUIET").ok().as_deref(),
+        )
+    {
+        platform::begin_quietly()?;
+    }
     let (paths, credentials, smoke): (Paths, Arc<dyn Credentials>, _) = if smoke {
         let root = std::env::temp_dir().join(format!("hatch-desktop-smoke-{}", std::process::id()));
         // Its own thread, so it fires even when the UI thread hangs.
@@ -400,4 +423,20 @@ fn run(smoke: bool) -> Result<ExitCode, String> {
         }
     }
     Ok(code)
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_profile_starts_quietly() {
+        let profile = Identity::Profile("dev".into());
+        assert!(starts_quietly(&profile, Some("1")));
+        assert!(!starts_quietly(&profile, None));
+        let app = Identity::App("app.hatch.desktop.app.water".into());
+        for other in [Identity::Released, app] {
+            assert!(!starts_quietly(&other, Some("1")));
+        }
+    }
 }

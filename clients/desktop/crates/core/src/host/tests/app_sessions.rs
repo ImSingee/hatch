@@ -305,6 +305,9 @@ fn an_action_gets_a_theme_whose_ui_is_gone() {
     let said = rx.recv_timeout(Duration::from_secs(20)).unwrap();
     let color = &said["theme"]["cssVars"]["light"]["primary"];
     assert_eq!(*color, "#111111");
+    // Its question took the answer the picker's UI had asked for.
+    let asked = it.home.queries("GET /api/theme/native");
+    assert_eq!(asked.len(), 1);
 }
 
 #[test]

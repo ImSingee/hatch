@@ -238,6 +238,18 @@ impl Shell for DesktopShell {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    fn in_use(&self, used: bool) {
+        platform::in_use(used);
+    }
+
+    #[cfg(target_os = "macos")]
+    fn unused(&self) {
+        if let Some(host) = self.host.get().and_then(Weak::upgrade) {
+            platform::unused(host);
+        }
+    }
+
     fn quit(&self) {
         platform::quit(0);
     }
