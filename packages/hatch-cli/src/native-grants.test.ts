@@ -25,9 +25,9 @@ describe('hatch app native arguments', () => {
   it('distinguishes every declared param, exact params and none', () => {
     expect(parse('grant', 'tracker', 'health').params).toBeUndefined();
     expect(
-      parse('grant', 'tracker', 'health', '--param', 'types=steps, sleep')
+      parse('grant', 'tracker', 'health', '--param', 'read=steps, sleep')
         .params,
-    ).toEqual({ types: ['steps', 'sleep'] });
+    ).toEqual({ read: ['steps', 'sleep'] });
     expect(parse('grant', 'tracker', 'media', '--no-params').params).toEqual(
       {},
     );
@@ -56,6 +56,10 @@ describe('hatch app native arguments', () => {
         /apply only to app native grant/,
         ['revoke', 'tracker', 'media', '--no-params'],
       ],
+      [
+        /--no-params: health needs at least one/,
+        ['grant', 'tracker', 'health', '--no-params'],
+      ],
       [/<name>=<value>/, ['grant', 'tracker', 'health', '--param', 'steps']],
       [
         /given twice/,
@@ -64,21 +68,21 @@ describe('hatch app native arguments', () => {
           'tracker',
           'health',
           '--param',
-          'types=steps',
+          'read=steps',
           '--param',
-          'types=sleep',
+          'read=sleep',
         ],
       ],
       [
         /has no value "blood-type"/,
-        ['grant', 'tracker', 'health', '--param', 'types=blood-type'],
+        ['grant', 'tracker', 'health', '--param', 'read=blood-type'],
       ],
       [
         /has no param "format"/,
         ['grant', 'tracker', 'health', '--param', 'format=raw'],
       ],
       [/takes no params/, ['grant', 'tracker', 'widget', '--param', 'a=b']],
-      [/empty value/, ['grant', 'tracker', 'health', '--param', 'types=a,']],
+      [/empty value/, ['grant', 'tracker', 'health', '--param', 'read=a,']],
     ];
     for (const [message, args] of cases) {
       let error: unknown;
@@ -102,7 +106,7 @@ describe('hatch app native arguments', () => {
 
   it('prints the params a grant names even when none are in effect', () => {
     const grant = {
-      params: { types: ['steps'] },
+      params: { read: ['steps'] },
       effectiveParams: {},
       grantedAt: '2026-12-01T00:00:00.000Z',
       grantedBy: 'agent',
@@ -124,6 +128,6 @@ describe('hatch app native arguments', () => {
       ],
     } as AppNativeGrantsView);
     expect(text).toContain('health  undeclared');
-    expect(text).toContain('types=steps');
+    expect(text).toContain('read=steps');
   });
 });

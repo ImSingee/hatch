@@ -806,10 +806,11 @@ generic feature; no App ever needs a shell build of its own.
   itself fails.
 - **Offering.** Each shell has the set of capabilities it implements: the
   native iOS client offers `background-task`
-  ([background-tasks.md](background-tasks.md)), `media`
-  ([media.md](media.md)), `widget` and `live-activity`
-  on iOS 17 and later ([glance.md](glance.md#the-ios-client)), `actions` on
-  iOS 17.2 and later ([app-actions.md](app-actions.md#the-ios-client)), `alarm` on
+  ([background-tasks.md](background-tasks.md)), `health`
+  ([health.md](health.md)), `media` ([media.md](media.md)), `widget` and
+  `live-activity` on iOS 17 and later
+  ([glance.md](glance.md#the-ios-client)), `actions` on iOS 17.2 and later
+  ([app-actions.md](app-actions.md#the-ios-client)), `alarm` on
   iOS 26 and later ([alarms.md](alarms.md#ios)), and `device-http`
   ([device-http.md](device-http.md#on-ios)); the native Android client offers
   `background-task`, `media` ([media.md](media.md#on-android)), `widget` and
@@ -841,7 +842,8 @@ generic feature; no App ever needs a shell build of its own.
   to the device user of that account: signing out deletes it with the
   account's data, and after another account signs in the shell asks again.
   The consent scope is the capability's params (`media`: its `capture`
-  values); a wider scope asks again.
+  values; `health`: the types this client knows, as the question names no
+  other); a wider scope asks again.
   - `HostBridge` checks it before any handler of a sensitive capability; a
     handler names the methods that need none (`withoutConsent`). Without
     consent a call answers `not_consented`.
@@ -851,8 +853,9 @@ generic feature; no App ever needs a shell build of its own.
   - The user is asked only while the App itself is on screen. An App off
     screen (where it may run a background task) and a Desk widget's engine
     never ask: they may use what the user allowed before, and get
-    `not_in_front` otherwise. So does a call whose question went away
-    unanswered. An engine with no window never asks either. It holds a
+    `not_in_front` otherwise, as does a call whose question went away
+    unanswered. A Desk widget has no `health` at all. An engine with no
+    window never asks either. It holds a
     sensitive capability only where the grant and the user's consent on this
     device exist already, and only for what it was started for: on a Mac to
     start the App's [server](device-http.md#starting-again-with-hatch) again.
@@ -867,8 +870,9 @@ generic feature; no App ever needs a shell build of its own.
     it again knows of no end, and does not ask.
   - Every shell runs the cases of
     `mobile/native/fixtures/native-consent/gate.json`. The Android and
-    iOS clients ask for [alarms](alarms.md), Hatch for Mac and the iOS client
-    for the [server](device-http.md) an App has there. The user withdraws a consent
+    iOS clients ask for [alarms](alarms.md), the iOS client for
+    [health data](health.md), naming each type, and Hatch for Mac and the iOS
+    client for the [server](device-http.md) an App has there. The user withdraws a consent
     in Me, "App permissions"
     ([platform-ui-host.md](platform-ui-host.md), `consents.list`).
 
