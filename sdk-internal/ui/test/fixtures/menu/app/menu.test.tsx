@@ -63,15 +63,17 @@ test('a menu with a search field shows what matches, and Down goes to it', async
   expect(row.y + row.height).toBeLessThanOrEqual(footer.y);
 });
 
-test("a phone's menu waits for a tap on its search field", async () => {
-  const app = await open('./search.tsx', {
-    platform: 'ios',
-    width: 390,
-    height: 780,
-  });
-  await app.press('label:Beds');
-  await app.waitFor('label:Search beds');
-  // A field that has the keyboard would take the key.
-  await app.keyboard.press('1');
-  expect(app.value('label:Search beds')).toBe('');
+test('typing in an open menu searches, but on a phone after a tap', async () => {
+  const typed = async (platform: 'macos' | 'ios') => {
+    const app = await open('./search.tsx', {
+      platform,
+      ...(platform === 'ios' ? { width: 390, height: 780 } : {}),
+    });
+    await app.press('label:Beds');
+    await app.waitFor('label:Search beds');
+    await app.keyboard.press('1');
+    return app.value('label:Search beds');
+  };
+  expect(await typed('macos')).toBe('1');
+  expect(await typed('ios')).toBe('');
 });

@@ -129,6 +129,8 @@ function typingPlace() {
     },
     focused() {
       focus = true;
+      // A press that ended elsewhere is no press on the button.
+      held = undefined;
     },
     blurred() {
       focus = false;
@@ -141,10 +143,10 @@ function typingPlace() {
       held = focus ? (selection ?? 'end') : undefined;
     },
     restore() {
-      if (!held) return;
+      const place = held;
+      if (!place) return;
       input?.focus();
-      if (held !== 'end') input?.setSelection(held.start, held.end);
-      held = undefined;
+      if (place !== 'end') input?.setSelection(place.start, place.end);
     },
   };
 }
