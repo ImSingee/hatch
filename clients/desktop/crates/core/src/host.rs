@@ -19,7 +19,7 @@ pub(crate) mod media;
 mod menu;
 mod menu_bar;
 mod notifications;
-mod quiet;
+pub mod quiet;
 mod serving;
 mod standalone;
 mod themes;
@@ -194,6 +194,9 @@ pub trait Shell: Send + Sync + 'static {
     /// process run while it is. Called in the order of the changes while the
     /// host holds its state: it must not call the host back.
     fn in_use(&self, _used: bool) {}
+    /// What Shortcuts and Siri may offer changed: they are to ask again.
+    /// Called as [`Self::in_use`] is.
+    fn shortcuts_changed(&self) {}
     /// A quiet Hatch was not used for a while: on its UI thread the platform
     /// layer asks [`Host::may_end`], and quits if so. It must not wait for
     /// that.

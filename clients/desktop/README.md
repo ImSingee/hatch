@@ -11,7 +11,7 @@ called "the Tauri app" below: copies of it may still be installed.
 | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `crates/core` | `hatch-desktop-core`, platform-neutral: instance origins, the instance list, device sign-in, the session check, and which engine runs with which calls (`host`).                                                                                                                                    |
 | `app`         | `hatch-desktop`, a library and the binary that runs it: the built-in platform UI, the engines' channels, and the AppKit and Win32 layers (`src/platform`).                                                                                                                                          |
-| `macos`       | How the macOS app starts: `shell` is `app` as the library `libhatch_desktop_shell.dylib`, `launcher` the small program that loads it (see "The application of one App").                                                                                                                            |
+| `macos`       | How the macOS app starts: `shell` is `app` as the library `libhatch_desktop_shell.dylib`, `launcher` the small program that loads it (see "The application of one App"), `intents` the Swift part for Shortcuts and Siri (see "Shortcuts and Siri").                                                |
 | `scripts`     | `build-platform-ui.ts`, which compiles the built-in copy; `bundle-macos.sh`, `package-macos.sh` and `package-update-macos.sh`, which make the macOS app, its archives and its updates; `bundle-windows.ps1` and `installer-windows.ps1`, which make the Windows app, its archive and its installer. |
 
 ## Building
@@ -51,6 +51,32 @@ scheme: name the one that opens a link.
 ```bash
 open -a "clients/desktop/target/bundle/Hatch Next (dev).app" 'hatch-next-dev://agent'
 ```
+
+### Shortcuts and Siri
+
+The Apps' actions ([docs/app-actions.md](../../docs/app-actions.md#the-macos-client))
+are in Shortcuts only from an app signed with a developer certificate. Name
+yours by its SHA-1; `security find-identity -v -p codesigning` lists them:
+
+```bash
+clients/desktop/scripts/bundle-macos.sh --profile dev --identity <SHA-1> --out <dir>
+```
+
+- It needs Xcode, which reads the actions out of the Swift part
+  (`scripts/build-intents-macos.sh`), and the network, for Apple's timestamp.
+- Move the app to `/Applications` or `~/Applications` and open it once.
+  Shortcuts lists the actions of an app that is elsewhere, but may not run
+  them.
+- Shortcuts shows them beside those of an installed Hatch, under this app's
+  name. When you are done, delete the app and have the system forget it, or
+  its actions stay:
+
+  ```bash
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u <app>
+  ```
+
+Without `--identity` the app is built with none of this. CI has no certificate:
+it builds the part into the smoke copy, to see that it links and starts.
 
 On Windows `clients\desktop\scripts\bundle-windows.ps1` (`-Profile dev`) lays
 the app out in a directory of its own: the program, `Hatch.png` (the icon of its
@@ -132,7 +158,7 @@ as CI does.
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `HATCH_DESKTOP_PROFILE` | A separate copy of everything (instances, the UI's storage, credentials), named by 1 to 32 of `a-z`, `0-9` and `-`. Use one for development and acceptance. A development run (`cargo run`: a program outside an app bundle, or on Windows with no `hatch.json` beside it) without it uses the profile `dev`, never the released app's data and credentials. |
 | `HATCH_DESKTOP_SMOKE=1` | Keeps nothing (a scratch directory, credentials in memory) and exits 0 once the platform UI started and the host answered its `hello` and `instances.list`; 1 after 60 s, or on Windows when the window closes first.                                                                                                                                        |
-| `HATCH_DESKTOP_QUIET=1` | On macOS, a development build with a profile starts as Shortcuts will start Hatch: nothing shows until the app is opened, and it ends 2 minutes after its last use. Any other copy ignores it.                                                                                                                                                               |
+| `HATCH_DESKTOP_QUIET=1` | On macOS, a development build with a profile starts as Shortcuts starts Hatch: nothing shows until the app is opened, and it ends 2 minutes after its last use. Any other copy ignores it.                                                                                                                                                                   |
 | `HATCH_DESKTOP_LOG`     | The log filter (`env_logger` syntax), `info` by default.                                                                                                                                                                                                                                                                                                     |
 
 What it keeps:
@@ -188,7 +214,9 @@ What it keeps:
 
 Builds are signed ad hoc. macOS ties a Keychain item to the code signature
 of the build that wrote it, so a new build asks once to read the sessions
-an older one saved. The window shows first, and the first engine starts
+an older one saved. Builds signed by one certificate (`--identity`) read each
+other's. An item is replaced rather than changed, as a changed one stays with
+the build that wrote it. The window shows first, and the first engine starts
 once the Keychain answered.
 
 ## What it serves
@@ -293,6 +321,9 @@ App hangs and before its views, so the app object is a class of ours that
 sees every event first (`HatchApplication`). Its test runs the window below
 the desktop picture and the app never active, so nothing shows on the screen;
 the system's space, the green button and VoiceOver are looked at by hand.
+
+On macOS 14 and later a build signed with a certificate offers the Apps'
+actions to Shortcuts and Siri ("Shortcuts and Siri" above).
 
 On macOS the instance's Apps have their items in the menu bar, with the window
 open or closed ("The menu bar" in `docs/platform-ui-host.md`;

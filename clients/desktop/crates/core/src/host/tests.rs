@@ -47,6 +47,8 @@ struct Recorded {
     uses: Vec<bool>,
     /// How often a quiet host said that nobody uses it.
     unused: usize,
+    /// How often Shortcuts was to ask again.
+    shortcuts_changed: usize,
     /// The links an application of one App gave to Hatch.
     handed: Vec<String>,
     came_forward: bool,
@@ -131,6 +133,9 @@ impl Shell for FakeShell {
     }
     fn unused(&self) {
         self.0.lock().unwrap().unused += 1;
+    }
+    fn shortcuts_changed(&self) {
+        self.0.lock().unwrap().shortcuts_changed += 1;
     }
     fn quit(&self) {
         self.0.lock().unwrap().quit = true;

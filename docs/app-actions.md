@@ -7,8 +7,10 @@ how is in `skills/building-apps/references/app-actions.md`. This page is the
 contract between the platform, `@hatch/app/native` and the clients.
 
 The iOS client offers them on iOS 17.2 and later ([below](#the-ios-client)).
-**The Android and macOS clients do not yet**, and follow each on its own;
-sentences below about a client say what it has to do.
+The macOS client does on macOS 14 and later, in a build signed with a
+developer certificate ([below](#the-macos-client)): **the builds people
+download are signed ad hoc and offer none**. **The Android client does not
+yet**; sentences below about a client say what it has to do.
 
 | Part                                                   | What it does                                                          |
 | ------------------------------------------------------ | --------------------------------------------------------------------- |
@@ -18,6 +20,7 @@ sentences below about a client say what it has to do.
 | `onAppAction`, `ActionError` in `@hatch/app/native`    | The App's side                                                        |
 | `mobile/native/fixtures/app-actions`                   | Filling inputs and reading answers, as cases every client's core runs |
 | `AppActionCenter`, `AppActionIntents` in `clients/ios` | The lists, the runs and the intents of the iOS client                 |
+| `macos/intents`, `app_actions` in `clients/desktop`    | The same of the macOS client                                          |
 
 ## The declaration
 
@@ -180,16 +183,28 @@ their fields and the ids of what the user picked: none of them may change.
 
 ## The macOS client
 
-Its core is there (`clients/desktop/crates/core/src/apps/app_actions` and
-`host/app_actions.rs`), but no build offers the actions to the system yet. It
-goes by the rules of the iOS client, with these of its own:
+It goes by the rules of the iOS client and has the same two intents, with the
+same names, fields and ids. The system takes intents from Swift only, so
+`clients/desktop/macos/intents` declares them and asks the core
+(`crates/core/src/apps/app_actions` and `host/app_actions.rs`) for everything
+through one function, in JSON (`app/src/platform/macos_shortcuts.rs`).
 
+- **Only a signed build has them.** macOS starts no app without a team id for
+  an intent, so `scripts/bundle-macos.sh` builds the Swift part in with
+  `--identity` alone. Any other build has none of it, and Shortcuts lists
+  nothing that would not run. Hatch has to be in an Applications folder.
+- **From macOS 14**, as the choice in Choice follows the action
+  (`@IntentParameterDependency`). Hatch itself runs from 13.
+- **The application of one App** offers none; Hatch offers that App's.
 - **Hatch started for a shortcut shows nothing** (`host/quiet.rs`): no window,
   no platform UI, no server of an App, no look for updates. Where the Keychain
   would ask the user, the run ends with "Open Hatch once, then try again." It
   ends 2 minutes after the last run, question or search, and not while an App
   plays. Opening Hatch meanwhile makes it as the user starts it, and what runs
-  goes on.
+  goes on. Where Hatch opens at login it stays, as it does then: whether the
+  system tells the two starts apart is not known.
+- **Icons.** An App's icon is beside its name, of the 60 Apps shown first; they
+  are kept with the list and go with it at a sign-out.
 - **The list** is read at the start and in the front only for sessions this
   run has read already, so that a start brings no Keychain question for every
   instance. Shortcuts opening the choice reads it for all.

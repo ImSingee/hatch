@@ -17,7 +17,7 @@ use crate::tongue::Tongue;
 use crate::trust::write_whole;
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
@@ -34,6 +34,12 @@ const ANSWER: Duration = Duration::from_secs(10);
 /// How long it has for all its Apps'.
 const LISTING: Duration = Duration::from_secs(30);
 const PAGES: usize = 50;
+/// How wide Shortcuts gets the icons, in pixels, how large, and how long each
+/// has.
+const ICON_SIZE: u32 = 128;
+const MAX_ICON: usize = 512 * 1024;
+const ICON: Duration = Duration::from_secs(15);
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 /// The lists read or changed in this run, and the reads of them.
 #[derive(Default)]
@@ -44,15 +50,24 @@ pub(super) struct Lists {
     unsaved: HashSet<(String, String)>,
     /// The last read, by instance.
     reads: HashMap<String, Reading>,
+    /// The last read of the icons, by instance.
+    icons: HashMap<String, Reading>,
     /// [`ACTION_DEADLINE`], shorter in tests.
     pub deadline: Option<Duration>,
 }
 
 #[cfg(test)]
 impl Lists {
-    /// As if the last read was a while ago.
+    /// As if this run had read none.
     pub fn forget_reads(&mut self) {
         self.reads.clear();
+    }
+
+    /// As if the last read was a while ago.
+    pub fn age_reads(&mut self) {
+        for read in self.reads.values_mut() {
+            read.begun = read.begun.checked_sub(GAP).unwrap();
+        }
     }
 }
 
@@ -64,6 +79,12 @@ struct Reading {
     again: bool,
     /// Closed once it is done.
     done: watch::Receiver<()>,
+}
+
+impl Reading {
+    fn is_under_way(&self) -> bool {
+        self.done.has_changed().is_ok()
+    }
 }
 
 /// What a run comes to, short of a failure.
@@ -137,8 +158,20 @@ impl<S: Shell> Host<S> {
         options.flatten().unwrap_or_default()
     }
 
-    /// Reads what the user is about to pick from, unless that was just done.
-    /// They pick from what is there when it takes too long.
+    /// The App's icon, a PNG on this device.
+    pub fn shortcut_icon(&self, app: &AppRef) -> Option<PathBuf> {
+        let mut state = self.state();
+        let list = self.known_list(&mut state, &app.origin)?;
+        if !list.icons.contains_key(&app.app_id) {
+            return None;
+        }
+        let user = state.store.account(&app.origin)?.to_owned();
+        let list = self.list_file(&state, &app.origin, &user)?;
+        Some(icon_file(&list, &app.app_id))
+    }
+
+    /// Reads what the user is about to pick from, unless that was just done,
+    /// with the icons. They pick from what is there when it takes too long.
     pub async fn renew_shortcuts(self: &Arc<Self>) {
         let reads: Vec<_> = self
             .signed_in(&self.state())
@@ -150,6 +183,15 @@ impl<S: Shell> Host<S> {
                     if let Ok(session) = host.session_now(&origin).await {
                         let mut read = host.read_list(&session, false);
                         let _ = read.changed().await;
+                        let icons = host
+                            .state()
+                            .actions
+                            .icons
+                            .get(&origin)
+                            .map(|it| it.done.clone());
+                        if let Some(mut icons) = icons {
+                            let _ = icons.changed().await;
+                        }
                     }
                 })
             })
@@ -244,6 +286,9 @@ impl<S: Shell> Host<S> {
         change(list);
         let changed = *list != before;
         let document = serde_json::to_vec(list).expect("a list is JSON");
+        if changed {
+            self.shell.shortcuts_changed();
+        }
         let unsaved = &mut state.actions.unsaved;
         let account = (session.origin.clone(), session.user.id.clone());
         if !changed && !unsaved.contains(&account) {
@@ -259,9 +304,13 @@ impl<S: Shell> Host<S> {
 
     /// The user leaves `origin`.
     pub(super) fn forget_app_actions(&self, state: &mut State, origin: &str) {
+        if self.locale.get().is_some() {
+            self.shell.shortcuts_changed();
+        }
         state.actions.kept.retain(|(of, _), _| of != origin);
         state.actions.unsaved.retain(|(of, _)| of != origin);
         state.actions.reads.remove(origin);
+        state.actions.icons.remove(origin);
     }
 
     /// The user opened App `app_id`.
@@ -314,7 +363,7 @@ impl<S: Shell> Host<S> {
         let mut state = self.state();
         let last = state.actions.reads.get_mut(&session.origin);
         if let Some(last) = last.filter(|it| it.token == session.token) {
-            let under_way = last.done.has_changed().is_ok();
+            let under_way = last.is_under_way();
             last.again |= again && under_way;
             if under_way || (!again && last.begun.elapsed() < GAP) {
                 return last.done.clone();
@@ -328,13 +377,22 @@ impl<S: Shell> Host<S> {
             done: done.clone(),
         };
         let reads = &mut state.actions.reads;
-        reads.insert(session.origin.clone(), reading);
+        // What was offered under the session before is offered again, also
+        // where the list is the same.
+        let before = reads.insert(session.origin.clone(), reading);
+        let mut first = before.is_none_or(|it| it.token != session.token);
         drop(state);
         let (host, session) = (self.clone(), session.clone());
         self.runtime.spawn(async move {
             loop {
                 let read = host.read_list_once(&session).await;
+                if read {
+                    host.read_icons(&session);
+                }
                 let mut state = host.state();
+                if read && std::mem::take(&mut first) {
+                    host.shell.shortcuts_changed();
+                }
                 let reads = &mut state.actions.reads;
                 let own = reads.get_mut(&session.origin);
                 if let Some(own) = own.filter(|it| it.token == session.token) {
@@ -372,6 +430,79 @@ impl<S: Shell> Host<S> {
                 false
             }
             Err(_) => false,
+        }
+    }
+
+    /// Reads the icons the list names. That can take minutes, so nothing that
+    /// reads a list waits for it; icons under way are finished first.
+    fn read_icons(self: &Arc<Self>, session: &Session) {
+        let mut state = self.state();
+        let icons = &mut state.actions.icons;
+        let last = icons.get_mut(&session.origin);
+        if let Some(last) = last.filter(|it| it.token == session.token && it.is_under_way()) {
+            last.again = true;
+            return;
+        }
+        let (open, done) = watch::channel(());
+        let reading = Reading {
+            token: session.token.clone(),
+            begun: Instant::now(),
+            again: false,
+            done,
+        };
+        icons.insert(session.origin.clone(), reading);
+        drop(state);
+        let (host, session) = (self.clone(), session.clone());
+        self.runtime.spawn(async move {
+            loop {
+                host.read_icons_once(&session).await;
+                let mut state = host.state();
+                let own = state.actions.icons.get_mut(&session.origin);
+                let own = own.filter(|it| it.token == session.token);
+                if own.is_none_or(|it| !std::mem::take(&mut it.again)) {
+                    // Under the lock, as in `read_list`.
+                    drop(open);
+                    return;
+                }
+            }
+        });
+    }
+
+    async fn read_icons_once(&self, session: &Session) {
+        let Session { origin, token, .. } = session;
+        let (due, list) = {
+            let mut state = self.state();
+            if !self.holds(&mut state, session) {
+                return;
+            }
+            let file = self.list_file(&state, origin, &session.user.id);
+            let list = self.known_list(&mut state, origin);
+            let (Some(file), Some(list)) = (file, list) else {
+                return;
+            };
+            (list.icons_due(), file)
+        };
+        for id in due.gone {
+            self.keep_list(session, |kept| {
+                let _ = std::fs::remove_file(icon_file(&list, &id));
+                kept.icons.remove(&id);
+            });
+        }
+        for (id, path) in due.read {
+            let png = self.instances.app_icon(origin, token, &path, ICON_SIZE);
+            let Ok(Ok(png)) = timeout(ICON, png).await else {
+                continue;
+            };
+            if png.len() > MAX_ICON || !png.starts_with(PNG) {
+                continue;
+            }
+            // It is written only while the session is there.
+            self.keep_list(session, |kept| {
+                match write_whole(&icon_file(&list, &id), &png) {
+                    Ok(()) => drop(kept.icons.insert(id, path)),
+                    Err(why) => log::warn!("hatch: the icon of an App was not kept: {why}"),
+                }
+            });
         }
     }
 
@@ -664,6 +795,12 @@ impl<S: Shell> Host<S> {
         self.keep_list(&session, |list| list.apps = apps);
         slug.ok_or(Failure::NoApp)
     }
+}
+
+/// The icon of App `app_id`, beside the account's `list`.
+fn icon_file(list: &Path, app_id: &str) -> PathBuf {
+    list.with_file_name(app_data::ICONS)
+        .join(format!("{app_id}.png"))
 }
 
 /// Whether the instance itself refused the session: a proxy that wants its

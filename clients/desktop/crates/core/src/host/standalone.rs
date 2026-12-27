@@ -162,7 +162,7 @@ impl<S: Shell> Host<S> {
             None => None,
             // Its monogram instead would be another application to the
             // system, which asks the user to sign in again.
-            Some(path) => match self.instances.app_icon(origin, token, path).await {
+            Some(path) => match self.instances.app_icon(origin, token, path, 256).await {
                 Ok(icon) => Some(icon),
                 Err(why) => {
                     let message = format!("The App's icon could not be read: {why}.");

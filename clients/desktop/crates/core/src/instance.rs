@@ -779,13 +779,14 @@ impl Instances {
         Some((status, serde_json::from_slice(&body).unwrap_or(Value::Null)))
     }
 
-    /// The icon the instance serves at `path` (`GetApp`'s `iconPath`), at its
-    /// largest.
+    /// The icon the instance serves at `path` (`GetApp`'s `iconPath`), `size`
+    /// pixels wide: 256 is its largest.
     pub async fn app_icon(
         &self,
         origin: &str,
         token: &str,
         path: &str,
+        size: u32,
     ) -> Result<Vec<u8>, RpcError> {
         let unusable = |why: &str| RpcError {
             code: "invalid_argument".into(),
@@ -798,7 +799,7 @@ impl Instances {
         }
         let response = self
             .client(origin)
-            .get(format!("{origin}{path}&size=256"))
+            .get(format!("{origin}{path}&size={size}"))
             .bearer_auth(token)
             .send()
             .await

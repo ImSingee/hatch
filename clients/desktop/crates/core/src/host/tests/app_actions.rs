@@ -420,6 +420,98 @@ fn a_sign_out_takes_the_list_with_it() {
     assert_eq!(it.fails(&stub).0, Failure::SignedOut);
 }
 
+/// The icons Shortcuts shows are on this device, as long as the App has one
+/// and the user is signed in.
+#[test]
+fn the_icons_are_kept_with_the_list() {
+    const ICON: &str = "GET /api/app/water/icon";
+    let stub = instance();
+    let png = |of: &str| [b"\x89PNG\r\n\x1a\n", of.as_bytes()].concat();
+    let image = |bytes: Vec<u8>| Answer::bytes(200, "image/png", bytes);
+    let with_icon = |path: Option<&str>| {
+        let app = json!({
+            "id": "water", "slug": "water", "name": "Water", "iconPath": path,
+            "view": { "status": "active", "capabilities": ["frontend"] },
+        });
+        stub.route(APPS, Answer::json(200, json!({ "resources": [app] })));
+    };
+    with_icon(Some("/api/app/water/icon?v=1"));
+    stub.route(ICON, image(png("one")));
+    let it = shortcuts(&[&stub], true, Arc::default());
+    let icon = || {
+        let file = it.f.host.shortcut_icon(&water(&stub))?;
+        Some(std::fs::read(file).unwrap())
+    };
+    let read_again = || {
+        it.f.host.state().actions.forget_reads();
+        it.renew();
+    };
+    it.renew();
+    assert_eq!(icon(), Some(png("one")));
+    // As it was: not read again.
+    read_again();
+    assert_eq!(stub.queries(ICON), ["v=1&size=128"]);
+    // What is no PNG does not take its place.
+    with_icon(Some("/api/app/water/icon?v=2"));
+    stub.route(ICON, image(b"<svg/>".to_vec()));
+    read_again();
+    assert_eq!(icon(), Some(png("one")));
+    stub.route(ICON, image(png("two")));
+    read_again();
+    assert_eq!(icon(), Some(png("two")));
+    // The token goes to the instance alone.
+    with_icon(Some("https://elsewhere.example.test/icon?v=3"));
+    read_again();
+    assert_eq!(icon(), Some(png("two")));
+    let file = it.f.host.shortcut_icon(&water(&stub)).unwrap();
+    with_icon(None);
+    read_again();
+    assert!(icon().is_none() && !file.exists());
+
+    // One that comes after the sign-out brings nothing back.
+    with_icon(Some("/api/app/water/icon?v=4"));
+    let gate = Gate::new();
+    stub.route(ICON, image(png("late")).gated(&gate));
+    it.f.host.state().actions.forget_reads();
+    let renews = it.f.host.clone();
+    let renewed =
+        it.f.runtime
+            .spawn(async move { renews.renew_shortcuts().await });
+    gate.wait_reached();
+    stub.route("POST /api/auth/sign-out", Answer::json(200, json!({})));
+    it.f.call(it.f.engine(), SESSION_SIGN_OUT, Value::Null)
+        .unwrap();
+    gate.open();
+    it.f.runtime.block_on(renewed).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(icon().is_none() && !file.parent().unwrap().exists());
+}
+
+/// Siri asks again for what its phrases may name: at the start, when that
+/// changes, and not when it is the same.
+#[test]
+fn siri_hears_of_what_changes() {
+    let stub = instance();
+    let it = one(&stub);
+    let heard = || std::mem::take(&mut it.f.shell.0.lock().unwrap().shortcuts_changed);
+    let read_later = || {
+        it.f.host.state().actions.age_reads();
+        it.renew();
+    };
+    it.renew();
+    assert!(heard() > 0);
+    read_later();
+    assert_eq!(heard(), 0);
+    stub.route(ACTIONS, offer(json!([])));
+    read_later();
+    assert_eq!(heard(), 1);
+    // The same, but in another run or session: what was offered before it is
+    // offered again.
+    it.f.host.state().actions.forget_reads();
+    it.renew();
+    assert_eq!(heard(), 1);
+}
+
 /// A list that could not be written is written with the next read, also when
 /// that says the same.
 #[test]

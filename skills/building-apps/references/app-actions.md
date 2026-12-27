@@ -4,16 +4,18 @@ Read this reference when the user wants to do something in a native App
 (`app.runtime: 'native'`) without opening it: by voice, from a shortcut or an
 automation, or from the Hatch icon.
 
-Hatch for iPhone and iPad runs them, on iOS 17.2 or later. Hatch for Android and
-Mac do not yet: tell the user so before you build this for one of them. Android
-will have no voice: there the actions appear when the user holds the Hatch icon.
+Hatch for iPhone and iPad runs them, on iOS 17.2 or later. Hatch for Android
+does not yet, and Hatch for Mac only in a build that a developer signed with a
+certificate, not in the one people download: tell the user so before you build
+this for one of them. Android will have no voice: there the actions appear when
+the user holds the Hatch icon.
 
-On the iPhone the user finds them in the Shortcuts app under Hatch, as "Run App
-Action": they pick the action, and fill or leave empty the fields Text, Number,
-Date and Choice. The fields always have these names, so an input's `ask` has to
-say what it is about. Siri runs a shortcut by the name the user gave it, and
-without one "Run Log water in Hatch". New actions appear there once the user
-opened Hatch again after the deploy.
+On the iPhone, and on such a Mac from macOS 14, the user finds them in the
+Shortcuts app under Hatch, as "Run App Action": they pick the action, and fill or
+leave empty the fields Text, Number, Date and Choice. The fields always have
+these names, so an input's `ask` has to say what it is about. Siri runs a
+shortcut by the name the user gave it, and without one "Run Log water in Hatch".
+New actions appear there once the user opened Hatch again after the deploy.
 
 ## Declaring
 
