@@ -17,7 +17,7 @@ import {
  * cannot run this UI. A minor change (a new call or field) keeps the major;
  * the UI checks `capabilities` before every optional call. */
 export const HOST_CONTRACT_MAJOR = 1;
-export const HOST_CONTRACT_MINOR = 26;
+export const HOST_CONTRACT_MINOR = 27;
 
 /** The calls of version 1. */
 export const HOST_CALLS = {
@@ -210,7 +210,7 @@ export type HostCapability =
   /** 1.17: the host keeps what the device's user allowed each App
    * (`consents.list`), and takes it back (`consents.withdraw`). */
   | 'consents'
-  /** 1.26: the device's launcher takes an App's actions: the host says what
+  /** 1.27: the device's launcher takes an App's actions: the host says what
    * an App offers (`actions.list`) and asks for one (`actions.pin`). */
   | 'actions'
   /** 1.23: Apps can have an HTTP server on this device

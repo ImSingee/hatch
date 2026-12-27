@@ -162,7 +162,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 26** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 27** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -222,7 +222,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 26 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 27 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -1897,7 +1897,7 @@ The mock host keeps one consent, of an App the instance does not have.
 
 #### Apps' actions on the home screen: `hatch.host.actions.list`, `actions.pin`
 
-Capability `actions`, since 1.26; a signed-in engine's only. A launcher that
+Capability `actions`, since 1.27; a signed-in engine's only. A launcher that
 takes shortcuts from an app can hold what an App offers outside its window
 ([app-actions.md](app-actions.md#the-android-client)). The App's page then
 lists its actions, each to add to the home screen; without the capability, or

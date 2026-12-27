@@ -108,7 +108,7 @@ enum class Capability(val wire: String) {
     Licenses("licenses"),
     /** 1.17: what the device's user allowed the Apps ([NativeStanding]). */
     Consents("consents"),
-    /** 1.26: the launcher takes the Apps' actions ([AppActionCenter]). */
+    /** 1.27: the launcher takes the Apps' actions ([AppActionCenter]). */
     Actions("actions"),
     /** The Apps' HTTP servers on the device. This host has none yet. */
     Servers("servers"),
