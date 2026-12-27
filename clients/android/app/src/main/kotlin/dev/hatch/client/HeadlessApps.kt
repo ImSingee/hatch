@@ -15,6 +15,8 @@ import androidx.work.WorkerParameters
 import com.longbridge.nsh.NshPackage
 import com.longbridge.nsh.NshView
 import dev.hatch.app.core.AppDescription
+import dev.hatch.app.core.AppRequest
+import dev.hatch.app.core.AppRequestOutcome
 import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.AppStorage
 import dev.hatch.app.core.BridgeShell
@@ -32,7 +34,6 @@ import dev.hatch.app.core.NativeGrants
 import dev.hatch.app.core.OpenAppResult
 import dev.hatch.app.core.PlatformException
 import dev.hatch.app.core.whileUnlocked
-import dev.hatch.app.glance.await
 import dev.hatch.app.core.BackgroundSchedule
 import dev.hatch.app.core.BackgroundTasks
 import dev.hatch.app.core.HeadlessRuns
@@ -117,14 +118,14 @@ class GlanceTapWorker(context: Context, parameters: WorkerParameters) : Coroutin
 }
 
 /**
- * Apps run with no window, for a tap or a background task: an engine of
+ * Apps run with no window, for a tap, an action or a background task: an engine of
  * their own on the instance's session, with the App's storage and its
  * verified package, and of the native calls only those of the capability it
  * runs for. The App must hold that when it starts, not only when the glance
  * was drawn or the task registered.
  */
 class HeadlessApps(private val app: HatchApplication, private val shell: Shell) {
-    /** What sets a tap's and a task's engine apart. */
+    /** What sets the engine of a tap or an action and that of a task apart. */
     private class Purpose(
         val origin: String,
         val account: String,
@@ -186,10 +187,11 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
     private val running = mutableSetOf<Engine>()
     private val packages = mutableMapOf<String, HeadlessPackages>()
 
-    /** Runs the App of [request] for [account]'s tap, until it answered. Returns once its engine is stopped. */
-    suspend fun act(origin: String, account: String, request: GlanceActionRequest): GlanceActionResult {
+    /** Runs the App of [request] for [account], until it answered. Returns once its engine is stopped. */
+    suspend fun act(origin: String, account: String, request: AppRequest): AppRequestOutcome {
+        var refused: Exception? = null
         var engine: Engine? = null
-        val tap =
+        val purpose =
             Purpose(
                 origin,
                 account,
@@ -197,11 +199,13 @@ class HeadlessApps(private val app: HatchApplication, private val shell: Shell) 
                 Glances.offered(app) + Media.CAPABILITY,
                 mapOf(Media.CAPABILITY to media(origin, request.appId) { engine }),
                 endsSession = true,
+                refused = { refused = it },
                 started = { engine = it },
             )
         try {
             // Only while the device is unlocked.
-            return GlanceActionDispatcher(launcher(tap).whileUnlocked { Glances.locked(app) }).await(request)
+            val launcher = launcher(purpose).whileUnlocked { Glances.locked(app) }
+            return AppRequestOutcome.of(HeadlessRuns(launcher).await(request.run, GlanceActionDispatcher.TIMEOUT_MILLIS), refused)
         } finally {
             withContext(NonCancellable) { engine?.gone?.await() }
         }

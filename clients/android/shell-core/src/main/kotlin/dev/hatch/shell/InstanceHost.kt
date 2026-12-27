@@ -276,6 +276,9 @@ class InstanceHost(
         return token to user
     }
 
+    /** Whether the instance refused its last session, and nobody signed in or out since. */
+    fun isExpired(origin: String): Boolean = index(origin)?.let { instances[it].expired } == true
+
     /** Whether a saved instance is signed in: what the last user chose (the language of the picker) is kept as long. */
     val anySignedIn: Boolean
         get() = instances.any { session(it.origin) != null }

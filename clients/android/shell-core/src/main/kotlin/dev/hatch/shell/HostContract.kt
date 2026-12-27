@@ -58,6 +58,7 @@ object HostContract {
             Capability.InstancesChoose,
             Capability.SessionSignOut,
             Capability.Consents,
+            Capability.Actions,
             Capability.AppsOpen,
             Capability.AppsAttach,
             Capability.AppsClose,
@@ -110,6 +111,8 @@ enum class Capability(val wire: String) {
     Licenses("licenses"),
     /** 1.17: what the device's user allowed the Apps ([NativeStanding]). */
     Consents("consents"),
+    /** 1.27: the launcher takes the Apps' actions ([AppActionCenter]). */
+    Actions("actions"),
     /** The Apps' HTTP servers on the device. This host has none yet. */
     Servers("servers"),
     Instances("instances"),
@@ -161,6 +164,8 @@ enum class HostCall(val wire: String, val capability: Capability?) {
     LicensesShow("hatch.host.licenses.show", Capability.Licenses),
     ConsentsList("hatch.host.consents.list", Capability.Consents),
     ConsentsWithdraw("hatch.host.consents.withdraw", Capability.Consents),
+    ActionsList("hatch.host.actions.list", Capability.Actions),
+    ActionsPin("hatch.host.actions.pin", Capability.Actions),
     // An App's HTTP server on the device: the macOS app's alone yet.
     ServersStop("hatch.host.servers.stop", Capability.Servers),
     InstancesChoose("hatch.host.instances.choose", Capability.InstancesChoose),

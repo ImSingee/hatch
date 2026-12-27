@@ -12,8 +12,10 @@ import type {
   AppsOpenResponse,
   AppsRouteEvent,
   ChatText,
+  ActionsPinRequest,
   ConsentsWithdrawRequest,
   HelloResponse,
+  HostAppAction,
   HostConsent,
   HostServer,
   HostSession,
@@ -132,6 +134,15 @@ export interface HostConsents {
   /** Takes it back, with what the App kept on the device by it; whether the
    * App no longer has it. */
   withdraw(consent: ConsentsWithdrawRequest): Promise<boolean>;
+}
+
+/** The Apps' actions on the home screen (capability `actions`). */
+export interface HostActions {
+  /** What the App offers now, in its own order. */
+  list(appId: string): Promise<HostAppAction[]>;
+  /** Asks the launcher to put it on the home screen; whether that now asks
+   * the user. */
+  pin(action: ActionsPinRequest): Promise<boolean>;
 }
 
 /** The servers Apps have on this device (capability `servers`). */
@@ -294,6 +305,8 @@ export interface HostApi {
   /** What the device's user allowed the Apps here; `null` without
    * `consents`. */
   readonly consents: HostConsents | null;
+  /** The Apps' actions on the home screen; `null` without `actions`. */
+  readonly actions: HostActions | null;
   /** The Apps' servers on this device; `null` where they can have none (no
    * `servers`). */
   readonly servers: HostServers | null;
