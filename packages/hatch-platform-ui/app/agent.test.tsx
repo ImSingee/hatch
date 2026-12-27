@@ -3956,6 +3956,7 @@ for (const platform of ['web', 'macos', 'ios', 'android'] as const)
     await app.waitFor('text:Beds');
     await app.press('text:Beds');
     // Its name holds no time: it would be read out with each second.
+    await app.waitFor('label:Working, Water the beds');
     const seconds = () =>
       Number(
         app
@@ -3977,8 +3978,12 @@ for (const platform of ['web', 'macos', 'ios', 'android'] as const)
     // The end of the thread stays in view, for all that folded above it.
     const inThread = (what: string) => {
       const thread = app.layout('label:Conversation')!;
-      const { y, height } = app.layout(what)!;
-      return y >= thread.y && y + height <= thread.y + thread.height;
+      const row = app.layout(what);
+      return (
+        row !== null &&
+        row.y >= thread.y &&
+        row.y + row.height <= thread.y + thread.height
+      );
     };
     await app.waitUntil(() => inThread('text:All watered.'));
     expect(inThread(worked)).toBe(true);
@@ -3987,6 +3992,8 @@ for (const platform of ['web', 'macos', 'ios', 'android'] as const)
     await app.press(worked);
     await app.waitFor('label:Water the beds, water');
     expect(app.layout(worked)!.y).toBe(place);
+    // Its steps take more than the thread's height: they did fold.
+    expect(inThread('text:All watered.')).toBe(false);
   });
 
 for (const platform of ['web', 'macos', 'ios', 'android'] as const)
