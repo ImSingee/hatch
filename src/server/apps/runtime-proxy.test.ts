@@ -146,6 +146,19 @@ function unsatisfiable(res: ServerResponse) {
 }
 
 async function handle(req: IncomingMessage, res: ServerResponse) {
+  if (req.url?.startsWith('/__webhook/refuse')) {
+    // As Deno does for a handler that answers without the body: it reads no
+    // more and closes its own side only. Node itself would read on. By then
+    // the sockets hold all they can.
+    setTimeout(
+      () =>
+        req.socket.end(
+          'HTTP/1.1 413 Payload Too Large\r\ncontent-length: 9\r\n\r\nToo large',
+        ),
+      50,
+    );
+    return;
+  }
   if (req.url?.startsWith('/__webhook/upload')) {
     seen = {
       method: req.method ?? 'GET',
@@ -751,6 +764,33 @@ describe('streamed uploads', () => {
     parts.error(new Error('sender went away'));
     expect(await failure).toMatchObject({ message: 'sender went away' });
     await vi.waitFor(() => expect(upload.aborted).toBe(true));
+  });
+
+  it('takes the rest of an upload the backend refused, for a sender that reads no answer before it is done', async () => {
+    // Whether the rest is still held up when the answer comes is chance.
+    const left = await Promise.all(
+      Array.from({ length: 8 }, async () => {
+        let parts = 100;
+        const body = new ReadableStream<Uint8Array>({
+          pull(controller) {
+            controller.enqueue(new Uint8Array(1024 * 1024));
+            parts -= 1;
+            if (parts === 0) controller.close();
+          },
+        });
+        const init = { method: 'POST', body, duplex: 'half' } as RequestInit;
+        const response = await proxy(hook('/refuse', init), {
+          sign: true,
+          upload: true,
+        });
+        expect(response.status).toBe(413);
+        expect(await response.text()).toBe('Too large');
+        return () => parts;
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(left.map((parts) => parts())).toEqual(Array(8).fill(0)),
+    );
   });
 
   it('waits for a slow upload that moves and gives up on one that stalls', async () => {

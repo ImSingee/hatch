@@ -37,10 +37,15 @@ export function createMentionApps(instance: Instance) {
     state: (): 'ready' | 'loading' | 'failed' =>
       apps() !== null ? 'ready' : failed() ? 'failed' : 'loading',
     load,
-    /** Picked mentions with what the instance keeps of their Apps. */
-    withSlugs: (mentions: readonly Omit<AppMention, 'slug'>[]): AppMention[] =>
+    /** Picked mentions with what the instance keeps of their Apps. Those of
+     * a message already `written` keep what it was kept with. */
+    withSlugs: (
+      mentions: readonly Omit<AppMention, 'slug'>[],
+      written: readonly AppMention[] = [],
+    ): AppMention[] =>
       mentions.flatMap(({ id, name, start }) => {
-        const slug = slugs.get(id);
+        const slug =
+          written.find((mention) => mention.id === id)?.slug ?? slugs.get(id);
         return slug === undefined ? [] : [{ id, name, start, slug }];
       }),
     dispose: reader.dispose,

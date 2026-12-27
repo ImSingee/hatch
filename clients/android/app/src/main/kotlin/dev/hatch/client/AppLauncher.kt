@@ -149,7 +149,7 @@ class AppLauncher(
                 inFront = events.inFront,
             )
         return try {
-            NativeAppRunner(activity, pkg, opened.running, opened.app, route, widget, origin, token, transport, accountDirectory, cacheRoot, shell, themes?.starting(appId))
+            NativeAppRunner(activity, pkg, opened.running, opened.app, route, widget, origin, token, transport, accountDirectory, cacheRoot, shell, downloads, pickFiles, themes?.starting(appId))
         } catch (failure: AppOpenFailure) {
             pkg.close()
             throw failure

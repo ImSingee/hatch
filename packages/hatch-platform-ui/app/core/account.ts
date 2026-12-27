@@ -20,6 +20,9 @@ export type ServerBuild = { commit: string | null; commitTime: string | null };
 /** How a message sent while the Agent works is delivered. */
 export type MessageMode = 'queue' | 'steer';
 
+export const otherMode = (mode: MessageMode): MessageMode =>
+  mode === 'steer' ? 'queue' : 'steer';
+
 /** The languages the user may pick, as `UpdateInterfacePreferences` takes
  * them; `null` while they picked none (each client follows its device). */
 export type Language = 'en' | 'zh-CN';
