@@ -27,7 +27,7 @@ use objc2_media_player::{
     MPNowPlayingPlaybackState, MPRemoteCommand, MPRemoteCommandCenter, MPRemoteCommandEvent,
     MPRemoteCommandHandlerStatus,
 };
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ptr::NonNull;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
@@ -55,10 +55,14 @@ pub(super) struct NowPlaying {
 #[derive(Default)]
 struct State {
     artwork: RefCell<Option<Artwork>>,
+    /// A file is being read: one at a time, however fast the items change.
+    reads: Cell<bool>,
 }
 
 struct Artwork {
     file: Arc<Vec<u8>>,
+    /// Its reading began.
+    begun: bool,
     /// Once the file is read.
     picture: Option<Retained<MPMediaItemArtwork>>,
 }
@@ -76,24 +80,6 @@ impl NowPlaying {
             command,
             targets: Vec::new(),
         }
-    }
-
-    /// Reads `file` off the main thread, and adds its picture to what is
-    /// shown by then.
-    fn read(&self, file: Arc<Vec<u8>>) {
-        let state: Weak<State> = Rc::downgrade(&self.this);
-        let state = super::Bound::new(state, self.mtm);
-        self.runtime.spawn_blocking(move || {
-            let Some(picture) = thumbnail(&file) else {
-                return;
-            };
-            super::super::on_main(Box::new(move || {
-                let mtm = MainThreadMarker::new().expect("the main thread");
-                if let Some(state) = state.get(mtm).upgrade() {
-                    state.add(&file, &picture);
-                }
-            }));
-        });
     }
 
     fn listen(&mut self) {
@@ -217,14 +203,8 @@ impl Controls for NowPlaying {
             .as_ref()
             .map(|it| it.file.clone());
         if known != shown.artwork {
-            let artwork = |file| Artwork {
-                file,
-                picture: None,
-            };
-            *self.this.artwork.borrow_mut() = shown.artwork.clone().map(artwork);
-            if let Some(file) = &shown.artwork {
-                self.read(file.clone());
-            }
+            *self.this.artwork.borrow_mut() = shown.artwork.clone().map(Artwork::new);
+            read(&self.this, self.mtm, &self.runtime);
         }
         // SAFETY: values of the types the keys ask for, on the main thread.
         unsafe {
@@ -252,7 +232,52 @@ impl Drop for NowPlaying {
     }
 }
 
+impl Artwork {
+    fn new(file: Arc<Vec<u8>>) -> Self {
+        Self {
+            file,
+            begun: false,
+            picture: None,
+        }
+    }
+}
+
+/// Reads the file that is shown off the main thread, and adds its picture to
+/// what is shown by then.
+fn read(state: &Rc<State>, mtm: MainThreadMarker, runtime: &tokio::runtime::Handle) {
+    let Some(file) = state.begin() else {
+        return;
+    };
+    let state: Weak<State> = Rc::downgrade(state);
+    let (state, then) = (super::Bound::new(state, mtm), runtime.clone());
+    runtime.spawn_blocking(move || {
+        let picture = thumbnail(&file);
+        super::super::on_main(Box::new(move || {
+            let mtm = MainThreadMarker::new().expect("the main thread");
+            let Some(state) = state.get(mtm).upgrade() else {
+                return;
+            };
+            if let Some(picture) = picture {
+                state.add(&file, &picture);
+            }
+            state.reads.set(false);
+            read(&state, mtm, &then);
+        }));
+    });
+}
+
 impl State {
+    /// The file to read now; none while another is read, or once it was.
+    fn begin(&self) -> Option<Arc<Vec<u8>>> {
+        let mut artwork = self.artwork.borrow_mut();
+        let next = artwork
+            .as_mut()
+            .filter(|it| !it.begun && !self.reads.get())?;
+        next.begun = true;
+        self.reads.set(true);
+        Some(next.file.clone())
+    }
+
     fn add(&self, file: &Arc<Vec<u8>>, picture: &CGImage) {
         let mut artwork = self.artwork.borrow_mut();
         let Some(shown) = artwork.as_mut().filter(|it| Arc::ptr_eq(&it.file, file)) else {
@@ -331,8 +356,9 @@ fn thumbnail(file: &[u8]) -> Option<CFRetained<CGImage>> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
+    use nsh_platform_macos::objc2_foundation::{NSDate, NSRunLoop};
 
     /// A white bitmap file, with as many of its bytes as `bytes`.
     fn bitmap(width: u32, height: u32, bytes: usize) -> Vec<u8> {
@@ -347,6 +373,54 @@ mod tests {
         file.extend([0, size, 2835, 2835, 0, 0].map(u32::to_le_bytes).concat());
         file.resize(54 + bytes, 255);
         file
+    }
+
+    #[test]
+    fn reads_one_picture_at_a_time() {
+        crate::platform::macos_main_thread::run("one picture is read at a time");
+    }
+
+    pub fn one_picture_is_read_at_a_time(mtm: MainThreadMarker) {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let mut controls = NowPlaying::new(mtm, runtime.handle().clone(), Arc::new(|_| ()));
+        let files =
+            [16, 32, 64].map(|side| Arc::new(bitmap(side, side, (side * side * 4) as usize)));
+        for file in &files {
+            controls.show(Some(&Shown {
+                title: "One".into(),
+                artist: None,
+                album: None,
+                artwork: Some(file.clone()),
+                video: false,
+                plays: false,
+                seconds: 0.0,
+                duration: None,
+                rate: 1.0,
+                queue: false,
+                has_next: false,
+            }));
+        }
+        // The one passed by was given to nobody.
+        assert_eq!(Arc::strong_count(&files[1]), 1);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        let width = || {
+            // SAFETY: the system's own object and the artwork put there.
+            unsafe {
+                let info = MPNowPlayingInfoCenter::defaultCenter().nowPlayingInfo()?;
+                let picture = info.objectForKey(MPMediaItemPropertyArtwork)?;
+                Some(
+                    picture
+                        .downcast_ref::<MPMediaItemArtwork>()?
+                        .bounds()
+                        .size
+                        .width,
+                )
+            }
+        };
+        while width() != Some(64.0) {
+            assert!(std::time::Instant::now() < until, "shows {:?}", width());
+            NSRunLoop::currentRunLoop().runUntilDate(&NSDate::dateWithTimeIntervalSinceNow(0.01));
+        }
     }
 
     #[test]

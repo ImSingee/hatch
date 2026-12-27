@@ -1,6 +1,8 @@
 //! The player on a real `AVPlayer`, muted, against a server that wants the
 //! session's token. How requests go on is tested in the core's loader.
 
+pub use super::controls::tests::one_picture_is_read_at_a_time;
+
 use super::super::macos_main_thread::run;
 use super::*;
 use hatch_desktop_core::media::center::{Controls, Grant, Host, Parts, Player as _, Shown};
