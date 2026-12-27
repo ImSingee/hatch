@@ -726,6 +726,15 @@
     "required": "Fill in this field.",
     "submitFailed": "Could not submit. Try again."
   },
+  "search": {
+    "button": "Search %{shortcut}",
+    "label": "Search Apps and pages",
+    "goTo": "Go to",
+    "apps": "Apps",
+    "executions": "Executions",
+    "meDetail": "Your account and settings",
+    "empty": "Nothing matches. Try an App or page name."
+  },
   "me": {
     "title": "Me",
     "unnamed": "No name",

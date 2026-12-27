@@ -9,7 +9,8 @@
  * (`holdsHostedView`), shows the language its user picked
  * (`showLanguage`), draws Markdown outside a card (`MarkdownDocument`),
  * shows a page in place of all its sections (`OverPage`), answers a desktop
- * menu (`goBack`, `toggleSidebar`), keeps a text's mentions while another
+ * menu (`goBack`, `toggleSidebar`), finds a page by its name
+ * (`SearchPalette`, with `overlayShown` for its shortcut), keeps a text's mentions while another
  * field edits it (`moveMentions`, `trimMentioned`) and tells whether it holds
  * anything else (`onlyMentions`), shows the steps of an Agent's reply
  * (`StepRow`), reads an Agent's Markdown as plain text (`markdownAsCopied`),
@@ -28,7 +29,7 @@ export type { WidgetSurfaceHost } from './core/mount';
 export { windowSides } from './core/corner';
 export { SectionsContext, currentPane } from './core/env';
 export { showLanguage } from './core/language';
-export { WrapLabelsContext } from './core/overlay';
+export { WrapLabelsContext, overlayShown } from './core/overlay';
 export { holdsHostedView } from './core/hosted-view';
 export { ListTopContext } from './core/list-top';
 export type { ListTop } from './core/list-top';
@@ -42,6 +43,9 @@ export { MarkdownDocument } from './card/card';
 export { OverPage } from './navigation/OverPage';
 export { goBack } from './navigation/back';
 export { toggleSidebar } from './navigation/nav-context';
+export { SearchPalette } from './navigation/SearchPalette';
+export type { SearchPaletteProps } from './navigation/SearchPalette';
+export type { SearchGroup, SearchOption } from './navigation/search';
 export {
   DetailThemeContext,
   ThemeScope,

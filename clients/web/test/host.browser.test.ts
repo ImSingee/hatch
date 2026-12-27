@@ -1037,3 +1037,78 @@ test('a press inside a frame reaches the page as one on its view', async () => {
   document.removeEventListener('pointerdown', listen);
   expect(pressed).toEqual([element, element]);
 });
+
+test("a UI's shortcut pressed inside an App reaches the UI, unless the App keeps it", async () => {
+  const mac = /mac/i.test(navigator.platform);
+  const chord = (more: KeyboardEventInit = {}): KeyboardEventInit => ({
+    key: 'k',
+    code: 'KeyK',
+    metaKey: mac,
+    ctrlKey: !mac,
+    bubbles: true,
+    cancelable: true,
+    ...more,
+  });
+  /** Each press the page heard, on what; the UI takes them while `takes`. */
+  const heard: EventTarget[] = [];
+  let takes = true;
+  const listen = (event: Event) => {
+    heard.push(event.target!);
+    if (takes) event.preventDefault();
+  };
+  document.addEventListener('keydown', listen);
+  const start = async (slug: string, reserved?: string[]) => {
+    const sessionId = await open(app(slug, { reserved }));
+    const viewId = `view-${slug}`;
+    const { element } = mount(viewId);
+    await host.call(HOST_CALLS.appsAttach, { sessionId, viewId });
+    const win = frameOf(slug)!.contentWindow as Window & typeof globalThis;
+    /** Whether the App heard the press. */
+    const press = (init: KeyboardEventInit, on = win) => {
+      let reached = false;
+      const mark = () => {
+        reached = true;
+      };
+      on.addEventListener('keydown', mark, { once: true });
+      on.document.body.dispatchEvent(
+        new (on as typeof win).KeyboardEvent('keydown', init),
+      );
+      on.removeEventListener('keydown', mark);
+      return reached;
+    };
+    return { element, win, press };
+  };
+
+  const plain = await start('plain');
+  expect(plain.press(chord())).toBe(false);
+  expect(heard).toEqual([plain.element]);
+  // Other keys, and those an input method has, are the App's.
+  expect(plain.press(chord({ key: 'j', code: 'KeyJ' }))).toBe(true);
+  expect(plain.press(chord({ shiftKey: true }))).toBe(true);
+  expect(plain.press(chord({ isComposing: true }))).toBe(true);
+  expect(heard).toHaveLength(1);
+  // The UI had no use for it: a dialog of its own is open.
+  takes = false;
+  expect(plain.press(chord())).toBe(true);
+  takes = true;
+
+  // A widget runs in a frame of its page's own.
+  const nested = plain.win.document.createElement('iframe');
+  const loaded = new Promise((resolve) => {
+    nested.addEventListener('load', resolve);
+  });
+  nested.srcdoc = '<p>widget</p>';
+  plain.win.document.body.append(nested);
+  await loaded;
+  heard.length = 0;
+  expect(
+    plain.press(chord(), nested.contentWindow as Window & typeof globalThis),
+  ).toBe(false);
+  expect(heard).toEqual([plain.element]);
+
+  heard.length = 0;
+  const keeps = await start('keeps', ['mod+k']);
+  expect(keeps.press(chord())).toBe(true);
+  expect(heard).toEqual([]);
+  document.removeEventListener('keydown', listen);
+});

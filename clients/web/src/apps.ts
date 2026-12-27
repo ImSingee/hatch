@@ -20,6 +20,7 @@ import {
   type PageOpenRequest,
 } from '../../../packages/hatch-platform-ui/app/host/contract';
 import { MAX_DEEP_LINK_FRAGMENT } from '../../../packages/hatch-platform-ui/app/core/shared/deep-link.gen';
+import { listenForKeys } from './keys';
 import type { AppLink, AppReports, SurfaceTheme } from './links/link';
 import { linkPage } from './links/page';
 import { isPlayerPage, linkPlayer } from './links/player';
@@ -309,6 +310,11 @@ export function createApps(options: {
     listenForPresses(doc, (press) => {
       if (session.view) options.onPress(session.view, press);
     });
+    listenForKeys(win, () =>
+      session.view
+        ? { view: session.view, reserved: session.request.reserved ?? [] }
+        : null,
+    );
     const reports = reportsOf(session);
     if (isPlayerPage(doc))
       session.link = linkPlayer(
@@ -437,6 +443,8 @@ export function createApps(options: {
       ].join('\n');
       for (const session of sessions.values())
         if (session.key === key) {
+          // Of the deployment it opens again in.
+          session.request = { ...session.request, reserved: request.reserved };
           if (request.route || request.home) take(session, request.route, src);
           return session.answer;
         }

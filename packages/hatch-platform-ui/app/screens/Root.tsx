@@ -75,6 +75,7 @@ import { createPages } from './pages-state';
 import type { Screens } from './screens';
 import { WebPage } from './WebPage';
 import { createMentionApps } from './mentions-state';
+import { Search, SearchButton, createSearch } from './Search';
 import { browserPick, createModels, devicePick } from './models-state';
 
 type State =
@@ -345,6 +346,19 @@ function Signed(props: {
         return;
     }
   };
+  /** Shows a page of the instance the user picked: a section, or one only the
+   * web has. */
+  const goTo = (path: string) => {
+    if (path === SECTION_PATHS.me) {
+      pages.leave();
+      section.set('me');
+    } else if (linkTarget(path, session.origin)?.kind === 'url')
+      ctx.openUrl(session.origin + path).catch((error: unknown) => {
+        if (!isCancelled(error))
+          Toast.error(t('webPage.browserFailed'), errorText(error));
+      });
+    else openLink(path);
+  };
   if (host.links) cleanup(host.links.onOpen((event) => openLink(event.path)));
   /** The path of the section or of the page in it on screen; `undefined`
    * while something is still asked to show. */
@@ -361,6 +375,7 @@ function Signed(props: {
       ? appPath(app.slug, app.route)
       : null;
   };
+  const search = createSearch(ctx);
   /** The web page of what is on screen. */
   const here = () =>
     untracked(() => {
@@ -506,6 +521,7 @@ function Signed(props: {
             value={section()}
             defaultValue={page ? start : undefined}
             onChange={(id) => section.set(id)}
+            actions={<SearchButton search={search} />}
             sections={[
               {
                 id: 'desk',
@@ -590,6 +606,17 @@ function Signed(props: {
           />
         </OverPage>
       </BelowAnnouncements>
+      <Search
+        ctx={ctx}
+        search={search}
+        goTo={goTo}
+        openApp={(app) => {
+          // As the Web does: an App without a page to open is managed.
+          if (app.live && app.hasPage)
+            openApp({ appId: app.id, slug: app.slug, route: '' });
+          else openLink(`/app/${encodeURIComponent(app.slug)}/manage`);
+        }}
+      />
     </BesideLayout>
   );
 }

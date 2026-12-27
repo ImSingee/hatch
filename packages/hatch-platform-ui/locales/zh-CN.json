@@ -726,6 +726,15 @@
     "required": "请填写此项。",
     "submitFailed": "无法提交，请重试。"
   },
+  "search": {
+    "button": "搜索 %{shortcut}",
+    "label": "搜索 App 和页面",
+    "goTo": "前往",
+    "apps": "App",
+    "executions": "执行记录",
+    "meDetail": "你的账户和设置",
+    "empty": "没有匹配项。试试 App 或页面名称。"
+  },
   "me": {
     "title": "我",
     "unnamed": "未命名",
