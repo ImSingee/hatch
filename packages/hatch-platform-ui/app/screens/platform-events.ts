@@ -31,7 +31,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
  * `resync`: anything may have changed meanwhile.
  */
 export function followPlatform(
-  ctx: { instance: Instance; token: () => string },
+  ctx: { instance: Instance; token: () => string | null },
   options: {
     onEvent?: (event: NotificationEvent) => void;
     onThemeChanged?: () => void;

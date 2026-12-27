@@ -39,7 +39,7 @@ const MAX_MARKER_RETRY_MS = 30_000;
 const DELETED_ASKS = 2;
 
 /** Where an answer was given, as the instance records it. */
-export type AnswerVia = 'mobile' | 'desktop';
+export type AnswerVia = 'mobile' | 'desktop' | 'web';
 
 /**
  * The stream after a reload, newest first: each notification once, where it

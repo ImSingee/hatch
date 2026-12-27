@@ -1,0 +1,164 @@
+/**
+ * In a page of the instance, the page's address: it says what is on screen,
+ * so a reload, a bookmark and a shared link show it again, and the browser's
+ * Back and Forward lead through what the user saw.
+ *
+ * NSH keeps the history's entries (`UrlScheme`): a page pushed over another
+ * gets one of its own, and Back pops it. Here, another section or chat adds
+ * an entry. Where the browser itself led to an entry, what shows there may
+ * only correct that entry's address: a new entry would undo the step, and
+ * Back would lead there again for ever.
+ */
+import { UrlScheme, cleanup, effect, untracked } from 'nsh';
+import { linkTarget } from '../core/links';
+import { screenPath } from '../core/pages';
+import { browser } from '../host/browser';
+import type { ScreenPath } from './ctx';
+
+/** An App may change its route as often as it likes, and browsers refuse
+ * more than about a hundred changes of the address in half a minute. */
+const ROUTE_WRITE_MS = 400;
+
+const withoutRoute = (url: string) => url.split('#')[0];
+
+/** `path` as an address, without a route too long for a link to carry. */
+function addressOf(path: string, origin: string): string {
+  const { href } = new URL(path, origin);
+  return linkTarget(screenPath(href), origin) ? href : withoutRoute(href);
+}
+
+/** Whether `to` is what looking for the page at `from` cannot end in: a page
+ * of another section, or another chat. */
+function leaves(from: string, to: string, origin: string): boolean {
+  const [was, is] = [from, to].map((url) =>
+    linkTarget(screenPath(url), origin),
+  );
+  const section = (target: typeof was) =>
+    target?.kind === 'app' || target?.kind === 'appDetails'
+      ? 'apps'
+      : target?.kind;
+  if (section(was) !== section(is)) return true;
+  return (
+    was?.kind === 'agent' &&
+    is?.kind === 'agent' &&
+    is.chatId !== undefined &&
+    is.chatId !== was.chatId
+  );
+}
+
+export type PageAddress = {
+  /** What the page was opened at. */
+  readonly first: string;
+  /** Follows what is on screen, and the browser: `open` shows the page an
+   * entry of the history names, `within` when only the route differs from
+   * the page that shows. */
+  follow: (
+    shown: () => ScreenPath,
+    open: (path: string, within: boolean) => void,
+  ) => void;
+};
+
+/** The path of a page that is known, `/` where nothing has one. */
+const pathOf = (page: Exclude<ScreenPath, undefined>): string =>
+  typeof page === 'string' ? page : (page?.path ?? '/');
+
+/** `null` outside a page of the instance. */
+export function pageAddress(origin: string): PageAddress | null {
+  const url = UrlScheme.url();
+  if (!browser || !url || new URL(url).origin !== origin) return null;
+  return {
+    first: screenPath(url),
+    follow(shown, open) {
+      /** The browser led here, or the page has just loaded: until what that
+       * changed is written. */
+      let led = true;
+      /** What it led to is still looked for; the user may leave meanwhile. */
+      let looking = false;
+      let ledEnds: ReturnType<typeof setTimeout> | undefined;
+      let later: ReturnType<typeof setTimeout> | undefined;
+      let queued = false;
+      let writtenAt = 0;
+      /** The page the address names, where its path may change. */
+      let named: string | null = null;
+      const write = () => {
+        clearTimeout(later);
+        const page = untracked(shown);
+        if (page === undefined) {
+          looking = led;
+          return;
+        }
+        clearTimeout(ledEnds);
+        ledEnds = setTimeout(() => {
+          led = false;
+        }, 0);
+        const from = UrlScheme.url() ?? '';
+        const to = addressOf(pathOf(page), origin);
+        const of = page !== null && typeof page === 'object' ? page.of : null;
+        if (to !== from) {
+          const sameScreen =
+            withoutRoute(to) === withoutRoute(from) ||
+            (of !== null && of === named);
+          const wait = writtenAt + ROUTE_WRITE_MS - Date.now();
+          if (sameScreen && wait > 0) {
+            later = setTimeout(write, wait);
+            return;
+          }
+          writtenAt = Date.now();
+          const corrects = led && !(looking && leaves(from, to, origin));
+          UrlScheme.setUrl(to, {
+            history: corrects || sameScreen ? 'replace' : 'push',
+          });
+        }
+        looking = false;
+        named = of;
+      };
+      /** Once everything a step changes has changed, and before NSH adds the
+       * entry of a page pushed with it: both then share that one. */
+      const soon = () => {
+        if (queued) return;
+        queued = true;
+        void Promise.resolve().then(() => {
+          queued = false;
+          write();
+        });
+      };
+      const leads = () => {
+        clearTimeout(ledEnds);
+        led = true;
+        looking = false;
+      };
+      effect(() => {
+        shown();
+        soon();
+      });
+      const show = (to: string, within: boolean) => {
+        leads();
+        open(screenPath(to), within);
+        soon();
+      };
+      cleanup(
+        UrlScheme.on('change', ({ url: to }) => {
+          const page = untracked(shown);
+          show(
+            to,
+            page !== undefined &&
+              withoutRoute(addressOf(pathOf(page), origin)) ===
+                withoutRoute(new URL(to).href),
+          );
+        }),
+      );
+      cleanup(UrlScheme.on('open', ({ url: to }) => show(to, false)));
+      // NSH pops a page for Back without a word about the address.
+      cleanup(
+        browser!.onHistoryStep(() => {
+          leads();
+          soon();
+        }),
+      );
+      cleanup(() => {
+        clearTimeout(ledEnds);
+        clearTimeout(later);
+      });
+    },
+  };
+}
