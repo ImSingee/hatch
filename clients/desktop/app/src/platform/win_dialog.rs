@@ -2,7 +2,7 @@
 //! App's name, what the page says, and a field for a prompt, modal on the
 //! main window. One shows at a time.
 
-use super::{main_hwnd, on_main};
+use super::{main_hwnd, on_main, win_pick};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -73,7 +73,7 @@ thread_local! {
 /// Whether a dialog may show: the user can see the window, which answers no
 /// other question.
 pub fn free() -> bool {
-    OPEN.with_borrow(Option::is_none) && takes_one()
+    OPEN.with_borrow(Option::is_none) && !win_pick::shows() && takes_one()
 }
 
 /// Over a minimized window a dialog is off the screen, and the window that

@@ -29,6 +29,15 @@ const HOST_GRANT = [
   'hatch.nav.setRoute',
   'hatch.nav.open',
   'hatch.native.supports',
+  'hatch.files.pick',
+  'hatch.files.read',
+  'hatch.files.upload',
+  'hatch.files.save',
+  'hatch.files.cancel',
+  'hatch.files.release',
+  'hatch.links.open',
+  'hatch.clipboard.write',
+  'hatch.share.open',
 ];
 
 /** What an App with native widgets is granted besides (the platform's

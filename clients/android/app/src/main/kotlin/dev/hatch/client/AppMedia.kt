@@ -2,6 +2,7 @@ package dev.hatch.client
 
 import android.content.Context
 import android.os.PowerManager
+import android.util.Log
 import android.view.TextureView
 import android.view.View
 import android.widget.FrameLayout
@@ -23,7 +24,8 @@ import kotlin.math.roundToInt
 class AppMedia(app: HatchApplication, private val shell: Shell) : MediaApps {
     val device = ExoMediaDevice(app, shell.network)
     val controls = SystemMediaControls(app)
-    val center = MediaCenter(this, device, controls, BlockingHttp(shell.transport, shell.network), MediaPlaces(File(app.filesDir, "apps"), shell.scope), shell.scope)
+    private val places = MediaPlaces(File(app.filesDir, "apps"), shell.scope) { Log.e("HatchMedia", "where an App's sound stopped is not saved, or not gone", it) }
+    val center = MediaCenter(this, device, controls, BlockingHttp(shell.transport, shell.network), places, shell.scope)
     private val awake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "hatch:media").apply { setReferenceCounted(false) }
 
     /** What answers `hatch.native.media.*` in an engine of the App [appId]. [onScreen]: its view is. */
@@ -78,7 +80,8 @@ class MediaPictureComponent(context: Context, private val device: ExoMediaDevice
 
             override fun onDetachedFromWindow() {
                 super.onDetachedFromWindow()
-                draw()
+                // Until this returns it still counts as attached.
+                draw(attached = false)
             }
         }
 
@@ -99,8 +102,8 @@ class MediaPictureComponent(context: Context, private val device: ExoMediaDevice
      * The texture is there only while it is needed: one that is hidden gives the player nothing to draw on, and one that
      * stays keeps the last frame of the video before.
      */
-    private fun draw() {
-        if (shows && frame.isAttachedToWindow) {
+    private fun draw(attached: Boolean = frame.isAttachedToWindow) {
+        if (shows && attached) {
             if (texture.parent == null) frame.addView(texture)
             device.show(this)
         } else {
@@ -112,6 +115,10 @@ class MediaPictureComponent(context: Context, private val device: ExoMediaDevice
     override fun shaped(ratio: Float) {
         this.ratio = ratio
         place()
+    }
+
+    override fun watched(watched: Boolean) {
+        frame.keepScreenOn = watched
     }
 
     /** By hand: NSH lays its own views out, and asks no one for a size. */

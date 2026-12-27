@@ -136,6 +136,9 @@ class MediaAddresses private constructor(private val origin: Address, private va
         /** The most redirects one request follows. */
         private const val LIMIT = 5
 
+        /** The most times a path is decoded: each looks at all of it, and an App may nest as many as it likes. */
+        private const val DECODES = 16
+
         /**
          * [origin] is the instance's, as the host writes it. Null for an id
          * that is not a plain App id (it becomes a URL segment).
@@ -180,7 +183,8 @@ class MediaAddresses private constructor(private val origin: Address, private va
         /**
          * A path that begins with `/` and whose segments stay what they are
          * however often they are decoded: none is `.` or `..`, holds a
-         * slash, is not UTF-8 or is empty, but for the last.
+         * slash, is not UTF-8 or is empty, but for the last. One that takes
+         * more than [DECODES] times is not looked at to its end, and refused.
          */
         internal fun isClean(path: String): Boolean {
             if (!path.startsWith("/")) return false
@@ -192,7 +196,7 @@ class MediaAddresses private constructor(private val origin: Address, private va
 
         private fun staysClean(segment: ByteArray): Boolean {
             var bytes = segment
-            while (true) {
+            repeat(DECODES) {
                 // Bytes that are no text are read in more than one way.
                 val text =
                     try {
@@ -205,6 +209,7 @@ class MediaAddresses private constructor(private val origin: Address, private va
                 if (decoded.size == bytes.size) return true
                 bytes = decoded
             }
+            return false
         }
 
         /** Decodes every escape once. A `%` that begins none stays. */

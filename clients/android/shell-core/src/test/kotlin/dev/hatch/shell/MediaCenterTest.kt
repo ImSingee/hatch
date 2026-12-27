@@ -528,6 +528,35 @@ class MediaCenterTest {
         assertEquals("unauthenticated", code(app, "play", mapOf("items" to ITEMS)))
     }
 
+    @Test
+    fun aQueueGoesOnWithTheSessionItsAccountHasNow() = media { world ->
+        world.play(world.engine())
+        world.sounds()
+        world.apps.sessions[ONE] = "new" to HostUser("ada", "Ada", null)
+        world.controls.command(MediaCommand.Next)
+        runCurrent()
+        assertEquals("new", world.device.loaded!!.token)
+        // Another account's session is not its own.
+        world.apps.sessions[ONE] = "another" to HostUser("bob", "Bob", null)
+        world.controls.command(MediaCommand.Previous)
+        runCurrent()
+        assertEquals("new", world.device.loaded!!.token)
+    }
+
+    @Test
+    fun theSystemsStopEndsItAndKeepsThePlace() = media { world ->
+        val app = world.engine()
+        world.play(app)
+        world.sounds(20.0)
+        world.controls.command(MediaCommand.Pause)
+        world.controls.command(MediaCommand.Stop)
+        runCurrent()
+        assertNull(world.controls.shown)
+        assertNull(app.last)
+        assertEquals("stop", world.device.calls.last())
+        assertTrue(world.kept(ONE, "ada", "podcasts"))
+    }
+
     private companion object {
         const val ONE = "https://hatch.example"
         const val TWO = "https://other.example"

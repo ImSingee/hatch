@@ -3,6 +3,8 @@ package dev.hatch.client
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
+import android.content.Intent
+import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
@@ -109,6 +111,12 @@ class MediaTest {
         device.load(MediaLoad(addresses.request("/$name", MediaAddresses.Use.PATH)!!, addresses, "token", video = name.endsWith(".mp4"), seconds, rate = 1.0, plays = true))
     }
 
+    private fun ExoMediaDevice.isPlaying(): Boolean {
+        var plays = false
+        onMain { plays = player?.isPlaying == true }
+        return plays
+    }
+
     private fun next(what: String) = assertNotNull(reports.poll(30, TimeUnit.SECONDS), what)
 
     /** The next report that is no more than how it goes. */
@@ -194,6 +202,41 @@ class MediaTest {
     }
 
     @Test
+    fun theDisplayStaysOnWhileAVideoIsWatched() = ActivityScenario.launch(EngineTestActivity::class.java).use { scenario ->
+        lateinit var component: MediaPictureComponent
+        scenario.onActivity { activity ->
+            component = MediaPictureComponent(activity, device, app.shell.media.calls("https://hatch.example.test", "test", "none", MediaCalls.Surface.Widget, {}))
+            activity.setContentView(FrameLayout(activity).apply { addView(component.view(), FrameLayout.LayoutParams(300, 300)) })
+            component.show(true)
+        }
+        fun staysOn(what: String, stays: Boolean) = eventually(what) { component.view().keepScreenOn == stays }
+        load("red.mp4")
+        staysOn("it plays", true)
+        onMain { component.show(false) }
+        staysOn("its picture is gone", false)
+        onMain { component.show(true) }
+        staysOn("it is back", true)
+        lateinit var place: FrameLayout
+        onMain {
+            place = component.view().parent as FrameLayout
+            place.removeView(component.view())
+            assertEquals(false, component.view().keepScreenOn, "its place left the window")
+            assertNull(component.texture.parent)
+            place.addView(component.view(), FrameLayout.LayoutParams(300, 300))
+            device.pause()
+            device.seek(0.0)
+        }
+        onMain { assertEquals(false, component.view().keepScreenOn, "it is paused") }
+        onMain { device.play() }
+        staysOn("it goes on", true)
+        assertEquals(MediaReport.Ended, nextChange("it ends"))
+        staysOn("it ended", false)
+        load("tone.wav")
+        eventually("a sound plays") { device.isPlaying() }
+        onMain { assertEquals(false, component.view().keepScreenOn, "there is nothing to watch") }
+    }
+
+    @Test
     fun theSystemsControlsShowTheQueueAndReachIt() = inFront {
         if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
         val commands = LinkedBlockingQueue<MediaCommand>()
@@ -232,6 +275,70 @@ class MediaTest {
 
         onMain { controls.show(null) }
         eventually("nothing is left") { notification() == null && controls.session == null }
+    }
+
+    /** After a long pause Android ends the service, and the queue may still be resumed. */
+    @Test
+    fun aQueueGoesOnWithTheNextService() = inFront {
+        if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(app.packageName, Manifest.permission.POST_NOTIFICATIONS)
+        val shown = MediaShown("41", "Episode 41", "The show", null, null, false, MediaPlayback.Status.PLAYING, 12.0, 60.0, 1.0, queue = true, hasNext = true)
+        val paused = shown.copy(status = MediaPlayback.Status.PAUSED)
+        val pressed = LinkedBlockingQueue<Pair<MediaCommand, Boolean>>()
+        val notifications = app.getSystemService(NotificationManager::class.java)
+        fun flags() = notifications.activeNotifications.find { it.id == SystemMediaControls.NOTIFICATION }?.notification?.flags
+        fun isInForeground() = (flags() ?: 0) and Notification.FLAG_FOREGROUND_SERVICE != 0
+        lateinit var system: MediaController
+        onMain {
+            controls.command = {
+                // The notification says so a moment later.
+                pressed += it to (Build.VERSION.SDK_INT < 29 || controls.service?.foregroundServiceType == ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+                controls.show(if (it == MediaCommand.Play) shown else paused.takeIf { _ -> it != MediaCommand.Stop })
+            }
+            controls.show(shown)
+            system = MediaController(app, controls.session!!.platformToken)
+        }
+        eventually("the service holds it", ::isInForeground)
+        val first = controls.service!!
+        // As ten minutes later.
+        onMain {
+            first.setForegroundServiceTimeoutMs(0)
+            controls.show(paused)
+        }
+        eventually("it is paused, and no longer held") { flags() != null && !isInForeground() }
+        app.stopService(Intent(app, MediaService::class.java))
+        eventually("the service ended") { controls.service == null }
+        assertTrue(first.sessions.isEmpty(), "nothing of it listens")
+        assertNotNull(flags(), "it can still be resumed")
+
+        system.transportControls.play()
+        assertEquals(MediaCommand.Play to true, pressed.poll(10, TimeUnit.SECONDS), "it plays once the next service holds it")
+        eventually("it goes on") { system.playbackState?.state == PlaybackState.STATE_PLAYING }
+        val second = controls.service!!
+        eventually("Media3 holds it") { second.isPlaybackOngoing }
+        // What still loads goes on when Hatch is swiped away; what is paused ends.
+        onMain {
+            controls.show(shown.copy(status = MediaPlayback.Status.LOADING))
+            second.onTaskRemoved(null)
+        }
+        assertNull(pressed.poll(1, TimeUnit.SECONDS))
+        assertTrue(controls.service === second && isInForeground())
+        onMain {
+            controls.show(paused)
+            second.onTaskRemoved(null)
+        }
+        assertEquals(MediaCommand.Stop, pressed.poll(10, TimeUnit.SECONDS)?.first)
+        eventually("it ended") { controls.service == null && flags() == null }
+
+        // Play is of the queue it was pressed for, not of one that takes its place meanwhile.
+        onMain {
+            controls.show(paused)
+            controls.session!!.player.play()
+            controls.show(null)
+            controls.show(paused.copy(itemId = "7"))
+        }
+        eventually("the service came for it") { controls.service != null }
+        assertNull(pressed.poll(2, TimeUnit.SECONDS))
+        eventually("it is not held for nothing") { flags() != null && !isInForeground() }
     }
 
     private companion object {

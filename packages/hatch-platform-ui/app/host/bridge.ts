@@ -31,6 +31,7 @@ import {
   readLicensesShow,
   readCommand,
   readCovered,
+  readServersChanged,
   readLinkOpen,
   readMenuBar,
   readMenuBarOpenAtLogin,
@@ -61,6 +62,7 @@ import type {
   ActionsPinRequest,
   ConsentsWithdrawRequest,
   HelloRequest,
+  HostServer,
   InstanceRequest,
   InstancesAddRequest,
   LanguageChangedPost,
@@ -68,6 +70,7 @@ import type {
   MenuBarSetRequest,
   NotificationsDeletedPost,
   PushSetRequest,
+  ServersStopRequest,
   SessionExpired,
   SignInBeginRequest,
   SignInCancelPost,
@@ -440,10 +443,27 @@ export async function connectHost(): Promise<HostApi> {
   listen(HOST_EVENTS.covered, readCovered, (event) =>
     covered.set(event.covered),
   );
+  const running = signal<readonly HostServer[]>([]);
+  listen(HOST_EVENTS.serversChanged, readServersChanged, (event) =>
+    running.set(event.servers),
+  );
+  const servers: HostApi['servers'] = can('servers')
+    ? {
+        running,
+        async stop(sessionId) {
+          await host.call(
+            HOST_CALLS.serversStop,
+            { sessionId } satisfies ServersStopRequest,
+            { timeout: CALL_TIMEOUT_MS },
+          );
+        },
+      }
+    : null;
   return {
     hello,
     covered,
     apps,
+    servers,
     standalone,
     menuBar,
     widgets,

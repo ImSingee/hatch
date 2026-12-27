@@ -8,7 +8,7 @@
 import { Text as NshText, Scroll, View, context, locale, signal } from 'nsh';
 import type { JSX } from 'nsh';
 import { Progress as BaseProgress } from 'nsh/base';
-import { Each } from '../core/control';
+import { Each, If } from '../core/control';
 import { UNNAMED_LIST, byLook, mobileLook } from '../core/env';
 import { FOCUS_RING } from '../core/styles';
 import { Glyph } from '../icons/Icon';
@@ -445,16 +445,17 @@ export function Link(props: LinkProps): JSX.Element {
   const card = CardContext();
   const action = () =>
     card ? card.linkAction(props.href) : linkAction(props.href, undefined);
-  return action() ? (
-    <NshText
-      role="link"
-      onPress={() => action()?.()}
-      class={`${TYPE.medium} text-primary-strong underline`}
-    >
-      {props.children}
-    </NshText>
-  ) : (
-    <NshText>{props.children}</NshText>
+  // The shell may say only later that it opens links.
+  return (
+    <If when={action()} else={<NshText>{props.children}</NshText>}>
+      <NshText
+        role="link"
+        onPress={() => action()?.()}
+        class={`${TYPE.medium} text-primary-strong underline`}
+      >
+        {props.children}
+      </NshText>
+    </If>
   );
 }
 

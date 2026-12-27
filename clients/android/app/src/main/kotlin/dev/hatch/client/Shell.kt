@@ -727,10 +727,9 @@ class Shell(private val app: HatchApplication) : InstanceHostDelegate, ShellServ
         glances.expired(origin)
         // The icon shows none of it; a pinned one says to sign in again.
         actions.changed()
-        scope.launch {
-            tasks.host.expired(origin)
-            media.center.signedOut(origin)
-        }
+        // Not after the tasks, which may take a while to end: by then another sign-in may play.
+        scope.launch { media.center.signedOut(origin) }
+        scope.launch { tasks.host.expired(origin) }
     }
 
     override suspend fun removed(origin: String) {

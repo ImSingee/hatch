@@ -58,6 +58,14 @@ class MediaTest {
         assertNull(MediaAddresses.of("https://hatch.example", "../notes"))
     }
 
+    /** An App writes the path, and the host's main thread reads it. */
+    @Test
+    fun escapesNestedWithoutEnd() {
+        fun nested(times: Int) = addresses().request("/%" + "25".repeat(times) + "61", MediaAddresses.Use.PATH)
+        assertNotNull(nested(14))
+        assertNull(nested(15))
+    }
+
     @Test
     fun whatPlayTakes() {
         for (case in fixture("player").cases("read")) {

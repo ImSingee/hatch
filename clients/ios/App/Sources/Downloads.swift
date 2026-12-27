@@ -55,6 +55,8 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
     private let fetches = Fetches()
     private var running: [Item] = []
     private var ready: [Item] = []
+    /// How many files came that the user is not asked about yet.
+    var waiting: Int { ready.count }
     /// WebKit's downloads under way.
     private var web: [ObjectIdentifier: Item] = [:]
     /// The files the system's picker saves now.
@@ -343,13 +345,16 @@ final class Downloads: NSObject, WKDownloadDelegate, UIDocumentPickerDelegate {
 
     /// Shows `controller` over what is on screen, once a dialog on its way
     /// in or out is there or gone, unless it is no longer `wanted` by then.
+    /// It waits for an alert to be answered, which it would hide unread. Only
+    /// the progress is no question, and a failure shows over it.
     /// UIKit makes a save picker ready for a moment before it shows, and
     /// drops without a word what else is to show meanwhile: so this asks
     /// again until `controller` came up.
     private func present(_ controller: UIViewController, wanted: @escaping () -> Bool) {
         guard controller.presentingViewController == nil, wanted() else { return }
         let top = screen()
-        if !top.isBeingDismissed, !top.isBeingPresented, top.viewIfLoaded?.window != nil {
+        let isAsking = top is UIAlertController && top !== progress
+        if !isAsking, !top.isBeingDismissed, !top.isBeingPresented, top.viewIfLoaded?.window != nil {
             top.present(controller, animated: true)
             if controller.presentingViewController != nil { return }
         }
