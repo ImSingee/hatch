@@ -147,7 +147,7 @@ pub enum Planned {
     ActionDone { request_id: String, ok: bool },
     /// The App enters full screen, or leaves it.
     Fullscreen(bool),
-    /// Files, links and the clipboard.
+    /// Files, links, the clipboard and sharing.
     Device(DeviceCall),
     /// A request to the instance.
     Instance(InstanceRequest),
