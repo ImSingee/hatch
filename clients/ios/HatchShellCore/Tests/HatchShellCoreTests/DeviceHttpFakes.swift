@@ -137,6 +137,12 @@ final class Sender: @unchecked Sendable {
 
     init(_ port: UInt16) {
         connection = NWConnection(host: "127.0.0.1", port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
+        // The port the system picks for this side may be in use after all. The
+        // connection waits then, for a network that never changes here.
+        connection.stateUpdateHandler = { [weak self] state in
+            guard case .waiting = state else { return }
+            self?.queue.asyncAfter(deadline: .now() + 0.02) { self?.connection.restart() }
+        }
         connection.start(queue: queue)
     }
 
