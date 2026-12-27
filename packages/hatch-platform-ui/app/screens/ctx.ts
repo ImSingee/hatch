@@ -1,6 +1,7 @@
 /** What every screen gets: the host, the instance and the user. Apart
  * from `context.ts`, so state modules the unit tests load need no NSH
  * module but `nsh`'s signals. */
+import type { MessageMode } from '../core/account';
 import type { Instance } from '../core/instance';
 import type { HostApi } from '../host/api';
 import type { HostUser } from '../host/contract';
@@ -37,6 +38,9 @@ export type Ctx = {
   token: () => string | null;
   /** The models messages can use, and the one new chats start with. */
   models: Models;
+  /** How the user has messages delivered while the Agent works, as the
+   * instance said last; `null`: it was not asked yet. */
+  messageMode: () => MessageMode | null;
   /** The Apps a message can mention. */
   mentionApps: MentionApps;
   /** The themes the user gave Apps of their own. */
