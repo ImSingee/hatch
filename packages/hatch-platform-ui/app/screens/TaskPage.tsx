@@ -1,6 +1,6 @@
 /** One task of an App: its input and Run, its latest runs, and what else
  * starts it. */
-import { signal, untracked } from 'nsh';
+import { cleanup, signal, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -13,7 +13,9 @@ import {
   Stack,
   Text,
   Toast,
+  onScreen,
 } from '@hatch/ui';
+import { UiError, mayBeDone } from '../core/errors';
 import { errorText } from './context';
 import { ReadPage } from './ReadPage';
 import { TaskInput } from './TaskInput';
@@ -27,6 +29,18 @@ import {
 } from './task-parts';
 import type { TaskPageProps } from './task-parts';
 
+/** Why the instance did not start a run. */
+function refusal(error: unknown): string {
+  switch (error instanceof UiError ? error.code : null) {
+    case 'too_many':
+      return t('tasks.queueFull');
+    case 'too_large':
+      return t('tasks.inputTooLarge');
+    default:
+      return errorText(error);
+  }
+}
+
 export function TaskPage(props: TaskPageProps & { task: string }) {
   const { ctx } = props;
   const name = props.task;
@@ -39,6 +53,12 @@ export function TaskPage(props: TaskPageProps & { task: string }) {
     () => ({ name: 'task', task: name }),
   );
 
+  const seen = onScreen();
+  /** The page is gone; what `seen` says stays as it was then. */
+  let gone = false;
+  cleanup(() => {
+    gone = true;
+  });
   const started = new Set<() => void>();
   const starting = signal(false);
   const run = async (appId: string, input: Record<string, unknown>) => {
@@ -53,13 +73,20 @@ export function TaskPage(props: TaskPageProps & { task: string }) {
       // The run says what is wrong with the input.
       if (rejected) Toast.error(t('tasks.inputRejected'));
       else Toast.success(t('tasks.runQueued'));
-      void read.follow();
-      for (const listener of started) listener();
-      props.open({ name: 'run', runId });
+      // The user may have gone on meanwhile.
+      if (!gone && untracked(seen)) props.open({ name: 'run', runId });
     } catch (error) {
-      Toast.error(t('tasks.runFailed'), errorText(error));
+      if (mayBeDone(error))
+        Toast.show({
+          title: t('tasks.runUnsure'),
+          description: t('tasks.runUnsureDescription'),
+          tone: 'warning',
+        });
+      else Toast.error(t('tasks.runFailed'), refusal(error));
     } finally {
       starting.set(false);
+      void read.follow();
+      for (const listener of started) listener();
     }
   };
 

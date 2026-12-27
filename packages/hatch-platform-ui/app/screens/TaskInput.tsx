@@ -10,6 +10,7 @@ import {
   Checkbox,
   Each,
   IconPlayerPlay,
+  If,
   NumberField,
   Row,
   Select,
@@ -81,6 +82,15 @@ function Fields(props: Props) {
     return now && now.field === key ? problemText(now) : undefined;
   };
 
+  /** The field that is wrong and why, where there are several. */
+  const wrong = () => {
+    const now = problem();
+    const field = fields?.find(({ key }) => key === now?.field);
+    return now && field && fields!.length > 1
+      ? t('tasks.form.wrong', { field: field.label, why: problemText(now) })
+      : null;
+  };
+
   const control = (field: RunField) => {
     const { key, schema, kind, label, required } = field;
     const common = { label, description: schema.description, required };
@@ -125,6 +135,7 @@ function Fields(props: Props) {
               .filter((part) => part)
               .join(' · ')}
             error={errorOf(key)}
+            kind="code"
             value={text()}
             onChange={(value) => change(key, value)}
             placeholder={placeholder}
@@ -143,7 +154,6 @@ function Fields(props: Props) {
             {...common}
             value={text()}
             onChange={(value) => change(key, value)}
-            onSubmit={run}
             placeholder={placeholder}
           />
         );
@@ -157,6 +167,7 @@ function Fields(props: Props) {
           label={t('tasks.form.raw')}
           description={t('tasks.form.rawDescription')}
           rows={5}
+          kind="code"
           placeholder="{}"
           error={errorOf()}
           value={written()}
@@ -172,6 +183,14 @@ function Fields(props: Props) {
       ) : (
         fields.map(control)
       )}
+      {/* Its field may be out of sight. */}
+      <If when={wrong()}>
+        {(text) => (
+          <Text size="sm" tone="danger">
+            {text()}
+          </Text>
+        )}
+      </If>
       <Row justify="end">
         <Button
           kind="primary"

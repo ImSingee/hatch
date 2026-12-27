@@ -168,6 +168,52 @@ it('adds one for a page the user opens right after Back', async () => {
   expect(history()).toEqual(['/apps', '/notifications']);
 });
 
+// The run lies over the App list, which is no place the user was at.
+it.each([
+  ['at once', 0],
+  ['once it slid away', 300],
+])(
+  'leads Back to the page of another section it came from, %s',
+  async (_, ms) => {
+    await start('/agent/c1', '/agent/c1');
+    await show('/app/a/tasks/runs/r1');
+    if (ms === 0) await step(-1, '/apps');
+    else {
+      page.at = 0;
+      page.stepped();
+      await vi.advanceTimersByTimeAsync(ms);
+      await show('/apps');
+    }
+    expect([page.at, history()]).toEqual([
+      0,
+      ['/agent/c1', '/app/a/tasks/runs/r1'],
+    ]);
+    // What NSH says once the page is gone and nobody set an address.
+    page.moved({ url: page.entries[0] });
+    await show('/agent/c1');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect([page.at, opened, history()]).toEqual([
+      0,
+      ['/agent/c1'],
+      ['/agent/c1', '/app/a/tasks/runs/r1'],
+    ]);
+  },
+);
+
+// The entry a dialog had is gone back over too, by NSH itself.
+it.each([undefined, '/agent/c1'])(
+  'adds an entry for what a dialog led to as it closed: %s',
+  async (meanwhile) => {
+    await start('/agent/c1', '/agent/c1');
+    await vi.advanceTimersByTimeAsync(1000);
+    await show(meanwhile);
+    page.stepped();
+    await vi.advanceTimersByTimeAsync(150);
+    await show('/app/x');
+    expect(history()).toEqual(['/agent/c1', '/app/x']);
+  },
+);
+
 it('opens nothing where Back uncovered the page the entry names', async () => {
   await start('/app/a/tasks', '/app/a/tasks');
   await show('/app/a/tasks/water');

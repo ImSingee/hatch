@@ -44,7 +44,9 @@ export function onReturn(ctx: Pick<Ctx, 'host'>, again: () => void): void {
 }
 
 /** Runs `again` while the page is on screen: at once, then `every` so many
- * milliseconds after each time it is done. Made while the page is. */
+ * milliseconds after each time it is done; not again by itself while that is
+ * `Infinity`. What `every` reads may change meanwhile, by a read another
+ * asked for too, and the wait changes with it. Made while the page is. */
 export function whileShown(
   ctx: Pick<Ctx, 'host'>,
   again: () => Promise<void>,
@@ -56,15 +58,24 @@ export function whileShown(
   effect(() => {
     if (!visible()) return;
     let left = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const next = () =>
+    /** When it was done last; `null` while it runs. */
+    const doneAt = signal<number | null>(null);
+    const next = () => {
+      doneAt.set(null);
       void untracked(again).then(() => {
-        if (!left) timer = setTimeout(next, untracked(every));
+        if (!left) doneAt.set(Date.now());
       });
-    next();
+    };
+    effect(() => {
+      const at = doneAt();
+      const wait = every();
+      if (at === null || wait === Infinity) return;
+      const timer = setTimeout(next, Math.max(0, at + wait - Date.now()));
+      cleanup(() => clearTimeout(timer));
+    });
+    untracked(next);
     cleanup(() => {
       left = true;
-      clearTimeout(timer);
     });
   });
 }
@@ -74,7 +85,7 @@ export function createRead<T>(
   read: (signal: AbortSignal) => Promise<T>,
   /** `every`: reads again this many milliseconds after an answer, while the
    * page is on screen. For what changes without an event that says so. */
-  options: { every?: (value: T | null) => number } = {},
+  options: { every?: (value: T | null, failed: unknown) => number } = {},
 ): Read<T> {
   const controller = new AbortController();
   cleanup(() => controller.abort());
@@ -100,7 +111,7 @@ export function createRead<T>(
   let refreshing: Promise<void> | null = null;
   const { every } = options;
   if (every) {
-    whileShown(ctx, follow, () => every(untracked(value)));
+    whileShown(ctx, follow, () => every(value(), failed()));
   } else {
     void follow();
     // Another device, the CLI or the Agent may have changed it meanwhile.

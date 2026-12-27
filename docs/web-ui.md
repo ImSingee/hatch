@@ -46,8 +46,12 @@ neither has a setting, a database field or a CLI command.
   pushed, not in that screen (`Me.tsx`): said later, it adds a second entry
   and Forward leads nowhere. A step of the browser's adds none: NSH takes the
   page away inside `popstate`, or 300 ms later where pages slide, and until
-  then what shows is not what the entry names (`STEP_MS`). One limit: Forward
-  does not lead again to a page that was opened from a menu.
+  then what shows is not what the entry names (`STEP_MS`). A page the
+  user opened from another section lies over that section's list, which they
+  never saw: Back from it leads to the page they came from, not to the list.
+  Two limits: Forward does not lead again to a page that was opened from a
+  menu, and it leads one page deep into an App's details and tasks, not to
+  the pages opened from there.
 - **Homepage.** The instance answers `/` with a redirect to the page the user
   opens Hatch to, read on every entry, so nothing else shows first. An app
   asks for it as it starts (`app/screens/start.ts`) and shows nothing for at

@@ -9,7 +9,6 @@ import {
   List,
   Page,
   Select,
-  Toast,
 } from '@hatch/ui';
 import { isActiveRun } from '../core/tasks';
 import { errorText } from './context';
@@ -73,10 +72,6 @@ export function TaskRuns(props: TaskPageProps & { task?: string }) {
     task.set(chosen);
     runs.restart();
   };
-  const loadMore = () =>
-    void runs
-      .loadMore()
-      .catch((error) => Toast.error(t('tasks.runsFailed'), errorText(error)));
   const nothing = () => !runs.loading() && runs.items().length === 0;
   return (
     <Page
@@ -137,7 +132,7 @@ export function TaskRuns(props: TaskPageProps & { task?: string }) {
           getKey={(run) => run.id}
           loading={runs.loading()}
           loadingMore={runs.loadingMore()}
-          onEndReached={loadMore}
+          onEndReached={runs.reachedEnd}
           renderItem={(run) => (
             <RunRow
               run={run()}
@@ -146,6 +141,15 @@ export function TaskRuns(props: TaskPageProps & { task?: string }) {
             />
           )}
         />
+        <If when={runs.moreFailed()}>
+          {(error) => (
+            <RetryNote
+              title={t('app.loadMoreFailed')}
+              description={errorText(error())}
+              onRetry={() => void runs.loadMore()}
+            />
+          )}
+        </If>
       </If>
     </Page>
   );

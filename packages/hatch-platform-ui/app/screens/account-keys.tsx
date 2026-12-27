@@ -26,7 +26,7 @@ import {
   TextField,
 } from '@hatch/ui';
 import type { FormValues } from '@hatch/ui';
-import { UiError } from '../core/errors';
+import { mayBeDone } from '../core/errors';
 import { MAX_KEY_DAYS, secondsUntilEndOf } from '../core/own-account';
 import type { ApiKey } from '../core/own-account';
 import { agoText, dateText, errorText } from './context';
@@ -202,14 +202,10 @@ function NewKey(props: {
     try {
       made.set(await props.ctx.instance.createApiKey(name, seconds()));
     } catch (error) {
-      // No answer, one that could not be read, or a failure on the way (a
-      // proxy's too): a key may be there that nobody has.
-      const unsure =
-        !(error instanceof UiError) ||
-        error.code === 'network' ||
-        error.code === 'invalid_response' ||
-        error.code === 'server';
-      throw new Error(unsure ? t('account.keys.unsure') : errorText(error));
+      // A key may be there that nobody has.
+      throw new Error(
+        mayBeDone(error) ? t('account.keys.unsure') : errorText(error),
+      );
     } finally {
       busy.set(false);
       props.onCreated();

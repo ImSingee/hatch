@@ -19,7 +19,8 @@
     "loadFailedDescription": "Check the connection, then try again.",
     "name": "Hatch",
     "refresh": "Refresh",
-    "refreshFailed": "Could not refresh. This is what showed before."
+    "refreshFailed": "Could not refresh. This is what showed before.",
+    "loadMoreFailed": "Could not load more"
   },
   "announcements": {
     "title": "Announcements",
@@ -473,7 +474,9 @@
     "providerNeedsChatModel": "A test needs a chat model that is on.",
     "providerUnreachable": "The provider did not answer. Check its base URL.",
     "providerListRefused": "The provider refused to list its models. Check the API key and the base URL.",
-    "providerListUnusable": "The provider did not answer with a list of models. Check its base URL."
+    "providerListUnusable": "The provider did not answer with a list of models. Check its base URL.",
+    "tooLarge": "This is larger than the instance takes.",
+    "tooMany": "The instance takes no more of these for now. Try again later."
   },
   "apps": {
     "title": "Apps",
@@ -1457,7 +1460,8 @@
       "asJson": "Written as JSON",
       "raw": "Input (JSON)",
       "rawDescription": "This task takes an input that has no form: write it as JSON.",
-      "none": "This task takes no input."
+      "none": "This task takes no input.",
+      "wrong": "%{field}: %{why}"
     },
     "changeTitle": "Want it to work differently?",
     "changeDescription": "A task is a method of the App's backend. Tell the Agent what to change: it updates the App and deploys it.",
@@ -1469,17 +1473,7 @@
     "notScheduled": "not scheduled",
     "webhook": {
       "off": "Others cannot start it. Ask the Agent to turn its webhook on.",
-      "note": "POST a JSON object here, or GET with query parameters: it is the input of a run. The request needs the App's webhook secret as ?secret=, or an API key.",
-      "copy": "Copy address",
-      "copied": "Address copied",
-      "copyFailed": "Could not copy the address",
-      "newSecret": "New secret",
-      "newSecretTitle": "Replace the webhook secret?",
-      "newSecretDescription": "All webhooks of %{app} share one secret: the App's own and those of its tasks. Whoever calls them with the old one is refused at once.",
-      "newSecretFailed": "Could not replace the secret",
-      "secretTitle": "Webhook address with its secret",
-      "secretDescription": "It is shown only now. Whoever has it can start the task.",
-      "done": "Done"
+      "note": "POST a JSON object here, or GET with query parameters: it is the input of a run. The request needs the App's webhook secret as ?secret=, or an API key."
     },
     "filter": "Task",
     "anyTask": "All tasks",
@@ -1506,7 +1500,15 @@
     "queuedAt": "Queued",
     "startedAt": "Started",
     "duration": "Duration",
-    "log": "Log"
+    "log": "Log",
+    "runUnsure": "No answer to Run",
+    "runUnsureDescription": "The run may have started. Look at Recent runs before you run it again.",
+    "queueFull": "Too many runs of this App are waiting. Try again when some have ended.",
+    "inputTooLarge": "The input is too large.",
+    "showAll": "Show all",
+    "copyAll": "Copy all",
+    "copied": "Copied",
+    "copyFailed": "Could not copy"
   },
   "appearance": {
     "title": "Appearance",
@@ -1781,5 +1783,19 @@
       "saveFailed": "Could not save the catalog settings"
     },
     "removeNamed": "Remove %{name}"
+  },
+  "webhook": {
+    "copy": "Copy address",
+    "copied": "Address copied",
+    "copyFailed": "Could not copy the address",
+    "newSecret": "New secret",
+    "newSecretTitle": "Replace the webhook secret?",
+    "newSecretDescription": "All webhooks of %{app} share one secret: the App's own and those of its tasks. Whoever calls them with the old one is refused at once.",
+    "newSecretFailed": "Could not replace the secret",
+    "secretTitle": "Webhook address with its secret",
+    "secretDescription": "It is shown only now. Whoever has it can call this webhook.",
+    "unsureTitle": "The secret may have been replaced",
+    "unsure": "No answer came. If it was, the old address of %{app} no longer works: make a new secret again to see the address.",
+    "done": "Done"
   }
 }

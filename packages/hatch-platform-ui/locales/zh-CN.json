@@ -19,7 +19,8 @@
     "loadFailedDescription": "请检查网络后重试。",
     "name": "Hatch",
     "refresh": "刷新",
-    "refreshFailed": "刷新失败，当前显示的是之前的内容。"
+    "refreshFailed": "刷新失败，当前显示的是之前的内容。",
+    "loadMoreFailed": "无法加载更多"
   },
   "announcements": {
     "title": "公告",
@@ -473,7 +474,9 @@
     "providerNeedsChatModel": "测试需要一个已启用的对话模型。",
     "providerUnreachable": "服务商没有响应，请检查基础 URL。",
     "providerListRefused": "服务商拒绝列出模型，请检查 API Key 和基础 URL。",
-    "providerListUnusable": "服务商返回的不是模型列表，请检查基础 URL。"
+    "providerListUnusable": "服务商返回的不是模型列表，请检查基础 URL。",
+    "tooLarge": "内容超过了实例允许的大小。",
+    "tooMany": "实例暂时不再接受这类请求，请稍后再试。"
   },
   "apps": {
     "title": "App",
@@ -1457,7 +1460,8 @@
       "asJson": "用 JSON 填写",
       "raw": "输入（JSON）",
       "rawDescription": "这个任务的输入没有对应的表单，请用 JSON 填写。",
-      "none": "这个任务不需要输入。"
+      "none": "这个任务不需要输入。",
+      "wrong": "%{field}：%{why}"
     },
     "changeTitle": "想让它换种方式工作？",
     "changeDescription": "任务是 App 后端的一个方法。告诉 Agent 要改什么，它会更新并部署这个 App。",
@@ -1469,17 +1473,7 @@
     "notScheduled": "未排期",
     "webhook": {
       "off": "外部服务无法启动它。可以让 Agent 打开它的 Webhook。",
-      "note": "向这个地址 POST 一个 JSON 对象，或用带查询参数的 GET，内容就是一次运行的输入。请求需要带上 ?secret= 和 App 的 Webhook 密钥，或使用 API Key。",
-      "copy": "复制地址",
-      "copied": "已复制地址",
-      "copyFailed": "无法复制地址",
-      "newSecret": "更换密钥",
-      "newSecretTitle": "更换 Webhook 密钥？",
-      "newSecretDescription": "%{app} 的所有 Webhook 共用一个密钥：App 自己的和各个任务的。仍使用旧密钥的调用会立即被拒绝。",
-      "newSecretFailed": "无法更换密钥",
-      "secretTitle": "带密钥的 Webhook 地址",
-      "secretDescription": "只在这里显示这一次。拿到它的人都能启动这个任务。",
-      "done": "完成"
+      "note": "向这个地址 POST 一个 JSON 对象，或用带查询参数的 GET，内容就是一次运行的输入。请求需要带上 ?secret= 和 App 的 Webhook 密钥，或使用 API Key。"
     },
     "filter": "任务",
     "anyTask": "全部任务",
@@ -1506,7 +1500,15 @@
     "queuedAt": "排队时间",
     "startedAt": "开始时间",
     "duration": "耗时",
-    "log": "日志"
+    "log": "日志",
+    "runUnsure": "运行请求没有收到回应",
+    "runUnsureDescription": "任务可能已经开始运行。再次运行前，请先查看“最近运行”。",
+    "queueFull": "这个 App 等待中的运行太多了。请等一些运行结束后再试。",
+    "inputTooLarge": "输入内容太大。",
+    "showAll": "显示全部",
+    "copyAll": "复制全部",
+    "copied": "已复制",
+    "copyFailed": "无法复制"
   },
   "appearance": {
     "title": "外观",
@@ -1781,5 +1783,19 @@
       "saveFailed": "无法保存目录设置"
     },
     "removeNamed": "移除 %{name}"
+  },
+  "webhook": {
+    "copy": "复制地址",
+    "copied": "已复制地址",
+    "copyFailed": "无法复制地址",
+    "newSecret": "更换密钥",
+    "newSecretTitle": "更换 Webhook 密钥？",
+    "newSecretDescription": "%{app} 的所有 Webhook 共用一个密钥：App 自己的和各个任务的。仍使用旧密钥的调用会立即被拒绝。",
+    "newSecretFailed": "无法更换密钥",
+    "secretTitle": "带密钥的 Webhook 地址",
+    "secretDescription": "它只在此刻显示。拿到它的人都能调用这个 Webhook。",
+    "unsureTitle": "密钥可能已经更换",
+    "unsure": "没有收到回应。如果已经更换，%{app} 的旧地址就不能再用了：请再次更换密钥，以查看新的地址。",
+    "done": "完成"
   }
 }
