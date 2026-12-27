@@ -34,6 +34,7 @@ platform holds no signing key and signs for nobody.
 - The App keeps running in the background until Android stops the app; then it
   starts anew.
 - With one widget the App offers, a placed "App widget" shows it without asking.
+- Files the App has the user pick, save or share work as in Hatch.
 - [Sound and video](media.md) play on behind other apps and with the phone locked,
   under this app's icon. This app and Hatch each have a player of their own.
 - [Alarms](alarms.md) the App sets ring under this app's name and icon. The user

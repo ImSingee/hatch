@@ -137,6 +137,8 @@ async function addPhotos() {
 - `share` and `shareFile` return once the sheet shows. Nobody tells the App
   whether or where the user shared, so show no "Shared". Give the text or the
   file a name the receiver understands: they see nothing else of the App.
+  Android shares at most 100,000 characters of text (`too_large`): share more
+  as a file.
 - `file.upload('/photos')` reaches `/__webhook/photos` of this App's backend,
   which accepts it with `verifyUpload` (see [Receiving an
   upload](backend-integrations.md#receiving-an-upload)); `saveFile({ path })`
@@ -152,19 +154,28 @@ async function addPhotos() {
 - An empty list means that the user picked nothing: do nothing then, and show
   no error. `saveFile` answers `'saved'` or `'cancelled'`.
 - `types` only helps in the picker. Check each file yourself, in the App for a
-  helpful message and in the backend for safety.
-- Picking, saving, opening, copying and sharing need the App on screen
-  (`not_in_front` otherwise). An upload that began goes on while the user looks
-  at something else, until Hatch stops the App. Do not send files from a
-  background task: while the App is closed, a task has no picked files and no
-  `device`.
-- Pass `signal` of an `AbortController` to `upload`, `saveFile` and `shareFile`
-  for a Cancel button. An answer outside 2xx rejects with `code: 'refused'` and
-  the backend's `status` and `body`.
-- Hatch for Mac, Hatch for Windows and the web have it; the phone apps do not
-  yet. Hide what cannot work: `await device.supports('files')`, also
-  `'links'`, `'clipboard'` and `'share'`. Browsers differ about `'share'`:
-  offer `copyText` or `saveFile` where it is false. Widgets have none of it.
+  helpful message and in the backend for safety. Tell a kind of document by
+  the end of its name: systems do not agree on `file.type` (a CSV is
+  `text/csv` on an iPhone and `text/comma-separated-values` on Android).
+- Picking, saving, opening, copying and sharing need the App on screen (`not_in_front`
+  otherwise). An upload that began goes on while the user looks at something
+  else, until Hatch stops the App; on a phone that can be half a minute after
+  the user leaves Hatch. Offer to send again when it fails with `unavailable`.
+  Do not send files from a background task: while the App is closed, a task
+  has no picked files and no `device`.
+- Pass `signal` of an `AbortController` to `upload`, `saveFile` and `shareFile` for a
+  Cancel button. An answer outside 2xx rejects with `code: 'refused'` and the
+  backend's `status` and `body`.
+- Every Hatch app and the web have it; widgets have none of it. In code that a
+  widget shares, ask `await device.supports('files')`, also `'links'`,
+  `'clipboard'` and `'share'`. Browsers differ about `'share'`: offer
+  `copyText` or `saveFile` where it is false.
+- A photo keeps the format of the device, except that an iPhone gives JPEG for
+  HEIC where it can. Let the backend accept what `file.type` says, or answer
+  with a message that names the formats it takes. Do not rely on a photo's name
+  either: Android's picker gives a number (`21.png`).
+- `pickPhotos` answers once the files are on the device. A long video can take
+  a minute on a phone, so show that the App waits.
 - Chrome and Edge share images, audio, video, PDF, CSV, plain text, HTML and CSS
   files, by the ending of the name. For any other kind (`.zip`, `.docx`,
   `.xlsx`, `.json`) `shareFile` fails there with

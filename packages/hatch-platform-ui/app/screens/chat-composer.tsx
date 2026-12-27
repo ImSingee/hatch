@@ -2,7 +2,7 @@
  * The composer of a chat, and of the page a new one starts on: attachments,
  * mentions of Apps, the model and how long it thinks.
  */
-import { computed, platform } from 'nsh';
+import { cleanup, effect, keymap, platform } from 'nsh';
 import type { JSX } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
@@ -13,13 +13,14 @@ import {
   IconPhoto,
   Menu,
 } from '@hatch/ui';
-import type { Attachment, MentionOption } from '@hatch/ui';
-import { MAX_MENTIONS } from '../core/mentions';
+import type { Attachment, ComposerMention } from '@hatch/ui';
+import type { MessageMode } from '../core/account';
+import type { MessageImage } from '../core/instance';
 import type { PickSource } from '../host/api';
 import { handedFiles } from '../host/handed';
 import type { Handed } from '../host/handed';
 import { FileDropArea } from './chat-files';
-import { ModelMenu } from './chat-parts';
+import { ModelMenu, appMentions } from './chat-parts';
 import type { ChatState } from './chat-state';
 import type { Ctx } from './context';
 import { waits } from './uploads-state';
@@ -59,11 +60,31 @@ const UPLOAD_FAILURE: Record<NonNullable<Upload['failed']>, () => string> = {
   upload: () => t('chat.uploadFailed'),
 };
 
+/** The address of each photo, made once: the uploads are drawn again with
+ * every step of their progress, and a photo has megabytes. */
+const addresses = new WeakMap<MessageImage, string>();
+function addressOf(photo: MessageImage): string {
+  let address = addresses.get(photo);
+  if (address === undefined) {
+    // Joined, as NSH's canvas draws no image whose address was added up.
+    address = ['data:', photo.mimeType, ';base64,', photo.data].join('');
+    addresses.set(photo, address);
+  }
+  return address;
+}
+
+/** What the send button does while the Agent works. */
+const SEND_HINT: Record<MessageMode, (shortcut: string) => string> = {
+  queue: (shortcut) => t('chat.sendWhileBusy.queue', { shortcut }),
+  steer: (shortcut) => t('chat.sendWhileBusy.steer', { shortcut }),
+};
+
 function attachmentOf(upload: Upload): Attachment {
   return {
     id: upload.id,
     name: upload.name,
     kind: upload.image ? 'image' : 'file',
+    ...(upload.inline ? { src: addressOf(upload.inline) } : {}),
     // The size of a folder, or of a file that cannot be read, is unknown.
     ...(upload.size > 0 ? { detail: fileSize(upload.size) } : {}),
     ...(upload.failed
@@ -99,7 +120,6 @@ export function ChatComposer(props: {
   onStop?: () => void;
 }) {
   const { chat } = props;
-  const { mentionApps } = props.ctx;
   const pick = (source: PickSource) => {
     chat
       .attachPicked(
@@ -109,14 +129,30 @@ export function ChatComposer(props: {
       )
       .catch((error) => chat.report(null, error));
   };
-  const mentionable = computed((): MentionOption[] =>
-    (mentionApps.apps() ?? []).map((app) => ({
-      id: app.id,
-      name: app.name,
-      detail: `/${app.slug}`,
-      src: (app.iconPath && mentionApps.icons()[app.iconPath]) || undefined,
-    })),
-  );
+  const mentions = appMentions(props.ctx);
+  effect(() => {
+    if (!props.running || !platform.desktop) return;
+    const reading = new AbortController();
+    cleanup(() => reading.abort());
+    // `ctx.messageMode` hears the answer. The hint does without it.
+    props.ctx.instance.messageMode(reading.signal).catch(() => undefined);
+  });
+  const hint = () => {
+    if (!props.running || !platform.desktop) return undefined;
+    const now = props.ctx.messageMode();
+    return now
+      ? SEND_HINT[now](keymap.label('mod+enter'))
+      : t('chat.sendWhileBusy.unknown');
+  };
+  const send = (
+    text: string,
+    mentions: readonly ComposerMention[],
+    other = false,
+  ) =>
+    chat.send(text, mentions, other).catch((error) => {
+      chat.report(null, error);
+      return false;
+    });
 
   return (
     <Composer
@@ -125,21 +161,9 @@ export function ChatComposer(props: {
       value={chat.text()}
       onChange={(value) => chat.text.set(value)}
       mentions={{
-        options: mentionable(),
-        state: mentionApps.state(),
+        ...mentions(),
         value: chat.mentions(),
-        onChange: (mentions) => chat.mentions.set(mentions),
-        onOpen: () => void mentionApps.load(),
-        max: MAX_MENTIONS,
-        // The instance refuses a message of mentions alone.
-        needsText: true,
-        labels: {
-          list: t('chat.mention.label'),
-          loading: t('chat.mention.loading'),
-          failed: t('chat.mention.failed'),
-          empty: t('chat.mention.empty'),
-          noMatches: t('chat.mention.noMatches'),
-        },
+        onChange: (next) => chat.mentions.set(next),
       }}
       running={props.running}
       sendWhileRunning
@@ -165,12 +189,13 @@ export function ChatComposer(props: {
           <ModelMenu ctx={props.ctx} chat={chat} />
         </>
       }
-      onSend={(text, mentions) =>
-        chat.send(text, mentions).catch((error) => {
-          chat.report(null, error);
-          return false;
-        })
+      onSend={(text: string, mentions: ComposerMention[]) =>
+        send(text, mentions)
       }
+      onSendOther={(text: string, mentions: ComposerMention[]) =>
+        send(text, mentions, true)
+      }
+      sendHint={hint()}
       labels={{
         send: t('chat.send'),
         stop: t('chat.stop'),

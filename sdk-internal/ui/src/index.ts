@@ -111,7 +111,7 @@ export * from './icons/icons.gen';
 export { AlertDialog, Dialog, Sheet } from './feedback/Dialog';
 export type { DialogProps, SheetProps } from './feedback/Dialog';
 export { Menu } from './feedback/Menu';
-export type { MenuEntry, MenuProps } from './feedback/Menu';
+export type { MenuEntry, MenuProps, MenuSearch } from './feedback/Menu';
 export { Toast } from './feedback/Toast';
 export type { ToastOptions, ToastTone } from './feedback/Toast';
 export { Tooltip } from './feedback/Tooltip';

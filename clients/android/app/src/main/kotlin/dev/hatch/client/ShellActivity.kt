@@ -1,6 +1,5 @@
 package dev.hatch.client
 
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -105,7 +104,8 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
                     .putExtra(Intent.EXTRA_TITLE, name)
             )
             true
-        } catch (_: ActivityNotFoundException) {
+        } catch (_: RuntimeException) {
+            // The device has none, or one this app may not start.
             false
         }
 
@@ -126,7 +126,8 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
         return try {
             picker.launch(intent)
             true
-        } catch (_: ActivityNotFoundException) {
+        } catch (_: RuntimeException) {
+            // None, or one this app may not start.
             picking = null
             false
         }
