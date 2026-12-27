@@ -304,7 +304,12 @@ class NativeDeviceTest {
         assertFalse(picking)
         onMain { picking = device.isPicking }
         assertTrue(picking)
-        onMain { downloads.picked(document.uri) }
+        // The picker is gone, though the file still has to be written there.
+        onMain {
+            downloads.picked(document.uri)
+            picking = device.isPicking
+        }
+        assertFalse(picking)
         assertEquals(SavedFile.Saved, saves.get(10, TimeUnit.SECONDS))
         assertFalse(device.isPicking)
     }

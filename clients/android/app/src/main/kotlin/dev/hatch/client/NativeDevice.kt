@@ -149,18 +149,9 @@ class NativeDevice(
         val outcome = CompletableFuture<SavedFile>()
         main.post {
             if (given.isCancelled) return@post Unit.also { outcome.complete(SavedFile.Cancelled) }
-            var asks = false
-            val done = { saved: SavedFile ->
-                if (asks) waiting -= 1
-                outcome.complete(saved)
-                Unit
-            }
-            val asked = {
-                asks = true
-                waiting += 1
-            }
-            val drop = downloads.hand(origin, this, asked, done, fetch)
-            if (drop == null) done(SavedFile.Failed("Too many files are on their way.")) else given.onCancel { main.post(drop) }
+            val asked = { now: Boolean -> waiting += if (now) 1 else -1 }
+            val drop = downloads.hand(origin, this, asked, { outcome.complete(it) }, fetch)
+            if (drop == null) outcome.complete(SavedFile.Failed("Too many files are on their way.")) else given.onCancel { main.post(drop) }
         }
         return outcome.get().also { returned() }
     }

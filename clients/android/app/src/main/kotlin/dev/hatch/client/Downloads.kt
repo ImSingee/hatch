@@ -79,8 +79,8 @@ class Downloads(
         var hidden: Boolean,
         /** Hears once what came of it, instead of the user ([hand]). */
         var outcome: ((SavedFile) -> Unit)?,
-        /** Hears that the user is asked where it goes. */
-        val asked: () -> Unit,
+        /** Hears when the user is asked where it goes, and when no more. */
+        val asked: (Boolean) -> Unit,
     ) {
         val isHanded = outcome != null
         lateinit var file: File
@@ -133,7 +133,7 @@ class Downloads(
         origin: String,
         page: Page?,
         outcome: ((SavedFile) -> Unit)?,
-        asked: () -> Unit,
+        asked: (Boolean) -> Unit,
         refused: () -> Unit = {},
         fetch: suspend (File) -> File?,
     ): Item? {
@@ -189,7 +189,8 @@ class Downloads(
     /**
      * Like [start], for a native App ([page]), which tells its user itself:
      * [asked] hears when the system's picker shows for the file, which not
-     * every one gets to, and [outcome] once what came of it. [fetch] blocks off the main
+     * every one gets to, and when it is gone, before the file is written;
+     * [outcome] hears once what came of it. [fetch] blocks off the main
      * thread until its file is there, null when there is none to save.
      * Answers what ends it, until the user is asked where the file goes; null
      * when too many are under way already.
@@ -197,7 +198,7 @@ class Downloads(
     fun hand(
         origin: String,
         page: Page,
-        asked: () -> Unit,
+        asked: (Boolean) -> Unit,
         outcome: (SavedFile) -> Unit,
         fetch: (File, HttpCancellation) -> File?,
     ): (() -> Unit)? {
@@ -291,6 +292,7 @@ class Downloads(
         saving?.takeIf { it.origin == origin }?.let {
             // The system's picker stays; the user hears that the file is gone ([picked]).
             saving = null
+            it.asked(false)
             discard(it)
         }
     }
@@ -329,7 +331,7 @@ class Downloads(
         saving = item
         // An ending the system does not know keeps the name as it is.
         val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(item.file.extension.lowercase()) ?: "application/octet-stream"
-        if (screen.saveFile(item.file.name, type)) return item.asked()
+        if (screen.saveFile(item.file.name, type)) return item.asked(true)
         saving = null
         failed(item, text(R.string.download_no_picker))
         discard(item)
@@ -339,6 +341,7 @@ class Downloads(
     fun picked(uri: Uri?) {
         val item = saving
         saving = null
+        item?.asked(false)
         if (uri == null) {
             item?.let {
                 discard(it)
