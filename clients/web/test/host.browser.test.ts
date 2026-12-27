@@ -1001,6 +1001,19 @@ test('opens only what is safe to open', () => {
   opened.mockRestore();
 });
 
+test('leaves the page alone for a link another program takes', () => {
+  const click = vi
+    .spyOn(HTMLAnchorElement.prototype, 'click')
+    .mockImplementation(function (this: HTMLAnchorElement) {
+      // Not the page's own frame, which the browser would ask about.
+      expect(document.getElementsByName(this.target)).toHaveLength(1);
+    });
+  for (const url of ['mailto:a@example.test', 'tel:123'])
+    expect(host.call(HOST_CALLS.urlOpen, { url })).toEqual({ opened: true });
+  expect(click).toHaveBeenCalledTimes(2);
+  click.mockRestore();
+});
+
 test('does not load the page it came with again and again', () => {
   // The instance answered this address with this very page.
   expect(

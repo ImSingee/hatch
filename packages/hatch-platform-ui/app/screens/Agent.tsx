@@ -482,6 +482,17 @@ export function Agent(props: {
     return kept;
   };
   const opened = signal<{ id: string; chat: ChatState } | null>(null);
+  ctx.holdsUnsaved(() => {
+    // A chat's draft is made as it opens, and goes with the chat.
+    opened();
+    list();
+    return (
+      newChat.unsent() ||
+      [...drafts.values()].some(
+        (draft) => draft.text().trim() !== '' || draft.uploads().length > 0,
+      )
+    );
+  });
   effect(() => {
     const id = openId();
     untracked(() => {

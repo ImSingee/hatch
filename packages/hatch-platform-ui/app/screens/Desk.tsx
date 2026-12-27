@@ -550,6 +550,7 @@ export function Desk(props: {
   // The Desk and its Dashboards page show the same list.
   const desk = createDesk(props.ctx);
   cleanup(() => desk.dispose());
+  props.ctx.holdsUnsaved(desk.anyUnsaved);
   cleanup(props.onChanged(desk.changed));
   /** The dashboard asked for, until the Desk's home shows it. One it does
    * not have shows the first, as an unknown pick does. */

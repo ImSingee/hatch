@@ -32,6 +32,9 @@ export type Ctx = {
   /** Says where on the web the calling screen's page is, while it is on
    * screen (`address.ts`). */
   showsAt: (path: () => ScreenPath) => void;
+  /** Says when the calling screen holds what would be lost with the page in
+   * a browser, which then asks before it goes (`leaving.ts`). */
+  holdsUnsaved: (unsaved: () => boolean) => void;
   /** The token requests carry now: the host may replace it (a read
    * follows it). */
   token: () => string | null;

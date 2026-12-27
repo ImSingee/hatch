@@ -13,6 +13,24 @@ function click(href: string, set?: (link: HTMLAnchorElement) => void): void {
   link.click();
 }
 
+/** The frame that links for another program load in. */
+const HANDS_OVER = 'hatch-hands-over';
+
+/** Follows a link another program takes, in a frame of its own: the page
+ * stays, but Chromium would ask as if it went while the UI holds something
+ * unsaved. */
+function handOver(href: string): void {
+  if (!document.querySelector(`iframe[name="${HANDS_OVER}"]`)) {
+    const frame = document.createElement('iframe');
+    frame.name = HANDS_OVER;
+    frame.hidden = true;
+    document.body.append(frame);
+  }
+  click(href, (link) => {
+    link.target = HANDS_OVER;
+  });
+}
+
 const withoutFragment = (href: string) => href.split('#')[0];
 
 export function openUrl(
@@ -33,8 +51,7 @@ export function openUrl(
   switch (protocol) {
     case 'mailto:':
     case 'tel:':
-      // Another program takes it; the page stays.
-      click(href);
+      handOver(href);
       return { opened: true };
     case 'http:':
     case 'https:':

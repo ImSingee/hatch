@@ -189,6 +189,9 @@ export function createDesk(ctx: Pick<Ctx, 'host' | 'instance'>) {
      * whose save is not over. */
     unsaved,
 
+    /** Whether any dashboard has one. */
+    anyUnsaved: () => Object.keys(editors()).some((id) => unsaved(id) !== null),
+
     /** Edits the dashboard `id`, as the instance has it now: the Desk may
      * have read it long ago. */
     async edit(id: string, signal: AbortSignal): Promise<DashboardEditor> {

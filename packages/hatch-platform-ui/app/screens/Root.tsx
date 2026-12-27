@@ -70,6 +70,7 @@ import { createApps } from './apps-state';
 import type { AppsState } from './apps-state';
 import { BesideLayout, besideSplit, surfaceFold } from './Beside';
 import { createLanguage } from './language-state';
+import { createLeaving } from './leaving';
 import { errorText, isCancelled } from './context';
 import type { Ctx } from './context';
 import { createNotifications } from './notifications-state';
@@ -201,6 +202,7 @@ function Signed(props: {
     openUrl,
     onPageLeft: pages.onLeft,
     showsAt: address.showsAt,
+    holdsUnsaved: createLeaving(browser).holds,
     token: props.token,
     models: createModels(
       instance,
