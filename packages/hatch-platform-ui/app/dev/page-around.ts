@@ -1,0 +1,26 @@
+/** What a page has and NSH's headless web has not (`web-page.tsx`): its
+ * address, from the launch parameter `address`, and the few parts of
+ * `window` the UI uses (`core/browser.ts`). */
+import { UrlScheme, host } from 'nsh';
+import type { Page } from '../core/browser';
+
+const address = host.params.address as string;
+const page: Page = {
+  addEventListener: () => undefined,
+  removeEventListener: () => undefined,
+  // Where the page goes, as a call the test can read.
+  location: {
+    href: address,
+    assign: (url) => host.post('hatch.host.url.open', { url }),
+  },
+  localStorage: { getItem: () => null, setItem: () => undefined },
+};
+// Around the frame the UI's code runs in.
+Object.assign(globalThis, { parent: page });
+UrlScheme.setUrl(address);
+// What the UI writes into it, as a call the test can read.
+const { setUrl } = UrlScheme;
+UrlScheme.setUrl = (url, options) => {
+  host.post('hatch.host.url.open', { url, ...options });
+  return setUrl(url, options);
+};

@@ -1,4 +1,3 @@
-import CryptoKit
 import HatchAppCore
 import HatchGlanceStore
 import HatchGlanceUI
@@ -59,7 +58,56 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     private lazy var runs = HeadlessRuns(launcher: headless)
     private(set) lazy var taps = GlanceTaps(dispatcher: GlanceActionDispatcher(runs: runs), apps: self)
     private let refresh = BackgroundRefresh()
-    private(set) lazy var tasks = BackgroundTaskCenter(apps: self, system: refresh)
+    /// The capabilities this app offers Apps that need the consent of the
+    /// device's user (`docs/app-native-runtime.md`, "Device consent"). With
+    /// none there is nothing to show in Me, "App permissions", nor to ask
+    /// the instances about.
+    static var sensitive: Set<String> {
+        if #available(iOS 26.0, *) { return [Alarm.capability] }
+        return []
+    }
+    /// The Apps' alarms; nil where the system has none for other apps.
+    private(set) lazy var alarms: AlarmHost? = {
+        guard #available(iOS 26.0, *) else { return nil }
+        let system = SystemAlarms()
+        let host = AlarmHost(
+            directories: directories, system: system,
+            shell: .init(
+                session: { [instances] in instances.session(for: $0) },
+                consented: { [unowned self] account, appId in
+                    // A build for another App may have left its alarms.
+                    guard standalone == nil || standalone?.app.id == appId else { return false }
+                    return consents(account).stands(appId: appId, capability: Alarm.capability, scope: [:])
+                },
+                signedOut: { [instances] in instances.signedOutOrigins.contains($0) },
+                failed: { Self.log.error("alarms: \(String(describing: $0), privacy: .public)") }))
+        system.watch { [weak host] in await host?.settle() }
+        return host
+    }()
+    private static let checkedKey = "hatch.standing.checked"
+    /// An App an alarm opens before the screen is there.
+    private var waitingOpen: (slug: String, origin: String)?
+    private var consentStores: [DeviceAccount: NativeConsentStore] = [:]
+    private(set) lazy var standing = NativeStanding(
+        capabilities: Self.sensitive, onlyApp: standalone?.app.id,
+        shell: .init(
+            store: { [unowned self] in consents($0) }, session: { [instances] in instances.session(for: $0) },
+            describe: { [transport] origin, token, appId in
+                guard let url = URL(string: origin) else { throw URLError(.badURL) }
+                return try await PlatformClient(origin: url, credential: { token }, transport: transport)
+                    .describeApp(appId)
+            },
+            holders: { [unowned self] in await alarms?.apps($0) ?? [] },
+            withdrawn: { [unowned self] account, appId, capability in
+                if capability == Alarm.capability { await alarms?.withdrawn(account, appId) }
+            },
+            described: { [unowned self] in await alarms?.renamed($0, $1.appId, name: $1.name, slug: $1.slug) },
+            refused: { [unowned self] in expire($0, token: $1) },
+            failed: {
+                Self.log.error("what Apps may use on this device: \(String(describing: $0), privacy: .public)")
+            }))
+    private(set) lazy var tasks = BackgroundTaskCenter(
+        apps: self, system: refresh, onlyApp: standalone?.app.id)
     private(set) lazy var media = AppMedia(apps: self, transport: transport)
     /// Keeps the app awake while the player loads with no sound yet.
     private var mediaLoad = UIBackgroundTaskIdentifier.invalid
@@ -77,6 +125,10 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
             allowLoopbackHTTP: Self.loopbackHTTP)
         instances.delegate = self
         if let standalone { instances.keepOnly(standalone.app.origin) }
+        refresh.wanted = { [unowned self] in
+            let keeps = alarms.map(\.any) ?? false
+            return StandingSchedule.wake(tasks: $0, keeps: keeps, checked: standingChecked, now: Date())
+        }
         push.registered = { [weak self] origin in Task { await self?.glance.deviceRegistered(origin) } }
         // What a sign-out moved aside and did not delete (the app stopped
         // first, or the deletion failed): only those, so it runs beside the
@@ -96,7 +148,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
         for origin in instances.interruptedSignOuts {
             Task { [weak self] in
                 await self?.instances.signOut(origin: origin) { moveAside in
-                    if moveAside { self?.appsSignedOut(origin) }
+                    if moveAside { await self?.appsSignedOut(origin) }
                 }
             }
         }
@@ -125,21 +177,64 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     /// The first screen of this run is there.
     func appeared() {
         refreshPush(token: nil)
+        if let open = waitingOpen {
+            waitingOpen = nil
+            openApp(open.slug, on: open.origin)
+        }
         PushTokens.shared.changed = { [weak self] token in self?.refreshPush(token: token) }
         guard !launched else { return enteredForeground() }
         launched = true
         Task { await glance.launch() }
+        checkStanding()
     }
 
     func enteredForeground() {
         guard launched else { return }
         Task { await glance.foreground() }
+        checkStanding()
+    }
+
+    /// Asks the instances whether the Apps still may have what the user
+    /// allowed them.
+    private func checkStanding() {
+        Task {
+            await alarms?.settle()
+            await askStanding()
+        }
+    }
+
+    private func askStanding() async {
+        for origin in instances.signedInOrigins { await standing.check(origin) }
+        if !Task.isCancelled { UserDefaults.standard.set(Date(), forKey: Self.checkedKey) }
+    }
+
+    private var standingChecked: Date? { UserDefaults.standard.object(forKey: Self.checkedKey) as? Date }
+
+    /// The same in the background refresh, while there are alarms: one may
+    /// ring for an App that is gone until then.
+    func checkStandingIfDue() async {
+        guard let alarms else { return }
+        await alarms.settle()
+        guard StandingSchedule.isDue(keeps: alarms.any, checked: standingChecked, now: Date()) else { return }
+        await askStanding()
+        tasks.schedule()
+    }
+
+    /// Opens the App of an alarm of this device on its instance.
+    func openApp(_ slug: String, on origin: String) {
+        let path = "/app/\(slug)"
+        guard HatchLinks.hasScreen(path) else { return }
+        guard let shell else { return waitingOpen = (slug, origin) }
+        shell.open(.link(path: path), instance: origin, trusted: true)
     }
 
     func enteredBackground() {
         tasks.schedule()
         #if DEBUG && targetEnvironment(simulator)
-            refresh.runOnSimulator { [tasks] in await tasks.runDue(until: $0) }
+            refresh.runOnSimulator { [weak self] in
+                await self?.tasks.runDue(until: $0)
+                await self?.checkStandingIfDue()
+            }
         #endif
     }
 
@@ -148,6 +243,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     /// What an App of a signed-in instance runs with.
     struct Apps {
         let origin: String
+        let account: DeviceAccount
         let url: URL
         let token: String
         let packages: AppPackages
@@ -159,11 +255,21 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
 
     func apps(_ origin: String) -> Apps? {
         guard let url = URL(string: origin), let session = instances.session(for: origin) else { return nil }
-        let account = SHA256.hash(data: Data(session.user.id.utf8)).map { String(format: "%02x", $0) }.joined()
+        let account = DeviceAccount(origin: origin, user: session.user.id)
+        let directory = directories.account(account)
         return Apps(
-            origin: origin, url: url, token: session.token, packages: appPackages(for: origin),
-            accountDirectory: AppStorage.accountDirectory(directories.instance(origin), accountKey: account),
-            cacheRoot: directories.apps(origin).appendingPathComponent("engine/\(account)", isDirectory: true))
+            origin: origin, account: account, url: url, token: session.token, packages: appPackages(for: origin),
+            accountDirectory: directory,
+            cacheRoot: directories.apps(origin).appendingPathComponent(
+                "engine/\(directory.lastPathComponent)", isDirectory: true))
+    }
+
+    /// The one store of the account: two would lose each other's changes.
+    func consents(_ account: DeviceAccount) -> NativeConsentStore {
+        if let store = consentStores[account] { return store }
+        let store = NativeConsentStore(directory: directories.account(account))
+        consentStores[account] = store
+        return store
     }
 
     /// The instance's one trust store, shared by everything started for it.
@@ -366,7 +472,12 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     func instanceHost(start role: HostContract.Role) {
         shell?.startSoon(role)
         // A new session: its widgets and activities.
-        if case .signedIn(let origin) = role { Task { await glance.sync(origin) } }
+        guard case .signedIn(let origin) = role else { return }
+        Task { await glance.sync(origin) }
+        // Another account's alarms on this instance end with this sign-in.
+        if let user = instances.session(for: origin)?.user.id {
+            Task { await alarms?.signedOut(origin, except: user) }
+        }
     }
 
     /// The language the last user chose is kept while someone is signed in
@@ -382,7 +493,10 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     }
 
     func instanceHost(willSignOut origin: String, token: String?) async {
+        // Here too: `appsSignedOut` does not run for an instance removed.
+        shell?.endQuestions(origin)
         shell?.sessionEnding(origin, token: token)
+        await alarms?.signedOut(origin)
         await glanceEnded(origin)
         // While the session still works: the instance turns the device off,
         // and forgets its glance tokens with it.
@@ -426,7 +540,7 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     /// Those that wait for their turn too, and their engines at once. What
     /// an App plays needs no engine, and ends as well.
     private func endHeadless(_ origin: String) {
-        media.center.ended(origin, accounts: AppStorage.accountDirectories(directories.instance(origin)))
+        media.center.ended(origin, accounts: (try? AppStorage.accountDirectories(directories.instance(origin))) ?? [])
         tasks.endAll(origin)
         taps.endAll(origin)
         headless.endAll(origin)
@@ -461,7 +575,11 @@ final class HatchHost: InstanceHostDelegate, GlanceSessions, BackgroundTaskApps,
     /// Moves what every account's Apps saved for the instance, and NSH's
     /// caches for them, out of reach in a rename each: the UI waits for the
     /// sign-out, so the deletion comes after it (`instanceHost(signedOut:)`).
-    func appsSignedOut(_ origin: String) {
+    func appsSignedOut(_ origin: String) async {
+        // A yes from here on would be kept for an account that is gone.
+        shell?.endQuestions(origin)
+        // Before their record is moved aside.
+        await alarms?.signedOut(origin)
         // An App a tap or a task runs would write there again.
         endHeadless(origin)
         // Each account has its own storage, so another account never finds

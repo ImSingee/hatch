@@ -61,9 +61,15 @@ export function applyHostTheme(value: unknown): void {
   }
 }
 
-/** Follows the shell's theme: `hatch.theme.get` once, then `hatch.theme`. */
+/**
+ * Follows the shell's theme: the one it started the App with, which the
+ * first frame draws in, then `hatch.theme.get` once and `hatch.theme`. An
+ * older host starts the App with none; its first frames are the built-in
+ * theme's.
+ */
 function followHostTheme(): void {
   if (!host.available()) return;
+  applyHostTheme(host.params.theme);
   host.on('hatch.theme', applyHostTheme);
   host.call('hatch.theme.get').then(applyHostTheme, () => {
     // A host without the call keeps the built-in theme.

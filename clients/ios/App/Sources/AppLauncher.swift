@@ -31,6 +31,13 @@ final class AppLauncher: AppSessionLauncher {
     private let tasks: BackgroundTaskCenter
     private let media: AppMedia
     private let taps: GlanceTaps
+    private let questions: ConsentQuestions
+    private let consents: NativeConsentStore
+    /// The Apps' alarms, where the system has them.
+    private let alarms: AlarmHost?
+    private let account: DeviceAccount
+    /// The App as the instance described it, as it opens.
+    private let described: (AppDescription) async -> Void
     weak var sessions: AppSessions?
 
     struct Source: AppPackageSource {
@@ -49,12 +56,19 @@ final class AppLauncher: AppSessionLauncher {
         apps: HatchHost.Apps, transport: HTTPTransport, unauthorized: @escaping () -> Void,
         openLink: @escaping (URL) -> Bool, downloads: Downloads, offered: @escaping () -> Set<String>,
         glanceActed: @escaping (String) -> Void, tasks: BackgroundTaskCenter, media: AppMedia,
-        taps: GlanceTaps
+        taps: GlanceTaps,
+        questions: ConsentQuestions, consents: NativeConsentStore, alarms: AlarmHost?,
+        described: @escaping (AppDescription) async -> Void
     ) {
         self.downloads = downloads
         self.taps = taps
         self.tasks = tasks
         self.media = media
+        self.questions = questions
+        self.consents = consents
+        self.alarms = alarms
+        account = apps.account
+        self.described = described
         self.offered = offered
         self.glanceActed = glanceActed
         self.openLink = openLink
@@ -121,6 +135,7 @@ final class AppLauncher: AppSessionLauncher {
         guard app.appId == request.appId else {
             throw AppOpenFailure(AppOpenFailure.notFound, "The instance described another App.")
         }
+        await described(app)
         let runtime = try AppOpenFailure.runtime(of: app)
         if let widget = request.widget {
             // The platform UI shows a web App's widgets itself: the host
@@ -145,6 +160,8 @@ final class AppLauncher: AppSessionLauncher {
         guard let package = opened.package.handle as? NshPackage else {
             throw AppOpenFailure(AppOpenFailure.untrustedPackage, "The package was not opened by NSH.")
         }
+        // Deployed anew since it was described: another grant, maybe.
+        if opened.app != app { await described(opened.app) }
         try Task.checkCancellation()
         let client = client
         let shell = NativeAppRunner.Shell(
@@ -152,13 +169,19 @@ final class AppLauncher: AppSessionLauncher {
             unauthorized: { [weak self] in self?.unauthorized() },
             describe: { try? await client.describeApp(appId) },
             navigate: events.navigate)
+        // A Desk widget sets alarms by what the user allowed before: nobody
+        // is asked for it.
+        let questions = widget == nil ? questions.run(origin) : nil
+        let alarms = alarms.map {
+            AlarmCalls(host: $0, account: account, slug: opened.app.slug) { questions?.onScreen() ?? false }
+        }
         do {
             return try NativeAppRunner(
                 package: package, running: opened.running, app: opened.app, route: route, widget: widget, instance: origin,
                 origin: url, token: token, transport: transport, accountDirectory: accountDirectory, cacheRoot: cacheRoot,
-                offered: offered(), shell: shell, report: events.widget,
+                offered: offered(), consents: consents, shell: shell, report: events.widget,
                 acted: { [weak self] in self?.glanceActed(appId) }, tasks: widget == nil ? tasks : nil,
-                media: media, inFront: events.inFront)
+                questions: questions, alarms: alarms, media: media, inFront: events.inFront)
         } catch let failure as AppOpenFailure {
             throw failure
         } catch {

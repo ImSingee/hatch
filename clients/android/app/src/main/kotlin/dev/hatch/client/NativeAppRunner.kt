@@ -13,6 +13,9 @@ import dev.hatch.app.core.AppScope
 import dev.hatch.app.core.BackgroundTasks
 import dev.hatch.app.core.BridgeShell
 import dev.hatch.app.core.EngineSetup
+import dev.hatch.app.core.FullscreenRule
+import dev.hatch.app.core.GlanceActionRequest
+import dev.hatch.app.core.GlanceActionResult
 import dev.hatch.app.core.HandOff
 import dev.hatch.app.core.HostBridge
 import dev.hatch.app.core.HostEvents
@@ -28,8 +31,10 @@ import dev.hatch.app.core.WidgetSurface
 import dev.hatch.app.core.cancelledBy
 import dev.hatch.shell.BackgroundTaskRequest
 import dev.hatch.shell.BackgroundTaskResult
+import dev.hatch.shell.GlanceTapCalls
 import dev.hatch.shell.HostContract
 import dev.hatch.shell.OpenAppTask
+import dev.hatch.shell.OpenAppTaps
 import dev.hatch.shell.RunningPackage
 import dev.hatch.shell.WidgetReport
 import dev.hatch.shell.WidgetUnits
@@ -99,7 +104,8 @@ class NativeAppRunner(
         val tasks: (OpenAppTask) -> NativeCapabilityHandler,
     )
 
-    private val engine = NshView(activity)
+    private val context = AppContext(activity)
+    private val engine = NshView(context)
     override val view: View
         get() = engine
 
@@ -120,11 +126,17 @@ class NativeAppRunner(
 
     private val bridge: HostBridge
 
+    private val fullscreen = FullscreenCalls(this, ::asksOnScreen, ::fullscreenChanged)
+
     /** What it asks the user; a Desk widget's engine asks nothing. */
     private val questions = if (widget == null) shell.device.questions(::asksOnScreen) else null
 
     /** The background task it runs. */
     private val task = OpenAppTask()
+
+    /** The glance taps it runs, and the capabilities it can answer them for. */
+    private val taps = OpenAppTaps()
+    private val tapCapabilities: Set<String>
 
     /** Whether the call this thread answers began while the App ran a task. */
     private val inTask = ThreadLocal<Boolean>()
@@ -144,6 +156,9 @@ class NativeAppRunner(
                     changes.lines(request, deadlineMillis, line)
             }
         val shown = Glances.offered(activity)
+        // A Desk widget's engine is not the App's: it runs neither its tasks nor its taps.
+        val glanceTaps = if (widget == null) shown.associateWith { GlanceTapCalls(it, taps) } else emptyMap()
+        tapCapabilities = glanceTaps.keys.filter(app.nativeGrants::holds).toSet()
         bridge =
             HostBridge(
                 origin,
@@ -153,19 +168,20 @@ class NativeAppRunner(
                 Bridge(),
                 offered = shown + shell.device.offered + if (widget == null) setOf(BackgroundTasks.CAPABILITY) else emptySet(),
                 capabilityHandlers =
-                    shell.device.handlers(::asksOnScreen) +
+                    shell.device.handlers(::asksOnScreen) + glanceTaps + (FullscreenRule.CAPABILITY to fullscreen) +
                         if (widget == null) mapOf(BackgroundTasks.CAPABILITY to shell.device.tasks(task)) else emptyMap(),
                 consent = NativeConsentGate(shell.device.consents, questions ?: NativeConsentPrompt.NEVER),
             )
         val glances = shown.any(app.nativeGrants::holds)
         try {
-            engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget))
+            engine.apply(EngineSetup.of("android", route, build, app.appId, accountDirectory, cacheRoot, app.nativeGrants, widget, shell.themeJson()))
             val appId = app.appId
             // An error the App did not catch: the engine goes on.
             engine.setErrorListener { message -> Log.e(TAG, "App $appId: $message") }
-            // `@hatch/ui` reads the theme before it draws anything, on every
-            // surface: a widget's first read says its module ran (NSH has no
-            // hook for that), and the UI stops waiting for it.
+            // `@hatch/ui` asks for the theme as it starts, on every surface,
+            // also with the one it was started with: a widget's first read
+            // says its module ran (NSH has no hook for that), and the UI
+            // stops waiting for it.
             var started = widget == null
             for (name in bridge.hostCalls) {
                 val pool =
@@ -205,6 +221,16 @@ class NativeAppRunner(
 
     /** Whether the user looks at the App itself, so that something it does may ask them. Main thread. */
     private fun asksOnScreen(): Boolean = widget == null && token != null && engine.isOnScreen
+
+    private val windows = AppWindows(context, engine, ::touched)
+
+    override fun touched() = fullscreen.touched()
+
+    override fun focusLeft() = windows.look()
+
+    private fun fullscreenChanged(active: Boolean) {
+        if (token != null) engine.send(HostEvents.FULLSCREEN, mapOf("active" to active))
+    }
 
     /** What a widget posts: whether it refreshes, and a refresh it finished. */
     private fun handleWidgetPosts() {
@@ -272,7 +298,9 @@ class NativeAppRunner(
         token = null
         questions?.end()
         task.end()
+        fullscreen.exit()
         waits.cancel()
+        taps.end()
         release(engine)
         // The engine closes the package it runs.
         engine.destroy()
@@ -296,6 +324,11 @@ class NativeAppRunner(
 
     override suspend fun backgroundTask(request: BackgroundTaskRequest): BackgroundTaskResult =
         if (token == null || widget != null) BackgroundTaskResult.SKIPPED else task.run(request) { engine.send(BackgroundTasks.EVENT, it) }
+
+    override fun takesGlanceActions(capability: String): Boolean = token != null && capability in tapCapabilities
+
+    override suspend fun glanceAction(request: GlanceActionRequest): GlanceActionResult =
+        if (takesGlanceActions(request.source.capability)) taps.run(request) { engine.send(GlanceActionRequest.EVENT, it) } else super.glanceAction(request)
 
     override fun widgetUnits(units: WidgetUnits) {
         if (token != null && widget != null) engine.send(HostEvents.WIDGET_UNITS, units.json)

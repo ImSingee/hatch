@@ -49,6 +49,7 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
         }
 
     fun requestNotifications() {
+        exitFullscreen()
         notifications.launch(arrayOf(Glances.NOTIFICATIONS))
     }
 
@@ -65,6 +66,7 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
     suspend fun askForNotifications() {
         val answer = asking ?: CompletableDeferred<Unit>().also {
             asking = it
+            exitFullscreen()
             alarmNotifications.launch(Glances.NOTIFICATIONS)
         }
         answer.await()
@@ -89,6 +91,9 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
 
     override val canShow: Boolean
         get() = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+
+    /** Leaves full screen for what [Downloads] shows. */
+    override fun clear() = exitFullscreen()
 
     override fun saveFile(name: String, type: String): Boolean =
         try {
@@ -150,12 +155,17 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
                 visibility = View.GONE
                 setPadding(padding, padding, padding, padding)
             }
-        root = ShellRoot(this).apply { addView(failure, FrameLayout.LayoutParams(MATCH, MATCH)) }
+        root =
+            ShellRoot(this).apply {
+                addView(failure, FrameLayout.LayoutParams(MATCH, MATCH))
+                onCovered = shell::covered
+            }
         setContentView(root)
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
+                    if (root.exitFullscreen()) return
                     // The engines' own back first (an App's page, a dialog; see `ShellRoot`), else the app leaves the screen.
                     if (!shell.back()) moveTaskToBack(true)
                 }
@@ -188,6 +198,19 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
         shell.scope.launch { shell.glances.ask.inFront() }
     }
 
+    override fun onStop() {
+        super.onStop()
+        exitFullscreen()
+    }
+
+    /** An App in full screen goes back to its place: before anything of the host's own shows over it, too. */
+    fun exitFullscreen() {
+        root.exitFullscreen()
+    }
+
+    /** The platform UI is about to show [runner] in [surface]. */
+    fun attaching(runner: ShownRunner, surface: AppSurfaceView) = root.attaching(runner, surface)
+
     override fun onDestroy() {
         // Before the window lets go of the views: the engine's view leaves its parent here, not inside the
         // parent's own detach.
@@ -219,6 +242,7 @@ class ShellActivity : ComponentActivity(), Downloads.Screen {
     }
 
     fun requestLocalNetwork() {
+        exitFullscreen()
         localNetwork.launch(LocalNetwork.PERMISSION)
     }
 
