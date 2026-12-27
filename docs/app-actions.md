@@ -77,7 +77,10 @@ instance its id names, whichever one is on screen.
    - **Otherwise** a fresh engine with no window, with `host.params.surface`
      `"app-action"` and the request in `host.params.appAction`. It is granted
      the base calls and `hatch.native.actions.actionDone`, as an engine of a
-     glance tap is with its own ([glance.md](glance.md#taps)).
+     glance tap is with its own ([glance.md](glance.md#taps)). On macOS an
+     App that is open since before the grant gets no second engine, as both
+     would write its storage: the user reads "Reopen Garden to use this
+     action."
 4. The App answers `hatch.native.actions.actionDone`. The client takes it
    only for a request it waits for, stops an engine of its own, and gives up
    after 25 s. It cannot stop a handler in an open App, so an action that was
@@ -173,3 +176,19 @@ their fields and the ids of what the user picked: none of them may change.
 - **The app of one App** ([standalone-ios.md](standalone-ios.md)) offers that
   App's actions alone, without its name below them, and no Open App. Siri knows
   "Log water in Garden", with the name under its icon.
+
+## The macOS client
+
+Its core is there (`clients/desktop/crates/core/src/apps/app_actions` and
+`host/app_actions.rs`), but no build offers the actions to the system yet. It
+goes by the rules of the iOS client, with these of its own:
+
+- **Hatch started for a shortcut shows nothing** (`host/quiet.rs`): no window,
+  no platform UI, no server of an App, no look for updates. Where the Keychain
+  would ask the user, the run ends with "Open Hatch once, then try again." It
+  ends 2 minutes after the last run, question or search, and not while an App
+  plays. Opening Hatch meanwhile makes it as the user starts it, and what runs
+  goes on.
+- **The list** is read at the start and in the front only for sessions this
+  run has read already, so that a start brings no Keychain question for every
+  instance. Shortcuts opening the choice reads it for all.
