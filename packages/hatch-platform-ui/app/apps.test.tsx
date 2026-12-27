@@ -1482,6 +1482,60 @@ test('shows an App that Hatch started again for its server', async () => {
   expect(attached(app, 's1').length).toBe(1);
 });
 
+test('shows an App that runs for its server though the user gave up opening it', async () => {
+  let answer: (() => void) | undefined;
+  const app = await openApps({
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'servers'], {
+      'hatch.host.apps.open': () =>
+        new Promise((resolve) => {
+          answer = () => resolve({ sessionId: 's1', presentation: 'embedded' });
+        }),
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': null,
+    }),
+  });
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => answer !== undefined);
+  // Hatch started it again meanwhile.
+  await app.host.send('hatch.host.servers.changed', {
+    servers: [{ sessionId: 's1', appId: 'a1', reachable: true }],
+  });
+  await app.rightClick('label:Seed swap, Opening');
+  await app.press('text:Cancel >> nth=1');
+  await app.waitFor('label:Seed swap, Running, Reachable on the network');
+  // The open answers with the session that shows, which goes on.
+  answer?.();
+  await app.rightClick('label:Seed swap, Running, Reachable on the network');
+  await app.waitFor('text:Stop server');
+  expect(calls(app, 'apps.close')).toEqual([]);
+
+  // Closed by the user, it stays so while the host still names it.
+  await app.press('text:Close >> nth=1');
+  await app.waitUntil(() => calls(app, 'apps.close').length === 1);
+  await app.waitUntil(() => app.shows('label:Seed swap'));
+});
+
+test('shows an App that runs for its server though its open failed', async () => {
+  let fail: (() => void) | undefined;
+  const app = await openApps({
+    host: host(['apps.open', 'apps.attach', 'apps.close', 'servers'], {
+      'hatch.host.apps.open': () =>
+        new Promise((resolve) => {
+          fail = () => resolve({ error: { code: 'failed', message: 'No.' } });
+        }),
+      'hatch.host.apps.attach': { attached: true },
+      'hatch.host.apps.close': null,
+    }),
+  });
+  await app.press('text:Seed swap');
+  await app.waitUntil(() => fail !== undefined);
+  await app.host.send('hatch.host.servers.changed', {
+    servers: [{ sessionId: 's1', appId: 'a1', reachable: true }],
+  });
+  fail?.();
+  await app.waitFor('label:Seed swap, Running, Reachable on the network');
+});
+
 test('keeps a running App as it is when a link names the page it was opened at', async () => {
   let sessions = 0;
   let listDelay = 0;

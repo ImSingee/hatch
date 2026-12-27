@@ -808,6 +808,15 @@ impl AppSessions {
         if let Some(theme) = self.events.known_theme() {
             params.insert("theme".into(), theme);
         }
+        if let Runs::App(app_id) = runs
+            && self.is_unwanted(app_id)
+        {
+            self.close(&session);
+            return Err(OpenFailure::new(
+                OpenFailure::PACKAGE_UNAVAILABLE,
+                "The App's server is not to start again.",
+            ));
+        }
         let start = NativeStart {
             session: session.clone(),
             nsh_app_id: nsh_app_id(&live.app_id),
@@ -829,7 +838,8 @@ impl AppSessions {
             }),
         );
         let started = self.started(&session, self.wait_start(rx).await).await;
-        if started.is_ok() && restarts {
+        let unasked = matches!(runs, Runs::App(app) if self.state().unasked.contains(app));
+        if started.is_ok() && (restarts || unasked) {
             self.await_server(&session, &live.app_id);
         }
         started

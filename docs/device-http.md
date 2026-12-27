@@ -220,12 +220,15 @@ starts and as it ends, so a crash or a power cut changes nothing.
 - **First the grant.** Hatch asks the instance what the App is granted now. If
   it has no server any more, nothing starts, and the consent and the key go. If
   the instance does not answer, as often at login, Hatch tries again after 5
-  seconds, then less often, up to every 5 minutes, and at each change of
-  network.
+  seconds, then less often, up to every 5 minutes. A change of network makes it
+  try at once, and then after 5 seconds again. A package that this device
+  refuses, or that needs a newer Hatch, is not tried again until Hatch
+  restarts.
 - **What it may do.** The App runs as one that is off screen. It cannot ask the
   user or open another App. It may start one server, in the background and with
   no more access than the one it had (`deviceServer.resume`). One that has not
-  after 30 seconds ends, and does not start again.
+  after 30 seconds ends, and does not start again. Nor does one start, or stay,
+  whose consent, grant or server ended meanwhile, as long as nobody opened it.
 - **`open`** waits (`network-changed`) until the user sees the App: Hatch does
   not know that it is still in the network they allowed it in.
 - **Opening the App** shows the session that runs. The server goes on.

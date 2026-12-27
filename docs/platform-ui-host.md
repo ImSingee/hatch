@@ -1884,8 +1884,10 @@ the key to it), and answers.
 Withdrawing one that is gone answers `true`. `false`: the host could not write
 it, so the App may still use the capability, though what it kept is cleared;
 the UI says it failed and shows the list again. On a Mac the App may not use it
-again until Hatch restarts, unless the user allows it anew. The App may ask
-again the next time it needs it, also in the run that is open.
+again until Hatch restarts, unless the user allows it anew. For a server whose
+key could not be deleted a new yes does not count either, until the key is gone
+or Hatch restarts ([device-http.md](device-http.md)). The App may ask again the
+next time it needs it, also in the run that is open.
 
 There is no event: the UI reads the list each time its page comes on screen.
 

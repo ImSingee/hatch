@@ -696,7 +696,8 @@ impl AppSessions {
     }
 
     async fn restart(self: Arc<Self>, mut apps: Vec<String>) {
-        let mut wait = lock(&self.serving.restart_times).1;
+        let first = lock(&self.serving.restart_times).1;
+        let mut wait = first;
         loop {
             let ending = self.ending.notified();
             let network = self.serving.retry.notified();
@@ -718,14 +719,17 @@ impl AppSessions {
             apps = later;
             tokio::select! {
                 () = ending => return,
-                () = network => {}
-                () = tokio::time::sleep(wait) => {}
+                // The network that comes with a login changes many times.
+                () = network => wait = first,
+                () = tokio::time::sleep(wait) => {
+                    wait = (wait * 2).min(LONGEST_RESTART_RETRY);
+                }
             }
-            wait = (wait * 2).min(LONGEST_RESTART_RETRY);
         }
     }
 
-    /// Whether it is settled: App `app_id` runs, or is not to start again.
+    /// Whether it is settled: App `app_id` runs, or is not to start again in
+    /// this run of Hatch.
     async fn restart_app(self: &Arc<Self>, app_id: &str) -> bool {
         // First what it is granted now: an App that may have no server any
         // more does not start for one.
@@ -740,13 +744,27 @@ impl AppSessions {
             Err(why) => {
                 log::info!("hatch: an App did not start again for its server: {why}");
                 self.state().unasked.remove(app_id);
-                false
+                // The next run may find another package, or be newer.
+                let refused = [
+                    OpenFailure::INCOMPATIBLE_PACKAGE,
+                    OpenFailure::UNTRUSTED_PACKAGE,
+                    OpenFailure::UNSUPPORTED_RUNTIME,
+                ];
+                refused.contains(&why.code) || !self.serving.is_to_restart(app_id)
             }
         }
     }
 
+    /// Whether App `app_id` starts for its server alone, which it may not
+    /// have any more: nobody would see that it runs.
+    pub(super) fn is_unwanted(&self, app_id: &str) -> bool {
+        let unasked = self.state().unasked.contains(app_id);
+        unasked && !self.serving.is_to_restart(app_id)
+    }
+
     /// The App in `session`, whose server is to start again, has a while for
-    /// it. One that did not is as any other App; one that nobody opened goes.
+    /// it. One that did not is as any other App; one that nobody opened goes,
+    /// also when its server ended meanwhile.
     pub(super) fn await_server(self: &Arc<Self>, session: &str, app_id: &str) {
         let patience = lock(&self.serving.restart_times).0;
         let (sessions, session, app_id) =
@@ -756,18 +774,20 @@ impl AppSessions {
             let Some(sessions) = sessions.upgrade() else {
                 return;
             };
-            let unasked = {
+            let (unseen, began) = {
                 let state = sessions.state();
-                let running = state.running.get(&session);
-                let serves = running.and_then(|running| running.serves.as_ref());
-                if serves.is_none_or(|serves| serves.restarts.is_none()) {
+                let Some(running) = state.running.get(&session) else {
                     return;
-                }
-                state.unasked.contains(&app_id)
+                };
+                let serves = running.serves.as_ref();
+                (
+                    state.unasked.contains(&app_id) && !running.shown,
+                    serves.is_some_and(|serves| serves.restarts.is_none()),
+                )
             };
-            if unasked {
+            if unseen && !(began && sessions.serving.is_to_restart(&app_id)) {
                 sessions.end(&session, Ended::Closed);
-            } else {
+            } else if !began {
                 sessions.release(&session);
             }
         });
