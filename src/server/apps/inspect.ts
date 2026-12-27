@@ -26,20 +26,21 @@ import { countKv } from './kv';
 import { isAppRunning } from './runtime';
 import { listCronJobs } from './scheduler';
 
-/** Capability flags in the same order the management UI lists them. */
-const CAPABILITY_KEYS = [
-  'frontend',
-  'widgets',
-  'backend',
-  'database',
-  'cron',
-  'webhook',
-  'storage',
-  'kv',
-  'dataTable',
-  'notifications',
-  'ai',
-] as const satisfies readonly (keyof AppCapabilities)[];
+/** Every capability flag, in the order the management UI lists them. */
+const CAPABILITY_KEYS = Object.keys({
+  frontend: true,
+  widgets: true,
+  backend: true,
+  tasks: true,
+  database: true,
+  cron: true,
+  webhook: true,
+  storage: true,
+  kv: true,
+  dataTable: true,
+  notifications: true,
+  ai: true,
+} satisfies Record<keyof AppCapabilities, true>) as (keyof AppCapabilities)[];
 
 function enabledCapabilities(
   caps: AppCapabilities | null | undefined,
