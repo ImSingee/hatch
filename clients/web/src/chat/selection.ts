@@ -109,6 +109,20 @@ function caretIn(row: HTMLElement, offset: number): [Text, number] | null {
   return last && [last, last.length];
 }
 
+/** The offset over a row's text of a place in the page, which may lie past
+ * the row: a whole paragraph ends where the next one starts. */
+function offsetOf(row: HTMLElement, node: Node, offset: number): number {
+  const place = document.createRange();
+  place.setStart(node, offset);
+  let at = 0;
+  for (const text of textNodes(row)) {
+    if (text === node) return at + offset;
+    if (place.comparePoint(text, 0) >= 0) break;
+    at += text.length;
+  }
+  return at;
+}
+
 export function createSelecting(
   rows: Rows,
   /** The page changed: `paint` is due. */
@@ -133,6 +147,11 @@ export function createSelecting(
   const mine = new Set<Range>();
 
   let anchor: End | null = null;
+  /** The other end of the word or paragraph a selection starts with: one that
+   * goes up from there keeps all of it too. */
+  let tail: End | null = null;
+  /** The press selects such a one, which the browser has not said yet. */
+  let whole = false;
   let focus: End | null = null;
   /** All of the chat, also one of a single message. */
   let all = false;
@@ -158,12 +177,12 @@ export function createSelecting(
     if (a === undefined || b === undefined || a === b) return null;
     return a <= b
       ? { from: anchor, to: focus, first: a, last: b }
-      : { from: focus, to: anchor, first: b, last: a };
+      : { from: focus, to: tail ?? anchor, first: b, last: a };
   }
 
   /** Cuts the ends again where their messages say something else by now. */
   function renew(shown: Map<string, HTMLElement>) {
-    for (const end of all ? [] : [anchor, focus]) {
+    for (const end of all ? [] : [anchor, tail, focus]) {
       if (!end) continue;
       const said = rows.textOf(end.key);
       if (said === end.said) continue;
@@ -225,6 +244,30 @@ export function createSelecting(
         : ([...to, ...from] as const)),
     );
     return true;
+  }
+
+  function startAt(end: End | null) {
+    anchor = end;
+    tail = null;
+    whole = false;
+  }
+
+  /** Starts with the word or paragraph the browser selected for a press. */
+  function takeWhole() {
+    const row = whole && anchor && rows.shown().get(anchor.key);
+    const own = getSelection();
+    if (!row || !own || own.isCollapsed) return;
+    const range = own.getRangeAt(0);
+    if (!range.intersectsNode(row)) return;
+    const { key } = anchor!;
+    const said = rows.textOf(key);
+    const end = (node: Node, at: number): End => {
+      const offset = offsetOf(row, node, at);
+      return { key, offset, said, ...splitText(row, offset, said) };
+    };
+    startAt(end(range.startContainer, range.startOffset));
+    tail = end(range.endContainer, range.endOffset);
+    changed();
   }
 
   function leave() {
@@ -309,13 +352,17 @@ export function createSelecting(
       // elsewhere after select all, and once the row has left the page. This
       // press may still be dragged into that message.
       const row = shown.get(anchor.key);
-      const from = row && caretIn(row, anchor.offset);
+      const up =
+        at.key === anchor.key
+          ? at.offset < anchor.offset
+          : (rows.indexOf(at.key) ?? 0) < (rows.indexOf(anchor.key) ?? 0);
+      const from = row && caretIn(row, (up && tail ? tail : anchor).offset);
       if (from) getSelection()?.collapse(...from);
     } else {
       // What is left of the browser's own is not seen: a press on it would
       // drag it away as text.
       if (span()) getSelection()?.removeAllRanges();
-      anchor = at;
+      startAt(at);
       focus = null;
     }
     held = at && { x: event.clientX, y: event.clientY };
@@ -324,8 +371,14 @@ export function createSelecting(
   };
   // After the UI's own listeners.
   addEventListener('pointerdown', press, { signal: listeners.signal });
+  // The browser selects right after this.
+  on('mousedown', ({ button, detail, shiftKey }) => {
+    whole = held !== null && button === 0 && detail > 1 && !shiftKey;
+  });
   on('pointermove', (event) => {
     if (!held) return;
+    // Before the browser takes its own further.
+    takeWhole();
     held = { x: event.clientX, y: event.clientY };
     changed();
   });
@@ -352,7 +405,7 @@ export function createSelecting(
     if (!order.length || !rows.shown().size) return;
     event.preventDefault();
     const end = { before: '', after: '', said: '' };
-    anchor = { ...end, key: order[0]!, offset: 0 };
+    startAt({ ...end, key: order[0]!, offset: 0 });
     focus = { ...end, key: order.at(-1)!, offset: Infinity };
     all = true;
     changed();
@@ -363,11 +416,12 @@ export function createSelecting(
   document.addEventListener(
     'selectionchange',
     () => {
+      takeWhole();
       const own = getSelection();
       const found = own && !pressed && !held ? own : null;
       const match = found && ownInRow(found);
       if (match || (found && ownBeside(found))) {
-        anchor = match;
+        startAt(match);
         leave();
       } else if (
         moved &&
@@ -436,7 +490,7 @@ export function createSelecting(
     },
     found(key) {
       const said = rows.textOf(key);
-      anchor = { key, offset: 0, before: '', after: said, said };
+      startAt({ key, offset: 0, before: '', after: said, said });
       leave();
     },
     end() {

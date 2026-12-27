@@ -656,3 +656,31 @@ test('an older browser keeps its own ways', async () => {
   expect(copied()).toBeNull();
   expect(copies('above')).toHaveLength(10);
 });
+
+test.each([
+  ['a word', 'dblClick', ['of m11', 'text of']],
+  ['a paragraph', 'tripleClick', ['text of m11', 'text of m11']],
+] as const)(
+  'a selection that starts with %s keeps all of it, whichever way it goes on',
+  async (_name, click, [below, above]) => {
+    // In the middle of "of".
+    const word = document.createRange();
+    word.setStart(rowOf('m11').firstChild!, 5);
+    word.setEnd(rowOf('m11').firstChild!, 7);
+    const box = word.getBoundingClientRect();
+    const row = rowOf('m11').getBoundingClientRect();
+    await userEvent[click](rowOf('m11'), {
+      position: {
+        x: (box.left + box.right) / 2 - row.left,
+        y: row.height / 2,
+      },
+    });
+    await frame();
+    mouse('pointerdown', 'm12', 'end', { shiftKey: true });
+    mouse('pointerup', 'm12', 'end');
+    expect(copied()!.split('\n\n')).toEqual([below, 'text of m12']);
+    mouse('pointerdown', 'm10', 'start', { shiftKey: true });
+    mouse('pointerup', 'm10', 'start');
+    expect(copied()!.split('\n\n')).toEqual(['text of m10', above]);
+  },
+);
