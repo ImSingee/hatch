@@ -81,10 +81,12 @@ final class MediaTests: XCTestCase {
                 origin: instance.origin, account: DeviceAccount(origin: instance.origin, user: "ada"),
                 url: try XCTUnwrap(URL(string: instance.origin)), token: "t",
                 packages: AppPackages(directory: root, trust: trust), accountDirectory: root, cacheRoot: root),
-            transport: transport, unauthorized: {}, openLink: { _ in false }, downloads: DownloadsTests.downloads(),
-            offered: { [] }, glanceActed: { _ in }, tasks: HatchHost.shared.tasks, media: media,
-            taps: HatchHost.shared.taps, questions: ConsentQuestions(presenter: { nil }, instances: { 1 }, appName: ""),
-            consents: NativeConsentStore(directory: root), alarms: nil, described: { _ in }, opened: { _ in })
+            transport: transport, unauthorized: {}, isSignedIn: { true }, openLink: { _ in false },
+            downloads: DownloadsTests.downloads(), offered: { [] }, glanceActed: { _ in },
+            tasks: HatchHost.shared.tasks, media: media, taps: HatchHost.shared.taps,
+            questions: ConsentQuestions(presenter: { nil }, instances: { 1 }, appName: ""),
+            consents: NativeConsentStore(directory: root), alarms: nil, health: nil, servers: { nil },
+            described: { _ in }, opened: { _ in })
         launcher.pageLimit = patience
         let sessions = AppSessions(launcher: launcher, limit: 1, closed: { _, _ in })
         func open() async throws -> String {

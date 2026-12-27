@@ -76,6 +76,8 @@ or Safari 26.2; an older browser finds what is near the screen. Its limits:
   only there: what an opened step holds, and of a question the card's title,
   the descriptions of its options, "Other" and the answers. Of steps that
   still run, their lines alone are copied.
+- The work of a reply is found and copied while it is open. Folded, only its
+  line is ("Worked for 32s · 3 steps"), as in the React UI.
 - A selection over several messages that starts or ends in a reply still
   being written goes when the reply is saved, as its row gets another key.
   Select all stays.

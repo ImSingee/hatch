@@ -2,11 +2,12 @@
 //! and what the user allowed them: the platform UI's calls for both, and the
 //! question itself.
 
+use super::app_sessions::Events;
 use super::links::{Asking, name};
-use super::{EngineEvents, EngineId, Host, Reply, Role, Shell, State};
+use super::{EngineId, Host, Reply, Role, Shell};
 use crate::apps::consent::{Answer, Answered};
 use crate::apps::device_http::check::Access;
-use crate::apps::sessions::{AppSessions, Asks, Reachable};
+use crate::apps::sessions::{Asks, Reachable};
 use crate::contract::{
     CONSENTS_LIST, CONSENTS_WITHDRAW, SERVERS_CHANGED, SERVERS_MINOR, SERVERS_RESTART_MINOR,
 };
@@ -118,11 +119,6 @@ impl<S: Shell> Host<S> {
         self.info.app.is_none() && apps.is_some_and(|apps| apps.runner.networks().is_some())
     }
 
-    /// Whether they can now: only under a platform UI that shows them.
-    pub(super) fn serves(&self, state: &State) -> bool {
-        self.serves_under(state.ui_minor)
-    }
-
     /// Whether they can under a platform UI of contract `minor`.
     pub(super) fn serves_under(&self, minor: Option<u64>) -> bool {
         minor.is_some_and(|minor| minor >= u64::from(SERVERS_MINOR)) && self.has_servers()
@@ -152,14 +148,9 @@ impl<S: Shell> Host<S> {
     /// is there: who could reach an App before may not be who can now. Any
     /// thread.
     pub fn path_changed(&self, lost: bool) {
-        if let Some(sessions) = self.sessions_now() {
+        if let Some(sessions) = self.sessions_shown() {
             sessions.network_changed(lost);
         }
-    }
-
-    fn sessions_now(&self) -> Option<Arc<AppSessions>> {
-        let state = self.state();
-        state.apps.as_ref().map(|(_, sessions)| sessions.clone())
     }
 
     /// The language the UI shows itself in: the one the user picked, or the
@@ -248,7 +239,7 @@ impl<S: Shell> Host<S> {
     }
 }
 
-impl<S: Shell> EngineEvents<S> {
+impl<S: Shell> Events<S> {
     pub(super) fn ask_consent(&self, id: u64, asks: &Asks, answered: Answered) {
         let Some(host) = self.host.upgrade() else {
             return answered(Answer::Unanswered);
@@ -287,8 +278,6 @@ impl<S: Shell> EngineEvents<S> {
             })
         });
         let servers = json!({ "servers": servers.collect::<Vec<_>>() });
-        if let Some(host) = self.host.upgrade() {
-            host.shell.send(self.engine, SERVERS_CHANGED, servers);
-        }
+        self.send(SERVERS_CHANGED, servers);
     }
 }

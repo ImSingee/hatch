@@ -1,8 +1,9 @@
-//! The App sessions of one signed-in engine (`apps.open`, `apps.attach`,
+//! The App sessions of one signed-in account (`apps.open`, `apps.attach`,
 //! `apps.close`, `apps.closed`): which run, which go when the limit needs a
 //! place or an App waited off screen long enough, and what each is made of.
 //! The platform layer ([`Runner`]) runs and shows them; every session ends
-//! with the engine that opened it ([`AppSessions::end_all`]).
+//! with the platform UI's engine that shows them, or with the account's
+//! session where none does ([`AppSessions::end_all`]).
 //!
 //! The Desk's widgets run as sessions of their own, one per placement,
 //! counted apart from the Apps: the UI runs them only while the Desk shows,
@@ -16,14 +17,14 @@ pub use serving::{Asks, Reachable};
 
 use serde_json::{Map, Value, json};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Instant;
 use tokio::sync::{Notify, watch};
 
 use super::bridge::{
-    AppScope, Bridge, BridgeShell, Navigated, ServerCall, THEME_EVENT, UPDATE_EVENT,
+    AppScope, Bridge, BridgeShell, Navigated, Refusal, ServerCall, THEME_EVENT, UPDATE_EVENT,
     VISIBILITY_EVENT, WIDGET_REFRESH_EVENT, WIDGET_UNITS_EVENT, WidgetReport, server_access,
     session_over,
 };
@@ -40,7 +41,9 @@ use super::{
 };
 use crate::downloads::{Download, Stop};
 use crate::ground::Ground;
+use crate::host::media::MediaCall;
 use crate::instance::{Instances, NativeTheme};
+use crate::media::{self, calls::Surface, center::Owner};
 use crate::pages::{self, Place};
 
 /// The JS heap of an App's engine, as on iOS (`EngineSetup`).
@@ -102,6 +105,8 @@ pub struct NativeStart {
     pub grant: Value,
     /// The calls its bridge answers ([`catalog::host_calls`]).
     pub calls: Vec<&'static str>,
+    /// Whose sound and video its pictures show, where the App may play.
+    pub media: Option<Owner>,
     /// `host.params`: `platform`, `route`, `packageBuild`, the `theme` its
     /// first frame draws in, a widget's `surface` and `units`, and what an engine that shows nothing is for:
     /// `surface` and `glanceAction`.
@@ -158,10 +163,13 @@ impl Leaves<'_> {
 pub trait Runner: Send + Sync + 'static {
     /// The runtimes this platform shows.
     fn runtimes(&self) -> &[Runtime];
+    /// Starts a session, after every start and stop asked for before. Only
+    /// queues it: `started` is called later, from no caller of this.
     fn start_native(&self, start: NativeStart, started: Started);
+    /// As [`Self::start_native`].
     fn start_web(&self, start: WebStart, started: Started);
-    /// Stops a session and lets its view go; one that ended changes
-    /// nothing.
+    /// Stops a session and lets its view go, in the same order; one that
+    /// ended changes nothing.
     fn stop(&self, session: &str);
     /// Moves a session's view into the `HatchAppSurface` component of
     /// `view_id`, waiting for that component if it has not got its id yet;
@@ -220,7 +228,8 @@ pub trait Runner: Send + Sync + 'static {
     }
 }
 
-/// What the sessions tell the engine that opened them, and ask of it.
+/// What the sessions tell the platform UI that shows them, if one does, and
+/// ask of it.
 pub trait AccountEvents: Send + Sync + 'static {
     /// The host ended `session` (`apps.closed`).
     fn closed(&self, session: &str, reason: Ended);
@@ -239,6 +248,8 @@ pub trait AccountEvents: Send + Sync + 'static {
     fn navigate(&self, session: &str, slug: &str, route: &str);
     /// What a widget session says (`widgets.*`).
     fn widget(&self, session: &str, report: WidgetReport);
+    /// An App that saves in `directory` calls `hatch.native.media.*`.
+    fn media(&self, directory: &Path, call: MediaCall, reply: Box<dyn FnOnce(Value) + Send>);
     /// Opens a link outside; `false` when nothing takes it.
     fn open_link(&self, url: &str) -> bool;
     /// Puts text on the clipboard; whether it is there.
@@ -278,10 +289,12 @@ pub struct Account {
     pub platform: String,
     /// The native capabilities this host implements ([`catalog`]), until
     /// [`AppSessions::offer`] says otherwise.
-    pub offered: &'static [&'static str],
+    pub offered: Vec<&'static str>,
     /// In the application of one App: it runs until the application ends,
     /// on screen or not.
     pub stays: bool,
+    /// The room for engines without a window, which all accounts share.
+    pub action_room: Arc<tokio::sync::Semaphore>,
 }
 
 /// What runs in one session at a time: an App, one Desk placement of one of
@@ -407,7 +420,7 @@ impl Drop for Shared<'_> {
 
 struct State {
     /// The native capabilities an App opened now can use here.
-    offered: &'static [&'static str],
+    offered: Vec<&'static str>,
     running: HashMap<String, Running>,
     /// The Apps and widgets being opened.
     opening: HashMap<Runs, Opening>,
@@ -422,6 +435,10 @@ struct State {
     /// The Apps that started, and which of them goes first.
     ledger: RunLedger,
     visible: HashSet<String>,
+    /// The App each session was opened for, also one that ended: what an App
+    /// plays goes on then, and in a version of it that may play no more,
+    /// until the user closes it.
+    apps: HashMap<String, String>,
     next: u64,
     /// Opens between their reservation and the runner's answer.
     starts: usize,
@@ -443,8 +460,6 @@ pub struct AppSessions {
     ending: Notify,
     /// An engine that acted for an App is gone.
     acted: Notify,
-    /// The room for such engines.
-    engines: Arc<tokio::sync::Semaphore>,
     serving: serving::Serving,
     /// [`ACTION_DEADLINE`] and [`ACTION_YIELD`], shorter in tests.
     action_deadline: std::sync::atomic::AtomicU64,
@@ -462,6 +477,15 @@ fn random_suffix() -> String {
 }
 
 impl State {
+    /// Whether the user sees `session`, or just opened the App it runs: not
+    /// one that runs for its server alone. `None` for one that ended.
+    fn leads(&self, session: &str) -> Option<bool> {
+        let running = self.running.get(session)?;
+        let opened = matches!(&running.runs, Runs::App(app) if !self.unasked.contains(app));
+        let opening = !running.shown && opened;
+        Some(opening || self.visible.contains(session))
+    }
+
     /// The session `runs` runs in.
     fn session_of(&self, runs: &Runs) -> Option<String> {
         self.running
@@ -522,7 +546,7 @@ impl AppSessions {
         let sessions = Arc::new(Self {
             serving,
             state: Mutex::new(State {
-                offered: account.offered,
+                offered: account.offered.clone(),
                 running: HashMap::new(),
                 opening: HashMap::new(),
                 acting: HashMap::new(),
@@ -531,6 +555,7 @@ impl AppSessions {
                 starts: 0,
                 ledger,
                 visible: HashSet::new(),
+                apps: HashMap::new(),
                 next: 0,
             }),
             account,
@@ -544,13 +569,12 @@ impl AppSessions {
             settle: Notify::new(),
             ending: Notify::new(),
             acted: Notify::new(),
-            engines: Arc::new(tokio::sync::Semaphore::new(ACTION_ENGINES)),
             action_deadline: (ACTION_DEADLINE.as_millis() as u64).into(),
             action_yield: (ACTION_YIELD.as_millis() as u64).into(),
             start_deadline: (START_DEADLINE.as_millis() as u64).into(),
             settle_deadline: (SETTLE_DEADLINE.as_millis() as u64).into(),
         });
-        runtime.spawn(Self::read_background_minutes(Arc::downgrade(&sessions)));
+        sessions.read_preferences();
         runtime.spawn(Self::stop_waiting(Arc::downgrade(&sessions)));
         let revocations = sessions.packages.revocations();
         runtime.spawn(Self::end_revoked(Arc::downgrade(&sessions), revocations));
@@ -562,7 +586,7 @@ impl AppSessions {
     }
 
     /// The native capabilities an App opened from now on can use here.
-    pub fn offer(&self, offered: &'static [&'static str]) {
+    pub fn offer(&self, offered: Vec<&'static str>) {
         self.state().offered = offered;
     }
 
@@ -574,6 +598,10 @@ impl AppSessions {
     #[cfg(test)]
     pub fn next_end(&self) -> Option<Instant> {
         self.state().ledger.stop_waiting(Instant::now()).1
+    }
+
+    pub fn runs(&self, session: &str) -> bool {
+        self.state().running.contains_key(session)
     }
 
     /// The running sessions' ids.
@@ -755,9 +783,14 @@ impl AppSessions {
     ) -> Result<String, OpenFailure> {
         let live = opened.app.clone();
         let deployment = live.deployment_id.clone().unwrap_or_default();
+        let offered = self.state().offered.clone();
+        let offered = match purpose {
+            Purpose::Action { .. } => catalog::for_action(&offered),
+            _ => offered,
+        };
         let scope = AppScope::new(&live.app_id, &deployment, live.native_grants.clone())
             .ok_or_else(|| OpenFailure::new(OpenFailure::NOT_FOUND, "Not a plain App id."))?
-            .offering(self.state().offered);
+            .offering(offered);
         let widget = matches!(purpose, Purpose::Widget { .. });
         let scope = match purpose {
             Purpose::App { .. } => scope.for_app(self.runner.has_share()),
@@ -774,6 +807,10 @@ impl AppSessions {
         }
         if scope.fills_screen() {
             calls.extend([catalog::FULLSCREEN_ENTER, catalog::FULLSCREEN_EXIT]);
+        }
+        let plays = scope.plays_media();
+        if plays {
+            calls.extend(media::CALLS);
         }
         let mut access = None;
         if scope.has_server() {
@@ -890,6 +927,7 @@ impl AppSessions {
             loaded: opened.loaded,
             grant,
             calls,
+            media: plays.then(|| self.owner(&live.app_id)),
             params,
             storage,
             cache: self.account.cache.clone(),
@@ -898,12 +936,14 @@ impl AppSessions {
             ground: self.events.ground(&live.app_id, widget),
         };
         let (tx, rx) = tokio::sync::oneshot::channel();
-        self.runner.start_native(
-            start,
-            Box::new(move |result| {
-                let _ = tx.send(result);
-            }),
-        );
+        self.unless_ended(&session, || {
+            self.runner.start_native(
+                start,
+                Box::new(move |result| {
+                    let _ = tx.send(result);
+                }),
+            );
+        });
         let started = self.started(&session, self.wait_start(rx).await).await;
         let unasked = matches!(runs, Runs::App(app) if self.state().unasked.contains(app));
         if started.is_ok() && (restarts || unasked) {
@@ -972,13 +1012,34 @@ impl AppSessions {
             page,
         };
         let (tx, rx) = tokio::sync::oneshot::channel();
-        self.runner.start_web(
-            start,
-            Box::new(move |result| {
-                let _ = tx.send(result);
-            }),
-        );
+        self.unless_ended(&session, || {
+            self.runner.start_web(
+                start,
+                Box::new(move |result| {
+                    let _ = tx.send(result);
+                }),
+            );
+        });
         self.started(&session, self.wait_start(rx).await).await
+    }
+
+    /// Has the runner `start` a session if it is still listed. Under the
+    /// lock, as [`Self::take_off`]: the runner, which keeps the order, never
+    /// starts one whose stop is over.
+    fn unless_ended(&self, session: &str, start: impl FnOnce()) {
+        let state = self.state();
+        if state.running.contains_key(session) {
+            start();
+        }
+    }
+
+    /// Takes `session` off the list and stops it: what it ran, if it was
+    /// there. One step under the lock, so whoever finds it gone starts after
+    /// its stop: the account's next sessions use the same storage.
+    fn take_off(&self, state: &mut State, session: &str) -> Option<Runs> {
+        let runs = state.remove(session)?;
+        self.runner.stop(session);
+        Some(runs)
     }
 
     /// Lists a session of `runs` that is about to start, under a new id.
@@ -996,6 +1057,9 @@ impl AppSessions {
         state.next += 1;
         let session = format!("s{}-{}", state.next, random_suffix());
         state.starts += 1;
+        if let Runs::App(id) = runs {
+            state.apps.insert(session.clone(), id.clone());
+        }
         state.running.insert(
             session.clone(),
             Running {
@@ -1121,7 +1185,7 @@ impl AppSessions {
                 };
                 let evicted = state.sessions_of(&victims);
                 for id in &evicted {
-                    state.running.remove(id);
+                    self.take_off(state, id);
                 }
                 for app in &victims {
                     state.unasked.remove(app);
@@ -1139,10 +1203,9 @@ impl AppSessions {
             }
             (result, _) => result,
         };
-        state.remove(session);
+        self.take_off(state, session);
         drop(guard);
         self.serving.left();
-        self.runner.stop(session);
         Err(match result {
             Err(failure) => failure,
             Ok(()) if self.is_ended() => OpenFailure::signed_out(),
@@ -1175,12 +1238,63 @@ impl AppSessions {
 
     /// `apps.close`: ends a session the UI closed (no `apps.closed`).
     pub fn close(&self, session: &str) {
-        let removed = self.state().remove(session);
+        let removed = self.take_off(&mut self.state(), session);
         if let Some(runs) = removed {
             self.app_over(&runs);
             self.serving.left();
             self.tell_servers();
-            self.runner.stop(session);
+        }
+    }
+
+    /// What `session` runs, as its sound and video tell it apart.
+    fn media_surface(&self, session: &str) -> Option<Surface> {
+        let state = self.state();
+        let in_front = state.leads(session)?;
+        Some(match state.running.get(session)?.runs {
+            Runs::App(_) => Surface::App { in_front },
+            Runs::Widget { .. } => Surface::Widget,
+            Runs::Page { .. } | Runs::Action(_) => Surface::Headless,
+        })
+    }
+
+    /// Whose sound and video the user ends who closes `session`, also once
+    /// it ended.
+    pub(crate) fn player_of(&self, session: &str) -> Option<Owner> {
+        let app_id = self.state().apps.get(session).cloned()?;
+        Some(self.owner(&app_id))
+    }
+
+    fn owner(&self, app_id: &str) -> Owner {
+        Owner {
+            origin: self.account.origin.clone(),
+            directory: self.account.storage.clone(),
+            app_id: app_id.to_owned(),
+        }
+    }
+
+    /// The engines of `owner`'s App hear what it plays: every one of them,
+    /// or for each second that passes only those the user sees.
+    pub(crate) fn media_changed(&self, owner: &Owner, state: &Value, each_second: bool) {
+        if owner.origin != self.account.origin || owner.directory != self.account.storage {
+            return;
+        }
+        let hears: Vec<String> = {
+            let sessions = self.state();
+            let its = |running: &Running| match &running.runs {
+                Runs::App(id) | Runs::Action(id) => *id == owner.app_id,
+                Runs::Widget { app_id, .. } => *app_id == owner.app_id,
+                Runs::Page { .. } => false,
+            };
+            let hears = sessions.running.iter().filter(|(id, running)| {
+                running.runtime == Runtime::Native
+                    && its(running)
+                    && (!each_second || sessions.visible.contains(*id))
+            });
+            hears.map(|(id, _)| id.clone()).collect()
+        };
+        for session in hears {
+            let data = json!({ "state": state });
+            self.runner.send(&session, media::EVENT, data);
         }
     }
 
@@ -1224,17 +1338,15 @@ impl AppSessions {
                 // Nor does it know of an action's engine.
                 running.started && !matches!(running.runs, Runs::Action(_))
             });
-            (told, state.remove(session))
+            (told, self.take_off(&mut state, session))
         };
         if let Some(runs) = removed {
             self.app_over(&runs);
         }
         self.serving.left();
         self.tell_servers();
-        match told {
-            Some(true) => self.tell_ended(session, reason),
-            Some(false) => self.runner.stop(session),
-            None => {}
+        if told == Some(true) {
+            self.tell_ended(session, reason);
         }
     }
 
@@ -1264,15 +1376,14 @@ impl AppSessions {
         last.max_by_key(|(number, _)| *number)?.1
     }
 
-    /// `session` is off the list: it stops, and the UI hears why.
+    /// `session` was taken off the list: the UI hears why.
     fn tell_ended(&self, session: &str, reason: Ended) {
         log::info!("hatch: App session {session} ended ({})", reason.as_str());
-        self.runner.stop(session);
         self.events.closed(session, reason);
     }
 
     /// Ends every session, and opens none from now on: the engine that
-    /// opened them stopped.
+    /// showed them stopped, or the account is signed out.
     pub fn end_all(&self, reason: Ended) {
         self.ended.store(true, Ordering::SeqCst);
         self.serving.end();
@@ -1348,6 +1459,13 @@ impl AppSessions {
             self.runner
                 .send(&session, THEME_EVENT, json!({ "theme": theme.theme() }));
         }
+    }
+
+    /// Reads what the user set for their Apps: as these are made, and again
+    /// as a platform UI takes them over.
+    pub fn read_preferences(self: &Arc<Self>) {
+        let reads = Self::read_background_minutes(Arc::downgrade(self));
+        self.runtime.spawn(reads);
     }
 
     async fn read_background_minutes(sessions: Weak<Self>) {
@@ -1491,18 +1609,10 @@ impl BridgeShell for SessionShell {
         let Some(sessions) = self.sessions.upgrade() else {
             return Navigated::Ended;
         };
-        let leads = {
-            let state = sessions.state();
-            let Some(running) = state.running.get(&self.session) else {
-                return Navigated::Ended;
-            };
-            let opening = !running.shown
-                && matches!(running.runs, Runs::App(_))
-                && !state.unasked.contains(&self.app_id);
-            opening || state.visible.contains(&self.session)
-        };
-        if !leads {
-            return Navigated::NotInFront;
+        match sessions.state().leads(&self.session) {
+            None => return Navigated::Ended,
+            Some(false) => return Navigated::NotInFront,
+            Some(true) => {}
         }
         sessions.events.navigate(&self.session, slug, route);
         Navigated::Opened
@@ -1526,6 +1636,26 @@ impl BridgeShell for SessionShell {
             None if enter => reply(Err(Refused::NotInFront)),
             None => reply(Ok(())),
         }
+    }
+
+    /// An App that starts to play is in front as one that opens another is
+    /// ([`Self::navigate`]).
+    fn media(&self, name: &'static str, args: Value, reply: Box<dyn FnOnce(Value) + Send>) {
+        let sessions = self.sessions.upgrade();
+        let surface = sessions
+            .as_ref()
+            .and_then(|sessions| sessions.media_surface(&self.session));
+        let (Some(sessions), Some(surface)) = (sessions, surface) else {
+            return reply(Refusal::new("unavailable", "The App's session ended.").envelope());
+        };
+        let call = MediaCall {
+            app_id: self.app_id.clone(),
+            surface,
+            name,
+            args,
+        };
+        let directory = &sessions.account.storage;
+        sessions.events.media(directory, call, reply);
     }
 
     /// One the user has not seen yet is not on screen, unlike in
@@ -1645,6 +1775,7 @@ mod tests {
     mod actions;
     mod device;
     mod fullscreen;
+    mod media;
     mod serving;
 
     use super::*;
@@ -1726,11 +1857,14 @@ mod tests {
         closed: Mutex<Vec<(String, Ended)>>,
         unauthorized: AtomicBool,
         reports: Mutex<Vec<(String, WidgetReport)>>,
+        media: Mutex<Vec<String>>,
         /// The links opened and the texts copied.
         handed: Mutex<Vec<String>>,
         asks: Mutex<Vec<(u64, Asks, Answered)>>,
         unasked: Mutex<Vec<u64>>,
         servers: Mutex<Vec<Reachable>>,
+        /// Runs once, right before an engine starts.
+        about_to_start: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     }
 
     impl AccountEvents for Events {
@@ -1740,6 +1874,9 @@ mod tests {
         }
         fn theme_ahead(&self, _: &str) {}
         fn ground(&self, _: &str, _: bool) -> Ground {
+            if let Some(happens) = self.about_to_start.lock().unwrap().take() {
+                happens();
+            }
             Ground::default()
         }
         fn known_theme(&self, _: &str) -> Option<Value> {
@@ -1755,6 +1892,11 @@ mod tests {
         fn widget(&self, session: &str, report: WidgetReport) {
             let mut reports = self.reports.lock().unwrap();
             reports.push((session.to_owned(), report));
+        }
+        fn media(&self, _: &Path, call: MediaCall, reply: Box<dyn FnOnce(Value) + Send>) {
+            let mut media = self.media.lock().unwrap();
+            media.push(format!("{} {} {:?}", call.app_id, call.name, call.surface));
+            reply(json!({ "ok": true }));
         }
         fn open_link(&self, url: &str) -> bool {
             self.handed.lock().unwrap().push(url.to_owned());
@@ -1849,8 +1991,9 @@ mod tests {
                 storage: dir.path().join("data"),
                 cache: dir.path().join("cache"),
                 platform: "macos".into(),
-                offered: catalog::implemented(true, true, true),
+                offered: catalog::implemented(true, true, true, true),
                 stays: false,
+                action_room: Arc::new(tokio::sync::Semaphore::new(ACTION_ENGINES)),
             },
             Instances::new("HatchDesktopTest/0"),
             runtime.handle().clone(),
@@ -2029,6 +2172,55 @@ mod tests {
         assert!(fx.runner.stopped.lock().unwrap().contains(&session));
         assert!(fx.sessions.sessions().is_empty());
         assert!(fx.places(&["notes".into()]).is_empty());
+    }
+
+    /// One off the list is stopped already: sessions made from then on may
+    /// use its storage, and the runner starts them after that stop.
+    #[test]
+    fn what_is_off_the_list_is_stopped() {
+        let fx = fixture();
+        let ends: [fn(&AppSessions, &str); 2] = [
+            |sessions, session| sessions.close(session),
+            |sessions, session| sessions.end(session, Ended::Closed),
+        ];
+        for ends in ends {
+            let opened = fx.open("notes");
+            fx.start().1(Ok(()));
+            let id = answer(&opened)["sessionId"].as_str().unwrap().to_owned();
+            // What follows the removal waits for this.
+            let told = fx.sessions.serving.told.lock().unwrap();
+            let ending = {
+                let (sessions, id) = (fx.sessions.clone(), id.clone());
+                std::thread::spawn(move || ends(&sessions, &id))
+            };
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while fx.sessions.sessions().contains(&id) {
+                assert!(Instant::now() < deadline, "it does not end");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            let stopped = fx.runner.stopped.lock().unwrap().contains(&id);
+            drop(told);
+            ending.join().unwrap();
+            assert!(stopped);
+        }
+    }
+
+    /// A session that ended before its engine started starts none: its stop
+    /// is over, and the account's next sessions use the same storage.
+    #[test]
+    fn what_ended_before_its_engine_started_starts_none() {
+        let fx = fixture();
+        crate::trust::tests::Keys::new().serve_app(&fx.stub, "notes", 4);
+        let sessions = Arc::downgrade(&fx.sessions);
+        let ends = move || sessions.upgrade().unwrap().end_all(Ended::SignedOut);
+        *fx.events.about_to_start.lock().unwrap() = Some(Box::new(ends));
+        let opened = fx.ask(json!({ "appId": "notes", "surface": "app" }));
+        assert_eq!(
+            answer(&opened)["error"]["code"],
+            OpenFailure::PACKAGE_UNAVAILABLE
+        );
+        assert!(fx.events.about_to_start.lock().unwrap().is_none());
+        assert!(fx.runner.natives.lock().unwrap().is_empty());
     }
 
     /// An open of an App that is starting waits for that start and answers
