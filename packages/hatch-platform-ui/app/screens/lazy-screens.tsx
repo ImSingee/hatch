@@ -176,6 +176,14 @@ export const lazyScreens = {
     () => import('./Tasks').then((file) => file.Tasks),
     () => t('tasks.title'),
   ),
+  Tailscale: lazy(
+    () => import('./Tailscale').then((file) => file.Tailscale),
+    () => t('tailscale.title'),
+  ),
+  Users: lazy(
+    () => import('./Users').then((file) => file.Users),
+    () => t('users.title'),
+  ),
 } satisfies Screens;
 
 const settings: Record<SettingsPage, Lazy<never>> = {
@@ -186,6 +194,8 @@ const settings: Record<SettingsPage, Lazy<never>> = {
   backends: lazyScreens.Backends,
   builder: lazyScreens.Builder,
   providers: lazyScreens.AiProviders,
+  tailscale: lazyScreens.Tailscale,
+  users: lazyScreens.Users,
 };
 
 /** What a page opened at `target` shows first. */

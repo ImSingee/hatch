@@ -816,6 +816,17 @@ export class Instance {
       : null;
   }
 
+  /** Another user's picture (`Person.picture`) at 64 pixels, the same way. An
+   * address outside the instance is none of ours to show. */
+  async userPicture(
+    path: string,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    return /^\/api\/users\/[^/?#]+\/avatar\?v=[A-Za-z0-9_-]+$/.test(path)
+      ? this.image(`${path}&size=64`, signal, { missing: null })
+      : null;
+  }
+
   /** `base64`: a PNG, JPEG or WebP image of `MAX_AVATAR_BYTES` at most, which
    * the instance crops to a square. */
   async setAvatar(base64: string): Promise<void> {

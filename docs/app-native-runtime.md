@@ -701,11 +701,20 @@ client next starts: whoever gets the file reads it when it likes.
 | The backend's answer to an upload, or its refusal    | 1 MiB                | `failed`      |
 | Text for the clipboard, or to share                  | 262,144 UTF-16 units | `too_large`   |
 | Text and link to share on Android                    | 100,000 UTF-16 units | `too_large`   |
-| Silence of the backend, or an upload standing still  | 6 minutes            | `unavailable` |
+| An upload of which the network takes no more         | 2 minutes            | `unavailable` |
+| Silence of the backend                               | 6 minutes            | `unavailable` |
 
 A file sent to the backend, or fetched from it to be saved or shared, has no
 limit in the shell: the backend's
 `verifyUpload` has one, and the platform's rules for a webhook apply.
+
+A backend may refuse an upload before all of it is there. The platform takes
+the rest then, so the App has the answer once the file is sent, on the desktop
+at once. Someone in between who answers and takes no more, but keeps the
+connection, leaves an upload standing. On the desktop the App has that answer at
+once too. iOS tells the client of it only as the upload ends: the App gets the
+status of a refusal after the two minutes, with an empty body. Android never
+does: `unavailable`.
 
 Other codes: `needs_touch` (the web, below), `busy` (a picker, a share sheet or
 another dialog is open), `file_gone` (the file was released, belongs to another

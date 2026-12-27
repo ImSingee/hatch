@@ -22,7 +22,9 @@ import type { Me } from './Me';
 import type { NewChat } from './NewChat';
 import type { Notifications } from './Notifications';
 import type { Standalone, StandaloneSignIn } from './Standalone';
+import type { Tailscale } from './Tailscale';
 import type { Tasks } from './Tasks';
+import type { Users } from './Users';
 
 /** The pages of the settings, which Me shows. */
 export type SettingsScreens = {
@@ -33,6 +35,8 @@ export type SettingsScreens = {
   Appearance: typeof Appearance;
   Backends: typeof Backends;
   Builder: typeof Builder;
+  Tailscale: typeof Tailscale;
+  Users: typeof Users;
 };
 
 export type Screens = SettingsScreens & {
