@@ -154,7 +154,7 @@ class NativeAppRunner(
     private val capabilities = hostCallExecutor(threads = 4, queued = 64)
 
     /** The calls of its server but `start`, which waits: an answer to the network never waits for the user, or for another of the App's calls. */
-    private val answers = hostCallExecutor(threads = 1, queued = 64)
+    private val serverCalls = hostCallExecutor(threads = 1, queued = 64)
 
     /** Calls of `device`, apart too: they wait for the user, or for a file on its way. */
     private val files = hostCallExecutor(threads = 8, queued = 64)
@@ -268,7 +268,7 @@ class NativeAppRunner(
                         name == "hatch.files.cancel" -> Executor { it.run() }
                         name == "hatch.data.events" -> polls
                         name in HostCalls.deviceNames -> files
-                        name.startsWith(SERVER_PREFIX) && name != "${SERVER_PREFIX}start" -> answers
+                        name.startsWith(SERVER_PREFIX) && name != "${SERVER_PREFIX}start" -> serverCalls
                         name.startsWith(HostBridge.NATIVE_PREFIX) && name != "hatch.native.supports" -> capabilities
                         else -> calls
                     }
@@ -403,7 +403,7 @@ class NativeAppRunner(
         polls.shutdown()
         capabilities.shutdown()
         files.shutdown()
-        answers.shutdown()
+        serverCalls.shutdown()
     }
 
     /** Whatever else ends the App, its sound goes on. */
