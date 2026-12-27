@@ -54,7 +54,7 @@ const validSource = (typed: string) => {
 export function ModelCatalog(props: {
   requests: ProviderRequests;
   read: Read<CatalogStatus>;
-  /** Models may have other names and sizes now. */
+  /** Models may have other names and sizes now, and other providers be known. */
   onChanged: () => void;
 }) {
   const { read, requests } = props;
@@ -71,10 +71,16 @@ export function ModelCatalog(props: {
           t('providers.catalog.checkFailed'),
           status.lastError ?? undefined,
         );
-      else if (outcome === 'updated') {
-        Toast.success(t('providers.catalog.checkUpdated'));
+      else {
+        Toast.success(
+          outcome === 'updated'
+            ? t('providers.catalog.checkUpdated')
+            : t('providers.catalog.checkUnchanged'),
+        );
+        // Also when it found nothing newer: the instance takes up a catalog
+        // that another check brought.
         props.onChanged();
-      } else Toast.success(t('providers.catalog.checkUnchanged'));
+      }
     } catch (error) {
       if (!isCancelled(error))
         Toast.error(t('providers.catalog.checkFailed'), errorText(error));

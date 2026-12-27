@@ -49,7 +49,7 @@ import { linkNotOpened } from '../core/errors';
 import { LANGUAGES } from '../core/account';
 import type { Language, MessageMode } from '../core/account';
 import { appPath } from '../core/apps';
-import type { AppTarget } from '../core/apps';
+import type { AppSummary, AppTarget } from '../core/apps';
 import { Instance } from '../core/instance';
 import { linkTarget } from '../core/links';
 import type { SettingsPage } from '../core/links';
@@ -73,9 +73,11 @@ import { errorText, isCancelled } from './context';
 import type { Ctx } from './context';
 import { createNotifications } from './notifications-state';
 import { createPages } from './pages-state';
+import { createStart } from './start';
 import type { Screens } from './screens';
 import { WebPage } from './WebPage';
 import { createMentionApps } from './mentions-state';
+import { Search, SearchButton, SearchContext, createSearch } from './Search';
 import { browserPick, createModels, devicePick } from './models-state';
 
 type State =
@@ -129,6 +131,19 @@ function lazily<T>(make: () => T): { get: () => T; made: () => T | null } {
     made: () => value,
   };
 }
+/** While it is not known yet what shows. */
+function Opening() {
+  return (
+    <Page title={t('app.connecting')} hideTitle>
+      <Stack gap="md">
+        <Skeleton />
+        <Skeleton />
+        <Skeleton />
+      </Stack>
+    </Page>
+  );
+}
+
 /** The sections' own pages on the web. */
 const SECTION_PATHS: Record<string, string> = {
   desk: '/dashboard',
@@ -137,6 +152,11 @@ const SECTION_PATHS: Record<string, string> = {
   notifications: '/notifications',
   me: '/settings',
 };
+
+function counter() {
+  let last = 0;
+  return { next: () => (last += 1) };
+}
 
 /** The screens for one user on one instance: built again when the host
  * signs in as someone else or to another instance. A new token for the
@@ -201,7 +221,7 @@ function Signed(props: {
     instance,
     user: session.user,
     openUrl,
-    openHere: (path) => openLink(path),
+    openHere: (path) => goTo(path),
     appChanged(app, gone = false) {
       const state = apps.made()?.state;
       if (gone) void state?.close(app);
@@ -262,18 +282,19 @@ function Signed(props: {
     }),
   );
   cleanup(notifications.dispose);
-  // The Desk first, as on the Web and in the Mobile app, unless the page's
-  // address names something else (`start`, below).
+  // The Desk, unless the page's address or the user's homepage (`startup`)
+  // names something else.
   const section = signal('desk');
   /** Orders every App request and link: a screen that takes two at once
    * (Apps, made after both) knows which came last. */
-  const asks = { last: 0 };
+  const asks = counter();
   /** The App another screen asked to open, for the Apps screen. */
   const request = signal<(AppTarget & { at: number }) | null>(null);
   const openApp = (target: AppTarget) => {
+    startup?.end();
     pages.leave();
     // A new `at` each time, so the same App asked for again opens again.
-    request.set({ ...target, at: ++asks.last });
+    request.set({ ...target, at: asks.next() });
     section.set('apps');
   };
   // An App or a widget asked to open an App (`hatch.nav.open`).
@@ -291,6 +312,7 @@ function Signed(props: {
   if (host.push)
     cleanup(
       host.push.onOpened((event) => {
+        startup?.end();
         pages.leave();
         pushOpened.set(event);
         section.set('notifications');
@@ -312,9 +334,12 @@ function Signed(props: {
    * unless `home` is meant. */
   const openLink = (path: string, home = false) => {
     const target = linkTarget(path, session.origin);
-    const at = ++asks.last;
+    const at = asks.next();
     // A web page gives way to the screen, or the page, a link names.
-    if (target) pages.leave();
+    if (target) {
+      startup?.end();
+      pages.leave();
+    }
     switch (target?.kind) {
       case undefined:
         console.warn('platform-ui: a link names no page this UI opens');
@@ -366,6 +391,40 @@ function Signed(props: {
         return;
     }
   };
+  /** Shows a page of the instance the user picked: a section, or one only the
+   * web has. */
+  const goTo = (path: string) => {
+    if (path === SECTION_PATHS.me) {
+      startup?.end();
+      pages.leave();
+      section.set('me');
+    } else if (linkTarget(path, session.origin)?.kind !== 'url') openLink(path);
+    else if (browser) {
+      // In a tab of its own: in this one it would end the Apps that run and
+      // what is written here.
+      if (!browser.openTab(session.origin + path))
+        Toast.error(t('webPage.browserFailed'));
+    } else
+      ctx.openUrl(session.origin + path).catch((error: unknown) => {
+        if (!isCancelled(error))
+          Toast.error(t('webPage.browserFailed'), errorText(error));
+      });
+  };
+  /** As the Web does: an App without a page to open is managed. */
+  const openFound = (app: AppSummary) => {
+    if (app.live && app.hasPage)
+      openApp({ appId: app.id, slug: app.slug, route: '' });
+    else openLink(`/app/${encodeURIComponent(app.slug)}/manage`);
+  };
+  /** An app starts at the user's homepage; a page at its address. */
+  const startup = page
+    ? null
+    : createStart(instance, (path) => {
+        // A page only the web has shows here or not at all: an app that
+        // starts does not open the browser.
+        const kind = linkTarget(path, session.origin)?.kind;
+        if (kind !== 'url' || host.apps?.openPage) openLink(path);
+      });
   if (host.links) cleanup(host.links.onOpen((event) => openLink(event.path)));
   /** The path of the section or of the page in it on screen; `undefined`
    * while something is still asked to show. */
@@ -388,6 +447,7 @@ function Signed(props: {
       ? appPath(app.slug, app.route)
       : null;
   };
+  const search = createSearch(ctx);
   /** The web page of what is on screen. */
   const here = () =>
     untracked(() => {
@@ -414,7 +474,10 @@ function Signed(props: {
     show(page.first);
     page.follow(shown, show);
   }
-  const start = untracked(section);
+  /** The section the shell starts on, once that is known. */
+  const first = computed(() =>
+    startup?.waiting() ? undefined : untracked(section),
+  );
   if (host.commands)
     cleanup(
       host.commands.onCommand(({ command }) => {
@@ -535,104 +598,113 @@ function Signed(props: {
           onBack={pages.leave}
           page={() => <WebPage apps={host.apps} state={pages} />}
         >
-          <AppShell
-            title={t('app.name')}
-            value={section()}
-            defaultValue={page ? start : undefined}
-            onChange={(id) => section.set(id)}
-            sections={[
-              {
-                id: 'desk',
-                label: t('desk.title'),
-                icon: IconDashboard,
-                content: () => (
-                  <Desk
-                    ctx={ctx}
-                    openApp={openApp}
-                    opening={dashboardOpening}
-                    onOpening={() => dashboardOpening.set(null)}
-                  />
-                ),
-              },
-              {
-                id: 'agent',
-                label: t('agent.title'),
-                icon: IconMessages,
-                content: () => (
-                  <Agent
-                    ctx={ctx}
-                    Chat={props.screens.Chat}
-                    NewChat={props.screens.NewChat}
-                    openApp={openApp}
-                    opening={chatOpening}
-                    onOpening={() => chatOpening.set(null)}
-                  />
-                ),
-              },
-              {
-                id: 'apps',
-                label: t('apps.title'),
-                icon: IconApps,
-                content: () => (
-                  <Apps
-                    ctx={ctx}
-                    apps={appsOf}
-                    beside={beside}
-                    onAppShown={(shown) => appShown.set(shown)}
-                    request={request}
-                    details={appDetails}
-                    onDetails={() => appDetails.set(null)}
-                    newApp={() => {
-                      chatOpening.set({
-                        chatId: null,
-                        create: {},
-                        at: ++asks.last,
-                      });
-                      section.set('agent');
-                    }}
-                  />
-                ),
-              },
-              {
-                id: 'notifications',
-                label: t('notifications.title'),
-                icon: IconBell,
-                // The count every device shares; more than 99 shows as 99+.
-                badge:
-                  unread() > 99
-                    ? '99+'
-                    : unread() > 0
-                      ? String(unread())
-                      : undefined,
-                content: () => (
-                  <Notifications
-                    ctx={ctx}
-                    state={notifications}
-                    openApp={openApp}
-                    opening={pushOpened}
-                    onOpening={() => pushOpened.set(null)}
-                  />
-                ),
-              },
-              {
-                id: 'me',
-                label: t('me.title'),
-                icon: IconUser,
-                content: () => (
-                  <Me
-                    ctx={ctx}
-                    language={language}
-                    screens={props.screens}
-                    opening={settingsOpening}
-                    onOpening={() => settingsOpening.set(null)}
-                    openLink={openLink}
-                  />
-                ),
-              },
-            ]}
-          />
+          <SearchContext.Provider value={search}>
+            <If when={startup?.waiting() ?? false}>
+              <Opening />
+            </If>
+            <If when={!startup?.waiting()}>
+              <AppShell
+                title={t('app.name')}
+                value={section()}
+                defaultValue={first()}
+                onChange={(id) => section.set(id)}
+                actions={<SearchButton search={search} />}
+                sections={[
+                  {
+                    id: 'desk',
+                    label: t('desk.title'),
+                    icon: IconDashboard,
+                    content: () => (
+                      <Desk
+                        ctx={ctx}
+                        openApp={openApp}
+                        opening={dashboardOpening}
+                        onOpening={() => dashboardOpening.set(null)}
+                      />
+                    ),
+                  },
+                  {
+                    id: 'agent',
+                    label: t('agent.title'),
+                    icon: IconMessages,
+                    content: () => (
+                      <Agent
+                        ctx={ctx}
+                        Chat={props.screens.Chat}
+                        NewChat={props.screens.NewChat}
+                        openApp={openApp}
+                        opening={chatOpening}
+                        onOpening={() => chatOpening.set(null)}
+                      />
+                    ),
+                  },
+                  {
+                    id: 'apps',
+                    label: t('apps.title'),
+                    icon: IconApps,
+                    content: () => (
+                      <Apps
+                        ctx={ctx}
+                        apps={appsOf}
+                        beside={beside}
+                        onAppShown={(shown) => appShown.set(shown)}
+                        request={request}
+                        details={appDetails}
+                        onDetails={() => appDetails.set(null)}
+                        newApp={() => {
+                          chatOpening.set({
+                            chatId: null,
+                            create: {},
+                            at: asks.next(),
+                          });
+                          section.set('agent');
+                        }}
+                      />
+                    ),
+                  },
+                  {
+                    id: 'notifications',
+                    label: t('notifications.title'),
+                    icon: IconBell,
+                    // The count every device shares; more than 99 shows as 99+.
+                    badge:
+                      unread() > 99
+                        ? '99+'
+                        : unread() > 0
+                          ? String(unread())
+                          : undefined,
+                    content: () => (
+                      <Notifications
+                        ctx={ctx}
+                        state={notifications}
+                        openApp={openApp}
+                        opening={pushOpened}
+                        onOpening={() => pushOpened.set(null)}
+                      />
+                    ),
+                  },
+                  {
+                    id: 'me',
+                    label: t('me.title'),
+                    icon: IconUser,
+                    content: () => (
+                      <Me
+                        ctx={ctx}
+                        language={language}
+                        screens={props.screens}
+                        opening={settingsOpening}
+                        onOpening={() => settingsOpening.set(null)}
+                        openLink={openLink}
+                      />
+                    ),
+                  },
+                ]}
+              />
+            </If>
+          </SearchContext.Provider>
         </OverPage>
       </BelowAnnouncements>
+      <Search ctx={ctx} search={search} goTo={goTo} openApp={openFound} />
     </BesideLayout>
   );
 }
@@ -877,13 +949,7 @@ export function Root(props: {
             languages={languages}
           >
             <If when={state().kind === 'connecting'}>
-              <Page title={t('app.connecting')} hideTitle>
-                <Stack gap="md">
-                  <Skeleton />
-                  <Skeleton />
-                  <Skeleton />
-                </Stack>
-              </Page>
+              <Opening />
             </If>
             {/* Signed out: the instance picker where the host started this
           engine for it, else the way to it, else a note. Built once

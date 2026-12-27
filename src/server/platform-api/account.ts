@@ -17,6 +17,7 @@ import {
   type AccountPasskey,
 } from '~server/account-passkey-store';
 import { changeUserPassword } from '~server/account-password-store';
+import { sessionCookie } from '~server/auth/session-cookie';
 import {
   listUserSessions,
   revokeUserSession,
@@ -128,13 +129,22 @@ export function registerAccountApi(router: ConnectRouter, framing: number) {
       ),
     }),
   );
-  router.rpc(AccountService.method.changePassword, async (input, context) => ({
-    signedOutSessions: await changeUserPassword(
+  router.rpc(AccountService.method.changePassword, async (input, context) => {
+    const { session } = context.values.get(publicApiContext);
+    const { signedOut, renewed } = await changeUserPassword(
       await accountUserId(context),
       { current: input.currentPassword, next: input.newPassword },
-      currentSessionId(context),
-    ),
-  }));
+      // Only a browser can be handed a new token here: it keeps the cookie of
+      // the answer. An app and the CLI hold theirs themselves.
+      session ? { id: session.id, renew: session.cookie === true } : null,
+    );
+    if (renewed)
+      context.responseHeader.set(
+        'set-cookie',
+        sessionCookie(renewed, context.requestHeader.get('origin') ?? ''),
+      );
+    return { signedOutSessions: signedOut };
+  });
   router.rpc(AccountService.method.listApiKeys, async (input, context) => {
     const page = listPage(
       await listUserApiKeys(await accountUserId(context)),

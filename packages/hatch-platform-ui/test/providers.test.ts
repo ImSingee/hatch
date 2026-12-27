@@ -78,6 +78,15 @@ describe('a change of a provider', () => {
       providerChanges(provider, { ...fields, catalogProviderId: null }),
     ).toEqual({ clearCatalogProvider: true });
   });
+
+  it('sends a key with the endpoint it was typed for', () => {
+    // Someone else may have moved the provider since the form was opened.
+    expect(providerChanges(provider, { ...fields, apiKey: 'sk-new' })).toEqual({
+      apiKey: 'sk-new',
+      apiType: 'openai-responses',
+      baseUrl: 'https://router.example/v1',
+    });
+  });
 });
 
 describe('a new provider', () => {
@@ -99,28 +108,27 @@ describe('a change of a model', () => {
   const now = modelFields(model);
 
   it('is nothing while the fields say what it has', () => {
-    expect(modelChanges(model, now, 'openai-responses', 'GPT A')).toBeNull();
+    expect(modelChanges(model, now, 'openai-responses')).toBeNull();
   });
 
   it('sets some values and resets others', () => {
-    expect(
-      modelChanges(
-        model,
-        {
-          ...now,
-          overrides: {
-            reasoning: null,
-            nativeWebSearch: true,
-            contextWindow: 2000,
-            maxTokens: null,
-          },
-        },
-        'openai-responses',
-        null,
-      ),
-    ).toEqual({
+    const changed = {
+      ...now,
+      overrides: {
+        reasoning: null,
+        nativeWebSearch: true,
+        contextWindow: 2000,
+        maxTokens: null,
+      },
+    };
+    expect(modelChanges(model, changed, 'openai-responses')).toEqual({
       contextWindow: 2000,
       nativeWebSearch: true,
+      resetFields: ['reasoning'],
+    });
+    // This API type has no web search of its own, and the instance refuses it.
+    expect(modelChanges(model, changed, 'openai-completions')).toEqual({
+      contextWindow: 2000,
       resetFields: ['reasoning'],
     });
   });
@@ -136,26 +144,23 @@ describe('a change of a model', () => {
           overrides: { ...now.overrides, contextWindow: null },
         },
         'openai-responses',
-        null,
       ),
     ).toEqual({ kind: 'image', description: 'Drafts' });
   });
 
-  it('takes the name of the entry when none is typed', () => {
-    const blank = { ...now, name: ' ' };
-    const change = (catalog: ModelChoice | null | undefined) =>
-      modelChanges(
-        model,
-        { ...blank, catalog },
-        'openai-responses',
-        'GPT A (new)',
-      );
-    expect(change(undefined)).toEqual({ name: 'GPT A (new)' });
-    expect(change(picture)).toEqual({
-      name: 'Paint',
+  it('leaves a name that is not typed to the instance', () => {
+    const change = (part: Partial<typeof now>) =>
+      modelChanges(model, { ...now, name: ' ', ...part }, 'openai-responses');
+    // Not the name of what the model was.
+    expect(change({ modelId: 'gpt-b' })).toEqual({
+      modelId: 'gpt-b',
+      name: '',
+    });
+    expect(change({ kind: 'image', catalog: picture })).toEqual({
+      kind: 'image',
+      name: '',
       catalogRef: 'openrouter/paint-1',
     });
-    expect(change(null)).toEqual({ name: 'gpt-a', noCatalog: true });
   });
 });
 

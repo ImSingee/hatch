@@ -452,6 +452,7 @@
     "providerNeedsChatModel": "测试需要一个已启用的对话模型。",
     "providerUnreachable": "服务商没有响应，请检查基础 URL。",
     "providerListRefused": "服务商拒绝列出模型，请检查 API Key 和基础 URL。",
+    "providerListUnusable": "服务商返回的不是模型列表，请检查基础 URL。",
     "tailscaleUnavailable": "此实例没有 Tailscale 程序。"
   },
   "apps": {
@@ -776,6 +777,16 @@
     "empty": "这里还没有内容。",
     "required": "请填写此项。",
     "submitFailed": "无法提交，请重试。"
+  },
+  "search": {
+    "button": "搜索 %{shortcut}",
+    "label": "搜索 App 和页面",
+    "goTo": "前往",
+    "settings": "设置",
+    "apps": "App",
+    "executions": "执行记录",
+    "meDetail": "你的账户和设置",
+    "empty": "没有匹配项。试试 App 或页面名称。"
   },
   "me": {
     "title": "我",
@@ -1305,7 +1316,7 @@
     },
     "homepage": {
       "title": "主页",
-      "description": "经典版 Hatch 打开时显示的页面，在你的所有设备上通用。当前版本打开时显示“桌面”。",
+      "description": "打开 Hatch 时显示的页面，在你的所有设备上通用。",
       "loadFailed": "无法加载主页设置",
       "failed": "无法保存主页",
       "label": "打开 Hatch 时显示",
@@ -1313,7 +1324,7 @@
       "unavailable": "不可用",
       "gone": "之前选择的主页（不可用）",
       "goneTitle": "你保存的主页不可用",
-      "goneDescription": "在它恢复可用或你选择其他主页之前，经典版会打开默认仪表盘。",
+      "goneDescription": "在它恢复可用或你选择其他主页之前，Hatch 会打开默认仪表盘。",
       "entry": "App 入口页",
       "entryDescription": "留空则打开 App 首页。",
       "routes": "App 提供的页面",
@@ -1535,7 +1546,7 @@
     "off": "已关闭",
     "noApiKey": "缺少 API Key",
     "testing": "正在测试…",
-    "enable": "启用 %{name}",
+    "use": "使用 %{name}",
     "menu": "%{name} 的操作",
     "edit": "编辑服务商",
     "test": "测试连接",
@@ -1590,13 +1601,15 @@
       "models": "模型",
       "modelsHint": "搜索目录，或输入任意模型 ID 后按回车。",
       "modelsFull": "新服务商最多先添加 %{max} 个模型，其余的可在创建后添加。",
-      "advanced": "高级"
+      "advancedShow": "显示高级设置",
+      "advancedHide": "收起高级设置"
     },
     "search": {
       "label": "搜索模型",
       "placeholder": "搜索模型或输入模型 ID",
       "catalogPlaceholder": "搜索目录",
       "count": "目录中共 %{total} 个模型，显示 %{shown} 个",
+      "more": "共有 %{total} 个匹配，显示前 %{shown} 个。多输入几个字可以缩小范围。",
       "searching": "正在搜索…",
       "failed": "无法搜索目录",
       "fetch": "从服务商获取",

@@ -163,7 +163,7 @@ host come from `app/dev.tsx` against a local instance.
 
 The UI sends its contract version first; the host answers the range of
 majors it serves and the optional calls it implements. The contract is
-**major 1, minor 26** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
+**major 1, minor 28** (`HOST_CONTRACT_MAJOR`, `HOST_CONTRACT_MINOR`). The
 library calls below are not versioned.
 
 A change that breaks a call or a payload takes a new major. A host that
@@ -224,7 +224,7 @@ answer; a host may refuse them.
 Request:
 
 ```ts
-{ contract: { major: 1, minor: 26 }, ui: '0.1.0' }
+{ contract: { major: 1, minor: 27 }, ui: '0.1.0' }
 ```
 
 Answer:
@@ -397,6 +397,7 @@ again after a session ended. Request:
   runtime: 'native' | 'web'; // the live deployment's, from `GetApp`
   surface: 'app' | `widget:${string}`; // `widget:<id>`: the Desk (below)
   route: string; // the App's own route; '' for its home
+  reserved?: string[]; // since minor 28: the chords the App keeps (below)
   home?: true; // with route '', on `apps.route`: home also for an App that runs
   // with a widget; `dashboardId` with a `web` one, on `widgets.web`
   widget?: {
@@ -406,6 +407,17 @@ again after a session ended. Request:
   };
 }
 ```
+
+`reserved` lists the keyboard chords the live deployment keeps for itself
+(`keyboard.reserve` of its manifest, `mod+k` for example), when it names any.
+An App on screen has the keyboard, so the UI's own shortcuts that work
+everywhere (`UI_CHORDS`: `mod+k`, its search) do not reach the UI. A host that
+can gives the UI a press of one of these instead of the App, unless `reserved`
+has it: the web page host does, as a press on the App's view. The apps do not
+yet: there the shortcut works while the UI has the keyboard. A host that does
+not know the field ignores it. An open that finds the App running replaces the
+list, also with none: the UI opens a widget of the Desk again when a deployment
+changes it.
 
 The host
 checks `runtime` again from what it loads, and always runs the live
@@ -1099,7 +1111,9 @@ the host sends the `push.opened` event with `{ notificationId: string }`.
 It switches the session first (`session.changed`) when the push came from
 another account it holds. The UI selects Notifications and shows that
 notification's detail on top of the page the section showed, so back
-returns there. A push that launched the app is sent once the UI is up:
+returns there. The UI itself starts at the page the user opens Hatch to
+(`docs/web-ui.md`, Homepage), unless the host sends a link or a push first.
+A push that launched the app is sent once the UI is up:
 the event waits until the UI listens, which it does as soon as it is
 signed in, before the Notifications section has ever shown. A
 notification deleted meanwhile shows as gone.
@@ -1806,7 +1820,8 @@ The host then stops the engine and starts the picker once
 it answered; the instance stays saved, signed out.
 
 `hatch.host.theme.changed` (post, capability `theme`). Payload `null`. The
-user picked another theme or accent in Me (`ThemeService.SetTheme`), or for one
+user picked another theme or accent on the appearance page
+(`ThemeService.SetTheme`), or for one
 App on its page (`SetAppTheme`, `ResetAppTheme`). The host
 reads `/api/theme/native` again with the token, and that of every App it runs
 (`docs/app-native-runtime.md`, "Themes in the native hosts"). It sends
@@ -1823,9 +1838,9 @@ there for this alone. The answer's `appearance` (`light` or
 `dark`) says how the system draws over the UI: iOS and Android give the status
 bar (Android the navigation bar too) light text on a dark theme, on every
 screen, an App's and a page's too, whatever the device's own appearance.
-Without the capability, Me shows the
-theme's name and says to change it on the web: the UI cannot draw a theme the
-host does not apply.
+Without the capability the page
+works and saves all the same; the host is not told, and applies the theme when
+it next reads it.
 
 `hatch.host.theme.shown` (post, capability `appThemes`, since 1.25). Payload
 `{ appId: string | null }`: an App with a theme of its own has the top of the

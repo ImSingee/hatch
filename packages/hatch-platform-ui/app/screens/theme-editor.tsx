@@ -20,6 +20,7 @@ import {
 } from '@hatch/ui';
 import type { ThemeChoice } from '../core/account';
 import { UiError } from '../core/errors';
+import type { UiErrorCode } from '../core/errors';
 import {
   MAX_THEME_NAME,
   MAX_THEME_RADIUS,
@@ -104,6 +105,11 @@ export function ThemeEditor(props: {
       failed.set(null);
     });
   });
+  const refused = (code: UiErrorCode) => {
+    const error = failed();
+    return error instanceof UiError && error.code === code;
+  };
+  const nameTaken = () => refused('theme_name_taken');
   const change = (part: Partial<ThemeDocument>, ...paths: string[]) => {
     const now = untracked(edited) ?? untracked(opened)?.document;
     if (!now) return;
@@ -111,11 +117,8 @@ export function ThemeEditor(props: {
     problems.set(
       untracked(problems).filter((problem) => !paths.includes(problem.path)),
     );
-    failed.set(null);
-  };
-  const nameTaken = () => {
-    const error = failed();
-    return error instanceof UiError && error.code === 'theme_name_taken';
+    // A name that is taken stays so, whatever else changes.
+    if (paths.includes('name') || !untracked(nameTaken)) failed.set(null);
   };
   const wrong = (path: string) => {
     const problem = problems().find((one) => one.path === path);
@@ -169,7 +172,14 @@ export function ThemeEditor(props: {
       else await instance.updateTheme(draft.id, document);
       props.onSaved();
     } catch (error) {
-      failed.set(error);
+      // The instance draws the theme under the user's accent, though this
+      // page did not know that it does: ask again what is wrong with it.
+      const found =
+        error instanceof UiError && error.code === 'theme_invalid'
+          ? await instance.checkTheme(document, true).catch(() => [])
+          : [];
+      if (found.length > 0) problems.set(found);
+      else failed.set(error);
     } finally {
       saving.set(false);
     }

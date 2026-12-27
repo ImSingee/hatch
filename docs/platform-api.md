@@ -332,9 +332,11 @@ codes of their own: `PROVIDER_MODEL_EXISTS` (the provider has the model
 already), `PROVIDER_HAS_IMAGE_MODELS` (the new API type cannot generate images)
 and `PROVIDER_NEEDS_CHAT_MODEL` (`TestProvider` without an enabled chat model)
 are `aborted`, logical HTTP 409. `ListRemoteModels` fails with
-`PROVIDER_UNREACHABLE` or `PROVIDER_LIST_REFUSED` (`invalid_argument`, 400); a
-`ProviderListRefused` detail beside the latter holds the HTTP status and the
-provider's own words, without the key.
+`PROVIDER_UNREACHABLE`, `PROVIDER_LIST_REFUSED` or `PROVIDER_LIST_UNUSABLE` (it
+answered, though not with a model list, as at a wrong base URL), all
+`invalid_argument`, 400. A `ProviderListRefused` detail beside
+`PROVIDER_LIST_REFUSED` holds the HTTP status and the provider's own words,
+without the key.
 
 ### Dashboard layouts
 
@@ -524,10 +526,14 @@ answers, and a Run without one gets `CONFLICT`.
 - `ChangePassword` checks the current password, stores the new one (8 to 128
   characters) and signs out every login session but the one that authenticates
   the call; for an API key or a Run that is every session. API keys keep
-  working. The session that stays keeps its token, so somebody who copied that
-  token is not signed out; signing out of that session ends it. `PASSWORD_INCORRECT` and `PASSWORD_NOT_SET` are
-  `failed_precondition`, logical HTTP 409. Of two changes at once one is
-  refused with `CONFLICT`.
+  working. The session that stays keeps its ID and what is registered for it.
+  In a browser, whose session is a cookie, the answer sets a new one
+  (`Set-Cookie`, the only RPC that does) and a copy of the old one stops
+  working. A Bearer session keeps its token, as its holder could not be
+  handed another, so somebody who copied that token is not signed out;
+  signing out of that session ends it. `PASSWORD_INCORRECT` and
+  `PASSWORD_NOT_SET` are `failed_precondition`, logical HTTP 409. Of two
+  changes at once one is refused with `CONFLICT`.
 - `ListApiKeys`, `CreateApiKey` and `RevokeApiKey` manage the user's API keys.
   Only the answer of `CreateApiKey` holds the key. A key can revoke itself.
 - `ListPasskeys`, `RenamePasskey` and `DeletePasskey` manage the user's

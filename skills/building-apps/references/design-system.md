@@ -910,7 +910,7 @@ An icon from the `@hatch/ui` set, drawn natively.
 
 #### Dialog
 
-A modal window over the App for a short task: a centred window on desktops, a sheet from the bottom on phones.
+A modal window over the App for a short task: a centred window on desktops, a sheet from the bottom on phones. Content longer than the window scrolls by itself. What scrolls on its own (`ChatThread`, `Page`, `NavStack`) belongs in a page.
 
 | Prop                      | Type                      | Description                                                                                              |
 | ------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -925,7 +925,7 @@ A modal window over the App for a short task: a centred window on desktops, a sh
 
 #### Sheet
 
-A panel for a longer side task: from the bottom on touch screens and in compact panes, from the end edge on desktops.
+A panel for a longer side task: from the bottom on touch screens and in compact panes, from the end edge on desktops. Its content scrolls by itself, as a `Dialog`'s, with the same exceptions.
 
 | Prop                      | Type                      | Description                                                                                              |
 | ------------------------- | ------------------------- | -------------------------------------------------------------------------------------------------------- |

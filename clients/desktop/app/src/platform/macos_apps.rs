@@ -2010,6 +2010,67 @@ pub(super) mod tests {
         }
     }
 
+    /// An engine for an action runs in an app that shows nothing and has no
+    /// window, as one that Shortcuts started.
+    pub(in super::super) fn an_action_runs_with_no_window(mtm: MainThreadMarker) {
+        use nsh_platform_macos::objc2_app_kit::{NSApplication, NSApplicationActivationPolicy};
+        let app = NSApplication::sharedApplication(mtm);
+        let nothing = NSApplicationActivationPolicy::Prohibited;
+        app.setActivationPolicy(nothing);
+        app.finishLaunching();
+        let channel = HostChannel::new();
+        let action = serde_json::json!({ "requestId": "r1", "name": "water" });
+        channel.set_params(serde_json::Map::from_iter([(
+            "appAction".to_owned(),
+            action,
+        )]));
+        // The engine calls from its own thread.
+        let (tell, told) = std::sync::mpsc::channel();
+        channel.handle("done", move |call| {
+            tell.send(call.data()["requestId"].clone()).unwrap();
+            call.resolve(Value::Null);
+        });
+        let id = "com.example.water";
+        let view = AppView::new(
+            mtm,
+            AppOptions {
+                app_id: id.into(),
+                host: channel.clone(),
+                ..AppOptions::default()
+            },
+        );
+        let code = r#"
+import { target, setup } from 'nsh:rt';
+import { host } from 'nsh';
+target?.('0.11.0');
+setup(null, null, null, null, '{"id":"com.example.water","name":"water"}');
+setTimeout(() => host.call('done', host.params.appAction), 50);
+"#;
+        let mut bundle = nsh_engine::Bundle::source(code.to_owned()).with_app_id(Some(id));
+        let may = serde_json::json!({ "host": ["done"] });
+        let may = nsh_core::access::Capabilities::from_json(&may).unwrap();
+        bundle.policy.declared = Some(may.clone());
+        bundle.policy.granted = Some(may);
+        view.load(bundle.into());
+        let start = Instant::now();
+        let answer = loop {
+            settle_for(0.02);
+            if let Ok(answer) = told.try_recv() {
+                break answer;
+            }
+            assert!(start.elapsed() < Duration::from_secs(20), "no answer");
+        };
+        assert_eq!(answer, "r1");
+        assert!(app.windows().is_empty());
+        assert_eq!(app.activationPolicy(), nothing);
+        view.stop();
+    }
+
+    #[test]
+    fn an_action_needs_no_window() {
+        super::super::macos_main_thread::run("an action runs with no window");
+    }
+
     #[test]
     fn a_page_leaves_for_a_screen_once() {
         super::super::macos_main_thread::run("a page leaves for a screen");

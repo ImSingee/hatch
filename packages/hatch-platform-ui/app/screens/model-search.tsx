@@ -3,7 +3,7 @@
  * id that neither has can be added as it is typed. What was picked is shown by
  * whoever asked, not here.
  */
-import { cleanup, effect, untracked } from 'nsh';
+import { cleanup, computed, effect, untracked } from 'nsh';
 import { t } from 'nsh/i18n';
 import {
   Button,
@@ -21,11 +21,18 @@ import {
 } from '@hatch/ui';
 import { isCancelled } from '../core/errors';
 import { MAX_MODEL_ID } from '../core/providers';
-import type { ModelChoice, ProviderRequests } from '../core/providers';
+import type {
+  ModelChoice,
+  ModelKind,
+  ProviderRequests,
+} from '../core/providers';
 import { errorText } from './context';
 import { providerErrorText, tokensText } from './provider-parts';
 
-const SHOWN = 50;
+/** What the catalog is asked for at once. */
+const FOUND = 50;
+/** Rows at once: a provider can list thousands. */
+const SHOWN = 100;
 const TYPING_MS = 150;
 
 const customModel = (modelId: string): ModelChoice => ({
@@ -50,12 +57,17 @@ export function ModelSearch(props: {
   requests: ProviderRequests;
   /** Only this provider's part of the catalog; `null`: all of it. */
   scope: string | null;
+  /** Only models of this kind; `null`: both. */
+  kind: ModelKind | null;
   /** The provider to fetch the list of: one that is there and has a key. */
   fetchFrom?: string;
   /** Ids that are there already. */
   exclude?: ReadonlySet<string>;
   /** Only what the catalog has. */
   catalogOnly?: boolean;
+  /** Whose entry it is, said on its row: with `catalogOnly` one model can be
+   * there several times. */
+  from?: (catalogRef: string) => string;
   /** Lists nothing before something is typed. */
   quiet?: boolean;
   autoFocus?: boolean;
@@ -72,7 +84,7 @@ export function ModelSearch(props: {
   effect(() => {
     again();
     const text = typed();
-    const { scope } = props;
+    const { kind, scope } = props;
     if (asleep()) {
       found.set(null);
       failed.set(null);
@@ -84,7 +96,7 @@ export function ModelSearch(props: {
     const timer = setTimeout(
       () =>
         void props.requests
-          .searchCatalog(scope, text, SHOWN, controller.signal)
+          .searchCatalog(scope, kind, text, FOUND, controller.signal)
           .then(
             (answer) => {
               if (controller.signal.aborted) return;
@@ -124,7 +136,7 @@ export function ModelSearch(props: {
     }
   };
 
-  const choices = (): ModelChoice[] => {
+  const matches = computed((): ModelChoice[] => {
     if (asleep()) return [];
     const words = typed().toLowerCase().split(/\s+/);
     const seen = new Set(props.exclude);
@@ -146,14 +158,15 @@ export function ModelSearch(props: {
       seen.add(key);
       return true;
     });
-  };
+  });
+  const choices = computed(() => matches().slice(0, SHOWN));
   /** The id typed, when nothing there is called that. */
   const custom = () => {
     const id = typed();
     return id &&
       !props.catalogOnly &&
       !props.exclude?.has(id) &&
-      !choices().some((choice) => choice.modelId === id)
+      !matches().some((choice) => choice.modelId === id)
       ? id
       : null;
   };
@@ -163,7 +176,7 @@ export function ModelSearch(props: {
   };
   const submit = () => {
     const id = untracked(typed);
-    const named = untracked(choices).find((choice) => choice.modelId === id);
+    const named = untracked(matches).find((choice) => choice.modelId === id);
     const own = untracked(custom);
     if (named) pick(named);
     else if (own) pick(customModel(own));
@@ -263,13 +276,27 @@ export function ModelSearch(props: {
           renderItem={(choice) => (
             <ListItem
               title={choice().name}
-              description={choiceLine(choice())}
+              description={[
+                choice().catalogRef &&
+                  props.from?.(choice().catalogRef as string),
+                choiceLine(choice()),
+              ]
+                .filter((part) => part)
+                .join(' · ')}
               wrap
               chevron={false}
               onPress={() => pick(choice())}
             />
           )}
         />
+      </If>
+      <If when={matches().length > SHOWN}>
+        <Text size="sm" tone="muted">
+          {t('providers.search.more', {
+            shown: SHOWN,
+            total: matches().length,
+          })}
+        </Text>
       </If>
       <If
         when={

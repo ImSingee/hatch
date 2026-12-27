@@ -139,9 +139,11 @@ function readThemeChoice(value: unknown): ThemeChoice | null {
   if (!record(value)) return null;
   const id = text(value.id);
   if (!id) return null;
+  const name = text(value.name) ?? id;
+  const document = readThemeDocument(value.document);
   return {
     id,
-    name: text(value.name) ?? id,
+    name,
     source: text(value.source) ?? 'preset',
     appearance: value.appearance === 'dark' ? 'dark' : 'light',
     primary:
@@ -150,7 +152,8 @@ function readThemeChoice(value: unknown): ThemeChoice | null {
         : '#000000',
     // Connect JSON leaves a false `valid` out.
     valid: value.valid === true,
-    document: readThemeDocument(value.document),
+    // A document need not name itself; the library names each.
+    document: document && { ...document, name: document.name || name },
   };
 }
 

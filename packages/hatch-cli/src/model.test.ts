@@ -110,6 +110,7 @@ describe('model command arguments', () => {
       ],
       ['model', 'update', 'm1'],
       ['model', 'update', 'm1', '--description', 'x', '--clear-description'],
+      ['model', 'update', 'm1', '--name', 'x', '--clear-name'],
       ['model', 'update', 'm1', '--reset', 'temperature'],
       ['model', 'update', 'm1', '--reset', 'reasoning,reasoning'],
       ['model', 'update', 'm1', '--reset', 'reasoning', '--reset-all'],
@@ -197,6 +198,10 @@ describe('model command arguments', () => {
       contextWindow: 131072,
       reasoning: false,
     });
+    // The platform names it after what it is by then.
+    expect(
+      command('model', 'update', 'm1', '--model-id', 'gpt-b', '--clear-name'),
+    ).toEqual({ kind: 'update', id: 'm1', modelId: 'gpt-b', name: '' });
     // --reset takes CLI names and sends the proto field names.
     expect(
       command(

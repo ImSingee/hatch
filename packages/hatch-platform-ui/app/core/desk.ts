@@ -5,6 +5,7 @@
  * Apps. Pure readers and rules, so they are unit-tested.
  */
 import type { AppsOpenRequest, WidgetUnits } from '../host/contract';
+import { readReserved } from './apps';
 import { UiError } from './errors';
 import {
   DASHBOARD_COLUMNS,
@@ -48,6 +49,8 @@ export type DeskWidget = {
   /** Whether the instance says how the widget runs; one too old for that
    * leaves it out. */
   runtimeNamed: boolean;
+  /** The keyboard chords its App keeps for itself, when there are any. */
+  reserved?: readonly string[];
   /** The size it is added at, in grid units. */
   defaultSize: GridSize;
   /** The only sizes it takes; empty for any. */
@@ -166,6 +169,7 @@ function readOffered(value: unknown): AvailableWidget | null {
     !WIDGET_ID.test(widgetId)
   )
     return null;
+  const reserved = readReserved(value.reservedShortcuts);
   return {
     appId,
     appSlug,
@@ -182,6 +186,7 @@ function readOffered(value: unknown): AvailableWidget | null {
       ? value.supportedSizes
       : []
     ).flatMap((entry) => readSize(entry) ?? []),
+    ...(reserved.length > 0 ? { reserved } : {}),
   };
 }
 
@@ -363,6 +368,7 @@ export function widgetOpenRequest(
     runtime: widget.runtime ?? 'native',
     surface: `widget:${widget.widgetId}`,
     route: '',
+    ...(widget.reserved ? { reserved: widget.reserved } : {}),
     widget: {
       instanceId: widget.id,
       units,

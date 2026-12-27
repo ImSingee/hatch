@@ -92,6 +92,12 @@ function instance() {
         return {
           providers: [
             {
+              id: 'openrouter',
+              name: 'OpenRouter',
+              apiType: 'openai-completions',
+              baseUrl: 'https://openrouter.ai/api/v1',
+            },
+            {
               id: 'anthropic',
               name: 'Anthropic',
               apiType: 'anthropic-messages',
@@ -227,11 +233,25 @@ test('shows a switch as it was when the instance refuses it', async () => {
     status: 500,
     body: { code: 'internal' },
   }));
-  await app.press('label:Turn on GPT A');
+  // Nor does the read after it get through.
+  server.state.says.set('ListProviders', () => ({ status: 503, body: '' }));
+  expect(app.accessibility('label:Use GPT A')?.checked).toBe('true');
+  await app.press('label:Use GPT A');
   await app.waitFor('text:Could not change GPT A');
   expect(server.asked('UpdateModel')).toEqual([{ id: 'm1', enabled: false }]);
-  const reads = server.asked('ListProviders').length;
-  expect(reads).toBeGreaterThan(1);
+  expect(app.accessibility('label:Use GPT A')?.checked).toBe('true');
+});
+
+test('shows the order the instance has when it refuses a move', async () => {
+  const server = instance();
+  const app = await openProviders(server);
+  const refused = { status: 500, body: { code: 'internal' } };
+  server.state.says.set('ReorderModels', () => refused);
+  server.state.says.set('ListProviders', () => refused);
+  await choose(app, 'GPT C', 'Move up');
+  await app.waitFor('text:Could not change the order');
+  const top = (name: string) => app.layout(`text:${name}`)!.y;
+  await app.waitUntil(() => top('GPT C') > top('GPT B'));
 });
 
 test('adds a known provider with its key alone, and its models by itself', async () => {
@@ -288,8 +308,37 @@ test('asks for the key again before it goes to another address', async () => {
   await app.press('label:Save');
   await app.waitFor('text:Provider updated');
   expect(server.asked('UpdateProvider')).toEqual([
-    { id: 'p1', baseUrl: 'https://other.example/v1', apiKey: 'sk-two' },
+    {
+      id: 'p1',
+      baseUrl: 'https://other.example/v1',
+      apiType: 'openai-responses',
+      apiKey: 'sk-two',
+    },
   ]);
+});
+
+test('keeps the form of a provider until its save has ended', async () => {
+  const server = instance();
+  const app = await openProviders(server);
+  let answer: () => void = () => undefined;
+  server.state.says.set(
+    'UpdateProvider',
+    () =>
+      new Promise((resolve) => {
+        answer = () => resolve({ body: {} });
+      }),
+  );
+  await choose(app, 'Router', 'Edit provider');
+  await app.waitUntil(() => app.value('label:Name') === 'Router');
+  await fill(app, 'Name', 'Gateway');
+  await app.press('label:Save');
+  await app.waitUntil(() => server.asked('UpdateProvider').length === 1);
+  // Its end would close the form of another one that was opened meanwhile.
+  await expect(app.press('label:Cancel')).rejects.toThrow();
+  await app.back().catch(() => undefined);
+  expect(app.shows('label:API key')).toBe(true);
+  answer();
+  await app.waitFor('text:Provider updated');
 });
 
 test('edits a model over the values of the entry it is linked to', async () => {
@@ -297,7 +346,7 @@ test('edits a model over the values of the entry it is linked to', async () => {
   const app = await openProviders(server);
   await choose(app, 'GPT B', 'Edit model');
   // Found by its link, not by what the provider calls the model.
-  await app.waitFor('text:Catalog: OpenAI: GPT B');
+  await app.waitFor('text:Catalog: OpenRouter · OpenAI: GPT B');
   expect(server.asked('ListCatalogModels').at(-1)).toMatchObject({
     providerId: 'openrouter',
     query: 'openai/gpt-b',
@@ -342,12 +391,90 @@ test('says what a provider answered that would not list its models', async () =>
   ]);
 });
 
+test('links a model to an entry of its kind', async () => {
+  const server = instance();
+  const app = await openProviders(server);
+  await choose(app, 'GPT A', 'Edit model');
+  await app.waitFor('label:Change');
+  await app.press('label:Change');
+  await app.type('label:Search models', 'gpt');
+  // Several providers have the same model; the row says whose this is.
+  await app.waitFor('text:/^OpenRouter · openai\\/gpt-b/');
+  expect(server.asked('ListCatalogModels').at(-1)).toEqual({
+    kind: 'chat',
+    query: 'gpt',
+    limit: 50,
+  });
+  await app.press('text:/^OpenRouter · openai\\/gpt-b/');
+  await app.waitFor('text:Catalog: OpenRouter · OpenAI: GPT B');
+  // An entry of a chat model does not fit a picture's.
+  await app.press('label:Category');
+  await app.press('text:Image');
+  await app.press('label:Save');
+  await app.waitFor('text:Model updated');
+  expect(server.asked('UpdateModel')).toEqual([{ id: 'm1', kind: 'image' }]);
+});
+
+test('adds what the provider lists, with what the catalog says of it', async () => {
+  const server = instance();
+  const app = await openProviders(server);
+  server.state.says.set('ListRemoteModels', () => ({
+    body: {
+      models: [
+        { modelId: 'gpt-a' },
+        { modelId: 'openai/gpt-b' },
+        ...Array.from({ length: 150 }, (_, index) => ({
+          modelId: `own-${index}`,
+        })),
+      ],
+    },
+  }));
+  await app.press('label:Add a model to Router');
+  await app.press('label:Fetch from provider');
+  await app.waitFor('text:The provider lists 152 models.');
+  // The provider has `gpt-a` already.
+  await app.waitFor('text:/The first 100 of 151 that match/');
+  expect(app.shows('text:own-98')).toBe(true);
+  expect(app.shows('text:own-99')).toBe(false);
+  await app.press('text:OpenAI: GPT B');
+  await app.waitFor('text:OpenAI: GPT B added');
+  expect(server.asked('CreateModel')).toEqual([
+    {
+      providerId: 'p1',
+      modelId: 'openai/gpt-b',
+      kind: 'chat',
+      catalogRef: 'openrouter/openai/gpt-b',
+    },
+  ]);
+});
+
+test('takes up what a check of the catalog brought, also when it found nothing newer', async () => {
+  const server = instance();
+  const app = await openProviders(server);
+  await app.waitFor('label:Check now');
+  const reads = () =>
+    ['ListProviders', 'ListCatalogProviders'].map(
+      (method) => server.asked(method).length,
+    );
+  const before = reads();
+  server.state.says.set('RefreshCatalog', () => ({
+    body: {
+      outcome: 'unchanged',
+      status: { modelCount: 1201, generatedAt: '2026-12-02T00:00:00Z' },
+    },
+  }));
+  await app.press('label:Check now');
+  await app.waitUntil(() =>
+    reads().every((count, index) => count > before[index]),
+  );
+});
+
 test('chooses the default model of Apps, which waits for the instance', async () => {
   const server = instance();
   const app = await openProviders(server);
-  await app.waitFor('text:/first model \\(GPT A\\)/');
+  await app.waitFor('text:/first model \\(GPT A · Router\\)/');
   await app.press('label:Chat model');
-  await app.press('text:GPT C >> nth=1');
+  await app.press('text:GPT C · Router');
   await app.waitUntil(() => server.asked('SetAppAiDefaults').length === 1);
   expect(server.asked('SetAppAiDefaults')).toEqual([{ chatModel: 'm3' }]);
 });
