@@ -23,7 +23,7 @@ public enum HostCalls {
         "hatch.native.supports",
     ]
 
-    /// Files, links and the clipboard (`NATIVE_DEVICE_CALLS`): for an App's
+    /// Files, links, the clipboard and sharing (`NATIVE_DEVICE_CALLS`): for an App's
     /// own session, and no widget and no engine without a window.
     public static let deviceNames: [String] = [
         "hatch.files.pick",
@@ -34,10 +34,11 @@ public enum HostCalls {
         "hatch.files.release",
         "hatch.links.open",
         "hatch.clipboard.write",
+        "hatch.share.open",
     ]
 
     /// What `hatch.native.supports` says of them.
-    static let deviceFeatures = ["files", "links", "clipboard"]
+    static let deviceFeatures = ["files", "links", "clipboard", "share"]
 
     /// What a widget engine posts to its host (`NATIVE_WIDGET_HOST_CALLS`
     /// in `src/app-native-config.ts`): granted to widget engines only.

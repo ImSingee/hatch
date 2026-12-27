@@ -132,6 +132,32 @@ final class NativeDeviceTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: outgoing.directory.path))
     }
 
+    func testAnAppSharesWithoutWaitingForTheUser() async throws {
+        let place = try device.beginShare()
+        let file = place.appendingPathComponent("a b.csv")
+        try Data("a,b".utf8).write(to: file)
+        for share in [DeviceShare.file(file), .words(text: "Beds", url: URL(string: "https://example.com/"))] {
+            try await device.share(share)
+            let sheet = try XCTUnwrap(Self.root.presentedViewController as? UIActivityViewController)
+            // An iPad shows it at a place in the App, and none without one.
+            if let popover = sheet.popoverPresentationController { XCTAssertEqual(popover.sourceView, engine) }
+            device.arrival = 0.5
+            do {
+                try await device.share(share)
+                XCTFail("a second share sheet came up")
+            } catch Unpicked.busy {}
+            device.arrival = patience
+            sheet.dismiss(animated: false)
+            try await waitUntil { Self.root.presentedViewController == nil }
+        }
+        try await device.share(.words(text: "a", url: nil))
+        device.endPick()
+        try await waitUntil { Self.root.presentedViewController == nil }
+        // Who got the file may still read it.
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        try FileManager.default.removeItem(at: place)
+    }
+
     func testTheSystemsNamesForWhatAnAppTakes() throws {
         XCTAssertEqual(PickedTypes.types([]), [.data])
         XCTAssertEqual(PickedTypes.types(["image/*", ".csv", "application/pdf"]), [.image, .commaSeparatedText, .pdf])

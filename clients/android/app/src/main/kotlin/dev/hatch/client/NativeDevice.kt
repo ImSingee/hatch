@@ -14,12 +14,14 @@ import android.webkit.MimeTypeMap
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.core.content.FileProvider
 import dev.hatch.app.core.DevicePick
 import dev.hatch.app.core.DeviceRefusal
 import dev.hatch.app.core.HandOff
 import dev.hatch.app.core.HttpCancellation
 import dev.hatch.shell.AcceptedFiles
 import dev.hatch.shell.AppDevice
+import dev.hatch.shell.DeviceShare
 import dev.hatch.shell.DeviceShell
 import dev.hatch.shell.PickedFile
 import dev.hatch.shell.SavedFile
@@ -29,11 +31,12 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import kotlin.concurrent.thread
 
 /**
  * What an App's calls of `device` do on screen: the system's pickers, the
- * browser, the clipboard, and the files it saves ([Downloads]). Its calls
- * come off the main thread, and block.
+ * browser, the clipboard, the share sheet, and the files it saves
+ * ([Downloads]). Its calls come off the main thread, and block.
  */
 class NativeDevice(
     private val context: Context,
@@ -81,6 +84,40 @@ class NativeDevice(
 
     override fun copy(text: String) =
         context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("", text))
+
+    override fun beginShare(): File {
+        val directory = File(shared(context), UUID.randomUUID().toString())
+        if (!directory.mkdirs()) throw IOException("There is no room for it.")
+        // Who gets the file tells nobody when they have read it.
+        main.postDelayed({ thread { directory.deleteRecursively() } }, SHARED_MILLIS)
+        return directory
+    }
+
+    override fun share(share: DeviceShare) {
+        val send = Intent(Intent.ACTION_SEND)
+        when (share) {
+            is DeviceShare.Words -> send.setType("text/plain").putExtra(Intent.EXTRA_TEXT, listOfNotNull(share.text, share.url).joinToString("\n"))
+            is DeviceShare.Content -> {
+                // An address only the app the user picks may read, and the share sheet to show it.
+                val uri = FileProvider.getUriForFile(context.applicationContext, "${context.packageName}.shared", share.file)
+                send
+                    .setType(share.type.ifEmpty { context.applicationContext.contentResolver.getType(uri) ?: "application/octet-stream" })
+                    .putExtra(Intent.EXTRA_STREAM, uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    .clipData = ClipData.newRawUri("", uri)
+            }
+        }
+        var refusal: DeviceRefusal? = null
+        onMain {
+            when {
+                waiting > 0 -> refusal = DeviceRefusal("busy", "A picker is open.")
+                !view.isOnScreen -> refusal = DeviceRefusal("not_in_front", "The App is not on screen.")
+                else -> context.startActivity(Intent.createChooser(send, null))
+            }
+            refusal == null
+        }
+        refusal?.let { throw it }
+    }
 
     override fun save(given: HttpCancellation, fetch: (File, HttpCancellation) -> File?): SavedFile {
         val outcome = CompletableFuture<SavedFile>()
@@ -197,6 +234,12 @@ class NativeDevice(
         private const val MAIN_MILLIS = 5_000L
         private const val RETURN_NANOS = 3_000_000_000L
         private const val MAX_NAME = 1024
+
+        /** How long a file stays for those the user shares it with. */
+        private const val SHARED_MILLIS = 60 * 60 * 1000L
+
+        /** Files users share from Apps, a directory for each; `res/xml/shared_files.xml` names it too. */
+        fun shared(context: Context) = File(context.applicationContext.cacheDir, "shared")
 
         /** Copies of what users picked in Apps. */
         fun copies(context: Context) = File(context.cacheDir, "picked")

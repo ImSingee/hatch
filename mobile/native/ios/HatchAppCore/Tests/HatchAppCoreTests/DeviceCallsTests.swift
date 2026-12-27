@@ -30,7 +30,7 @@ final class DeviceCallsTests: XCTestCase {
         let (with, without) = (bridge(Device()), bridge(nil))
         XCTAssertEqual(with.hostCalls, HostCalls.names + HostCalls.deviceNames)
         XCTAssertEqual(without.hostCalls, HostCalls.names)
-        XCTAssertEqual(with.supports()["device"] as? [String], ["files", "links", "clipboard"])
+        XCTAssertEqual(with.supports()["device"] as? [String], ["files", "links", "clipboard", "share"])
         XCTAssertEqual(without.supports()["device"] as? [String], [])
         let refused = await without.call("hatch.clipboard.write", ["text": "a"])
         XCTAssertEqual(refused["code"] as? String, "unimplemented")
@@ -66,6 +66,35 @@ final class DeviceCallsTests: XCTestCase {
             device.calls, [.pick(DevicePick(photos: true, types: ["image/*", "video/*"], multiple: false))])
     }
 
+    func testWhatAnAppShares() async {
+        let device = Device()
+        let bridge = bridge(device)
+        let link = "https://example.com/a"
+        for arguments: [String: Any] in [
+            ["text": "a", "url": link], ["url": link, "text": NSNull()], ["transfer": "t", "id": "f"],
+            ["transfer": "t", "path": "/a"], ["transfer": "t", "name": "a.txt", "content": "YQ=="],
+        ] { _ = await bridge.call("hatch.share.open", arguments) }
+        XCTAssertEqual(
+            device.calls,
+            [
+                .share(text: "a", url: URL(string: link)), .share(text: nil, url: URL(string: link)),
+                .sharePicked(transfer: "t", id: "f"), .shareFile(transfer: "t", from: .backend("/a"), name: nil),
+                .shareFile(transfer: "t", from: .content(Data("a".utf8)), name: "a.txt"),
+            ])
+        for (arguments, code) in [
+            ([:], "invalid_argument"), (["text": ""], "invalid_argument"), (["id": "f"], "invalid_argument"),
+            (["text": "a", "transfer": "t", "id": "f"], "invalid_argument"),
+            (["transfer": "t", "id": "f", "path": "/a"], "invalid_argument"),
+            (["transfer": "t", "content": ""], "invalid_argument"), (["url": "mailto:a@example.com"], "not_allowed"),
+            (["url": "file:///a"], "not_allowed"),
+            (["text": String(repeating: "a", count: DeviceCall.maxText + 1)], "too_large"),
+        ] as [([String: Any], String)] {
+            let answer = await bridge.call("hatch.share.open", arguments)
+            XCTAssertEqual(answer["code"] as? String, code)
+        }
+        XCTAssertEqual(device.calls.count, 5)
+    }
+
     func testWhatIsTooLargeIsRefused() async {
         let bridge = bridge(Device())
         func code(_ name: String, _ arguments: [String: Any]) async -> String? {
@@ -74,7 +103,7 @@ final class DeviceCallsTests: XCTestCase {
         func content(_ size: Int) -> [String: Any] {
             ["transfer": "t", "name": "a", "content": Data(count: size).base64EncodedString()]
         }
-        let text = String(repeating: "é", count: DeviceCall.maxClipboard)
+        let text = String(repeating: "é", count: DeviceCall.maxText)
         let codes = [
             await code("hatch.files.save", content(DeviceCall.maxContent)),
             await code("hatch.files.save", content(DeviceCall.maxContent + 1)),

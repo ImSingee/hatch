@@ -7,11 +7,17 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// What an App's calls of `device` do on screen: the system's pickers, its
-/// own browser, the clipboard, and the files it saves (`Downloads`).
+/// own browser, the clipboard, the share sheet, and the files it saves
+/// (`Downloads`).
 @MainActor
 final class NativeDevice: NSObject, DeviceShell, DownloadPage {
     /// Copies of what users picked, a directory for each App session.
     static let picked = FileManager.default.temporaryDirectory.appendingPathComponent("Picked", isDirectory: true)
+    /// Files users share from Apps, a directory for each. No backup takes them.
+    static let shared = FileManager.default.temporaryDirectory.appendingPathComponent("Shared", isDirectory: true)
+    /// How long one stays for those who get it, who tell nobody when they
+    /// have read it.
+    private static let sharedFor: UInt64 = 60 * 60 * 1_000_000_000
     /// How long a dialog on its way in or out has to get there. A picker, a
     /// process of its own, takes seconds to go on a busy device.
     var arrival: TimeInterval = 10
@@ -41,7 +47,9 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
     private let downloads: Downloads
     private let refused: @MainActor () -> Void
     private var picking: Picking?
-    /// Set from the call until the picker is up.
+    /// The share sheet the App has up.
+    private weak var sharing: UIViewController?
+    /// Set from the call until the picker or the share sheet is up.
     private var opening = false
     private var ended = false
 
@@ -76,6 +84,55 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
             }
         }
         return end
+    }
+
+    // MARK: - What the user shares
+
+    func beginShare() throws -> URL {
+        let directory = Self.shared.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        Task.detached {
+            try? await Task.sleep(nanoseconds: Self.sharedFor)
+            try? FileManager.default.removeItem(at: directory)
+        }
+        return directory
+    }
+
+    func share(_ share: DeviceShare) async throws {
+        guard picking == nil, !opening else { throw Unpicked.busy }
+        opening = true
+        defer { opening = false }
+        let top = try await free()
+        let items: [Any]
+        switch share {
+        case .words(let text, let url): items = [text, url].compactMap { $0 }
+        case .file(let file): items = [file]
+        }
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        // On a wide screen the sheet hangs on something: here on the middle
+        // of the App, as nobody says which of its buttons was pressed.
+        if let popover = controller.popoverPresentationController, let engine {
+            popover.sourceView = engine
+            popover.sourceRect = CGRect(x: engine.bounds.midX, y: engine.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
+        sharing = controller
+        let shows = await withCheckedContinuation { (answer: CheckedContinuation<Bool, Never>) in
+            var waits: CheckedContinuation<Bool, Never>? = answer
+            let tell = { (shows: Bool) in
+                waits?.resume(returning: shows)
+                waits = nil
+            }
+            top.present(controller, animated: true) { tell(true) }
+            Task {
+                // UIKit drops without a word what it cannot show now.
+                try? await Task.sleep(nanoseconds: UInt64(start * 1e9))
+                tell(controller.presentingViewController != nil)
+            }
+        }
+        guard shows else { throw Unpicked.busy }
+        // The App left meanwhile.
+        if ended { Self.takeAway(controller) }
     }
 
     // MARK: - Files the App saves
@@ -145,6 +202,7 @@ final class NativeDevice: NSObject, DeviceShell, DownloadPage {
 
     func endPick() {
         ended = true
+        if let sharing { Self.takeAway(sharing) }
         guard let picking else { return }
         let controller = picking.controller
         finish(.success([]))

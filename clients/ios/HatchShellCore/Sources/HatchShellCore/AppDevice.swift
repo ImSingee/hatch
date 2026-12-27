@@ -13,7 +13,14 @@ public struct PickedCopy: Sendable {
     }
 }
 
-/// Why no picker came up, or nothing of it came.
+/// What the user is offered to share.
+public enum DeviceShare: Equatable, Sendable {
+    /// A text, a link or both.
+    case words(text: String?, url: URL?)
+    case file(URL)
+}
+
+/// Why no picker or share sheet came up, or nothing of it came.
 public enum Unpicked: Error, Sendable {
     /// Another picker or dialog is up.
     case busy
@@ -33,11 +40,16 @@ public protocol DeviceShell: AnyObject {
     /// Has the user pick, and copies that into `directory`; nothing when
     /// they changed their mind.
     func pick(_ pick: DevicePick, into directory: URL) async throws -> [PickedCopy]
-    /// Takes a picker down whose App went.
+    /// Takes a picker or a share sheet down whose App went.
     func endPick()
     /// Whether something on the device opened it.
     func open(_ url: URL) async -> Bool
     func copy(_ text: String)
+    /// A new directory for a file to share, which stays for a while: who
+    /// gets the file may still read it.
+    func beginShare() throws -> URL
+    /// Shows the share sheet, and does not wait for the user.
+    func share(_ share: DeviceShare) async throws
     /// Shows that a file is on its way; `stop` runs when the user stops it.
     func beginSave(stop: @escaping @MainActor () -> Void) -> (any OutgoingFile)?
     /// Asks the user where `file` goes, once they see the App; whether they
@@ -54,11 +66,12 @@ public protocol DeviceShell: AnyObject {
 }
 
 /// The calls of `device` for one App session
-/// (`docs/app-native-runtime.md`, "Files, links and the clipboard").
+/// (`docs/app-native-runtime.md`, "Files, links, the clipboard and sharing").
 ///
 /// The App sees no more than it needs: an id for a file the user picked,
 /// never its path; no way to name an address outside its own webhook; and
-/// nothing of what is on the clipboard. What an App holds and moves is its
+/// nothing of what is on the clipboard or of what the user does with a share
+/// sheet. What an App holds and moves is its
 /// session's, and goes with it.
 @MainActor
 public final class AppDevice: DeviceCallHandler {
@@ -72,7 +85,7 @@ public final class AppDevice: DeviceCallHandler {
         let size: Int
     }
 
-    /// An upload or a save under way.
+    /// An upload, a save or a file to share under way.
     @MainActor private final class Transfer {
         /// Why it stops, once it does.
         var stopped: Refused?
@@ -160,6 +173,29 @@ public final class AppDevice: DeviceCallHandler {
         case .copy(let text):
             try shown()
             shell.copy(text)
+        case .share(let text, let url):
+            try shown()
+            try await self.share(.words(text: text, url: url))
+        case .sharePicked(let id, let file):
+            let held = try held(file)
+            try shown()
+            return try await transferred(id) { transfer in
+                try await self.share(transfer) { directory in
+                    let (from, copy) = (held.copy.url, directory.appendingPathComponent(held.copy.url.lastPathComponent))
+                    // The session's own copy goes with it.
+                    do {
+                        try await Task.detached { try FileManager.default.copyItem(at: from, to: copy) }.value
+                    } catch { throw Self.gone(from.lastPathComponent) }
+                    return .file(copy)
+                }
+            }
+        case .shareFile(let id, let source, let name):
+            var url: URL?
+            if case .backend(let path) = source { url = try webhook(path) }
+            try shown()
+            return try await transferred(id) { transfer in
+                try await self.share(transfer) { try await self.obtain(source, from: url, name, $0, transfer) }
+            }
         }
         return ["ok": true]
     }
@@ -235,6 +271,64 @@ public final class AppDevice: DeviceCallHandler {
         return content
     }
 
+    // MARK: - Files the user shares
+
+    private func share(_ share: DeviceShare) async throws {
+        do {
+            try await shell.share(share)
+        } catch Unpicked.busy {
+            throw Refused("busy", "A picker, a share sheet or another dialog is open.")
+        } catch Unpicked.failed(let why) {
+            throw Self.failed(why)
+        }
+    }
+
+    /// Has the user share what `obtain` writes into the directory it gets.
+    private func share(_ transfer: Transfer, _ obtain: (URL) async throws -> Obtained) async throws -> [String: Any] {
+        let directory = try shell.beginShare()
+        do {
+            switch try await obtain(directory) {
+            case .answer(let answer):
+                try? FileManager.default.removeItem(at: directory)
+                return answer
+            case .file(let file):
+                if let stopped = transfer.stopped { throw stopped }
+                try shown()
+                try await share(.file(file))
+                return ["ok": true]
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: directory)
+            throw error is Refused ? error : Self.failed("The file could not be shared: \(error.localizedDescription)")
+        }
+    }
+
+    /// What became of a file for the user: it is there, or the backend
+    /// answered something else.
+    private enum Obtained {
+        case file(URL)
+        case answer([String: Any])
+    }
+
+    /// Writes the file of `source`, the backend's at `url`, into `directory`.
+    private func obtain(
+        _ source: DeviceCall.Source, from url: URL?, _ name: String?, _ directory: URL, _ transfer: Transfer
+    ) async throws -> Obtained {
+        let file = directory.appendingPathComponent("file")
+        var named = name
+        if let url {
+            let answer = try await requests.download(request(url, "GET"), to: file, begins: { transfer.task = $0 })
+            guard (200..<300).contains(answer.status) else { return .answer(try judged(answer)) }
+            named = named ?? answer.disposition.flatMap(DownloadFile.suggested)
+                ?? url.absoluteString.prefix { $0 != "?" }.split(separator: "/").last.map(DownloadFile.percentDecoded)
+        } else if case .content(let content) = source {
+            try await Task.detached { try content.write(to: file) }.value
+        }
+        let whole = directory.appendingPathComponent(DownloadFile.name(named ?? ""))
+        if whole != file { try FileManager.default.moveItem(at: file, to: whole) }
+        return .file(whole)
+    }
+
     // MARK: - Transfers
 
     private func transferred(_ id: String, _ work: (Transfer) async throws -> [String: Any]) async throws
@@ -301,27 +395,15 @@ public final class AppDevice: DeviceCallHandler {
             transfer.stop(Refused("cancelled", "The user stopped it."))
         }
         guard let outgoing = shell.beginSave(stop: stop) else { throw Self.failed("Too many files are on their way.") }
-        var file = outgoing.directory.appendingPathComponent("file")
+        let file: URL
         do {
-            var named = name
-            if let url {
-                let answer = try await requests.download(
-                    request(url, "GET"), to: file, begins: { transfer.task = $0 })
-                guard (200..<300).contains(answer.status) else {
-                    let answer = try judged(answer)
-                    shell.endSave(outgoing)
-                    return answer
-                }
-                named = named ?? answer.disposition.flatMap(DownloadFile.suggested)
-                    ?? url.absoluteString.prefix { $0 != "?" }.split(separator: "/").last.map(DownloadFile.percentDecoded)
-            } else if case .content(let content) = source {
-                let place = file
-                try await Task.detached { try content.write(to: place) }.value
+            switch try await obtain(source, from: url, name, outgoing.directory, transfer) {
+            case .answer(let answer):
+                shell.endSave(outgoing)
+                return answer
+            case .file(let whole): file = whole
             }
             if let stopped = transfer.stopped { throw stopped }
-            let whole = outgoing.directory.appendingPathComponent(DownloadFile.name(named ?? ""))
-            if whole != file { try FileManager.default.moveItem(at: file, to: whole) }
-            file = whole
         } catch {
             shell.endSave(outgoing)
             if byUser { return ["ok": true, "result": "cancelled"] }

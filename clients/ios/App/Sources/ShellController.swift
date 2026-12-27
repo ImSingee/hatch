@@ -66,6 +66,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
         // What a run that stopped was downloading goes, and what its Apps held.
         _ = downloads
         try? FileManager.default.removeItem(at: NativeDevice.picked)
+        try? FileManager.default.removeItem(at: NativeDevice.shared)
         host.shell = self
         announcements = makeAnnouncements()
         network.pathUpdateHandler = { [weak self] path in
@@ -552,6 +553,7 @@ final class ShellController: UIViewController, ShellServices, PushOpening {
     /// ended or was replaced.
     func sessionEnding(_ origin: String, token: String? = nil) {
         downloads.stopAll(from: origin)
+        try? FileManager.default.removeItem(at: NativeDevice.shared)
         if let token { closingSessions.insert(token) }
         pushRevisions[origin, default: 0] += 1
         forgetSession(origin)

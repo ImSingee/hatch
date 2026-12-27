@@ -11,6 +11,8 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -79,10 +81,19 @@ class DownloadsTest {
     fun anAppHearsOfASaveThatCouldNotBegin() = onMain {
         executor = Executor { throw RejectedExecutionException() }
         val page = object : Downloads.Page { override val isOnScreen = true }
-        val outcomes = CopyOnWriteArrayList<SavedFile>()
-        downloads.hand(ORIGIN, page, outcomes::add) { _, _ -> null }
-        until { outcomes.isNotEmpty() }
-        assertTrue(outcomes.single() is SavedFile.Failed, "$outcomes")
+        // Often enough, and on a busy device, that some end before `hand` returns.
+        val busy = AtomicBoolean(true)
+        repeat(2 * Runtime.getRuntime().availableProcessors()) { thread { while (busy.get()) Unit } }
+        try {
+            repeat(300) {
+                val outcomes = CopyOnWriteArrayList<SavedFile>()
+                downloads.hand(ORIGIN, page, outcomes::add) { _, _ -> null }
+                until { outcomes.isNotEmpty() }
+                assertTrue(outcomes.single() is SavedFile.Failed, "$outcomes")
+            }
+        } finally {
+            busy.set(false)
+        }
         assertEquals(emptyList<String?>(), failures.toList())
     }
 

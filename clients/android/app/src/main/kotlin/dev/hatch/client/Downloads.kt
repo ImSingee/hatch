@@ -66,12 +66,16 @@ class Downloads(
     class Failure(val name: String?, val status: Int?) : IOException("status $status")
 
     /** [page] started it, if one did; [hidden] while that page has not been on screen since. */
-    private class Item(val origin: String, val page: Page?, val directory: File, var hidden: Boolean) {
+    private class Item(
+        val origin: String,
+        val page: Page?,
+        val directory: File,
+        var hidden: Boolean,
+        /** Hears once what came of it, instead of the user ([hand]). */
+        var outcome: ((SavedFile) -> Unit)?,
+    ) {
         lateinit var file: File
         var job: Job? = null
-
-        /** Hears once what came of it, instead of the user ([hand]). */
-        var outcome: ((SavedFile) -> Unit)? = null
 
         fun ended(with: SavedFile) {
             val hears = outcome
@@ -112,15 +116,25 @@ class Downloads(
      * started it, if one did. False when too many are under way already,
      * which a page's user is told here.
      */
-    fun start(origin: String, page: Page? = null, refused: () -> Unit = {}, fetch: suspend (File) -> File?): Boolean {
+    fun start(origin: String, page: Page? = null, refused: () -> Unit = {}, fetch: suspend (File) -> File?): Boolean =
+        begin(origin, page, null, refused, fetch) != null
+
+    /** The download it began, which may have ended already; null when too many are under way. */
+    private fun begin(
+        origin: String,
+        page: Page?,
+        outcome: ((SavedFile) -> Unit)?,
+        refused: () -> Unit = {},
+        fetch: suspend (File) -> File?,
+    ): Item? {
         val hidden = page?.isOnScreen == false
         if ((running + ready + listOfNotNull(saving)).count { it.page === page } >= MOST) {
             Log.w(TAG, "a download did not start: too many are under way")
             if (page != null && saidFull.add(page)) tell(page, hidden, null, text(R.string.download_too_many))
-            return false
+            return null
         }
         saidFull -= listOfNotNull(page)
-        val item = Item(origin, page, File(directory, UUID.randomUUID().toString()), hidden)
+        val item = Item(origin, page, File(directory, UUID.randomUUID().toString()), hidden, outcome)
         running += item
         item.job =
             // Under way at once: one cancelled before it began would never end.
@@ -157,7 +171,7 @@ class Downloads(
             }
         }
         lookLater()
-        return true
+        return item
     }
 
     /**
@@ -168,11 +182,9 @@ class Downloads(
      * when too many are under way already.
      */
     fun hand(origin: String, page: Page, outcome: (SavedFile) -> Unit, fetch: (File, HttpCancellation) -> File?): (() -> Unit)? {
-        val started =
-            start(origin, page) { directory -> blockingToEnd(executor, LIMIT_MILLIS) { fetch(directory, it) } }
-        if (!started) return null
-        val item = running.last()
-        item.outcome = outcome
+        val item =
+            begin(origin, page, outcome) { directory -> blockingToEnd(executor, LIMIT_MILLIS) { fetch(directory, it) } }
+                ?: return null
         return {
             item.job?.cancel()
             if (item in ready) drop(listOf(item))

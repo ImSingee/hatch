@@ -17,9 +17,9 @@ public struct DevicePick: Equatable, Sendable {
 }
 
 /// A checked call of `device` in `@hatch/app/native`
-/// (`docs/app-native-runtime.md`, "Files, links and the clipboard").
+/// (`docs/app-native-runtime.md`, "Files, links, the clipboard and sharing").
 public enum DeviceCall: Equatable, Sendable {
-    /// What a saved file is made of.
+    /// What a saved or shared file is made of.
     public enum Source: Equatable, Sendable {
         /// A path of the App's webhook.
         case backend(String)
@@ -35,12 +35,17 @@ public enum DeviceCall: Equatable, Sendable {
     case release(ids: [String])
     case open(URL)
     case copy(String)
+    /// A text, a link or both.
+    case share(text: String?, url: URL?)
+    /// A file the user picked.
+    case sharePicked(transfer: String, id: String)
+    case shareFile(transfer: String, from: Source, name: String?)
 
     /// The most a file the App reads or makes itself may hold.
     public static let maxContent = 8 * 1024 * 1024
     static let maxTypes = 20
     /// In UTF-16 units.
-    static let maxClipboard = 262_144
+    static let maxText = 262_144
     static let maxId = 64
     static let maxName = 1024
     static let maxLink = 8192
@@ -75,6 +80,25 @@ public enum DeviceCall: Equatable, Sendable {
             guard (1...maxId).contains(id.utf8.count) else { throw invalid(shape) }
             return id
         }
+        // A file of the backend or of the App's making, and its name.
+        func outgoing(_ shape: String) throws -> (Source, String?) {
+            let file = given("name") == nil ? nil : try text("name", shape)
+            if let file, !(1...maxName).contains(file.utf8.count) { throw invalid(shape) }
+            if given("type") != nil { _ = try text("type", shape) }
+            if given("path") != nil {
+                guard given("content") == nil else { throw invalid(shape) }
+                return (.backend(try text("path", shape)), file)
+            }
+            let content = try text("content", shape)
+            guard file != nil else { throw invalid(shape) }
+            let tooLarge = Refusal("too_large", "An App hands over at most 8 MiB.")
+            // Base64 has four signs for three bytes; what is far too long is
+            // not decoded at all.
+            guard content.utf8.count / 4 * 3 <= maxContent + 2 else { throw tooLarge }
+            guard let bytes = Data(base64Encoded: content) else { throw invalid("content as base64") }
+            guard bytes.count <= maxContent else { throw tooLarge }
+            return (.content(bytes), file)
+        }
         switch name {
         case "hatch.files.pick":
             let shape = "{ source, types?, videos?, multiple? }, at most 20 types such as text/csv, image/* or .csv"
@@ -104,23 +128,9 @@ public enum DeviceCall: Equatable, Sendable {
                 transfer: try transfer(shape), id: try text("id", shape), path: try text("path", shape), method: method)
         case "hatch.files.save":
             let shape = "{ transfer, path, name? } or { transfer, name, type?, content }"
-            let file = given("name") == nil ? nil : try text("name", shape)
-            if let file, !(1...maxName).contains(file.utf8.count) { throw invalid(shape) }
-            if given("type") != nil { _ = try text("type", shape) }
             let id = try transfer(shape)
-            if given("path") != nil {
-                guard given("content") == nil else { throw invalid(shape) }
-                return .save(transfer: id, from: .backend(try text("path", shape)), name: file)
-            }
-            let content = try text("content", shape)
-            guard file != nil else { throw invalid(shape) }
-            let tooLarge = Refusal("too_large", "An App hands over at most 8 MiB.")
-            // Base64 has four signs for three bytes; what is far too long is
-            // not decoded at all.
-            guard content.utf8.count / 4 * 3 <= maxContent + 2 else { throw tooLarge }
-            guard let bytes = Data(base64Encoded: content) else { throw invalid("content as base64") }
-            guard bytes.count <= maxContent else { throw tooLarge }
-            return .save(transfer: id, from: .content(bytes), name: file)
+            let (source, file) = try outgoing(shape)
+            return .save(transfer: id, from: source, name: file)
         case "hatch.files.cancel": return .cancel(transfer: try transfer("{ transfer }"))
         case "hatch.files.release":
             guard let ids = given("ids") as? [Any] else { throw invalid("{ ids }") }
@@ -132,10 +142,34 @@ public enum DeviceCall: Equatable, Sendable {
             return .open(url)
         case "hatch.clipboard.write":
             let text = try text("text", "{ text }")
-            guard text.utf16.count <= maxClipboard else {
-                throw Refusal("too_large", "At most \(maxClipboard) characters go on the clipboard.")
+            guard text.utf16.count <= maxText else {
+                throw Refusal("too_large", "At most \(maxText) characters go on the clipboard.")
             }
             return .copy(text)
+        case "hatch.share.open":
+            let shape = "{ text?, url? }, { transfer, id }, { transfer, path, name? } or "
+                + "{ transfer, name, type?, content }"
+            let isWords = given("text") != nil || given("url") != nil
+            let isPicked = given("id") != nil
+            let isFile = given("path") != nil || given("content") != nil
+            guard [isWords, isPicked, isFile].filter({ $0 }).count == 1 else { throw invalid(shape) }
+            if isPicked { return .sharePicked(transfer: try transfer(shape), id: try text("id", shape)) }
+            if isFile {
+                let id = try transfer(shape)
+                let (source, file) = try outgoing(shape)
+                return .shareFile(transfer: id, from: source, name: file)
+            }
+            let words = given("text") == nil ? nil : try text("text", shape)
+            let address = given("url") == nil ? nil : try text("url", shape)
+            guard words != "" else { throw invalid(shape) }
+            guard (words ?? "").utf16.count <= maxText else {
+                throw Refusal("too_large", "At most \(maxText) characters are shared.")
+            }
+            let url = address.flatMap(link)
+            guard address == nil || ["http", "https"].contains(url?.scheme?.lowercased()) else {
+                throw Refusal("not_allowed", "An App shares http(s) links only.")
+            }
+            return .share(text: words, url: url)
         default: throw Refusal("unimplemented", "\(name) is not a host function.")
         }
     }

@@ -37,7 +37,7 @@ object HostCalls {
     val widgetNames: List<String> = listOf("hatch.widget.refreshable", "hatch.widget.refreshed")
 
     /**
-     * Files, links and the clipboard (`NATIVE_DEVICE_CALLS`): for an App's
+     * Files, links, the clipboard and sharing (`NATIVE_DEVICE_CALLS`): for an App's
      * own session, and no widget and no engine without a window.
      */
     val deviceNames: List<String> = listOf(
@@ -49,10 +49,11 @@ object HostCalls {
         "hatch.files.release",
         "hatch.links.open",
         "hatch.clipboard.write",
+        "hatch.share.open",
     )
 
     /** What `hatch.native.supports` says of them. */
-    internal val deviceFeatures = listOf("files", "links", "clipboard")
+    internal val deviceFeatures = listOf("files", "links", "clipboard", "share")
 
     /**
      * What NSH itself guards that a capability brings

@@ -46,6 +46,15 @@ sealed interface SavedFile {
     data class Failed(val why: String) : SavedFile
 }
 
+/** What the user is offered to share. */
+sealed interface DeviceShare {
+    /** A text, a link or both. */
+    data class Words(val text: String?, val url: String?) : DeviceShare
+
+    /** [type] is its media type, empty when nobody knows. */
+    data class Content(val file: File, val type: String) : DeviceShare
+}
+
 /** What [AppDevice] has the app do on screen. Called off the main thread; the calls that wait for the user block. */
 interface DeviceShell {
     /** Whether the user sees the App now. */
@@ -58,6 +67,12 @@ interface DeviceShell {
     fun open(url: String): Boolean
 
     fun copy(text: String)
+
+    /** A new directory for a file to share, which stays for a while: who gets the file may still read it. */
+    fun beginShare(): File
+
+    /** Shows the share sheet, and does not wait for the user; throws a [DeviceRefusal] when it cannot. */
+    fun share(share: DeviceShare)
 
     /**
      * Runs [fetch], showing that a file is on its way, and asks the user where
@@ -74,16 +89,16 @@ interface DeviceShell {
 
 /**
  * The calls of `device` for one App session
- * (`docs/app-native-runtime.md`, "Files, links and the clipboard").
+ * (`docs/app-native-runtime.md`, "Files, links, the clipboard and sharing").
  *
  * The App sees no more than it needs: an id for a file the user picked, never
  * its address; no way to name an address outside its own webhook; and nothing
- * of what is on the clipboard. What an App holds and moves is its session's,
- * and goes with it.
+ * of what is on the clipboard or of what the user does with a share sheet.
+ * What an App holds and moves is its session's, and goes with it.
  */
 class AppDevice(private val origin: String, private val appId: String, private val token: String, private val shell: DeviceShell) :
     DeviceCallHandler {
-    /** An upload or a save under way. */
+    /** An upload, a save or a file to share under way. */
     private class Transfer {
         val cancellation = HttpCancellation()
 
@@ -140,9 +155,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
             is DeviceCall.SaveContent -> {
                 shown()
                 return transferred(call.transfer) { transfer ->
-                    save(transfer) { directory, _ ->
-                        Fetched(File(directory, DownloadFile.name(call.name)).apply { writeBytes(call.content) })
-                    }
+                    save(transfer) { directory, _ -> made(call.content, call.name, directory) }
                 }
             }
             is DeviceCall.Cancel ->
@@ -155,6 +168,36 @@ class AppDevice(private val origin: String, private val appId: String, private v
             is DeviceCall.Copy -> {
                 shown()
                 shell.copy(call.text)
+            }
+            is DeviceCall.Share -> {
+                shown()
+                shell.share(DeviceShare.Words(call.text, call.url))
+            }
+            is DeviceCall.SharePicked -> {
+                val file = held(call.id)
+                shown()
+                return transferred(call.transfer) { transfer ->
+                    share(transfer, file.type) { directory ->
+                        val copy = File(directory, DownloadFile.name(file.name))
+                        try {
+                            file.open().use { from -> copy.outputStream().use { to -> from.copyInto(to, transfer.cancellation) } }
+                        } catch (_: Exception) {
+                            throw gone(file)
+                        }
+                        Fetched(copy)
+                    }
+                }
+            }
+            is DeviceCall.ShareFrom -> {
+                val url = webhook(call.path)
+                shown()
+                return transferred(call.transfer) { transfer ->
+                    share(transfer) { directory -> fetch(url, call.name, directory, transfer.cancellation) }
+                }
+            }
+            is DeviceCall.ShareContent -> {
+                shown()
+                return transferred(call.transfer) { transfer -> share(transfer) { directory -> made(call.content, call.name, directory) } }
             }
         }
         return mapOf("ok" to true)
@@ -203,6 +246,37 @@ class AppDevice(private val origin: String, private val appId: String, private v
             }
         // It may have grown since.
         return Base64.getEncoder().encodeToString(content ?: throw tooLarge)
+    }
+
+    // Files the user shares
+
+    /** Has the user share what [obtain] writes into the directory it gets. */
+    private fun share(transfer: Transfer, type: String = "", obtain: (File) -> Fetched): Map<String, Any?> {
+        val directory = shell.beginShare()
+        var shows = false
+        try {
+            val fetched = obtain(directory)
+            val file = fetched.file ?: return fetched.answer.orEmpty()
+            transfer.stopped?.let { throw it }
+            shown()
+            shell.share(DeviceShare.Content(file, type))
+            shows = true
+            return mapOf("ok" to true)
+        } catch (error: IOException) {
+            throw DeviceRefusal("failed", "The file could not be shared: ${error.message}")
+        } finally {
+            if (!shows) directory.deleteRecursively()
+        }
+    }
+
+    private fun InputStream.copyInto(to: java.io.OutputStream, cancellation: HttpCancellation) {
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            if (cancellation.isCancelled) throw IOException("Given up.")
+            val count = read(buffer)
+            if (count < 0) return
+            to.write(buffer, 0, count)
+        }
     }
 
     // Transfers
@@ -276,7 +350,7 @@ class AppDevice(private val origin: String, private val appId: String, private v
         }
     }
 
-    /** What a save's fetch came to: a file, or what the backend answered instead. */
+    /** What came of a file for the user: it is there, or what the backend answered instead. */
     private class Fetched(val file: File?, val answer: Map<String, Any?>? = null)
 
     private fun save(transfer: Transfer, fetch: (File, HttpCancellation) -> Fetched): Map<String, Any?> {
@@ -299,6 +373,9 @@ class AppDevice(private val origin: String, private val appId: String, private v
         if (saved is SavedFile.Failed) throw DeviceRefusal("failed", saved.why)
         return answer ?: mapOf("ok" to true, "result" to "cancelled")
     }
+
+    private fun made(content: ByteArray, name: String, directory: File) =
+        Fetched(File(directory, DownloadFile.name(name)).apply { writeBytes(content) })
 
     private fun fetch(url: String, named: String?, directory: File, by: HttpCancellation): Fetched =
         ask(url, "GET", by) { connection ->

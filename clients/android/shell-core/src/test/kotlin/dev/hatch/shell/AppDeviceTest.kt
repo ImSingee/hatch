@@ -4,6 +4,7 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import dev.hatch.app.core.DeviceCall
 import dev.hatch.app.core.DevicePick
+import dev.hatch.app.core.DeviceRefusal
 import dev.hatch.app.core.HostEvents
 import dev.hatch.app.core.HttpCancellation
 import java.io.File
@@ -57,6 +58,22 @@ class AppDeviceTest {
 
         override fun copy(text: String) {
             asked += text
+        }
+
+        /** What was shared: words, or a file's name and content. */
+        val shared = mutableListOf<String>()
+        val toShare = mutableListOf<File>()
+        var unshared: DeviceRefusal? = null
+
+        override fun beginShare() = File(directory, "share-${toShare.size}").apply { mkdirs() }.also { toShare += it }
+
+        override fun share(share: DeviceShare) {
+            unshared?.let { throw it }
+            shared +=
+                when (share) {
+                    is DeviceShare.Words -> "${share.text} ${share.url}"
+                    is DeviceShare.Content -> "${share.file.name} ${share.type}: ${share.file.readText()}"
+                }
         }
 
         override fun save(given: HttpCancellation, fetch: (File, HttpCancellation) -> File?): SavedFile {
@@ -269,6 +286,44 @@ class AppDeviceTest {
     }
 
     @Test
+    fun anAppSharesWordsAndFiles() {
+        val link = "https://example.com/"
+        answers(200, "a,b")
+        val gone = Picked("gone", "1".toByteArray())
+        val calls =
+            listOf(
+                DeviceCall.Share("Beds", link),
+                DeviceCall.SharePicked("t", hold("a b.csv", "1".toByteArray())),
+                DeviceCall.ShareContent("t", "own".toByteArray(), "../own.txt"),
+                DeviceCall.ShareFrom("t", "/x/%E8%8F%9C.csv?a=/c", null),
+            )
+        for (call in calls) assertEquals(mapOf<String, Any?>("ok" to true), device.call(call))
+        assertEquals(listOf("Beds $link", "a b.csv text/csv: 1", "own.txt : own", "菜.csv : a,b"), shell.shared)
+        assertEquals(listOf("Bearer sample"), requests.map { it.headers["authorization"] })
+        // Who gets a file may read it after the App ended.
+        assertTrue(shell.toShare.size == 3 && shell.toShare.all { it.exists() })
+
+        val id = pick(gone).files().single()["id"] as String
+        gone.release()
+        assertEquals("file_gone", device.call(DeviceCall.SharePicked("t", id))["code"])
+        answers(404, "No")
+        val refused = device.call(DeviceCall.ShareFrom("t", "/none", null))
+        assertEquals(listOf(404, "No"), listOf(refused["status"], refused["body"]))
+        answers(200, "a")
+        shell.unshared = DeviceRefusal("busy", "")
+        for (call in calls) assertEquals("busy", device.call(call)["code"])
+        shell.unshared = null
+        // The user went away while the file came.
+        answer = {
+            shell.isOnScreen = false
+            it.sendResponseHeaders(200, -1)
+        }
+        assertEquals("not_in_front", device.call(calls.last())["code"])
+        assertEquals(4, shell.shared.size)
+        assertTrue(shell.toShare.drop(3).none { it.exists() })
+    }
+
+    @Test
     fun aSaveTheUserOrTheAppStops() {
         val held = java.util.concurrent.CountDownLatch(1)
         answer = { it.sendResponseHeaders(200, 100).also { held.await(20, TimeUnit.SECONDS) } }
@@ -295,6 +350,9 @@ class AppDeviceTest {
                 DeviceCall.Open("https://example.com/"),
                 DeviceCall.Copy("a"),
                 DeviceCall.SaveContent("s", ByteArray(0), "a"),
+                DeviceCall.Share("a", null),
+                DeviceCall.SharePicked("s", id),
+                DeviceCall.ShareContent("s", ByteArray(0), "a"),
             )
         shell.isOnScreen = false
         for (call in calls) assertEquals("not_in_front", device.call(call)["code"])

@@ -28,7 +28,7 @@ fun interface DeviceCallHandler {
 
 /**
  * A checked call of `device` in `@hatch/app/native`
- * (`docs/app-native-runtime.md`, "Files, links and the clipboard").
+ * (`docs/app-native-runtime.md`, "Files, links, the clipboard and sharing").
  */
 sealed interface DeviceCall {
     data class Pick(val pick: DevicePick) : DeviceCall
@@ -51,13 +51,25 @@ sealed interface DeviceCall {
 
     data class Copy(val text: String) : DeviceCall
 
+    /** A text, a link or both. */
+    data class Share(val text: String?, val url: String?) : DeviceCall
+
+    /** A file the user picked. */
+    data class SharePicked(val transfer: String, val id: String) : DeviceCall
+
+    /** A file of the App's webhook at [path]. */
+    data class ShareFrom(val transfer: String, val path: String, val name: String?) : DeviceCall
+
+    /** What the App made. */
+    class ShareContent(val transfer: String, val content: ByteArray, val name: String) : DeviceCall
+
     companion object {
         /** The most a file the App reads or makes itself may hold. */
         const val MAX_CONTENT = 8 * 1024 * 1024
         internal const val MAX_TYPES = 20
 
         /** In UTF-16 units. */
-        internal const val MAX_CLIPBOARD = 262_144
+        const val MAX_TEXT = 262_144
         internal const val MAX_ID = 64
         private const val MAX_NAME = 1024
         internal const val MAX_LINK = 8192
@@ -73,6 +85,28 @@ sealed interface DeviceCall {
             fun flag(key: String, shape: String): Boolean = given(key)?.let { it as? Boolean ?: throw invalid(shape) } ?: false
             fun transfer(shape: String): String =
                 text("transfer", shape).also { if (it.toByteArray().size !in 1..MAX_ID) throw invalid(shape) }
+            // A file of the backend, or of the App's making.
+            fun outgoing(shape: String, backend: (String, String?) -> DeviceCall, made: (ByteArray, String) -> DeviceCall): DeviceCall {
+                val file = if (given("name") == null) null else text("name", shape)
+                if (file != null && file.toByteArray().size !in 1..MAX_NAME) throw invalid(shape)
+                if (given("type") != null) text("type", shape)
+                if (given("path") != null) {
+                    if (given("content") != null) throw invalid(shape)
+                    return backend(text("path", shape), file)
+                }
+                val content = text("content", shape)
+                val tooLarge = DeviceRefusal("too_large", "An App hands over at most 8 MiB.")
+                // Base64 has four signs for three bytes; what is far too long is not decoded at all.
+                if (content.length / 4 * 3 > MAX_CONTENT + 2) throw tooLarge
+                val bytes =
+                    try {
+                        Base64.getDecoder().decode(content)
+                    } catch (_: IllegalArgumentException) {
+                        throw invalid("content as base64")
+                    }
+                if (bytes.size > MAX_CONTENT) throw tooLarge
+                return made(bytes, file ?: throw invalid(shape))
+            }
             return when (name) {
                 "hatch.files.pick" -> {
                     val shape = "{ source, types?, videos?, multiple? }, at most $MAX_TYPES types such as text/csv, image/* or .csv"
@@ -100,27 +134,8 @@ sealed interface DeviceCall {
                 }
                 "hatch.files.save" -> {
                     val shape = "{ transfer, path, name? } or { transfer, name, type?, content }"
-                    val file = if (given("name") == null) null else text("name", shape)
-                    if (file != null && file.toByteArray().size !in 1..MAX_NAME) throw invalid(shape)
-                    if (given("type") != null) text("type", shape)
                     val id = transfer(shape)
-                    if (given("path") != null) {
-                        if (given("content") != null) throw invalid(shape)
-                        SaveFrom(id, text("path", shape), file)
-                    } else {
-                        val content = text("content", shape)
-                        val tooLarge = DeviceRefusal("too_large", "An App hands over at most 8 MiB.")
-                        // Base64 has four signs for three bytes; what is far too long is not decoded at all.
-                        if (content.length / 4 * 3 > MAX_CONTENT + 2) throw tooLarge
-                        val bytes =
-                            try {
-                                Base64.getDecoder().decode(content)
-                            } catch (_: IllegalArgumentException) {
-                                throw invalid("content as base64")
-                            }
-                        if (bytes.size > MAX_CONTENT) throw tooLarge
-                        SaveContent(id, bytes, file ?: throw invalid(shape))
-                    }
+                    outgoing(shape, { path, file -> SaveFrom(id, path, file) }, { content, file -> SaveContent(id, content, file) })
                 }
                 "hatch.files.cancel" -> Cancel(transfer("{ transfer }"))
                 "hatch.files.release" ->
@@ -132,10 +147,30 @@ sealed interface DeviceCall {
                 }
                 "hatch.clipboard.write" -> {
                     val text = text("text", "{ text }")
-                    if (text.length > MAX_CLIPBOARD) {
-                        throw DeviceRefusal("too_large", "At most $MAX_CLIPBOARD characters go on the clipboard.")
+                    if (text.length > MAX_TEXT) {
+                        throw DeviceRefusal("too_large", "At most $MAX_TEXT characters go on the clipboard.")
                     }
                     Copy(text)
+                }
+                "hatch.share.open" -> {
+                    val shape = "{ text?, url? }, { transfer, id }, { transfer, path, name? } or { transfer, name, type?, content }"
+                    val isWords = given("text") != null || given("url") != null
+                    val isPicked = given("id") != null
+                    val isFile = given("path") != null || given("content") != null
+                    if (listOf(isWords, isPicked, isFile).count { it } != 1) throw invalid(shape)
+                    if (isPicked) return SharePicked(transfer(shape), text("id", shape))
+                    if (isFile) {
+                        val id = transfer(shape)
+                        return outgoing(shape, { path, file -> ShareFrom(id, path, file) }, { content, file -> ShareContent(id, content, file) })
+                    }
+                    val words = if (given("text") == null) null else text("text", shape)
+                    val url = if (given("url") == null) null else text("url", shape)
+                    if (words == "") throw invalid(shape)
+                    if (words.orEmpty().length > MAX_TEXT) throw DeviceRefusal("too_large", "At most $MAX_TEXT characters are shared.")
+                    if (url != null && !(isLink(url) && url.startsWith("http", ignoreCase = true))) {
+                        throw DeviceRefusal("not_allowed", "An App shares http(s) links only.")
+                    }
+                    Share(words, url)
                 }
                 else -> throw DeviceRefusal("unimplemented", "$name is not a host function.")
             }

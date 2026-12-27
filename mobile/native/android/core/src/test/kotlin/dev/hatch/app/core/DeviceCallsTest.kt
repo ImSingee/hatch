@@ -29,7 +29,7 @@ class DeviceCallsTest {
             assertTrue(host(less).none { it in HostCalls.deviceNames })
         }
         assertEquals(HostCalls.names + HostCalls.deviceNames, bridge.hostCalls)
-        assertEquals(listOf("files", "links", "clipboard"), bridge.call("hatch.native.supports", null)["device"])
+        assertEquals(listOf("files", "links", "clipboard", "share"), bridge.call("hatch.native.supports", null)["device"])
         val without = bridge(null)
         assertEquals(HostCalls.names, without.hostCalls)
         assertEquals(emptyList<String>(), without.call("hatch.native.supports", null)["device"])
@@ -66,9 +66,40 @@ class DeviceCallsTest {
     }
 
     @Test
+    fun whatAnAppShares() {
+        fun share(vararg arguments: Pair<String, Any?>) = bridge.call("hatch.share.open", mapOf(*arguments))
+        val link = "https://example.com/a"
+        share("text" to "a", "url" to link)
+        share("text" to null, "url" to link)
+        share("transfer" to "t", "id" to "f")
+        share("transfer" to "t", "path" to "/a")
+        assertEquals(
+            listOf(DeviceCall.Share("a", link), DeviceCall.Share(null, link), DeviceCall.SharePicked("t", "f"), DeviceCall.ShareFrom("t", "/a", null)),
+            calls.toList(),
+        )
+        share("transfer" to "t", "name" to "a.txt", "content" to "YQ==")
+        val made = calls.last() as DeviceCall.ShareContent
+        assertEquals("a.txt" to "a", made.name to String(made.content))
+        val refused =
+            listOf(
+                share() to "invalid_argument",
+                share("text" to "") to "invalid_argument",
+                share("id" to "f") to "invalid_argument",
+                share("text" to "a", "transfer" to "t", "id" to "f") to "invalid_argument",
+                share("transfer" to "t", "id" to "f", "path" to "/a") to "invalid_argument",
+                share("transfer" to "t", "content" to "") to "invalid_argument",
+                share("url" to "mailto:a@example.com") to "not_allowed",
+                share("url" to "file:///a") to "not_allowed",
+                share("text" to "a".repeat(DeviceCall.MAX_TEXT + 1)) to "too_large",
+            )
+        for ((answer, code) in refused) assertEquals(code, answer["code"])
+        assertEquals(5, calls.size)
+    }
+
+    @Test
     fun whatIsTooLargeIsRefused() {
         fun content(size: Int) = mapOf("transfer" to "t", "name" to "a", "content" to Base64.getEncoder().encodeToString(ByteArray(size)))
-        val text = "é".repeat(DeviceCall.MAX_CLIPBOARD)
+        val text = "é".repeat(DeviceCall.MAX_TEXT)
         assertEquals(true, bridge.call("hatch.files.save", content(DeviceCall.MAX_CONTENT))["ok"])
         assertEquals("too_large", bridge.call("hatch.files.save", content(DeviceCall.MAX_CONTENT + 1))["code"])
         assertEquals(true, bridge.call("hatch.clipboard.write", mapOf("text" to text))["ok"])

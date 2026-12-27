@@ -131,7 +131,7 @@ class NativeAppRunner(
 
     private val bridge: HostBridge
 
-    /** Files, links and the clipboard; a Desk widget has none. */
+    /** Files, links, the clipboard and sharing; a Desk widget has none. */
     private val screen =
         if (widget != null) null
         else

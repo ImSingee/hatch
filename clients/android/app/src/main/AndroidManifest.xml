@@ -64,6 +64,17 @@
             android:label="@string/notices_title"
             android:theme="@style/Theme.Hatch.Notices" />
 
+        <!-- What a user shares from an App: only the app they pick may read it. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.shared"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
+
         <!-- The Apps' home-screen widgets (docs/glance.md, "Android"). -->
         <receiver
             android:name=".HatchWidgetReceiver"

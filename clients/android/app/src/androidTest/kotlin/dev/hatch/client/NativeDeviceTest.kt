@@ -8,10 +8,12 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ProviderInfo
 import android.database.MatrixCursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.os.Process
 import android.view.View
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -20,6 +22,7 @@ import dev.hatch.app.core.DevicePick
 import dev.hatch.app.core.DeviceRefusal
 import dev.hatch.app.core.HttpCancellation
 import dev.hatch.shell.AppDevice
+import dev.hatch.shell.DeviceShare
 import dev.hatch.shell.PickedFile
 import dev.hatch.shell.SavedFile
 import java.io.File
@@ -47,7 +50,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class NativeDeviceTest {
     /** Another app's files: `/a.csv` with its size, `/made` one made as it is read, and none else. */
-    private class Files(private val directory: File) : ContentProvider() {
+    private inner class Files(private val directory: File) : ContentProvider() {
         fun context(base: Context): Context {
             attachInfo(base, ProviderInfo().apply { authority = "dev.hatch.test.files" })
             val resolver = ContentResolver.wrap(this)
@@ -55,6 +58,10 @@ class NativeDeviceTest {
                 override fun getContentResolver() = resolver
 
                 override fun getCacheDir() = directory
+
+                override fun startActivity(intent: Intent) {
+                    started += intent
+                }
             }
         }
 
@@ -81,6 +88,8 @@ class NativeDeviceTest {
         override fun delete(uri: Uri, selection: String?, arguments: Array<String>?) = 0
     }
 
+    /** The screens of other apps the App opened. */
+    private val started = CopyOnWriteArrayList<Intent>()
     private val app = InstrumentationRegistry.getInstrumentation().targetContext
     private val directory = File(app.cacheDir, "device-test-${UUID.randomUUID()}").apply { mkdirs() }
     private val context = Files(directory).context(app)
@@ -214,6 +223,42 @@ class NativeDeviceTest {
         assertEquals(3, offered.size)
         assertEquals(emptyList(), told)
     }
+
+    @Test
+    fun aSharedFileIsForTheAppTheUserPicksOnly() {
+        fun sent(share: DeviceShare): Intent {
+            device.share(share)
+            val chooser = started.removeAt(0)
+            assertEquals(Intent.ACTION_CHOOSER, chooser.action)
+            return chooser.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
+        }
+        val words = sent(DeviceShare.Words("Beds", "https://example.com/"))
+        assertEquals(listOf("text/plain", "Beds\nhttps://example.com/"), listOf(words.type, words.getStringExtra(Intent.EXTRA_TEXT)))
+
+        val file = File(device.beginShare(), "a b.csv").apply { writeText("a,b") }
+        val send = sent(DeviceShare.Content(file, ""))
+        assertTrue(send.type!!.startsWith("text/"), send.type)
+        assertEquals("image/png", sent(DeviceShare.Content(file, "image/png")).type)
+        assertTrue(send.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION != 0)
+        assertEquals(0, send.flags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        val uri = send.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)!!
+        assertEquals("a,b", app.contentResolver.openInputStream(uri)!!.use { String(it.readBytes()) })
+        assertFalse(directory.path in uri.toString() || app.cacheDir.path in uri.toString(), uri.toString())
+        // Nobody else, such as `adb shell`, and nothing else of the app's.
+        assertEquals(PackageManager.PERMISSION_DENIED, app.checkUriPermission(uri, -1, Process.SHELL_UID, Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        assertFalse(app.packageManager.resolveContentProvider(uri.authority!!, 0)!!.exported)
+        val other = File(app.cacheDir, "other").apply { writeText("x") }
+        assertFailsWith<IllegalArgumentException> { device.share(DeviceShare.Content(other, "")) }
+        other.delete()
+
+        pickInBackground()
+        assertEquals("busy", assertFailsWith<DeviceRefusal> { device.share(DeviceShare.Words("a", null)) }.code)
+        answer()
+        assertEquals(0, started.size)
+        file.parentFile!!.deleteRecursively()
+    }
+
+    private fun pickInBackground() = pick(DevicePick(false, emptyList(), false))
 
     @Test
     fun theLongestTextFitsOnTheClipboard() {

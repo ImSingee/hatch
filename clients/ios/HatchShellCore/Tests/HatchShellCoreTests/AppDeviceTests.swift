@@ -42,6 +42,22 @@ final class AppDeviceTests: XCTestCase {
             return url.scheme != "tel"
         }
         func copy(_ text: String) { asked.append(text) }
+        /// What was shared: words, or a file's name and content.
+        var shared: [String] = []
+        var unshared: Unpicked?
+        var toShare: [URL] = []
+        func beginShare() throws -> URL {
+            toShare.append(staging.appendingPathComponent(UUID().uuidString))
+            try FileManager.default.createDirectory(at: toShare.last!, withIntermediateDirectories: true)
+            return toShare.last!
+        }
+        func share(_ share: DeviceShare) async throws {
+            if let unshared { throw unshared }
+            switch share {
+            case .words(let text, let url): shared.append("\(text ?? "-") \(url?.absoluteString ?? "-")")
+            case .file(let file): shared.append("\(file.lastPathComponent): \(try String(contentsOf: file, encoding: .utf8))")
+            }
+        }
         func beginSave(stop: @escaping @MainActor () -> Void) -> (any OutgoingFile)? {
             self.stop = stop
             let outgoing = Outgoing(staging.appendingPathComponent(UUID().uuidString))
@@ -251,6 +267,48 @@ final class AppDeviceTests: XCTestCase {
         XCTAssertEqual(declined["result"] as? String, "cancelled")
     }
 
+    func testAnAppSharesWordsAndFiles() async throws {
+        server.answer = { request in
+            let refused = request.path.hasSuffix("/none")
+            return .init(status: refused ? 404 : 200, body: Data((refused ? "No" : "a,b").utf8))
+        }
+        let id = try await hold("a b.csv", Data("1".utf8))
+        let calls: [DeviceCall] = [
+            .share(text: "Beds", url: URL(string: "https://example.com/")), .sharePicked(transfer: "t", id: id),
+            .shareFile(transfer: "t", from: .content(Data("own".utf8)), name: "../own.txt"),
+            .shareFile(transfer: "t", from: .backend("/x/%E8%8F%9C.csv?a=/c"), name: nil),
+        ]
+        for call in calls {
+            let answer = await device.call(call)
+            XCTAssertEqual(answer as? [String: Bool], ["ok": true])
+        }
+        XCTAssertEqual(shell.shared, ["Beds https://example.com/", "a b.csv: 1", "own.txt: own", "菜.csv: a,b"])
+        XCTAssertEqual(server.requests.map(\.token), ["Bearer sample"])
+        // Who gets a file may read it after the App ended.
+        XCTAssertEqual(shell.toShare.count, 3)
+        XCTAssertTrue(shell.toShare.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
+
+        let refused = await device.call(.shareFile(transfer: "t", from: .backend("/none"), name: nil))
+        XCTAssertEqual(refused["status"] as? Int, 404)
+        XCTAssertEqual(refused["body"] as? String, "No")
+        shell.unshared = .busy
+        for call in calls {
+            let answer = await device.call(call)
+            XCTAssertEqual(code(answer), "busy")
+        }
+        shell.unshared = nil
+        // The user went away while the file came.
+        server.answer = { [shell] _ in
+            DispatchQueue.main.sync { MainActor.assumeIsolated { shell!.isOnScreen = false } }
+            return .init(body: Data("a".utf8))
+        }
+        let late = await device.call(calls[3])
+        XCTAssertEqual(code(late), "not_in_front")
+        XCTAssertEqual(shell.shared.count, 4)
+        XCTAssertFalse(shell.toShare[3...].contains { FileManager.default.fileExists(atPath: $0.path) })
+        XCTAssertEqual(shell.running, 0)
+    }
+
     func testTheUserStopsASave() async throws {
         server.answer = { _ in .init(body: Data(count: 100_000), pace: 1000) }
         let saves = Task { await save("/slow") }
@@ -266,7 +324,8 @@ final class AppDeviceTests: XCTestCase {
         let url = URL(string: "https://example.com/")!
         let calls: [DeviceCall] = [
             .pick(DevicePick(photos: true, types: [], multiple: false)), .open(url), .copy("a"),
-            .save(transfer: "s", from: .content(Data()), name: "a"),
+            .save(transfer: "s", from: .content(Data()), name: "a"), .share(text: "a", url: nil),
+            .sharePicked(transfer: "s", id: id), .shareFile(transfer: "s", from: .content(Data()), name: "a"),
         ]
         shell.isOnScreen = false
         for call in calls {

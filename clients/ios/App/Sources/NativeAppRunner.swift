@@ -37,7 +37,7 @@ final class NativeAppRunner: ShownRunner {
     /// The background task the open App runs.
     private let task: OpenAppTask
     private let media: MediaCalls?
-    /// Files, links and the clipboard; a widget has none.
+    /// Files, links, the clipboard and sharing; a widget has none.
     private let device: AppDevice?
     /// The glance actions the open App runs, and the capabilities they may
     /// come from.
